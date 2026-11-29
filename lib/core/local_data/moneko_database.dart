@@ -4524,16 +4524,45 @@ class MonekoDatabase {
     return rows.map(_mutationFromRow).toList(growable: false);
   }
 
+  // An edit or delete cannot use a transaction's local ID on the server.
+  // Reconciliation rewrites its target when the create receives a server ID.
+  static const _hasResolvedCreate = '''
+    (q.entity_type != 'transaction'
+     OR q.operation NOT IN ('update_transaction', 'delete_transaction')
+     OR NOT EXISTS (
+       SELECT 1 FROM local_mutation_outbox AS parent
+       WHERE parent.entity_type = 'transaction' AND parent.operation = 'create'
+         AND parent.status IN ('$localMutationStatusQueued', '$localMutationStatusFailed',
+                               '$localMutationStatusSyncing', '$localMutationStatusNeedsReview')
+         AND (parent.entity_id = q.entity_id
+              OR (q.operation = 'delete_transaction'
+                  AND instr(',' || q.entity_id || ',', ',' || parent.entity_id || ',') > 0))
+     ))
+  ''';
+
+  Future<List<LocalMutationOutboxData>> getSchedulableOutboxMutations() async {
+    final rows = _db.select('''
+      SELECT q.* FROM local_mutation_outbox AS q
+      WHERE q.status IN (?, ?, ?) AND $_hasResolvedCreate
+      ORDER BY q.created_at, q.id
+    ''', [
+      localMutationStatusQueued,
+      localMutationStatusFailed,
+      localMutationStatusSyncing,
+    ]);
+    return rows.map(_mutationFromRow).toList(growable: false);
+  }
+
   Future<LocalMutationOutboxData?> nextRetryableMutation(DateTime now) async {
     final effectiveNow = now.toUtc();
     _requeueExpiredSyncingMutations(effectiveNow);
     final rows = _db.select(
       '''
-      SELECT *
-      FROM local_mutation_outbox
-      WHERE status IN (?, ?)
-        AND (retry_after IS NULL OR retry_after <= ?)
-      ORDER BY created_at ASC
+      SELECT q.* FROM local_mutation_outbox AS q
+      WHERE q.status IN (?, ?)
+        AND (q.retry_after IS NULL OR q.retry_after <= ?)
+        AND $_hasResolvedCreate
+      ORDER BY q.created_at, q.id
       LIMIT 1
       ''',
       [

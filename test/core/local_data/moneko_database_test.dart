@@ -501,6 +501,46 @@ void main() {
       expect(next!.clientMutationId, 'ready');
     });
 
+    test(
+        'pending creates block only edits and deletes targeting their local IDs',
+        () async {
+      final now = DateTime.now().toUtc();
+      final later = now.add(const Duration(hours: 1));
+      Future<void> enqueue(String key, String target, String operation) =>
+          database.enqueueMutation(
+            clientMutationId: key,
+            entityType: 'transaction',
+            entityId: target,
+            operation: operation,
+            payload: const {},
+            createdAt: now,
+          );
+      await enqueue('parent', 'optimistic_1', 'create');
+      await database.markMutationFailed(
+        clientMutationId: 'parent',
+        error: 'offline',
+        retryAfter: later,
+      );
+      await enqueue('edit', 'optimistic_1', 'update_transaction');
+      await enqueue('delete', 'server_2,optimistic_1', 'delete_transaction');
+      await enqueue('other', 'optimistic_10', 'delete_transaction');
+
+      final available = await database.getSchedulableOutboxMutations();
+      expect(available.map((row) => row.clientMutationId), ['parent', 'other']);
+      expect((await database.nextRetryableMutation(now))?.clientMutationId,
+          'other');
+      await database.markMutationSynced('other');
+      expect(await database.nextRetryableMutation(now), isNull);
+      expect((await database.nextRetryableMutation(later))?.clientMutationId,
+          'parent');
+      await database.markMutationSyncing('parent');
+      expect(await database.nextRetryableMutation(now), isNull);
+      final edit = (await database.getOutboxMutations())
+          .singleWhere((row) => row.clientMutationId == 'edit');
+      expect(edit.attemptCount, 0);
+      expect(edit.status, localMutationStatusQueued);
+    });
+
     test('reclaims syncing mutations only after the bounded lease expires',
         () async {
       await database.enqueueMutation(

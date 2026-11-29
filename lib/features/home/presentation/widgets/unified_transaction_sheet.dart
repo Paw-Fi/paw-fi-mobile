@@ -3363,6 +3363,7 @@ class _UnifiedTransactionSheetV2State
     required ParsedExpense expense,
     required String? householdId,
     required String? accountId,
+    required bool isPortfolio,
     required bool canUseHouseholdSplits,
     required SplitType? customSplitType,
     required List<MemberSplit>? customSplits,
@@ -3380,7 +3381,7 @@ class _UnifiedTransactionSheetV2State
         'categoryAlreadyResolved': true,
         'currency': expense.currency,
         'date': expense.date.toIso8601String(),
-        'clientCreatedAt': optimisticEntry.createdAt.toIso8601String(),
+        'clientCreatedAt': optimisticEntry.createdAt.toUtc().toIso8601String(),
         'description': expense.description,
         'merchant': expense.merchant,
         if (expense.merchantId?.isNotEmpty == true)
@@ -3394,7 +3395,10 @@ class _UnifiedTransactionSheetV2State
         if (expense.merchantEvidenceAllowsStructuredLearning)
           'merchantEvidenceAllowStructured': true,
         if (expense.breakdown != null) 'breakdown': expense.breakdown,
-        if (householdId != null) 'householdId': householdId,
+        if (householdId != null) ...{
+          'householdId': householdId,
+          'isPortfolio': isPortfolio,
+        },
         'accountId': accountId,
         if (canUseHouseholdSplits && payerUserId != null)
           'payerUserId': payerUserId,
@@ -3476,7 +3480,7 @@ class _UnifiedTransactionSheetV2State
     required ParsedExpense expense,
     required String optimisticId,
     required TransactionMutationMetadata mutationMetadata,
-    required Future<MonekoDatabase?> localWrite,
+    required MonekoDatabase localDatabase,
     required String? householdId,
     required String? accountId,
     required bool canUseHouseholdSplits,
@@ -3486,7 +3490,6 @@ class _UnifiedTransactionSheetV2State
     required String? localImagePath,
     required DateTime clientCreatedAt,
   }) async {
-    final localDatabase = await localWrite;
     String? receiptUrl;
 
     try {
@@ -3542,12 +3545,12 @@ class _UnifiedTransactionSheetV2State
           idempotencyKey: mutationMetadata.idempotencyKey,
         );
         final reconciledEntry =
-            await localDatabase?.replaceOptimisticTransaction(
+            await localDatabase.replaceOptimisticTransaction(
           optimisticId: optimisticId,
           savedEntry: savedIncomeEntry,
           clientMutationId: mutationMetadata.clientMutationId,
         );
-        if (localDatabase != null && reconciledEntry == null) {
+        if (reconciledEntry == null) {
           removeOptimisticTransactionWithContainer(
             container: container,
             optimisticId: optimisticId,
@@ -3557,7 +3560,7 @@ class _UnifiedTransactionSheetV2State
           replaceOptimisticTransactionWithContainer(
             container: container,
             optimisticId: optimisticId,
-            savedEntry: reconciledEntry ?? savedIncomeEntry,
+            savedEntry: reconciledEntry,
             householdId: householdId,
           );
         }
@@ -3595,12 +3598,12 @@ class _UnifiedTransactionSheetV2State
                 ? saved
                 : saved.copyWith(clearSplitGroupId: true);
         final reconciledEntry =
-            await localDatabase?.replaceOptimisticTransaction(
+            await localDatabase.replaceOptimisticTransaction(
           optimisticId: optimisticId,
           savedEntry: durableSavedEntry,
           clientMutationId: mutationMetadata.clientMutationId,
         );
-        if (localDatabase != null && reconciledEntry == null) {
+        if (reconciledEntry == null) {
           removeOptimisticTransactionWithContainer(
             container: container,
             optimisticId: optimisticId,
@@ -3610,7 +3613,7 @@ class _UnifiedTransactionSheetV2State
           replaceOptimisticTransactionWithContainer(
             container: container,
             optimisticId: optimisticId,
-            savedEntry: reconciledEntry ?? saved,
+            savedEntry: reconciledEntry,
             householdId: householdId,
           );
         }
@@ -3622,7 +3625,7 @@ class _UnifiedTransactionSheetV2State
         savedHouseholdId: householdId,
       );
     } catch (error) {
-      if (localDatabase != null && _shouldKeepQueuedLocalMutation(error)) {
+      if (_shouldKeepQueuedLocalMutation(error)) {
         if (receiptUrl != null) {
           await container
               .read(expenseSaveNotifierProvider.notifier)
@@ -3649,7 +3652,7 @@ class _UnifiedTransactionSheetV2State
       container
           .read(householdOptimisticSplitsProvider.notifier)
           .removeSplitByExpenseIdAcrossHouseholds(optimisticId);
-      await localDatabase?.rollbackOptimisticTransaction(
+      await localDatabase.rollbackOptimisticTransaction(
         optimisticId: optimisticId,
         clientMutationId: mutationMetadata.clientMutationId,
         error: error,
@@ -3841,6 +3844,7 @@ class _UnifiedTransactionSheetV2State
       expense: expenseWithTime,
       householdId: effectiveHouseholdId,
       accountId: selectedFinancialAccountId,
+      isPortfolio: isEffectivePortfolio,
       canUseHouseholdSplits: canUseHouseholdSplits,
       customSplitType: _customSplitType,
       customSplits: _customSplits,
@@ -3851,6 +3855,10 @@ class _UnifiedTransactionSheetV2State
     );
     final localDatabase = await localWrite;
     if (!mounted || !toastContext.mounted) {
+      return;
+    }
+    if (localDatabase == null) {
+      AppToast.error(context, context.l10n.failedToSave(context.l10n.tryAgain));
       return;
     }
     _setTransactionCreateSyncActive(
@@ -3889,7 +3897,7 @@ class _UnifiedTransactionSheetV2State
       expense: expenseWithTime,
       optimisticId: optimisticId,
       mutationMetadata: mutationMetadata,
-      localWrite: Future<MonekoDatabase?>.value(localDatabase),
+      localDatabase: localDatabase,
       householdId: effectiveHouseholdId,
       accountId: selectedFinancialAccountId,
       canUseHouseholdSplits: canUseHouseholdSplits,
@@ -3904,6 +3912,7 @@ class _UnifiedTransactionSheetV2State
   }
 
   Future<void> _handleSave() async {
+    if (_isSaving) return;
     if (ref.read(previewModeProvider).isActive) {
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
@@ -3917,12 +3926,18 @@ class _UnifiedTransactionSheetV2State
       return;
     }
 
+    setState(() => _isSaving = true);
     if (isNewExpense) {
-      await _handleNewTransactionOptimisticSave();
+      try {
+        await _handleNewTransactionOptimisticSave();
+      } finally {
+        if (mounted) {
+          setState(() => _isSaving = false);
+        }
+      }
       return;
     }
 
-    setState(() => _isSaving = true);
     final rootNavigator = Navigator.of(context, rootNavigator: true);
     final toastContext = rootNavigator.context;
     final expenseSaveNotifier = ref.read(expenseSaveNotifierProvider.notifier);

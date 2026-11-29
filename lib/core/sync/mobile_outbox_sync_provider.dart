@@ -138,7 +138,8 @@ class MobileOutboxDrainer {
     if (_disposed) return result;
     final coordinator = await _readCoordinator();
     if (coordinator.database.activeResetOwner != null) return result;
-    final mutations = await coordinator.database.getOutboxMutations();
+    final mutations =
+        await coordinator.database.getSchedulableOutboxMutations();
     if (_disposed) return result;
     _retryTimer?.cancel();
     final delay = resolveNextMobileOutboxRetryDelay(mutations, now: _now());
@@ -295,6 +296,28 @@ Future<void> _dispatchMobileMutation(
         _mapValue(payload['requestBody']),
         payload,
       );
+      // Older transaction sheets stored the default save time without a zone.
+      // The local row and outbox enqueue time were both persisted in UTC.
+      final timestamp = requestBody?['clientCreatedAt'];
+      final queuedTransaction = _mapValue(payload['transaction']);
+      if (mutation.entityType == 'transaction' &&
+          (payload['functionName'] == 'save-expense' ||
+              payload['functionName'] == 'save-income') &&
+          timestamp is String &&
+          _legacyLocalCreateTimestamp.hasMatch(timestamp) &&
+          queuedTransaction?['created_at'] == timestamp &&
+          queuedTransaction?['id'] == mutation.entityId) {
+        final row = await database.getTransactionByIdOrClientRecordId(
+          mutation.entityId,
+        );
+        // After an edit or removal, the original row clock may be unavailable.
+        // Use the UTC instant recorded when the create was enqueued.
+        final createdAt =
+            row != null && row.clientMutationId == mutation.clientMutationId
+                ? row.createdAt
+                : mutation.createdAt;
+        requestBody!['clientCreatedAt'] = createdAt.toUtc().toIso8601String();
+      }
       if (payload['aiCaptureId'] is String) {
         await ref.read(aiInputCancellationProvider).reconcile();
         if (!await database.beginAiTransactionDispatch(mutation)) return;
@@ -311,7 +334,6 @@ Future<void> _dispatchMobileMutation(
             'Transaction create sync succeeded without a saved transaction payload',
           );
         }
-        final queuedTransaction = _mapValue(payload['transaction']);
         final queuedEntry = queuedTransaction == null
             ? null
             : ExpenseEntry.fromJson(queuedTransaction);
@@ -1040,6 +1062,9 @@ Future<Map<String, dynamic>> _invokeRecurringOccurrenceConfirmation(
     body,
   );
 }
+
+final _legacyLocalCreateTimestamp =
+    RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:\d{3})?$');
 
 Future<Map<String, dynamic>?> _requestBodyWithQueuedReceipt(
   Map<String, dynamic>? requestBody,
