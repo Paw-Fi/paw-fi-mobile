@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
@@ -27,11 +28,13 @@ void main() {
   const recorderChannel = MethodChannel('com.llfbandit.record/messages');
   final fab = find.byType(HomeAiExpandableFab);
   final manual = find.text('Manual entry');
+  final tabBar = find.byKey(const ValueKey('test-tab-bar'));
 
   Future<void> pumpFab(
     WidgetTester tester,
     ProviderContainer container, {
     double textScale = 1,
+    VoidCallback? onTabTap,
   }) async {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(recorderChannel, (_) async => null);
@@ -48,8 +51,15 @@ void main() {
           ),
           child: child!,
         ),
-        home: const Scaffold(
-          floatingActionButton: HomeAiExpandableFab(),
+        home: Scaffold(
+          floatingActionButton: const HomeAiExpandableFab(),
+          bottomNavigationBar: RouteAwareNativeTabBar(
+            builder: (_) => SizedBox(
+              key: const ValueKey('test-tab-bar'),
+              height: 72,
+              child: TextButton(onPressed: onTabTap, child: const Text('Home')),
+            ),
+          ),
         ),
       ),
     ));
@@ -72,12 +82,60 @@ void main() {
     for (final label in ['Text/Audio', 'Take photo', 'Files', 'Manual entry']) {
       expect(find.text(label).hitTestable(), findsOneWidget);
     }
+    final manualRow = find.widgetWithText(MenuItemButton, 'Manual entry');
+    expect(tester.getRect(manualRow).bottom, lessThan(tester.getRect(fab).top));
+    expect(tester.getRect(manualRow).right, tester.getRect(fab).right);
+    expect(tabBar, findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
     expect(manual, findsNothing);
     expect(fab, findsOneWidget);
+  });
+
+  testWidgets('a tab remains tappable and Back dismisses only the popup',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    var tabTaps = 0;
+    await pumpFab(tester, container, onTabTap: () => tabTaps++);
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Home').hitTestable());
+    await tester.pumpAndSettle();
+    expect(tabTaps, 1);
+    expect(manual, findsNothing);
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(manual, findsNothing);
+    expect(tabBar, findsOneWidget);
+    expect(fab, findsOneWidget);
+  });
+
+  testWidgets('the popup scrolls above the FAB on a short screen',
+      (tester) async {
+    tester.view.physicalSize = const Size(568, 300);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await pumpFab(tester, container, textScale: 2);
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(manual.hitTestable(), findsNothing);
+    await tester.ensureVisible(manual);
+    await tester.pumpAndSettle();
+    expect(manual.hitTestable(), findsOneWidget);
+    expect(tester.getRect(manual).bottom, lessThan(tester.getRect(fab).top));
+    expect(tabBar, findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('manual option opens the unified editor with a fresh draft',
@@ -105,6 +163,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(manual, findsNothing);
+    expect(tabBar, findsNothing);
     expect(find.text('Category'), findsOneWidget);
     final draft = container.read(pendingExpenseProvider);
     expect(draft?.currency, 'EUR');

@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart' as foundation;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -56,6 +55,7 @@ import 'package:moneko/features/home/presentation/state/expense_save_providers.d
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_config_codec.dart';
 import 'package:moneko/features/home/presentation/widgets/hold_recording_indicator.dart';
+import 'package:moneko/features/home/presentation/widgets/home_ai_entry_menu.dart';
 import 'package:moneko/features/home/presentation/widgets/widgets.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
@@ -3259,8 +3259,6 @@ bool shouldShowHomeFab(
   );
 }
 
-enum _HomeEntryAction { textAudio, camera, files, manual }
-
 class HomeAiExpandableFab extends ConsumerStatefulWidget {
   const HomeAiExpandableFab({super.key});
 
@@ -3271,6 +3269,7 @@ class HomeAiExpandableFab extends ConsumerStatefulWidget {
 
 class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
   final AudioRecorder _holdRecorder = AudioRecorder();
+  final MenuController _entryMenuController = MenuController();
 
   bool _isHoldRecording = false;
   bool _isHoldStarting = false;
@@ -3338,89 +3337,16 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
     );
   }
 
-  Future<void> _showEntryMenu() async {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final l10n = context.l10n;
-    final overlay =
-        Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
-    final fab = context.findRenderObject()! as RenderBox;
-    // Let Flutter grow the menu into the available space beside the FAB and
-    // keep the entire menu inside the viewport on short or narrow screens.
-    final anchor = fab.localToGlobal(const Offset(-8, 0), ancestor: overlay);
-
-    PopupMenuItem<_HomeEntryAction> item(
-      _HomeEntryAction value,
-      String iconName,
-      String label,
-    ) {
-      return PopupMenuItem(
-        value: value,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(
-          children: [
-            SvgPicture.asset(
-              'lib/assets/images/navigation/entry_$iconName.svg',
-              width: 20,
-              height: 20,
-              colorFilter: ColorFilter.mode(
-                colors.mutedForeground,
-                BlendMode.srcIn,
-              ),
-              excludeFromSemantics: true,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                label,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurface,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final action = await showMenu<_HomeEntryAction>(
-      context: context,
-      position: RelativeRect.fromSize(anchor & Size.zero, overlay.size),
-      semanticLabel: l10n.homeFabTourTitle,
-      constraints: const BoxConstraints.tightFor(width: 216),
-      color: colors.sheetBackground,
-      surfaceTintColor: colors.surface.withValues(alpha: 0),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: colors.sheetBorder),
-      ),
-      clipBehavior: Clip.antiAlias,
-      menuPadding: const EdgeInsets.symmetric(vertical: 4),
-      popUpAnimationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : null,
-      items: [
-        item(_HomeEntryAction.textAudio, 'text_audio', l10n.textAudio),
-        item(_HomeEntryAction.camera, 'camera', l10n.takePhoto),
-        item(_HomeEntryAction.files, 'files', l10n.files),
-        const PopupMenuDivider(),
-        item(_HomeEntryAction.manual, 'manual',
-            l10n.manualInputQuickActionLabel),
-      ],
-    );
-
-    if (!mounted) return;
+  Future<void> _handleEntryAction(HomeAiEntryAction action) async {
     switch (action) {
-      case _HomeEntryAction.textAudio:
+      case HomeAiEntryAction.textAudio:
         await handleAiFreeFormText(context, ref);
-      case _HomeEntryAction.camera:
+      case HomeAiEntryAction.camera:
         await handleAiCameraCapture(context, ref);
-      case _HomeEntryAction.files:
+      case HomeAiEntryAction.files:
         await handleAiFileOrGallery(context, ref);
-      case _HomeEntryAction.manual:
+      case HomeAiEntryAction.manual:
         await _openManualEntrySheet();
-      case null:
-        break;
     }
   }
 
@@ -3768,6 +3694,10 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
             (instance) {
               instance
                 ..onLongPressStart = (details) async {
+                  if (_entryMenuController.isOpen) {
+                    _entryMenuController.close();
+                    return;
+                  }
                   _holdGeneration += 1;
                   _holdStartGlobalX = details.globalPosition.dx;
                   // Instant press acknowledgement while the recorder
@@ -3824,12 +3754,16 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
                         : _isHoldPressing
                             ? 1.06
                             : 1.0,
-                    child: AdaptiveFloatingActionButton(
-                      onPressed: _showEntryMenu,
-                      backgroundColor: colors.primary,
-                      foregroundColor: colors.primaryForeground,
-                      child: Icon(Icons.add,
-                          semanticLabel: context.l10n.homeFabTourTitle),
+                    child: HomeAiEntryMenu(
+                      controller: _entryMenuController,
+                      onSelected: _handleEntryAction,
+                      builder: (toggleMenu) => AdaptiveFloatingActionButton(
+                        onPressed: toggleMenu,
+                        backgroundColor: colors.primary,
+                        foregroundColor: colors.primaryForeground,
+                        child: Icon(Icons.add,
+                            semanticLabel: context.l10n.homeFabTourTitle),
+                      ),
                     ),
                   ),
                 ],

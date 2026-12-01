@@ -1236,10 +1236,7 @@ class MainShell extends HookConsumerWidget {
                       ? _RecurringFab(
                           colorScheme: colorScheme,
                         )
-                      : const Padding(
-                          padding: EdgeInsets.all(0),
-                          child: HomeAiExpandableFab(),
-                        ),
+                      : HomeAiExpandableFab(key: ValueKey(currentIndex)),
             ),
         ],
       ),
