@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/config/storage_config.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/monitoring/ai_capture_diagnostics.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
 import 'package:moneko/features/households/data/services/shared_budget_identity.dart';
@@ -318,14 +319,15 @@ Future<void> _dispatchMobileMutation(
                 : mutation.createdAt;
         requestBody!['clientCreatedAt'] = createdAt.toUtc().toIso8601String();
       }
-      if (payload['aiCaptureId'] is String) {
+      final aiCaptureId = payload['aiCaptureId'];
+      if (aiCaptureId is String) {
         await ref.read(aiInputCancellationProvider).reconcile();
         if (!await database.beginAiTransactionDispatch(mutation)) return;
       }
       final responseBody = await _invokeMutationFunction(
         payload['functionName']?.toString(),
         requestBody,
-        isAiCapture: payload['aiCaptureId'] is String,
+        aiCaptureId: aiCaptureId is String ? aiCaptureId : null,
       );
       if (mutation.entityType == 'transaction') {
         final savedPayload = _extractSavedEntryPayload(responseBody);
@@ -393,6 +395,9 @@ Future<void> _dispatchMobileMutation(
         _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
       }
       await deleteQueuedReceiptIfUnused(database, mutation, payload);
+      if (aiCaptureId is String) {
+        logAiCaptureStage('save_reconciled', captureId: aiCaptureId);
+      }
       return;
     case 'analyze_ai_input':
       // Analysis needs the foreground clarification UI and the full Home save contract.
@@ -985,8 +990,9 @@ Future<void> _deleteCategoryRemap(Map<String, dynamic> payload) async {
 Future<Map<String, dynamic>> _invokeMutationFunction(
   String? functionName,
   Map<String, dynamic>? body, {
-  bool isAiCapture = false,
+  String? aiCaptureId,
 }) async {
+  final isAiCapture = aiCaptureId != null;
   if (functionName == null || functionName.isEmpty) {
     throw ArgumentError('Missing mutation function name');
   }
@@ -1005,9 +1011,22 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
   };
   Map<String, dynamic>? responseBody;
   try {
+    if (isAiCapture) {
+      logAiCaptureStage('save_request', captureId: aiCaptureId);
+    }
     final response = await supabase.functions.invoke(functionName, body: body);
     responseBody = _mapValue(response.data);
-  } on FunctionException catch (error) {
+    if (isAiCapture) {
+      logAiCaptureStage('save_response',
+          captureId: aiCaptureId,
+          status: response.status,
+          accepted: responseBody?['success'] == true);
+    }
+  } on FunctionException catch (error, stackTrace) {
+    if (isAiCapture) {
+      logAiCaptureStage('save_response',
+          captureId: aiCaptureId, error: error, stackTrace: stackTrace);
+    }
     // The SDK throws for non-2xx responses before the domain code is checked.
     // Preserve retry semantics for auth, throttling, transport and server errors.
     final details = _mapValue(error.details);
@@ -1025,6 +1044,12 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     throw NonRetryableLocalMutationException(
       details?['error']?.toString() ?? '$functionName failed',
     );
+  } catch (error, stackTrace) {
+    if (isAiCapture) {
+      logAiCaptureStage('save_request',
+          captureId: aiCaptureId, error: error, stackTrace: stackTrace);
+    }
+    rethrow;
   }
   if (responseBody == null || responseBody['success'] != true) {
     final code = responseBody?['code']?.toString() ?? '';

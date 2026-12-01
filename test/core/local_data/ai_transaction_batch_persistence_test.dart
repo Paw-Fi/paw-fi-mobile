@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -110,5 +111,67 @@ void main() {
     await database.writeOptimisticTransactionBatch([]);
     expect(database.transactionRevision, 0);
     expect(await database.getOutboxMutations(), isEmpty);
+  });
+
+  test('a version 13 cache can commit a preserved ready AI capture', () async {
+    final directory = await Directory.systemTemp.createTemp('ai-v13-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/transactions.sqlite';
+    final handle = sqlite.sqlite3.open(path);
+    final beforeUpgrade = MonekoDatabase.fromExistingDatabaseForTesting(handle);
+    const readyResponse = {'success': true};
+    const captureId = 'ai_input_schema_upgrade';
+    const captureMutationId = 'mobile:$captureId';
+    try {
+      await beforeUpgrade.writeOptimisticTransactionBatch([
+        _mutation(_entry('previous', cents: 2600)),
+      ]);
+      await beforeUpgrade.enqueueAiInput(
+        clientMutationId: captureMutationId,
+        entityId: captureId,
+        payload: {
+          'userId': 'user',
+          'readyResponse': readyResponse,
+          'destinationKeys': ['default'],
+        },
+      );
+      // Re-create the on-disk layout shipped before category icon persistence.
+      handle.execute(
+          'ALTER TABLE local_transactions DROP COLUMN category_icon_key');
+      handle.execute('PRAGMA user_version = 13');
+    } finally {
+      await beforeUpgrade.close();
+    }
+
+    final upgraded = MonekoDatabase.fromExistingDatabaseForTesting(
+        sqlite.sqlite3.open(path));
+    addTearDown(upgraded.close);
+    final originalCapture = (await upgraded.getPendingAiInputs('user')).single;
+    expect(originalCapture.clientMutationId, captureMutationId);
+
+    Future<bool> commitReadyCapture() => upgraded.materializeAiInputDestination(
+          clientMutationId: captureMutationId,
+          userId: 'user',
+          expectedReadyResponseJson: jsonEncode(readyResponse),
+          destinationKey: 'default',
+          mutations: [
+            _mutation(_entry('new').copyWith(categoryIconKey: 'food'))
+          ],
+        );
+
+    expect(await commitReadyCapture(), isTrue);
+    expect(await commitReadyCapture(), isFalse);
+    expect(await upgraded.getPendingAiInputs('user'), isEmpty);
+    final rows =
+        await upgraded.getRecentTransactions(userId: 'user', householdId: null);
+    expect(rows.singleWhere((row) => row.id == 'previous').amountCents, 2600);
+    expect(rows.singleWhere((row) => row.id == 'new').categoryIconKey, 'food');
+    final outbox = await upgraded.getOutboxMutations();
+    expect(
+      outbox
+          .where((mutation) => mutation.entityType == 'transaction')
+          .map((mutation) => mutation.clientMutationId),
+      unorderedEquals(['mobile:previous', 'mobile:new']),
+    );
   });
 }

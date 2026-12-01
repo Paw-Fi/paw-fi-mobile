@@ -22,6 +22,7 @@ import 'package:moneko/core/config/storage_config.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/monitoring/ai_capture_diagnostics.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -2170,6 +2171,7 @@ Future<void> _processExpense(
   var executionOutcome = AiExecutionOutcome.error;
 
   var capture = pendingCapture;
+  var diagnosticStage = 'prepare_capture';
   AiInputCaptureRepository? captureRepository;
   AiInputResumeController? resumeController;
   var claimedCapture = false;
@@ -2342,6 +2344,8 @@ Future<void> _processExpense(
 
   Future<Map<String, dynamic>> requestAnalysis(
       Future<Map<String, dynamic>?> Function() request) async {
+    diagnosticStage = 'analysis_request';
+    logAiCaptureStage(diagnosticStage, captureId: capture?.id);
     try {
       if (providerContainer.read(networkReachabilityProvider).valueOrNull ==
           false) {
@@ -2359,6 +2363,7 @@ Future<void> _processExpense(
               'status': 503,
             };
       }
+      diagnosticStage = 'validate_analysis_response';
       return response;
     } catch (error) {
       // Persist before the modal, even when the app left the foreground.
@@ -2586,6 +2591,7 @@ Future<void> _processExpense(
                 itemIndex: capture!.payload['clockIssue']['itemIndex'] as int)
             : null,
         checkpoint: (answers, question, clockIssue) async {
+          diagnosticStage = 'checkpoint_clarification';
           if (!ownsCapture()) throw StateError('AI capture owner changed');
           capture = await captureRepository!.checkpoint(capture!, {
             'answers': answers,
@@ -2611,7 +2617,12 @@ Future<void> _processExpense(
             final response = await supabase.functions
                 .invoke('analyze-expense', body: request)
                 .timeout(const Duration(seconds: 150));
-            return _asStringDynamicMap(response.data);
+            final body = _asStringDynamicMap(response.data);
+            logAiCaptureStage('analysis_response',
+                captureId: capture?.id,
+                status: response.status,
+                accepted: body?['success'] == true);
+            return body;
           });
         },
         ask: (question) async {
@@ -2631,6 +2642,8 @@ Future<void> _processExpense(
           }
           return result?.answer;
         },
+        onError: (error, stackTrace) => logAiCaptureStage(diagnosticStage,
+            captureId: capture?.id, error: error, stackTrace: stackTrace),
         retry: confirmAnalysisRetry,
       );
       if (responseData == null) {
@@ -2703,8 +2716,10 @@ Future<void> _processExpense(
               .timeout(_kAiRequestTimeout);
           return _asStringDynamicMap(response.data);
         });
-      } catch (error) {
+      } catch (error, stackTrace) {
         if (!isActive()) return;
+        logAiCaptureStage(diagnosticStage,
+            captureId: capture?.id, error: error, stackTrace: stackTrace);
         if (!await confirmAnalysisRetry(error)) return;
       }
     }
@@ -2715,6 +2730,7 @@ Future<void> _processExpense(
     }
 
     if (responseData != null && responseData['success'] == true) {
+      diagnosticStage = 'validate_analysis_response';
       final innerData = _asStringDynamicMap(responseData['data']);
       final isInteractiveResult = innerData?['interactiveVersion'] == 1;
       final analysisTimezone =
@@ -2729,6 +2745,8 @@ Future<void> _processExpense(
         List items = List.from(innerData['items'] as List);
 
         if (items.isNotEmpty) {
+          logAiCaptureStage('analysis_ready',
+              captureId: capture?.id, itemCount: items.length);
           if (capture != null && capture!.readyResponse == null) {
             final destinations = isInteractiveResult
                 ? groupInteractiveAiItems(
@@ -2741,6 +2759,7 @@ Future<void> _processExpense(
                     .map((destination) => destination.key)
                     .toList()
                 : <String>['default'];
+            diagnosticStage = 'checkpoint_ready_response';
             capture = await captureRepository!.checkpoint(capture!, {
               'readyResponse': responseData,
               'analysisError': null,
@@ -2751,6 +2770,7 @@ Future<void> _processExpense(
               'clockIssue': null,
             });
           }
+          diagnosticStage = 'prepare_transaction';
           final analyticsContactId = ref.read(appUserContactProvider)?.id;
           final rawScopedDefaultAccountId =
               inputTarget.accountId?.trim().isNotEmpty == true
@@ -3019,6 +3039,7 @@ Future<void> _processExpense(
                 );
 
           if (!preview.isActive) {
+            diagnosticStage = 'queue_transaction';
             final lease = executionLease;
             if (lease != null) await executionOwner!.update(lease, 'saving');
             final groups = <AiAnalysisDestination?, List<_AiParsedItem>>{};
@@ -3070,8 +3091,12 @@ Future<void> _processExpense(
             }
           }
           if (capture != null) {
+            logAiCaptureStage('transaction_queued',
+                captureId: capture!.id, itemCount: parsed.length);
+            diagnosticStage = 'cleanup_capture_media';
             await captureRepository!.removeMaterializedMedia(capture!);
           }
+          diagnosticStage = 'present_result';
           executionOutcome = AiExecutionOutcome.queued;
           final logged = AiLogSuccess(
             count: parsed.length,
@@ -3176,12 +3201,14 @@ Future<void> _processExpense(
         );
       }
     }
-  } catch (e) {
+  } catch (e, stackTrace) {
     if (executionLease?.isCancelled == true) {
       executionOutcome = AiExecutionOutcome.cancelled;
       await providerContainer.read(aiInputCancellationProvider).reconcile();
       return;
     }
+    logAiCaptureStage(diagnosticStage,
+        captureId: capture?.id, error: e, stackTrace: stackTrace);
     if (!preview.isActive && shouldQueueAiInputForRetry(e)) {
       try {
         final queued = await queueCurrentAiInputForRetry();

@@ -33,7 +33,7 @@ bool _isTransactionUpdateOperation(String operation) =>
 bool _isTransactionDeleteOperation(String operation) =>
     operation == 'unconfirm_recurring_occurrence';
 
-const int _localDatabaseSchemaVersion = 13;
+const int _localDatabaseSchemaVersion = 14; // Adds category_icon_key.
 const Duration localMutationSyncLease = Duration(minutes: 10);
 
 String localScopeKey({

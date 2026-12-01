@@ -90,6 +90,7 @@ Future<Map<String, dynamic>?> runInteractiveAiAnalysis({
   required Future<String?> Function(AiAnalysisQuestion) ask,
   required Future<bool> Function(Object) retry,
   required bool Function() isActive,
+  void Function(Object, StackTrace)? onError,
   String? preferredTimezone,
   List<Map<String, String>> initialAnswers = const [],
   AiAnalysisQuestion? initialQuestion,
@@ -182,8 +183,10 @@ Future<Map<String, dynamic>?> runInteractiveAiAnalysis({
     } on AiClockIssue catch (issue) {
       pendingClockIssue = issue;
       await persist();
-    } catch (error) {
-      if (!isActive() || !await retry(error) || !isActive()) return null;
+    } catch (error, stackTrace) {
+      if (!isActive()) return null;
+      onError?.call(error, stackTrace);
+      if (!await retry(error) || !isActive()) return null;
     }
   }
   return null;
