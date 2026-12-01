@@ -4,9 +4,88 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
+import 'package:moneko/features/home/presentation/utils/transactions_fx_coverage.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 
 void main() {
+  test(
+      'rejects missing, invalid and overflowing rates but keeps native amounts',
+      () {
+    const rates = CurrencyRateTable(baseCurrency: 'USD', rates: {
+      'EUR': 0.75,
+      'USD': 1,
+      'JPY': 0,
+      'GBP': double.infinity,
+      'CAD': 1e-320,
+    });
+    expect(rates.tryConvert(100, ' usd ', 'eur'), 75);
+    expect(rates.tryConvert(100, 'GBP', 'GBP'), 100);
+    expect(rates.tryConvert(0, 'JPY', 'EUR'), 0);
+    for (final currency in ['JPY', 'GBP', 'CAD', 'CNY', null]) {
+      expect(rates.tryConvert(100, currency, 'EUR'), isNull);
+    }
+  });
+
+  test('page row fallback, rollups and daily net use the same FX rounding', () {
+    const rates =
+        CurrencyRateTable(baseCurrency: 'USD', rates: {'USD': 1, 'EUR': 0.6});
+    final date = DateTime(2024, 3, 10);
+    final entries = [
+      _entry(
+          id: 'a',
+          amountCents: 1,
+          currency: 'USD',
+          date: date,
+          category: 'food'),
+      _entry(
+          id: 'b',
+          amountCents: 1,
+          currency: 'USD',
+          date: date,
+          category: 'food'),
+    ];
+    final fallback = summarizeTransactionsInCurrency(entries,
+        targetCurrency: 'EUR', rates: rates, roundEachRow: false);
+    final native = summarizeTransactionsInCurrency(entries,
+        targetCurrency: 'USD', rates: rates);
+    final rollups = summarizeTransactionRollupsInCurrency(native,
+        targetCurrency: 'EUR', rates: rates, skipUnavailableRates: true);
+    expect(fallback.expenseTotal, closeTo(0.012, 1e-12));
+    expect(rollups!.expenseTotal, closeTo(fallback.expenseTotal, 1e-12));
+    expect(convertedTransactionDayNet(entries, rates, 'EUR'),
+        closeTo(-fallback.expenseTotal, 1e-12));
+  });
+
+  test('net-zero spend can have chart buckets requiring an unavailable rate',
+      () {
+    const rates = CurrencyRateTable(baseCurrency: 'USD', rates: {'EUR': 0.6});
+    final coverage = TransactionsFxCoverage(rates, 'EUR')
+      ..checkRollups(
+        TransactionsFeedSummary(
+          transactionCount: 2,
+          expenseTotal: 0,
+          incomeTotal: 0,
+          hasMultipleCurrencies: false,
+          categorySummaries: const [],
+          yearlyPeriodTotals: const {},
+          currencyTypeTotals: const [
+            TransactionsFeedCurrencyTypeTotal(
+                currency: 'USD',
+                expenseTotal: 0,
+                incomeTotal: 0,
+                transactionCount: 2)
+          ],
+          currencyPeriodTotals: [
+            TransactionsFeedCurrencyPeriodTotal(
+                currency: 'USD', bucketStart: DateTime(2024), amount: -20)
+          ],
+        ),
+      );
+    expect(coverage.spendingUnavailable, isFalse);
+    expect(coverage.incomeUnavailable, isFalse);
+    expect(coverage.chartUnavailable, isTrue);
+  });
+
   const rates = CurrencyRateTable(
     baseCurrency: 'USD',
     rates: {

@@ -5,9 +5,9 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
+import 'package:moneko/features/home/presentation/utils/transactions_amounts.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/currency_flags.dart';
-import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 
 void showMultiCurrencyTotalBreakdownSheet({
@@ -30,6 +30,16 @@ void showMultiCurrencyTotalBreakdownSheet({
     title: title ?? context.l10n.totalSpent,
     isScrollControlled: true,
     builder: (context) {
+      final spending = currencyTypeTotals
+          .where((total) => total.expenseTotal != 0)
+          .toList()
+        ..sort((a, b) => b.expenseTotal.abs().compareTo(a.expenseTotal.abs()));
+      final complete = spending.every((total) =>
+          rates.tryConvert(
+              total.expenseTotal, total.currency, targetCurrency) !=
+          null);
+      final isEstimated = rates.isStale &&
+          spending.any((total) => total.currency != targetCurrency);
       return Padding(
         padding: EdgeInsets.only(
           left: 24,
@@ -41,7 +51,9 @@ void showMultiCurrencyTotalBreakdownSheet({
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '${resolveCurrencySymbol(targetCurrency)}${formatLocalizedNumber(context, totalSpent)}',
+              complete
+                  ? '${isEstimated ? '≈ ' : ''}${formatTransactionsAmount(context, totalSpent, targetCurrency)}'
+                  : context.l10n.failedToLoad,
               style: WidgetTextStyles.roundedNumber(
                 Theme.of(context),
                 baseStyle: TextStyle(
@@ -53,13 +65,8 @@ void showMultiCurrencyTotalBreakdownSheet({
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 32),
-            ...([...currencyTypeTotals]..sort(
-                    (a, b) => b.expenseTotal.compareTo(a.expenseTotal),
-                  ))
-                .map((typeTotal) {
-              if (typeTotal.expenseTotal == 0) return const SizedBox.shrink();
-
-              final converted = rates.convert(
+            ...spending.map((typeTotal) {
+              final converted = rates.tryConvert(
                 typeTotal.expenseTotal,
                 typeTotal.currency,
                 targetCurrency,
@@ -112,23 +119,24 @@ void showMultiCurrencyTotalBreakdownSheet({
                               color: colorScheme.foreground,
                             ),
                           ),
-                          if (!isTarget)
+                          Text(
+                            formatTransactionsAmount(context,
+                                typeTotal.expenseTotal, typeTotal.currency),
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: colorScheme.foreground,
+                            ),
+                          ),
+                          if (!isTarget && converted != null)
                             Text(
-                              '≈ ${resolveCurrencySymbol(targetCurrency)}${formatLocalizedNumber(context, converted)}',
+                              '≈ ${formatTransactionsAmount(context, converted, targetCurrency)}',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: colorScheme.mutedForeground,
                               ),
                             ),
                         ],
-                      ),
-                    ),
-                    Text(
-                      '${resolveCurrencySymbol(typeTotal.currency)}${formatLocalizedNumber(context, typeTotal.expenseTotal)}',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.foreground,
                       ),
                     ),
                   ],

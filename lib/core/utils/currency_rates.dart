@@ -63,6 +63,28 @@ class CurrencyRateTable {
       rates,
     );
   }
+
+  /// A missing or invalid quote must not silently re-label a native amount.
+  double? tryConvert(double amount, String? fromCurrency, String toCurrency) {
+    if (!amount.isFinite) return null;
+    if (amount == 0) return 0;
+    final from = fromCurrency?.trim().toUpperCase();
+    final to = toCurrency.trim().toUpperCase();
+    if (from == null || from.isEmpty || to.isEmpty) return null;
+    if (from == to) return amount;
+    final fromRate = rates[from];
+    final toRate = rates[to];
+    if (fromRate == null ||
+        !fromRate.isFinite ||
+        fromRate <= 0 ||
+        toRate == null ||
+        !toRate.isFinite ||
+        toRate <= 0) {
+      return null;
+    }
+    final result = amount / fromRate * toRate;
+    return result.isFinite ? result : null;
+  }
 }
 
 class CurrencyRates {

@@ -8,6 +8,7 @@ TransactionsFeedSummary summarizeTransactionsInCurrency(
   required String targetCurrency,
   required CurrencyRateTable rates,
   String intervalGranularity = 'yearly',
+  bool roundEachRow = true,
 }) {
   final summaryEntries = entries
       .where((entry) => !_isWalletTransferFeedEntry(entry))
@@ -32,13 +33,15 @@ TransactionsFeedSummary summarizeTransactionsInCurrency(
 
     // Aggregate the same monetary units the UI can display: convert and round
     // each native row to target-currency cents before adding it to any total.
-    final convertedAbsolute = convertAmountCentsToCurrency(
-          entry.amountCents.abs(),
-          fromCurrency: sourceCurrency,
-          targetCurrency: normalizedTarget,
-          rates: rates,
-        ).abs() /
-        100.0;
+    final convertedAbsolute = roundEachRow
+        ? convertAmountCentsToCurrency(
+              entry.amountCents.abs(),
+              fromCurrency: sourceCurrency,
+              targetCurrency: normalizedTarget,
+              rates: rates,
+            ).abs() /
+            100.0
+        : rates.convert(entry.amount.abs(), sourceCurrency, normalizedTarget);
     final spendingEffect =
         convertedAbsolute * entry.effectiveSpendingMultiplier;
 
@@ -119,6 +122,7 @@ TransactionsFeedSummary? summarizeTransactionRollupsInCurrency(
   TransactionsFeedSummary summary, {
   required String targetCurrency,
   required CurrencyRateTable rates,
+  bool skipUnavailableRates = false,
 }) {
   if (summary.currencyTypeTotals.isEmpty) {
     return null;
@@ -130,26 +134,17 @@ TransactionsFeedSummary? summarizeTransactionRollupsInCurrency(
   final periodTotals = <DateTime, double>{};
   var expenseTotal = 0.0;
   var incomeTotal = 0.0;
+  double convert(double amount, String currency) => skipUnavailableRates
+      ? rates.tryConvert(amount, currency, normalizedTarget) ?? 0
+      : rates.convert(amount, currency, normalizedTarget);
 
   for (final total in summary.currencyTypeTotals) {
-    expenseTotal += rates.convert(
-      total.expenseTotal,
-      total.currency,
-      normalizedTarget,
-    );
-    incomeTotal += rates.convert(
-      total.incomeTotal,
-      total.currency,
-      normalizedTarget,
-    );
+    expenseTotal += convert(total.expenseTotal, total.currency);
+    incomeTotal += convert(total.incomeTotal, total.currency);
   }
 
   for (final category in summary.currencyCategorySummaries) {
-    final converted = rates.convert(
-      category.amount,
-      category.currency,
-      normalizedTarget,
-    );
+    final converted = convert(category.amount, category.currency);
     final current = categoryTotals[category.category] ??
         TransactionsFeedCategorySummary(
           category: category.category,
@@ -164,11 +159,7 @@ TransactionsFeedSummary? summarizeTransactionRollupsInCurrency(
 
   for (final bucket in summary.currencyYearlyPeriodTotals) {
     yearlyTotals[bucket.bucketStart] = (yearlyTotals[bucket.bucketStart] ?? 0) +
-        rates.convert(
-          bucket.amount,
-          bucket.currency,
-          normalizedTarget,
-        );
+        convert(bucket.amount, bucket.currency);
   }
 
   final sourcePeriodTotals = summary.currencyPeriodTotals.isEmpty
@@ -176,11 +167,7 @@ TransactionsFeedSummary? summarizeTransactionRollupsInCurrency(
       : summary.currencyPeriodTotals;
   for (final bucket in sourcePeriodTotals) {
     periodTotals[bucket.bucketStart] = (periodTotals[bucket.bucketStart] ?? 0) +
-        rates.convert(
-          bucket.amount,
-          bucket.currency,
-          normalizedTarget,
-        );
+        convert(bucket.amount, bucket.currency);
   }
 
   return TransactionsFeedSummary(
@@ -205,6 +192,7 @@ TransactionsFeedSummary addConvertedExpensesToSummary(
   required String targetCurrency,
   required CurrencyRateTable rates,
   String intervalGranularity = 'yearly',
+  bool roundEachRow = true,
 }) {
   if (entries.isEmpty) {
     return summary;
@@ -217,6 +205,7 @@ TransactionsFeedSummary addConvertedExpensesToSummary(
       targetCurrency: targetCurrency,
       rates: rates,
       intervalGranularity: intervalGranularity,
+      roundEachRow: roundEachRow,
     ),
   );
 }
@@ -227,6 +216,7 @@ TransactionsFeedSummary addProjectedTransactionsToSummary(
   String? targetCurrency,
   CurrencyRateTable? rates,
   String intervalGranularity = 'yearly',
+  bool roundEachRow = true,
 }) {
   if (targetCurrency == null) {
     return summary.addingExpenses(projectedEntries);
@@ -241,6 +231,7 @@ TransactionsFeedSummary addProjectedTransactionsToSummary(
     targetCurrency: targetCurrency,
     rates: rates,
     intervalGranularity: intervalGranularity,
+    roundEachRow: roundEachRow,
   );
 }
 

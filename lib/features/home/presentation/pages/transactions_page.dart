@@ -10,8 +10,8 @@ import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/widgets/widgets.dart';
+import 'package:moneko/features/home/presentation/widgets/transactions_period_summary.dart';
 import 'package:intl/intl.dart';
-import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
@@ -19,7 +19,8 @@ import 'package:moneko/features/home/presentation/utils/chart_interval_utils.dar
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_exporter.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_grouping.dart';
-import 'package:moneko/features/home/presentation/utils/transaction_row_display_entry.dart';
+import 'package:moneko/features/home/presentation/utils/transactions_amounts.dart';
+import 'package:moneko/features/home/presentation/utils/transactions_fx_coverage.dart';
 import 'package:moneko/features/home/presentation/utils/transactions_page_derived_data.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/auto_paginated_scroll.dart';
@@ -436,7 +437,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     }
 
     return shouldShowTransactionsChartSkeleton(
-      isFeedLoading: feedState.isLoading,
+      isFeedLoading: feedState.isLoading && !feedState.hasLoadedInitial,
       isMultiCurrencySelection: isMultiCurrencySelection,
       chartSourceState: chartSourceState,
       hasResolvedInitialFeedLoad: _hasResolvedInitialChartFeedLoad,
@@ -452,7 +453,9 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         _customStart != null &&
         _customEnd != null) {
       final locale = Localizations.localeOf(context).toString();
-      final formatter = DateFormat('MMM d', locale);
+      final formatter = _customStart!.year == _customEnd!.year
+          ? DateFormat.MMMd(locale)
+          : DateFormat.yMMMd(locale);
       final startLabel = formatter.format(_customStart!);
       final endLabel = formatter.format(_customEnd!);
       return startLabel == endLabel ? startLabel : '$startLabel - $endLabel';
@@ -562,33 +565,11 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
 
-    final shouldConvertUpcoming = (selectedCurrencies?.length ?? 0) > 1;
-    final targetCurrency = filterState.selectedCurrency ?? 'USD';
-    final rateTable = shouldConvertUpcoming
-        ? ref.watch(currencyRateTableProvider).valueOrNull ??
-            const CurrencyRateTable(
-              baseCurrency: 'USD',
-              rates: CurrencyRates.rates,
-              isStale: true,
-            )
-        : null;
-    final displayAmount = shouldConvertUpcoming
-        ? convertAmountCentsToCurrency(
-              (upcoming.transaction.amount * 100).round(),
-              fromCurrency: upcoming.transaction.currency.trim().toUpperCase(),
-              targetCurrency: targetCurrency,
-              rates: rateTable!,
-            ) /
-            100.0
-        : null;
-
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         child: UpcomingRecurringBanner(
           upcoming: upcoming,
-          displayAmount: displayAmount,
-          displayCurrency: shouldConvertUpcoming ? targetCurrency : null,
           onTap: () => _openRecurringTransactionEditor(upcoming.transaction),
         ),
       ),
@@ -681,17 +662,25 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     _activeFeedQuery = feedQuery;
 
     final feedState = ref.watch(transactionsFeedProvider(feedQuery));
-    final isMultiCurrencySelection = (selectedCurrencies?.length ?? 0) > 1;
-    final rateTable = ref.watch(currencyRateTableProvider).valueOrNull ??
-        const CurrencyRateTable(
-          baseCurrency: 'USD',
-          rates: CurrencyRates.rates,
-        );
-    final convertedRollupChartSummary = isMultiCurrencySelection
+    final displayCurrency =
+        feedQuery.normalizedCurrency?.toUpperCase() ?? 'USD';
+    final shouldConvertChart = (feedQuery.normalizedCurrencies
+                ?.any((currency) => currency != displayCurrency) ??
+            (feedState.summary.transactionCount > 0)) ||
+        feedState.summary.currencyTypeTotals
+            .any((row) => row.currency.trim().toUpperCase() != displayCurrency);
+    final ratesState = ref.watch(currencyRateTableProvider);
+    final rateTable = ratesState.valueOrNull ??
+        const CurrencyRateTable(baseCurrency: 'USD', rates: {});
+    final isFxLoading = ratesState.valueOrNull == null && ratesState.isLoading;
+    final fxCoverage = TransactionsFxCoverage(rateTable, displayCurrency)
+      ..checkRollups(feedState.summary);
+    final convertedRollupChartSummary = shouldConvertChart
         ? summarizeTransactionRollupsInCurrency(
             feedState.summary,
-            targetCurrency: selectedCurrency ?? 'USD',
+            targetCurrency: displayCurrency,
             rates: rateTable,
+            skipUnavailableRates: true,
           )
         : null;
     _baseExpenses = feedState.items
@@ -701,12 +690,12 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         range['from']!.year == range['to']!.year &&
         range['from']!.month == range['to']!.month;
     final shouldLoadFilteredActualExpenses = shouldLoadCompleteGroupTotals ||
-        (isMultiCurrencySelection && convertedRollupChartSummary == null);
+        (shouldConvertChart && convertedRollupChartSummary == null);
     final filteredActualExpensesState = shouldLoadFilteredActualExpenses
         ? ref.watch(transactionsFeedAllItemsProvider(feedQuery))
         : null;
     final chartSourceState =
-        isMultiCurrencySelection && convertedRollupChartSummary == null
+        shouldConvertChart && convertedRollupChartSummary == null
             ? filteredActualExpensesState
             : null;
     final completeActualExpensesState =
@@ -751,26 +740,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       userNow: userNow,
       projectedRecurringExpenses: projectedRecurringForDisplay,
     );
-    final displayFilteredExpenses = isMultiCurrencySelection
-        ? convertTransactionsToCurrency(
-            derivedData.filteredExpenses,
-            targetCurrency: selectedCurrency ?? 'USD',
-            rates: rateTable,
-          )
-        : derivedData.filteredExpenses;
-    final displayDerivedData = isMultiCurrencySelection
-        ? TransactionsPageDerivedData(
-            filteredExpenses: displayFilteredExpenses,
-            categories: derivedData.categories,
-            monthGroups: groupTransactionsByMonth(
-              displayFilteredExpenses,
-              financialMonthStartDay: financialMonthStartDay,
-            ),
-          )
-        : derivedData;
-    final originalExpenseById = {
-      for (final expense in derivedData.filteredExpenses) expense.id: expense,
-    };
     final completeGroupTotals = completeActualExpenses == null
         ? const CompleteTransactionGroupTotals()
         : () {
@@ -795,16 +764,9 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 selectedHouseholdId: householdScope.selectedHouseholdId,
               ),
             );
-            final completeDisplayExpenses = isMultiCurrencySelection
-                ? convertTransactionsToCurrency(
-                    completeDerivedData.filteredExpenses,
-                    targetCurrency: selectedCurrency ?? 'USD',
-                    rates: rateTable,
-                  )
-                : completeDerivedData.filteredExpenses;
             return buildCompleteTransactionGroupTotals(
               groupTransactionsByMonth(
-                completeDisplayExpenses,
+                completeDerivedData.filteredExpenses,
                 financialMonthStartDay: financialMonthStartDay,
               ),
             );
@@ -815,8 +777,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     );
 
     final chartActualExpenses = chartSourceState?.valueOrNull;
-    final chartExpenses = isMultiCurrencySelection &&
-            chartActualExpenses != null
+    final chartExpenses = shouldConvertChart && chartActualExpenses != null
         ? deriveTransactionsPageData(
             TransactionsPageFilterInput(
               baseExpenses: chartActualExpenses,
@@ -841,13 +802,14 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
     final intervalGranularity =
         feedQuery.normalizedSummaryIntervalGranularity ?? 'yearly';
-    final actualChartSummary = isMultiCurrencySelection
+    final actualChartSummary = shouldConvertChart
         ? convertedRollupChartSummary ??
             summarizeTransactionsInCurrency(
-              chartExpenses,
-              targetCurrency: selectedCurrency ?? 'USD',
+              fxCoverage.convertibleRows(chartExpenses),
+              targetCurrency: displayCurrency,
               rates: rateTable,
               intervalGranularity: intervalGranularity,
+              roundEachRow: false,
             )
         : feedState.summary;
     final projectedChartExpenses = derivedData.filteredExpenses
@@ -857,10 +819,11 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         .toList(growable: false);
     final chartSummary = addProjectedTransactionsToSummary(
       actualChartSummary,
-      projectedChartExpenses,
-      targetCurrency: selectedCurrency ?? 'USD',
+      fxCoverage.convertibleRows(projectedChartExpenses),
+      targetCurrency: displayCurrency,
       rates: rateTable,
       intervalGranularity: intervalGranularity,
+      roundEachRow: false,
     );
     final isRecurringDedupeLoading = projectedRecurringExpenses.isNotEmpty &&
         recurringActualExpenses == null &&
@@ -869,7 +832,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         _shouldShowChartSkeleton(
           feedQuery: feedQuery,
           feedState: feedState,
-          isMultiCurrencySelection: isMultiCurrencySelection,
+          isMultiCurrencySelection: shouldConvertChart,
           chartSourceState: chartSourceState,
         );
     final isChartSourceError = (chartSourceState?.valueOrNull == null &&
@@ -886,8 +849,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       feedQuery: feedQuery,
       feedState: feedState,
       derivedData: derivedData,
-      displayDerivedData: displayDerivedData,
-      originalExpenseById: originalExpenseById,
+      fxCoverage: fxCoverage,
+      isFxLoading: isFxLoading,
       groupCompleteness: groupCompleteness,
       completeGroupTotals: completeGroupTotals,
       shouldSuppressHeaderTotals: shouldSuppressHeaderTotals,
@@ -923,8 +886,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     required TransactionsFeedQuery feedQuery,
     required TransactionsFeedState feedState,
     required TransactionsPageDerivedData derivedData,
-    required TransactionsPageDerivedData displayDerivedData,
-    required Map<String, ExpenseEntry> originalExpenseById,
+    required TransactionsFxCoverage fxCoverage,
+    required bool isFxLoading,
     required TransactionGroupCompleteness groupCompleteness,
     required CompleteTransactionGroupTotals completeGroupTotals,
     required bool shouldSuppressHeaderTotals,
@@ -939,24 +902,45 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     required bool shouldShowCurrencyFlag,
   }) {
     final expensesToExport = derivedData.filteredExpenses;
-    final renderResult = _resolveTransactionRenderItems(displayDerivedData);
+    final renderResult = _resolveTransactionRenderItems(derivedData);
     final visibleListItems = renderResult.items;
     final visibleListItemIndexByKey = renderResult.indexByKey;
     final isInitialTransactionsLoad =
         feedState.isLoading && !feedState.hasLoadedInitial;
+    final hasSummaryError = isChartSourceError ||
+        (!feedState.hasLoadedInitial && feedState.error != null);
+    final hasResolvedSummary =
+        feedState.hasLoadedInitial && !isChartSourceLoading && !hasSummaryError;
+    final spendingCharts = selectedType == 'income'
+        ? const SizedBox.shrink()
+        : _buildSpendingCharts(
+            colorScheme,
+            chartSummary,
+            intervalGranularity:
+                feedQuery.normalizedSummaryIntervalGranularity ?? 'yearly',
+            currency: fxCoverage.target,
+            estimated: fxCoverage.rates.isStale && fxCoverage.spendingUsesFx,
+            isLoading: (!hasResolvedSummary && !hasSummaryError) ||
+                (hasResolvedSummary &&
+                    fxCoverage.chartUnavailable &&
+                    isFxLoading),
+            hasError: hasSummaryError ||
+                (hasResolvedSummary &&
+                    fxCoverage.chartUnavailable &&
+                    !isFxLoading),
+          );
 
-    // Prepare Filter Menu Items
+    String typeLabel(String type) => switch (type) {
+          'expense' => context.l10n.expenses,
+          'income' => context.l10n.income,
+          _ => context.l10n.all,
+        };
+
     final filterItems = <AdaptivePopupMenuItem>[
-      // Type Options
       ...['all', 'expense', 'income'].map((type) {
         final isSelected = selectedType == type;
-        final label = type == 'all'
-            ? context.l10n.all
-            : type == 'expense'
-                ? context.l10n.expenses
-                : context.l10n.income;
         return AdaptivePopupMenuItem(
-          label: 'Type: $label',
+          label: '${context.l10n.type}: ${typeLabel(type)}',
           icon: isSelected
               ? (PlatformInfo.isIOS26OrHigher() ? 'checkmark' : Icons.check)
               : null,
@@ -1015,24 +999,29 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                             });
                           },
                         ),
-                      AdaptivePopupMenuButton.widget(
-                        items: filterItems,
-                        onSelected: (index, item) async {
-                          final value = item.value as String;
-                          if (value.startsWith('type_')) {
-                            setState(() => selectedType = value.substring(5));
-                          } else if (value == 'category_filter') {
-                            _showFilterSheet(
-                              context,
-                              colorScheme,
-                              availableCategories,
-                            );
-                          }
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 0),
-                          child: Icon(Icons.filter_list_rounded,
-                              color: colorScheme.foreground),
+                      Semantics(
+                        button: true,
+                        label: context.l10n.type,
+                        value: typeLabel(selectedType),
+                        child: AdaptivePopupMenuButton.widget(
+                          items: filterItems,
+                          onSelected: (index, item) async {
+                            final value = item.value as String;
+                            if (value.startsWith('type_')) {
+                              setState(() => selectedType = value.substring(5));
+                            } else if (value == 'category_filter') {
+                              _showFilterSheet(
+                                context,
+                                colorScheme,
+                                availableCategories,
+                              );
+                            }
+                          },
+                          child: SizedBox.square(
+                            dimension: 48,
+                            child: Icon(Icons.filter_list_rounded,
+                                color: colorScheme.foreground),
+                          ),
                         ),
                       ),
                       IconButton(
@@ -1071,7 +1060,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     child: Container(
-                      height: 42,
+                      constraints: const BoxConstraints(minHeight: 48),
                       decoration: BoxDecoration(
                         color: colorScheme.card,
                         borderRadius: BorderRadius.circular(10),
@@ -1112,42 +1101,36 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   child: _buildDateFilterChips(colorScheme),
                 ),
 
-                // Chart Display
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        _buildChart(
-                          colorScheme,
-                          chartSummary,
-                          intervalGranularity:
-                              feedQuery.normalizedSummaryIntervalGranularity ??
-                                  'yearly',
-                          isLoading: isChartSourceLoading,
-                        ),
-                        if (isChartSourceError)
-                          Positioned.fill(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: colorScheme.card.withValues(alpha: 0.92),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  context
-                                      .l10n.failedToLoadHouseholdTransactions,
-                                  style: TextStyle(
-                                    color: colorScheme.destructive,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    child: TransactionsPeriodSummary(
+                      selectedType: selectedType,
+                      periodLabel: _selectedPeriodLabel(context),
+                      summary: hasResolvedSummary ? chartSummary : null,
+                      currencyCode: fxCoverage.target,
+                      hasError: hasSummaryError,
+                      incomeUnavailable: fxCoverage.incomeUnavailable,
+                      spendingUnavailable: fxCoverage.spendingUnavailable,
+                      isFxLoading: isFxLoading,
+                      incomeEstimated:
+                          fxCoverage.rates.isStale && fxCoverage.incomeUsesFx,
+                      spendingEstimated:
+                          fxCoverage.rates.isStale && fxCoverage.spendingUsesFx,
                     ),
                   ),
+                ),
+
+                // Spending breakdown and trends are not income views.
+                SliverToBoxAdapter(
+                  child: MediaQuery.disableAnimationsOf(context)
+                      ? spendingCharts
+                      : AnimatedSize(
+                          alignment: Alignment.topCenter,
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
+                          child: spendingCharts,
+                        ),
                 ),
 
                 // Transactions List Groups
@@ -1206,6 +1189,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                             colorScheme,
                             key: ValueKey(item.key),
                             preferredTimezone: contact?.preferredTimezone,
+                            fxCoverage: fxCoverage,
+                            isFxLoading: isFxLoading,
                             isTotalComplete: !shouldSuppressHeaderTotals &&
                                 groupCompleteness.isDayComplete(
                                   item.dayGroup!.date,
@@ -1214,11 +1199,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                           );
                         }
 
-                        final displayExpense =
-                            resolveTransactionRowDisplayEntry(
-                          item.expense!,
-                          originalExpenseById,
-                        );
+                        final displayExpense = item.expense!;
                         return _buildTransactionRow(
                           context,
                           displayExpense,
@@ -1299,6 +1280,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     ColorScheme colorScheme, {
     Key? key,
     required String? preferredTimezone,
+    required TransactionsFxCoverage fxCoverage,
+    required bool isFxLoading,
     bool isTotalComplete = true,
     DayTransactionGroup? totalOverrideGroup,
   }) {
@@ -1314,48 +1297,42 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       dateLabel = context.l10n.yesterday;
     } else {
       final locale = Localizations.localeOf(context).toString();
-      dateLabel = DateFormat('MMM d', locale).format(date);
+      dateLabel = DateFormat.MMMd(locale).format(date);
     }
 
-    final totalGroup = totalOverrideGroup ?? group;
-    final selectedCurrency =
-        ref.read(homeFilterProvider).selectedCurrency?.toUpperCase();
-    final currencies = totalGroup.expenses
-        .map((expense) => expense.currency?.toUpperCase())
-        .where((currency) => currency != null && currency.isNotEmpty)
-        .cast<String>()
-        .toSet();
-
-    String? totalString;
-    final total = resolveDayTransactionHeaderTotal(totalGroup);
-    if (!isTotalComplete && totalOverrideGroup == null) {
-      totalString = null;
-    } else if (currencies.length > 1) {
-      totalString = context.l10n.multipleCurrencies;
-    } else if (selectedCurrency != null) {
-      final totalFormatted = formatLocalizedNumber(context, total.abs());
-      final symbol = resolveCurrencySymbol(selectedCurrency);
-      totalString = '${total < 0 ? '-' : ''}$symbol$totalFormatted';
-    } else if (currencies.length == 1) {
-      final currency = currencies.first;
-      final totalFormatted = formatLocalizedNumber(context, total.abs());
-      final symbol = resolveCurrencySymbol(currency);
-      totalString = '${total < 0 ? '-' : ''}$symbol$totalFormatted';
-    }
+    final hasFullGroup = isTotalComplete || totalOverrideGroup != null;
+    final entries = (totalOverrideGroup ?? group).expenses;
+    final total = hasFullGroup
+        ? convertedTransactionDayNet(
+            entries, fxCoverage.rates, fxCoverage.target)
+        : null;
+    final approximate = fxCoverage.rates.isStale &&
+        entries.any((entry) =>
+            !entry.id.startsWith('transfer:') &&
+            entry.amount != 0 &&
+            (entry.countsTowardIncome || entry.spendingEffect != 0) &&
+            entry.currency?.trim().toUpperCase() != fxCoverage.target);
+    final prefix = approximate ? '≈ ' : '';
+    final totalString = total != null
+        ? '$prefix${formatTransactionsAmount(context, total, fxCoverage.target)}'
+        : hasFullGroup && !isFxLoading
+            ? context.l10n.failedToLoad
+            : null;
 
     return Padding(
       key: key,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
       child: Row(
         children: [
-          Text(
+          Flexible(
+              child: Text(
             dateLabel,
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
               color: colorScheme.mutedForeground,
             ),
-          ),
+          )),
           const SizedBox(width: 8),
           Expanded(
             child: Container(
@@ -1365,14 +1342,19 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           ),
           if (totalString != null) ...[
             const SizedBox(width: 8),
-            Text(
+            Flexible(
+                child: Text(
               totalString,
+              textAlign: TextAlign.end,
+              semanticsLabel: total == null
+                  ? null
+                  : '$prefix${formatTransactionsAmount(context, total, fxCoverage.target, useCurrencyCode: true)}',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: colorScheme.mutedForeground,
               ),
-            ),
+            )),
           ],
         ],
       ),
@@ -1529,23 +1511,19 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   Widget _buildDateFilterChips(ColorScheme colorScheme) {
     return Padding(
       padding: const EdgeInsets.only(top: 8.0),
-      child: SizedBox(
-        height: 35,
-        child: SingleChildScrollView(
-          key: _dateFilterScrollViewKey,
-          controller: _dateFilterScrollController,
-          scrollDirection: Axis.horizontal,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                for (final filter in _dateFilterOptions) ...[
-                  _buildDateFilterChip(colorScheme, filter),
-                  if (filter != _dateFilterOptions.last)
-                    const SizedBox(width: 8),
-                ],
+      child: SingleChildScrollView(
+        key: _dateFilterScrollViewKey,
+        controller: _dateFilterScrollController,
+        scrollDirection: Axis.horizontal,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              for (final filter in _dateFilterOptions) ...[
+                _buildDateFilterChip(colorScheme, filter),
+                if (filter != _dateFilterOptions.last) const SizedBox(width: 8),
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -1563,66 +1541,120 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         _customStart != null &&
         _customEnd != null &&
         isSelected) {
-      final fmt = DateFormat('MMM d');
-      label = '${fmt.format(_customStart!)} – ${fmt.format(_customEnd!)}';
+      label = _selectedPeriodLabel(context);
     } else {
       label = filter.getLabel(context);
     }
 
-    return GestureDetector(
+    return Semantics(
       key: _dateFilterChipKeys[filter],
-      onTap: () async {
-        if (filter == DateRangeFilter.custom) {
-          final result = await showDateRangePicker(
-            context: context,
-            firstDate: DateTime(2000),
-            lastDate: effectiveNow(
-              preferredTimezone:
-                  ref.read(analyticsProvider).contact?.preferredTimezone,
-            ),
-            initialDateRange: _customStart != null && _customEnd != null
-                ? DateTimeRange(start: _customStart!, end: _customEnd!)
-                : null,
-          );
-          if (result != null) {
+      selected: isSelected,
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () async {
+          if (filter == DateRangeFilter.custom) {
+            final result = await showDateRangePicker(
+              context: context,
+              firstDate: DateTime(2000),
+              lastDate: effectiveNow(
+                preferredTimezone:
+                    ref.read(analyticsProvider).contact?.preferredTimezone,
+              ),
+              initialDateRange: _customStart != null && _customEnd != null
+                  ? DateTimeRange(start: _customStart!, end: _customEnd!)
+                  : null,
+            );
+            if (!mounted) return;
+            if (result != null) {
+              setState(() {
+                _selectedDateFilter = DateRangeFilter.custom;
+                _customStart = result.start;
+                _customEnd = result.end;
+              });
+              unawaited(_persistDateFilterPreference());
+            }
+          } else {
             setState(() {
-              _selectedDateFilter = DateRangeFilter.custom;
-              _customStart = result.start;
-              _customEnd = result.end;
+              _selectedDateFilter = filter;
+              _customStart = null;
+              _customEnd = null;
             });
             unawaited(_persistDateFilterPreference());
           }
-        } else {
-          setState(() {
-            _selectedDateFilter = filter;
-            _customStart = null;
-            _customEnd = null;
-          });
-          unawaited(_persistDateFilterPreference());
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? colorScheme.primary : colorScheme.card,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected
-                ? colorScheme.primary
-                : colorScheme.border.withValues(alpha: 0.4),
+        },
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: isSelected ? colorScheme.primary : colorScheme.card,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isSelected
+                  ? colorScheme.primary
+                  : colorScheme.border.withValues(alpha: 0.4),
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+              color: isSelected
+                  ? colorScheme.primaryForeground
+                  : colorScheme.foreground,
+            ),
           ),
         ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-            color: isSelected
-                ? colorScheme.primaryForeground
-                : colorScheme.foreground,
+      ),
+    );
+  }
+
+  Widget _buildSpendingCharts(
+    ColorScheme colorScheme,
+    TransactionsFeedSummary summary, {
+    required String intervalGranularity,
+    required String currency,
+    required bool estimated,
+    required bool isLoading,
+    required bool hasError,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Stack(
+        children: [
+          ExcludeSemantics(
+            excluding: hasError || isLoading,
+            child: IgnorePointer(
+              ignoring: hasError || isLoading,
+              child: _buildChart(
+                colorScheme,
+                summary,
+                intervalGranularity: intervalGranularity,
+                currency: currency,
+                estimated: estimated,
+                isLoading: isLoading,
+              ),
+            ),
           ),
-        ),
+          if (hasError)
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colorScheme.card.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Center(
+                  child: Text(
+                    context.l10n.failedToLoad,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: colorScheme.destructive),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1631,9 +1663,28 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     ColorScheme colorScheme,
     TransactionsFeedSummary summary, {
     required String intervalGranularity,
+    required String currency,
+    required bool estimated,
     required bool isLoading,
   }) {
-    const pageHeights = [420.0, 280.0, 280.0];
+    final largeText = MediaQuery.textScalerOf(context).scale(16) >= 24;
+    final pageHeights = [
+      TransactionsPieChart.contentHeight(largeText) + 24,
+      280.0,
+      280.0
+    ];
+    final l10n = context.l10n;
+    final chartLabels = [
+      l10n.spendingBreakdown,
+      l10n.spendingTrend,
+      l10n.spending
+    ];
+    final hasPeriodTotals = summary.periodTotals.isNotEmpty;
+    final periods =
+        hasPeriodTotals ? summary.periodTotals : summary.yearlyPeriodTotals;
+    final granularity = hasPeriodTotals ? intervalGranularity : 'yearly';
+    String displayAmount(double amount) =>
+        '${estimated ? '≈ ' : ''}${formatTransactionsAmount(context, amount, currency)}';
 
     return Container(
       decoration: BoxDecoration(
@@ -1668,31 +1719,30 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               switch (index) {
                 case 0:
                   return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: _buildPieChart(colorScheme, summary, isLoading),
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: _buildPieChart(
+                        colorScheme, summary, isLoading, currency, estimated),
                   );
                 case 1:
                   return Padding(
-                    padding: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsetsDirectional.only(end: 8),
                     child: _buildLineChart(
                       colorScheme,
-                      summary.periodTotals.isEmpty
-                          ? summary.yearlyPeriodTotals
-                          : summary.periodTotals,
-                      intervalGranularity,
+                      periods,
+                      granularity,
                       isLoading,
+                      displayAmount,
                     ),
                   );
                 default:
                   return Padding(
-                    padding: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsetsDirectional.only(end: 8),
                     child: _buildBarChart(
                       colorScheme,
-                      summary.periodTotals.isEmpty
-                          ? summary.yearlyPeriodTotals
-                          : summary.periodTotals,
-                      intervalGranularity,
+                      periods,
+                      granularity,
                       isLoading,
+                      displayAmount,
                     ),
                   );
               }
@@ -1702,29 +1752,37 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           // Carousel indicators
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(3, (index) {
-              return GestureDetector(
-                onTap: () {
-                  _chartPageController.animateToPage(
-                    index,
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOut,
-                  );
-                },
-                child: Container(
-                  width: currentChartIndex == index ? 24 : 8,
-                  height: 8,
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                  decoration: BoxDecoration(
-                    color: currentChartIndex == index
-                        ? colorScheme.primary
-                        : colorScheme.muted,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
+            children: List.generate(chartLabels.length, (index) {
+              return Semantics(
+                selected: currentChartIndex == index,
+                child: IconButton(
+                  tooltip: chartLabels[index],
+                  color: currentChartIndex == index
+                      ? colorScheme.primary
+                      : colorScheme.foreground,
+                  onPressed: () {
+                    if (!_chartPageController.hasClients) return;
+                    if (MediaQuery.disableAnimationsOf(context)) {
+                      _chartPageController.jumpToPage(index);
+                    } else {
+                      _chartPageController.animateToPage(
+                        index,
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.easeInOut,
+                      );
+                    }
+                  },
+                  icon: Icon([
+                    Icons.donut_small_rounded,
+                    Icons.show_chart_rounded,
+                    Icons.bar_chart_rounded,
+                  ][index]),
                 ),
               );
             }),
           ),
+          if (!isLoading && currentChartIndex != 0 && periods.isNotEmpty)
+            _buildChartDetails(periods, granularity, displayAmount),
         ],
       ),
     );
@@ -1734,6 +1792,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     ColorScheme colorScheme,
     TransactionsFeedSummary summary,
     bool isLoading,
+    String currency,
+    bool estimated,
   ) {
     final categorySummaries = summary.categorySummaries
         .map(
@@ -1751,7 +1811,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       child: TransactionsPieChart(
         colorScheme: colorScheme,
         expenses: const <ExpenseEntry>[],
-        selectedCurrency: ref.watch(homeFilterProvider).selectedCurrency,
+        selectedCurrency: currency,
+        isEstimated: estimated,
         periodLabel: _selectedPeriodLabel(context),
         categorySummariesOverride: categorySummaries,
         totalSpentOverride: summary.expenseTotal,
@@ -1767,16 +1828,37 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   String _formatYAxisValue(double value) =>
       formatLocalizedCompactNumber(context, value);
 
+  Widget _buildChartDetails(Map<DateTime, double> periods, String granularity,
+      String Function(double) displayAmount) {
+    final dates = periods.keys.toList()..sort();
+    var cumulative = 0.0;
+    return ExpansionTile(
+      key: const PageStorageKey<String>('transactions-spending-chart-details'),
+      title: Text(context.l10n.details),
+      childrenPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final date in dates)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text('${_formatChartPeriod(date, granularity)} · '
+                '${displayAmount(currentChartIndex == 1 ? cumulative += periods[date]! : periods[date]!)}'),
+          ),
+      ],
+    );
+  }
+
   String _formatChartPeriod(DateTime date, String intervalGranularity) {
+    final locale = Localizations.localeOf(context).toString();
     switch (intervalGranularity) {
       case 'daily':
       case 'weekly':
-        return DateFormat('MMM d, yy').format(date);
+        return DateFormat.yMMMd(locale).format(date);
       case 'monthly':
-        return DateFormat('MMM yy').format(date);
+        return DateFormat.yMMM(locale).format(date);
       case 'yearly':
       default:
-        return date.year.toString();
+        return DateFormat.y(locale).format(date);
     }
   }
 
@@ -1785,6 +1867,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     Map<DateTime, double> periodTotals,
     String chartIntervalType,
     bool isLoading,
+    String Function(double) displayAmount,
   ) {
     var sortedDates = periodTotals.keys.toList()..sort();
     var isEmptyChart = false;
@@ -1831,7 +1914,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   if (index < 0 || index >= sortedDates.length) return null;
                   return LineTooltipItem(
                     '${_formatChartPeriod(sortedDates[index], chartIntervalType)}\n'
-                    '${formatLocalizedNumber(context, cumulativeData[index].y)}',
+                    '${displayAmount(cumulativeData[index].y)}',
                     TextStyle(color: colorScheme.foreground),
                   );
                 }).toList(),
@@ -1933,8 +2016,12 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 ),
               ),
             ],
-            minY: 0,
-            maxY: cumulative > 0 ? (cumulative * 1.25).ceilToDouble() : 100,
+            minY: cumulativeData.fold(0.0, (minY, spot) => min(minY, spot.y)) *
+                1.25,
+            maxY: max(
+                1.0,
+                cumulativeData.fold(0.0, (maxY, spot) => max(maxY, spot.y)) *
+                    1.25),
           ),
         ),
       ),
@@ -1946,6 +2033,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     Map<DateTime, double> periodTotals,
     String chartIntervalType,
     bool isLoading,
+    String Function(double) displayAmount,
   ) {
     final periodDates = <String, DateTime>{};
     final periodLabels = <String, double>{};
@@ -1987,6 +2075,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
     final maxValue =
         barData.periodTotals.values.reduce((a, b) => a > b ? a : b);
+    final minValue = barData.periodTotals.values.fold(0.0, min);
 
     // Calculate dynamic Y-axis max and interval to prevent overlapping
     double chartMaxY;
@@ -2019,6 +2108,9 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       chartMaxY = interval * 5;
     }
 
+    if (minValue < 0) interval = max(interval, -minValue / 5);
+    final chartMinY = (minValue / interval).floor() * interval;
+
     return Skeletonizer(
       enabled: isLoading,
       child: Padding(
@@ -2039,14 +2131,14 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   final period = barData.sortedPeriods[group.x];
                   return BarTooltipItem(
                     '$period\n'
-                    '${formatLocalizedNumber(context, barData.periodTotals[period]!)}',
+                    '${displayAmount(barData.periodTotals[period]!)}',
                     TextStyle(color: colorScheme.foreground),
                   );
                 },
               ),
             ),
             alignment: BarChartAlignment.spaceAround,
-            minY: 0,
+            minY: chartMinY,
             maxY: chartMaxY,
             barGroups: barData.sortedPeriods.asMap().entries.map((entry) {
               final index = entry.key;
@@ -2062,8 +2154,10 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                         ? colorScheme.muted.withValues(alpha: 0.44)
                         : colorScheme.success,
                     width: 40,
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(4)),
+                    borderRadius: value < 0
+                        ? const BorderRadius.vertical(
+                            bottom: Radius.circular(4))
+                        : const BorderRadius.vertical(top: Radius.circular(4)),
                   ),
                 ],
               );
@@ -2298,6 +2392,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                           date: displayDateTime,
                           amount: expense.amount,
                           currency: expense.currency ?? 'USD',
+                          useLocalizedAmount: true,
                           isIncome: isIncome,
                           showYouLabel: isYou,
                           showRecurringChip:
@@ -2645,6 +2740,7 @@ class _ExpandablePageViewState extends State<_ExpandablePageView> {
       child: SizedBox(
         height: widget.pageHeights[widget.currentPage],
         child: PageView.builder(
+          key: const PageStorageKey('transactions-spending-chart'),
           controller: widget.controller,
           onPageChanged: widget.onPageChanged,
           itemCount: widget.itemCount,

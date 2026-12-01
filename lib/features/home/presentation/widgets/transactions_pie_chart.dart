@@ -11,13 +11,17 @@ import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/features/home/presentation/pages/category_details_page.dart';
 import 'package:moneko/features/home/presentation/widgets/multi_currency_total_breakdown_sheet.dart';
 import 'package:moneko/features/utils/currency.dart';
-import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
+import 'package:moneko/features/home/presentation/utils/transactions_amounts.dart';
 
 class TransactionsPieChart extends ConsumerStatefulWidget {
+  static double contentHeight(bool largeText) =>
+      (largeText ? 270 : 240) + 32 + _legendHeight(largeText);
+
+  static double _legendHeight(bool largeText) => largeText ? 166 : 136;
   final ColorScheme colorScheme;
   final List<ExpenseEntry> expenses;
   final String? selectedCurrency;
@@ -30,6 +34,7 @@ class TransactionsPieChart extends ConsumerStatefulWidget {
   final DateTime? initialStartDate;
   final DateTime? initialEndDate;
   final bool isLoading;
+  final bool isEstimated;
 
   const TransactionsPieChart({
     super.key,
@@ -45,6 +50,7 @@ class TransactionsPieChart extends ConsumerStatefulWidget {
     this.initialStartDate,
     this.initialEndDate,
     this.isLoading = false,
+    this.isEstimated = false,
   });
 
   @override
@@ -195,10 +201,8 @@ class _TransactionsPieChartState extends ConsumerState<TransactionsPieChart> {
         : null;
 
     final currencyCode = widget.selectedCurrency ?? 'USD';
-    final symbol = resolveCurrencySymbol(currencyCode);
-
-    String displayAmount(double amount) =>
-        '$symbol${formatLocalizedNumber(context, amount)}';
+    String displayAmount(double amount, {bool speakCurrency = false}) =>
+        '${widget.isEstimated ? '≈ ' : ''}${formatTransactionsAmount(context, amount, currencyCode, useCurrencyCode: speakCurrency)}';
 
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
     return MonekoTextScale(
@@ -289,6 +293,9 @@ class _TransactionsPieChartState extends ConsumerState<TransactionsPieChart> {
                                   fit: BoxFit.scaleDown,
                                   child: Text(
                                     displayAmount(selected.amount),
+                                    semanticsLabel: displayAmount(
+                                        selected.amount,
+                                        speakCurrency: true),
                                     style: WidgetTextStyles.roundedNumber(
                                       Theme.of(context),
                                       baseStyle: TextStyle(
@@ -341,6 +348,8 @@ class _TransactionsPieChartState extends ConsumerState<TransactionsPieChart> {
                                     fit: BoxFit.scaleDown,
                                     child: Text(
                                       displayAmount(totalSpent),
+                                      semanticsLabel: displayAmount(totalSpent,
+                                          speakCurrency: true),
                                       style: WidgetTextStyles.roundedNumber(
                                         Theme.of(context),
                                         baseStyle: TextStyle(
@@ -371,10 +380,10 @@ class _TransactionsPieChartState extends ConsumerState<TransactionsPieChart> {
             const SizedBox(height: 32),
             // Legend Cards
             if (!hasData && !widget.isLoading)
-              const SizedBox(height: 120)
+              SizedBox(height: TransactionsPieChart._legendHeight(isLargeText))
             else
               SizedBox(
-                height: isLargeText ? 144 : 120,
+                height: TransactionsPieChart._legendHeight(isLargeText),
                 child: ListView.separated(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -524,7 +533,8 @@ class _TransactionsPieChartState extends ConsumerState<TransactionsPieChart> {
                                                     currencyCode,
                                                     context: context),
                                                 semanticsLabel: displayAmount(
-                                                    category.amount),
+                                                    category.amount,
+                                                    speakCurrency: true),
                                                 style: TextStyle(
                                                   fontSize: 16,
                                                   fontWeight: FontWeight.w700,
@@ -555,7 +565,8 @@ class _TransactionsPieChartState extends ConsumerState<TransactionsPieChart> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${percent.toStringAsFixed(0)}% OF TOTAL',
+                              formatTransactionsChartShare(
+                                  context, percent / 100),
                               style: TextStyle(
                                 fontSize: 9,
                                 fontWeight: FontWeight.w600,

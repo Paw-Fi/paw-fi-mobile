@@ -12,10 +12,12 @@ import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/currency_flags.dart';
 import 'package:moneko/core/utils/intl_locale.dart';
+import 'package:moneko/features/home/presentation/utils/transactions_amounts.dart';
 import 'package:moneko/shared/widgets/transaction_category_avatar.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
 
 class TransactionListTile extends StatelessWidget {
+  final bool useLocalizedAmount;
   final String category;
   final String title;
   final String? description;
@@ -65,6 +67,7 @@ class TransactionListTile extends StatelessWidget {
     this.merchantStructuredName,
     this.merchantName,
     this.useCustomCategoryStyleOverrides = true,
+    this.useLocalizedAmount = false,
   });
 
   String? _formatDate(BuildContext context, DateTime date) {
@@ -124,7 +127,10 @@ class TransactionListTile extends StatelessWidget {
     final normalizedAmount = double.parse(formatAmount(amount.abs()));
     final localizedNumber = formatLocalizedNumber(context, normalizedAmount);
     final currencySymbol = resolveCurrencySymbol(currency);
-    final formattedAmount = '$sign$currencySymbol$localizedNumber';
+    final nativeAmount = isIncome ? amount.abs() : -amount.abs();
+    final formattedAmount = useLocalizedAmount
+        ? '${isIncome && nativeAmount != 0 ? '+' : ''}${formatTransactionsAmount(context, nativeAmount, currency)}'
+        : '$sign$currencySymbol$localizedNumber';
     final trimmedDescription = description?.trim() ?? '';
     final trimmedTitle = title.trim();
     final displayTitle = trimmedDescription.isNotEmpty
@@ -279,6 +285,10 @@ class TransactionListTile extends StatelessWidget {
       children: [
         Text(
           formattedAmount,
+          semanticsLabel: useLocalizedAmount
+              ? formatTransactionsAmount(context, nativeAmount, currency,
+                  useCurrencyCode: true)
+              : null,
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.bold,
@@ -337,23 +347,45 @@ class TransactionListTile extends StatelessWidget {
                     const SizedBox(height: 2),
                     subtitleNode,
                   ],
+                  if (useLocalizedAmount) ...[
+                    const SizedBox(height: 4),
+                    Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: amountNode),
+                  ],
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 120),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: amountNode,
+            if (!useLocalizedAmount) ...[
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: amountNode,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
     );
 
+    if (useLocalizedAmount) {
+      final amountWidth = TextPainter.computeMaxIntrinsicWidth(
+        text: TextSpan(
+            text: formattedAmount,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      );
+      return LayoutBuilder(
+          builder: (context, constraints) =>
+              isLargeText || amountWidth > constraints.maxWidth * .35
+                  ? largeTile
+                  : defaultTile);
+    }
     return MonekoTextScale(
       mode: MonekoTextScaling.constrained,
       child: isLargeText ? largeTile : defaultTile,
