@@ -1212,7 +1212,6 @@ class MainShell extends HookConsumerWidget {
                 ),
               ),
             ),
-          const HomeAiBackdropOverlay(),
           if (showAiFab && currentIndex != 4)
             Positioned(
               bottom: MediaQuery.of(context).padding.bottom +

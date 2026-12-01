@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart' as foundation;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -88,8 +88,6 @@ const String _pendingAiInputDirectoryName = 'pending_ai_inputs';
 const Duration _kAiRequestTimeout = Duration(minutes: 1);
 
 final ImagePicker _imagePicker = ImagePicker();
-
-final isAiFabOpenProvider = StateProvider<bool>((ref) => false);
 
 String _friendlyProgressMessage(
     AnalysisProgressEvent event, BuildContext context) {
@@ -3261,6 +3259,8 @@ bool shouldShowHomeFab(
   );
 }
 
+enum _HomeEntryAction { textAudio, camera, files, manual }
+
 class HomeAiExpandableFab extends ConsumerStatefulWidget {
   const HomeAiExpandableFab({super.key});
 
@@ -3271,8 +3271,6 @@ class HomeAiExpandableFab extends ConsumerStatefulWidget {
 
 class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
   final AudioRecorder _holdRecorder = AudioRecorder();
-  final GlobalKey<ExpandableFabState> _fabKey = GlobalKey<ExpandableFabState>();
-  late final StateController<bool> _fabOpenController;
 
   bool _isHoldRecording = false;
   bool _isHoldStarting = false;
@@ -3290,17 +3288,8 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
   bool _isSamplingHoldAmplitude = false;
   double _holdRecordingPeakDb = _silentRecordingPeakDb;
   final HoldRecordingLevels _holdLevels = HoldRecordingLevels();
-  bool _isFabOpen = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _fabOpenController = ref.read(isAiFabOpenProvider.notifier);
-  }
-
   @override
   void dispose() {
-    _fabOpenController.state = false;
     _holdAmplitudeTimer?.cancel();
     _holdCancelFeedbackTimer?.cancel();
     _holdLevels.dispose();
@@ -3347,6 +3336,92 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
         description: null,
       ),
     );
+  }
+
+  Future<void> _showEntryMenu() async {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
+    final fab = context.findRenderObject()! as RenderBox;
+    // Let Flutter grow the menu into the available space beside the FAB and
+    // keep the entire menu inside the viewport on short or narrow screens.
+    final anchor = fab.localToGlobal(const Offset(-8, 0), ancestor: overlay);
+
+    PopupMenuItem<_HomeEntryAction> item(
+      _HomeEntryAction value,
+      String iconName,
+      String label,
+    ) {
+      return PopupMenuItem(
+        value: value,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            SvgPicture.asset(
+              'lib/assets/images/navigation/entry_$iconName.svg',
+              width: 20,
+              height: 20,
+              colorFilter: ColorFilter.mode(
+                colors.mutedForeground,
+                BlendMode.srcIn,
+              ),
+              excludeFromSemantics: true,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurface,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final action = await showMenu<_HomeEntryAction>(
+      context: context,
+      position: RelativeRect.fromSize(anchor & Size.zero, overlay.size),
+      semanticLabel: l10n.homeFabTourTitle,
+      constraints: const BoxConstraints.tightFor(width: 216),
+      color: colors.sheetBackground,
+      surfaceTintColor: colors.surface.withValues(alpha: 0),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: colors.sheetBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      menuPadding: const EdgeInsets.symmetric(vertical: 4),
+      popUpAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      items: [
+        item(_HomeEntryAction.textAudio, 'text_audio', l10n.textAudio),
+        item(_HomeEntryAction.camera, 'camera', l10n.takePhoto),
+        item(_HomeEntryAction.files, 'files', l10n.files),
+        const PopupMenuDivider(),
+        item(_HomeEntryAction.manual, 'manual',
+            l10n.manualInputQuickActionLabel),
+      ],
+    );
+
+    if (!mounted) return;
+    switch (action) {
+      case _HomeEntryAction.textAudio:
+        await handleAiFreeFormText(context, ref);
+      case _HomeEntryAction.camera:
+        await handleAiCameraCapture(context, ref);
+      case _HomeEntryAction.files:
+        await handleAiFileOrGallery(context, ref);
+      case _HomeEntryAction.manual:
+        await _openManualEntrySheet();
+      case null:
+        break;
+    }
   }
 
   Future<void> _runHoldAction() async {
@@ -3663,191 +3738,104 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<bool>(isAiFabOpenProvider, (previous, next) {
-      if (!next && _isFabOpen) {
-        _fabKey.currentState?.close();
-      }
-    });
-
-    return Stack(
-      alignment: Alignment.bottomRight,
-      clipBehavior: Clip.none,
-      children: [
-        ExpandableFab(
-          key: _fabKey,
-          distance: 120,
-          onToggle: (isOpen) {
-            ref.read(isAiFabOpenProvider.notifier).state = isOpen;
-            if (mounted) {
-              setState(() {
-                _isFabOpen = isOpen;
-              });
-            }
-          },
-          openButtonBuilder: (context, defaultButton) {
-            return Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerMove: _onHoldPointerMove,
-              onPointerUp: (_) {
-                _holdGeneration += 1;
-                _holdStartGlobalX = null;
-                _setHoldPressing(false);
-                if (_isHoldRecording) {
-                  unawaited(_finishHoldRecording());
+    final colors = Theme.of(context).colorScheme;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerMove: _onHoldPointerMove,
+      onPointerUp: (_) {
+        _holdGeneration += 1;
+        _holdStartGlobalX = null;
+        _setHoldPressing(false);
+        if (_isHoldRecording) {
+          unawaited(_finishHoldRecording());
+        }
+      },
+      onPointerCancel: (_) {
+        _holdGeneration += 1;
+        _holdStartGlobalX = null;
+        _setHoldPressing(false);
+        if (_isHoldRecording) {
+          unawaited(_finishHoldRecording());
+        }
+      },
+      child: RawGestureDetector(
+        gestures: {
+          LongPressGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+            () => LongPressGestureRecognizer(
+              duration: const Duration(milliseconds: 280),
+            ),
+            (instance) {
+              instance
+                ..onLongPressStart = (details) async {
+                  _holdGeneration += 1;
+                  _holdStartGlobalX = details.globalPosition.dx;
+                  // Instant press acknowledgement while the recorder
+                  // spins up, so the hold never feels unresponsive.
+                  _setHoldPressing(true);
+                  await _runHoldAction();
                 }
-              },
-              onPointerCancel: (_) {
-                _holdGeneration += 1;
-                _holdStartGlobalX = null;
-                _setHoldPressing(false);
-                if (_isHoldRecording) {
-                  unawaited(_finishHoldRecording());
+                ..onLongPressEnd = (_) async {
+                  await _finishHoldRecording();
                 }
-              },
-              child: RawGestureDetector(
-                gestures: {
-                  LongPressGestureRecognizer:
-                      GestureRecognizerFactoryWithHandlers<
-                          LongPressGestureRecognizer>(
-                    () => LongPressGestureRecognizer(
-                      duration: const Duration(milliseconds: 280),
-                    ),
-                    (instance) {
-                      instance
-                        ..onLongPressStart = (details) async {
-                          _holdGeneration += 1;
-                          _holdStartGlobalX = details.globalPosition.dx;
-                          // Instant press acknowledgement while the recorder
-                          // spins up, so the hold never feels unresponsive.
-                          _setHoldPressing(true);
-                          await _runHoldAction();
-                        }
-                        ..onLongPressEnd = (_) async {
-                          await _finishHoldRecording();
-                        }
-                        ..onLongPressUp = () async {
-                          await _finishHoldRecording();
-                        };
-                    },
-                  ),
-                },
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.centerRight,
-                  children: [
-                    Positioned(
-                      right: 66,
-                      child: _buildHoldRecordingIndicator(),
-                    ),
-                    // The button tracks the finger 1:1 while dragging toward
-                    // cancel, then springs home on release or cancel.
-                    TweenAnimationBuilder<double>(
-                      tween: Tween<double>(end: _holdDragDeltaX),
-                      duration: _isHoldRecording
-                          ? Duration.zero
-                          : const Duration(milliseconds: 280),
-                      curve: Curves.easeOutBack,
-                      builder: (context, dx, child) => Transform.translate(
-                        offset: Offset(dx, 0),
-                        child: child,
-                      ),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        clipBehavior: Clip.none,
-                        children: [
-                          HoldRecordingVoiceHalo(
-                            levels: _holdLevels,
-                            isActive: _isHoldRecording,
-                            cancelProgress: holdCancelProgress(
-                              _holdDragDeltaX,
-                              _recordCancelDragThreshold,
-                            ),
-                          ),
-                          AnimatedScale(
-                            duration: const Duration(milliseconds: 150),
-                            curve: Curves.easeOutBack,
-                            scale: _isHoldRecording
-                                ? 1.12
-                                : _isHoldPressing
-                                    ? 1.06
-                                    : 1.0,
-                            child: defaultButton,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
+                ..onLongPressUp = () async {
+                  await _finishHoldRecording();
+                };
+            },
+          ),
+        },
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.centerRight,
           children: [
-            ActionButton(
-              onPressed: () async {
-                _fabKey.currentState?.close();
-                await handleAiFreeFormText(context, ref);
-              },
-              icon: Image.asset(
-                'lib/assets/images/audio-message.png',
-                width: 25,
-                height: 25,
+            Positioned(
+              right: 66,
+              child: _buildHoldRecordingIndicator(),
+            ),
+            // The button tracks the finger 1:1 while dragging toward
+            // cancel, then springs home on release or cancel.
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: _holdDragDeltaX),
+              duration: _isHoldRecording
+                  ? Duration.zero
+                  : const Duration(milliseconds: 280),
+              curve: Curves.easeOutBack,
+              builder: (context, dx, child) => Transform.translate(
+                offset: Offset(dx, 0),
+                child: child,
               ),
-              label: context.l10n.textAudio,
-            ),
-            ActionButton(
-              onPressed: () async {
-                _fabKey.currentState?.close();
-                await handleAiCameraCapture(context, ref);
-              },
-              icon: const Icon(Icons.camera_alt),
-              label: context.l10n.takePhoto,
-            ),
-            ActionButton(
-              onPressed: () async {
-                _fabKey.currentState?.close();
-                await handleAiFileOrGallery(context, ref);
-              },
-              icon: const Icon(Icons.attach_file),
-              label: context.l10n.files,
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  HoldRecordingVoiceHalo(
+                    levels: _holdLevels,
+                    isActive: _isHoldRecording,
+                    cancelProgress: holdCancelProgress(
+                      _holdDragDeltaX,
+                      _recordCancelDragThreshold,
+                    ),
+                  ),
+                  AnimatedScale(
+                    duration: const Duration(milliseconds: 150),
+                    curve: Curves.easeOutBack,
+                    scale: _isHoldRecording
+                        ? 1.12
+                        : _isHoldPressing
+                            ? 1.06
+                            : 1.0,
+                    child: AdaptiveFloatingActionButton(
+                      onPressed: _showEntryMenu,
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.primaryForeground,
+                      child: Icon(Icons.add,
+                          semanticLabel: context.l10n.homeFabTourTitle),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
-        ),
-      ],
-    );
-  }
-}
-
-class HomeAiBackdropOverlay extends ConsumerWidget {
-  const HomeAiBackdropOverlay({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isOpen = ref.watch(isAiFabOpenProvider);
-
-    return Positioned.fill(
-      child: IgnorePointer(
-        ignoring: !isOpen,
-        child: GestureDetector(
-          onTap: () => ref.read(isAiFabOpenProvider.notifier).state = false,
-          behavior: HitTestBehavior.opaque,
-          child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeInOut,
-            opacity: isOpen ? 1.0 : 0.0,
-            child: isOpen
-                ? ClipRect(
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 4.0, sigmaY: 4.0),
-                      child: Container(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .scrim
-                            .withValues(alpha: 0.4),
-                      ),
-                    ),
-                  )
-                : const SizedBox.expand(),
-          ),
         ),
       ),
     );
