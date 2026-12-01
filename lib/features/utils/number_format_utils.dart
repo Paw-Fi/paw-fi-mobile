@@ -3,12 +3,14 @@ import 'package:flutter/widgets.dart';
 
 import 'package:moneko/core/utils/intl_locale.dart';
 
-String formatLocalizedNumber(BuildContext context, num value) {
+String formatLocalizedNumber(BuildContext context, num value,
+    {bool fixedDecimals = false}) {
   // Use the current Flutter Locale instead of the AppLocalizations instance
   final locale = Localizations.maybeLocaleOf(context) ?? const Locale('en');
   final localeName = intlSafeLocaleName(locale);
   final roundedValue = _roundToTwoDecimals(value);
-  final hasFraction = roundedValue != roundedValue.truncateToDouble();
+  final hasFraction =
+      fixedDecimals || roundedValue != roundedValue.truncateToDouble();
 
   try {
     final formatter = NumberFormat.decimalPattern(localeName);

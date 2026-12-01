@@ -1607,6 +1607,78 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  for (final initialAmount in [0.0, 12.99]) {
+    testWidgets(
+        'subscription changes price from $initialAmount on the same series',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final prefs = await SharedPreferences.getInstance();
+      final repository =
+          _FakeHouseholdRepository(members: const [], splits: const []);
+      late _TestRecurringSaveNotifier save;
+      final container = ProviderContainer(overrides: [
+        authProvider.overrideWith(_MockAuth.new),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        householdRepositoryProvider.overrideWithValue(repository),
+        userHouseholdsProvider('user_1').overrideWith((ref) =>
+            UserHouseholdsNotifier(repository, 'user_1', ref,
+                initialHouseholds: const [])),
+        ..._defaultWalletOverrides(),
+        selectedHouseholdProvider.overrideWith(
+            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1')),
+        viewModeProvider.overrideWith(
+            (ref) => ViewModeNotifier()..setMode(ViewMode.personal)),
+        homeFilterProvider.overrideWith(
+            (ref) => HomeFilterNotifier()..setSelectedCurrency('USD')),
+        recurringTransactionSaveProvider.overrideWith((ref) {
+          save = _TestRecurringSaveNotifier(ref);
+          return save;
+        }),
+      ]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+              body: AddRecurringSheet(
+            type: 'expense',
+            existingTransaction:
+                _recurringExpense(id: 'subscription', amount: initialAmount),
+          )),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final amount = find.text('Amount');
+      await tester.ensureVisible(amount);
+      await tester.tap(amount);
+      await tester.pumpAndSettle();
+      final keypad = find.byType(CalculatorKeypad);
+      final key = initialAmount == 0 ? '8' : '0';
+      await tester
+          .tap(find.descendant(of: keypad, matching: find.text(key)).last);
+      await tester
+          .tap(find.descendant(of: keypad, matching: find.byIcon(Icons.check)));
+      await tester.pumpAndSettle();
+      await _tapUpdateRecurringButton(tester);
+      await tester.pumpAndSettle();
+      expect(save.lastUpdateArgs?['expenseId'], 'subscription');
+      expect(save.lastUpdateArgs?['amount'], initialAmount == 0 ? 8.0 : 0.0);
+      expect(save.lastUpdateArgs?['frequency'], 'monthly');
+      if (initialAmount == 0) {
+        expect(
+            (save.lastUpdateArgs?['startDate'] as DateTime)
+                .isAfter(DateTime(2026, 1, 1)),
+            isTrue);
+      }
+      await tester.pump(const Duration(seconds: 6));
+    });
+  }
+
   for (final dueTime in <String?>[null, '15:30:00']) {
     testWidgets('daily time picker preserves and saves due time $dueTime',
         (tester) async {

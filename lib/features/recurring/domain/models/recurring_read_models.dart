@@ -61,16 +61,23 @@ class RecurringSeriesCursor {
 class RecurringSeriesSummary {
   const RecurringSeriesSummary({
     required this.transaction,
-    required this.nextOccurrenceDate,
-    required this.latestActionableOccurrenceDate,
-    this.actionableCount = 0,
+    required DateTime? nextOccurrenceDate,
+    required DateTime? latestActionableOccurrenceDate,
+    int actionableCount = 0,
     this.currentMonthConfirmedAmountDeltaCents = 0,
-  });
+  })  : _nextOccurrenceDate = nextOccurrenceDate,
+        _latestActionableOccurrenceDate = latestActionableOccurrenceDate,
+        _actionableCount = actionableCount;
 
   final RecurringTransaction transaction;
-  final DateTime? nextOccurrenceDate;
-  final DateTime? latestActionableOccurrenceDate;
-  final int actionableCount;
+  final DateTime? _nextOccurrenceDate;
+  final DateTime? _latestActionableOccurrenceDate;
+  final int _actionableCount;
+  DateTime? get nextOccurrenceDate =>
+      transaction.isTrackingOnly ? null : _nextOccurrenceDate;
+  DateTime? get latestActionableOccurrenceDate =>
+      transaction.isTrackingOnly ? null : _latestActionableOccurrenceDate;
+  int get actionableCount => transaction.isTrackingOnly ? 0 : _actionableCount;
   final int currentMonthConfirmedAmountDeltaCents;
 
   bool get hasActionableOccurrence => latestActionableOccurrenceDate != null;

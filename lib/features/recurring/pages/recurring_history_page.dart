@@ -53,7 +53,7 @@ class RecurringHistoryPage extends HookConsumerWidget {
           recurrenceEndDate.month,
           recurrenceEndDate.day,
         ).isBefore(userToday);
-    final nextOccurrence = hasEnded
+    final nextOccurrence = hasEnded || transaction.isTrackingOnly
         ? null
         : transaction.serverNextOccurrenceDate ??
             transaction.getNextOccurrence(
@@ -72,10 +72,11 @@ class RecurringHistoryPage extends HookConsumerWidget {
     final categoryIcon = buildCategoryIcon(transaction.category, size: 24);
 
     final isIncome = transaction.type == 'income';
-    final sign = isIncome ? '+' : '-';
+    final sign = transaction.isTrackingOnly ? '' : (isIncome ? '+' : '-');
     final amountColor = isIncome ? colorScheme.success : colorScheme.foreground;
     final normalizedAmount = double.parse(formatAmount(transaction.amount));
-    final localizedNumber = formatLocalizedNumber(context, normalizedAmount);
+    final localizedNumber = formatLocalizedNumber(context, normalizedAmount,
+        fixedDecimals: transaction.isTrackingOnly);
     final currencySymbol = resolveCurrencySymbol(transaction.currency);
     final amountText = '$sign$currencySymbol$localizedNumber';
 
@@ -95,6 +96,8 @@ class RecurringHistoryPage extends HookConsumerWidget {
         : ref.watch(recurringOccurrenceHistoryProvider(historyQuery));
     final historyState = history.valueOrNull;
     final fullRangeTimeline = (historyState?.items ?? const [])
+        .where(
+            (item) => !transaction.isTrackingOnly || item.status != 'pending')
         .map((item) => RecurringOccurrenceTimelineItem(
               occurrenceId: item.id,
               scheduledOccurrenceDate: item.scheduledOccurrenceDate,
@@ -112,8 +115,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
           DateTime(scheduledDate.year, scheduledDate.month, scheduledDate.day)
               .isAfter(userToday);
     });
-    final latestServerActionable =
-        transaction.serverLatestActionableOccurrenceDate;
+    final latestServerActionable = transaction.isTrackingOnly
+        ? null
+        : transaction.serverLatestActionableOccurrenceDate;
     final eligibleOccurrences = latestServerActionable == null
         ? const <DateTime>[]
         : <DateTime>[latestServerActionable];

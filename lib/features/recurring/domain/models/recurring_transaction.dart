@@ -42,7 +42,13 @@ class RecurringTransaction {
   final String? accountId;
   final String? bankAccountId;
   final bool providerRecurring;
-  bool get isManuallyConfirmable => recurrenceRule != null;
+  bool get isTrackingOnly =>
+      type == 'expense' &&
+      amount == 0 &&
+      recurrenceRule != null &&
+      !providerRecurring &&
+      bankAccountId == null;
+  bool get isManuallyConfirmable => recurrenceRule != null && !isTrackingOnly;
   final RecurrenceRule? recurrenceRule; // Nullable - for parsing safety
   final String type; // 'income' or 'expense'
   final List<Attachment> attachments;
@@ -615,6 +621,7 @@ class RecurringTransaction {
   }
 
   DateTime? getNextSkippableOccurrence([DateTime? from]) {
+    if (isTrackingOnly) return null;
     if (recurrenceRule == null) {
       return date;
     }

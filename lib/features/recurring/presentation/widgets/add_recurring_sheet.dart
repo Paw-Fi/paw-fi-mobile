@@ -133,10 +133,12 @@ class AddRecurringSheet extends HookConsumerWidget {
 
     final txn = existingTransaction;
     final amountText = txn != null
-        ? (txn.amount == txn.amount.toInt()
-            ? txn.amount.toInt().toString()
-            : txn.amount.toString())
-        : '';
+        ? (txn.isTrackingOnly
+            ? '0.00'
+            : txn.amount == txn.amount.toInt()
+                ? txn.amount.toInt().toString()
+                : txn.amount.toString())
+        : (isExpense ? '0.00' : '');
     final amountController = useTextEditingController(text: amountText);
     final descriptionController = useTextEditingController(
       text: existingTransaction?.description ?? '',
@@ -695,6 +697,10 @@ class AddRecurringSheet extends HookConsumerWidget {
 
     // Parsed amount used for split editor defaults
     final parsedAmount = double.tryParse(amountController.text.trim());
+    final canTrackAtZero = isExpense &&
+        !(txn?.providerRecurring ?? false) &&
+        txn?.bankAccountId == null;
+    final trackingOnly = canTrackAtZero && parsedAmount == 0;
     final hasAmountForSplit = parsedAmount != null && parsedAmount > 0;
     final previousAmountRef = useRef<double?>(
       isEditing ? existingTransaction?.amount : null,
@@ -793,7 +799,10 @@ class AddRecurringSheet extends HookConsumerWidget {
 
       final amountCents = tryParseMoneyToCents(amountText);
       final amount = amountCents == null ? null : centsToAmount(amountCents);
-      if (amount == null || amountCents == null || amountCents <= 0) {
+      if (amount == null ||
+          amountCents == null ||
+          amountCents < 0 ||
+          (amountCents == 0 && !trackingOnly)) {
         AppToast.error(context, context.l10n.pleaseEnterValidAmount);
         return;
       }
@@ -810,7 +819,8 @@ class AddRecurringSheet extends HookConsumerWidget {
         return;
       }
 
-      if (isSharedWithHousehold.value &&
+      if (amount > 0 &&
+          isSharedWithHousehold.value &&
           customSplitType.value == SplitType.amount &&
           customSplits.value != null &&
           customSplits.value!.isNotEmpty) {
@@ -899,7 +909,8 @@ class AddRecurringSheet extends HookConsumerWidget {
                 selectedHouseholdId.value != null;
         final activeHouseholdId = effectiveHouseholdId;
         final originalHouseholdId = existingTransaction?.householdId;
-        final hasSplitConfig = customSplitType.value != null &&
+        final hasSplitConfig = amount > 0 &&
+            customSplitType.value != null &&
             customSplits.value != null &&
             customSplits.value!.isNotEmpty;
         final currentSplitSignature = hasSplitConfig
@@ -1011,9 +1022,12 @@ class AddRecurringSheet extends HookConsumerWidget {
                   reminderValue: hasReminder.value ? reminderValue.value : null,
                   reminderUnit: hasReminder.value ? reminderUnit.value : null,
                   householdId: activeHouseholdId,
-                  customSplitType:
-                      shareWithHousehold ? customSplitType.value : null,
-                  customSplits: shareWithHousehold ? customSplits.value : null,
+                  customSplitType: shareWithHousehold && amount > 0
+                      ? customSplitType.value
+                      : null,
+                  customSplits: shareWithHousehold && amount > 0
+                      ? customSplits.value
+                      : null,
                   payerUserId: shareWithHousehold
                       ? (selectedPayerUserId.value ?? userId)
                       : null,
@@ -1652,6 +1666,19 @@ class AddRecurringSheet extends HookConsumerWidget {
         header: header,
       );
       if (value != null) {
+        if (existingTransaction?.isTrackingOnly == true &&
+            (double.tryParse(value) ?? 0) > 0 &&
+            trackingOnly) {
+          final today = effectiveToday(
+              preferredTimezone:
+                  ref.read(analyticsProvider).contact?.preferredTimezone);
+          final day = DateTime(today.year, today.month, today.day);
+          if (startDate.value.isBefore(day)) startDate.value = day;
+          if (endDate.value?.isBefore(startDate.value) == true) {
+            hasEndDate.value = false;
+            endDate.value = null;
+          }
+        }
         amountController.text = value;
       }
     }
@@ -2044,7 +2071,7 @@ class AddRecurringSheet extends HookConsumerWidget {
 
                           const SizedBox(height: 20),
 
-                          // Reminder section - 3 rows
+                          // Retain the reminder preference for when billing resumes.
                           MonekoInput(
                             child: Column(
                               children: [
@@ -2063,17 +2090,20 @@ class AddRecurringSheet extends HookConsumerWidget {
                                         ),
                                       ),
                                       const Spacer(),
-                                      AdaptiveSwitch(
-                                        value: hasReminder.value,
-                                        onChanged: (value) {
-                                          hasReminder.value = value;
-                                        },
-                                      ),
+                                      if (trackingOnly)
+                                        Text(context.l10n.inactive)
+                                      else
+                                        AdaptiveSwitch(
+                                          value: hasReminder.value,
+                                          onChanged: (value) {
+                                            hasReminder.value = value;
+                                          },
+                                        ),
                                     ],
                                   ),
                                 ),
                                 // Row 2: Configuration (when enabled)
-                                if (hasReminder.value) ...[
+                                if (!trackingOnly && hasReminder.value) ...[
                                   Padding(
                                     padding: const EdgeInsets.only(
                                         left: 16, right: 16, bottom: 8),
@@ -2214,7 +2244,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                                   ),
                                 ],
                                 // Row 3: Helper text (when enabled)
-                                if (hasReminder.value) ...[
+                                if (!trackingOnly && hasReminder.value) ...[
                                   Padding(
                                     padding: const EdgeInsets.only(
                                         left: 16, right: 16, bottom: 12),
@@ -2239,7 +2269,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                           ),
 
                           // Sharing section for household recurring transactions.
-                          if (canShowSharingSection) ...[
+                          if (canShowSharingSection && !trackingOnly) ...[
                             const SizedBox(height: 20),
                             if (!hasAmountForSplit)
                               Text(

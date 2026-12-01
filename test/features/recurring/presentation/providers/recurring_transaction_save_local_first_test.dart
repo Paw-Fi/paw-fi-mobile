@@ -51,6 +51,37 @@ void main() {
     );
   });
 
+  test('a zero-priced subscription survives local storage and outbox replay',
+      () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    requestHandler = (request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['amount'], 0);
+      expect(body['isRecurring'], true);
+      return _successResponse(request, body);
+    };
+    final container = _container(database);
+    addTearDown(container.dispose);
+    final saved = await container
+        .read(recurringTransactionSaveProvider.notifier)
+        .saveRecurringExpense(
+            userId: 'user_1',
+            amount: 0,
+            category: 'software',
+            currency: 'USD',
+            startDate: DateTime(2026, 1, 1),
+            frequency: 'monthly',
+            description: 'Music');
+    expect(saved?.isTrackingOnly, isTrue);
+    expect(saved?.isManuallyConfirmable, isFalse);
+    final rows = await database.getRecurringTransactions(
+        userId: 'user_1', householdId: null);
+    expect(rows.single.amountCents, 0);
+    expect((await database.getOutboxMutations()).single.status,
+        localMutationStatusSynced);
+  });
+
   test('household recurring expense persists native split request and outbox',
       () async {
     final database = MonekoDatabase.inMemory();

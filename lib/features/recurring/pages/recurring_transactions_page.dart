@@ -480,7 +480,8 @@ class _RecurringTransactionsPageState
     }
 
     final activeTransactions = summaries
-        .where((summary) => summary.transaction.isActive)
+        .where((summary) =>
+            summary.transaction.isActive && !summary.transaction.isTrackingOnly)
         .toList(growable: false);
     final totalCommitted =
         _calculateTotalMonthlyCommitted(summaries, baseCurrency, rateTable);
@@ -604,6 +605,9 @@ class _RecurringTransactionsPageState
       title: context.l10n.dueLater,
       groupTransactions: groups.dueLater,
     );
+
+    addGroupSection(
+        title: context.l10n.inactive, groupTransactions: groups.trackingOnly);
 
     final pagination = ref.watch(recurringSeriesPageProvider(seriesQuery));
     final paginationState = pagination.valueOrNull;
@@ -1045,7 +1049,10 @@ class GroupedRecurringTransactions {
   final List<RecurringSeriesSummary> dueThisMonth;
   final List<RecurringSeriesSummary> dueLater;
 
+  final List<RecurringSeriesSummary> trackingOnly;
+
   GroupedRecurringTransactions({
+    required this.trackingOnly,
     required this.dueIn7Days,
     required this.dueThisMonth,
     required this.dueLater,
@@ -1069,12 +1076,17 @@ class GroupedRecurringTransactions {
     final dueIn7Days = <RecurringSeriesSummary>[];
     final dueThisMonth = <RecurringSeriesSummary>[];
     final dueLater = <RecurringSeriesSummary>[];
+    final trackingOnly = <RecurringSeriesSummary>[];
 
     final endOf7Days = DateTime(userNow.year, userNow.month, userNow.day)
         .add(const Duration(days: 7));
     final endOfThisMonth = DateTime(userNow.year, userNow.month + 1, 0);
 
     for (final summary in listCopy) {
+      if (summary.transaction.isTrackingOnly) {
+        trackingOnly.add(summary);
+        continue;
+      }
       if (!summary.transaction.isActive) {
         dueLater.add(summary);
         continue;
@@ -1098,6 +1110,7 @@ class GroupedRecurringTransactions {
       dueIn7Days: dueIn7Days,
       dueThisMonth: dueThisMonth,
       dueLater: dueLater,
+      trackingOnly: trackingOnly,
     );
   }
 }

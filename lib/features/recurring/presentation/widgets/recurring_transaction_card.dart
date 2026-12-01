@@ -84,10 +84,11 @@ class RecurringTransactionCard extends StatelessWidget {
         nextOccurrenceDate ?? transaction.getNextOccurrence(DateTime.now());
 
     // Format amount
-    final sign = isIncome ? '+' : '-';
+    final sign = transaction.isTrackingOnly ? '' : (isIncome ? '+' : '-');
     final amountColor = isIncome ? colorScheme.success : colorScheme.foreground;
     final normalizedAmount = double.parse(formatAmount(transaction.amount));
-    final localizedNumber = formatLocalizedNumber(context, normalizedAmount);
+    final localizedNumber = formatLocalizedNumber(context, normalizedAmount,
+        fixedDecimals: transaction.isTrackingOnly);
     final currencySymbol = resolveCurrencySymbol(transaction.currency);
     final amountText = '$sign$currencySymbol$localizedNumber';
 
@@ -135,24 +136,26 @@ class RecurringTransactionCard extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            Icon(
-              Icons.calendar_today_rounded,
-              size: 11,
-              color: colorScheme.mutedForeground,
-            ),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                formatLocalizedDate(context, nextOccurrence),
-                style: TextStyle(
-                  color: colorScheme.mutedForeground,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                ),
-                overflow: TextOverflow.ellipsis,
+            if (!transaction.isTrackingOnly) ...[
+              const SizedBox(width: 8),
+              Icon(
+                Icons.calendar_today_rounded,
+                size: 11,
+                color: colorScheme.mutedForeground,
               ),
-            ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  formatLocalizedDate(context, nextOccurrence),
+                  style: TextStyle(
+                    color: colorScheme.mutedForeground,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
             if (showCurrencyFlag) ...[
               const SizedBox(width: 6),
               TransactionCurrencyFlagBadge(
