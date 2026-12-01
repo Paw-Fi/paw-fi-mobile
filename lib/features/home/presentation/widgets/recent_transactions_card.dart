@@ -207,6 +207,7 @@ int _recentExpensesSignature(List<ExpenseEntry> expenses) {
       expense.currency,
       expense.type,
       expense.category,
+      expense.categoryIconKey,
       expense.rawText,
       expense.merchant,
       expense.merchantId,

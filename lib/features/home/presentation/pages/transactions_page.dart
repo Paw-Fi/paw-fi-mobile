@@ -2406,6 +2406,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                           merchantStructuredName:
                               expense.merchantStructuredName,
                           merchantName: expense.merchant,
+                          categoryIconKey: expense.categoryIconKey,
                           useCustomCategoryStyleOverrides:
                               expense.householdId?.trim().isEmpty ?? true,
                         ),

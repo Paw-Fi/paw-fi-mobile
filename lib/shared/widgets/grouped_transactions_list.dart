@@ -498,6 +498,7 @@ class GroupedTransactionsList extends StatelessWidget {
                   merchantLogoUrl: expense.merchantLogoUrl,
                   merchantStructuredName: expense.merchantStructuredName,
                   merchantName: expense.merchant,
+                  categoryIconKey: expense.categoryIconKey,
                   useCustomCategoryStyleOverrides:
                       expense.householdId?.trim().isEmpty ?? true,
                 ),
@@ -889,6 +890,7 @@ class SliverGroupedTransactionsList extends StatelessWidget {
                   merchantLogoUrl: expense.merchantLogoUrl,
                   merchantStructuredName: expense.merchantStructuredName,
                   merchantName: expense.merchant,
+                  categoryIconKey: expense.categoryIconKey,
                   useCustomCategoryStyleOverrides:
                       expense.householdId?.trim().isEmpty ?? true,
                 ),

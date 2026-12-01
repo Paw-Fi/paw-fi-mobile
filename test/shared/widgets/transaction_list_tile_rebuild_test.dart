@@ -1,12 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 
 void main() {
   tearDown(() => setCustomCategoryStyleOverrides({}));
+
+  testWidgets('a shared transaction renders its saved fuel icon',
+      (tester) async {
+    setCustomCategoryStyleOverrides({
+      'fuel for car':
+          const CustomCategoryStyle(colorArgb: null, iconKey: 'car'),
+    });
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: TransactionListTile(
+          category: 'fuel for car',
+          categoryIconKey: 'gas',
+          title: 'Fuel for car',
+          amount: 20,
+          currency: 'EUR',
+          isIncome: false,
+          showCurrencyFlag: false,
+          useCustomCategoryStyleOverrides: false,
+        ),
+      ),
+    ));
+    final image = tester.widget<Image>(find.byType(Image));
+    expect((image.image as AssetImage).assetName,
+        getCustomCategoryIconImageAsset('gas'));
+  });
 
   testWidgets('shared row does not rebuild for private category style changes',
       (tester) async {

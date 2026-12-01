@@ -9,6 +9,7 @@ class IncomeEntry {
   final String id;
   final DateTime date;
   final String category;
+  final String? categoryIconKey;
   final String? description;
   final String? source;
   final String? merchant;
@@ -43,6 +44,7 @@ class IncomeEntry {
     required this.id,
     required this.date,
     required this.category,
+    this.categoryIconKey,
     this.description,
     this.source,
     this.merchant,
@@ -158,6 +160,7 @@ class IncomeEntry {
       id: id,
       date: parsedDate,
       category: (json['category'] as String?) ?? 'income',
+      categoryIconKey: json['category_icon_key'] as String?,
       description: asNonEmptyString(json['description']) ??
           asNonEmptyString(json['raw_text']),
       source: asNonEmptyString(json['source']),
@@ -223,6 +226,7 @@ class IncomeEntry {
       'id': id,
       'date': formatDateOnlyYmd(date),
       'category': category,
+      'category_icon_key': categoryIconKey,
       'description': description,
       'source': source,
       'merchant': merchant,
@@ -287,6 +291,9 @@ class IncomeEntry {
       id: id ?? this.id,
       date: date ?? this.date,
       category: category ?? this.category,
+      categoryIconKey: category == null || category == this.category
+          ? categoryIconKey
+          : null,
       description: description ?? this.description,
       source: source ?? this.source,
       merchant: merchant ?? this.merchant,

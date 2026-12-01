@@ -19,6 +19,7 @@ import 'package:moneko/features/utils/number_format_utils.dart';
 class TransactionListTile extends StatelessWidget {
   final bool useLocalizedAmount;
   final String category;
+  final String? categoryIconKey;
   final String title;
   final String? description;
   final String? subtitle;
@@ -45,6 +46,7 @@ class TransactionListTile extends StatelessWidget {
   const TransactionListTile({
     super.key,
     required this.category,
+    this.categoryIconKey,
     required this.title,
     this.description,
     this.subtitle,
@@ -278,6 +280,7 @@ class TransactionListTile extends StatelessWidget {
       merchantStructuredName: merchantStructuredName,
       merchantName: merchantName,
       useCustomCategoryStyleOverrides: useCustomCategoryStyleOverrides,
+      categoryIconKey: categoryIconKey,
     );
     final amountNode = Column(
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -455,6 +458,7 @@ Widget buildExpenseTransactionTile({
     child: TransactionListTile(
       onTap: onTap,
       category: effectiveCategory,
+      categoryIconKey: expense?.categoryIconKey,
       title: title,
       description: rawText,
       date: date,

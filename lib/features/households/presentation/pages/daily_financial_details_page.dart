@@ -517,6 +517,7 @@ class _DailyFinancialDetailsPageState
                                       merchantStructuredName:
                                           t.merchantStructuredName,
                                       merchantName: t.merchant,
+                                      categoryIconKey: t.categoryIconKey,
                                       date: composeTransactionDisplayDateTime(
                                         transactionDate: t.date,
                                         createdAt: t.createdAt,

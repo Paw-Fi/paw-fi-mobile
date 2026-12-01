@@ -773,6 +773,7 @@ class _BreakdownRowTile extends StatelessWidget {
         merchantLogoUrl: sourceTransaction?.merchantLogoUrl,
         merchantStructuredName: sourceTransaction?.merchantStructuredName,
         merchantName: sourceTransaction?.merchant,
+        categoryIconKey: sourceTransaction?.categoryIconKey,
         onTap: sourceTransaction == null || onShowTransaction == null
             ? null
             : () => onShowTransaction!(sourceTransaction),

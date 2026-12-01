@@ -396,15 +396,17 @@ Widget buildCategoryIcon(
   String? category, {
   double size = 20,
   bool useCustomStyleOverrides = false,
+  String? savedIconKey,
 }) {
   final categoryKey = canonicalizeCategoryKey(category);
   final customIconKey = useCustomStyleOverrides
       ? getCustomCategoryStyleOverrides()[categoryKey]?.iconKey
       : null;
-  final asset = customIconKey == null || customIconKey.isEmpty
-      ? getCategoryImageAsset(category)
-      : getCustomCategoryIconImageAsset(customIconKey) ??
-          getCategoryImageAsset(category);
+  final asset = getCustomCategoryIconImageAsset(savedIconKey) ??
+      (customIconKey == null || customIconKey.isEmpty
+          ? getCategoryImageAsset(category)
+          : getCustomCategoryIconImageAsset(customIconKey) ??
+              getCategoryImageAsset(category));
 
   return _buildCategoryImage(
     asset ?? getCustomCategoryIconImageAsset('tag'),

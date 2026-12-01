@@ -221,6 +221,7 @@ class _UnifiedTransactionSheetV2State
   // Local edits (accumulated until save)
   double? _editedAmount;
   String? _editedCategory;
+  String? _editedCategoryIconKey;
   String? _editedCurrency;
   DateTime? _editedDate;
   String? _editedDescription;
@@ -1190,6 +1191,8 @@ class _UnifiedTransactionSheetV2State
                                           fallback: Center(
                                             child: buildCategoryIcon(
                                               displayCategory,
+                                              savedIconKey:
+                                                  _displayCategoryIconKey,
                                               size: 64,
                                             ),
                                           ),
@@ -2007,7 +2010,8 @@ class _UnifiedTransactionSheetV2State
 
     final colorScheme = Theme.of(context).colorScheme;
     final categoryColor = getCategoryColor(displayCategory, context);
-    final categoryIcon = buildCategoryIcon(displayCategory, size: 12);
+    final categoryIcon = buildCategoryIcon(displayCategory,
+        size: 12, savedIconKey: _displayCategoryIconKey);
     final localizedCategory = _getLocalizedCategory(displayCategory);
 
     final header = Column(
@@ -2131,6 +2135,12 @@ class _UnifiedTransactionSheetV2State
     }
   }
 
+  String? get _displayCategoryIconKey => isNewExpense
+      ? ref.read(pendingExpenseProvider)?.categoryIconKey
+      : _editedCategory == null
+          ? widget.existingExpense?.categoryIconKey
+          : _editedCategoryIconKey;
+
   void _handleEditCategory(
       String currentCategory, UserCategoryLists? lists) async {
     final isIncomeMode = isNewExpense
@@ -2153,18 +2163,23 @@ class _UnifiedTransactionSheetV2State
       ),
     );
 
-    if (next == null) return;
+    if (!mounted || next == null) return;
+    final iconKey = ref
+        .read(userCategoryConfigProvider)
+        .valueOrNull
+        ?.iconForTransaction(next, isIncome: isIncomeMode);
     if (isNewExpense) {
       final current = ref.read(pendingExpenseProvider);
       if (current != null) {
-        ref.read(pendingExpenseProvider.notifier).state =
-            current.copyWith(category: next);
+        ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
+            category: next, categoryIconKey: iconKey, clearCategoryIcon: true);
       }
       return;
     }
 
     setState(() {
       _editedCategory = next;
+      _editedCategoryIconKey = iconKey;
     });
   }
 
@@ -3303,6 +3318,7 @@ class _UnifiedTransactionSheetV2State
       amountCents: (income.amount * 100).round().abs(),
       currency: income.currency,
       category: income.category,
+      categoryIconKey: income.categoryIconKey,
       createdAt: income.createdAt,
       updatedAt: income.updatedAt,
       rawText: income.description,
@@ -3379,6 +3395,8 @@ class _UnifiedTransactionSheetV2State
         'category':
             expense.category.isNotEmpty ? expense.category : 'uncategorized',
         'categoryAlreadyResolved': true,
+        if (expense.categoryIconKey != null)
+          'categoryIconKey': expense.categoryIconKey,
         'currency': expense.currency,
         'date': expense.date.toIso8601String(),
         'clientCreatedAt': optimisticEntry.createdAt.toUtc().toIso8601String(),
@@ -3509,6 +3527,7 @@ class _UnifiedTransactionSheetV2State
               amount: expense.amount,
               category:
                   expense.category.isNotEmpty ? expense.category : 'income',
+              categoryIconKey: expense.categoryIconKey,
               currency: expense.currency,
               date: expense.date,
               description: expense.description,
@@ -4086,6 +4105,7 @@ class _UnifiedTransactionSheetV2State
                 amount: expense.amount,
                 category:
                     expense.category.isNotEmpty ? expense.category : 'income',
+                categoryIconKey: expense.categoryIconKey,
                 currency: expense.currency,
                 date: expenseDateTime,
                 description: expense.description,
@@ -4286,6 +4306,7 @@ class _UnifiedTransactionSheetV2State
 
         if (_editedCategory != null) {
           updates['category'] = _editedCategory;
+          updates['category_icon_key'] = _editedCategoryIconKey;
         }
 
         if (_editedCurrency != null) {

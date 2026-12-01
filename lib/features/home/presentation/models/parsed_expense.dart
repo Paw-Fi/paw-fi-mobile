@@ -40,6 +40,7 @@ class ParsedExpense {
   final bool isIncome;
   final double amount;
   final String category;
+  final String? categoryIconKey;
   final String currency;
   final String currencySymbol;
   final DateTime date;
@@ -64,6 +65,7 @@ class ParsedExpense {
     this.isIncome = false,
     required this.amount,
     required this.category,
+    this.categoryIconKey,
     required this.currency,
     required this.currencySymbol,
     required this.date,
@@ -102,6 +104,7 @@ class ParsedExpense {
           (json['isIncome'] == true),
       amount: (json['amount'] as num).toDouble(),
       category: normalizeCategory(json['category'] as String),
+      categoryIconKey: json['category_icon_key'] as String?,
       currency: json['currency'] as String,
       currencySymbol: json['currencySymbol'] as String? ?? '\$',
       date: date,
@@ -149,6 +152,7 @@ class ParsedExpense {
       'isIncome': isIncome,
       'amount': amount,
       'category': category,
+      'category_icon_key': categoryIconKey,
       'currency': currency,
       'currencySymbol': currencySymbol,
       'date': formatDateOnlyYmd(date),
@@ -178,6 +182,8 @@ class ParsedExpense {
     bool? isIncome,
     double? amount,
     String? category,
+    String? categoryIconKey,
+    bool clearCategoryIcon = false,
     String? currency,
     String? currencySymbol,
     DateTime? date,
@@ -201,6 +207,10 @@ class ParsedExpense {
       isIncome: isIncome ?? this.isIncome,
       amount: amount ?? this.amount,
       category: category ?? this.category,
+      categoryIconKey: categoryIconKey ??
+          (!clearCategoryIcon && (category == null || category == this.category)
+              ? this.categoryIconKey
+              : null),
       currency: currency ?? this.currency,
       currencySymbol: currencySymbol ?? this.currencySymbol,
       date: date ?? this.date,

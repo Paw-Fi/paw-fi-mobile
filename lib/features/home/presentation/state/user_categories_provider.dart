@@ -71,6 +71,17 @@ class UserCategoryConfig {
   final Set<String> hiddenExpenseCategories;
   final Set<String> hiddenIncomeCategories;
   final List<UserCustomCategory> customCategories;
+
+  String? iconForTransaction(String category, {required bool isIncome}) {
+    final name = _normalizeCategoryName(category);
+    final type = isIncome ? 'income' : 'expense';
+    for (final item in customCategories) {
+      if (item.name == name && item.transactionType == type) {
+        return item.iconKey;
+      }
+    }
+    return null;
+  }
 }
 
 String _normalizeCategoryName(String raw) {

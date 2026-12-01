@@ -4945,7 +4945,8 @@ class MonekoDatabase {
         merchant_id TEXT,
         merchant_domain TEXT,
         merchant_logo_url TEXT,
-        merchant_structured_name TEXT,
+         merchant_structured_name TEXT,
+         category_icon_key TEXT,
         breakdown_json TEXT,
         receipt_image_url TEXT,
         local_receipt_image_path TEXT,
@@ -5150,6 +5151,7 @@ class MonekoDatabase {
       _ensureColumn('local_transactions', 'merchant_domain', 'TEXT');
       _ensureColumn('local_transactions', 'merchant_logo_url', 'TEXT');
       _ensureColumn('local_transactions', 'merchant_structured_name', 'TEXT');
+      _ensureColumn('local_transactions', 'category_icon_key', 'TEXT');
       _ensureColumn('local_transactions', 'breakdown_json', 'TEXT');
       _ensureColumn('local_transactions', 'receipt_image_url', 'TEXT');
       _ensureColumn('local_transactions', 'local_receipt_image_path', 'TEXT');
@@ -5310,8 +5312,8 @@ class MonekoDatabase {
         analytics_counts_toward_income, is_recurring, provider_recurring,
         recurrence_rule_json, client_record_id, client_mutation_id,
         idempotency_key, sync_status, merchant_id, merchant_domain,
-        merchant_logo_url, merchant_structured_name, transfer_time
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         merchant_logo_url, merchant_structured_name, transfer_time, category_icon_key
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         user_id = excluded.user_id,
         contact_id = excluded.contact_id,
@@ -5322,6 +5324,7 @@ class MonekoDatabase {
         amount_cents = excluded.amount_cents,
         currency = excluded.currency,
         category = excluded.category,
+        category_icon_key = excluded.category_icon_key,
         created_at = excluded.created_at,
         updated_at = excluded.updated_at,
         local_updated_at = excluded.local_updated_at,
@@ -5458,6 +5461,7 @@ class MonekoDatabase {
         entry.merchantLogoUrl,
         entry.merchantStructuredName,
         entry.transferTime,
+        entry.categoryIconKey,
       ],
     );
     if (syncStatus == localSyncStatusSynced &&
@@ -5879,6 +5883,7 @@ ExpenseEntry _entryFromTransactionRow(Row row) {
     merchantDomain: row['merchant_domain'] as String?,
     merchantLogoUrl: row['merchant_logo_url'] as String?,
     merchantStructuredName: row['merchant_structured_name'] as String?,
+    categoryIconKey: row['category_icon_key'] as String?,
     breakdown: _decodeStringList(row['breakdown_json'] as String?),
     receiptImageUrl: row['receipt_image_url'] as String?,
     localReceiptImagePath: row['local_receipt_image_path'] as String?,

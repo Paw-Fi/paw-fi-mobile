@@ -1247,6 +1247,7 @@ class HouseholdMemberCategoryDetailsPage extends StatelessWidget {
             merchantLogoUrl: rawExpense.merchantLogoUrl,
             merchantStructuredName: rawExpense.merchantStructuredName,
             merchantName: rawExpense.merchant,
+            categoryIconKey: rawExpense.categoryIconKey,
             showRecurringChip: shouldShowRecurringChipForExpense(rawExpense),
             showPendingChip: rawExpense.isProviderPending,
             useCustomCategoryStyleOverrides:

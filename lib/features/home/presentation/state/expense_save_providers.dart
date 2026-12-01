@@ -126,6 +126,8 @@ class ExpenseSaveNotifier extends StateNotifier<AsyncValue<void>> {
         'userId': user.uid,
         'amount': expense.amount,
         'category': expense.category,
+        if (expense.categoryIconKey != null)
+          'categoryIconKey': expense.categoryIconKey,
         'currency': expense.currency,
         // Date is accounting date semantics (calendar day).
         'date': formatDateOnlyYmd(accountingDate),
@@ -476,6 +478,7 @@ class ExpenseSaveNotifier extends StateNotifier<AsyncValue<void>> {
       amountCents: expense.amountCents.abs(),
       currency: expense.currency,
       category: expense.category,
+      categoryIconKey: expense.categoryIconKey,
       createdAt: createdAt,
       rawText: expense.description,
       merchant: expense.merchant,

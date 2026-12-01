@@ -89,6 +89,7 @@ class DashboardTransactionsList extends StatelessWidget {
             merchantLogoUrl: tx.entry.merchantLogoUrl,
             merchantStructuredName: tx.entry.merchantStructuredName,
             merchantName: tx.entry.merchant,
+            categoryIconKey: tx.entry.categoryIconKey,
             date: tx.entry.date,
             subtitleWidget: Row(
               children: [

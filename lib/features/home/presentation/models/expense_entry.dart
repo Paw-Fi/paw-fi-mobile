@@ -35,6 +35,7 @@ class ExpenseEntry {
   final int amountCents;
   final String? currency;
   final String? category;
+  final String? categoryIconKey;
   final DateTime createdAt;
   final DateTime? updatedAt;
   final String? rawText;
@@ -82,6 +83,7 @@ class ExpenseEntry {
     required this.amountCents,
     this.currency,
     this.category,
+    this.categoryIconKey,
     required this.createdAt,
     this.updatedAt,
     this.rawText,
@@ -192,6 +194,7 @@ class ExpenseEntry {
       amountCents: parseAmountCents(json['amount_cents']),
       currency: canonicalizeCurrencyCode(json['currency'] as String?),
       category: _sanitizeNullable(json['category'] as String?),
+      categoryIconKey: json['category_icon_key'] as String?,
       createdAt: parseInstant(json['created_at']),
       updatedAt:
           json['updated_at'] != null ? parseInstant(json['updated_at']) : null,
@@ -274,6 +277,7 @@ class ExpenseEntry {
       'amount_cents': amountCents,
       'currency': currency,
       'category': category,
+      'category_icon_key': categoryIconKey,
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt?.toIso8601String(),
       'raw_text': rawText,
@@ -325,6 +329,8 @@ class ExpenseEntry {
     int? amountCents,
     String? currency,
     String? category,
+    String? categoryIconKey,
+    bool clearCategoryIcon = false,
     DateTime? createdAt,
     DateTime? updatedAt,
     String? rawText,
@@ -373,6 +379,12 @@ class ExpenseEntry {
       amountCents: amountCents ?? this.amountCents,
       currency: currency ?? this.currency,
       category: category ?? this.category,
+      categoryIconKey: clearCategoryIcon
+          ? null
+          : categoryIconKey ??
+              (category == null || category == this.category
+                  ? this.categoryIconKey
+                  : null),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       rawText: rawText ?? this.rawText,

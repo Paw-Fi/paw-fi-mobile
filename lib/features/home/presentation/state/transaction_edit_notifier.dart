@@ -254,7 +254,11 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
               body: {
                 'userId': user.uid,
                 'expenseId': expenseId,
-                'updates': {'category': requestedCategory},
+                'updates': {
+                  'category': requestedCategory,
+                  if (updates.containsKey('category_icon_key'))
+                    'category_icon_key': updates['category_icon_key'],
+                },
                 if (extraBody?['confirmCategoryPreference'] == true)
                   'confirmCategoryPreference': true,
                 'clientTimezoneOffsetMinutes':
@@ -912,6 +916,12 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       category: updates.containsKey('category')
           ? updates['category'] as String?
           : expense.category,
+      categoryIconKey: updates.containsKey('category_icon_key')
+          ? updates['category_icon_key'] as String?
+          : updates.containsKey('category') &&
+                  updates['category'] != expense.category
+              ? null
+              : expense.categoryIconKey,
       createdAt: updatedCreatedAt,
       updatedAt: expense.updatedAt,
       rawText: updates.containsKey('raw_text')
