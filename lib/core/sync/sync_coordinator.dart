@@ -76,26 +76,33 @@ class SyncCoordinator {
       if (database.activeResetOwner != null) break;
       final mutation = await database.nextRetryableMutation(_currentTime);
       if (mutation == null) break;
+      (Object, StackTrace)? preflightFailure;
       if (beforeNextMutation != null &&
           (mutation.entityType == 'ai_input' ||
               _isDurableAiCaptureTransaction(mutation))) {
-        await beforeNextMutation!();
+        try {
+          await beforeNextMutation!();
+        } catch (error, stack) {
+          // Claim only to schedule a retry; a recorded Stop can still win.
+          preflightFailure = (error, stack);
+        }
       }
-
       final didMarkSyncing = await database.markMutationSyncingIfPayloadMatches(
         clientMutationId: mutation.clientMutationId,
         expectedPayloadJson: mutation.payloadJson,
       );
       if (!didMarkSyncing) continue;
 
-      if (database.activeResetOwner != null) {
-        await database.deferMutationIfPayloadMatches(
-            clientMutationId: mutation.clientMutationId,
-            expectedPayloadJson: mutation.payloadJson);
-        break;
-      }
-
       try {
+        if (database.activeResetOwner != null) {
+          await database.deferMutationIfPayloadMatches(
+              clientMutationId: mutation.clientMutationId,
+              expectedPayloadJson: mutation.payloadJson);
+          break;
+        }
+        if (preflightFailure case (final error, final stack)) {
+          Error.throwWithStackTrace(error, stack);
+        }
         await dispatchMutation(mutation);
         final didMarkSynced = await database.markMutationSyncedIfPayloadMatches(
           clientMutationId: mutation.clientMutationId,
@@ -133,6 +140,7 @@ class SyncCoordinator {
             (!isDurableHouseholdSettlementMutation(mutation) &&
                 !_isDurableRecurringOccurrenceMutation(mutation) &&
                 !_isDurableAiCaptureTransaction(mutation) &&
+                mutation.entityType != 'ai_input' &&
                 !retryableCreate &&
                 mutation.operation != 'save_pockets_month' &&
                 mutation.operation != 'assign_pocket_category' &&

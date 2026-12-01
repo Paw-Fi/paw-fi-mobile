@@ -10,6 +10,47 @@ import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
 
 void main() {
+  testWidgets('AI expense is visibly pending until its server row arrives',
+      (tester) async {
+    final date = DateTime(2026, 12, 1);
+    final pending = ExpenseEntry(
+      id: 'optimistic_ai_input_fixture_0',
+      date: date,
+      amountCents: 4500,
+      currency: 'AUD',
+      category: 'restaurants',
+      rawText: 'Lunch',
+      createdAt: date,
+    );
+
+    Widget show(ExpenseEntry entry) => ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: buildRecentTransactionsCard(
+                  context,
+                  Theme.of(context).colorScheme,
+                  [entry],
+                  null,
+                  onViewAll: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(show(pending));
+    await tester.pumpAndSettle();
+    expect(find.text('Pending'), findsOneWidget);
+
+    await tester.pumpWidget(show(pending.copyWith(id: 'server-row')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pending'), findsNothing);
+    expect(find.text('Lunch'), findsOneWidget);
+  });
+
   testWidgets(
     'recent transactions rows keep original source-currency amounts',
     (tester) async {

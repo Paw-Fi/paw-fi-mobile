@@ -1001,13 +1001,17 @@ Future<void> _persistAiTransactions(
       if (isCaptureActive?.call() != true) {
         throw StateError('AI capture owner is no longer active');
       }
-      await database.materializeAiInputDestination(
+      final wrote = await database.materializeAiInputDestination(
         clientMutationId: capturedInput.mutation.clientMutationId,
         userId: userId,
         expectedReadyResponseJson: jsonEncode(capturedInput.readyResponse),
         destinationKey: captureDestinationKey!,
         mutations: localMutations,
       );
+      logAiCaptureStage('transaction_handoff',
+          captureId: capturedInput.id,
+          accepted: wrote,
+          itemCount: localMutations.length);
     } else {
       await database.writeOptimisticTransactionBatch(localMutations);
     }
@@ -1015,11 +1019,14 @@ Future<void> _persistAiTransactions(
 
     container.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
     container.read(dashboardRefreshSignalProvider.notifier).state += 1;
-  } catch (error) {
+  } catch (error, stackTrace) {
+    logAiCaptureStage('transaction_handoff_failed',
+        captureId: capturedInput?.id, error: error, stackTrace: stackTrace);
     if (capturedInput != null) rethrow;
   }
 
   if (capturedInput != null) {
+    logAiCaptureStage('outbox_drain_requested', captureId: capturedInput.id);
     scheduleMobileOutboxDrain(container,
         maxMutations: max(20, preparedMutations.length));
     return;
@@ -3108,15 +3115,21 @@ Future<void> _processExpense(
           if (ownsCapture()) onPersisted?.call(logged);
           if (!context.mounted || !isActive()) return;
           if (canPresent()) {
+            if (processingOverlay != null) {
+              logAiCaptureStage('optimistic_result_presented',
+                  captureId: capture?.id, itemCount: parsed.length);
+            }
             processingOverlay?.complete(
-              message: _formatAiLoggedToastMessage(
-                context,
-                items: parsed,
-                targetLabel: optimisticTargetLabel,
-              ),
-              subMessage:
-                  capture == null ? null : context.l10n.aiBackgroundQueued,
-              outcome: ProcessingOverlayOutcome.success,
+              message: preview.isActive
+                  ? _formatAiLoggedToastMessage(
+                      context,
+                      items: parsed,
+                      targetLabel: optimisticTargetLabel,
+                    )
+                  : context.l10n.aiBackgroundQueued,
+              outcome: preview.isActive
+                  ? ProcessingOverlayOutcome.success
+                  : ProcessingOverlayOutcome.info,
             );
           }
 

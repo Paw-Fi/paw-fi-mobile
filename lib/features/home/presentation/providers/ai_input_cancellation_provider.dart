@@ -16,6 +16,8 @@ import 'package:moneko/features/households/presentation/providers/household_opti
 final aiInputCancellationProvider =
     Provider<AiInputCancellation>((ref) => AiInputCancellation(ref));
 
+const _nativeStopTimeout = Duration(seconds: 5);
+
 /// Recovery barrier shared by foreground capture resume and financial replay.
 /// Native records contain only actor/capture/attempt IDs, never source content.
 class AiInputCancellation {
@@ -33,7 +35,8 @@ class AiInputCancellation {
 
   Future<void> _reconcile() async {
     final bridge = ref.read(aiExecutionBridgeProvider);
-    for (final stop in await bridge.pendingStops()) {
+    for (final stop
+        in await bridge.pendingStops().timeout(_nativeStopTimeout)) {
       final id = stop['id'] as String;
       final captureId = stop['captureId'] as String;
       final userId = stop['userId'] as String;
@@ -82,7 +85,7 @@ class AiInputCancellation {
               name: 'AiInputCancellation', error: error, stackTrace: stack);
         }
       }
-      await bridge.acknowledgeStop(id);
+      await bridge.acknowledgeStop(id).timeout(_nativeStopTimeout);
     }
   }
 }

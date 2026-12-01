@@ -621,6 +621,8 @@ class _RecentTransactionsCardState
           amount: e.amount,
           currency: e.currency ?? widget.selectedCurrency ?? 'USD',
           isIncome: isIncome,
+          showPendingChip:
+              e.isProviderPending || e.id.startsWith('optimistic_ai_input_'),
           onTap: row.isRemoving
               ? null
               : () => showTransactionDetailsSheet(

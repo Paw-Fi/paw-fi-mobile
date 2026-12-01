@@ -183,6 +183,60 @@ void main() {
     await database.close();
   });
 
+  test('AI cancellation journal failure backs off without blocking the queue',
+      () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    var now = DateTime.now().toUtc();
+    var journalAvailable = false;
+    final dispatched = <String>[];
+    final coordinator = SyncCoordinator(
+      database: database,
+      now: () => now,
+      beforeNextMutation: () async {
+        if (!journalAvailable) {
+          throw TimeoutException('Stop journal unavailable');
+        }
+      },
+      dispatchMutation: (mutation) async {
+        dispatched.add(mutation.clientMutationId);
+        if (mutation.clientMutationId == 'original-ai-write') {
+          expect(mutation.payloadJson, contains('original-save-key'));
+        }
+      },
+    );
+    await database.enqueueMutation(
+      clientMutationId: 'original-ai-write',
+      entityType: 'transaction',
+      entityId: 'optimistic_ai_input_saved_0',
+      operation: 'create',
+      payload: {
+        'aiCaptureId': 'ai_input_saved',
+        'requestBody': {'idempotencyKey': 'original-save-key'},
+      },
+    );
+    await database.enqueueMutation(
+      clientMutationId: 'other-write',
+      entityType: 'transaction',
+      entityId: 'optimistic_other',
+      operation: 'create',
+      payload: {},
+    );
+
+    expect(await coordinator.drainOutbox(), 1);
+    expect(dispatched, ['other-write']);
+    final retained = (await database.getOutboxMutations())
+        .singleWhere((row) => row.clientMutationId == 'original-ai-write');
+    expect(retained.status, localMutationStatusFailed);
+    expect(retained.retryAfter, isNotNull);
+
+    journalAvailable = true;
+    now = retained.retryAfter!;
+    expect(await coordinator.drainOutbox(), 1);
+    expect(await coordinator.drainOutbox(), 0);
+    expect(dispatched, ['other-write', 'original-ai-write']);
+  });
+
   test('overlapping drains share the complete in-flight dispatch', () async {
     final database = MonekoDatabase.inMemory();
     final entered = Completer<void>();

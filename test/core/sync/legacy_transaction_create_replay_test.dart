@@ -62,12 +62,14 @@ void main() {
     );
   });
 
-  for (final (type, editBeforeReplay) in [
-    ('expense', false),
-    ('income', false),
-    ('expense', true),
+  for (final (type, editBeforeReplay, aiCapture) in [
+    ('expense', false, false),
+    ('income', false, false),
+    ('expense', true, false),
+    ('expense', false, true),
   ]) {
-    test('replays an older $type after reopen (edited: $editBeforeReplay)',
+    test(
+        'replays an older $type after reopen (edited: $editBeforeReplay, AI: $aiCapture)',
         () async {
       received.clear();
       final directory = await Directory.systemTemp.createTemp('legacy-save-');
@@ -110,9 +112,17 @@ void main() {
           'functionName': 'save-$type',
           'requestBody': request,
           'transaction': {...entry.toJson(), 'created_at': localClock},
+          if (aiCapture) 'aiCaptureId': 'ai_input_fixture',
         },
       );
       final create = (await db.getOutboxMutations()).single;
+      if (aiCapture) {
+        await db.markMutationFailed(
+          clientMutationId: mutationId,
+          error: 'Prior dispatch failed',
+          retryAfter: DateTime.utc(2026, 1, 1),
+        );
+      }
       final editedInstant = DateTime.utc(2026, 11, 21, 11);
       if (editBeforeReplay) {
         await db.writeOptimisticTransactionUpdate(

@@ -51,7 +51,15 @@ final mobileOutboxSyncCoordinatorProvider =
   final settlementResults = <String, SettlementWriteStatusV2>{};
   return SyncCoordinator(
     database: database,
-    beforeNextMutation: () => ref.read(aiInputCancellationProvider).reconcile(),
+    beforeNextMutation: () async {
+      try {
+        await ref.read(aiInputCancellationProvider).reconcile();
+      } catch (error, stackTrace) {
+        logAiCaptureStage('outbox_stop_check_failed',
+            error: error, stackTrace: stackTrace);
+        rethrow;
+      }
+    },
     dispatchMutation: (mutation) => _dispatchMobileMutation(
         ref, database, mutation,
         onSettlementResult: (status) =>
@@ -149,8 +157,12 @@ class MobileOutboxDrainer {
       // Keep its retries bounded instead of spinning a zero-delay timer.
       _retryTimer =
           Timer(delay > Duration.zero ? delay : const Duration(seconds: 1), () {
-        unawaited(
-            drain(maxMutations: maxMutations).catchError((Object _) => 0));
+        unawaited(drain(maxMutations: maxMutations)
+            .catchError((Object error, StackTrace stackTrace) {
+          logAiCaptureStage('outbox_retry_drain_failed',
+              error: error, stackTrace: stackTrace);
+          return 0;
+        }));
       });
     }
     return result;
@@ -211,11 +223,14 @@ void scheduleMobileOutboxDrain(
         await Future<void>.delayed(initialDelay);
       }
 
-      await _drainMobileOutboxWithContainer(
+      final syncedCount = await _drainMobileOutboxWithContainer(
         container,
         maxMutations: maxMutations,
       );
-    } catch (_) {
+      logAiCaptureStage('outbox_drain_finished', itemCount: syncedCount);
+    } catch (error, stackTrace) {
+      logAiCaptureStage('outbox_drain_failed',
+          error: error, stackTrace: stackTrace);
       // Main shell lifecycle sync remains the fallback if the container is
       // disposed or the local database/provider graph is unavailable.
     } finally {
@@ -321,8 +336,20 @@ Future<void> _dispatchMobileMutation(
       }
       final aiCaptureId = payload['aiCaptureId'];
       if (aiCaptureId is String) {
+        logAiCaptureStage('outbox_child_selected', captureId: aiCaptureId);
         await ref.read(aiInputCancellationProvider).reconcile();
-        if (!await database.beginAiTransactionDispatch(mutation)) return;
+        final actor = ref.read(authProvider).uid;
+        final requestOwner = requestBody?['userId'];
+        final queuedOwner = queuedTransaction?['user_id'];
+        if (actor.isEmpty ||
+            (requestOwner ?? queuedOwner) != actor ||
+            (queuedOwner != null && queuedOwner != actor)) {
+          throw StateError('AI transaction owner is not active');
+        }
+        final canDispatch = await database.beginAiTransactionDispatch(mutation);
+        logAiCaptureStage('outbox_dispatch_gate',
+            captureId: aiCaptureId, accepted: canDispatch);
+        if (!canDispatch) return;
       }
       final responseBody = await _invokeMutationFunction(
         payload['functionName']?.toString(),
@@ -331,7 +358,12 @@ Future<void> _dispatchMobileMutation(
       );
       if (mutation.entityType == 'transaction') {
         final savedPayload = _extractSavedEntryPayload(responseBody);
-        if (savedPayload == null) {
+        if (savedPayload == null ||
+            savedPayload['id'] is! String ||
+            (savedPayload['id'] as String).trim().isEmpty) {
+          if (aiCaptureId is String) {
+            logAiCaptureStage('save_missing_row', captureId: aiCaptureId);
+          }
           throw StateError(
             'Transaction create sync succeeded without a saved transaction payload',
           );
@@ -1012,9 +1044,18 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
   Map<String, dynamic>? responseBody;
   try {
     if (isAiCapture) {
-      logAiCaptureStage('save_request', captureId: aiCaptureId);
+      logAiCaptureStage('save_request_$functionName', captureId: aiCaptureId);
     }
-    final response = await supabase.functions.invoke(functionName, body: body);
+    final request = supabase.functions.invoke(functionName, body: body);
+    final isKeyedCreate =
+        (functionName == 'save-expense' || functionName == 'save-income') &&
+            body['idempotencyKey'] is String &&
+            (body['idempotencyKey'] as String).isNotEmpty;
+    // A lost response must not strand the shared drainer. Keyed saves can
+    // safely retry even if the original request eventually commits.
+    final response = await (isKeyedCreate
+        ? request.timeout(const Duration(seconds: 60))
+        : request);
     responseBody = _mapValue(response.data);
     if (isAiCapture) {
       logAiCaptureStage('save_response',

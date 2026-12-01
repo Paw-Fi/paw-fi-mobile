@@ -393,6 +393,8 @@ Future<void> _syncMobileTransactions(
         ),
         isActive: () => guard.isActive,
         phases: [
+          // Recover durable Flutter writes without waiting for native capture.
+          () => _drainMobileOutbox(ref, guard),
           () async {
             try {
               if (!guard.isActive) return;
@@ -408,7 +410,6 @@ Future<void> _syncMobileTransactions(
               // Native queues retain retryable captures; still pull already saved rows.
             }
           },
-          () => _drainMobileOutbox(ref, guard),
           () => _syncCategoryRemaps(ref, userId, guard),
           () => _pullMobileDelta(ref, userId, guard),
         ],
