@@ -68,6 +68,11 @@ const Map<String, String> currencyOptions = {
   'CRC': '₡',
   'XAF': 'FCFA',
   'MAD': 'د.م.',
+  'BOB': 'Bs.',
+  'KZT': '₸',
+  'MVR': 'Rf',
+  'OMR': 'ر.ع.',
+  'UYU': 'UYU\$',
 };
 
 const String _defaultCurrencySymbol = r'$';
@@ -75,11 +80,14 @@ const String _defaultCurrencySymbol = r'$';
 String _normalizeCurrencyToken(String value) => value.trim().toUpperCase();
 
 final Map<String, String> _currencyAliases = _buildCurrencyAliases();
+// These short display symbols can occur inside unrelated text; only resolve
+// them as exact currency tokens, not as substrings in free-form text.
 final List<String> _searchableCurrencyAliases = _currencyAliases.keys
     .where(
       (token) =>
-          token.length > 1 ||
-          RegExp(r'[^A-Z0-9]', unicode: true).hasMatch(token),
+          !const {'BS.', '₸', 'RF', 'ر.ع.', 'UYU\$'}.contains(token) &&
+          (token.length > 1 ||
+              RegExp(r'[^A-Z0-9]', unicode: true).hasMatch(token)),
     )
     .toList()
   ..sort((a, b) => b.length.compareTo(a.length));

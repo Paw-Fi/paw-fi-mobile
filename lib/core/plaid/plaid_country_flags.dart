@@ -103,6 +103,11 @@ String getPlaidCountryFlagPath(String countryCode) {
     'MW': 'MWK',
     'MU': 'MUR',
     'MA': 'MAD',
+    'BO': 'BOB',
+    'KZ': 'KZT',
+    'MV': 'MVR',
+    'OM': 'OMR',
+    'UY': 'UYU',
     'TR': 'TRY',
   };
 

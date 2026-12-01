@@ -63,6 +63,11 @@ const Map<String, String> currencyDisplayNames = {
   'CRC': 'Costa Rican Colon',
   'XAF': 'Central African CFA Franc',
   'MAD': 'Moroccan Dirham',
+  'BOB': 'Bolivian Boliviano',
+  'KZT': 'Kazakhstani Tenge',
+  'MVR': 'Maldivian Rufiyaa',
+  'OMR': 'Omani Rial',
+  'UYU': 'Uruguayan Peso',
 };
 
 String resolveCurrencyDisplayName(String code) {

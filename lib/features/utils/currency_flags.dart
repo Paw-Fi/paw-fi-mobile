@@ -75,6 +75,11 @@ String? getCurrencyFlagPath(String currencyCode) {
     'CRC': 'costa_rica',
     'XAF': 'cameroon',
     'MAD': 'morocco',
+    'BOB': 'bolivia',
+    'KZT': 'kazakhstan',
+    'MVR': 'maldives',
+    'OMR': 'oman',
+    'UYU': 'uruguay',
   };
 
   final flagName = flagMap[code];

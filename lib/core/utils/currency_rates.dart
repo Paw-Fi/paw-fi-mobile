@@ -165,6 +165,11 @@ class CurrencyRates {
     'CRC': 455.121888,
     'XAF': 560.395083,
     'MAD': 9.232696,
+    'BOB': 6.91728,
+    'KZT': 469.815452,
+    'MVR': 15.437493,
+    'OMR': 0.384497,
+    'UYU': 40.082785,
   };
 
   /// Converts an [amount] from [fromCurrency] to [toCurrency].
