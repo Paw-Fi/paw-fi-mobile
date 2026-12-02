@@ -60,6 +60,7 @@ class _Feed extends TransactionsFeedService {
   _Feed();
 
   final summaries = <TransactionsFeedQuery>[];
+  Completer<void>? nextPageRelease;
   final rows = [
     ExpenseEntry(
       id: 'expense',
@@ -93,9 +94,13 @@ class _Feed extends TransactionsFeedService {
 
   @override
   Future<TransactionsFeedPageResult> fetchPage(TransactionsFeedQuery query,
-          {TransactionsFeedCursor? cursor}) async =>
-      TransactionsFeedPageResult(
-          items: _matches(query), hasMore: false, nextCursor: null);
+      {TransactionsFeedCursor? cursor}) async {
+    final release = nextPageRelease;
+    nextPageRelease = null;
+    if (release != null) await release.future;
+    return TransactionsFeedPageResult(
+        items: _matches(query), hasMore: false, nextCursor: null);
+  }
 
   @override
   Future<TransactionsFeedSummary> fetchSummary(
@@ -211,6 +216,24 @@ void main() {
   final summary = find.byType(TransactionsPeriodSummary);
   Finder total(String text) =>
       find.descendant(of: summary, matching: find.text(text));
+
+  testWidgets('pull-to-refresh can finish after Transactions closes',
+      (tester) async {
+    final feed = _Feed();
+    await _mount(tester, feed);
+    final release = Completer<void>();
+    feed.nextPageRelease = release;
+
+    final refresh = tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .onRefresh();
+    await tester.pump();
+    expect(feed.nextPageRelease, isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    release.complete();
+    await expectLater(refresh, completes);
+  });
 
   testWidgets('filters real feed, converts totals, and keeps native rows',
       (tester) async {

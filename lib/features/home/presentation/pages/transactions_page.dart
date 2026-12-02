@@ -485,7 +485,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       return;
     }
     await ref.read(transactionsFeedProvider(query).notifier).refresh();
-    if (!mounted) return;
+    if (!mounted || _activeFeedQuery != query) return;
     ref.invalidate(transactionsFeedAllItemsProvider(query));
   }
 
@@ -956,12 +956,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       body: Material(
         color: colorScheme.appleGroupedBackground,
         child: RefreshIndicator(
-          onRefresh: () async {
-            await ref
-                .read(transactionsFeedProvider(feedQuery).notifier)
-                .refresh();
-            ref.invalidate(transactionsFeedAllItemsProvider(feedQuery));
-          },
+          onRefresh: _refreshActiveFeed,
           child: AutoPaginatedScroll(
             hasMore: feedState.hasMore,
             isLoading: feedState.isLoading,
