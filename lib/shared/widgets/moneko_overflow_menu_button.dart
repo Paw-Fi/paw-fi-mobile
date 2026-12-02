@@ -1,4 +1,5 @@
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class MonekoOverflowMenuButton<T> extends StatelessWidget {
@@ -21,16 +22,45 @@ class MonekoOverflowMenuButton<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AdaptivePopupMenuButton.icon<T>(
-      icon: icon ??
-          (PlatformInfo.isIOS26OrHigher()
-              ? 'ellipsis.circle'
-              : Icons.more_horiz),
-      items: items,
-      onSelected: onSelected,
-      tint: tint,
-      size: size,
-      buttonStyle: buttonStyle,
+    final menuItems = List<AdaptivePopupMenuEntry>.unmodifiable(items);
+    // The Material fallback resolves a selected index against its current
+    // items. Dispose its button when the actions behind those indices change.
+    return KeyedSubtree(
+      key: _OverflowActionsKey<T>([
+        for (final item in menuItems)
+          if (item is AdaptivePopupMenuItem<T>)
+            (item.value, item.label, item.enabled, item.isDestructive)
+          else
+            null,
+      ]),
+      child: Builder(
+        builder: (menuContext) => AdaptivePopupMenuButton.icon<T>(
+          icon: icon ??
+              (PlatformInfo.isIOS26OrHigher()
+                  ? 'ellipsis.circle'
+                  : Icons.more_horiz),
+          items: menuItems,
+          onSelected: (index, item) {
+            if (menuContext.mounted) onSelected(index, item);
+          },
+          tint: tint,
+          size: size,
+          buttonStyle: buttonStyle,
+        ),
+      ),
     );
   }
+}
+
+class _OverflowActionsKey<T> extends LocalKey {
+  const _OverflowActionsKey(this.actions);
+
+  final List<(T?, String, bool, bool)?> actions;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _OverflowActionsKey<T> && listEquals(actions, other.actions);
+
+  @override
+  int get hashCode => Object.hashAll(actions);
 }
