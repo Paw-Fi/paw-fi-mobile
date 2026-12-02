@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
+import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -99,10 +100,12 @@ class _FakeTransactionsFeedService extends TransactionsFeedService {
 }
 
 void main() {
-  TransactionsFeedQuery buildQuery({String userId = 'user-1'}) {
+  TransactionsFeedQuery buildQuery(
+      {String userId = 'user-1', String? householdId, String? accountId}) {
     return TransactionsFeedQuery(
       userId: userId,
-      householdId: null,
+      householdId: householdId,
+      selectedAccountId: accountId,
       selectedCurrency: 'USD',
       selectedCategory: null,
       selectedType: 'all',
@@ -420,6 +423,77 @@ void main() {
 
     expect(refreshedItems.map((expense) => expense.id).toList(), ['c']);
     expect(service.allPagesCallCount, 2);
+  });
+
+  test('a shared expense signal refreshes only the matching wallet feed',
+      () async {
+    final date = DateTime(2026, 12, 2);
+    final own = _entry('own', date)
+        .copyWith(householdId: 'family', accountId: 'wallet');
+    final partner = _entry('partner', date)
+        .copyWith(userId: 'user-2', householdId: 'family', accountId: 'wallet');
+    final remote = _FakeTransactionsFeedService([
+      TransactionsFeedPageResult(
+          items: [own], hasMore: false, nextCursor: null),
+    ]);
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    await database.upsertTransactions([own]);
+    remote.summary = const TransactionsFeedSummary(
+      transactionCount: 1,
+      expenseTotal: 10,
+      incomeTotal: 0,
+      hasMultipleCurrencies: false,
+      categorySummaries: [],
+      yearlyPeriodTotals: {},
+    );
+    final container = ProviderContainer(overrides: [
+      transactionsFeedServiceProvider.overrideWithValue(
+        LocalFirstTransactionsFeedService(
+            database: database, remote: remote, remoteEnabled: true),
+      ),
+    ]);
+    addTearDown(container.dispose);
+    final query = buildQuery(householdId: 'family', accountId: 'wallet');
+    final feed = transactionsFeedProvider(query);
+    final updated = Completer<void>();
+    final subscription = container.listen(feed, (_, next) {
+      if (next.items.any((row) => row.id == partner.id) &&
+          !updated.isCompleted) {
+        updated.complete();
+      }
+    });
+    addTearDown(subscription.close);
+    await container.read(feed.notifier).loadInitial();
+    await container.read(feed.notifier).refresh(background: true);
+    expect(container.read(feed).items.map((entry) => entry.id), ['own']);
+    final initialCalls = remote.pageCallCount;
+    remote.summary = remote.summary.addingExpenses([partner]);
+    remote.pages
+      ..clear()
+      ..addAll(List.filled(
+          initialCalls + 1,
+          TransactionsFeedPageResult(
+            items: [partner, own],
+            hasMore: false,
+            nextCursor: null,
+          )));
+
+    container
+        .read(householdRemoteMutationRefreshSignalProvider('other').notifier)
+        .state++;
+    await pumpEventQueue();
+    expect(remote.pageCallCount, initialCalls);
+
+    container
+        .read(householdRemoteMutationRefreshSignalProvider('family').notifier)
+        .state++;
+    expect(container.read(feed).items.map((entry) => entry.id), ['own']);
+    await updated.future.timeout(const Duration(seconds: 2));
+    expect(container.read(feed).items.map((entry) => entry.id),
+        unorderedEquals(['own', 'partner']));
+    expect(
+        remote.fetchedQueries.every((requested) => requested == query), isTrue);
   });
 
   test('local-first service returns cached page before remote', () async {

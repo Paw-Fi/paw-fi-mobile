@@ -12,6 +12,7 @@ import 'package:moneko/features/home/presentation/constants/category_constants.d
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/utils/chart_interval_utils.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_grouping.dart';
+import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -1345,6 +1346,13 @@ final transactionsFeedProvider = StateNotifierProvider.autoDispose.family<
       }
       unawaited(notifier.refresh(reason: 'mutation-refresh'));
     });
+    final householdId = query.householdId;
+    if (householdId != null && householdId.isNotEmpty) {
+      ref.listen<int>(householdRemoteMutationRefreshSignalProvider(householdId),
+          (previous, next) {
+        if (previous != next) notifier.onHouseholdRemoteMutation();
+      });
+    }
     ref.listen<TransactionsFeedEditedEntry?>(
         transactionsFeedEditedEntryProvider, (previous, next) {
       if (next == null) {
@@ -1376,6 +1384,27 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
   int _localEditGeneration = 0;
   Future<void>? _initialLoadOperation;
   int _serviceGeneration = 0;
+  bool _householdRefreshPending = false;
+  bool _householdRefreshRunning = false;
+
+  void onHouseholdRemoteMutation() {
+    _householdRefreshPending = true;
+    if (!_householdRefreshRunning && !state.isLoadingMore) {
+      unawaited(_refreshAfterHouseholdMutation());
+    }
+  }
+
+  Future<void> _refreshAfterHouseholdMutation() async {
+    _householdRefreshRunning = true;
+    try {
+      while (mounted && _householdRefreshPending && !state.isLoadingMore) {
+        _householdRefreshPending = false;
+        await refresh(reason: 'shared-space-mutation', background: true);
+      }
+    } finally {
+      _householdRefreshRunning = false;
+    }
+  }
 
   void updateService(TransactionsFeedService service) {
     if (identical(_service, service)) {
@@ -1757,6 +1786,8 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
         isLoadingMore: false,
         error: error.toString(),
       );
+    } finally {
+      if (mounted && _householdRefreshPending) onHouseholdRemoteMutation();
     }
   }
 

@@ -17,6 +17,7 @@ import 'package:moneko/features/home/presentation/state/dashboard_snapshot_model
 import 'package:moneko/features/home/presentation/state/dashboard_sqlite_cache.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
+import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -506,6 +507,12 @@ bool _dashboardRequestUserIsCurrent(Ref ref, String userId) {
   return ref.read(authProvider).uid == userId ||
       ref.read(previewModeProvider).isActive;
 }
+
+int _watchDashboardRefresh(Ref ref, String? householdId) =>
+    ref.watch(dashboardRefreshSignalProvider) +
+    (householdId == null || householdId.isEmpty
+        ? 0
+        : ref.watch(householdRemoteMutationRefreshSignalProvider(householdId)));
 
 _DashboardRequestGeneration _dashboardRequestGeneration({
   required String cacheKey,
@@ -1155,7 +1162,7 @@ final dashboardSummaryProvider = FutureProvider.autoDispose
     .family<DashboardSnapshotSummary, DashboardScopeQuery>(
   (ref, query) async {
     ref.watch(localTransactionRevisionProvider);
-    final dashboardRefresh = ref.watch(dashboardRefreshSignalProvider);
+    final dashboardRefresh = _watchDashboardRefresh(ref, query.householdId);
     final transactionsRefresh =
         ref.watch(transactionsFeedRefreshSignalProvider);
     var disposed = false;
@@ -1305,7 +1312,8 @@ final dashboardRecentTransactionsProvider = FutureProvider.autoDispose
     .family<List<ExpenseEntry>, DashboardRecentTransactionsRequest>(
   (ref, request) async {
     ref.watch(localTransactionRevisionProvider);
-    final dashboardRefresh = ref.watch(dashboardRefreshSignalProvider);
+    final dashboardRefresh =
+        _watchDashboardRefresh(ref, request.query.householdId);
     final transactionsRefresh =
         ref.watch(transactionsFeedRefreshSignalProvider);
     var disposed = false;
@@ -1489,7 +1497,7 @@ final dashboardCalendarTransactionsProvider =
     FutureProvider.autoDispose.family<List<ExpenseEntry>, DashboardScopeQuery>(
   (ref, query) async {
     ref.watch(localTransactionRevisionProvider);
-    final dashboardRefresh = ref.watch(dashboardRefreshSignalProvider);
+    final dashboardRefresh = _watchDashboardRefresh(ref, query.householdId);
     final transactionsRefresh =
         ref.watch(transactionsFeedRefreshSignalProvider);
     var disposed = false;

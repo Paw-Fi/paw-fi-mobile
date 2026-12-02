@@ -72,6 +72,12 @@ void main() {
       'households:expenses:v1:household-1:1000': 'expenses',
       'households:summary:v1:household-1:USD': 'summary',
       'households:settlement-payments:v1:household-1:user-1': 'payments',
+      'households:expenses:v2:household-1:user-1:1000:<none>:<none>':
+          'current-expenses',
+      'households:splits:v3:household-1:user-1:<all>': 'current-splits',
+      'households:settlement-payments:v2:household-1:user-1':
+          'current-payments',
+      'households:members:v1:household-1': 'keep-members',
       'households:splits:v1:household-2:all': 'other-household',
       'unrelated': 'keep',
     });
@@ -89,7 +95,7 @@ void main() {
     expect(householdId, 'household-1');
     expect(
       preferences.getKeys().where((key) => key.contains('household-1')),
-      isEmpty,
+      ['households:members:v1:household-1'],
     );
     expect(preferences.getString('households:splits:v1:household-2:all'),
         'other-household');

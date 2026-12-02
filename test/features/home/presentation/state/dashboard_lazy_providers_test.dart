@@ -19,6 +19,7 @@ import 'package:moneko/features/home/presentation/state/dashboard_sqlite_cache.d
 import 'package:moneko/features/home/presentation/state/derived_selectors.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
+import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _TestAuth extends Auth {
@@ -927,7 +928,32 @@ void main() {
       ).copyWith(householdId: householdId),
     ]);
 
-    expect((await updated.future).single.id, 'shared-expense');
+    final firstRow = (await updated.future).single;
+    expect(firstRow.id, 'shared-expense');
+
+    final secondRefresh = Completer<List<ExpenseEntry>>();
+    service.allPagesCompleter = secondRefresh;
+    final nextRow = _entry('another-member-expense', DateTime(2026, 4, 6),
+            userId: 'member-2')
+        .copyWith(householdId: householdId);
+    final provider = dashboardCalendarTransactionsProvider(query);
+    final refreshed = Completer<List<ExpenseEntry>>();
+    container.listen(provider, (_, next) {
+      final rows = next.valueOrNull;
+      if (rows != null &&
+          rows.any((row) => row.id == nextRow.id) &&
+          !refreshed.isCompleted) {
+        refreshed.complete(rows);
+      }
+    });
+    container
+        .read(
+            householdRemoteMutationRefreshSignalProvider(householdId).notifier)
+        .state++;
+    expect((await container.read(provider.future)).single.id, firstRow.id);
+    secondRefresh.complete([nextRow, firstRow]);
+    final rows = await refreshed.future.timeout(const Duration(seconds: 2));
+    expect(rows.map((row) => row.id), [nextRow.id, firstRow.id]);
   });
 
   test('owned MoM range paginates beyond the PostgREST max_rows cap', () async {

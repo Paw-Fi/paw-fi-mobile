@@ -176,14 +176,7 @@ Future<void> clearHouseholdPersistentCacheForHousehold(
   final prefixes = [
     'households:members:v1:$householdId',
     'households:budgets:v1:$householdId',
-    'households:splits:v1:$householdId:',
-    'households:expenses:v1:$householdId:',
-    'households:splits:v2:$householdId:',
-    'households:splits:v3:$householdId:',
-    'households:expenses:v2:$householdId:',
-    'households:summary:v1:$householdId:',
-    'households:settlement-payments:v1:$householdId:',
-    'households:settlement-payments:v2:$householdId:',
+    ...householdTransactionCachePrefixes(householdId),
   ];
 
   final keys = prefs.getKeys().where(
@@ -202,16 +195,7 @@ Future<void> clearHouseholdTransactionPersistentCacheForHousehold(
   final prefs = await _householdPrefsOrNull();
   if (prefs == null) return;
 
-  final prefixes = [
-    'households:splits:v1:$householdId:',
-    'households:expenses:v1:$householdId:',
-    'households:splits:v2:$householdId:',
-    'households:splits:v3:$householdId:',
-    'households:expenses:v2:$householdId:',
-    'households:summary:v1:$householdId:',
-    'households:settlement-payments:v1:$householdId:',
-    'households:settlement-payments:v2:$householdId:',
-  ];
+  final prefixes = householdTransactionCachePrefixes(householdId);
   final keys = prefs.getKeys().where(
         (key) => prefixes.any(key.startsWith),
       );

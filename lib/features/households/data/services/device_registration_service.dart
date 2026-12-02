@@ -17,6 +17,17 @@ import 'package:moneko/core/theme/app_theme.dart';
 final householdRemoteMutationRefreshSignalProvider =
     StateProvider.family<int, String>((ref, householdId) => 0);
 
+List<String> householdTransactionCachePrefixes(String householdId) => [
+      'households:splits:v1:$householdId:',
+      'households:splits:v2:$householdId:',
+      'households:splits:v3:$householdId:',
+      'households:expenses:v1:$householdId:',
+      'households:expenses:v2:$householdId:',
+      'households:summary:v1:$householdId:',
+      'households:settlement-payments:v1:$householdId:',
+      'households:settlement-payments:v2:$householdId:',
+    ];
+
 const _householdMutationRefreshEventTypes = {
   'expense_added',
   'expense_edited',
@@ -36,12 +47,7 @@ Future<String?> clearHouseholdMutationCaches(
 
   try {
     final prefs = await SharedPreferences.getInstance();
-    final prefixes = <String>[
-      'households:splits:v1:$householdId:',
-      'households:expenses:v1:$householdId:',
-      'households:summary:v1:$householdId:',
-      'households:settlement-payments:v1:$householdId:',
-    ];
+    final prefixes = householdTransactionCachePrefixes(householdId);
     final keys = prefs.getKeys().where(
           (key) => prefixes.any(key.startsWith),
         );
