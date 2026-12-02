@@ -1,5 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:moneko/core/l10n/l10n.dart';
@@ -152,25 +154,31 @@ Future<int?> _defaultImportExpensesAction(
   }
 
   final allowedExtensions = _allowedImportExtensionsForApp(selectedApp);
-  final result = await FilePicker.platform.pickFiles(
-    allowMultiple: false,
+  final file = await FilePickerPlatform.instance.pickFile(
     type: FileType.custom,
     allowedExtensions: allowedExtensions,
-    withData: true,
   );
 
-  if (result == null || result.files.isEmpty) {
+  if (file == null || !context.mounted) {
     return null;
   }
 
-  final file = result.files.single;
-  final bytes = file.bytes;
-  if (bytes == null) {
+  const maxBytes = 15 * 1024 * 1024;
+  final Uint8List bytes;
+  try {
+    final fileSize = await file.length();
+    if (!context.mounted) return null;
+    if (fileSize != null && fileSize > maxBytes) {
+      AppToast.error(context, context.l10n.fileTooLarge);
+      return null;
+    }
+    bytes = await file.readAsBytes();
+  } catch (_) {
     if (context.mounted) AppToast.error(context, context.l10n.failedToReadFile);
     return null;
   }
 
-  if (bytes.length > 15 * 1024 * 1024) {
+  if (bytes.length > maxBytes) {
     if (context.mounted) {
       AppToast.error(context, context.l10n.fileTooLarge);
     }

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -30,28 +30,50 @@ class _Analytics extends AnalyticsNotifier {
   }
 }
 
-class _PdfPicker extends FilePicker {
+class _PdfPicker extends FilePickerPlatform {
   @override
-  Future<FilePickerResult?> pickFiles({
+  Future<PlatformFile?> pickFile({
     String? dialogTitle,
     String? initialDirectory,
     FileType type = FileType.any,
     List<String>? allowedExtensions,
     Function(FilePickerStatus)? onFileLoading,
-    bool allowCompression = true,
-    int compressionQuality = 30,
-    bool allowMultiple = false,
-    bool withData = false,
-    bool withReadStream = false,
-    bool lockParentWindow = false,
-    bool readSequential = false,
-  }) async =>
-      FilePickerResult([
-        PlatformFile(
-            name: 'statement.pdf',
-            size: 4,
-            bytes: Uint8List.fromList([37, 80, 68, 70]))
-      ]);
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    expect(type, FileType.custom);
+    expect(allowedExtensions, ['pdf']);
+    return _PdfFile();
+  }
+}
+
+final class _PdfFile extends PlatformFile {
+  @override
+  String get name => 'statement.pdf';
+
+  @override
+  Uri get uri => Uri.file('/fixtures/statement.pdf');
+
+  @override
+  Never get xFile => throw UnimplementedError();
+
+  @override
+  int lengthSync() => 4;
+
+  @override
+  Future<int> length() async => lengthSync();
+
+  @override
+  Future<Uint8List> readAsBytes() async => Uint8List.fromList([37, 80, 68, 70]);
+
+  @override
+  Stream<Uint8List> readAsByteStream() async* {
+    yield await readAsBytes();
+  }
 }
 
 class _PdfExecutionBridge extends AiExecutionBridge {
@@ -77,7 +99,7 @@ void main() {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     dotenv.testLoad(fileInput: '');
-    FilePicker.platform = _PdfPicker();
+    FilePickerPlatform.instance = _PdfPicker();
     await Supabase.initialize(
       url: 'http://localhost',
       anonKey: 'anon',

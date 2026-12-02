@@ -1,6 +1,5 @@
-import 'package:file_picker/file_picker.dart';
+import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/locale_provider.dart';
@@ -50,23 +49,27 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
       message = null;
     });
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final file = await FilePickerPlatform.instance.pickFile(
           type: FileType.custom,
           allowedExtensions: interrupted == null
               ? (widget.source == null
                   ? supportedImportExtensions
                   : importSourceSpecFor(widget.source!).allowedExtensions)
-              : [interrupted['format'] as String],
-          withData: kIsWeb);
-      if (result == null) return;
-      final file = result.files.single;
+              : [interrupted['format'] as String]);
+      if (file == null) return;
       final format = file.extension?.toLowerCase() ?? '';
       final maxMB = format == 'pdf' ? 20 : 50;
-      if (file.size <= 0 || file.size > maxMB * 1024 * 1024) {
+      final fileSize = await file.length();
+      if (fileSize != null &&
+          (fileSize <= 0 || fileSize > maxMB * 1024 * 1024)) {
         throw FormatException('Choose a non-empty file up to $maxMB MB.');
       }
       if (!mounted || uid != ref.read(authProvider).uid) return;
-      final bytes = file.bytes ?? await file.xFile.readAsBytes();
+      final bytes = await file.readAsBytes();
+      if (!mounted || uid != ref.read(authProvider).uid) return;
+      if (bytes.isEmpty || bytes.length > maxMB * 1024 * 1024) {
+        throw FormatException('Choose a non-empty file up to $maxMB MB.');
+      }
       final status = await service.upload(
           userId: uid,
           name: file.name,

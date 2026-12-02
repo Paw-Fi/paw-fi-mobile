@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:crypto/crypto.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
@@ -1838,30 +1838,18 @@ Future<void> handleAiFileUpload(
   }
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
   try {
-    final result = await FilePicker.platform.pickFiles(
-      allowMultiple: false,
+    final file = await FilePickerPlatform.instance.pickFile(
       type: FileType.custom,
       allowedExtensions: ['csv', 'pdf', 'xlsx', 'xls'],
     );
 
-    if (result == null ||
-        result.files.isEmpty ||
-        !consentOwner.isCurrentActor) {
+    if (file == null || !context.mounted || !consentOwner.isCurrentActor) {
       return;
     }
 
-    final file = result.files.single;
-    final path = file.path;
-
-    if (path == null) {
-      if (context.mounted) {
-        AppToast.error(context, context.l10n.failedToAnalyze);
-      }
-      return;
-    }
-
-    final fileSize = file.size;
-    if (fileSize > _maxAiFileUploadBytes) {
+    final fileSize = await file.length();
+    if (!context.mounted || !consentOwner.isCurrentActor) return;
+    if (fileSize != null && fileSize > _maxAiFileUploadBytes) {
       if (context.mounted) {
         AppToast.error(
           context,
@@ -1871,11 +1859,16 @@ Future<void> handleAiFileUpload(
       return;
     }
 
-    final bytes = await File(path).readAsBytes();
+    final bytes = await file.readAsBytes();
+    if (!context.mounted || !consentOwner.isCurrentActor) return;
+    if (bytes.length > _maxAiFileUploadBytes) {
+      AppToast.error(context, context.l10n.aiFileTooLargeToAnalyze);
+      return;
+    }
     final base64Data =
         await foundation.compute<List<int>, String>(base64Encode, bytes);
 
-    final extension = path.split('.').last.toLowerCase();
+    final extension = file.extension?.toLowerCase();
     String contentType = 'application/octet-stream';
     if (extension == 'csv') {
       contentType = 'text/csv';
