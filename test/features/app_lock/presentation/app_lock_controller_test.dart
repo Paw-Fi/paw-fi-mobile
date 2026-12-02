@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:moneko/features/app_lock/data/app_lock_repository.dart';
 import 'package:moneko/features/app_lock/domain/app_lock_passcode_hasher.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
@@ -10,6 +12,28 @@ import 'package:moneko/l10n/app_localizations_en.dart';
 
 void main() {
   final l10n = AppLocalizationsEn();
+
+  test('native biometric fallback leaves the passcode available', () async {
+    final authentication = _LocalAuthentication();
+    when(authentication.isDeviceSupported).thenAnswer((_) async => true);
+    when(() => authentication.canCheckBiometrics).thenAnswer((_) async => true);
+    when(authentication.getAvailableBiometrics)
+        .thenAnswer((_) async => [BiometricType.face]);
+    when(() => authentication.authenticate(
+              localizedReason: any(named: 'localizedReason'),
+              options: const AuthenticationOptions(
+                biometricOnly: true,
+                sensitiveTransaction: true,
+                stickyAuth: false,
+              ),
+            ))
+        .thenAnswer((_) async => throw PlatformException(code: 'UserFallback'));
+
+    final service = LocalAuthAppLockBiometricService(
+      localAuthentication: authentication,
+    );
+    expect(await service.authenticate(), isFalse);
+  });
 
   group('AppLockBiometricAvailability', () {
     test('uses Face ID wording for iOS face biometrics', () {
@@ -317,3 +341,5 @@ class _RecordingBiometricService implements AppLockBiometricService {
         platform: TargetPlatform.android,
       );
 }
+
+class _LocalAuthentication extends Mock implements LocalAuthentication {}

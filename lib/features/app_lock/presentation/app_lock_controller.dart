@@ -209,7 +209,7 @@ class LocalAuthAppLockBiometricService implements AppLockBiometricService {
       return false;
     }
     try {
-      return _localAuthentication.authenticate(
+      return await _localAuthentication.authenticate(
         localizedReason: availability.localizedReason(AppLocalizationsEn()),
         options: const AuthenticationOptions(
           biometricOnly: true,
