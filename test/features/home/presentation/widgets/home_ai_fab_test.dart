@@ -65,6 +65,20 @@ void main() {
     ));
   }
 
+  testWidgets('the FAB can be unmounted before its entry menu opens',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await pumpFab(tester, container);
+    expect(fab, findsOneWidget);
+    expect(manual, findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    expect(fab, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'capture and manual options fit on a narrow phone with large text',
       (tester) async {

@@ -36,14 +36,20 @@ class HomeAiEntryMenu extends StatefulWidget {
 
 class _HomeAiEntryMenuState extends State<HomeAiEntryMenu>
     with SingleTickerProviderStateMixin {
-  late final _animation = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 180),
-    reverseDuration: const Duration(milliseconds: 150),
-  );
+  late final AnimationController _animation;
   LocalHistoryEntry? _historyEntry;
   HomeAiEntryAction? _selection;
   bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _animation = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+      reverseDuration: const Duration(milliseconds: 150),
+    );
+  }
 
   void _toggleMenu() {
     if (widget.controller.isOpen) {
