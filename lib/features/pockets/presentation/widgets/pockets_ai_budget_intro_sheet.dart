@@ -6,13 +6,16 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/pockets/presentation/pages/pockets_ai_budget_suggestions_page.dart';
 import 'package:moneko/features/pockets/presentation/state/monthly_intro_insights.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 class PocketsAiBudgetIntroSheet extends HookConsumerWidget {
   const PocketsAiBudgetIntroSheet({
@@ -63,8 +66,21 @@ class PocketsAiBudgetIntroSheet extends HookConsumerWidget {
       scopeParams: scopeParams,
       currency: currency,
     );
-    final introState = ref.watch(monthlyIntroInsightsProvider(insightParams));
-    final insight = introState.primaryInsight;
+    final latestInsight =
+        ref.watch(monthlyIntroInsightsProvider(insightParams));
+    final userId = ref.watch(authProvider.select((user) => user.uid));
+    final insightIdentity =
+        (userId, insightParams, Localizations.localeOf(context));
+    final lastResolvedInsight = useMemoized(
+      () => ObjectRef<MonthlyIntroState?>(null),
+      [insightIdentity],
+    );
+    if (!latestInsight.isLoading) {
+      lastResolvedInsight.value = latestInsight;
+    }
+    final introState = lastResolvedInsight.value;
+    final insight = introState?.primaryInsight;
+    final milestoneText = introState?.milestoneText;
     final previousSetup =
         ref.watch(latestPreviousPocketMonthProvider(scopeParams));
     final sourceMonth = previousSetup.valueOrNull;
@@ -79,8 +95,8 @@ class PocketsAiBudgetIntroSheet extends HookConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (introState.milestoneText != null &&
-                insight.type != MonthlyInsightType.longevityMilestone) ...[
+            if (milestoneText != null &&
+                insight?.type != MonthlyInsightType.longevityMilestone) ...[
               Center(
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -104,7 +120,7 @@ class PocketsAiBudgetIntroSheet extends HookConsumerWidget {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        introState.milestoneText!,
+                        milestoneText,
                         style: textTheme.labelMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                           color: colorScheme.mutedForeground,
@@ -144,16 +160,21 @@ class PocketsAiBudgetIntroSheet extends HookConsumerWidget {
             ),
             const SizedBox(height: 16),
             AnimatedSwitcher(
+              key: ValueKey(insightIdentity),
               duration: const Duration(milliseconds: 250),
-              child: _HeroInsightCard(
-                key: ValueKey(
-                  '${insight.type.name}_${insight.headline}_${introState.isLoading}',
-                ),
-                insight: insight,
-                isLoading: introState.isLoading,
-              ),
+              child: insight == null
+                  ? const _HeroInsightSkeleton(
+                      key: ValueKey('monthly-insight-loading'),
+                    )
+                  : _HeroInsightCard(
+                      key: ValueKey((insight.type, insight.headline)),
+                      insight: insight,
+                    ),
             ),
-            const SizedBox(height: 20),
+            AsyncRefreshStrip(
+              isRefreshing: insight != null && latestInsight.isLoading,
+            ),
+            const SizedBox(height: 18),
             AnimatedSize(
               duration: const Duration(milliseconds: 250),
               child: AnimatedSwitcher(
@@ -241,15 +262,46 @@ class PocketsAiBudgetIntroSheet extends HookConsumerWidget {
   }
 }
 
+class _HeroInsightSkeleton extends StatelessWidget {
+  const _HeroInsightSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      label: context.l10n.loading,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: colors.sheetElementBackground,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: colors.surfaceBorder),
+        ),
+        child: Skeletonizer.zone(
+          effect: SolidColorEffect(color: colors.skeletonBase),
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Bone.button(width: 68, height: 24),
+              SizedBox(height: 12),
+              Bone.text(width: 180, fontSize: 16),
+              SizedBox(height: 6),
+              Bone.multiText(lines: 2, fontSize: 14),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _HeroInsightCard extends StatelessWidget {
   const _HeroInsightCard({
     super.key,
     required this.insight,
-    required this.isLoading,
   });
 
   final MonthlyIntroInsight insight;
-  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {

@@ -3,18 +3,35 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/locale_provider.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/pockets/presentation/state/monthly_intro_insights.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pockets_ai_budget_intro_sheet.dart';
+import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
+import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _TestAuth extends Auth {
+  @override
+  AppUser build() =>
+      const AppUser(uid: 'review-user', email: 'review@example.com');
+}
 
 class _CopyPockets extends StateNotifier<PocketsState>
     implements PocketsNotifier {
-  _CopyPockets() : super(PocketsState.initial().copyWith(isLoading: false));
+  _CopyPockets([PocketsState? initialState])
+      : super(
+            initialState ?? PocketsState.initial().copyWith(isLoading: false));
 
   final pending = Completer<Map<String, String>>();
   final copiedMonths = <DateTime>[];
+
+  void replace(PocketsState next) => state = next;
 
   @override
   Future<Map<String, String>> copyPocketsFromMonth(DateTime sourceMonth) {
@@ -27,6 +44,8 @@ class _CopyPockets extends StateNotifier<PocketsState>
 }
 
 void main() {
+  setUpAll(() => initializeAppDateFormatting(const Locale('zh', 'TW')));
+
   final scope = PocketsScopeParams(
     scope: PocketsScopeType.personal,
     currency: 'EUR',
@@ -51,6 +70,7 @@ void main() {
       Future<DateTime?> history) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
+        authProvider.overrideWith(_TestAuth.new),
         pocketsProvider(scope).overrideWith((ref) => notifier),
         latestPreviousPocketMonthProvider(scope).overrideWith((ref) => history),
         monthlyIntroInsightsProvider(MonthlyIntroInsightsParams(
@@ -75,6 +95,101 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+      'keeps the €2888 insight during repeated previous-month refreshes',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(
+        {localePreferenceStorageKey: 'zh_TW'});
+    final reviewScope = scope.copyWith(periodMonth: DateTime(2026, 12));
+    final previousScope = previousPocketsScopeParams(reviewScope);
+    final previousMonth = previousScope.periodMonth!;
+    final previousSnapshot = PocketsState.initial().copyWith(
+      isLoading: false,
+      periodMonth: previousMonth,
+      currency: 'EUR',
+    );
+    final previousPockets = _CopyPockets(PocketsState.initial());
+    final recurring = RecurringTransaction(
+      id: 'monthly-bill',
+      date: previousMonth,
+      category: 'Housing',
+      amount: 2888,
+      currency: 'EUR',
+      ownerType: 'me',
+      privacyScope: 'private',
+      type: 'expense',
+      attachments: const [],
+      createdAt: previousMonth,
+      recurrenceRule:
+          RecurrenceRule(frequency: 'monthly', anchorDate: previousMonth),
+    );
+    final recurringInput =
+        StateProvider<AsyncValue<List<RecurringTransaction>>>(
+      (_) => AsyncData([recurring]),
+    );
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(_TestAuth.new),
+      pocketsProvider(previousScope).overrideWith((_) => previousPockets),
+      localDatabaseProvider
+          .overrideWith((_) => throw StateError('Offline test')),
+      latestPreviousPocketMonthProvider(reviewScope)
+          .overrideWith((_) async => previousMonth),
+      recurringExpensesProvider(reviewScope.householdId)
+          .overrideWith((ref) => ref.watch(recurringInput)),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        locale: const Locale('zh', 'TW'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: PocketsAiBudgetIntroSheet(
+              scopeParams: reviewScope, currency: 'EUR'),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(
+        find.byKey(const ValueKey('monthly-insight-loading')), findsOneWidget);
+    expect(find.text('歡迎'), findsNothing);
+    previousPockets.replace(previousSnapshot);
+    await tester.pumpAndSettle();
+    expect(find.text('€2888'), findsOneWidget);
+
+    for (final refreshing in [
+      previousSnapshot.copyWith(isLoading: true),
+      PocketsState.initial(),
+      previousSnapshot.copyWith(isLoading: true),
+    ]) {
+      previousPockets.replace(refreshing);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('€2888'), findsOneWidget);
+      expect(find.text('歡迎'), findsNothing);
+      expect(find.byKey(const ValueKey('copy-previous-plan')), findsOneWidget);
+      previousPockets.replace(previousSnapshot);
+      await tester.pump();
+    }
+
+    container.read(recurringInput.notifier).state = const AsyncLoading();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('€2888'), findsOneWidget);
+
+    container.read(recurringInput.notifier).state =
+        AsyncData([recurring.copyWith(amount: 3000)]);
+    await tester.pumpAndSettle();
+    expect(find.text('€3000'), findsOneWidget);
+    expect(find.text('€2888'), findsNothing);
+
+    container.read(recurringInput.notifier).state = const AsyncData([]);
+    await tester.pumpAndSettle();
+    expect(find.text('歡迎'), findsOneWidget);
+    expect(find.text('€3000'), findsNothing);
+  });
 
   testWidgets('history lookup reserves copy action space until it resolves',
       (tester) async {
@@ -190,6 +305,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authProvider.overrideWith(_TestAuth.new),
           latestPreviousPocketMonthProvider(scopeParams)
               .overrideWith((ref) async => DateTime(2026, 7)),
           monthlyIntroInsightsProvider(insightParams)
@@ -279,6 +395,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authProvider.overrideWith(_TestAuth.new),
           latestPreviousPocketMonthProvider(scopeParams)
               .overrideWith((ref) async => null),
           monthlyIntroInsightsProvider(insightParams)
@@ -343,6 +460,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authProvider.overrideWith(_TestAuth.new),
           latestPreviousPocketMonthProvider(scopeParams)
               .overrideWith((ref) async => null),
           monthlyIntroInsightsProvider(insightParams)

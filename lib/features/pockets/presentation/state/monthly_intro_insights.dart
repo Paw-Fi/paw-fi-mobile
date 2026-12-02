@@ -183,7 +183,6 @@ String _formatWholeAmount(double amount, String currencySymbol) {
 MonthlyIntroState evaluateMonthlyIntroInsights({
   required DateTime currentMonth,
   required String currency,
-  PocketsState? currentPocketsState,
   PocketsState? previousPocketsState,
   List<RecurringTransaction> recurringExpenses = const [],
   int? monthsUsingMoneko,
@@ -432,11 +431,12 @@ final monthlyIntroInsightsProvider =
   final currentMonth = scopeParams.periodMonth ?? DateTime.now();
   final previousScopeParams = previousPocketsScopeParams(scopeParams);
 
-  final currentPocketsState = ref.watch(pocketsProvider(scopeParams));
   final previousPocketsState = ref.watch(pocketsProvider(previousScopeParams));
+  final recurringExpenses =
+      ref.watch(recurringExpensesProvider(scopeParams.householdId));
 
-  // If previous pockets state is still loading, emit loading state
-  if (previousPocketsState.isLoading) {
+  if (previousPocketsState.isLoading ||
+      (recurringExpenses.isLoading && !recurringExpenses.hasValue)) {
     return MonthlyIntroState.loading(
       currentMonth: currentMonth,
       currency: params.currency,
@@ -444,12 +444,6 @@ final monthlyIntroInsightsProvider =
       localeName: localeName,
     );
   }
-
-  // Active recurring expenses
-  final recurringExpenses = ref
-          .watch(recurringExpensesProvider(scopeParams.householdId))
-          .valueOrNull ??
-      const <RecurringTransaction>[];
 
   // User longevity in months
   int? monthsUsingMoneko;
@@ -494,9 +488,8 @@ final monthlyIntroInsightsProvider =
   return evaluateMonthlyIntroInsights(
     currentMonth: currentMonth,
     currency: params.currency,
-    currentPocketsState: currentPocketsState,
     previousPocketsState: previousPocketsState,
-    recurringExpenses: recurringExpenses,
+    recurringExpenses: recurringExpenses.valueOrNull ?? const [],
     monthsUsingMoneko: monthsUsingMoneko,
     twoMonthsAgoSpend: twoMonthsAgoSpend,
     financialMonthStartDay: scopeParams.normalizedFinancialMonthStartDay,
