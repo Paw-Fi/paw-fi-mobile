@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
@@ -13,13 +14,13 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/navigation/custom_drawer.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/navigation/zoom_drawer_provider.dart';
+import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_target.dart';
 import 'package:moneko/features/home/presentation/state/home_spotlight_providers.dart';
 
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
-import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/widgets/currency_selector_modal.dart';
 import 'package:moneko/features/utils/currency_flags.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_state.dart';
@@ -395,6 +396,9 @@ class HomeHeaderSliver extends HookConsumerWidget {
     );
 
     Future<void> exportAllTransactions() async {
+      bool isCurrentExportActor() =>
+          context.mounted && ref.read(authProvider).uid == user.uid;
+
       final households = householdsAsync.valueOrNull ?? const <Household>[];
       final exportPersonalLabel = preview.isActive
           ? previewLabel
@@ -406,82 +410,74 @@ class HomeHeaderSliver extends HookConsumerWidget {
         personalLabel: exportPersonalLabel,
         financialMonthStartDay: ref.read(financialMonthStartDayProvider),
       );
-      if (!context.mounted || exportRequest == null) {
+      if (exportRequest == null || !isCurrentExportActor()) {
         return;
       }
 
+      if (!context.mounted) return;
       final rootNavigator = Navigator.of(context, rootNavigator: true);
-      var dialogClosed = false;
-      void closeBlockingDialog() {
-        if (dialogClosed || !rootNavigator.mounted) return;
-
-        rootNavigator.pop();
-        dialogClosed = true;
-      }
-
-      showBlockingProcessingDialog(
+      final message = context.l10n.exportTransactions;
+      final progressRoute = DialogRoute<void>(
         context: context,
-        message: context.l10n.exportTransactions,
+        barrierDismissible: false,
+        builder: (_) => PopScope(
+          canPop: false,
+          child: BlockingProcessingDialog(message: message),
+        ),
       );
-      await WidgetsBinding.instance.endOfFrame;
-      if (!context.mounted) {
-        closeBlockingDialog();
-        return;
+      void closeBlockingDialog() {
+        if (!rootNavigator.mounted || !progressRoute.isActive) return;
+        if (progressRoute.isCurrent) {
+          rootNavigator.pop();
+        } else {
+          rootNavigator.removeRoute(progressRoute);
+        }
       }
 
-      var locallyDeletedExpenseIds = const <String>{};
-      var pendingLocalExpenses = const <ExpenseEntry>[];
+      unawaited(rootNavigator.push(progressRoute));
       try {
+        await WidgetsBinding.instance.endOfFrame;
+        if (!isCurrentExportActor()) return;
         final database = await ref.read(localDatabaseProvider.future);
-        locallyDeletedExpenseIds =
+        final locallyDeletedExpenseIds =
             await database.getActiveTransactionTombstoneIds(
           userId: user.uid,
           householdId: exportRequest.space.householdId,
           includeAllHouseholds:
               exportRequest.space.type == TransactionExportSpaceType.all,
         );
-        pendingLocalExpenses = await database.getPendingOwnedTransactions(
+        final pendingLocalExpenses = await database.getPendingOwnedTransactions(
           userId: user.uid,
         );
-      } catch (_) {}
+        if (!isCurrentExportActor()) return;
 
-      final exportDataSource = TransactionExportDataSource(
-        ref.read(supabaseClientProvider),
-      );
-      final remoteExpenses = await exportDataSource.fetchExportExpenses(
-        userId: user.uid,
-        dateRange: exportRequest.dateRange,
-        space: exportRequest.space,
-        excludedExpenseIds: locallyDeletedExpenseIds,
-      );
-      final mergedExpenses = mergeExportExpenses(
-        remoteExpenses: remoteExpenses,
-        pendingLocalExpenses: pendingLocalExpenses,
-        space: exportRequest.space,
-        dateRange: exportRequest.dateRange,
-        excludedExpenseIds: locallyDeletedExpenseIds,
-      );
-      final exportableExpenses =
-          exportRequest.format == TransactionExportFormat.excel
-              ? await exportDataSource.enrichExportExpenses(mergedExpenses)
-              : mergedExpenses;
-      if (!context.mounted) {
-        closeBlockingDialog();
-        return;
-      }
-
-      final householdNames = {
-        for (final household in households) household.id: household.name,
-        if (exportRequest.format == TransactionExportFormat.excel)
-          ...await exportDataSource
-              .fetchExportHouseholdNames(exportableExpenses),
-      };
-      if (!context.mounted) {
-        closeBlockingDialog();
-        return;
-      }
-      try {
+        final exportDataSource = TransactionExportDataSource(
+          ref.read(supabaseClientProvider),
+        );
+        final remoteExpenses = await exportDataSource.fetchExportExpenses(
+          userId: user.uid,
+          dateRange: exportRequest.dateRange,
+          space: exportRequest.space,
+          excludedExpenseIds: locallyDeletedExpenseIds,
+        );
+        if (!isCurrentExportActor()) return;
+        final mergedExpenses = mergeExportExpenses(
+          remoteExpenses: remoteExpenses,
+          pendingLocalExpenses: pendingLocalExpenses,
+          space: exportRequest.space,
+          dateRange: exportRequest.dateRange,
+          excludedExpenseIds: locallyDeletedExpenseIds,
+        );
         if (exportRequest.format == TransactionExportFormat.excel) {
+          final exportableExpenses =
+              await exportDataSource.enrichExportExpenses(mergedExpenses);
+          if (!isCurrentExportActor()) return;
+          final householdNames = {
+            for (final household in households) household.id: household.name,
+            ...await exportDataSource
+                .fetchExportHouseholdNames(exportableExpenses),
+          };
+          if (!context.mounted || !isCurrentExportActor()) return;
           await exportAllTransactionsAsExcelSheet(
             context,
             exportableExpenses,
@@ -494,14 +490,19 @@ class HomeHeaderSliver extends HookConsumerWidget {
                 _exportFileNamePrefix('transactions', exportRequest),
             onBeforeShare: closeBlockingDialog,
           );
-        } else if (exportRequest.format ==
-            TransactionExportFormat.receiptsZip) {
+        } else {
+          if (!context.mounted) return;
           await exportAllReceiptsAsZip(
             context,
-            exportableExpenses,
+            mergedExpenses,
             fileNamePrefix: _exportFileNamePrefix('receipts', exportRequest),
             onBeforeShare: closeBlockingDialog,
           );
+        }
+      } catch (_) {
+        closeBlockingDialog();
+        if (context.mounted && isCurrentExportActor()) {
+          AppToast.error(context, context.l10n.anUnexpectedErrorOccurred);
         }
       } finally {
         closeBlockingDialog();

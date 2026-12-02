@@ -333,8 +333,8 @@ Future<List<int>?> buildTransactionExportWorkbook(
   final defaultSheet = excel.getDefaultSheet();
   if (defaultSheet != null) {
     excel.rename(defaultSheet, 'Overview');
-    existingNames.add('Overview');
   }
+  existingNames.add('overview');
 
   _buildOverviewSheet(
     excel['Overview'],
@@ -354,7 +354,6 @@ Future<List<int>?> buildTransactionExportWorkbook(
     receiptFileNamesById: receiptFileNamesById,
     preferredTimezone: preferredTimezone,
   );
-  existingNames.add(allSheetName);
 
   if (!includeSpaceSheets) return excel.encode();
 
@@ -375,7 +374,6 @@ Future<List<int>?> buildTransactionExportWorkbook(
       receiptFileNamesById: receiptFileNamesById,
       preferredTimezone: preferredTimezone,
     );
-    existingNames.add(sheetName);
   }
 
   return excel.encode();
@@ -414,18 +412,30 @@ void _buildOverviewSheet(
   sheet.appendRow([TextCellValue('Date Range'), TextCellValue(range)]);
   sheet.appendRow([TextCellValue('')]);
 
-  sheet.appendRow([
-    TextCellValue('Space'),
-    TextCellValue('Currency'),
-    TextCellValue('Transactions'),
-    TextCellValue('Total Income'),
-    TextCellValue('Total Expenses'),
-    TextCellValue('Net'),
-    TextCellValue('Total Days'),
-    TextCellValue('Savings Rate (%)'),
-    TextCellValue('Daily Average Spend'),
-    TextCellValue('Top Expense Category'),
-    TextCellValue('Top Category Amount'),
+  _appendExportHeaders(sheet, const [
+    'Space',
+    'Currency',
+    'Transactions',
+    'Total Income',
+    'Total Expenses',
+    'Net',
+    'Total Days',
+    'Savings Rate (%)',
+    'Daily Average Spend',
+    'Top Expense Category',
+    'Top Category Amount',
+  ], const [
+    24,
+    26,
+    15,
+    17,
+    18,
+    17,
+    13,
+    20,
+    23,
+    28,
+    23
   ]);
 
   final summaries = <String, _AccountSummary>{};
@@ -443,17 +453,19 @@ void _buildOverviewSheet(
       () => _AccountSummary(accountLabel: accountLabel, currency: currency),
     );
     summary.count += 1;
+    // Keep detail rows intact, but only recorded financial effects belong in
+    // the totals. A refund reverses spending even if its stored type is income.
+    if (_isScheduledRecurring(expense) || _isWalletTransfer(expense)) continue;
     final amountCents = expense.amountCents.abs();
-    final isIncome = (expense.type ?? 'expense').toLowerCase() == 'income';
-    if (isIncome) {
+    if (expense.countsTowardIncome) {
       summary.totalIncomeCents += amountCents;
-    } else {
-      summary.totalExpenseCents += amountCents;
-      final category = expense.category?.trim().isNotEmpty == true
-          ? expense.category!
-          : 'Uncategorized';
-      summary.categoryTotals.update(category, (value) => value + amountCents,
-          ifAbsent: () => amountCents);
+    }
+    final spendingCents = amountCents * expense.effectiveSpendingMultiplier;
+    if (spendingCents != 0) {
+      summary.totalExpenseCents += spendingCents;
+      summary.categoryTotals.update(
+          _exportCategory(expense), (value) => value + spendingCents,
+          ifAbsent: () => spendingCents);
     }
   }
 
@@ -473,13 +485,16 @@ void _buildOverviewSheet(
                 .difference(DateTime.utc(start.year, start.month, start.day))
                 .inDays +
             1;
-    final topCategories = summary.categoryTotals.entries.toList()
+    final topCategories = summary.categoryTotals.entries
+        .where((entry) => entry.value > 0)
+        .toList()
       ..sort((left, right) {
         final amountOrder = right.value.compareTo(left.value);
         return amountOrder != 0 ? amountOrder : left.key.compareTo(right.key);
       });
     final topCategory = topCategories.isEmpty ? null : topCategories.first;
-    final net = summary.totalIncome - summary.totalExpense;
+    final net = (summary.totalIncomeCents - summary.totalExpenseCents) / 100;
+    final rowIndex = sheet.maxRows;
     sheet.appendRow([
       TextCellValue(summary.accountLabel),
       TextCellValue(summary.currency),
@@ -495,6 +510,9 @@ void _buildOverviewSheet(
       TextCellValue(topCategory?.key ?? '-'),
       DoubleCellValue((topCategory?.value ?? 0) / 100),
     ]);
+    for (final column in const [3, 4, 5, 7, 8, 10]) {
+      _styleExportCell(sheet, rowIndex, column, _exportMoneyStyle);
+    }
   }
 }
 
@@ -525,7 +543,25 @@ void _appendTransactionsSheet(
     'Scheduled Date',
     'Receipt Link',
   ];
-  sheet.appendRow(headers.map(TextCellValue.new).toList());
+  _appendExportHeaders(sheet, headers, const [
+    14,
+    13,
+    24,
+    24,
+    24,
+    44,
+    26,
+    24,
+    17,
+    12,
+    12,
+    22,
+    16,
+    44,
+    27,
+    17,
+    35,
+  ]);
 
   final dateFormat = DateFormat('yyyy-MM-dd');
   final timeFormat = DateFormat('HH:mm:ss');
@@ -549,15 +585,13 @@ void _appendTransactionsSheet(
             : '');
     final hasRecordedTime = expense.createdAt.millisecondsSinceEpoch != 0 &&
         !_isScheduledRecurring(expense);
-    // Transfer wall time is an optional serialized row field. Older models
-    // omit it, so this export does not require the separate wallet-time update.
-    final transferTime = expense.id.startsWith('transfer:')
-        ? (expense.toJson()['transfer_time'] as String?)?.trim() ?? ''
-        : '';
+    final rowIndex = sheet.maxRows;
+    final notes = expense.rawText ?? '';
+    final breakdown = (expense.breakdown ?? const <String>[]).join('\n');
     sheet.appendRow([
       TextCellValue(dateFormat.format(expense.date)),
-      TextCellValue(transferTime.isNotEmpty
-          ? transferTime
+      TextCellValue(_isWalletTransfer(expense)
+          ? (expense.toJson()['transfer_time'] as String?)?.trim() ?? ''
           : hasRecordedTime
               ? timeFormat.format(toEffectiveWallTime(
                   utcOrLocalInstant: expense.createdAt,
@@ -571,12 +605,10 @@ void _appendTransactionsSheet(
       )),
       TextCellValue(_resolveUserLabel(expense, personalLabel: personalLabel)),
       TextCellValue(expense.accountName?.trim() ?? ''),
-      TextCellValue(expense.rawText ?? ''),
+      TextCellValue(notes),
       TextCellValue(
           merchant?.isNotEmpty == true ? merchant! : expense.merchant ?? ''),
-      TextCellValue(expense.category?.trim().isNotEmpty == true
-          ? expense.category!
-          : 'Uncategorized'),
+      TextCellValue(_exportCategory(expense)),
       DoubleCellValue(expense.amount),
       TextCellValue(_exportCurrency(expense)),
       TextCellValue(expense.type ?? 'expense'),
@@ -584,15 +616,53 @@ void _appendTransactionsSheet(
       TextCellValue(expense.bankAccountId?.trim().isNotEmpty == true
           ? (expense.isProviderPending ? 'Pending' : 'Posted')
           : ''),
-      TextCellValue((expense.breakdown ?? const <String>[]).join('\n')),
+      TextCellValue(breakdown),
       TextCellValue(_recurringLabel(expense)),
       TextCellValue(expense.scheduledOccurrenceDate == null
           ? ''
           : dateFormat.format(expense.scheduledOccurrenceDate!)),
       TextCellValue(receiptLink),
     ]);
+    _styleExportCell(sheet, rowIndex, 8, _exportMoneyStyle);
+    if (notes.isNotEmpty) {
+      _styleExportCell(sheet, rowIndex, 5, _exportWrappedStyle);
+    }
+    if (breakdown.isNotEmpty) {
+      _styleExportCell(sheet, rowIndex, 13, _exportWrappedStyle);
+    }
   }
 }
+
+final _exportHeaderStyle = CellStyle(bold: true);
+final _exportMoneyStyle = CellStyle(
+  horizontalAlign: HorizontalAlign.Right,
+  numberFormat: NumFormat.standard_4,
+);
+final _exportWrappedStyle = CellStyle(textWrapping: TextWrapping.WrapText);
+
+void _appendExportHeaders(
+    Sheet sheet, List<String> headers, List<double> widths) {
+  final rowIndex = sheet.maxRows;
+  sheet.appendRow(headers.map(TextCellValue.new).toList());
+  for (var column = 0; column < headers.length; column++) {
+    sheet.setColumnWidth(column, widths[column]);
+    _styleExportCell(sheet, rowIndex, column, _exportHeaderStyle);
+  }
+}
+
+void _styleExportCell(Sheet sheet, int row, int column, CellStyle style) {
+  sheet
+      .cell(CellIndex.indexByColumnRow(columnIndex: column, rowIndex: row))
+      .cellStyle = style;
+}
+
+String _exportCategory(ExpenseEntry expense) {
+  final category = expense.category?.trim() ?? '';
+  return category.isEmpty ? 'Uncategorized' : category;
+}
+
+bool _isWalletTransfer(ExpenseEntry expense) =>
+    expense.id.startsWith('transfer:');
 
 String _exportCurrency(ExpenseEntry expense) {
   final currency = expense.currency?.trim() ?? '';
@@ -903,34 +973,32 @@ String _resolveUserLabel(
 
 String _uniqueSheetName(Set<String> existingNames, String baseName) {
   final sanitized = _sanitizeSheetName(baseName);
-  if (!existingNames.contains(sanitized)) {
-    return sanitized;
-  }
+  if (existingNames.add(sanitized.toLowerCase())) return sanitized;
 
   var index = 2;
   while (true) {
     final suffix = ' ($index)';
-    final maxLength = 31 - suffix.length;
-    final safeLength =
-        sanitized.length < maxLength ? sanitized.length : maxLength;
     final candidate =
-        _sanitizeSheetName(sanitized.substring(0, safeLength)) + suffix;
-    if (!existingNames.contains(candidate)) {
-      return candidate;
-    }
+        _truncateSheetName(sanitized, 31 - suffix.length) + suffix;
+    if (existingNames.add(candidate.toLowerCase())) return candidate;
     index += 1;
   }
 }
 
 String _sanitizeSheetName(String value) {
-  final sanitized = value.replaceAll(RegExp(r'[\\/\[\]\*\?:]'), '-').trim();
-  if (sanitized.isEmpty) {
-    return 'Sheet';
-  }
-  if (sanitized.length > 31) {
-    return sanitized.substring(0, 31);
-  }
-  return sanitized;
+  final sanitized = value.replaceAll(RegExp(r'[\\/\[\]\*\?:\x00-\x1F]'), '-');
+  final trimmed = sanitized.replaceAll(RegExp(r"^[\s']+|[\s']+$"), '');
+  final truncated =
+      _truncateSheetName(trimmed, 31).replaceFirst(RegExp(r"[\s']+$"), '');
+  return truncated.isEmpty ? 'Sheet' : truncated;
+}
+
+String _truncateSheetName(String name, int maxLength) {
+  if (name.length <= maxLength) return name;
+  // Avoid splitting a supplementary Unicode character at Excel's limit.
+  final lastUnit = name.codeUnitAt(maxLength - 1);
+  return name.substring(
+      0, lastUnit >= 0xD800 && lastUnit <= 0xDBFF ? maxLength - 1 : maxLength);
 }
 
 class _AccountSummary {

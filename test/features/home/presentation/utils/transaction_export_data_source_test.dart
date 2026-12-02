@@ -49,7 +49,8 @@ void main() {
             'scheduled_occurrence_date',
           ]));
       expect(request.url.queryParameters['is_recurring'], 'eq.false');
-      expect(request.url.queryParameters['date'], 'lte.2026-07-31');
+      expect(request.url.queryParametersAll['date'],
+          ['gte.2026-07-01', 'lte.2026-07-31']);
       return _response(request, [
         {
           ..._expenseRow('refund'),

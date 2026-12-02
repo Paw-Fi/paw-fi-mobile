@@ -103,6 +103,73 @@ void main() {
       expect(num.parse(summary[1][4]!.value.toString()), 200);
     });
 
+    test('uses signed spending and eligible income in the Overview', () async {
+      final workbook = await _workbook([
+        _entry(id: 'salary', type: 'Income', amountCents: 50000),
+        _entry(id: 'purchase', amountCents: 10001, category: 'groceries'),
+        _entry(
+          id: 'refund',
+          type: 'income',
+          amountCents: 2000,
+          analyticsClass: 'refund_or_reversal',
+          analyticsSpendingMultiplier: -1,
+          analyticsCountsTowardIncome: false,
+        ),
+        _entry(id: 'meal', amountCents: 9000, category: 'dining'),
+        _entry(
+          id: 'transfer:example:out',
+          category: 'transfers',
+          analyticsClass: 'transfer_out',
+          analyticsSpendingMultiplier: 0,
+        ),
+        _entry(
+          id: 'pending',
+          bankAccountId: 'bank',
+          providerPending: true,
+          analyticsIsFinal: false,
+          category: 'shopping',
+        ),
+        _entry(id: 'recurring_series_20260713', category: 'housing'),
+      ]);
+
+      final summary = workbook['Overview'].rows[4];
+      expect(summary[3]?.value, const IntCellValue(500));
+      expect(summary[4]?.value, const DoubleCellValue(170.01));
+      expect(summary[5]?.value, const DoubleCellValue(329.99));
+      expect(summary[9]?.value, TextCellValue('dining'));
+      expect(summary[10]?.value, const IntCellValue(90));
+      final rows = _transactionRows(workbook['All Transactions']);
+      expect(rows, hasLength(7));
+      expect(
+          rows.singleWhere((row) => row['Bank Status'] == 'Pending')['Amount'],
+          '100');
+    });
+
+    test(
+        'keeps a legacy transfer time blank rather than showing insertion time',
+        () async {
+      final workbook = await _workbook([
+        _entry(id: 'transfer:legacy:in', analyticsClass: 'transfer_in'),
+      ]);
+      expect(_transactionRows(workbook['All Transactions']).single['Time'], '');
+    });
+
+    test(
+        'writes readable headers and money formatting without turning amounts into text',
+        () async {
+      final workbook = await _workbook([
+        _entry(breakdown: ['茶', 'Café'])
+      ]);
+      final transactions = workbook['All Transactions'];
+      expect(transactions.getColumnWidth(5), greaterThanOrEqualTo(30));
+      expect(transactions.rows.first[5]?.cellStyle?.isBold, isTrue);
+      expect(transactions.rows[1][8]?.value, const IntCellValue(100));
+      expect(transactions.rows[1][8]?.cellStyle?.numberFormat,
+          NumFormat.standard_4);
+      expect(transactions.rows[1][13]?.cellStyle?.wrap, TextWrapping.WrapText);
+      expect(workbook['Overview'].getColumnWidth(8), greaterThanOrEqualTo(20));
+    });
+
     test('uses selected dates without shifting calendar dates by timezone',
         () async {
       final workbook = await _workbook([
@@ -150,14 +217,21 @@ void main() {
       final workbook = await _workbook([
         _entry(id: 'first', householdId: 'household-1', rawText: '=1+1'),
         _entry(id: 'second', householdId: 'household-2'),
-      ], householdNames: const {
-        'household-1': 'Overview',
+        _entry(id: 'third', householdId: 'household-3'),
+      ], householdNames: {
+        'household-1': 'overview',
         'household-2': 'Overview',
+        'household-3': "'${'家' * 30}🧾/Travel'",
       });
-      expect(workbook.tables.keys,
-          ['Overview', 'All Transactions', 'Overview (2)', 'Overview (3)']);
-      expect(workbook['Overview'].rows.skip(4).length, 2);
-      final sheet = workbook['Overview (2)'];
+      expect(workbook.tables.keys, [
+        'Overview',
+        'All Transactions',
+        'overview (2)',
+        'Overview (3)',
+        '家' * 30
+      ]);
+      expect(workbook['Overview'].rows.skip(4).length, 3);
+      final sheet = workbook['overview (2)'];
       final descriptionIndex = sheet.rows.first.indexWhere(
           (cell) => cell?.value.toString() == 'Description / Notes');
       expect(sheet.rows[1][descriptionIndex]?.value, isA<TextCellValue>());
@@ -244,6 +318,7 @@ ExpenseEntry _entry({
   String? householdId,
   int amountCents = 10000,
   String currency = 'EUR',
+  String category = 'groceries',
   String? userName,
   String? accountName,
   String? rawText,
@@ -269,7 +344,7 @@ ExpenseEntry _entry({
       date: DateTime(2026, 7, 13),
       amountCents: amountCents,
       currency: currency,
-      category: 'groceries',
+      category: category,
       createdAt: createdAt ?? DateTime.parse('2026-07-13T10:30:15Z'),
       userName: userName,
       accountName: accountName,
