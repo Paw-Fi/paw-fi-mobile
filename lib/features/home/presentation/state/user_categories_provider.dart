@@ -93,32 +93,33 @@ bool _isUnhidableCategory(String normalized) {
 }
 
 void _refreshCategoryDependentState({
-  required WidgetRef ref,
+  required ProviderContainer container,
   required String userId,
   bool refreshTransactions = true,
 }) {
-  ref.invalidate(userCategoryConfigProvider);
-  ref.invalidate(userCategoryListsProvider);
+  if (container.read(authProvider).uid != userId) return;
+  container.invalidate(userCategoryConfigProvider);
+  container.invalidate(userCategoryListsProvider);
 
   if (!refreshTransactions) {
     return;
   }
 
-  ref.read(analyticsProvider.notifier).refresh(userId);
-  ref.invalidate(pocketsProvider);
-  ref.invalidate(currencyTransactionCountsProvider);
-  ref.invalidate(recurringTransactionsProvider);
-  ref.invalidate(recurringExpensesProvider);
-  ref.invalidate(recurringIncomesProvider);
+  container.read(analyticsProvider.notifier).refresh(userId);
+  container.invalidate(pocketsProvider);
+  container.invalidate(currencyTransactionCountsProvider);
+  container.invalidate(recurringTransactionsProvider);
+  container.invalidate(recurringExpensesProvider);
+  container.invalidate(recurringIncomesProvider);
 
-  ref.read(cacheInvalidatorProvider).invalidateAll();
-  ref.invalidate(userHouseholdsProvider(userId));
-  ref.invalidate(householdExpensesProvider);
-  ref.invalidate(cachedHouseholdExpensesProvider);
-  ref.invalidate(householdSplitsProvider);
-  ref.invalidate(cachedHouseholdSplitsProvider);
-  ref.invalidate(householdBudgetsProvider);
-  ref.invalidate(householdMembersProvider);
+  container.read(cacheInvalidatorProvider).invalidateAll();
+  container.invalidate(userHouseholdsProvider(userId));
+  container.invalidate(householdExpensesProvider);
+  container.invalidate(cachedHouseholdExpensesProvider);
+  container.invalidate(householdSplitsProvider);
+  container.invalidate(cachedHouseholdSplitsProvider);
+  container.invalidate(householdBudgetsProvider);
+  container.invalidate(householdMembersProvider);
 }
 
 final userCategoryConfigProvider =
@@ -392,14 +393,16 @@ Future<String?> createUserCustomCategory({
   int? colorArgb,
   String? iconKey,
 }) async {
-  final user = ref.read(authProvider);
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final user = container.read(authProvider);
   final trimmed = _normalizeCategoryName(name);
   if (user.uid.isEmpty || !_isValidCategoryName(trimmed)) return null;
 
   final transactionType = isIncome ? 'income' : 'expense';
 
   try {
-    final response = await supabase.functions.invoke(
+    final response =
+        await container.read(supabaseClientProvider).functions.invoke(
       'manage-user-categories',
       body: <String, dynamic>{
         'action': 'upsert',
@@ -417,7 +420,7 @@ Future<String?> createUserCustomCategory({
     return null;
   }
 
-  _refreshCategoryDependentState(ref: ref, userId: user.uid);
+  _refreshCategoryDependentState(container: container, userId: user.uid);
   return trimmed;
 }
 
@@ -427,7 +430,8 @@ Future<bool> setUserCategoryHidden({
   required String transactionType,
   required bool hidden,
 }) async {
-  final user = ref.read(authProvider);
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final user = container.read(authProvider);
   if (user.uid.isEmpty) return false;
 
   final name = _normalizeCategoryName(categoryName);
@@ -437,7 +441,8 @@ Future<bool> setUserCategoryHidden({
   if (!_isValidCategoryName(name)) return false;
 
   try {
-    final response = await supabase.functions.invoke(
+    final response =
+        await container.read(supabaseClientProvider).functions.invoke(
       'manage-user-categories',
       body: <String, dynamic>{
         'action': 'hide',
@@ -452,7 +457,7 @@ Future<bool> setUserCategoryHidden({
     return false;
   }
 
-  _refreshCategoryDependentState(ref: ref, userId: user.uid);
+  _refreshCategoryDependentState(container: container, userId: user.uid);
   return true;
 }
 
@@ -461,7 +466,8 @@ Future<bool> deleteUserCustomCategory({
   required String name,
   required String transactionType,
 }) async {
-  final user = ref.read(authProvider);
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final user = container.read(authProvider);
   if (user.uid.isEmpty) return false;
 
   final normalized = _normalizeCategoryName(name);
@@ -469,7 +475,8 @@ Future<bool> deleteUserCustomCategory({
   if (!_isValidCategoryName(normalized)) return false;
 
   try {
-    final response = await supabase.functions.invoke(
+    final response =
+        await container.read(supabaseClientProvider).functions.invoke(
       'manage-user-categories',
       body: <String, dynamic>{
         'action': 'delete',
@@ -484,7 +491,7 @@ Future<bool> deleteUserCustomCategory({
     return false;
   }
 
-  _refreshCategoryDependentState(ref: ref, userId: user.uid);
+  _refreshCategoryDependentState(container: container, userId: user.uid);
   return true;
 }
 
@@ -495,7 +502,8 @@ Future<bool> upsertUserCustomCategory({
   int? colorArgb,
   String? iconKey,
 }) async {
-  final user = ref.read(authProvider);
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final user = container.read(authProvider);
   if (user.uid.isEmpty) return false;
 
   final normalized = _normalizeCategoryName(name);
@@ -505,7 +513,8 @@ Future<bool> upsertUserCustomCategory({
   if (normalized == 'other') return false;
 
   try {
-    final response = await supabase.functions.invoke(
+    final response =
+        await container.read(supabaseClientProvider).functions.invoke(
       'manage-user-categories',
       body: <String, dynamic>{
         'action': 'upsert',
@@ -523,7 +532,7 @@ Future<bool> upsertUserCustomCategory({
     return false;
   }
 
-  _refreshCategoryDependentState(ref: ref, userId: user.uid);
+  _refreshCategoryDependentState(container: container, userId: user.uid);
   return true;
 }
 
@@ -534,7 +543,8 @@ Future<bool> setUserCustomCategoryStyle({
   required int colorArgb,
   required String iconKey,
 }) async {
-  final user = ref.read(authProvider);
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final user = container.read(authProvider);
   if (user.uid.isEmpty) return false;
 
   final normalized = _normalizeCategoryName(name);
@@ -545,7 +555,8 @@ Future<bool> setUserCustomCategoryStyle({
   if (iconKey.trim().isEmpty) return false;
 
   try {
-    final response = await supabase.functions.invoke(
+    final response =
+        await container.read(supabaseClientProvider).functions.invoke(
       'manage-user-categories',
       body: <String, dynamic>{
         'action': 'style',
@@ -561,6 +572,7 @@ Future<bool> setUserCustomCategoryStyle({
     return false;
   }
 
+  if (container.read(authProvider).uid != user.uid) return true;
   final currentOverrides = getCustomCategoryStyleOverrides();
   final nextOverrides = <String, CustomCategoryStyle>{
     ...currentOverrides,
@@ -572,7 +584,7 @@ Future<bool> setUserCustomCategoryStyle({
   setCustomCategoryStyleOverrides(nextOverrides);
 
   _refreshCategoryDependentState(
-    ref: ref,
+    container: container,
     userId: user.uid,
     refreshTransactions: false,
   );
@@ -586,7 +598,8 @@ Future<bool> renameUserCustomCategory({
   required String newName,
   required String newTransactionType,
 }) async {
-  final user = ref.read(authProvider);
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final user = container.read(authProvider);
   if (user.uid.isEmpty) return false;
 
   final oldNormalized = _normalizeCategoryName(oldName);
@@ -606,7 +619,8 @@ Future<bool> renameUserCustomCategory({
   }
 
   try {
-    final response = await supabase.functions.invoke(
+    final response =
+        await container.read(supabaseClientProvider).functions.invoke(
       'manage-user-categories',
       body: <String, dynamic>{
         'action': 'rename',
@@ -624,7 +638,7 @@ Future<bool> renameUserCustomCategory({
     return false;
   }
 
-  _refreshCategoryDependentState(ref: ref, userId: user.uid);
+  _refreshCategoryDependentState(container: container, userId: user.uid);
   return true;
 }
 
