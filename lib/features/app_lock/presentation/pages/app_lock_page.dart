@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -21,12 +23,14 @@ class AppLockPage extends HookConsumerWidget {
     this.from,
     this.onUnlocked,
     this.renderAsOverlay = false,
+    this.overlayRouter,
     super.key,
   });
 
   final String? from;
   final VoidCallback? onUnlocked;
   final bool renderAsOverlay;
+  final GoRouter? overlayRouter;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -119,33 +123,37 @@ class AppLockPage extends HookConsumerWidget {
       if (isSubmitting.value) {
         return;
       }
+      final router = overlayRouter ?? GoRouter.maybeOf(context);
+      final rootNavigator = router?.routerDelegate.navigatorKey.currentState;
+      if (router == null || rootNavigator == null) {
+        return;
+      }
+      final container = ProviderScope.containerOf(context, listen: false);
+      final userId = container.read(authProvider).uid;
       isSubmitting.value = true;
-      final rootNavigator = Navigator.of(context, rootNavigator: true);
-      final router = GoRouter.of(context);
       final originalLocation =
           router.routeInformationProvider.value.uri.toString();
-      final appLockController = ref.read(appLockControllerProvider.notifier);
-      final authController = ref.read(authProvider.notifier);
-      var processingDialogOpen = false;
+      final appLockController =
+          container.read(appLockControllerProvider.notifier);
+      final authController = container.read(authProvider.notifier);
+      final message = context.l10n.signingOut;
+      final progressRoute = DialogRoute<void>(
+        context: rootNavigator.context,
+        barrierDismissible: false,
+        builder: (_) => PopScope(
+          canPop: false,
+          child: BlockingProcessingDialog(message: message),
+        ),
+      );
 
       void closeProcessingDialog() {
-        if (!processingDialogOpen) {
-          return;
+        if (rootNavigator.mounted && progressRoute.isActive) {
+          rootNavigator.removeRoute(progressRoute);
         }
-        if (rootNavigator.canPop()) {
-          rootNavigator.pop();
-        }
-        processingDialogOpen = false;
       }
 
       try {
-        if (context.mounted) {
-          showBlockingProcessingDialog(
-            context: rootNavigator.context,
-            message: context.l10n.signingOut,
-          );
-          processingDialogOpen = true;
-        }
+        unawaited(rootNavigator.push(progressRoute));
 
         try {
           await appLockController.clearForRecovery();
@@ -153,17 +161,28 @@ class AppLockPage extends HookConsumerWidget {
           await appLockController.clearForRecovery();
         }
 
+        if (container.read(authProvider).uid != userId) return;
         try {
-          final userId = ref.read(authProvider).uid;
           try {
-            await ref.read(selectedHouseholdProvider.notifier).clearSelection();
+            await container
+                .read(selectedHouseholdProvider.notifier)
+                .clearSelection();
           } catch (_) {}
           try {
-            await ref.read(appInitializationV2Provider.notifier).onLogout();
+            await container
+                .read(appInitializationV2Provider.notifier)
+                .onLogout();
           } catch (_) {}
-          await ref.read(userFinancialCacheCleanupProvider).clearForLogout(
+          if (container.read(authProvider).uid != userId) return;
+          await container
+              .read(userFinancialCacheCleanupProvider)
+              .clearForLogout(
                 userId: userId,
-                signOut: authController.signOut,
+                signOut: () async {
+                  if (container.read(authProvider).uid == userId) {
+                    await authController.signOut();
+                  }
+                },
               );
         } catch (error) {
           // Supabase removes the local session before attempting remote token
@@ -172,9 +191,14 @@ class AppLockPage extends HookConsumerWidget {
         }
 
         closeProcessingDialog();
-        router.go('/login');
+        final currentUserId = container.read(authProvider).uid;
+        if (rootNavigator.mounted &&
+            (currentUserId.isEmpty || currentUserId == userId)) {
+          router.go('/login');
+        }
       } catch (_) {
         closeProcessingDialog();
+        if (!rootNavigator.mounted) return;
         router.go(originalLocation);
         final toastContext = rootNavigator.context;
         if (toastContext.mounted) {

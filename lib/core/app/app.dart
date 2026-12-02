@@ -320,6 +320,7 @@ class _AppState extends ConsumerState<App> {
                               key: const ValueKey('app-lock-overlay'),
                               onUnlocked: () => _setLifecycleObscured(false),
                               renderAsOverlay: true,
+                              overlayRouter: router,
                             )
                           : const SizedBox.shrink(
                               key: ValueKey('app-lock-empty')),

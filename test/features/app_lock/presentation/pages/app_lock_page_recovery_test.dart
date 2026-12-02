@@ -16,65 +16,90 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 
 void main() {
-  testWidgets('forgot passcode waits for recovery and sign out before login',
-      (tester) async {
-    final signOutCompleter = Completer<void>();
-    final recoveryCompleter = Completer<void>();
-    final appLockController = _RecoveryAppLockController(recoveryCompleter);
-    final auth = _DelayedSignOutAuth(signOutCompleter);
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
+  for (final overlay in [false, true]) {
+    testWidgets(
+        'forgot passcode waits for sign out before login (overlay=$overlay)',
+        (tester) async {
+      final signOutCompleter = Completer<void>();
+      final recoveryCompleter = Completer<void>();
+      final appLockController = _RecoveryAppLockController(recoveryCompleter);
+      final auth = _DelayedSignOutAuth(signOutCompleter);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
 
-    final router = GoRouter(
-      initialLocation: '/app-lock',
-      routes: [
-        GoRoute(
-          path: '/app-lock',
-          builder: (context, state) => const AppLockPage(),
-        ),
-        GoRoute(
-          path: '/login',
-          builder: (context, state) => const Scaffold(
-            body: Text('Login page'),
+      final router = GoRouter(
+        initialLocation: '/app-lock',
+        routes: [
+          GoRoute(
+            path: '/app-lock',
+            builder: (context, state) =>
+                overlay ? const Scaffold() : const AppLockPage(),
+          ),
+          GoRoute(
+            path: '/login',
+            builder: (context, state) => const Scaffold(
+              body: Text('Login page'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      final showOverlay = ValueNotifier(overlay);
+      addTearDown(showOverlay.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLockControllerProvider.overrideWith((ref) => appLockController),
+            authProvider.overrideWith(() => auth),
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            localDatabaseProvider.overrideWith((ref) async => database),
+          ],
+          child: MaterialApp.router(
+            routerConfig: router,
+            builder: (context, child) => ValueListenableBuilder<bool>(
+              valueListenable: showOverlay,
+              builder: (context, shown, child) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  if (shown)
+                    AppLockPage(renderAsOverlay: true, overlayRouter: router),
+                ],
+              ),
+              child: child,
+            ),
           ),
         ),
-      ],
-    );
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLockControllerProvider.overrideWith((ref) => appLockController),
-          authProvider.overrideWith(() => auth),
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          localDatabaseProvider.overrideWith((ref) async => database),
-        ],
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
+      await tester.tap(find.text('Forgot passcode? Sign out'));
+      await tester.pump();
 
-    await tester.tap(find.text('Forgot passcode? Sign out'));
-    await tester.pump();
+      expect(find.text('Signing out...'), findsOneWidget);
+      expect(find.text('Login page'), findsNothing);
+      expect(auth.signOutCalled, isFalse);
+      expect(signOutCompleter.isCompleted, isFalse);
 
-    expect(find.text('Signing out...'), findsOneWidget);
-    expect(find.text('Login page'), findsNothing);
-    expect(auth.signOutCalled, isFalse);
-    expect(signOutCompleter.isCompleted, isFalse);
+      recoveryCompleter.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-    recoveryCompleter.complete();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+      expect(auth.signOutCalled, isTrue);
+      expect(find.text('Login page'), findsNothing);
+      showOverlay.value = false;
+      await tester.pump();
+      expect(find.text('Signing out...'), findsOneWidget);
 
-    expect(auth.signOutCalled, isTrue);
-    expect(find.text('Login page'), findsNothing);
+      signOutCompleter.complete();
+      await tester.pumpAndSettle();
 
-    signOutCompleter.complete();
-    await tester.pumpAndSettle();
-
-    expect(find.text('Login page'), findsOneWidget);
-  });
+      expect(find.text('Login page'), findsOneWidget);
+      expect(find.text('Signing out...'), findsNothing);
+    });
+  }
 }
 
 class _DelayedSignOutAuth extends Auth {
