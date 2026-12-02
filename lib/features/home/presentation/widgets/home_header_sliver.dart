@@ -640,8 +640,9 @@ class HomeHeaderSliver extends HookConsumerWidget {
               .read(selectedHouseholdProvider.notifier)
               .selectHousehold(householdId);
 
-          if (!context.mounted || ref.read(authProvider).uid != user.uid)
+          if (!context.mounted || ref.read(authProvider).uid != user.uid) {
             return;
+          }
           ref.read(viewModeProvider.notifier).setMode(ViewMode.household);
           await refreshHomeDataForSelectedAccount(
             refreshCurrenciesNow: true,

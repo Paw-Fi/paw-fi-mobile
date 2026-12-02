@@ -226,7 +226,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(sheetClosed, isFalse);
     expect(time, findsOneWidget);
-  }, variant: TargetPlatformVariant({TargetPlatform.iOS}));
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
 
   testWidgets('camera confirmation retains receipt until explicit sheet save',
       (tester) async {
