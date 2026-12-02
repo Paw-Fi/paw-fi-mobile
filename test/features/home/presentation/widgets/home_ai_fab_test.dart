@@ -35,6 +35,7 @@ void main() {
     ProviderContainer container, {
     double textScale = 1,
     VoidCallback? onTabTap,
+    Widget? floatingActionButton,
   }) async {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(recorderChannel, (_) async => null);
@@ -52,7 +53,8 @@ void main() {
           child: child!,
         ),
         home: Scaffold(
-          floatingActionButton: const HomeAiExpandableFab(),
+          floatingActionButton:
+              floatingActionButton ?? const HomeAiExpandableFab(),
           bottomNavigationBar: RouteAwareNativeTabBar(
             builder: (_) => SizedBox(
               key: const ValueKey('test-tab-bar'),
@@ -77,6 +79,37 @@ void main() {
 
     expect(fab, findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an open menu follows a relaid out slide transition',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final moveAnchor = ValueNotifier(false);
+    addTearDown(moveAnchor.dispose);
+    final fabKey = GlobalKey();
+    await pumpFab(tester, container,
+        floatingActionButton: ValueListenableBuilder(
+          valueListenable: moveAnchor,
+          builder: (context, moved, _) => SlideTransition(
+            key: ValueKey(moved),
+            position: AlwaysStoppedAnimation(
+                moved ? const Offset(-1, 0) : Offset.zero),
+            child: HomeAiExpandableFab(key: fabKey),
+          ),
+        ));
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    final startLeft = tester.getTopLeft(manual).dx;
+
+    moveAnchor.value = true;
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(manual.hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(manual).dx, lessThan(startLeft));
+    expect(tabBar, findsOneWidget);
   });
 
   testWidgets(
@@ -129,6 +162,28 @@ void main() {
     expect(manual, findsNothing);
     expect(tabBar, findsOneWidget);
     expect(fab, findsOneWidget);
+  });
+
+  testWidgets('keyboard focus moves through the menu and Escape dismisses it',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await pumpFab(tester, container);
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    final textAudioContext = tester.element(find.text('Text/Audio'));
+    final cameraContext = tester.element(find.text('Take photo'));
+    expect(Focus.of(textAudioContext).hasFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(Focus.of(cameraContext).hasFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(manual, findsNothing);
+    expect(tabBar, findsOneWidget);
   });
 
   testWidgets('the popup scrolls above the FAB on a short screen',

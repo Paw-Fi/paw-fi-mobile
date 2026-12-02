@@ -3309,7 +3309,7 @@ class HomeAiExpandableFab extends ConsumerStatefulWidget {
 
 class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
   final AudioRecorder _holdRecorder = AudioRecorder();
-  final MenuController _entryMenuController = MenuController();
+  final _entryMenuController = HomeAiEntryMenuController();
 
   bool _isHoldRecording = false;
   bool _isHoldStarting = false;
@@ -3734,10 +3734,7 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
             (instance) {
               instance
                 ..onLongPressStart = (details) async {
-                  if (_entryMenuController.isOpen) {
-                    _entryMenuController.close();
-                    return;
-                  }
+                  if (_entryMenuController.closeIfOpen()) return;
                   _holdGeneration += 1;
                   _holdStartGlobalX = details.globalPosition.dx;
                   // Instant press acknowledgement while the recorder

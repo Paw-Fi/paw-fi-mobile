@@ -17,6 +17,17 @@ enum HomeAiEntryAction {
   final String iconName;
 }
 
+class HomeAiEntryMenuController {
+  _HomeAiEntryMenuState? _menu;
+
+  bool closeIfOpen() {
+    final menu = _menu;
+    if (menu == null || !menu._overlay.isShowing) return false;
+    menu._requestClose();
+    return true;
+  }
+}
+
 /// A same-route menu so the shell's native tab bar stays visible and usable.
 class HomeAiEntryMenu extends StatefulWidget {
   const HomeAiEntryMenu({
@@ -26,7 +37,7 @@ class HomeAiEntryMenu extends StatefulWidget {
     required this.builder,
   });
 
-  final MenuController controller;
+  final HomeAiEntryMenuController controller;
   final ValueChanged<HomeAiEntryAction> onSelected;
   final Widget Function(VoidCallback toggleMenu) builder;
 
@@ -36,14 +47,19 @@ class HomeAiEntryMenu extends StatefulWidget {
 
 class _HomeAiEntryMenuState extends State<HomeAiEntryMenu>
     with SingleTickerProviderStateMixin {
+  final _overlay = OverlayPortalController();
+  final _tapRegionGroup = Object();
+  final _expanded = ValueNotifier(false);
   late final AnimationController _animation;
   LocalHistoryEntry? _historyEntry;
   HomeAiEntryAction? _selection;
+  Size? _viewportSize;
   bool _closing = false;
 
   @override
   void initState() {
     super.initState();
+    widget.controller._menu = this;
     _animation = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 180),
@@ -51,16 +67,26 @@ class _HomeAiEntryMenuState extends State<HomeAiEntryMenu>
     );
   }
 
-  void _toggleMenu() {
-    if (widget.controller.isOpen) {
-      widget.controller.close();
-    } else {
-      widget.controller.open();
+  @override
+  void didUpdateWidget(HomeAiEntryMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller._menu = null;
+      widget.controller._menu = this;
     }
   }
 
-  void _openMenu(Offset? _, VoidCallback showOverlay) {
-    showOverlay();
+  void _toggleMenu() {
+    if (_overlay.isShowing) {
+      _requestClose();
+      return;
+    }
+    _openMenu();
+  }
+
+  void _openMenu() {
+    _overlay.show();
+    _expanded.value = true;
     final route = ModalRoute.of(context);
     if (route != null) {
       final entry = LocalHistoryEntry(
@@ -68,7 +94,7 @@ class _HomeAiEntryMenuState extends State<HomeAiEntryMenu>
         onRemove: () {
           if (_historyEntry == null) return;
           _historyEntry = null;
-          widget.controller.close();
+          _requestClose();
         },
       );
       _historyEntry = entry;
@@ -81,14 +107,14 @@ class _HomeAiEntryMenuState extends State<HomeAiEntryMenu>
     }
   }
 
-  void _requestClose(VoidCallback hideOverlay) {
-    if (!widget.controller.isOpen || _closing) return;
+  void _requestClose() {
+    if (!_overlay.isShowing || _closing) return;
     _closing = true;
     if (MediaQuery.disableAnimationsOf(context)) {
-      hideOverlay();
+      _hideMenu();
     } else {
       _animation.reverse().then((_) {
-        if (mounted) hideOverlay();
+        if (mounted) _hideMenu();
       });
     }
   }
@@ -99,7 +125,9 @@ class _HomeAiEntryMenuState extends State<HomeAiEntryMenu>
     entry?.remove();
   }
 
-  void _onClose() {
+  void _hideMenu() {
+    _overlay.hide();
+    _expanded.value = false;
     _removeHistoryEntry();
     final selection = _selection;
     _selection = null;
@@ -110,52 +138,72 @@ class _HomeAiEntryMenuState extends State<HomeAiEntryMenu>
   }
 
   void _select(HomeAiEntryAction action) {
-    if (_closing || !widget.controller.isOpen) return;
+    if (_closing || !_overlay.isShowing) return;
     _selection = action;
-    widget.controller.close();
+    _requestClose();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (ModalRoute.isCurrentOf(context) == false && widget.controller.isOpen) {
-      widget.controller.close();
+    final viewportSize = MediaQuery.sizeOf(context);
+    final resized = _viewportSize != null && viewportSize != _viewportSize;
+    _viewportSize = viewportSize;
+    if ((ModalRoute.isCurrentOf(context) == false || resized) &&
+        _overlay.isShowing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _requestClose();
+      });
     }
   }
 
   @override
   void dispose() {
+    if (identical(widget.controller._menu, this)) {
+      widget.controller._menu = null;
+    }
     _removeHistoryEntry();
+    _expanded.dispose();
     _animation.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => RawMenuAnchor(
-        controller: widget.controller,
-        onOpenRequested: _openMenu,
-        onCloseRequested: _requestClose,
-        onClose: _onClose,
-        overlayBuilder: _buildOverlay,
-        builder: (_, controller, __) => Semantics(
-          expanded: controller.isOpen,
-          child: widget.builder(_toggleMenu),
+  Widget build(BuildContext context) => Shortcuts(
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+        },
+        child: OverlayPortal.overlayChildLayoutBuilder(
+          controller: _overlay,
+          overlayChildBuilder: _buildOverlay,
+          child: TapRegion(
+            groupId: _tapRegionGroup,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _expanded,
+              builder: (_, expanded, child) =>
+                  Semantics(expanded: expanded, child: child),
+              child: widget.builder(_toggleMenu),
+            ),
+          ),
         ),
       );
 
-  Widget _buildOverlay(BuildContext context, RawMenuOverlayInfo info) {
+  Widget _buildOverlay(BuildContext context, OverlayChildLayoutInfo info) {
     const gap = 8.0;
+    final anchor = MatrixUtils.transformRect(
+      info.childPaintTransform,
+      Offset.zero & info.childSize,
+    );
     final padding = MediaQuery.viewPaddingOf(context);
     final leftLimit = padding.left + gap;
     final rightLimit =
         math.max(leftLimit, info.overlaySize.width - padding.right - gap);
     final width = math.min(216.0, rightLimit - leftLimit);
-    final left =
-        info.anchorRect.right.clamp(leftLimit + width, rightLimit) - width;
+    final left = anchor.right.clamp(leftLimit + width, rightLimit) - width;
     final topLimit = padding.top + gap;
     // Keep the last row nearest the trigger; extra height grows upward.
-    final bottomEdge = math.min(info.anchorRect.top - gap,
-        info.overlaySize.height - padding.bottom - gap);
+    final bottomEdge = math.min(
+        anchor.top - gap, info.overlaySize.height - padding.bottom - gap);
     final animation = _animation.drive(CurveTween(curve: Curves.easeOutCubic));
 
     return Positioned(
@@ -166,8 +214,8 @@ class _HomeAiEntryMenuState extends State<HomeAiEntryMenu>
         constraints:
             BoxConstraints(maxHeight: math.max(0, bottomEdge - topLimit)),
         child: TapRegion(
-          groupId: info.tapRegionGroupId,
-          onTapOutside: (_) => widget.controller.close(),
+          groupId: _tapRegionGroup,
+          onTapOutside: (_) => _requestClose(),
           child: FadeTransition(
             opacity: animation,
             child: ScaleTransition(
@@ -176,7 +224,7 @@ class _HomeAiEntryMenuState extends State<HomeAiEntryMenu>
               child: CallbackShortcuts(
                 bindings: {
                   const SingleActivator(LogicalKeyboardKey.escape):
-                      widget.controller.close,
+                      _requestClose,
                 },
                 child:
                     FocusScope(child: _HomeAiEntryPanel(onSelected: _select)),
