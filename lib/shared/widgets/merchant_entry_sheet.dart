@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -84,18 +85,25 @@ Future<bool> showAnalyzedMerchantCandidateSheet({
     ),
   );
   if (selected == null || !context.mounted) return false;
-  final response = await Supabase.instance.client.functions.invoke(
-    'merchant-user-search',
-    body: {
-      'action': 'select',
-      'query': query,
-      'transactionId': transactionId,
-      'selectedName': selected['name'],
-      'selectedDomain': selected['domain'],
-      'selectedSource': 'logo_dev',
-    },
-  );
-  return response.data is Map && (response.data as Map)['success'] == true;
+  try {
+    final response = await Supabase.instance.client.functions.invoke(
+      'merchant-user-search',
+      body: {
+        'action': 'select',
+        'query': query,
+        'transactionId': transactionId,
+        'selectedName': selected['name'],
+        'selectedDomain': selected['domain'],
+        'selectedSource': 'logo_dev',
+      },
+    );
+    return response.data is Map && (response.data as Map)['success'] == true;
+  } on Exception {
+    if (context.mounted) {
+      AppToast.error(context, context.l10n.anUnexpectedErrorOccurred);
+    }
+    return false;
+  }
 }
 
 class _MerchantEntrySheet extends StatefulWidget {
