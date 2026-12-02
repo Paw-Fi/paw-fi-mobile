@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -121,7 +122,7 @@ void main() {
         .setMockMethodCallHandler(pickerChannel, null);
   });
 
-  Future<void> openCamera(WidgetTester tester) async {
+  Future<void> openSheet(WidgetTester tester) async {
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(overrides: [
       authProvider.overrideWith(_Auth.new),
@@ -160,6 +161,10 @@ void main() {
     ));
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
+  }
+
+  Future<void> openCamera(WidgetTester tester) async {
+    await openSheet(tester);
     await tester.ensureVisible(find.text('Add Receipt Photo'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add Receipt Photo'));
@@ -199,6 +204,29 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
   }
+
+  testWidgets('a late Done tap in the iOS time picker leaves the editor open',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await openSheet(tester);
+    final time = find.text('Time');
+    await tester.ensureVisible(time);
+    await tester.tap(time);
+    await tester.pumpAndSettle();
+    final done = find.widgetWithText(CupertinoButton, 'Done');
+    final onPressed = tester.widget<CupertinoButton>(done).onPressed!;
+
+    await tester.tap(done);
+    onPressed();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(sheetClosed, isFalse);
+    expect(time, findsOneWidget);
+  }, variant: TargetPlatformVariant({TargetPlatform.iOS}));
 
   testWidgets('camera confirmation retains receipt until explicit sheet save',
       (tester) async {

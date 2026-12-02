@@ -5,6 +5,8 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 
@@ -2271,7 +2273,7 @@ class _UnifiedTransactionSheetV2State
   void _handleEditTime() async {
     TimeOfDay? result;
 
-    if (Platform.isIOS) {
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
       final colorScheme = Theme.of(context).colorScheme;
       // Use Cupertino time picker for iOS
       final now = _effectiveNow;
@@ -2287,6 +2289,13 @@ class _UnifiedTransactionSheetV2State
         context: context,
         builder: (context) {
           DateTime tempTime = initialDateTime;
+          void closePicker([DateTime? value]) {
+            if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) {
+              return;
+            }
+            Navigator.of(context).pop<DateTime>(value);
+          }
+
           return Container(
             height: 300,
             color: colorScheme.sheetBackground,
@@ -2309,12 +2318,12 @@ class _UnifiedTransactionSheetV2State
                     children: [
                       CupertinoButton(
                         padding: EdgeInsets.zero,
-                        onPressed: () => Navigator.pop(context),
+                        onPressed: closePicker,
                         child: Text(context.l10n.cancel),
                       ),
                       CupertinoButton(
                         padding: EdgeInsets.zero,
-                        onPressed: () => Navigator.pop(context, tempTime),
+                        onPressed: () => closePicker(tempTime),
                         child: Text(context.l10n.done),
                       ),
                     ],
@@ -2348,7 +2357,7 @@ class _UnifiedTransactionSheetV2State
       );
     }
 
-    if (result != null) {
+    if (mounted && result != null) {
       setState(() {
         _selectedTime = result!;
         _selectedTimeSecond = 0;
