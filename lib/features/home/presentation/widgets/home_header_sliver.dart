@@ -318,6 +318,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
     Future<void> refreshHomeDataForSelectedAccount({
       bool refreshCurrenciesNow = false,
     }) async {
+      if (!context.mounted) return;
       if (refreshCurrenciesNow) {
         ref.invalidate(currencyTransactionCountsProvider);
         ref.invalidate(dashboardCurrencySummariesProvider);
@@ -599,6 +600,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
         ),
       ],
       onSelected: (index, item) async {
+        if (!context.mounted) return;
         HapticFeedback.selectionClick();
         SystemSound.play(SystemSoundType.click);
 
@@ -638,6 +640,8 @@ class HomeHeaderSliver extends HookConsumerWidget {
               .read(selectedHouseholdProvider.notifier)
               .selectHousehold(householdId);
 
+          if (!context.mounted || ref.read(authProvider).uid != user.uid)
+            return;
           ref.read(viewModeProvider.notifier).setMode(ViewMode.household);
           await refreshHomeDataForSelectedAccount(
             refreshCurrenciesNow: true,

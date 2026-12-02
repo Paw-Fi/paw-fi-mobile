@@ -220,14 +220,13 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   Future<void> _startFabTourIfNeeded() async {
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
     final user = ref.read(authProvider);
     if (user.isEmpty) return;
 
-    final location = GoRouterState.of(context).uri.path;
+    final router = GoRouter.maybeOf(context);
+    final location = router?.routeInformationProvider.value.uri.path;
     if (location != '/dashboard') return;
-
-    final route = ModalRoute.of(context);
-    if (route == null || !route.isCurrent) return;
 
     await _fabTourController.start(context);
   }
