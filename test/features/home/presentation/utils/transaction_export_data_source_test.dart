@@ -10,6 +10,27 @@ import 'package:moneko/features/home/presentation/widgets/transaction_export_opt
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('refuses to query contacts for a blank export user ID', () async {
+    final client = _client((request) async {
+      fail('A blank user ID must not reach PostgREST');
+    });
+    final source = TransactionExportDataSource(client);
+
+    for (final userId in ['', '   ']) {
+      await expectLater(
+        source.fetchExportExpenses(
+          userId: userId,
+          dateRange: DateTimeRange(
+            start: DateTime(2026, 7, 1),
+            end: DateTime(2026, 7, 31),
+          ),
+          space: const TransactionExportSpaceOption.personal('Personal'),
+        ),
+        throwsArgumentError,
+      );
+    }
+  });
+
   test('reads current financial classification and actual recurring fields',
       () async {
     final client = _client((request) async {
