@@ -70,6 +70,8 @@
     <application
         android:label="Moneko"
         android:name="${applicationName}"
+        android:dataExtractionRules="@xml/android_data_extraction_rules"
+        android:fullBackupContent="@xml/android_full_backup_rules"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name="com.plaid.internal.link.LinkActivity"
