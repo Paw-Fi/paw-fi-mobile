@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Looper
 import android.provider.Settings
 import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.FlutterException
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
@@ -98,6 +99,34 @@ class NotificationCaptureBridgeTest {
         }
     }
 
+    @Test fun unavailableAuthStorageReturnsOnlyTheStageAndExceptionTypes() {
+        val failure = NotificationCaptureConfig.authStorageFailureDetails(
+            "encrypted_preferences",
+            IllegalStateException("private file path", SecurityException("private key alias")),
+        )
+        NotificationCaptureBridge(context, messenger, gate) { appContext ->
+            NotificationCaptureConfig(appContext, null, failure)
+        }
+        for (method in listOf("syncAuthContext", "suspendAuthContext")) {
+            var envelope: ByteBuffer? = null
+            messenger.receive(method, mapOf("accessToken" to "private token")) { envelope = it }
+            val error = assertThrows(FlutterException::class.java) {
+                StandardMethodCodec.INSTANCE.decodeEnvelope(requireNotNull(envelope))
+            }
+            assertEquals("AUTH_STORAGE_UNAVAILABLE", error.code)
+            assertEquals(
+                mapOf(
+                    "stage" to "encrypted_preferences",
+                    "exceptionTypes" to listOf(
+                        "java.lang.IllegalStateException",
+                        "java.lang.SecurityException",
+                    ),
+                ),
+                error.details,
+            )
+        }
+    }
+
     private class CaptureMessenger : BinaryMessenger {
         private val codec = StandardMethodCodec.INSTANCE
         private var handler: BinaryMessenger.BinaryMessageHandler? = null
@@ -119,9 +148,15 @@ class NotificationCaptureBridgeTest {
         }
 
         fun call(method: String, arguments: Any? = null, reply: (Any?) -> Unit) {
+            receive(method, arguments) { response ->
+                reply(response?.let { codec.decodeEnvelope(it) })
+            }
+        }
+
+        fun receive(method: String, arguments: Any?, reply: (ByteBuffer?) -> Unit) {
             val message = readable(codec.encodeMethodCall(MethodCall(method, arguments)))
             requireNotNull(handler).onMessage(message) { response ->
-                reply(response?.let { codec.decodeEnvelope(readable(it)) })
+                reply(response?.let(::readable))
             }
         }
 

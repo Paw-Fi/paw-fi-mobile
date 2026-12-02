@@ -14,6 +14,7 @@ internal class NotificationCaptureBridge(
     context: Context,
     messenger: BinaryMessenger,
     foregroundGate: NotificationCaptureForegroundGate,
+    createConfig: (Context) -> NotificationCaptureConfig = ::NotificationCaptureConfig,
 ) {
 
     companion object {
@@ -35,7 +36,7 @@ internal class NotificationCaptureBridge(
                 foregroundGate.await { result.success(true) }
                 return@setMethodCallHandler
             }
-            val config = NotificationCaptureConfig(applicationContext)
+            val config = createConfig(applicationContext)
 
             when (call.method) {
                 "syncAuthContext" -> {
@@ -64,7 +65,8 @@ internal class NotificationCaptureBridge(
                         result.error(
                             "AUTH_STORAGE_UNAVAILABLE",
                             "Secure auth storage is unavailable on this device.",
-                            null
+                            config.authStorageFailure
+                                ?: NotificationCaptureConfig.authStorageFailureDetails("sync_credentials", e),
                         )
                     }
                 }
@@ -84,8 +86,13 @@ internal class NotificationCaptureBridge(
                     try {
                         config.suspendAuthContext()
                         result.success(true)
-                    } catch (_: IllegalStateException) {
-                        result.error("AUTH_STORAGE_UNAVAILABLE", "Capture could not be paused.", null)
+                    } catch (error: IllegalStateException) {
+                        result.error(
+                            "AUTH_STORAGE_UNAVAILABLE",
+                            "Capture could not be paused.",
+                            config.authStorageFailure
+                                ?: NotificationCaptureConfig.authStorageFailureDetails("suspend_credentials", error),
+                        )
                     }
                 }
 

@@ -1,6 +1,8 @@
 package com.moneko.mobile
 
 import android.content.Context
+import android.os.Build
+import android.security.KeyStoreException
 import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -27,8 +29,17 @@ data class RecentNotificationApp(
 class NotificationCaptureConfig internal constructor(
     context: Context,
     private val authPrefs: SharedPreferences?,
+    internal val authStorageFailure: Map<String, Any>? = null,
 ) {
+    private constructor(context: Context, storage: AuthStorage) :
+        this(context, storage.preferences, storage.failure)
+
     constructor(context: Context) : this(context, createEncryptedPreferences(context))
+
+    private data class AuthStorage(
+        val preferences: SharedPreferences?,
+        val failure: Map<String, Any>? = null,
+    )
 
     companion object {
         // Listener, activity and cleanup workers create separate config instances.
@@ -61,17 +72,35 @@ class NotificationCaptureConfig internal constructor(
         internal fun isPendingCaptureExpired(queuedAt: Long, now: Long): Boolean =
             queuedAt <= 0 || now - queuedAt >= PENDING_CAPTURE_TTL_MS
 
-        private fun createEncryptedPreferences(context: Context): SharedPreferences? = try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context, AUTH_PREFS_NAME, masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        } catch (_: Exception) {
-            null
+        private fun createEncryptedPreferences(context: Context): AuthStorage {
+            val masterKey = try {
+                MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+            } catch (error: Exception) {
+                return AuthStorage(null, authStorageFailureDetails("master_key", error))
+            }
+            return try {
+                AuthStorage(EncryptedSharedPreferences.create(
+                    context, AUTH_PREFS_NAME, masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+                ))
+            } catch (error: Exception) {
+                AuthStorage(null, authStorageFailureDetails("encrypted_preferences", error))
+            }
+        }
+
+        internal fun authStorageFailureDetails(stage: String, error: Exception): Map<String, Any> {
+            // Messages and stack traces can contain file paths and key aliases.
+            val causes = generateSequence<Throwable>(error) { it.cause }.take(5).toList()
+            return buildMap {
+                put("stage", stage)
+                put("exceptionTypes", causes.map { it.javaClass.name })
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    causes.filterIsInstance<KeyStoreException>().firstOrNull()?.let {
+                        put("keyStoreErrorCode", it.numericErrorCode)
+                    }
+                }
+            }
         }
     }
 
