@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
@@ -29,6 +31,8 @@ class _HeldFeed extends EmptyTransactionsFeedService {
     return gate.future;
   }
 }
+
+class _WalletsDataService extends Mock implements WalletsDataService {}
 
 void main() {
   late MonekoDatabase database;
@@ -83,6 +87,41 @@ void main() {
     await pumpEventQueue();
     container.dispose();
     await database.close();
+  });
+
+  test('a one-shot monthly wallet snapshot stays alive until it settles',
+      () async {
+    final service = _WalletsDataService();
+    final held = Completer<WalletsMonthSnapshot>();
+    final query =
+        WalletsMonthQuery(scope: scope, monthStart: scope.currentMonthStart);
+    when(() => service.fetchMonthSnapshot(query))
+        .thenAnswer((_) => held.future);
+    final reportContainer = ProviderContainer(overrides: [
+      walletAuthHeadersProvider
+          .overrideWithValue(const {'Authorization': 'test'}),
+      walletsDataServiceProvider.overrideWithValue(service),
+    ]);
+    addTearDown(reportContainer.dispose);
+    final provider = walletsMonthSnapshotProvider(query);
+    final future = reportContainer.read(provider.future);
+    final snapshot = WalletsMonthSnapshot(
+      monthStart: scope.currentMonthStart,
+      monthEndExclusive: DateTime(
+          scope.currentMonthStart.year, scope.currentMonthStart.month + 1),
+      incomeTotalCents: 500,
+      spentTotalCents: 100,
+      netWorthCents: 400,
+      walletBalances: const {'wallet': 400},
+    );
+    final result = expectLater(future, completion(same(snapshot)));
+
+    await reportContainer.pump();
+    expect(reportContainer.exists(provider), isTrue);
+    held.complete(snapshot);
+    await result;
+    await reportContainer.pump();
+    expect(reportContainer.exists(provider), isFalse);
   });
 
   test('concurrent history and current snapshot share exact legacy inputs',

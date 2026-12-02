@@ -460,6 +460,8 @@ final walletsMonthSnapshotProvider =
     }
 
     final service = ref.watch(walletsDataServiceProvider);
+    // Report generation also uses a one-shot read with no mounted listener.
+    final pendingRead = ref.keepAlive();
     try {
       return await service.fetchMonthSnapshot(query);
     } catch (_) {
@@ -472,9 +474,12 @@ final walletsMonthSnapshotProvider =
         financialMonthStartDay: query.scope.financialMonthStartDay,
       )];
       if (snapshot != null) {
-        return _overlayPendingLocalWalletMonthSnapshot(ref, query, snapshot);
+        return await _overlayPendingLocalWalletMonthSnapshot(
+            ref, query, snapshot);
       }
       rethrow;
+    } finally {
+      pendingRead.close();
     }
   },
 );
