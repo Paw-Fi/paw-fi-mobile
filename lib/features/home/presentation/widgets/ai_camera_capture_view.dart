@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui';
 
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
@@ -45,6 +44,9 @@ class AiCameraCaptureView extends ConsumerStatefulWidget {
 class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
     with WidgetsBindingObserver {
   CameraController? _controller;
+  Future<void> _cameraOperation = Future.value();
+  int _cameraGeneration = 0;
+  bool _cameraWanted = false;
   bool _isInitializing = true;
   bool _isCapturing = false;
   Object? _cameraError;
@@ -65,54 +67,77 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
     _selectedHouseholdId = initialSelection.householdId;
     _selectedWalletId = initialSelection.walletId;
     _hasManuallySelectedWallet = initialSelection.hasManuallySelectedWallet;
-    unawaited(_initializeCamera());
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _scheduleCamera(
+        lifecycle == null || lifecycle == AppLifecycleState.resumed);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    final controller = _controller;
-    if (controller != null) unawaited(controller.dispose());
+    _scheduleCamera(false);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
-    if (state == AppLifecycleState.inactive) {
-      unawaited(controller.dispose());
-      _controller = null;
-    } else if (state == AppLifecycleState.resumed) {
-      unawaited(_initializeCamera());
-    }
-  }
-
-  Future<void> _initializeCamera() async {
+    final wantsCamera = state == AppLifecycleState.resumed;
+    if (wantsCamera == _cameraWanted) return;
     setState(() {
       _isInitializing = true;
       _cameraError = null;
+      _scheduleCamera(wantsCamera);
     });
+  }
+
+  void _scheduleCamera(bool wantsCamera) {
+    _cameraWanted = wantsCamera;
+    final generation = ++_cameraGeneration;
+    final previous = _controller;
+    _controller = null;
+    _cameraOperation = _cameraOperation.then((_) async {
+      if (previous != null) await _releaseCamera(previous);
+      if (wantsCamera && mounted && generation == _cameraGeneration) {
+        await _initializeCamera(generation);
+      }
+    });
+  }
+
+  Future<void> _releaseCamera(CameraController controller) async {
+    try {
+      await controller.dispose();
+    } catch (error) {
+      debugPrint('Could not release Home camera: $error');
+    }
+  }
+
+  Future<void> _initializeCamera(int generation) async {
+    bool isCurrent() => mounted && generation == _cameraGeneration;
+    CameraController? controller;
     try {
       final cameras = await availableCameras();
+      if (!isCurrent()) return;
       if (cameras.isEmpty) throw StateError('No camera available');
       final backCamera = cameras.firstWhere(
         (camera) => camera.lensDirection == CameraLensDirection.back,
         orElse: () => cameras.first,
       );
-      final controller = CameraController(
+      controller = CameraController(
         backCamera,
         ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
-      await _controller?.dispose();
-      _controller = controller;
       await controller.initialize();
+      if (isCurrent()) {
+        _controller = controller;
+        controller = null;
+      }
     } catch (error) {
-      _cameraError = error;
+      if (isCurrent()) _cameraError = error;
     } finally {
-      if (mounted) {
+      if (controller != null) await _releaseCamera(controller);
+      if (isCurrent()) {
         setState(() {
           _isInitializing = false;
         });
@@ -291,7 +316,7 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
     setState(() => _isCapturing = true);
     try {
       final image = await controller.takePicture();
-      if (!mounted) return;
+      if (!mounted || !identical(_controller, controller)) return;
       Navigator.of(context).pop(
         AiCameraCaptureResult(
           imagePath: image.path,
@@ -299,7 +324,7 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
         ),
       );
     } catch (error) {
-      if (mounted) {
+      if (mounted && identical(_controller, controller)) {
         AppToast.error(
           context,
           ErrorHandler.getUserFriendlyMessage(
