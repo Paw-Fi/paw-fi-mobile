@@ -500,7 +500,18 @@ class PocketsGridSection extends HookConsumerWidget {
                 return;
               }
 
-              await notifier.saveChanges();
+              try {
+                await notifier.saveChanges();
+              } catch (error) {
+                if (!context.mounted || !notifier.mounted) return;
+                // The state listener displays failures recorded by the save.
+                if (ref.read(pocketsProvider(scopeParams)).error == null) {
+                  AppToast.error(
+                    context,
+                    ErrorHandler.getUserFriendlyMessage(error),
+                  );
+                }
+              }
             },
             currency: effectiveCurrency,
             onDateSelected: onDateSelected,
