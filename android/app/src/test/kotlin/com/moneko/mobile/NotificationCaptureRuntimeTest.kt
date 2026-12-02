@@ -2,10 +2,13 @@ package com.moneko.mobile
 
 import android.app.Application
 import android.content.ContextWrapper
+import io.flutter.embedding.android.FlutterFragment
+import io.flutter.embedding.android.FlutterFragmentActivity
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.concurrent.atomic.AtomicReference
@@ -14,6 +17,29 @@ import java.util.concurrent.atomic.AtomicReference
 @Config(sdk = [28], application = Application::class)
 class NotificationCaptureRuntimeTest {
     private val context get() = RuntimeEnvironment.getApplication()
+
+    @Test fun activityCreatesANonDestroyingFragmentForTheProcessEngine() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).get()
+        val createFragment = FlutterFragmentActivity::class.java
+            .getDeclaredMethod("createFlutterFragment").apply { isAccessible = true }
+        val fragment = createFragment.invoke(activity) as FlutterFragment
+
+        assertEquals(NotificationCaptureRuntime.ENGINE_ID, fragment.cachedEngineId)
+        assertFalse(fragment.shouldDestroyEngineWithHost())
+    }
+
+    @Test fun restoredLegacyFragmentReusesTheProcessEngineWithoutOwningIt() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).get()
+        val fragment = FlutterFragment.withNewEngine().build<FlutterFragment>()
+        assertNull(fragment.cachedEngineId)
+
+        activity.restoreFlutterEngineOwnership.onFragmentPreAttached(
+            activity.supportFragmentManager, fragment, activity,
+        )
+
+        assertEquals(NotificationCaptureRuntime.ENGINE_ID, fragment.cachedEngineId)
+        assertFalse(fragment.shouldDestroyEngineWithHost())
+    }
 
     @Test fun backgroundBootstrapRegistersBeforeStartingAndHostReusesTheEngine() {
         val events = mutableListOf<String>()

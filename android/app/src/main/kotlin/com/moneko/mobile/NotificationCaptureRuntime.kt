@@ -3,17 +3,21 @@ package com.moneko.mobile
 import android.content.Context
 import android.os.Looper
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 
 /** One default Dart main (and GoTrue client) for capture workers and the UI host. */
 internal object NotificationCaptureRuntime {
+    const val ENGINE_ID = "moneko_notification_capture"
+
     private val foregroundGate = NotificationCaptureForegroundGate()
     private lateinit var bridge: NotificationCaptureBridge
     private val engines = NotificationCaptureEngineStore(
         create = { context -> FlutterEngine(context) },
         register = { context, engine ->
             bridge = NotificationCaptureBridge(context, engine.dartExecutor.binaryMessenger, foregroundGate)
+            FlutterEngineCache.getInstance().put(ENGINE_ID, engine)
         },
         start = { engine ->
             engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
