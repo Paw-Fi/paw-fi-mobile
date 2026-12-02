@@ -30,6 +30,11 @@ import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
+void _closeOccurrenceSheet(BuildContext sheetContext) {
+  if (ModalRoute.of(sheetContext)?.isCurrent != true) return;
+  Navigator.of(sheetContext).pop<void>();
+}
+
 /// Opens the single confirmation flow used by every recurring occurrence CTA.
 Future<void> showConfirmRecurringOccurrenceSheet({
   required BuildContext context,
@@ -43,7 +48,7 @@ Future<void> showConfirmRecurringOccurrenceSheet({
     context: context,
     title: isEditing ? context.l10n.editPayment : context.l10n.confirmPayment,
     isScrollControlled: true,
-    onClose: () => Navigator.of(context).pop(),
+    onCloseWithContext: _closeOccurrenceSheet,
     builder: (_) => _ConfirmRecurringOccurrenceForm(
       recurringTransaction: recurringTransaction,
       scheduledOccurrenceDate: scheduledOccurrenceDate,
@@ -73,7 +78,7 @@ Future<void> showConfirmRecurringOccurrenceSheetById({
     context: context,
     title: context.l10n.confirmPayment,
     isScrollControlled: true,
-    onClose: () => Navigator.of(context).pop(),
+    onCloseWithContext: _closeOccurrenceSheet,
     builder: (_) => _NotificationRecurringSeries(
       userId: userId,
       recurringId: recurringId,
@@ -260,7 +265,7 @@ Future<void> showLazyRecurringOccurrenceSheet({
     context: context,
     title: context.l10n.editPayment,
     isScrollControlled: true,
-    onClose: () => Navigator.of(context).pop(),
+    onCloseWithContext: _closeOccurrenceSheet,
     builder: (_) => _LazyRecurringOccurrenceEditor(
       recurringTransaction: recurringTransaction,
       occurrenceId: occurrenceId,
@@ -688,11 +693,14 @@ class _ConfirmRecurringOccurrenceFormState
         .toList(growable: false);
     final existingWalletId =
         widget.existingOccurrence?.actualTransaction?.walletId;
+    var selectedWallet =
+        wallets.where((wallet) => wallet.id == _accountId).firstOrNull;
     // An unresolved read must not erase the template, actual, or chosen wallet.
     if (loadedWallets != null &&
-        !wallets.any((wallet) => wallet.id == _accountId) &&
+        selectedWallet == null &&
         (!_isEditing || existingWalletId != null)) {
-      _accountId = wallets.isEmpty ? null : wallets.first.id;
+      selectedWallet = wallets.firstOrNull;
+      _accountId = selectedWallet?.id;
     }
     final amountChanged = !_isAmountLocked &&
         _amountCents != null &&
@@ -700,21 +708,17 @@ class _ConfirmRecurringOccurrenceFormState
     final dateLabel = transaction.type == 'income'
         ? context.l10n.recurringOccurrenceDateReceived
         : context.l10n.recurringOccurrenceDatePaid;
-    var walletName = loadedWallets == null
-        ? (walletsAsync.hasError
-            ? context.l10n.recurringOccurrenceWalletsUnavailable
-            : context.l10n.recurringOccurrenceLoadingWallets)
-        : wallets.isEmpty
-            ? context.l10n.noWallet
-            : _isEditing && existingWalletId == null && _accountId == null
+    final walletName = selectedWallet?.name ??
+        (loadedWallets == null
+            ? (walletsAsync.hasError
+                ? context.l10n.recurringOccurrenceWalletsUnavailable
+                : context.l10n.recurringOccurrenceLoadingWallets)
+            : wallets.isEmpty ||
+                    (_isEditing &&
+                        existingWalletId == null &&
+                        _accountId == null)
                 ? context.l10n.noWallet
-                : context.l10n.recurringOccurrenceChooseWallet;
-    for (final wallet in wallets) {
-      if (wallet.id == _accountId) {
-        walletName = wallet.name;
-        break;
-      }
-    }
+                : context.l10n.recurringOccurrenceChooseWallet);
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -833,8 +837,7 @@ class _ConfirmRecurringOccurrenceFormState
                               context: context,
                               items: wallets,
                               getLabel: (wallet) => wallet.name,
-                              initial: wallets.firstWhere(
-                                  (wallet) => wallet.id == _accountId),
+                              initial: selectedWallet,
                             );
                             if (selected != null && mounted) {
                               setState(() => _accountId = selected.id);

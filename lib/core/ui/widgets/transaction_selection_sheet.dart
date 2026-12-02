@@ -16,20 +16,20 @@ import 'package:moneko/core/theme/moneko_text_scaling.dart';
 /// [T] - Type of items to select from
 /// [items] - List of items to display
 /// [getLabel] - Function to convert item to display string
-/// [initial] - Initially selected item
+/// [initial] - Initially selected item, if one is selected
 ///
 /// Returns the selected item or null if cancelled
 Future<T?> showTransactionSelectionSheet<T>({
   required BuildContext context,
   required List<T> items,
   required String Function(T) getLabel,
-  required T initial,
+  required T? initial,
   bool Function(T)? opensInlineContent,
   WidgetBuilder? inlineContentBuilder,
 }) async {
   if (Platform.isIOS) {
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.25);
-    int selectedIndex = items.indexOf(initial);
+    int selectedIndex = initial == null ? 0 : items.indexOf(initial);
     if (selectedIndex < 0) selectedIndex = 0;
 
     return await showCupertinoModalPopup<T>(
