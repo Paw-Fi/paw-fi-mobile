@@ -56,6 +56,7 @@ const double _cancelFlickMinimumProgress = 0.35;
 /// Lets the drawer's entrance settle so the OS prompt lands over the voice
 /// surface that explains why it is being asked.
 const Duration _micPromptDelay = Duration(milliseconds: 350);
+const String _micPromptDeclinedKey = 'ai_text_input_mic_prompt_declined';
 
 enum _MicAccess { unknown, granted, denied }
 
@@ -461,8 +462,8 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     }
   }
 
-  /// Silent status read immediately (so an already-granted mic is usable on
-  /// the first press), then the OS request after the entrance settles.
+  /// Always pick up current access silently. Only prompt on open until the
+  /// first decline, after which the mic button controls further requests.
   Future<void> _prepareMicAccessOnOpen() async {
     try {
       final granted = await _recorder.hasPermission(request: false);
@@ -472,30 +473,46 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
         return;
       }
     } catch (_) {}
+    if (!mounted || _isRequestingMicAccess) return;
+    if (ref.read(sharedPreferencesProvider).getBool(_micPromptDeclinedKey) ==
+        true) {
+      _setMicAccess(_MicAccess.denied);
+      return;
+    }
     _micPromptTimer = Timer(_micPromptDelay, () {
       if (mounted) unawaited(_requestMicAccess());
     });
   }
 
-  /// Asks the OS on every attempt until granted. When the OS refuses without
-  /// showing its prompt (iOS after a denial, Android "don't ask again"), the
-  /// only remaining path is Settings, so that sheet is offered instead.
+  /// Offers Settings when the OS refuses without showing its prompt.
   Future<void> _requestMicAccess() async {
     if (!mounted || _isRequestingMicAccess || _isProcessing) return;
     _micPromptTimer?.cancel();
     _isRequestingMicAccess = true;
+    final prefs = ref.read(sharedPreferencesProvider);
     try {
       if (await _recorder.hasPermission(request: false)) {
         if (mounted) _setMicAccess(_MicAccess.granted);
         return;
       }
+      if (!mounted || _isProcessing) return;
       _didOsPromptInterrupt = false;
       final granted = await _recorder.hasPermission();
-      if (!mounted) return;
+      final showSettings = !granted && !_didOsPromptInterrupt;
+      if (!granted && prefs.getBool(_micPromptDeclinedKey) != true) {
+        // Save before showing Settings so any way of dismissing the sheet
+        // leaves future drawer opens quiet.
+        try {
+          await prefs.setBool(_micPromptDeclinedKey, true);
+        } catch (_) {
+          // A storage error should still allow microphone recovery.
+        }
+      }
+      if (!mounted || _isProcessing) return;
       _setMicAccess(granted ? _MicAccess.granted : _MicAccess.denied);
       if (granted) {
         HapticFeedback.lightImpact();
-      } else if (!_didOsPromptInterrupt) {
+      } else if (showSettings) {
         await _presentMicSettingsSheet();
       }
     } catch (_) {
