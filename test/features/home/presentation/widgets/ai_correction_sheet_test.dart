@@ -14,13 +14,39 @@ void main() {
         home: Builder(
             builder: (context) => Scaffold(
                     body: TextButton(
-                  onPressed: () async =>
-                      result(await showAiCorrectionSheet(context, question)),
-                  child: const Text('Open'),
+                  onPressed: () =>
+                      Navigator.of(context).push(MaterialPageRoute<bool>(
+                    builder: (context) => Scaffold(
+                      body: TextButton(
+                        onPressed: () async => result(
+                            await showAiCorrectionSheet(context, question)),
+                        child: const Text('Open'),
+                      ),
+                    ),
+                  )),
+                  child: const Text('Open parent'),
                 )))));
+    await tester.tap(find.text('Open parent'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a second choice during dismissal leaves the parent route open',
+      (tester) async {
+    AiCorrectionResult? result;
+    await mount(tester, (value) => result = value);
+    final choice = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Give 30 to Alice'),
+    );
+    await tester.tap(find.text('Give 30 to Alice'));
+    choice.onPressed!();
+    await tester.pumpAndSettle();
+
+    expect(result?.answer, 'Give 30 to Alice');
+    expect(find.text('Open'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('choice returns the selected answer without any persistence',
       (tester) async {

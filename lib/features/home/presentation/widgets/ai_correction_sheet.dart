@@ -40,10 +40,13 @@ class AiCorrectionSheet extends HookWidget {
     useListenable(controller);
     final scheme = Theme.of(context).colorScheme;
     final text = controller.text.trim();
-    void submit(String answer) {
-      HapticFeedback.selectionClick();
-      Navigator.of(context).pop(AiCorrectionResult.answer(answer));
+    void complete(AiCorrectionResult result) {
+      if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!result.isCancelled) HapticFeedback.selectionClick();
+      Navigator.of(context).pop(result);
     }
+
+    void submit(String answer) => complete(AiCorrectionResult.answer(answer));
 
     return AnimatedPadding(
       duration: MediaQuery.disableAnimationsOf(context)
@@ -95,8 +98,7 @@ class AiCorrectionSheet extends HookWidget {
                 child: Text(context.l10n.continueAction)),
             const SizedBox(height: 8),
             TextButton(
-                onPressed: () => Navigator.of(context)
-                    .pop(const AiCorrectionResult.cancelled()),
+                onPressed: () => complete(const AiCorrectionResult.cancelled()),
                 child: Text(context.l10n.cancel)),
           ],
         ),
