@@ -23,15 +23,21 @@ class _FakeSubscriptionManagementNotifier
     required this.initialValue,
     required this.refreshedValue,
     this.refreshValues,
+    this.initialError,
   });
 
   final SubscriptionDetails? initialValue;
   final SubscriptionDetails? refreshedValue;
   final List<SubscriptionDetails?>? refreshValues;
+  final Object? initialError;
   var refreshCallCount = 0;
 
   @override
-  Future<SubscriptionDetails?> build() async => initialValue;
+  Future<SubscriptionDetails?> build() async {
+    final error = initialError;
+    if (error != null) throw error;
+    return initialValue;
+  }
 
   @override
   Future<void> refresh() async {
@@ -134,6 +140,41 @@ void main() {
     subscription: null,
     invoices: const [],
   );
+
+  testWidgets('a failed subscription read does not crash plan selection',
+      (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        subscriptionManagementProvider.overrideWith(
+          () => _FakeSubscriptionManagementNotifier(
+            initialValue: null,
+            refreshedValue: null,
+            initialError: StateError('Subscription unavailable'),
+          ),
+        ),
+        subscriptionProductsProvider.overrideWith(
+          () => _FakeSubscriptionProductsNotifier(const []),
+        ),
+        iapControllerProvider.overrideWith(() => _FakeIapController(
+              const IapState(
+                storeAvailable: false,
+                productDetailsById: {},
+                lastError: null,
+                lastErrorCode: null,
+              ),
+            )),
+      ],
+      child: const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: PlanSelectionPage(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(PlanSelectionPage), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
+  });
 
   final activeSubscription = SubscriptionDetails(
     subscription: Subscription(

@@ -36,7 +36,6 @@ import 'package:go_router/go_router.dart';
 
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
-
 int? _computeTrialDaysLeft(DateTime? trialEndAt) {
   if (trialEndAt == null) return null;
 
@@ -133,7 +132,7 @@ class PlanSelectionPage extends HookConsumerWidget {
     final processingDialogOpen = useState(false);
     final processingDialogKind = useState<_ProcessingDialogKind?>(null);
 
-    final currentSub = subscriptionAsync.value;
+    final currentSub = subscriptionAsync.valueOrNull;
     final currentPlanId = currentSub?.subscription?.plan ?? 'free';
     final preferredPlanFamily = switch (preferredPlanId) {
       'plus' => _PlanFamily.plus,
