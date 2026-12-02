@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.view.View
 import android.widget.TextView
@@ -50,6 +51,18 @@ class MonekoWidgetTest {
     private fun snapshot(owner: String = "user-1", spent: String = "€180.00") = JSONObject()
         .put("version", 1).put("userId", owner).put("currency", "EUR")
         .put("totalSpent", spent).put("remainingBudget", "€905.00").put("progress", 0.166).toString()
+
+    @Test fun widgetRegistersOnlyItsOwnLaunchComponents() {
+        val packages = context.packageManager
+        for (name in listOf("ActionTrampolineActivity", "InvisibleActionTrampolineActivity")) {
+            val component = ComponentName(context, "androidx.glance.appwidget.action.$name")
+            assertThrows(PackageManager.NameNotFoundException::class.java) {
+                packages.getActivityInfo(component, 0)
+            }
+        }
+        assertNotNull(packages.getActivityInfo(ComponentName(context, MainActivity::class.java), 0))
+        assertNotNull(packages.getReceiverInfo(ComponentName(context, MonekoWidgetProvider::class.java), 0))
+    }
 
     @Test fun configurationPublishesUsableViewBeforeReportingPlacementSuccess() {
         val activity = Robolectric.buildActivity(MonekoWidgetConfigureActivity::class.java,
