@@ -1,5 +1,6 @@
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -75,6 +76,7 @@ class PocketsGridSection extends HookConsumerWidget {
     // View Mode & Ordering State
     final viewMode = useState('grid');
     final orderedIds = useState<List<String>>([]);
+    final pendingPocketPointers = useMemoized(() => <int>{});
 
     useEffect(() {
       SharedPreferences.getInstance().then((prefs) {
@@ -242,6 +244,33 @@ class PocketsGridSection extends HookConsumerWidget {
     final pocketsForDisplay = isLoading && sortedPockets.isEmpty
         ? _buildFakePockets(context, effectiveCurrency)
         : sortedPockets;
+    useEffect(() {
+      return () {
+        // A delayed long press can otherwise start against an index that
+        // the refreshed grid has already removed or assigned to another item.
+        for (final pointer in pendingPocketPointers) {
+          GestureBinding.instance.cancelPointer(pointer);
+        }
+        pendingPocketPointers.clear();
+      };
+    }, [
+      scopeParams,
+      envelopeMode.value,
+      viewMode.value,
+      isLoading,
+      for (final pocket in pocketsForDisplay) pocket.id,
+    ]);
+
+    Widget trackPocketPointer(Widget child) {
+      return Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) => pendingPocketPointers.add(event.pointer),
+        onPointerUp: (event) => pendingPocketPointers.remove(event.pointer),
+        onPointerCancel: (event) => pendingPocketPointers.remove(event.pointer),
+        child: child,
+      );
+    }
+
     final rolloverSummaryPockets = isMultiCurrencySelection
         ? const <PocketEnvelope>[]
         : pocketsForDisplay
@@ -629,6 +658,8 @@ class PocketsGridSection extends HookConsumerWidget {
               child: viewMode.value == 'grid'
                   ? ReorderableGridView.builder(
                       key: const ValueKey('grid_view'),
+                      dragEnabled: !isLoading,
+                      onDragStart: (_) => pendingPocketPointers.clear(),
                       padding: const EdgeInsets.only(bottom: 100),
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
@@ -655,7 +686,7 @@ class PocketsGridSection extends HookConsumerWidget {
                         if (isAddTile) {
                           return KeyedSubtree(
                             key: const ValueKey('add_button'),
-                            child: AddEnvelopeCard(
+                            child: trackPocketPointer(AddEnvelopeCard(
                               colorScheme: colorScheme,
                               onTap: openAddPocketSheet,
                               isEnabled: canAddPocket,
@@ -663,7 +694,7 @@ class PocketsGridSection extends HookConsumerWidget {
                                 context,
                                 context.l10n.pleaseSetMonthlyBudgetFirst,
                               ),
-                            ),
+                            )),
                           );
                         }
 
@@ -682,7 +713,7 @@ class PocketsGridSection extends HookConsumerWidget {
                               ),
                             );
                           },
-                          child: PocketCard(
+                          child: trackPocketPointer(PocketCard(
                             pocket: pocket,
                             currency: pocket.currency,
                             colorScheme: colorScheme,
@@ -699,12 +730,14 @@ class PocketsGridSection extends HookConsumerWidget {
                               );
                             },
                             isSkeleton: isLoading,
-                          ),
+                          )),
                         );
                       },
                     )
                   : ReorderableGridView.builder(
                       key: const ValueKey('list_view'),
+                      dragEnabled: !isLoading,
+                      onDragStart: (_) => pendingPocketPointers.clear(),
                       padding: const EdgeInsets.only(bottom: 100),
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
@@ -729,7 +762,7 @@ class PocketsGridSection extends HookConsumerWidget {
                           return Padding(
                             key: const ValueKey('add_button'),
                             padding: const EdgeInsets.only(bottom: 16),
-                            child: AddEnvelopeListTile(
+                            child: trackPocketPointer(AddEnvelopeListTile(
                               colorScheme: colorScheme,
                               onTap: openAddPocketSheet,
                               isEnabled: canAddPocket,
@@ -737,7 +770,7 @@ class PocketsGridSection extends HookConsumerWidget {
                                 context,
                                 context.l10n.pleaseSetMonthlyBudgetFirst,
                               ),
-                            ),
+                            )),
                           );
                         }
 
@@ -758,7 +791,7 @@ class PocketsGridSection extends HookConsumerWidget {
                           },
                           child: Padding(
                             padding: const EdgeInsets.only(bottom: 8),
-                            child: PocketListTile(
+                            child: trackPocketPointer(PocketListTile(
                               pocket: pocket,
                               currency: pocket.currency,
                               colorScheme: colorScheme,
@@ -773,7 +806,7 @@ class PocketsGridSection extends HookConsumerWidget {
                                   ),
                                 );
                               },
-                            ),
+                            )),
                           ),
                         );
                       },

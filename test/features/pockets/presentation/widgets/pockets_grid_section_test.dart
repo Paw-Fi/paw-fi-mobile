@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pockets_grid_section.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -11,8 +12,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 const _rejection = 'Pocket does not belong to this budget scope';
 
-class _RejectingPockets extends PocketsNotifier {
-  _RejectingPockets(super.ref, super.params) {
+class _TestPockets extends PocketsNotifier {
+  _TestPockets(super.ref, super.params) {
     state = state.copyWith(
       isLoading: false,
       currency: 'EUR',
@@ -25,6 +26,10 @@ class _RejectingPockets extends PocketsNotifier {
   @override
   Future<void> load({bool bypassCache = false}) async {}
 
+  void replacePockets(List<PocketEnvelope> pockets) {
+    state = state.copyWith(editing: pockets, saved: pockets);
+  }
+
   @override
   Future<void> saveChanges() async {
     state = state.copyWith(error: _rejection);
@@ -33,21 +38,17 @@ class _RejectingPockets extends PocketsNotifier {
 }
 
 void main() {
-  testWidgets(
-      'a rejected budget save reports the error without escaping the editor',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({});
+  Future<ProviderContainer> pumpPockets(
+    WidgetTester tester,
+    PocketsScopeParams scope, {
+    String layout = 'grid',
+  }) async {
+    SharedPreferences.setMockInitialValues({'pockets_view_mode': layout});
     final theme = ThemeData.light();
-    final scope = PocketsScopeParams(
-      scope: PocketsScopeType.personal,
-      currency: 'EUR',
-      periodMonth: DateTime(2026, 12),
-    );
     final container = ProviderContainer(overrides: [
       localTransactionRevisionProvider
           .overrideWith((ref) => const Stream.empty()),
-      pocketsProvider(scope)
-          .overrideWith((ref) => _RejectingPockets(ref, scope)),
+      pocketsProvider(scope).overrideWith((ref) => _TestPockets(ref, scope)),
     ]);
     addTearDown(container.dispose);
 
@@ -73,6 +74,30 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    return container;
+  }
+
+  final scope = PocketsScopeParams(
+    scope: PocketsScopeType.personal,
+    currency: 'EUR',
+    periodMonth: DateTime(2026, 12),
+  );
+  List<PocketEnvelope> samplePockets() => [
+        for (final id in ['food', 'fuel', 'coffee'])
+          PocketEnvelope(
+            id: id,
+            name: id,
+            budgetAmountCents: 5000,
+            spent: 0,
+            currency: 'EUR',
+            lastUpdated: DateTime(2026, 12),
+          ),
+      ];
+
+  testWidgets(
+      'a rejected budget save reports the error without escaping the editor',
+      (tester) async {
+    final container = await pumpPockets(tester, scope);
 
     final editButton = find.byKey(const ValueKey('budget_edit_button'));
     await tester.ensureVisible(editButton);
@@ -90,5 +115,55 @@ void main() {
     expect(state.totalBudget, 200);
     await tester.pump(const Duration(seconds: 8));
     await tester.pumpAndSettle();
+  });
+
+  for (final layout in ['grid', 'list']) {
+    testWidgets('a pending drag cancels when its Pocket disappears in $layout',
+        (tester) async {
+      final container = await pumpPockets(tester, scope, layout: layout);
+      final notifier =
+          container.read(pocketsProvider(scope).notifier) as _TestPockets;
+      notifier.replacePockets(samplePockets());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      final pocket = find.byKey(const ValueKey('coffee'));
+      await tester.ensureVisible(pocket.last);
+      await tester.pump();
+      final gesture = await tester.startGesture(tester.getCenter(pocket.last));
+      await tester.pump(const Duration(milliseconds: 100));
+      notifier.replacePockets([]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(pocket, findsNothing);
+    });
+  }
+
+  testWidgets('a long press can still reorder visible Pockets', (tester) async {
+    tester.view.physicalSize = const Size(520, 1150);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final container = await pumpPockets(tester, scope, layout: 'list');
+    final notifier =
+        container.read(pocketsProvider(scope).notifier) as _TestPockets;
+    notifier.replacePockets(samplePockets());
+    await tester.pumpAndSettle();
+
+    final source = find.byKey(const ValueKey('coffee')).last;
+    final destination = find.byKey(const ValueKey('food')).last;
+    final gesture = await tester.startGesture(tester.getCenter(source));
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveTo(tester.getCenter(destination));
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList('pockets_order'), ['coffee', 'food', 'fuel']);
+    expect(tester.takeException(), isNull);
   });
 }
