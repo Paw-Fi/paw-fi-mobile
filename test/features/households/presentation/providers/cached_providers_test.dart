@@ -13,6 +13,7 @@ import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/core/monitoring/performance_monitor.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
+import 'package:moneko/features/households/domain/utils/settlement_net_calculator.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -63,8 +64,9 @@ ExpenseEntry _expense(String id) {
   );
 }
 
-ExpenseSplitGroup _splitGroup(String id, {String? expenseId}) {
-  final now = DateTime(2024, 1, 1);
+ExpenseSplitGroup _splitGroup(String id,
+    {String? expenseId, DateTime? date, String? participant}) {
+  final now = date ?? DateTime(2024, 1, 1);
   return ExpenseSplitGroup(
     id: id,
     householdId: _householdId,
@@ -75,7 +77,18 @@ ExpenseSplitGroup _splitGroup(String id, {String? expenseId}) {
     totalAmountCents: 100,
     createdAt: now,
     updatedAt: now,
-    splitLines: const [],
+    splitLines: [
+      if (participant != null)
+        ExpenseSplitLine(
+          id: 'line-$id',
+          splitGroupId: id,
+          userId: participant,
+          amountCents: 100,
+          isSettled: false,
+          createdAt: now,
+          updatedAt: now,
+        ),
+    ],
   );
 }
 
@@ -139,6 +152,54 @@ void main() {
     expect(prefs.getString(key), isNull);
   });
 
+  test('settlement replaces cached splits with newer splits after startup',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    const params = HouseholdSplitsParams(householdId: _householdId);
+    final oldSplit =
+        _splitGroup('nov-08', date: DateTime(2026, 11, 8), participant: 'user');
+    final newSplit =
+        _splitGroup('nov-09', date: DateTime(2026, 11, 9), participant: 'user');
+    await cacheHouseholdSplitsSnapshot(
+        userId: 'user', params: params, splits: [oldSplit]);
+    final repository = _PendingRepository();
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(() => _TestAuth('user')),
+      householdRepositoryProvider.overrideWithValue(repository),
+      networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
+      householdDeletedExpenseIdsProvider.overrideWith((ref, id) async => {}),
+      householdPendingDeletedExpenseIdsProvider
+          .overrideWith((ref, id) async => {}),
+      householdSettlementPaymentsProvider.overrideWith(
+        (ref, id) async => const <SettlementPaymentRecord>[],
+      ),
+    ]);
+    addTearDown(container.dispose);
+    await container.read(networkReachabilityProvider.future);
+    final pendingSplit = _splitGroup('pending', participant: 'user');
+    container
+        .read(householdOptimisticSplitsProvider.notifier)
+        .addSplitGroup(_householdId, pendingSplit);
+
+    final provider = householdPairwiseSettlementBalancesV2Provider(
+        PairwiseSettlementBalancesParams(
+            householdId: _householdId, currency: 'USD'));
+    final updated = Completer<int>();
+    final subscription = container.listen(provider, (_, next) {
+      final balances = next.valueOrNull;
+      if (balances != null &&
+          balances.single.netCents != 200 &&
+          !updated.isCompleted) {
+        updated.complete(balances.single.netCents);
+      }
+    });
+    addTearDown(subscription.close);
+    expect((await container.read(provider.future)).single.netCents, 200);
+
+    repository.pending.complete([oldSplit, newSplit]);
+    expect(await updated.future.timeout(const Duration(seconds: 1)), 300);
+  });
+
   test('a persisted split snapshot cannot cross an actor boundary', () async {
     SharedPreferences.setMockInitialValues({});
     const params = HouseholdSplitsParams(householdId: _householdId);
@@ -166,7 +227,7 @@ void main() {
         householdExpensesProvider
             .overrideWith((ref, params) async => [_expense(userId)]),
         householdSplitsProvider
-            .overrideWith((ref, params) async => [_splitGroup(userId)]),
+            .overrideWith((ref, params) => Stream.value([_splitGroup(userId)])),
       ]);
       addTearDown(container.dispose);
       expect(
@@ -336,12 +397,12 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         authProvider.overrideWith(() => _TestAuth('user')),
-        householdSplitsProvider.overrideWith((ref, params) async {
+        householdSplitsProvider.overrideWith((ref, params) {
           fetchCount += 1;
           if (fetchCount == 1) {
-            return firstCompleter.future;
+            return Stream.fromFuture(firstCompleter.future);
           }
-          return [_splitGroup('new')];
+          return Stream.value([_splitGroup('new')]);
         }),
       ],
     );
@@ -385,10 +446,10 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         authProvider.overrideWith(() => _TestAuth('user')),
-        householdSplitsProvider.overrideWith((ref, params) async {
+        householdSplitsProvider.overrideWith((ref, params) async* {
           // The base provider intentionally overlays this same provisional
           // group onto its remote/cache result.
-          return [provisional];
+          yield [provisional];
         }),
       ],
     );
@@ -456,10 +517,10 @@ void main() {
           ],
         ),
         householdSplitsProvider.overrideWith(
-          (ref, params) async => [
+          (ref, params) => Stream.value([
             _splitGroup('kept-expense', expenseId: 'kept-expense'),
             _splitGroup('deleted-expense', expenseId: 'deleted-expense'),
-          ],
+          ]),
         ),
       ],
     );

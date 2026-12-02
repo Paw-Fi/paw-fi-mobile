@@ -979,9 +979,9 @@ void main() {
         householdSplitsProvider(
           const HouseholdSplitsParams(householdId: householdId),
         ).overrideWith(
-          (ref) async {
+          (ref) async* {
             await Future<void>.delayed(const Duration(milliseconds: 150));
-            return [splitGroup];
+            yield [splitGroup];
           },
         ),
         householdScopeProvider.overrideWith((ref) {
@@ -1161,9 +1161,9 @@ void main() {
         ),
         householdSplitsProvider(const HouseholdSplitsParams(householdId: 'h1'))
             .overrideWith(
-          (ref) async {
+          (ref) async* {
             await Future<void>.delayed(const Duration(milliseconds: 150));
-            return [splitGroup];
+            yield [splitGroup];
           },
         ),
         householdScopeProvider.overrideWith((ref) {

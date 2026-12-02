@@ -483,6 +483,27 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
         _selectedMemberId != null || widget.specificMemberId != null;
     final selectedMemberId = widget.specificMemberId ?? _selectedMemberId;
     if (selectedMemberId != null) {
+      ref.listen(
+        householdPairwiseSettlementBalancesV2Provider(
+          PairwiseSettlementBalancesParams(
+            householdId: widget.householdId,
+            currency: currency,
+          ),
+        ),
+        (previous, next) {
+          // A cached split snapshot can resolve the initial request before
+          // revalidation publishes the newer balance.
+          if (previous?.hasValue == true &&
+              next.hasValue &&
+              !next.isLoading &&
+              !next.hasError &&
+              !identical(previous?.valueOrNull, next.valueOrNull) &&
+              !_isProcessing &&
+              _pendingSettlementAttempt == null) {
+            _scheduleBalanceRecompute();
+          }
+        },
+      );
       if (_requestedCurrencyCode != null &&
           _requestedCurrencyCode != currency &&
           !_isProcessing) {

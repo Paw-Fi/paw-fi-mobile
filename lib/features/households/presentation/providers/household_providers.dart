@@ -42,8 +42,6 @@ const _householdExpenseSelectFields =
 const _legacyHouseholdExpenseSelectFields =
     'id, contact_id, user_id, household_id, date, amount_cents,currency, category, category_icon_key, raw_text, merchant, merchant_id, merchant_structured_name, merchants(domain, logo_identifier), breakdown, receipt_image_url, created_at, updated_at, split_group_id, parent_recurring_id, type, is_recurring, account_id';
 
-final _householdBackgroundRefreshes = <String, Future<void>>{};
-
 bool isMissingRecurringOccurrenceColumnError(Object error) {
   if (error is! PostgrestException || error.code != '42703') return false;
   final message =
@@ -266,21 +264,6 @@ SettlementPaymentRecord _settlementPaymentRecordFromJson(
     amountCents: (json['amount_cents'] as num?)?.toInt() ?? 0,
     currency: json['currency'] as String?,
   );
-}
-
-void _runHouseholdBackgroundRefresh(
-  String key,
-  Future<void> Function() refresh,
-) {
-  if (_householdBackgroundRefreshes.containsKey(key)) return;
-
-  late Future<void> future;
-  future = refresh().whenComplete(() {
-    if (_householdBackgroundRefreshes[key] == future) {
-      _householdBackgroundRefreshes.remove(key);
-    }
-  });
-  _householdBackgroundRefreshes[key] = future;
 }
 
 // ============================================================================
@@ -1298,18 +1281,19 @@ final householdHomeSplitGroupsProvider = FutureProvider.autoDispose
 
 /// Household splits provider
 final householdSplitsProvider =
-    FutureProvider.family<List<ExpenseSplitGroup>, HouseholdSplitsParams>(
-  (ref, params) async {
+    StreamProvider.family<List<ExpenseSplitGroup>, HouseholdSplitsParams>(
+  (ref, params) async* {
     final userId = ref.watch(authProvider.select((user) => user.uid));
     var disposed = false;
     ref.onDispose(() => disposed = true);
     bool ownsRead() => !disposed && ref.read(authProvider).uid == userId;
-    ref.watch(
+    final remoteGeneration = ref.watch(
       householdRemoteMutationRefreshSignalProvider(params.householdId),
     );
-    ref.watch(transactionsFeedRefreshSignalProvider);
+    final feedGeneration = ref.watch(transactionsFeedRefreshSignalProvider);
     if (userId.isEmpty || !isBackendHouseholdId(params.householdId)) {
-      return const <ExpenseSplitGroup>[];
+      yield const <ExpenseSplitGroup>[];
+      return;
     }
     final repository = ref.watch(householdRepositoryProvider);
     final isOffline =
@@ -1321,46 +1305,43 @@ final householdSplitsProvider =
     final deletedIds = await ref.watch(
       householdDeletedExpenseIdsProvider(params.householdId).future,
     );
-    if (!ownsRead()) return const <ExpenseSplitGroup>[];
+    if (!ownsRead()) return;
     final cacheKey = _householdSplitsCacheKey(params, userId);
     final cached = await _readHouseholdCachedList<ExpenseSplitGroup>(
       cacheKey,
       ExpenseSplitGroup.fromJson,
     );
-    if (!ownsRead()) return const <ExpenseSplitGroup>[];
+    if (!ownsRead()) return;
+    List<ExpenseSplitGroup> project(List<ExpenseSplitGroup> splits) =>
+        mergeHouseholdSplits(splits, optimistic)
+            .where((split) => !deletedIds.contains(split.expenseId))
+            .toList(growable: false);
+
     if (cached != null) {
-      final cachedMerged = mergeHouseholdSplits(cached.items, optimistic)
-          .where((split) => !deletedIds.contains(split.expenseId))
-          .toList(growable: false);
-      if (!_isFresh(cached.cachedAt, _householdEntityCacheTtl)) {
-        _runHouseholdBackgroundRefresh(cacheKey, () async {
-          try {
-            if (!ownsRead()) return;
-            final refreshed = await repository.getHouseholdSplits(
-              householdId: params.householdId,
-            );
-            if (!ownsRead()) return;
-            await _writeHouseholdCachedList(
-              cacheKey,
-              refreshed,
-              (split) => split.toJson(),
-              shouldWrite: ownsRead,
-            );
-          } catch (_) {}
-        });
+      yield project(cached.items);
+      if (isOffline ||
+          (optimistic.isEmpty &&
+              remoteGeneration == 0 &&
+              feedGeneration == 0 &&
+              _isFresh(cached.cachedAt, _householdEntityCacheTtl))) {
+        return;
       }
-      return cachedMerged;
+    } else if (isOffline) {
+      yield project(const <ExpenseSplitGroup>[]);
+      return;
     }
 
-    if (isOffline) {
-      return mergeHouseholdSplits(const <ExpenseSplitGroup>[], optimistic);
+    if (!ownsRead()) return;
+    late final List<ExpenseSplitGroup> splits;
+    try {
+      splits = await repository.getHouseholdSplits(
+        householdId: params.householdId,
+      );
+    } catch (_) {
+      if (cached != null || !ownsRead()) return;
+      rethrow;
     }
-
-    // Get splits for the household
-    final splits = await repository.getHouseholdSplits(
-      householdId: params.householdId,
-    );
-    if (!ownsRead()) return const <ExpenseSplitGroup>[];
+    if (!ownsRead()) return;
     unawaited(_writeHouseholdCachedList(
       cacheKey,
       splits,
@@ -1368,15 +1349,15 @@ final householdSplitsProvider =
       shouldWrite: ownsRead,
     ));
 
-    if (optimistic.isNotEmpty) {
+    if (cached == null && optimistic.isNotEmpty) {
       ref
           .read(householdOptimisticSplitsProvider.notifier)
           .pruneIfInServer(params.householdId, splits);
     }
 
-    return mergeHouseholdSplits(splits, optimistic)
-        .where((split) => !deletedIds.contains(split.expenseId))
-        .toList(growable: false);
+    // Publish the refresh, not just its disk write. Mounted settlement totals
+    // can otherwise keep using the first (cached) emission indefinitely.
+    yield project(splits);
   },
 );
 

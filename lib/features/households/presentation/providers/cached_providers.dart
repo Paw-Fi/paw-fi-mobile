@@ -95,10 +95,6 @@ final _expensesDeduplicator = RequestDeduplicator<List<ExpenseEntry>>(
   cacheDuration: const Duration(seconds: 30),
 );
 
-final _splitsDeduplicator = RequestDeduplicator<List<ExpenseSplitGroup>>(
-  cacheDuration: const Duration(seconds: 30),
-);
-
 /// Cached household expenses provider
 final cachedHouseholdExpensesProvider =
     FutureProvider.family<List<ExpenseEntry>, HouseholdExpensesParams>(
@@ -157,14 +153,9 @@ final cachedHouseholdSplitsProvider =
     FutureProvider.family<List<ExpenseSplitGroup>, HouseholdSplitsParams>(
   (ref, params) async {
     final userId = ref.watch(authProvider.select((user) => user.uid));
-    final remoteGeneration = ref.watch(
-        householdRemoteMutationRefreshSignalProvider(params.householdId));
-    final feedGeneration = ref.watch(transactionsFeedRefreshSignalProvider);
     if (userId.isEmpty || !isBackendHouseholdId(params.householdId)) {
       return const <ExpenseSplitGroup>[];
     }
-    final key = 'splits_${params.householdId}_${params.dateRange}_'
-        '${remoteGeneration}_${feedGeneration}_$userId';
 
     final optimistic = ref.watch(
       householdOptimisticSplitsProvider
@@ -176,13 +167,10 @@ final cachedHouseholdSplitsProvider =
       householdDeletedExpenseIdsProvider(params.householdId).future,
     );
 
-    final result = await _splitsDeduplicator.deduplicate(
-      key,
-      () {
-        return splitsFuture.trackPerformance('household_splits',
-            details: 'household=${params.householdId}');
-      },
-    );
+    // The provider family already shares the request. Reusing an old result
+    // here would mask the stream's newer canonical emission.
+    final result = await splitsFuture.trackPerformance('household_splits',
+        details: 'household=${params.householdId}');
     final deletedIds = await deletedIdsFuture;
 
     final merged = mergeHouseholdSplits(result, optimistic)
@@ -200,11 +188,9 @@ class CacheInvalidator {
   void invalidateHouseholdData(String householdId) {
     // Only invalidate cached keys for the specific household
     _expensesDeduplicator.invalidateByPrefix('expenses_${householdId}_');
-    _splitsDeduplicator.invalidateByPrefix('splits_${householdId}_');
   }
 
   void invalidateAll() {
     _expensesDeduplicator.invalidateAll();
-    _splitsDeduplicator.invalidateAll();
   }
 }

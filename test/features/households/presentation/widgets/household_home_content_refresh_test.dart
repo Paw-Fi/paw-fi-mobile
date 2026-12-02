@@ -275,7 +275,7 @@ void main() {
           householdSplitsProvider(
             const HouseholdSplitsParams(householdId: _householdId),
           ).overrideWith(
-            (ref) async => const <ExpenseSplitGroup>[],
+            (ref) => Stream.value(const <ExpenseSplitGroup>[]),
           ),
           cachedHouseholdSplitsProvider(
             const HouseholdSplitsParams(householdId: _householdId),
