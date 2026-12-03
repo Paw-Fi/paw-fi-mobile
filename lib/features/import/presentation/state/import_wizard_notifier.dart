@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -107,14 +107,12 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
               ? allowedExtensions
               : supportedImportExtensions;
 
-      final result = await FilePicker.platform.pickFiles(
-        allowMultiple: false,
+      final file = await FilePickerPlatform.instance.pickFile(
         type: FileType.custom,
         allowedExtensions: normalizedAllowedExtensions,
-        withData: true,
       );
 
-      if (result == null || result.files.isEmpty) {
+      if (file == null || !mounted) {
         return;
       }
 
@@ -123,17 +121,16 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         parsingStatusMessage: 'Preparing file...',
       );
 
-      final file = result.files.single;
       final extension = file.extension?.toLowerCase();
-      final bytes = file.bytes;
-      if (bytes == null) {
-        state = state.copyWith(
-          isParsing: false,
-          clearParsingStatusMessage: true,
-          errorMessage: 'Failed to read file',
+      final fileSize = extension == 'pdf' ? await file.length() : null;
+      if (!mounted) return;
+      if (fileSize != null && fileSize > _maxPdfImportBytes) {
+        throw Exception(
+          'PDF is too large to import. Keep it under 20MB or split into smaller files.',
         );
-        return;
       }
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
       ImportTable table;
       List<ImportSheetResult> availableSheets = const [];
       int selectedSheetIndex = -1;

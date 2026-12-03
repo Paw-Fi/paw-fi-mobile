@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- A restored capture store cannot be decrypted without the original device key. -->
+    <exclude domain="sharedpref" path="moneko_notification_capture_auth.xml" />
+</full-backup-content>

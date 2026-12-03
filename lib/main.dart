@@ -56,16 +56,18 @@ void main() {
     // Record Flutter framework errors as fatal in Crashlytics (only on non-web)
     if (!kIsWeb) {
       FlutterError.onError = (FlutterErrorDetails details) {
-        final exception = details.exception;
-        if (shouldReportFatalFlutterError(exception)) {
-          FirebaseCrashlytics.instance.recordFlutterFatalError(details);
-        } else {
-          FirebaseCrashlytics.instance.recordError(
-            exception,
-            details.stack ?? StackTrace.empty,
-            reason: 'flutter_error_non_fatal',
-            fatal: false,
-          );
+        if (shouldReportFlutterErrorToCrashlytics(details)) {
+          final exception = details.exception;
+          if (shouldReportFatalFlutterError(exception)) {
+            FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+          } else {
+            FirebaseCrashlytics.instance.recordError(
+              exception,
+              details.stack ?? StackTrace.empty,
+              reason: 'flutter_error_non_fatal',
+              fatal: false,
+            );
+          }
         }
         FlutterError.presentError(details);
       };

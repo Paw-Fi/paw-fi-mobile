@@ -24,6 +24,10 @@ class TransactionExportDataSource {
     required TransactionExportSpaceOption space,
     Set<String> excludedExpenseIds = const <String>{},
   }) async {
+    if (userId.trim().isEmpty) {
+      throw ArgumentError('Transaction export requires a user ID');
+    }
+
     final contactIds = space.type == TransactionExportSpaceType.personal
         ? await _fetchContactIds(userId)
         : const <String>[];

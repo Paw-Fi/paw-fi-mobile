@@ -1,6 +1,25 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
+bool shouldReportFlutterErrorToCrashlytics(FlutterErrorDetails details) {
+  final error = details.exception;
+  if (!details.silent ||
+      details.library != 'image resource service' ||
+      error is! HttpException ||
+      error.message != 'Invalid statusCode: 404') {
+    return true;
+  }
+
+  final uri = error.uri;
+  // The logo widget requests this response when it can render its own fallback.
+  return !(uri != null &&
+      uri.scheme == 'https' &&
+      uri.host == 'img.logo.dev' &&
+      uri.query.split('&').contains('fallback=404'));
+}
+
 bool shouldReportFatalFlutterError(Object exception) {
   if (exception is HttpException) return false;
   if (exception is SocketException) return false;
