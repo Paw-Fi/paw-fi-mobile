@@ -16,6 +16,16 @@ subprojects {
 }
 
 subprojects { subproject ->
+    // Apply the same Glance pin to the app and to home_widget's dynamic dependency.
+    if (subproject.name in ["app", "home_widget"]) {
+        subproject.configurations.configureEach {
+            resolutionStrategy.force "androidx.glance:glance-appwidget:1.1.1",
+                "androidx.glance:glance:1.1.1",
+                "androidx.glance:glance-appwidget-proto:1.1.1",
+                "androidx.glance:glance-appwidget-external-protobuf:1.1.1"
+        }
+    }
+
     def configureAndroidJvmTarget = {
         def applyAndroidCompileOptions = {
             def androidExtension = subproject.extensions.findByName("android")
@@ -36,6 +46,12 @@ subprojects { subproject ->
     }
 
     subproject.plugins.withId("com.android.library") {
+        // Flutter plugins can pin older compile SDKs than their resolved AndroidX dependencies.
+        subproject.androidComponents.finalizeDsl { library ->
+            if (library.compileSdk != null && library.compileSdk < 36) {
+                library.compileSdk = 36
+            }
+        }
         def androidExtension = subproject.extensions.findByName("android")
         if (androidExtension != null && androidExtension.hasProperty("namespace")) {
             if (androidExtension.namespace == null || androidExtension.namespace.trim().isEmpty()) {

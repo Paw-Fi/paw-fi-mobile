@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library//archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: "5.0.8+275" 
+version: "5.0.9+277" 
 
 environment:
   sdk: '>=3.10.0 <4.0.0'
@@ -140,6 +140,12 @@ dev_dependencies:
 
 dependency_overrides:
   super_tooltip: 2.0.9
+  # Remove when the AGP 9 ProGuard fix (flutter_inappwebview PR #2897) ships on stable.
+  flutter_inappwebview_android:
+    git:
+      url: https://github.com/sangam-giri/flutter_inappwebview.git
+      ref: 84a51d4aaeaec04a3d105e28265f17f2086e4a38
+      path: flutter_inappwebview_android
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
