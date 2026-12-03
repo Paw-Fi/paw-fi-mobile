@@ -103,7 +103,7 @@ class DashboardBudgetHeader extends StatelessWidget {
     // border, shadow or rounded container around the mascot and gauge.
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: value == null ? null : onBudgetTap,
+      onTap: onBudgetTap,
       child: Padding(
         key: const ValueKey('dashboard-budget-header'),
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -137,9 +137,9 @@ class _SummaryValues extends StatelessWidget {
     required this.selectedDate,
     required this.accent,
     required this.onBudgetTap,
-    this.isSkeleton = false,
     this.onSpentTap,
     this.onBudgetSummaryTap,
+    this.isSkeleton = false,
     this.onAddTap,
     this.onTransferTap,
     this.onInsightsTap,
@@ -217,6 +217,8 @@ class _SummaryValues extends StatelessWidget {
     // reads as unavailable instead of disappearing entirely.
     final hasBudget = summary.hasBudget;
     final isOverBudget = hasBudget && remaining! < 0;
+    final layoutAmount = hasBudget ? remaining!.abs() : summary.spent.abs();
+    final isCompactAmount = _hasFourOrFewerIntegerDigits(layoutAmount);
     final primaryAmount = hasBudget
         ? formatCurrency(remaining!.abs(), currency, context: context)
         : amount;
@@ -233,34 +235,6 @@ class _SummaryValues extends StatelessWidget {
         ? context.l10n.dashboardBudgetOverPeriodLabel(period)
         : context.l10n.dashboardBudgetRemainingPeriodLabel(period);
     final gaugeLabel = label?.toUpperCase();
-    final noBudgetMessage = context.l10n.budgetCompanionNoBudget;
-    final noBudgetStyle = theme.textTheme.bodyMedium!.copyWith(
-      color: colors.mutedForeground,
-    );
-    const textGap = 4.0;
-    final content = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (gaugeLabel != null) ...[
-          _PeriodLabel(
-            label: gaugeLabel,
-            isOverBudget:
-                summary.reaction == BudgetCompanionReaction.overBudget,
-          ),
-          const SizedBox(height: textGap),
-        ],
-        _BudgetAmount(amount: primaryAmount, semanticLabel: primarySemantics),
-        if (!hasBudget) ...[
-          const SizedBox(height: textGap),
-          Text(
-            noBudgetMessage,
-            textAlign: TextAlign.center,
-            style: noBudgetStyle,
-          ),
-        ],
-      ],
-    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -292,43 +266,22 @@ class _SummaryValues extends StatelessWidget {
           _budgetGaugeArcGeometryStrokeWidth,
           captionHeight,
         );
-        final contentWidth = _gaugeContentWidth(gaugeWidth, strokeWidth);
-        final contentHeight =
-            (gaugeLabel == null
-                ? 0
-                : textGap +
-                      _measureText(
-                        context,
-                        gaugeLabel,
-                        _periodStyle(theme),
-                        contentWidth,
-                      ).height) +
-            _measureText(
-              context,
-              primaryAmount,
-              _budgetAmountStyle(context),
-              contentWidth,
-              direction: TextDirection.ltr,
-            ).height +
-            (hasBudget
-                ? 0
-                : textGap +
-                      _measureText(
-                        context,
-                        noBudgetMessage,
-                        noBudgetStyle,
-                        contentWidth,
-                      ).height);
-        // Use an inscribed rectangle inside the inner edge of the ellipse.
-        final innerScale =
-            _gaugeInnerDiameter(gaugeWidth, strokeWidth) /
-            math.max(1.0, gaugeWidth - _budgetGaugeArcGeometryStrokeWidth);
-        final safeContentHeight =
-            1.3 *
-            innerScale *
-            (gaugeHeight - _budgetGaugeArcGeometryStrokeWidth);
-        final fitsInside =
-            contentWidth > 0 && contentHeight <= safeContentHeight;
+        final amountHeight = _measureText(
+          context,
+          primaryAmount,
+          _budgetAmountStyle(context),
+          cardWidth,
+        ).height;
+        final captionSpaceBelow = isCompactAmount ? amountHeight / 2 + 4 : 0.0;
+        final captionTopCeiling = math.max(
+          0.0,
+          1 - (captionHeight + captionSpaceBelow) / gaugeHeight,
+        );
+        final desiredCaptionTopFactor = isCompactAmount ? 1.0 : .82;
+        final captionTopFactor = math.min(
+          desiredCaptionTopFactor,
+          captionTopCeiling,
+        );
         const catWidth = 96.0;
         const catHeight = 58.0;
         final stackedBubble =
@@ -354,30 +307,59 @@ class _SummaryValues extends StatelessWidget {
         final topClearance = stackedBubble
             ? bubbleHeight + 14 + catHeight
             : math.max(44.0, bubbleHeight + 16);
-        final totalGaugeSectionHeight =
-            gaugeHeight +
-            _gaugeArcExtension(gaugeHeight, strokeWidth) +
-            topClearance;
+        final totalGaugeSectionHeight = gaugeHeight + topClearance;
+        final contentTop = math.max(
+          0.0,
+          totalGaugeSectionHeight + (isCompactAmount ? -amountHeight / 2 : 6.0),
+        );
+
         final gaugeAccent = summary.reaction.accent(colors);
         final gaugeColor = hasBudget ? gaugeAccent : colors.mutedForeground;
-        final totals = hasBudget
-            ? Padding(
-                padding: const EdgeInsets.only(top: 12),
+
+        final content = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _BudgetAmount(
+              amount: primaryAmount,
+              semanticLabel: primarySemantics,
+            ),
+            if (hasBudget) ...[
+              const SizedBox(height: 12),
+              Center(
                 child: _BudgetSummaryCards(
                   spent: amount,
-                  gaugeWidth: gaugeWidth,
-                  onSpentTap: onSpentTap,
-                  onBudgetTap: onBudgetSummaryTap,
-                  showPlaceholderChevrons: isSkeleton,
                   budget: formatCurrency(
                     summary.budget!,
                     currency,
                     context: context,
                   ),
+                  gaugeWidth: gaugeWidth,
+                  onSpentTap: onSpentTap,
+                  onBudgetTap: onBudgetSummaryTap,
+                  showPlaceholderChevrons: isSkeleton,
                 ),
-              )
-            : const SizedBox.shrink();
-        final motion = _motion(context);
+              ),
+            ] else ...[
+              const SizedBox(height: 4),
+              Text(
+                context.l10n.budgetCompanionNoBudget,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.mutedForeground,
+                ),
+              ),
+              const SizedBox(height: 8),
+              AdaptiveButton(
+                label: context.l10n.setBudget,
+                style: AdaptiveButtonStyle.plain,
+                useNative: false,
+                padding: EdgeInsets.zero,
+                onPressed: onBudgetTap,
+              ),
+            ],
+          ],
+        );
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -414,7 +396,8 @@ class _SummaryValues extends StatelessWidget {
                       stackedBubble: stackedBubble,
                       showBubble: !isSkeleton,
                       showMascot: !isSkeleton,
-                      center: fitsInside ? content : null,
+                      periodLabel: gaugeLabel,
+                      periodLabelTopFactor: captionTopFactor,
                       selectedDate: selectedDate,
                     ),
                   ),
@@ -423,41 +406,25 @@ class _SummaryValues extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       AnimatedContainer(
-                        height: totalGaugeSectionHeight,
+                        height: contentTop,
                         duration: _motion(context),
                         curve: Curves.easeInOutCubic,
                       ),
-                      if (!fitsInside) ...[const SizedBox(height: 6), content],
-                      if (!hasBudget) ...[
-                        const SizedBox(height: 8),
-                        AdaptiveButton(
-                          label: context.l10n.setBudget,
-                          style: AdaptiveButtonStyle.plain,
-                          useNative: false,
-                          padding: EdgeInsets.zero,
-                          onPressed: onBudgetTap,
-                        ),
-                      ],
+                      content,
                     ],
                   ),
                 ],
               ),
             ),
-            if (motion == Duration.zero)
-              totals
-            else
-              AnimatedSize(
-                duration: motion,
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: totals,
-              ),
           ],
         );
       },
     );
   }
 }
+
+bool _hasFourOrFewerIntegerDigits(double amount) =>
+    amount.isFinite && amount.abs().truncate() < 10000;
 
 TextStyle _periodStyle(ThemeData theme) => theme.textTheme.bodyMedium!.copyWith(
   fontSize: 13,
@@ -484,23 +451,6 @@ double _gaugeCaptionWidth(double width, double strokeWidth) =>
     math.max(1.0, math.min(width - 64, (width - strokeWidth) * .8));
 
 const _budgetGaugeArcGeometryStrokeWidth = 22.0;
-const _budgetGaugeStartAngle = 3 * math.pi / 4;
-const _budgetGaugeSweepAngle = 3 * math.pi / 2;
-
-double _gaugeInnerDiameter(double width, double strokeWidth) => math.max(
-  0.0,
-  width - _budgetGaugeArcGeometryStrokeWidth - strokeWidth - 12,
-);
-
-double _gaugeContentWidth(double width, double strokeWidth) =>
-    .76 * _gaugeInnerDiameter(width, strokeWidth);
-
-// Keep the original arc center and reserve room below it for the rounded tips.
-double _gaugeArcExtension(double height, double strokeWidth) => math.max(
-  0.0,
-  (height - _budgetGaugeArcGeometryStrokeWidth) * math.sqrt1_2 +
-      (strokeWidth - _budgetGaugeArcGeometryStrokeWidth) / 2,
-);
 
 double _gaugeHeightForCaption(
   double width,
@@ -795,7 +745,8 @@ class _BudgetHeroStage extends StatefulWidget {
     required this.stackedBubble,
     required this.showBubble,
     required this.showMascot,
-    required this.center,
+    required this.periodLabel,
+    required this.periodLabelTopFactor,
     required this.selectedDate,
   });
 
@@ -816,7 +767,8 @@ class _BudgetHeroStage extends StatefulWidget {
   final bool stackedBubble;
   final bool showBubble;
   final bool showMascot;
-  final Widget? center;
+  final String? periodLabel;
+  final double periodLabelTopFactor;
   final DateTime? selectedDate;
 
   @override
@@ -936,7 +888,14 @@ class _BudgetHeroStageState extends State<_BudgetHeroStage>
       strokeWidth: widget.strokeWidth,
       width: widget.gaugeWidth,
       height: widget.gaugeHeight,
-      center: widget.center,
+      center: widget.periodLabel == null
+          ? null
+          : _PeriodLabel(
+              label: widget.periodLabel!,
+              isOverBudget:
+                  widget.reaction == BudgetCompanionReaction.overBudget,
+            ),
+      centerTopFactor: widget.periodLabelTopFactor,
     );
   }
 
@@ -1355,6 +1314,7 @@ class BudgetGaugeIndicator extends StatelessWidget {
     this.width = 210.0,
     this.height,
     this.center,
+    this.centerTopFactor = .82,
     this.glowColor,
   });
 
@@ -1365,42 +1325,42 @@ class BudgetGaugeIndicator extends StatelessWidget {
   final double width;
   final double? height;
   final Widget? center;
+  final double centerTopFactor;
 
   /// Optional halo painted beneath the active arc; omitted when null.
   final Color? glowColor;
 
   @override
   Widget build(BuildContext context) {
-    final arcHeight = height ?? (width + strokeWidth) / 2;
-    final paintHeight = arcHeight + _gaugeArcExtension(arcHeight, strokeWidth);
-    final contentInset = (width - _gaugeContentWidth(width, strokeWidth)) / 2;
+    final height = this.height ?? (width + strokeWidth) / 2;
+    final captionInset = (width - _gaugeCaptionWidth(width, strokeWidth)) / 2;
     return SizedBox(
       width: width,
-      height: paintHeight,
+      height: height,
       child: Stack(
         alignment: Alignment.center,
         clipBehavior: Clip.none,
         children: [
           Skeleton.shade(
             child: CustomPaint(
-              size: Size(width, paintHeight),
+              size: Size(width, height),
               painter: _BudgetGaugePainter(
                 progress: value,
                 color: color,
                 backgroundColor: backgroundColor,
                 strokeWidth: strokeWidth,
-                arcHeight: arcHeight,
                 glowColor: glowColor,
               ),
             ),
           ),
           if (center != null)
-            Positioned(
-              top: 0,
-              height: 2 * arcHeight - _budgetGaugeArcGeometryStrokeWidth,
-              left: contentInset,
-              right: contentInset,
-              child: Center(child: center),
+            AnimatedPositioned(
+              duration: _motion(context),
+              curve: Curves.easeInOutCubic,
+              top: height * centerTopFactor,
+              left: captionInset,
+              right: captionInset,
+              child: center!,
             ),
         ],
       ),
@@ -1414,7 +1374,6 @@ class _BudgetGaugePainter extends CustomPainter {
     required this.color,
     required this.backgroundColor,
     required this.strokeWidth,
-    required this.arcHeight,
     this.glowColor,
   });
 
@@ -1422,7 +1381,6 @@ class _BudgetGaugePainter extends CustomPainter {
   final Color color;
   final Color backgroundColor;
   final double strokeWidth;
-  final double arcHeight;
   final Color? glowColor;
 
   @override
@@ -1433,11 +1391,14 @@ class _BudgetGaugePainter extends CustomPainter {
     final radius = (size.width - geometryStrokeWidth) / 2;
     if (radius <= 0) return;
 
-    final center = Offset(size.width / 2, arcHeight - geometryStrokeWidth / 2);
+    final center = Offset(
+      size.width / 2,
+      size.height - geometryStrokeWidth / 2,
+    );
     final rect = Rect.fromCenter(
       center: center,
       width: radius * 2,
-      height: (arcHeight - geometryStrokeWidth) * 2,
+      height: (size.height - geometryStrokeWidth) * 2,
     );
 
     final bgPaint = Paint()
@@ -1446,16 +1407,10 @@ class _BudgetGaugePainter extends CustomPainter {
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
 
-    canvas.drawArc(
-      rect,
-      _budgetGaugeStartAngle,
-      _budgetGaugeSweepAngle,
-      false,
-      bgPaint,
-    );
+    canvas.drawArc(rect, math.pi, math.pi, false, bgPaint);
 
     if (progress > 0) {
-      final sweepAngle = progress.clamp(0.0, 1.0) * _budgetGaugeSweepAngle;
+      final sweepAngle = (progress.clamp(0.0, 1.0) * math.pi);
 
       final glow = glowColor;
       if (glow != null) {
@@ -1467,13 +1422,7 @@ class _BudgetGaugePainter extends CustomPainter {
           ..strokeWidth = strokeWidth + 6
           ..strokeCap = StrokeCap.round
           ..maskFilter = MaskFilter.blur(ui.BlurStyle.normal, strokeWidth * .6);
-        canvas.drawArc(
-          rect,
-          _budgetGaugeStartAngle,
-          sweepAngle,
-          false,
-          glowPaint,
-        );
+        canvas.drawArc(rect, math.pi, sweepAngle, false, glowPaint);
       }
 
       final progressPaint = Paint()
@@ -1481,13 +1430,7 @@ class _BudgetGaugePainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth
         ..strokeCap = StrokeCap.round;
-      canvas.drawArc(
-        rect,
-        _budgetGaugeStartAngle,
-        sweepAngle,
-        false,
-        progressPaint,
-      );
+      canvas.drawArc(rect, math.pi, sweepAngle, false, progressPaint);
     }
   }
 
@@ -1497,7 +1440,6 @@ class _BudgetGaugePainter extends CustomPainter {
         oldDelegate.color != color ||
         oldDelegate.backgroundColor != backgroundColor ||
         oldDelegate.strokeWidth != strokeWidth ||
-        oldDelegate.arcHeight != arcHeight ||
         oldDelegate.glowColor != glowColor;
   }
 }
@@ -1555,7 +1497,10 @@ class DashboardBudgetHeaderSkeleton extends StatelessWidget {
             highlightColor: colors.skeletonHighlight,
           ),
           child: _SummaryValues(
-            summary: const BudgetCompanionSummary(spent: 400, budget: 700),
+            summary: const BudgetCompanionSummary(
+              spent: 1234567,
+              budget: 3000000,
+            ),
             currency: currency,
             mode: mode,
             selectedDate: selectedDate,

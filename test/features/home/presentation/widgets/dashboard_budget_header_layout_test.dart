@@ -191,7 +191,7 @@ void main() {
     ));
   });
 
-  testWidgets('gauge extends to 270 degrees without moving the companion', (
+  testWidgets('gauge keeps the original semicircle and companion placement', (
     tester,
   ) async {
     await _pump(tester);
@@ -205,15 +205,15 @@ void main() {
       paint,
       paints
         ..arc(
-          startAngle: math.pi * .75,
-          sweepAngle: math.pi * 1.5,
+          startAngle: math.pi,
+          sweepAngle: math.pi,
           strokeWidth: 24,
           strokeCap: StrokeCap.round,
         )
-        ..arc(startAngle: math.pi * .75, hasMaskFilter: true)
+        ..arc(startAngle: math.pi, hasMaskFilter: true)
         ..arc(
-          startAngle: math.pi * .75,
-          sweepAngle: math.pi * 1.5 * (400 / 700),
+          startAngle: math.pi,
+          sweepAngle: math.pi * (400 / 700),
           color: indicator.color,
           strokeWidth: 24,
           strokeCap: StrokeCap.round,
@@ -229,7 +229,7 @@ void main() {
     expect(bubble.left - gaugeRect.center.dx, closeTo(36, .01));
   });
 
-  testWidgets('month and remaining amount are centered together in the gauge', (
+  testWidgets('a short amount straddles the original semicircle', (
     tester,
   ) async {
     await _pump(tester);
@@ -244,9 +244,6 @@ void main() {
     expect(find.text('OCT · REMAINING'), findsOneWidget);
     expect(find.text(r'$300 left'), findsNothing);
     final gauge = tester.getRect(find.byType(BudgetGaugeIndicator));
-    final indicator = tester.widget<BudgetGaugeIndicator>(
-      find.byType(BudgetGaugeIndicator),
-    );
     final period = tester.getRect(find.text('OCT · REMAINING'));
     expect(gauge.contains(period.topLeft), isTrue);
     expect(gauge.contains(period.bottomRight), isTrue);
@@ -256,21 +253,18 @@ void main() {
     );
     final amountRect = tester.getRect(primary);
     expect(amountRect.top, lessThan(gauge.bottom));
-    expect(amountRect.bottom, lessThan(gauge.bottom));
-    expect(
-      (period.top + amountRect.bottom) / 2,
-      closeTo(gauge.top + indicator.height! - 11, .1),
-    );
-    expect(amountRect.top - period.bottom, closeTo(4, .1));
+    expect(amountRect.bottom, greaterThan(gauge.bottom));
+    expect(amountRect.center.dy, closeTo(gauge.bottom, .1));
+    expect(period.bottom, lessThan(amountRect.top));
   });
 
   for (final sample in [
     (0.0, 'USD', true),
     (99.0, 'USD', true),
     (999.0, 'USD', true),
-    (5722.0, 'USD', false),
-    (9999.0, 'USD', false),
-    (9999.99, 'USD', false),
+    (5722.0, 'USD', true),
+    (9999.0, 'USD', true),
+    (9999.99, 'USD', true),
     (10000.0, 'USD', false),
     (99999.0, 'USD', false),
     (100000.0, 'USD', false),
@@ -315,16 +309,12 @@ void main() {
         expect(amountRect.right, lessThanOrEqualTo(320));
         if (sample.$3) {
           expect(gaugeRect.contains(periodRect.topLeft), isTrue);
-          expect(amountRect.bottom, lessThan(gaugeRect.bottom));
+          expect(amountRect.center.dy, closeTo(gaugeRect.bottom, .1));
         } else {
-          expect(
-            amountRect.bottom <= gaugeRect.bottom ||
-                periodRect.top >= gaugeRect.bottom,
-            isTrue,
-          );
+          expect(amountRect.top, greaterThanOrEqualTo(gaugeRect.bottom));
         }
 
-        expect(amountRect.top - periodRect.bottom, closeTo(4, .1));
+        expect(periodRect.bottom, lessThan(amountRect.top));
         expect(detailRect.top, greaterThan(gaugeRect.bottom));
         expect(detailRect.left, greaterThanOrEqualTo(0));
         expect(detailRect.right, lessThanOrEqualTo(320));
@@ -348,7 +338,7 @@ void main() {
     );
     var gauge = tester.getRect(find.byType(BudgetGaugeIndicator));
     expect(amount.top, lessThan(gauge.bottom));
-    expect(amount.bottom, lessThan(gauge.bottom));
+    expect(amount.bottom, greaterThan(gauge.bottom));
 
     await pumpRemaining(987654321098.76);
     amount = tester.getRect(
@@ -598,13 +588,13 @@ void main() {
           find.byKey(const ValueKey('budget-companion-budget-amount')),
         );
         expect(caption.center.dx, closeTo(gauge.center.dx, .1));
-        expect(caption.bottom + 4, closeTo(tester.getTopLeft(primary).dy, .1));
+        expect(caption.bottom, lessThan(tester.getTopLeft(primary).dy));
         expect(detail.top, greaterThan(gauge.bottom));
         expect(
-          tester.getRect(primary).bottom <= gauge.bottom ||
-              caption.top >= gauge.bottom,
+          gauge.contains(caption.topLeft) &&
+              gauge.contains(caption.bottomRight),
           isTrue,
-          reason: 'The entire group must stay on one side of the arc.',
+          reason: 'The caption must stay inside the gauge.',
         );
         expect(tester.takeException(), isNull);
       },
