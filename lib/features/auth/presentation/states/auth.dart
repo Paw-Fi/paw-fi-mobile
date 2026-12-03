@@ -111,22 +111,12 @@ class Auth extends _$Auth {
         }
       }
     }, onError: (Object error, StackTrace stackTrace) {
-      // Handle auth stream errors gracefully
       unawaited(_recordAuthStreamError(error, stackTrace));
       appLog('Auth state change error: $error', name: 'Auth', error: error);
       if (_isRefreshTokenNotFound(error)) {
         // GoTrue owns session invalidation. Do not turn a stream error into an
         // application-initiated logout; a real invalidation emits signedOut.
         appLog('Auth refresh token rejected by Supabase', name: 'Auth');
-        return;
-      }
-      if (_isFlowStateNotFound(error)) {
-        return;
-      }
-      if (!_isNetworkError(error)) {
-        try {
-          FirebaseCrashlytics.instance.recordError(error, null, fatal: false);
-        } catch (_) {}
       }
     });
   }
@@ -331,31 +321,6 @@ class Auth extends _$Auth {
         message.contains('refresh token not found') ||
         message.contains('refresh_token_already_used') ||
         message.contains('invalid refresh token: already used');
-  }
-
-  bool _isFlowStateNotFound(Object error) {
-    if (error is AuthApiException) {
-      final code = error.code?.toLowerCase();
-      final statusCode = error.statusCode?.toLowerCase();
-      if (code == 'flow_state_not_found' ||
-          statusCode == 'flow_state_not_found') {
-        return true;
-      }
-    }
-    final message = error.toString().toLowerCase();
-    return message.contains('flow_state_not_found') ||
-        message.contains('flow state not found');
-  }
-
-  bool _isNetworkError(Object error) {
-    final message = error.toString().toLowerCase();
-    return message.contains('socketexception') ||
-        message.contains('connection reset') ||
-        message.contains('connection terminated') ||
-        message.contains('handshakeexception') ||
-        message.contains('timed out') ||
-        message.contains('timeout') ||
-        message.contains('clientexception');
   }
 
   /// Ensure Web3 logins set a reasonable display name and persist
