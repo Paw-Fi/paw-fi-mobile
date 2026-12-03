@@ -4,6 +4,7 @@ import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -37,10 +38,11 @@ import 'household_optimistic_providers.dart';
 
 const _householdEntityCacheTtl = Duration(minutes: 30);
 const _householdTransactionCacheTtl = Duration(minutes: 10);
-const _householdExpenseSelectFields =
-    'id, contact_id, user_id, household_id, date, amount_cents, currency, category, category_icon_key, raw_text, merchant, merchant_id, merchant_structured_name, merchants(domain, logo_identifier), breakdown, receipt_image_url, created_at, updated_at, split_group_id, parent_recurring_id, scheduled_occurrence_date, recurring_confirmed_at, recurring_confirmation_source, type, is_recurring, account_id';
-const _legacyHouseholdExpenseSelectFields =
-    'id, contact_id, user_id, household_id, date, amount_cents,currency, category, category_icon_key, raw_text, merchant, merchant_id, merchant_structured_name, merchants(domain, logo_identifier), breakdown, receipt_image_url, created_at, updated_at, split_group_id, parent_recurring_id, type, is_recurring, account_id';
+const _householdExpenseBaseFields =
+    'id, contact_id, user_id, household_id, date, amount_cents, currency, category, category_icon_key, raw_text, merchant, merchant_id, merchant_structured_name, breakdown, receipt_image_url, created_at, updated_at, split_group_id, parent_recurring_id, type, is_recurring, account_id';
+const _householdOccurrenceFields =
+    ', scheduled_occurrence_date, recurring_confirmed_at, recurring_confirmation_source';
+const _householdMerchantRelation = ', merchants(domain, logo_identifier)';
 
 bool isMissingRecurringOccurrenceColumnError(Object error) {
   if (error is! PostgrestException || error.code != '42703') return false;
@@ -49,6 +51,42 @@ bool isMissingRecurringOccurrenceColumnError(Object error) {
   return message.contains('scheduled_occurrence_date') ||
       message.contains('recurring_confirmed_at') ||
       message.contains('recurring_confirmation_source');
+}
+
+@visibleForTesting
+Future<({List<Map<String, dynamic>> rows, bool includesMerchantMetadata})>
+    fetchHouseholdExpensesWithCompatibility({
+  required Future<List<Map<String, dynamic>>> Function(String selectFields)
+      fetchExpenses,
+  required bool Function() ownsRead,
+}) async {
+  var includeOccurrenceFields = true;
+  var includeMerchantRelation = true;
+  while (ownsRead()) {
+    final selectFields = _householdExpenseBaseFields +
+        (includeOccurrenceFields ? _householdOccurrenceFields : '') +
+        (includeMerchantRelation ? _householdMerchantRelation : '');
+    try {
+      return (
+        rows: await fetchExpenses(selectFields),
+        includesMerchantMetadata: includeMerchantRelation,
+      );
+    } on PostgrestException catch (error) {
+      if (includeOccurrenceFields &&
+          isMissingRecurringOccurrenceColumnError(error)) {
+        includeOccurrenceFields = false;
+      } else if (includeMerchantRelation &&
+          error.code == 'PGRST200' &&
+          error.message.contains(
+            "relationship between 'expenses' and 'merchants'",
+          )) {
+        includeMerchantRelation = false;
+      } else {
+        rethrow;
+      }
+    }
+  }
+  return (rows: const <Map<String, dynamic>>[], includesMerchantMetadata: false);
 }
 
 String _userHouseholdsCacheKey(String userId) =>
@@ -1509,14 +1547,11 @@ final householdExpensesProvider = FutureProvider.autoDispose
         return (response as List).cast<Map<String, dynamic>>();
       }
 
-      late final List<Map<String, dynamic>> expensesList;
-      try {
-        expensesList = await fetchExpenses(_householdExpenseSelectFields);
-      } on PostgrestException catch (error) {
-        if (!isMissingRecurringOccurrenceColumnError(error)) rethrow;
-        if (!ownsRead()) return const <ExpenseEntry>[];
-        expensesList = await fetchExpenses(_legacyHouseholdExpenseSelectFields);
-      }
+      final result = await fetchHouseholdExpensesWithCompatibility(
+        fetchExpenses: fetchExpenses,
+        ownsRead: ownsRead,
+      );
+      final expensesList = result.rows;
       if (!ownsRead()) return const <ExpenseEntry>[];
 
       if (expensesList.isEmpty) {
@@ -1574,10 +1609,21 @@ final householdExpensesProvider = FutureProvider.autoDispose
         }
       }
 
-      for (var expense in expensesList) {
+      final cachedExpensesById = <String, ExpenseEntry>{
+        if (!result.includesMerchantMetadata && cached != null)
+          for (final expense in cached.items) expense.id: expense,
+      };
+      for (final expense in expensesList) {
         final userId = expense['user_id'] as String?;
         if (userId != null && usersMap.containsKey(userId)) {
           expense['users'] = usersMap[userId];
+        }
+        final cachedExpense = cachedExpensesById[expense['id']];
+        if (cachedExpense != null &&
+            cachedExpense.merchantId != null &&
+            cachedExpense.merchantId == expense['merchant_id']) {
+          expense['merchant_domain'] = cachedExpense.merchantDomain;
+          expense['merchant_logo_url'] = cachedExpense.merchantLogoUrl;
         }
       }
 
