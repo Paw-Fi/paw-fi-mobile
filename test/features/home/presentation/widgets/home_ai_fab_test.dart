@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
@@ -22,6 +23,11 @@ class _TestAuth extends Auth {
   AppUser build() => const AppUser(uid: 'owner', email: 'owner@example.com');
 }
 
+class _SignedOutAuth extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: '', email: '');
+}
+
 class _HouseholdRepository extends Mock implements HouseholdRepository {}
 
 void main() {
@@ -29,6 +35,9 @@ void main() {
   final fab = find.byType(HomeAiExpandableFab);
   final manual = find.text('Manual entry');
   final tabBar = find.byKey(const ValueKey('test-tab-bar'));
+  ProviderContainer idleContainer() => ProviderContainer(
+        overrides: [authProvider.overrideWith(_SignedOutAuth.new)],
+      );
 
   Future<void> pumpFab(
     WidgetTester tester,
@@ -69,7 +78,7 @@ void main() {
 
   testWidgets('the FAB can be unmounted before its entry menu opens',
       (tester) async {
-    final container = ProviderContainer();
+    final container = idleContainer();
     addTearDown(container.dispose);
     await pumpFab(tester, container);
     expect(fab, findsOneWidget);
@@ -81,9 +90,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the active Home capture replaces the plus with progress',
+      (tester) async {
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(_TestAuth.new),
+      pendingAiInputsProvider('owner').overrideWith((ref) => Stream.value([])),
+    ]);
+    addTearDown(container.dispose);
+    const scope = (userId: 'owner', onboarding: false);
+    final motion = container.read(aiLogMotionProvider(scope).notifier);
+    final owner = Object();
+    motion.state = (owner: owner, phase: AiLogPhase.working);
+    await pumpFab(tester, container);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    final workingLabel = find.text('Analyzing expense...');
+    expect(workingLabel, findsNothing);
+    expect(find.byIcon(Icons.add), findsNothing);
+
+    motion.state = (owner: owner, phase: AiLogPhase.receipt);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(CircularProgressIndicator).hitTestable(), findsNothing);
+
+    motion.state = null;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byIcon(Icons.add).hitTestable(), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
   testWidgets('an open menu follows a relaid out slide transition',
       (tester) async {
-    final container = ProviderContainer();
+    final container = idleContainer();
     addTearDown(container.dispose);
     final moveAnchor = ValueNotifier(false);
     addTearDown(moveAnchor.dispose);
@@ -119,7 +157,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final container = ProviderContainer();
+    final container = idleContainer();
     addTearDown(container.dispose);
     await pumpFab(tester, container, textScale: 2);
 
@@ -143,7 +181,7 @@ void main() {
 
   testWidgets('a tab remains tappable and Back dismisses only the popup',
       (tester) async {
-    final container = ProviderContainer();
+    final container = idleContainer();
     addTearDown(container.dispose);
     var tabTaps = 0;
     await pumpFab(tester, container, onTabTap: () => tabTaps++);
@@ -166,7 +204,7 @@ void main() {
 
   testWidgets('keyboard focus moves through the menu and Escape dismisses it',
       (tester) async {
-    final container = ProviderContainer();
+    final container = idleContainer();
     addTearDown(container.dispose);
     await pumpFab(tester, container);
 
@@ -192,7 +230,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final container = ProviderContainer();
+    final container = idleContainer();
     addTearDown(container.dispose);
     await pumpFab(tester, container, textScale: 2);
 

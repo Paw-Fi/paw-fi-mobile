@@ -3,6 +3,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
@@ -11,7 +13,8 @@ import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart'
         AiLogSuccess,
         handleAiCameraCapture,
         handleAiFreeFormText,
-        handleAiDocumentInput;
+        handleAiDocumentInput,
+        resumePendingAiInputs;
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -108,7 +111,15 @@ Future<OnboardingLoggedExpensePreview?> _defaultLogExpenseAction(
         );
   }
 
-  if (sourceLabel == 'Take photo') {
+  final status = ref.read(aiLogStatusProvider((
+    userId: ref.read(authProvider).uid,
+    onboarding: true,
+  )));
+  if (status.phase == AiLogPhase.waiting) return null;
+  if (status.captureId != null) {
+    await resumePendingAiInputs(context, ref,
+        captureId: status.captureId, onSuccess: captureSuccess);
+  } else if (sourceLabel == 'Take photo') {
     await handleAiCameraCapture(
       context,
       ref,

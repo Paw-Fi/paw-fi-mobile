@@ -463,10 +463,8 @@ void main() {
     expect(find.text('Expense logged!'), findsWidgets);
     expect(find.text('Lunch'), findsWidgets);
     expect(find.text('Experience the magic\nof Moneko AI'), findsOneWidget);
-    expect(find.text('Expense Captured!'), findsWidgets);
-
-    await tester.tap(find.text('Looks good!'));
-    await tester.pumpAndSettle();
+    expect(find.text('Expense Captured!'), findsNothing);
+    expect(find.text('View extraction details'), findsOneWidget);
 
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -507,7 +505,8 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
 
-    expect(find.text('Expense Captured!'), findsWidgets);
+    expect(find.text('Expense logged!'), findsOneWidget);
+    expect(find.text('Expense Captured!'), findsNothing);
     expect(find.text('Lunch'), findsWidgets);
   });
 }

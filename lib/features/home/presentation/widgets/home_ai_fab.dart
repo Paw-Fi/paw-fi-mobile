@@ -50,6 +50,8 @@ import 'package:moneko/features/home/data/repositories/ai_input_capture_reposito
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_correction_sheet.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_log_motion.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_transaction_receipt.dart';
 import 'package:moneko/features/home/presentation/state/ai_hold_quick_action_preference.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
@@ -1552,15 +1554,14 @@ Future<void> handleAiCameraCapture(
   }
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
   try {
-    final captured = await Navigator.of(context, rootNavigator: true)
-        .push<AiCameraCaptureResult>(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => AiCameraCaptureView(
-          initialTarget: inputTarget ?? resolveDefaultAiInputTarget(ref),
-        ),
+    final cameraRoute = MaterialPageRoute<AiCameraCaptureResult>(
+      fullscreenDialog: true,
+      builder: (_) => AiCameraCaptureView(
+        initialTarget: inputTarget ?? resolveDefaultAiInputTarget(ref),
       ),
     );
+    final captured =
+        await Navigator.of(context, rootNavigator: true).push(cameraRoute);
 
     if (captured != null) {
       if (context.mounted && consentOwner.isCurrentActor) {
@@ -1568,6 +1569,7 @@ Future<void> handleAiCameraCapture(
           context,
           ref,
           imagePath: captured.imagePath,
+          inputExit: cameraRoute.completed,
           inputTarget: captured.target,
           onSuccess: onSuccess,
           isOnboarding: isOnboarding,
@@ -1800,6 +1802,7 @@ Future<void> handleAiFreeFormText(
     return;
   }
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
+  Future<void>? inputExit;
   await showTextInputDrawer(
     context,
     (text, target) async {
@@ -1808,17 +1811,20 @@ Future<void> handleAiFreeFormText(
         context,
         ref,
         text: text,
+        inputExit: inputExit,
         inputTarget: target,
         onSuccess: onSuccess,
         isOnboarding: isOnboarding,
       );
     },
+    onExitTransition: (transition) => inputExit = transition,
     onSubmitAudio: (audioBytes, contentType, target) async {
       if (!context.mounted || !consentOwner.isCurrentActor) return;
       await _processExpense(
         context,
         ref,
         audioBytes: audioBytes,
+        inputExit: inputExit,
         audioContentType: contentType,
         inputTarget: target,
         onSuccess: onSuccess,
@@ -2046,7 +2052,12 @@ Future<void> _maybeShowUnsetHoldQuickActionReminder(
   await prefs.setBool(shownKey, true);
 }
 
-Future<void> resumePendingAiInputs(BuildContext context, WidgetRef ref) async {
+Future<void> resumePendingAiInputs(
+  BuildContext context,
+  WidgetRef ref, {
+  String? captureId,
+  void Function(AiLogSuccess)? onSuccess,
+}) async {
   final userId = ref.read(authProvider).uid;
   if (userId.isEmpty ||
       ref.read(previewModeProvider).isActive ||
@@ -2071,10 +2082,12 @@ Future<void> resumePendingAiInputs(BuildContext context, WidgetRef ref) async {
     return;
   }
   final pending = await repository.pending(userId);
-  final captures = openRequest == null
-      ? pending
-      : pending.where(openRequest.matches).toList();
-  if (openRequest != null && captures.isEmpty) {
+  final captures = captureId != null
+      ? pending.where((capture) => capture.id == captureId).toList()
+      : openRequest == null
+          ? pending
+          : pending.where(openRequest.matches).toList();
+  if (captureId == null && openRequest != null && captures.isEmpty) {
     container.read(aiInputOpenRequestProvider.notifier).state = null;
     return;
   }
@@ -2096,6 +2109,8 @@ Future<void> resumePendingAiInputs(BuildContext context, WidgetRef ref) async {
     final target = capture.payload['target'] is Map
         ? Map<String, dynamic>.from(capture.payload['target'] as Map)
         : capture.payload;
+    if (captureId != null)
+      container.read(aiInputResumeControllerProvider).wake();
     await _processExpense(
       context,
       ref,
@@ -2111,8 +2126,10 @@ Future<void> resumePendingAiInputs(BuildContext context, WidgetRef ref) async {
       ),
       pendingCapture: capture,
       isOnboarding: capture.payload['isOnboarding'] == true,
+      onSuccess: onSuccess,
     );
-    if (openRequest != null &&
+    if (captureId == null &&
+        openRequest != null &&
         container.read(aiInputOpenRequestProvider) == openRequest) {
       container.read(aiInputOpenRequestProvider.notifier).state = null;
     }
@@ -2123,6 +2140,7 @@ Future<void> _processExpense(
   BuildContext initiatingContext,
   WidgetRef initiatingRef, {
   String? text,
+  Future<void>? inputExit,
   String? imagePath,
   List<Map<String, dynamic>>? attachments,
   Uint8List? audioBytes,
@@ -2277,10 +2295,53 @@ Future<void> _processExpense(
   // Keep progress visible without preventing people from continuing to browse.
   // The controller and request flow below remain unchanged.
   NonBlockingProcessingOverlay? processingOverlay;
+  final fabAnchor = ref.read(aiLogFabAnchorProvider);
+  final anchored = !preview.isActive &&
+      (isOnboarding ? onSuccess != null : fabAnchor.currentContext != null);
+  final presentation = ref.read(aiLogMotionProvider(
+    (userId: user.uid, onboarding: isOnboarding),
+  ).notifier);
+  final presentationOwner = Object();
+  var playedAnalysisStart = false;
+  void setPhase(AiLogPhase phase) {
+    if (!presentation.mounted || !ownsCapture()) return;
+    if (anchored) presentation.state = (owner: presentationOwner, phase: phase);
+    if (phase == AiLogPhase.working &&
+        !playedAnalysisStart &&
+        pendingCapture == null &&
+        !preview.isActive &&
+        canPresent() &&
+        ref.read(networkReachabilityProvider).valueOrNull != false) {
+      playedAnalysisStart = true;
+      unawaited(HapticFeedback.selectionClick());
+    }
+  }
+
+  void clearPhase() {
+    if (presentation.mounted &&
+        identical(presentation.state?.owner, presentationOwner)) {
+      presentation.state = null;
+    }
+  }
+
+  var receiptOwnsPresentation = false;
+  var playedAnalysisWarning = false;
+  void playAnalysisWarning() {
+    if (playedAnalysisWarning ||
+        !canPresent() ||
+        !ownsCapture() ||
+        ref.read(networkReachabilityProvider).valueOrNull == false) {
+      return;
+    }
+    playedAnalysisWarning = true;
+    unawaited(HapticFeedback.heavyImpact());
+  }
+
   void showDeferredAnalysisError(Object error) {
     if (!canPresent()) return;
     final isOffline =
         ref.read(networkReachabilityProvider).valueOrNull == false;
+    if (!isOffline) playAnalysisWarning();
     final message = isOffline
         ? context.l10n.aiInputSavedForLater
         : ErrorHandler.getUserFriendlyMessage(error,
@@ -2293,9 +2354,9 @@ Future<void> _processExpense(
             : ProcessingOverlayOutcome.error,
       );
       processingOverlay = null;
-    } else if (isOffline) {
+    } else if (isOffline && !anchored) {
       AppToast.info(context, message);
-    } else {
+    } else if (!isOffline) {
       AppToast.error(context, message);
     }
   }
@@ -2314,11 +2375,14 @@ Future<void> _processExpense(
   }
 
   Future<bool> confirmAnalysisRetry(Object error) async {
+    setPhase(AiLogPhase.retry);
     await rememberAnalysisError(error);
     processingOverlay?.dismiss();
     processingOverlay = null;
     await pauseForInput(AiExecutionOutcome.error);
+    if (inputExit != null) await inputExit;
     if (!isActive() || !canPresent()) return false;
+    playAnalysisWarning();
     final result = await MonekoAlertDialog.show(
       context: context,
       title: context.l10n.failedToAnalyze,
@@ -2346,6 +2410,7 @@ Future<void> _processExpense(
       });
     }
     await acquireExecution();
+    if (isActive()) setPhase(AiLogPhase.working);
     return isActive();
   }
 
@@ -2385,7 +2450,8 @@ Future<void> _processExpense(
     claimedCapture = resumeController!.tryStart(pendingCapture.id);
     if (!claimedCapture) return;
   }
-  if (shouldShowProcessingDialog &&
+  if (!anchored &&
+      shouldShowProcessingDialog &&
       (pendingCapture?.payload['analysisError'] == null ||
           pendingCapture?.readyResponse != null)) {
     processingOverlay = showNonBlockingProcessingOverlay(
@@ -2412,6 +2478,10 @@ Future<void> _processExpense(
   }
 
   try {
+    if (ref.read(networkReachabilityProvider).valueOrNull != false ||
+        pendingCapture?.canResumeOffline == true) {
+      setPhase(AiLogPhase.working);
+    }
     if (preview.isActive) {
       responseData = {
         'success': true,
@@ -2549,7 +2619,8 @@ Future<void> _processExpense(
         processingOverlay?.complete(
             message: context.l10n.aiInputSavedForLater,
             outcome: ProcessingOverlayOutcome.info);
-        AppToast.info(context, context.l10n.aiInputSavedForLater);
+        if (!anchored)
+          AppToast.info(context, context.l10n.aiInputSavedForLater);
         return;
       }
       responseData = capture!.readyResponse;
@@ -2614,12 +2685,14 @@ Future<void> _processExpense(
         },
         invoke: (request) async {
           if (!isActive()) throw StateError('AI capture permission changed');
-          processingOverlay ??= showNonBlockingProcessingOverlay(
-            context: context,
-            message: context.l10n.analyzingExpense,
-            subMessage: context.l10n.aiProgressReviewingTransactions,
-            showElapsedTime: true,
-          );
+          setPhase(AiLogPhase.working);
+          if (!anchored)
+            processingOverlay ??= showNonBlockingProcessingOverlay(
+              context: context,
+              message: context.l10n.analyzingExpense,
+              subMessage: context.l10n.aiProgressReviewingTransactions,
+              showElapsedTime: true,
+            );
           return requestAnalysis(() async {
             final response = await supabase.functions
                 .invoke('analyze-expense', body: request)
@@ -2633,9 +2706,11 @@ Future<void> _processExpense(
           });
         },
         ask: (question) async {
+          setPhase(AiLogPhase.review);
           processingOverlay?.dismiss();
           processingOverlay = null;
           await pauseForInput();
+          if (inputExit != null) await inputExit;
           if (!context.mounted || !isActive() || !canPresent()) return null;
           final result = await showAiCorrectionSheet(context, question);
           if (!ownsCapture()) return null;
@@ -2691,13 +2766,18 @@ Future<void> _processExpense(
 
     // A failed stream must not silently resend the input as a regular request.
     while (responseData == null && isActive()) {
-      processingOverlay ??= showNonBlockingProcessingOverlay(
-        context: context,
-        message: context.l10n.analyzingExpense,
-        subMessage: context.l10n.aiProgressReviewingTransactions,
-        showElapsedTime: true,
-      );
-      dialogController = processingOverlay!.controller;
+      setPhase(AiLogPhase.working);
+      if (!anchored)
+        processingOverlay ??= showNonBlockingProcessingOverlay(
+          context: context,
+          message: context.l10n.analyzingExpense,
+          subMessage: context.l10n.aiProgressReviewingTransactions,
+          showElapsedTime: true,
+        );
+      dialogController = processingOverlay?.controller ??
+          BlockingProcessingController(
+            message: context.l10n.analyzingExpense,
+          );
       try {
         responseData = await requestAnalysis(() async {
           if (shouldStream) {
@@ -3113,23 +3193,57 @@ Future<void> _processExpense(
                 .toList(growable: false),
           );
           if (ownsCapture()) onPersisted?.call(logged);
+          // A fast local result should not appear over the outgoing drawer.
+          // Analysis, persistence, and outbox scheduling have already run.
+          if (inputExit != null) await inputExit;
           if (!context.mounted || !isActive()) return;
-          if (canPresent()) {
-            if (processingOverlay != null) {
+          final showReceipt = capture != null &&
+              !isOnboarding &&
+              parsed.every((item) => !resolveAiIsRecurring(item.raw));
+          if (showReceipt) {
+            processingOverlay?.dismiss();
+            processingOverlay = null;
+            void presentReceipt() {
+              if (!canPresent() || !ownsCapture()) return;
+              final anchorContext = fabAnchor.currentContext;
+              final box = anchorContext?.findRenderObject();
+              final anchor = box is RenderBox &&
+                      box.attached &&
+                      box.hasSize &&
+                      ModalRoute.of(anchorContext!)?.isCurrent == true
+                  ? box.localToGlobal(Offset.zero) & box.size
+                  : null;
+              if (anchored && anchor != null) {
+                receiptOwnsPresentation = true;
+                setPhase(AiLogPhase.receipt);
+              }
               logAiCaptureStage('optimistic_result_presented',
                   captureId: capture?.id, itemCount: parsed.length);
+              showAiTransactionReceipt(
+                context,
+                actorId: user.uid,
+                anchor: anchor,
+                onRemoved: anchor == null ? null : clearPhase,
+                items: [
+                  for (final item in parsed)
+                    (
+                      entry: item.optimisticEntry,
+                      space:
+                          item.destination?.spaceLabel ?? optimisticTargetLabel,
+                    ),
+                ],
+              );
             }
+
+            executionOwner!.presentWhenAllowed(presentReceipt);
+          } else if (canPresent()) {
             processingOverlay?.complete(
-              message: preview.isActive
-                  ? _formatAiLoggedToastMessage(
-                      context,
-                      items: parsed,
-                      targetLabel: optimisticTargetLabel,
-                    )
-                  : context.l10n.aiBackgroundQueued,
-              outcome: preview.isActive
-                  ? ProcessingOverlayOutcome.success
-                  : ProcessingOverlayOutcome.info,
+              message: _formatAiLoggedToastMessage(
+                context,
+                items: parsed,
+                targetLabel: optimisticTargetLabel,
+              ),
+              outcome: ProcessingOverlayOutcome.success,
             );
           }
 
@@ -3139,6 +3253,11 @@ Future<void> _processExpense(
                   !ownsCapture() ||
                   !canPresent()) {
                 return;
+              }
+              if (isOnboarding &&
+                  capture != null &&
+                  ModalRoute.of(initiatingContext)?.isCurrent != false) {
+                unawaited(HapticFeedback.lightImpact());
               }
               onSuccess(logged);
             }
@@ -3198,6 +3317,7 @@ Future<void> _processExpense(
         } catch (queueError) {}
       }
       if (context.mounted) {
+        playAnalysisWarning();
         processingOverlay?.complete(
           message: ErrorHandler.getUserFriendlyMessage(
             errorPayload,
@@ -3237,6 +3357,7 @@ Future<void> _processExpense(
     }
 
     if (context.mounted) {
+      playAnalysisWarning();
       processingOverlay?.complete(
         message: ErrorHandler.getUserFriendlyMessage(
           e,
@@ -3253,6 +3374,7 @@ Future<void> _processExpense(
       );
     }
   } finally {
+    if (!receiptOwnsPresentation) clearPhase();
     final lease = executionLease;
     if (lease?.isCancelled == true) {
       await providerContainer.read(aiInputCancellationProvider).reconcile();
@@ -3705,6 +3827,22 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final userId = ref.watch(authProvider.select((user) => user.uid));
+    final status =
+        ref.watch(aiLogStatusProvider((userId: userId, onboarding: false)));
+    final phase = status.phase;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final anchor = ref.watch(aiLogFabAnchorProvider);
+    final label = aiLogPhaseLabel(context, phase);
+    void showAttention() {
+      if (phase == AiLogPhase.waiting) {
+        AppToast.info(context, context.l10n.aiInputSavedForLater);
+      } else if (status.captureId != null) {
+        unawaited(
+            resumePendingAiInputs(context, ref, captureId: status.captureId));
+      }
+    }
+
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerMove: _onHoldPointerMove,
@@ -3734,6 +3872,10 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
             (instance) {
               instance
                 ..onLongPressStart = (details) async {
+                  if (phase == AiLogPhase.working ||
+                      phase == AiLogPhase.receipt) {
+                    return;
+                  }
                   if (_entryMenuController.closeIfOpen()) return;
                   _holdGeneration += 1;
                   _holdStartGlobalX = details.globalPosition.dx;
@@ -3794,12 +3936,55 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
                     child: HomeAiEntryMenu(
                       controller: _entryMenuController,
                       onSelected: _handleEntryAction,
-                      builder: (toggleMenu) => AdaptiveFloatingActionButton(
-                        onPressed: toggleMenu,
-                        backgroundColor: colors.primary,
-                        foregroundColor: colors.primaryForeground,
-                        child: Icon(Icons.add,
-                            semanticLabel: context.l10n.homeFabTourTitle),
+                      builder: (toggleMenu) => SizedBox(
+                        key: anchor,
+                        child: IgnorePointer(
+                          ignoring: phase == AiLogPhase.receipt,
+                          child: ExcludeSemantics(
+                            excluding: phase == AiLogPhase.receipt,
+                            child: AnimatedOpacity(
+                              opacity: phase == AiLogPhase.receipt ? 0 : 1,
+                              duration: reduceMotion
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 150),
+                              child: AdaptiveFloatingActionButton(
+                                tooltip: label,
+                                onPressed: switch (phase) {
+                                  AiLogPhase.idle => toggleMenu,
+                                  AiLogPhase.retry ||
+                                  AiLogPhase.review ||
+                                  AiLogPhase.waiting =>
+                                    showAttention,
+                                  _ => null,
+                                },
+                                backgroundColor: colors.primary,
+                                foregroundColor: colors.primaryForeground,
+                                child: AnimatedSwitcher(
+                                  duration: reduceMotion
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 200),
+                                  child: phase == AiLogPhase.working ||
+                                          phase == AiLogPhase.receipt
+                                      ? AiLogProgressRing(
+                                          key: const ValueKey('ai-working'),
+                                          color: colors.primaryForeground)
+                                      : Icon(
+                                          switch (phase) {
+                                            AiLogPhase.retry =>
+                                              Icons.refresh_rounded,
+                                            AiLogPhase.review =>
+                                              Icons.chat_bubble_outline_rounded,
+                                            AiLogPhase.waiting =>
+                                              Icons.cloud_off_rounded,
+                                            _ => Icons.add,
+                                          },
+                                          key: ValueKey(phase),
+                                          semanticLabel: label),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),

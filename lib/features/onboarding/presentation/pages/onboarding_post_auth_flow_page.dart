@@ -14,6 +14,8 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_log_motion.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
@@ -215,20 +217,21 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
       }
     }
 
-    Future<void> showLoggedExpenseResult(
+    void showLoggedExpenseResult(
       OnboardingLoggedExpensePreview preview,
-    ) async {
-      if (hasShownLoggedExpenseResult.value || !context.mounted) return;
+    ) {
+      if (!context.mounted ||
+          currentPage.value != 0 ||
+          hasShownLoggedExpenseResult.value) return;
       hasShownLoggedExpenseResult.value = true;
       loggedExpensePreview.value = preview;
       ref.read(onboardingPostAuthLogExpenseSuccessProvider.notifier).state =
           null;
-      await _showLoggedExpenseResultSheet(context, preview);
     }
 
     Future<void> handleLogExpense() async {
       ref.read(onboardingPostAuthLogExpenseSuccessProvider.notifier).state =
-          (preview) => unawaited(showLoggedExpenseResult(preview));
+          showLoggedExpenseResult;
       final preview =
           await ref.read(onboardingPostAuthLogExpenseActionProvider)(
         context,
@@ -237,7 +240,7 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
       );
       if (!context.mounted) return;
       if (preview != null) {
-        await showLoggedExpenseResult(preview);
+        showLoggedExpenseResult(preview);
         return;
       }
     }
@@ -316,9 +319,18 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
       await primary();
     }
 
+    final aiStatus = ref.watch(aiLogStatusProvider((
+      userId: ref.watch(authProvider.select((user) => user.uid)),
+      onboarding: true,
+    )));
+    final onAiStep =
+        currentPage.value == 0 && loggedExpensePreview.value == null;
+    final aiWorking = onAiStep && aiStatus.phase == AiLogPhase.working;
     final primaryLabel = switch (currentPage.value) {
       0 => loggedExpensePreview.value == null
-          ? context.l10n.addExpense
+          ? (aiStatus.captureId == null
+              ? context.l10n.addExpense
+              : aiLogPhaseLabel(context, aiStatus.phase))
           : context.l10n.continueAction,
       1 => selectedImportApp.value == context.l10n.notUsingAnApp
           ? context.l10n.continueAction
@@ -397,17 +409,29 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
                           ? null
                           : 52,
                       child: PrimaryAdaptiveButton(
-                        onPressed: isPrimaryBusy.value
+                        onPressed: isPrimaryBusy.value ||
+                                aiWorking ||
+                                (onAiStep &&
+                                    aiStatus.phase == AiLogPhase.waiting)
                             ? null
                             : () => unawaited(primary()),
-                        child: isPrimaryBusy.value
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : Text(primaryLabel),
+                        child: AnimatedSwitcher(
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 220),
+                          child: aiWorking
+                              ? AiLogProgressRing(
+                                  color: colorScheme.primaryForeground)
+                              : isPrimaryBusy.value && currentPage.value != 0
+                                  ? const SizedBox(
+                                      height: 20,
+                                      width: 20,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    )
+                                  : Text(primaryLabel,
+                                      key: ValueKey(primaryLabel)),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),

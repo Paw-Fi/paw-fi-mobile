@@ -23,6 +23,8 @@ import 'package:moneko/features/home/presentation/widgets/currency_selector_moda
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_log_motion.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/domain/preauth_budget_profile.dart';
@@ -1614,6 +1616,12 @@ class OnboardingFlowPage extends HookConsumerWidget {
       }
     }
 
+    final aiStatus = ref.watch(aiLogStatusProvider((
+      userId: ref.watch(authProvider.select((user) => user.uid)),
+      onboarding: true,
+    )));
+    final aiWorking =
+        currentPage.value == 2 && aiStatus.phase == AiLogPhase.working;
     Future<void> primary() async {
       if (isPrimaryBusy.value) return;
       isPrimaryBusy.value = true;
@@ -1653,12 +1661,22 @@ class OnboardingFlowPage extends HookConsumerWidget {
             return;
           }
 
+          void showResult(AiLogSuccess success) {
+            if (context.mounted && currentPage.value == 2)
+              aiLogSuccess.value = success;
+          }
+
+          if (aiStatus.phase == AiLogPhase.waiting) return;
+          if (aiStatus.captureId != null) {
+            await resumePendingAiInputs(context, ref,
+                captureId: aiStatus.captureId, onSuccess: showResult);
+            return;
+          }
           await handleAiFreeFormText(
             context,
             ref,
-            onSuccess: (success) {
-              aiLogSuccess.value = success;
-            },
+            isOnboarding: true,
+            onSuccess: showResult,
           );
           return;
         }
@@ -1745,23 +1763,43 @@ class OnboardingFlowPage extends HookConsumerWidget {
                           ? null
                           : 52,
                       child: PrimaryAdaptiveButton(
-                        onPressed: isPrimaryBusy.value
+                        onPressed: isPrimaryBusy.value ||
+                                aiWorking ||
+                                (currentPage.value == 2 &&
+                                    aiLogSuccess.value == null &&
+                                    aiStatus.phase == AiLogPhase.waiting)
                             ? null
                             : () {
                                 // Fire-and-forget call to async handler to avoid type mismatch
                                 // and ensure reliable button taps
                                 unawaited(primary());
                               },
-                        child: Text(
-                          currentPage.value == 0
-                              ? context.l10n.turnOnNotifications
-                              : currentPage.value == 1
-                                  ? (selectedImportSource.value == null
-                                      ? context.l10n.continueAction
-                                      : context.l10n.importAndContinue)
-                                  : (aiLogSuccess.value != null
-                                      ? context.l10n.continueAction
-                                      : context.l10n.tryNow),
+                        child: AnimatedSwitcher(
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 220),
+                          child: aiWorking
+                              ? AiLogProgressRing(
+                                  color: colorScheme.primaryForeground)
+                              : Text(
+                                  currentPage.value == 0
+                                      ? context.l10n.turnOnNotifications
+                                      : currentPage.value == 1
+                                          ? (selectedImportSource.value == null
+                                              ? context.l10n.continueAction
+                                              : context.l10n.importAndContinue)
+                                          : (aiLogSuccess.value != null
+                                              ? context.l10n.continueAction
+                                              : aiStatus.captureId != null
+                                                  ? aiLogPhaseLabel(
+                                                      context, aiStatus.phase)
+                                                  : context.l10n.tryNow),
+                                  key: ValueKey((
+                                    currentPage.value,
+                                    aiLogSuccess.value != null,
+                                    aiStatus.phase
+                                  )),
+                                ),
                         ),
                       ),
                     ),

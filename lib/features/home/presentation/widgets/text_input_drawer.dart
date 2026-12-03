@@ -75,6 +75,7 @@ Future<void> showTextInputDrawer(
   BuildContext parentContext,
   AiTextInputSubmit onSubmit, {
   AiAudioInputSubmit? onSubmitAudio,
+  ValueChanged<Future<void>>? onExitTransition,
 }) {
   final colorScheme = Theme.of(parentContext).colorScheme;
 
@@ -85,12 +86,16 @@ Future<void> showTextInputDrawer(
     useSafeArea: true,
     isScrollControlled: true,
     backgroundColor: colorScheme.sheetBackground,
-    builder: (modalContext) => _TextInputContent(
-      parentContext: parentContext,
-      colorScheme: colorScheme,
-      onSubmit: onSubmit,
-      onSubmitAudio: onSubmitAudio,
-    ),
+    builder: (modalContext) {
+      final route = ModalRoute.of(modalContext);
+      if (route != null) onExitTransition?.call(route.completed);
+      return _TextInputContent(
+        parentContext: parentContext,
+        colorScheme: colorScheme,
+        onSubmit: onSubmit,
+        onSubmitAudio: onSubmitAudio,
+      );
+    },
   );
 }
 

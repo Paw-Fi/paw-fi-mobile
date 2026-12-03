@@ -30,6 +30,7 @@ Future<void> _pumpLauncher(
   WidgetTester tester,
   SharedPreferences prefs, {
   ValueChanged<String>? onSubmit,
+  ValueChanged<Future<void>>? onExitTransition,
 }) async {
   await tester.pumpWidget(ProviderScope(
     overrides: [
@@ -53,7 +54,7 @@ Future<void> _pumpLauncher(
           builder: (context) => TextButton(
             onPressed: () => showTextInputDrawer(context, (text, _) async {
               onSubmit?.call(text);
-            }),
+            }, onExitTransition: onExitTransition),
             child: const Text('Open drawer'),
           ),
         ),
@@ -126,7 +127,10 @@ void main() {
       return granted;
     });
     String? submitted;
-    await _pumpLauncher(tester, prefs, onSubmit: (text) => submitted = text);
+    var exited = false;
+    await _pumpLauncher(tester, prefs,
+        onSubmit: (text) => submitted = text,
+        onExitTransition: (exit) => exit.then((_) => exited = true));
 
     await _openDrawer(tester);
     expect(requests, 1);
@@ -137,6 +141,7 @@ void main() {
 
     await _closeDrawer(tester);
     await _openDrawer(tester);
+    exited = false;
     expect(requests, 1);
     expect(find.text('Not Now'), findsNothing);
     final textField = find.byType(TextField);
@@ -144,8 +149,11 @@ void main() {
     await tester.enterText(textField, 'Coffee 4 EUR');
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(PrimaryAdaptiveButton, addEntry));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(submitted, 'Coffee 4 EUR');
+    expect(exited, isFalse);
+    await tester.pumpAndSettle();
+    expect(exited, isTrue);
 
     await _openDrawer(tester);
     await tester.tap(find.byIcon(Icons.mic_off_rounded));

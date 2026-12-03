@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -20,6 +21,7 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_transaction_receipt.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -29,6 +31,8 @@ import 'package:moneko/features/privacy/data/ai_processing_consent_repository.da
 import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
 import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
+import 'package:moneko/shared/widgets/merchant_logo.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
@@ -105,6 +109,76 @@ void main() {
         authOptions: const FlutterAuthClientOptions(
             localStorage: EmptyLocalStorage(), detectSessionInUri: false),
         httpClient: MockClient((request) => requestHandler(request)));
+  });
+
+  testWidgets('receipt expands from the FAB and collapses after nine seconds',
+      (tester) async {
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(_Auth.new),
+      appLockControllerProvider.overrideWith((ref) => AppLockController(
+          userId: 'owner',
+          repository: AppLockRepository(store: _Store()),
+          hasher: AppLockPasscodeHasher(),
+          biometricService: _Biometrics(),
+          isEnabledFlagSet: false,
+          setEnabledFlag: (_) async {})),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: SizedBox()),
+      ),
+    ));
+    var removals = 0;
+    showAiTransactionReceipt(tester.element(find.byType(Scaffold)),
+        actorId: 'owner',
+        anchor: const Rect.fromLTWH(728, 448, 56, 56),
+        onRemoved: () => removals++,
+        items: [
+          (
+            entry: ExpenseEntry(
+              id: 'receipt-fixture',
+              date: DateTime(2026, 12, 2),
+              createdAt: DateTime(2026, 12, 2),
+              amountCents: 500,
+              currency: 'USD',
+            ),
+            space: 'Personal',
+          ),
+        ]);
+
+    final icon = find.byType(MerchantLogo);
+    final fade = find.ancestor(of: icon, matching: find.byType(FadeTransition));
+    final slide =
+        find.ancestor(of: icon, matching: find.byType(SlideTransition));
+    final scale =
+        find.ancestor(of: icon, matching: find.byType(ScaleTransition));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.widget<FadeTransition>(fade.first).opacity.value,
+        inExclusiveRange(0, 1));
+    expect(tester.widget<SlideTransition>(slide.first).position.value.dy,
+        greaterThan(0));
+    expect(tester.widget<ScaleTransition>(scale.first).scale.value,
+        inExclusiveRange(56 / 480, 1));
+    await tester.pump(const Duration(milliseconds: 181));
+    expect(tester.widget<FadeTransition>(fade.first).opacity.value, 1);
+    await tester.pump(const Duration(milliseconds: 8500));
+    await tester.pump(const Duration(milliseconds: 499));
+    expect(tester.widget<FadeTransition>(fade.first).opacity.value, 1);
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.widget<FadeTransition>(fade.first).opacity.value,
+        inExclusiveRange(0, 1));
+    expect(tester.widget<SlideTransition>(slide.first).position.value.dy,
+        greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    expect(icon, findsNothing);
+    expect(removals, 1);
   });
 
   for (final source in ['png', 'pdf', 'csv', 'xls', 'xlsx', 'onboarding']) {
@@ -317,6 +391,10 @@ void main() {
       }
       var requests = 0;
       requestHandler = (request) async {
+        if (retrySucceeds && request.url.path.startsWith('/rest/v1/')) {
+          return http.Response('[]', 200,
+              headers: {'content-type': 'application/json'});
+        }
         expect(request.url.path, '/functions/v1/analyze-expense');
         requests++;
         if (retrySucceeds && requests == 2) {
@@ -412,6 +490,15 @@ void main() {
       await tester.pump();
       await container.read(networkReachabilityProvider.future);
       late Future<void> processing;
+      final haptics = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate')
+          haptics.add(call.arguments);
+        return null;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
       await tester.runAsync(() async {
         processing = resumePendingAiInputs(mountedContext, mountedRef);
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -436,6 +523,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         if (isAnalysisFailure) {
+          expect(haptics, ['HapticFeedbackType.heavyImpact']);
           expect(find.text(l10n.aiInputSavedForLater), findsNothing);
           expect(
             find.text(displayedAnalysisError),
@@ -451,7 +539,54 @@ void main() {
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 200));
             expect(requests, 2);
-            expect(find.text(l10n.aiBackgroundQueued), findsOneWidget);
+            expect(find.text(l10n.aiBackgroundQueued), findsNothing);
+            expect(find.textContaining(l10n.saved, findRichText: true),
+                findsOneWidget);
+            expect(find.byType(MerchantLogo), findsOneWidget);
+            expect(find.byIcon(Icons.check_rounded), findsNothing);
+            expect(find.text(l10n.viewDetails), findsOneWidget);
+            expect(find.textContaining(l10n.personalScope), findsOneWidget);
+            expect(haptics, [
+              'HapticFeedbackType.heavyImpact',
+              'HapticFeedbackType.lightImpact'
+            ]);
+
+            await tester.binding.setSurfaceSize(const Size(320, 640));
+            tester.platformDispatcher.textScaleFactorTestValue = 2;
+            addTearDown(() => tester.binding.setSurfaceSize(null));
+            addTearDown(
+                tester.platformDispatcher.clearTextScaleFactorTestValue);
+            await tester.pump();
+            expect(find.text(l10n.viewDetails), findsNothing);
+            expect(
+                find.byTooltip(l10n.viewDetails).hitTestable(), findsOneWidget);
+            expect(find.textContaining(l10n.personalScope), findsOneWidget);
+            expect(tester.takeException(), isNull);
+            tester.platformDispatcher.clearTextScaleFactorTestValue();
+            await tester.binding.setSurfaceSize(null);
+            await tester.pump();
+
+            expect(
+              (await database.getTransactionByIdOrClientRecordId(
+                capture.transactionId(0),
+                visibleOnly: true,
+              ))
+                  ?.userId,
+              'owner',
+            );
+            await tester.tap(find.text(l10n.viewDetails));
+            for (var frame = 0;
+                frame < 10 &&
+                    find.byType(MonekoSheetSliverAppBar).evaluate().isEmpty;
+                frame++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+            await tester.pump(const Duration(seconds: 1));
+            expect(find.text(l10n.expenseNotFoundOrDeleted), findsNothing);
+            expect(find.text(l10n.errorLoadingData), findsNothing);
+            expect(find.text(l10n.viewDetails), findsNothing);
+            expect(find.byType(BottomSheet), findsOneWidget);
+            expect(find.byType(MonekoSheetSliverAppBar), findsOneWidget);
             await tester.pumpWidget(const SizedBox());
             await database.close();
             database = MonekoDatabase.fromExistingDatabaseForTesting(
@@ -493,6 +628,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(requests, 2);
             expect(find.text(l10n.failedToAnalyze), findsOneWidget);
+            expect(haptics, ['HapticFeedbackType.heavyImpact']);
           }
         }
         if (scenario == 'owner-change' || scenario == 'receipt-owner-change') {

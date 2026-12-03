@@ -16,6 +16,7 @@ enum AppToastType { info, success, warning, error }
 /// - Prefer `AppToast.info/success/warning/error()` over manual implementations
 class AppToast {
   static OverlayEntry? _currentToast;
+  static VoidCallback? _onBottomContentRemoved;
   static Timer? _dismissTimer;
   static ScaffoldMessengerState? _currentMessengerBanner;
 
@@ -99,8 +100,38 @@ class AppToast {
     _dismissTimer = null;
     _currentToast?.remove();
     _currentToast = null;
+    final onRemoved = _onBottomContentRemoved;
+    _onBottomContentRemoved = null;
+    if (onRemoved != null) scheduleMicrotask(onRemoved);
     _currentMessengerBanner?.hideCurrentMaterialBanner();
     _currentMessengerBanner = null;
+  }
+
+  /// Uses the same overlay slot as errors so a failure can replace a receipt.
+  static void showBottomContent(
+    BuildContext context,
+    Widget Function(BuildContext, VoidCallback) builder, {
+    VoidCallback? onRemoved,
+  }) {
+    if (!context.mounted) {
+      onRemoved?.call();
+      return;
+    }
+    final overlay = _resolveOverlayState(context);
+    if (overlay == null) {
+      onRemoved?.call();
+      return;
+    }
+    _dismissCurrentToast();
+    late final OverlayEntry entry;
+    entry = OverlayEntry(builder: (context) {
+      return builder(context, () {
+        if (identical(_currentToast, entry)) _dismissCurrentToast();
+      });
+    });
+    _currentToast = entry;
+    _onBottomContentRemoved = onRemoved;
+    overlay.insert(entry);
   }
 
   /// Show a toast with an action button (e.g., Retry)

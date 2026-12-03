@@ -857,6 +857,7 @@ class MonekoDatabase {
   Future<ExpenseEntry?> getTransactionByIdOrClientRecordId(
     String id, {
     String? syncStatus,
+    bool visibleOnly = false,
   }) async {
     final normalizedId = id.trim();
     if (normalizedId.isEmpty) return null;
@@ -866,6 +867,7 @@ class MonekoDatabase {
       FROM local_transactions
       WHERE (id = ? OR client_record_id = ?)
       ${syncStatus == null ? '' : 'AND sync_status = ?'}
+      ${visibleOnly ? 'AND deleted_at IS NULL AND sync_status != ?' : ''}
       ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END
       LIMIT 1
       ''',
@@ -873,6 +875,7 @@ class MonekoDatabase {
         normalizedId,
         normalizedId,
         if (syncStatus != null) syncStatus,
+        if (visibleOnly) localSyncStatusFailed,
         normalizedId
       ],
     );
