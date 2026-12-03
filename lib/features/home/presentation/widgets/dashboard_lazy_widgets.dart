@@ -1,7 +1,9 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/router.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/preview/preview_data.dart';
@@ -56,11 +58,17 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final request = ref.watch(budgetCompanionRequestProvider);
-    final headerData = ref.watch(budgetCompanionDataProvider.select(
-      (data) => (summary: data.summary, isRefreshing: data.isSummaryRefreshing),
-    ));
+    final headerData = ref.watch(
+      budgetCompanionDataProvider.select(
+        (data) =>
+            (summary: data.summary, isRefreshing: data.isSummaryRefreshing),
+      ),
+    );
 
     _ensureBudgetCompanionRecurringLoaded(ref);
+    final start = request?.query.startDate;
+    final end = request?.query.endDate;
+    final month = request?.pocketsScope.periodMonth;
     return DashboardBudgetHeader(
       key: ValueKey((request?.query, request?.pocketsScope)),
       summary: headerData.summary,
@@ -70,14 +78,34 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
       mode: request?.mode ?? HomePeriodMode.monthly,
       selectedDate: request?.pocketsScope.periodMonth,
       onBudgetTap: () => ref.read(mainShellTabIndexProvider.notifier).state = 2,
+      onSpentTap: start == null || end == null
+          ? null
+          : () => context.pushNamed<void>(
+              dashboardTransactionsRouteName,
+              extra: (
+                start: start,
+                end: end,
+                householdId: request?.query.householdId,
+              ),
+            ),
+      onBudgetSummaryTap: month == null
+          ? null
+          : () {
+              ref.read(pocketsMonthNavigationProvider.notifier).state = (
+                userId: ref.read(authProvider).uid,
+                month: month,
+              );
+              ref.read(mainShellTabIndexProvider.notifier).state = 2;
+            },
       onAddTap: () {
         final contact = ref.read(dashboardUserContactProvider).valueOrNull;
         final filterState = ref.read(homeFilterProvider);
-        final selectedCurrency = (filterState.selectedCurrency ??
-                contact?.preferredCurrency ??
-                'USD')
-            .trim()
-            .toUpperCase();
+        final selectedCurrency =
+            (filterState.selectedCurrency ??
+                    contact?.preferredCurrency ??
+                    'USD')
+                .trim()
+                .toUpperCase();
         showUnifiedTransactionSheet(
           context,
           contact: contact,
@@ -96,7 +124,10 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
       onInsightsTap: () =>
           ref.read(mainShellTabIndexProvider.notifier).state = 3,
       onRetry: () => _retryBudgetCompanion(
-          ref, request, ref.read(budgetCompanionDataProvider)),
+        ref,
+        request,
+        ref.read(budgetCompanionDataProvider),
+      ),
     );
   }
 }
@@ -104,25 +135,36 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
 void _ensureBudgetCompanionRecurringLoaded(WidgetRef ref) {
   if (!ref.watch(previewModeProvider).isActive &&
       ref.watch(includeUpcomingRecurringInPocketsProvider)) {
-    final householdId = ref.watch(householdScopeProvider
-        .select((scope) => scope.activeAccountHouseholdId));
-    final hasLoadedOnce = ref.watch(recurringTransactionsProvider(householdId)
-        .select((state) => state.hasLoadedOnce));
+    final householdId = ref.watch(
+      householdScopeProvider.select((scope) => scope.activeAccountHouseholdId),
+    );
+    final hasLoadedOnce = ref.watch(
+      recurringTransactionsProvider(
+        householdId,
+      ).select((state) => state.hasLoadedOnce),
+    );
     if (hasLoadedOnce) return;
-    _ensureRecurringTransactionsLoaded(ref, ref.read(householdScopeProvider),
-        ref.read(recurringTransactionsProvider(householdId)));
+    _ensureRecurringTransactionsLoaded(
+      ref,
+      ref.read(householdScopeProvider),
+      ref.read(recurringTransactionsProvider(householdId)),
+    );
   }
 }
 
 void _retryBudgetCompanion(
-    WidgetRef ref, BudgetCompanionRequest? request, BudgetCompanionData data) {
+  WidgetRef ref,
+  BudgetCompanionRequest? request,
+  BudgetCompanionData data,
+) {
   if (request == null) {
     ref.invalidate(dashboardUserContactProvider);
     return;
   }
   ref.invalidate(dashboardCalendarTransactionsProvider(request.query));
-  final recurring =
-      ref.read(recurringTransactionsProvider(request.query.householdId));
+  final recurring = ref.read(
+    recurringTransactionsProvider(request.query.householdId),
+  );
   if (recurring.data.hasError && !recurring.data.hasValue) {
     ref
         .read(recurringTransactionsProvider(request.query.householdId).notifier)
@@ -195,10 +237,16 @@ class LazyDashboardSpendingSummaryCard extends ConsumerWidget {
             (householdId != null &&
                 householdId != scope.activeAccountHouseholdId))) {
       return _buildSpendingSkeleton(
-          context, colorScheme, dateRange, currency, userNow);
+        context,
+        colorScheme,
+        dateRange,
+        currency,
+        userNow,
+      );
     }
-    final financialMonthStartDay =
-        ref.watch(homePeriodFinancialMonthStartDayProvider);
+    final financialMonthStartDay = ref.watch(
+      homePeriodFinancialMonthStartDayProvider,
+    );
     final selectedPeriod = _selectedHomePeriodRange(ref);
     final range = {'from': selectedPeriod.start, 'to': selectedPeriod.end};
     final query = _buildScopedQuery(
@@ -213,8 +261,9 @@ class LazyDashboardSpendingSummaryCard extends ConsumerWidget {
         : ref.watch(dashboardCalendarTransactionsProvider(query));
     final baseTransactions =
         transactionsAsync.valueOrNull ?? const <ExpenseEntry>[];
-    final overlayTransactions =
-        ref.watch(dashboardLocalOverlayTransactionsProvider(query));
+    final overlayTransactions = ref.watch(
+      dashboardLocalOverlayTransactionsProvider(query),
+    );
     final transactions = mergeDashboardTransactionsWithLocalOverlay(
       base: baseTransactions,
       localOverlay: overlayTransactions,
@@ -224,8 +273,12 @@ class LazyDashboardSpendingSummaryCard extends ConsumerWidget {
       recurringTransactionsProvider(query.householdId),
     );
     if (!ref.watch(previewModeProvider).isActive) {
-      _ensureRecurringTransactionsLoaded(ref, scope, recurringState,
-          householdId: query.householdId);
+      _ensureRecurringTransactionsLoaded(
+        ref,
+        scope,
+        recurringState,
+        householdId: query.householdId,
+      );
     }
 
     if (transactionsAsync.isLoading &&
@@ -254,24 +307,36 @@ class LazyDashboardSpendingSummaryCard extends ConsumerWidget {
         ),
       );
     }
-    final overviewAsync = ref.watch(spendingDailyOverviewProvider(
-      SpendingDailyOverviewQuery(
+    final overviewAsync = ref.watch(
+      spendingDailyOverviewProvider(
+        SpendingDailyOverviewQuery(
           query: query,
           now: userNow,
           financialMonthStartDay: financialMonthStartDay,
-          currency: currency),
-    ));
+          currency: currency,
+        ),
+      ),
+    );
     final overview = overviewAsync.valueOrNull;
     if (overview == null) {
       return overviewAsync.hasError
           ? _buildDashboardErrorCard(
-              context, colorScheme, context.l10n.errorLoadingDashboard,
+              context,
+              colorScheme,
+              context.l10n.errorLoadingDashboard,
               onRetry: () =>
-                  ref.invalidate(dashboardCalendarTransactionsProvider(query)))
+                  ref.invalidate(dashboardCalendarTransactionsProvider(query)),
+            )
           : _buildSpendingSkeleton(
-              context, colorScheme, dateRange, currency, userNow);
+              context,
+              colorScheme,
+              dateRange,
+              currency,
+              userNow,
+            );
     }
-    final includedCurrencies = query.normalizedCurrencies ??
+    final includedCurrencies =
+        query.normalizedCurrencies ??
         overview.transactions
             .map((entry) => entry.currency?.trim().toUpperCase() ?? currency)
             .toSet()
@@ -279,12 +344,18 @@ class LazyDashboardSpendingSummaryCard extends ConsumerWidget {
     final needsRates = includedCurrencies.any((code) => code != currency);
     final rateTable = needsRates && !ref.watch(previewModeProvider).isActive
         ? ref.watch(currencyRateTableProvider).valueOrNull ??
-            const CurrencyRateTable(
-                baseCurrency: 'USD', rates: CurrencyRates.rates, isStale: true)
+              const CurrencyRateTable(
+                baseCurrency: 'USD',
+                rates: CurrencyRates.rates,
+                isStale: true,
+              )
         : needsRates
-            ? const CurrencyRateTable(
-                baseCurrency: 'USD', rates: CurrencyRates.rates, isStale: true)
-            : null;
+        ? const CurrencyRateTable(
+            baseCurrency: 'USD',
+            rates: CurrencyRates.rates,
+            isStale: true,
+          )
+        : null;
 
     return _buildDashboardSwitcher(
       buildSpendingCard(
@@ -294,7 +365,8 @@ class LazyDashboardSpendingSummaryCard extends ConsumerWidget {
         contact,
         DateRangeFilter.custom,
         key: ValueKey(
-            'spending_data_${query.userId}_${query.householdId ?? 'personal'}_${config.id}_$currency'),
+          'spending_data_${query.userId}_${query.householdId ?? 'personal'}_${config.id}_$currency',
+        ),
         referenceNow: userNow,
         selectedCurrency: currency,
         selectedCurrencies: includedCurrencies,
@@ -348,8 +420,9 @@ class LazyDashboardNetCashflowCard extends ConsumerWidget {
     final selectedPeriod = _selectedHomePeriodRange(ref);
     final currentRange = (selectedPeriod.start, selectedPeriod.end);
     final selectedMode = ref.watch(
-      homePeriodSelectionProvider(_dashboardUserId(ref))
-          .select((value) => value.mode),
+      homePeriodSelectionProvider(
+        _dashboardUserId(ref),
+      ).select((value) => value.mode),
     );
     final previousRange = selectedMode == HomePeriodMode.daily
         ? (
@@ -383,20 +456,24 @@ class LazyDashboardNetCashflowCard extends ConsumerWidget {
       endDate: previousRange.$2,
     );
 
-    final previousTransactionsAsync =
-        ref.watch(dashboardCalendarTransactionsProvider(previousQuery));
-    final currentTransactionsAsync =
-        ref.watch(dashboardCalendarTransactionsProvider(currentQuery));
+    final previousTransactionsAsync = ref.watch(
+      dashboardCalendarTransactionsProvider(previousQuery),
+    );
+    final currentTransactionsAsync = ref.watch(
+      dashboardCalendarTransactionsProvider(currentQuery),
+    );
     final previousBaseTransactions = mergeDashboardTransactionsWithLocalOverlay(
       base: previousTransactionsAsync.valueOrNull ?? const <ExpenseEntry>[],
-      localOverlay:
-          ref.watch(dashboardLocalOverlayTransactionsProvider(previousQuery)),
+      localOverlay: ref.watch(
+        dashboardLocalOverlayTransactionsProvider(previousQuery),
+      ),
       query: previousQuery,
     );
     final currentBaseTransactions = mergeDashboardTransactionsWithLocalOverlay(
       base: currentTransactionsAsync.valueOrNull ?? const <ExpenseEntry>[],
-      localOverlay:
-          ref.watch(dashboardLocalOverlayTransactionsProvider(currentQuery)),
+      localOverlay: ref.watch(
+        dashboardLocalOverlayTransactionsProvider(currentQuery),
+      ),
       query: currentQuery,
     );
     final recurringState = ref.watch(
@@ -434,7 +511,8 @@ class LazyDashboardNetCashflowCard extends ConsumerWidget {
           onRetry: () {
             ref.invalidate(dashboardCalendarTransactionsProvider(currentQuery));
             ref.invalidate(
-                dashboardCalendarTransactionsProvider(previousQuery));
+              dashboardCalendarTransactionsProvider(previousQuery),
+            );
           },
           key: const ValueKey('net_cashflow_error'),
         ),
@@ -448,8 +526,10 @@ class LazyDashboardNetCashflowCard extends ConsumerWidget {
           context.l10n.errorLoadingDashboard,
           onRetry: () => ref
               .read(
-                  recurringTransactionsProvider(scope.activeAccountHouseholdId)
-                      .notifier)
+                recurringTransactionsProvider(
+                  scope.activeAccountHouseholdId,
+                ).notifier,
+              )
               .refresh(ref.read(authProvider).uid),
           key: const ValueKey('net_cashflow_recurring_error'),
         ),
@@ -514,11 +594,11 @@ class LazyDashboardNetCashflowCard extends ConsumerWidget {
     final shouldConvertCurrencies = (selectedCurrencies?.length ?? 0) > 1;
     final rates = shouldConvertCurrencies
         ? ref.watch(currencyRateTableProvider).valueOrNull ??
-            const CurrencyRateTable(
-              baseCurrency: 'USD',
-              rates: CurrencyRates.rates,
-              isStale: true,
-            )
+              const CurrencyRateTable(
+                baseCurrency: 'USD',
+                rates: CurrencyRates.rates,
+                isStale: true,
+              )
         : null;
     final displayCurrentTransactions = shouldConvertCurrencies
         ? convertTransactionsToCurrency(
@@ -584,8 +664,10 @@ class LazyDashboardFinancialCalendarCard extends ConsumerWidget {
           context.l10n.errorLoadingDashboard,
           onRetry: () => ref
               .read(
-                  recurringTransactionsProvider(scope.activeAccountHouseholdId)
-                      .notifier)
+                recurringTransactionsProvider(
+                  scope.activeAccountHouseholdId,
+                ).notifier,
+              )
               .refresh(ref.read(authProvider).uid),
           key: const ValueKey('financial_calendar_recurring_error'),
         ),
@@ -613,7 +695,8 @@ class LazyDashboardFinancialCalendarCard extends ConsumerWidget {
     return _buildDashboardSwitcher(
       FinancialCalendarWidget(
         key: ValueKey(
-            'fin_cal_${config.id}_${selectedCurrency ?? fallbackCurrency}'),
+          'fin_cal_${config.id}_${selectedCurrency ?? fallbackCurrency}',
+        ),
         userId: userId,
         householdId: scope.activeAccountHouseholdId,
         recurringTransactions: recurringState.data.valueOrNull ?? const [],
@@ -647,9 +730,11 @@ class LazyDashboardRecentTransactionsCard extends ConsumerWidget {
       startDate: selectedPeriod.start,
       endDate: selectedPeriod.end,
     );
-    final recurringTransactions = ref
+    final recurringTransactions =
+        ref
             .watch(
-                recurringTransactionsProvider(scope.activeAccountHouseholdId))
+              recurringTransactionsProvider(scope.activeAccountHouseholdId),
+            )
             .data
             .valueOrNull ??
         const <RecurringTransaction>[];
@@ -753,13 +838,15 @@ class LazyDashboardUpcomingTransactionsCard extends ConsumerWidget {
     final scope = ref.watch(householdScopeProvider);
     final selectedCurrency = _selectedCurrency(ref);
     final selectedCurrencies = _selectedCurrencies(ref);
-    final upcoming = ref.watch(upcomingRecurringTransactionsProvider(
-      UpcomingRecurringScope(
-        householdId: scope.activeAccountHouseholdId,
-        currency: selectedCurrency,
-        selectedCurrencies: selectedCurrencies,
+    final upcoming = ref.watch(
+      upcomingRecurringTransactionsProvider(
+        UpcomingRecurringScope(
+          householdId: scope.activeAccountHouseholdId,
+          currency: selectedCurrency,
+          selectedCurrencies: selectedCurrencies,
+        ),
       ),
-    ));
+    );
     return UpcomingTransactionsCard(
       upcoming: upcoming,
       onTap: (item) => showAddRecurringSheet(
@@ -801,8 +888,9 @@ class LazyDashboardSpendingBreakdownCard extends ConsumerWidget {
       startDate: range['from'],
       endDate: range['to'],
     );
-    final transactionsAsync =
-        ref.watch(dashboardCalendarTransactionsProvider(query));
+    final transactionsAsync = ref.watch(
+      dashboardCalendarTransactionsProvider(query),
+    );
     final transactions = mergeDashboardTransactionsWithLocalOverlay(
       base: transactionsAsync.valueOrNull ?? const <ExpenseEntry>[],
       localOverlay: ref.watch(dashboardLocalOverlayTransactionsProvider(query)),
@@ -843,8 +931,10 @@ class LazyDashboardSpendingBreakdownCard extends ConsumerWidget {
           context.l10n.errorLoadingDashboard,
           onRetry: () => ref
               .read(
-                  recurringTransactionsProvider(scope.activeAccountHouseholdId)
-                      .notifier)
+                recurringTransactionsProvider(
+                  scope.activeAccountHouseholdId,
+                ).notifier,
+              )
               .refresh(ref.read(authProvider).uid),
           key: const ValueKey('breakdown_recurring_error'),
         ),
@@ -884,7 +974,8 @@ class LazyDashboardSpendingBreakdownCard extends ConsumerWidget {
         ? convertTransactionsToCurrency(
             expenses,
             targetCurrency: selectedCurrency ?? 'USD',
-            rates: ref.watch(currencyRateTableProvider).valueOrNull ??
+            rates:
+                ref.watch(currencyRateTableProvider).valueOrNull ??
                 const CurrencyRateTable(
                   baseCurrency: 'USD',
                   rates: CurrencyRates.rates,
@@ -938,8 +1029,9 @@ class LazyDashboardWhereTheMoneyWentCard extends ConsumerWidget {
       startDate: range['from'],
       endDate: range['to'],
     );
-    final transactionsAsync =
-        ref.watch(dashboardCalendarTransactionsProvider(query));
+    final transactionsAsync = ref.watch(
+      dashboardCalendarTransactionsProvider(query),
+    );
     final transactions = mergeDashboardTransactionsWithLocalOverlay(
       base: transactionsAsync.valueOrNull ?? const <ExpenseEntry>[],
       localOverlay: ref.watch(dashboardLocalOverlayTransactionsProvider(query)),
@@ -980,8 +1072,10 @@ class LazyDashboardWhereTheMoneyWentCard extends ConsumerWidget {
           context.l10n.errorLoadingDashboard,
           onRetry: () => ref
               .read(
-                  recurringTransactionsProvider(scope.activeAccountHouseholdId)
-                      .notifier)
+                recurringTransactionsProvider(
+                  scope.activeAccountHouseholdId,
+                ).notifier,
+              )
               .refresh(ref.read(authProvider).uid),
           key: const ValueKey('where_money_went_recurring_error'),
         ),
@@ -1021,7 +1115,8 @@ class LazyDashboardWhereTheMoneyWentCard extends ConsumerWidget {
         ? convertTransactionsToCurrency(
             expenses,
             targetCurrency: selectedCurrency ?? 'USD',
-            rates: ref.watch(currencyRateTableProvider).valueOrNull ??
+            rates:
+                ref.watch(currencyRateTableProvider).valueOrNull ??
                 const CurrencyRateTable(
                   baseCurrency: 'USD',
                   rates: CurrencyRates.rates,
@@ -1053,16 +1148,20 @@ DateRangeFilter _effectivePreviewDateRange(
   return dateRange;
 }
 
-void _ensureRecurringTransactionsLoaded(WidgetRef ref, HouseholdScope scope,
-    RecurringTransactionsState recurringState,
-    {String? householdId}) {
+void _ensureRecurringTransactionsLoaded(
+  WidgetRef ref,
+  HouseholdScope scope,
+  RecurringTransactionsState recurringState, {
+  String? householdId,
+}) {
   if (recurringState.hasLoadedOnce) return;
 
   final userId = _dashboardUserId(ref);
   if (userId.isEmpty) return;
   final notifier = ref.read(
-    recurringTransactionsProvider(householdId ?? scope.activeAccountHouseholdId)
-        .notifier,
+    recurringTransactionsProvider(
+      householdId ?? scope.activeAccountHouseholdId,
+    ).notifier,
   );
 
   WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1223,8 +1322,9 @@ Widget _buildRecentTransactionsSkeleton(
       ),
       null,
       selectedCurrency: selectedCurrency,
-      selectedCurrencies:
-          selectedCurrency == null ? null : <String>[selectedCurrency],
+      selectedCurrencies: selectedCurrency == null
+          ? null
+          : <String>[selectedCurrency],
       onViewAll: () {},
     ),
   );
@@ -1302,8 +1402,9 @@ Widget _buildWhereMoneyWentSkeleton(ColorScheme colorScheme, {Key? key}) {
 ) {
   final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59);
   final todayStart = DateTime(now.year, now.month, now.day);
-  final normalizedFinancialStartDay =
-      normalizeFinancialMonthStartDay(financialMonthStartDay);
+  final normalizedFinancialStartDay = normalizeFinancialMonthStartDay(
+    financialMonthStartDay,
+  );
 
   switch (filter) {
     case DateRangeFilter.today:
@@ -1313,12 +1414,14 @@ Widget _buildWhereMoneyWentSkeleton(ColorScheme colorScheme, {Key? key}) {
       final yEnd = todayEnd.subtract(const Duration(days: 1));
       return (yStart, yEnd);
     case DateRangeFilter.thisWeek:
-      final weekStart =
-          todayStart.subtract(Duration(days: todayStart.weekday - 1));
+      final weekStart = todayStart.subtract(
+        Duration(days: todayStart.weekday - 1),
+      );
       return (weekStart, todayEnd);
     case DateRangeFilter.lastWeek:
-      final thisWeekStart =
-          todayStart.subtract(Duration(days: todayStart.weekday - 1));
+      final thisWeekStart = todayStart.subtract(
+        Duration(days: todayStart.weekday - 1),
+      );
       final lastWeekStart = thisWeekStart.subtract(const Duration(days: 7));
       final lastWeekEnd = thisWeekStart.subtract(const Duration(seconds: 1));
       return (lastWeekStart, lastWeekEnd);
@@ -1367,10 +1470,19 @@ Widget _buildWhereMoneyWentSkeleton(ColorScheme colorScheme, {Key? key}) {
       return (start, todayEnd);
     case DateRangeFilter.custom:
       if (customStart != null && customEnd != null) {
-        final start =
-            DateTime(customStart.year, customStart.month, customStart.day);
+        final start = DateTime(
+          customStart.year,
+          customStart.month,
+          customStart.day,
+        );
         final end = DateTime(
-            customEnd.year, customEnd.month, customEnd.day, 23, 59, 59);
+          customEnd.year,
+          customEnd.month,
+          customEnd.day,
+          23,
+          59,
+          59,
+        );
         return (start, end);
       }
       final start = todayStart.subtract(const Duration(days: 29));
@@ -1388,8 +1500,9 @@ Widget _buildWhereMoneyWentSkeleton(ColorScheme colorScheme, {Key? key}) {
 ) {
   final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59);
   final todayStart = DateTime(now.year, now.month, now.day);
-  final normalizedFinancialStartDay =
-      normalizeFinancialMonthStartDay(financialMonthStartDay);
+  final normalizedFinancialStartDay = normalizeFinancialMonthStartDay(
+    financialMonthStartDay,
+  );
 
   switch (filter) {
     case DateRangeFilter.today:
@@ -1401,14 +1514,16 @@ Widget _buildWhereMoneyWentSkeleton(ColorScheme colorScheme, {Key? key}) {
       final prevEnd = todayEnd.subtract(const Duration(days: 2));
       return (prevStart, prevEnd);
     case DateRangeFilter.thisWeek:
-      final thisWeekStart =
-          todayStart.subtract(Duration(days: todayStart.weekday - 1));
+      final thisWeekStart = todayStart.subtract(
+        Duration(days: todayStart.weekday - 1),
+      );
       final prevStart = thisWeekStart.subtract(const Duration(days: 7));
       final prevEnd = thisWeekStart.subtract(const Duration(seconds: 1));
       return (prevStart, prevEnd);
     case DateRangeFilter.lastWeek:
-      final thisWeekStart =
-          todayStart.subtract(Duration(days: todayStart.weekday - 1));
+      final thisWeekStart = todayStart.subtract(
+        Duration(days: todayStart.weekday - 1),
+      );
       final lastWeekStart = thisWeekStart.subtract(const Duration(days: 7));
       final prevStart = lastWeekStart.subtract(const Duration(days: 7));
       final prevEnd = lastWeekStart.subtract(const Duration(seconds: 1));
@@ -1436,7 +1551,7 @@ Widget _buildWhereMoneyWentSkeleton(ColorScheme colorScheme, {Key? key}) {
           23,
           59,
           59,
-        )
+        ),
       );
     case DateRangeFilter.lastMonth:
       final currentStart = previousFinancialCycleForDate(
@@ -1486,10 +1601,19 @@ Widget _buildWhereMoneyWentSkeleton(ColorScheme colorScheme, {Key? key}) {
       return (prevStart, prevEnd);
     case DateRangeFilter.custom:
       if (customStart != null && customEnd != null) {
-        final start =
-            DateTime(customStart.year, customStart.month, customStart.day);
+        final start = DateTime(
+          customStart.year,
+          customStart.month,
+          customStart.day,
+        );
         final end = DateTime(
-            customEnd.year, customEnd.month, customEnd.day, 23, 59, 59);
+          customEnd.year,
+          customEnd.month,
+          customEnd.day,
+          23,
+          59,
+          59,
+        );
         final span = end.difference(start);
         final prevEnd = start.subtract(const Duration(seconds: 1));
         final prevStart = prevEnd.subtract(span);

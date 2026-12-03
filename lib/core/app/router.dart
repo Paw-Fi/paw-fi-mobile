@@ -24,6 +24,7 @@ import 'package:moneko/features/households/presentation/pages/household_settings
 import 'package:moneko/features/households/presentation/pages/settlement_history_page.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/pages/currency_rates_page.dart';
+import 'package:moneko/features/home/presentation/pages/transactions_page.dart';
 import 'package:moneko/features/insights/presentation/pages/monthly_report_page.dart';
 import 'package:moneko/features/insights/presentation/state/monthly_report_provider.dart';
 import 'package:moneko/features/import/presentation/pages/import_wizard_page.dart';
@@ -50,6 +51,13 @@ MonthlyReportQuery? _monthlyReportQueryFromUriOrNull(Uri uri) {
 
 /// Global navigator key for accessing navigator from anywhere
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
+const dashboardTransactionsRouteName = 'dashboard-transactions';
+typedef DashboardTransactionsPeriod = ({
+  DateTime start,
+  DateTime end,
+  String? householdId,
+});
 
 @riverpod
 GoRouter router(RouterRef ref) {
@@ -85,13 +93,25 @@ GoRouter router(RouterRef ref) {
       ),
 
       // Home/Dashboard Route
-      GoRoute(
-        path: '/',
-        redirect: (context, state) => '/dashboard',
-      ),
+      GoRoute(path: '/', redirect: (context, state) => '/dashboard'),
       GoRoute(
         path: '/dashboard',
         builder: (context, state) => const MainShell(),
+      ),
+      GoRoute(
+        path: '/dashboard/transactions',
+        name: dashboardTransactionsRouteName,
+        redirect: (context, state) =>
+            state.extra is DashboardTransactionsPeriod ? null : '/dashboard',
+        builder: (context, state) {
+          final period = state.extra as DashboardTransactionsPeriod;
+          return TransactionsPage(
+            householdId: period.householdId,
+            enableDateFilter: true,
+            initialStartDate: period.start,
+            initialEndDate: period.end,
+          );
+        },
       ),
       GoRoute(
         path: '/currency-rates',
@@ -186,10 +206,7 @@ GoRouter router(RouterRef ref) {
       ),
 
       // Auth Routes
-      GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginScreen(),
-      ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegisterScreen(),
@@ -242,11 +259,12 @@ GoRouter router(RouterRef ref) {
             transitionsBuilder:
                 (context, animation, secondaryAnimation, child) =>
                     SlideTransition(
-              position: Tween(begin: const Offset(0, 1), end: Offset.zero)
-                  .chain(CurveTween(curve: Curves.easeOutCubic))
-                  .animate(animation),
-              child: child,
-            ),
+                      position:
+                          Tween(begin: const Offset(0, 1), end: Offset.zero)
+                              .chain(CurveTween(curve: Curves.easeOutCubic))
+                              .animate(animation),
+                      child: child,
+                    ),
           );
         },
       ),
@@ -254,9 +272,7 @@ GoRouter router(RouterRef ref) {
         path: '/paywall',
         builder: (context, state) {
           final modeStr = state.uri.queryParameters['mode'];
-          return PaywallScreen(
-            mode: PaywallModeX.fromQuery(modeStr),
-          );
+          return PaywallScreen(mode: PaywallModeX.fromQuery(modeStr));
         },
       ),
       GoRoute(
@@ -380,11 +396,11 @@ GoRouter router(RouterRef ref) {
         final appLock = ref.read(appLockControllerProvider);
         final hasCompletedPreauth =
             prefs.getBool('onboarding_preauth_completed') ?? false;
-        final requiresSingleOwnerReauthentication = prefs.getBool(
-              Constants.singleOwnerReauthenticationRequiredKey,
-            ) ??
+        final requiresSingleOwnerReauthentication =
+            prefs.getBool(Constants.singleOwnerReauthenticationRequiredKey) ??
             false;
-        final draftRaw = prefs.getString('onboarding_preauth_draft_v2') ??
+        final draftRaw =
+            prefs.getString('onboarding_preauth_draft_v2') ??
             prefs.getString('onboarding_preauth_draft_v1');
         final hasInProgressPreauthDraft = () {
           if (draftRaw == null || draftRaw.isEmpty) return false;
@@ -418,28 +434,33 @@ GoRouter router(RouterRef ref) {
         final isDebugPostBypass =
             kDebugMode && state.uri.queryParameters['debug'] == 'post';
         final isOnSplashPage = state.matchedLocation == '/splash';
-        final isOnAuthPage = state.matchedLocation == '/login' ||
+        final isOnAuthPage =
+            state.matchedLocation == '/login' ||
             state.matchedLocation == '/register' ||
             state.matchedLocation.startsWith('/auth/callback');
         final isOnAppLockPage = state.matchedLocation == '/app-lock';
-        final isOnPreOnboardingPage = state.matchedLocation == '/onboarding' &&
+        final isOnPreOnboardingPage =
+            state.matchedLocation == '/onboarding' &&
             (onboardingStage == 'pre' || onboardingStage == 'save_budget');
         final isOnPrepareOnboardingPage =
             state.matchedLocation == '/onboarding' &&
-                onboardingStage == 'prepare';
-        final isOnPostOnboardingPage = state.matchedLocation == '/onboarding' &&
+            onboardingStage == 'prepare';
+        final isOnPostOnboardingPage =
+            state.matchedLocation == '/onboarding' &&
             onboardingStage != 'pre' &&
             onboardingStage != 'save_budget' &&
             onboardingStage != 'prepare';
-        final isOnboardingPage = state.matchedLocation == '/avatar' ||
+        final isOnboardingPage =
+            state.matchedLocation == '/avatar' ||
             state.matchedLocation == '/onboarding';
         final isOnPaywallPage = state.matchedLocation == '/paywall';
         final isOnPostOnboardingPlansPage =
             state.matchedLocation == '/plus-locked' ||
-                state.matchedLocation == '/plan-selection';
+            state.matchedLocation == '/plan-selection';
         final isOnErrorPage = state.matchedLocation == '/error';
-        final isPublicImportReview =
-            state.matchedLocation.startsWith('/import-review/');
+        final isPublicImportReview = state.matchedLocation.startsWith(
+          '/import-review/',
+        );
 
         final hasActiveSubscription = subscriptionAsync.maybeWhen(
           data: (subscription) => subscription?.isSubscribed ?? false,
@@ -606,8 +627,12 @@ GoRouter router(RouterRef ref) {
       } catch (e, s) {
         // Record non-fatal to Crashlytics for production observability
         try {
-          FirebaseCrashlytics.instance
-              .recordError(e, s, fatal: false, reason: 'router_redirect_error');
+          FirebaseCrashlytics.instance.recordError(
+            e,
+            s,
+            fatal: false,
+            reason: 'router_redirect_error',
+          );
         } catch (_) {}
 
         return '/splash';
@@ -622,23 +647,20 @@ class RouterNotifier extends ChangeNotifier {
 
   RouterNotifier(this._ref) {
     // Listen to auth changes which triggers router rebuild
-    _ref.listen<AppUser>(
-      authProvider,
-      (previous, next) {
-        notifyListeners();
-        // Reset initialization when auth changes
-        if (previous?.uid != next.uid) {
-          // If logging out (going from authenticated to not authenticated)
-          if (previous != null && !previous.isEmpty && next.isEmpty) {
-            _ref.read(appInitializationV2Provider.notifier).onLogout();
-            _ref.read(widgetSyncStateProvider.notifier).reset();
-          } else {
-            // Reset initialization for login (not logout)
-            _ref.read(appInitializationV2Provider.notifier).reset();
-          }
+    _ref.listen<AppUser>(authProvider, (previous, next) {
+      notifyListeners();
+      // Reset initialization when auth changes
+      if (previous?.uid != next.uid) {
+        // If logging out (going from authenticated to not authenticated)
+        if (previous != null && !previous.isEmpty && next.isEmpty) {
+          _ref.read(appInitializationV2Provider.notifier).onLogout();
+          _ref.read(widgetSyncStateProvider.notifier).reset();
+        } else {
+          // Reset initialization for login (not logout)
+          _ref.read(appInitializationV2Provider.notifier).reset();
         }
-      },
-    );
+      }
+    });
 
     // Listen to app initialization state changes (V2)
     _ref.listen<AppInitializationState>(

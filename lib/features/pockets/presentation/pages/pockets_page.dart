@@ -45,8 +45,9 @@ class PocketsPage extends HookConsumerWidget {
     final isPreviewMode = ref.watch(previewModeProvider).isActive;
     final user = ref.watch(authProvider);
     final filterState = ref.watch(homeFilterProvider);
-    final resolvedSelectedCurrency =
-        ref.watch(selectedHomeCurrencyCodeProvider);
+    final resolvedSelectedCurrency = ref.watch(
+      selectedHomeCurrencyCodeProvider,
+    );
     final selectedCurrencies = filterState.normalizedSelectedCurrencies;
     final selectedCurrenciesKey = selectedCurrencies?.join(',') ?? '';
     final financialMonthStartDay = ref.watch(financialMonthStartDayProvider);
@@ -61,15 +62,18 @@ class PocketsPage extends HookConsumerWidget {
     // STRICT REQUIREMENT: every month scope built below must carry this flag
     // so recurring transactions stay included in pocket totals for the viewed
     // month instead of silently dropping back out.
-    final includeUpcomingRecurring =
-        ref.watch(includeUpcomingRecurringInPocketsProvider);
+    final includeUpcomingRecurring = ref.watch(
+      includeUpcomingRecurringInPocketsProvider,
+    );
     final recurringPreferenceReady = useState(true);
     final prefs = ref.read(sharedPreferencesProvider);
 
-    final pocketsSwipeHintPrefKey =
-        _pocketsMonthSwipeHintDismissedKey(user.uid);
-    final hasDismissedSwipeHintState =
-        useState<bool>(prefs.getBool(pocketsSwipeHintPrefKey) ?? false);
+    final pocketsSwipeHintPrefKey = _pocketsMonthSwipeHintDismissedKey(
+      user.uid,
+    );
+    final hasDismissedSwipeHintState = useState<bool>(
+      prefs.getBool(pocketsSwipeHintPrefKey) ?? false,
+    );
 
     // Track save/reset operations
     final isSavingChanges = useState(false);
@@ -80,8 +84,8 @@ class PocketsPage extends HookConsumerWidget {
 
     final resolvedHouseholdId =
         householdScope.activeAccountType == ActiveWalletType.household
-            ? householdScope.selectedHouseholdId
-            : null;
+        ? householdScope.selectedHouseholdId
+        : null;
 
     // Prefetch policy:
     // - Keep initial paint fast (only the settled month must render)
@@ -103,34 +107,77 @@ class PocketsPage extends HookConsumerWidget {
 
     // Use a large initial page index to allow swiping into the past
     const initialPage = 1000;
-    final pageController = usePageController(initialPage: initialPage);
-    final settledPageIndexState = useState<int>(initialPage);
-    final currentPageIndexState = useState<int>(initialPage);
+    final request = ref.watch(pocketsMonthNavigationProvider);
+    final tabIndex = ref.watch(mainShellTabIndexProvider);
+    final requestedPage = request != null && request.userId == user.uid
+        ? (initialPage +
+                  (request.month.year - initialMonth.year) * 12 +
+                  request.month.month -
+                  initialMonth.month)
+              .clamp(0, initialPage)
+        : initialPage;
+    final requestedMonth = addFinancialCycles(
+      initialMonth,
+      requestedPage - initialPage,
+      startDay: financialMonthStartDay,
+    );
+    final pageController = usePageController(initialPage: requestedPage);
+    final settledPageIndexState = useState<int>(requestedPage);
+    final currentPageIndexState = useState<int>(requestedPage);
     final pendingJumpTargetIndexState = useState<int?>(null);
-    final currentMonthState = useState(initialMonth);
+    final currentMonthState = useState(requestedMonth);
     final prefetchUnlockedState = useState(false);
 
     // Reset to initial page when the global filter changes
+    useEffect(
+      () {
+        if (pageController.hasClients) {
+          pageController.jumpToPage(requestedPage);
+        }
+        settledPageIndexState.value = requestedPage;
+        currentPageIndexState.value = requestedPage;
+        pendingJumpTargetIndexState.value = null;
+        currentMonthState.value = requestedMonth;
+        prefetchUnlockedState.value = false;
+        return null;
+      },
+      [
+        initialMonth,
+        resolvedSelectedCurrency,
+        selectedCurrenciesKey,
+        financialMonthStartDay,
+        householdScope.activeAccountType,
+        householdScope.activeAccountHouseholdId,
+        resolvedHouseholdId,
+        includeUpcomingRecurring,
+      ],
+    );
+
+    // Handle navigation when the shell has already mounted the Pockets tab.
     useEffect(() {
-      if (pageController.hasClients) {
-        pageController.jumpToPage(initialPage);
-      }
-      settledPageIndexState.value = initialPage;
-      currentPageIndexState.value = initialPage;
-      pendingJumpTargetIndexState.value = null;
-      currentMonthState.value = initialMonth;
-      prefetchUnlockedState.value = false;
-      return null;
-    }, [
-      initialMonth,
-      resolvedSelectedCurrency,
-      selectedCurrenciesKey,
-      financialMonthStartDay,
-      householdScope.activeAccountType,
-      householdScope.activeAccountHouseholdId,
-      resolvedHouseholdId,
-      includeUpcomingRecurring,
-    ]);
+      if (request == null || tabIndex != 2) return null;
+      var cancelled = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (cancelled ||
+            !context.mounted ||
+            ref.read(pocketsMonthNavigationProvider) != request ||
+            ref.read(mainShellTabIndexProvider) != 2) {
+          return;
+        }
+        if (request.userId == user.uid) {
+          pendingJumpTargetIndexState.value = requestedPage;
+          if (pageController.hasClients) {
+            pageController.jumpToPage(requestedPage);
+          }
+          settledPageIndexState.value = requestedPage;
+          currentPageIndexState.value = requestedPage;
+          currentMonthState.value = requestedMonth;
+          pendingJumpTargetIndexState.value = null;
+        }
+        ref.read(pocketsMonthNavigationProvider.notifier).state = null;
+      });
+      return () => cancelled = true;
+    }, [request, tabIndex, user.uid, requestedMonth]);
 
     // Track the currently visible page during manual swipes so we can start
     // loading as the user drags. During programmatic jumps, we suppress this
@@ -213,61 +260,59 @@ class PocketsPage extends HookConsumerWidget {
         disposed = true;
         removeListener?.call();
       };
-    }, [
-      pageController,
-      initialMonth,
-      prefs,
-      pocketsSwipeHintPrefKey,
-    ]);
+    }, [pageController, initialMonth, prefs, pocketsSwipeHintPrefKey]);
 
     // Prefetch a small month window (settled month + neighbors) without
     // rebuilding the UI when the background data arrives.
-    useEffect(() {
-      if (!recurringPreferenceReady.value) {
-        return null;
-      }
+    useEffect(
+      () {
+        if (!recurringPreferenceReady.value) {
+          return null;
+        }
 
-      final settledIndex = settledPageIndexState.value;
-      final currentPageIndex = currentPageIndexState.value;
-      final pendingJumpTargetIndex = pendingJumpTargetIndexState.value;
-      final effectivePrefetchPastMonths =
-          prefetchUnlockedState.value ? prefetchPastMonths : 0;
-      final effectivePrefetchTowardPresentMonths =
-          prefetchUnlockedState.value ? prefetchTowardPresentMonths : 0;
+        final settledIndex = settledPageIndexState.value;
+        final currentPageIndex = currentPageIndexState.value;
+        final pendingJumpTargetIndex = pendingJumpTargetIndexState.value;
+        final effectivePrefetchPastMonths = prefetchUnlockedState.value
+            ? prefetchPastMonths
+            : 0;
+        final effectivePrefetchTowardPresentMonths = prefetchUnlockedState.value
+            ? prefetchTowardPresentMonths
+            : 0;
 
-      Future.microtask(() {
-        Iterable<int> indicesForCenter(int center) sync* {
-          final startIndex = (center - effectivePrefetchPastMonths) < 0
-              ? 0
-              : (center - effectivePrefetchPastMonths);
-          final endIndex =
-              (center + effectivePrefetchTowardPresentMonths) > initialPage
-                  ? initialPage
-                  : (center + effectivePrefetchTowardPresentMonths);
+        Future.microtask(() {
+          Iterable<int> indicesForCenter(int center) sync* {
+            final startIndex = (center - effectivePrefetchPastMonths) < 0
+                ? 0
+                : (center - effectivePrefetchPastMonths);
+            final endIndex =
+                (center + effectivePrefetchTowardPresentMonths) > initialPage
+                ? initialPage
+                : (center + effectivePrefetchTowardPresentMonths);
 
-          for (var index = startIndex; index <= endIndex; index++) {
-            yield index;
+            for (var index = startIndex; index <= endIndex; index++) {
+              yield index;
+            }
           }
-        }
 
-        final indices = <int>{...indicesForCenter(settledIndex)};
+          final indices = <int>{...indicesForCenter(settledIndex)};
 
-        if (pendingJumpTargetIndex != null) {
-          indices.addAll(indicesForCenter(pendingJumpTargetIndex));
-        } else {
-          indices.addAll(indicesForCenter(currentPageIndex));
-        }
+          if (pendingJumpTargetIndex != null) {
+            indices.addAll(indicesForCenter(pendingJumpTargetIndex));
+          } else {
+            indices.addAll(indicesForCenter(currentPageIndex));
+          }
 
-        for (final index in indices) {
-          final offset = index - initialPage;
-          final month = addFinancialCycles(
-            initialMonth,
-            offset,
-            startDay: financialMonthStartDay,
-          );
+          for (final index in indices) {
+            final offset = index - initialPage;
+            final month = addFinancialCycles(
+              initialMonth,
+              offset,
+              startDay: financialMonthStartDay,
+            );
 
-          final scopeParams = switch (householdScope.activeAccountType) {
-            ActiveWalletType.personal => PocketsScopeParams(
+            final scopeParams = switch (householdScope.activeAccountType) {
+              ActiveWalletType.personal => PocketsScopeParams(
                 scope: PocketsScopeType.personal,
                 periodMonth: month,
                 currency: resolvedSelectedCurrency,
@@ -276,28 +321,28 @@ class PocketsPage extends HookConsumerWidget {
                 isBootstrapCurrency: isBootstrapCurrency,
                 includeUpcomingRecurring: includeUpcomingRecurring,
               ),
-            ActiveWalletType.portfolio =>
-              householdScope.activeAccountHouseholdId == null
-                  ? PocketsScopeParams(
-                      scope: PocketsScopeType.personal,
-                      periodMonth: month,
-                      currency: resolvedSelectedCurrency,
-                      selectedCurrencies: selectedCurrencies,
-                      financialMonthStartDay: financialMonthStartDay,
-                      isBootstrapCurrency: isBootstrapCurrency,
-                      includeUpcomingRecurring: includeUpcomingRecurring,
-                    )
-                  : PocketsScopeParams(
-                      scope: PocketsScopeType.portfolio,
-                      householdId: householdScope.activeAccountHouseholdId,
-                      periodMonth: month,
-                      currency: resolvedSelectedCurrency,
-                      selectedCurrencies: selectedCurrencies,
-                      financialMonthStartDay: financialMonthStartDay,
-                      isBootstrapCurrency: isBootstrapCurrency,
-                      includeUpcomingRecurring: includeUpcomingRecurring,
-                    ),
-            ActiveWalletType.household => PocketsScopeParams(
+              ActiveWalletType.portfolio =>
+                householdScope.activeAccountHouseholdId == null
+                    ? PocketsScopeParams(
+                        scope: PocketsScopeType.personal,
+                        periodMonth: month,
+                        currency: resolvedSelectedCurrency,
+                        selectedCurrencies: selectedCurrencies,
+                        financialMonthStartDay: financialMonthStartDay,
+                        isBootstrapCurrency: isBootstrapCurrency,
+                        includeUpcomingRecurring: includeUpcomingRecurring,
+                      )
+                    : PocketsScopeParams(
+                        scope: PocketsScopeType.portfolio,
+                        householdId: householdScope.activeAccountHouseholdId,
+                        periodMonth: month,
+                        currency: resolvedSelectedCurrency,
+                        selectedCurrencies: selectedCurrencies,
+                        financialMonthStartDay: financialMonthStartDay,
+                        isBootstrapCurrency: isBootstrapCurrency,
+                        includeUpcomingRecurring: includeUpcomingRecurring,
+                      ),
+              ActiveWalletType.household => PocketsScopeParams(
                 scope: PocketsScopeType.household,
                 householdId: resolvedHouseholdId,
                 periodMonth: month,
@@ -307,59 +352,64 @@ class PocketsPage extends HookConsumerWidget {
                 isBootstrapCurrency: isBootstrapCurrency,
                 includeUpcomingRecurring: includeUpcomingRecurring,
               ),
-          };
+            };
 
-          // Create the provider and trigger its auto-load without subscribing.
-          // (No rebuilds when background months complete.)
-          ref.read(pocketsProvider(scopeParams));
-        }
-      });
+            // Create the provider and trigger its auto-load without subscribing.
+            // (No rebuilds when background months complete.)
+            ref.read(pocketsProvider(scopeParams));
+          }
+        });
 
-      return null;
-    }, [
-      settledPageIndexState.value,
-      currentPageIndexState.value,
-      pendingJumpTargetIndexState.value,
-      recurringPreferenceReady.value,
-      prefetchUnlockedState.value,
-      householdScope.activeAccountType,
-      householdScope.activeAccountHouseholdId,
-      resolvedHouseholdId,
-      resolvedSelectedCurrency,
-      selectedCurrenciesKey,
-      isBootstrapCurrency,
-      includeUpcomingRecurring,
-      initialMonth,
-    ]);
+        return null;
+      },
+      [
+        settledPageIndexState.value,
+        currentPageIndexState.value,
+        pendingJumpTargetIndexState.value,
+        recurringPreferenceReady.value,
+        prefetchUnlockedState.value,
+        householdScope.activeAccountType,
+        householdScope.activeAccountHouseholdId,
+        resolvedHouseholdId,
+        resolvedSelectedCurrency,
+        selectedCurrenciesKey,
+        isBootstrapCurrency,
+        includeUpcomingRecurring,
+        initialMonth,
+      ],
+    );
 
     // Keep selectedHouseholdProvider in sync when we fall back to a household
-    useEffect(() {
-      if (householdScope.activeAccountType != ActiveWalletType.household) {
+    useEffect(
+      () {
+        if (householdScope.activeAccountType != ActiveWalletType.household) {
+          return null;
+        }
+        if (resolvedHouseholdId == null) return null;
+
+        final currentId = selectedHouseholdState.householdId;
+        final currentObjId = selectedHouseholdState.household?.id;
+        if (currentId == resolvedHouseholdId &&
+            currentObjId == resolvedHouseholdId) {
+          return null;
+        }
+
+        Future.microtask(() {
+          ref
+              .read(selectedHouseholdProvider.notifier)
+              .selectHousehold(resolvedHouseholdId);
+        });
+
         return null;
-      }
-      if (resolvedHouseholdId == null) return null;
-
-      final currentId = selectedHouseholdState.householdId;
-      final currentObjId = selectedHouseholdState.household?.id;
-      if (currentId == resolvedHouseholdId &&
-          currentObjId == resolvedHouseholdId) {
-        return null;
-      }
-
-      Future.microtask(() {
-        ref
-            .read(selectedHouseholdProvider.notifier)
-            .selectHousehold(resolvedHouseholdId);
-      });
-
-      return null;
-    }, [
-      householdScope.activeAccountType,
-      resolvedHouseholdId,
-      selectedHouseholdState.householdId,
-      selectedHouseholdState.household?.id,
-      user.uid,
-    ]);
+      },
+      [
+        householdScope.activeAccountType,
+        resolvedHouseholdId,
+        selectedHouseholdState.householdId,
+        selectedHouseholdState.household?.id,
+        user.uid,
+      ],
+    );
 
     useEffect(() {
       final initialValue = ref.read(includeUpcomingRecurringInPocketsProvider);
@@ -370,17 +420,17 @@ class PocketsPage extends HookConsumerWidget {
           if (!context.mounted) {
             return;
           }
-          final storedValue = prefs.getBool(
-                includeUpcomingRecurringInPocketsPreferenceKey,
-              ) ??
+          final storedValue =
+              prefs.getBool(includeUpcomingRecurringInPocketsPreferenceKey) ??
               // CRITICAL: keep the first-run fallback aligned with the provider
               // default.
               // STRICT REQUIREMENT: do not change this fallback to false.
               // Doing so reintroduces the recurring-in-pockets regression for
               // users who do not yet have a saved preference.
               defaultIncludeUpcomingRecurringInPockets;
-          final currentValue =
-              ref.read(includeUpcomingRecurringInPocketsProvider);
+          final currentValue = ref.read(
+            includeUpcomingRecurringInPocketsProvider,
+          );
           if (currentValue == initialValue && storedValue != currentValue) {
             ref.read(includeUpcomingRecurringInPocketsProvider.notifier).state =
                 storedValue;
@@ -396,93 +446,92 @@ class PocketsPage extends HookConsumerWidget {
 
     if (!recurringPreferenceReady.value) {
       return const StatusBarOverlayRegion(
-          child: AdaptiveScaffold(
-        body: AsyncDataSkeleton(rowCount: 6),
-      ));
+        child: AdaptiveScaffold(body: AsyncDataSkeleton(rowCount: 6)),
+      );
     }
 
     if (householdScope.activeAccountType == ActiveWalletType.household) {
       if (householdsAsync.isLoading) {
         return const StatusBarOverlayRegion(
-            child: AdaptiveScaffold(
-          body: AsyncDataSkeleton(rowCount: 6),
-        ));
+          child: AdaptiveScaffold(body: AsyncDataSkeleton(rowCount: 6)),
+        );
       }
 
       if (householdsAsync.hasError) {
         return StatusBarOverlayRegion(
-            child: AdaptiveScaffold(
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    context.l10n.errorLoadingHouseholds,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: colorScheme.destructive,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+          child: AdaptiveScaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      context.l10n.errorLoadingHouseholds,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: colorScheme.destructive,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  PlainAdaptiveButton(
-                    onPressed: () => ref
-                        .read(userHouseholdsProvider(user.uid).notifier)
-                        .load(),
-                    child: Text(
-                      context.l10n.tryAgain,
-                      style: TextStyle(color: colorScheme.primary),
+                    const SizedBox(height: 8),
+                    PlainAdaptiveButton(
+                      onPressed: () => ref
+                          .read(userHouseholdsProvider(user.uid).notifier)
+                          .load(),
+                      child: Text(
+                        context.l10n.tryAgain,
+                        style: TextStyle(color: colorScheme.primary),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ));
-      }
-
-      if (households.isEmpty) {
-        return const StatusBarOverlayRegion(
-            child: AdaptiveScaffold(
-          body: HouseholdOnboardingPage(),
-        ));
-      }
-
-      if (resolvedHouseholdId == null) {
-        return StatusBarOverlayRegion(
-            child: AdaptiveScaffold(
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                context.l10n.selectHouseholdToManageSharedBudgets,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
+                  ],
                 ),
               ),
             ),
           ),
-        ));
+        );
+      }
+
+      if (households.isEmpty) {
+        return const StatusBarOverlayRegion(
+          child: AdaptiveScaffold(body: HouseholdOnboardingPage()),
+        );
+      }
+
+      if (resolvedHouseholdId == null) {
+        return StatusBarOverlayRegion(
+          child: AdaptiveScaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  context.l10n.selectHouseholdToManageSharedBudgets,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: colorScheme.onSurfaceVariant,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
       }
     }
 
     // Determine parameters for the currently viewed month (for the bottom bar).
     final currentScopeParams = switch (householdScope.activeAccountType) {
       ActiveWalletType.personal => PocketsScopeParams(
-          scope: PocketsScopeType.personal,
-          periodMonth: currentMonthState.value,
-          currency: resolvedSelectedCurrency,
-          selectedCurrencies: selectedCurrencies,
-          financialMonthStartDay: financialMonthStartDay,
-          isBootstrapCurrency: isBootstrapCurrency,
-          includeUpcomingRecurring: includeUpcomingRecurring,
-        ),
+        scope: PocketsScopeType.personal,
+        periodMonth: currentMonthState.value,
+        currency: resolvedSelectedCurrency,
+        selectedCurrencies: selectedCurrencies,
+        financialMonthStartDay: financialMonthStartDay,
+        isBootstrapCurrency: isBootstrapCurrency,
+        includeUpcomingRecurring: includeUpcomingRecurring,
+      ),
       ActiveWalletType.portfolio =>
         householdScope.activeAccountHouseholdId == null
             ? PocketsScopeParams(
@@ -505,88 +554,97 @@ class PocketsPage extends HookConsumerWidget {
                 includeUpcomingRecurring: includeUpcomingRecurring,
               ),
       ActiveWalletType.household => PocketsScopeParams(
-          scope: PocketsScopeType.household,
-          householdId: resolvedHouseholdId,
-          periodMonth: currentMonthState.value,
-          currency: resolvedSelectedCurrency,
-          selectedCurrencies: selectedCurrencies,
-          financialMonthStartDay: financialMonthStartDay,
-          isBootstrapCurrency: isBootstrapCurrency,
-          includeUpcomingRecurring: includeUpcomingRecurring,
-        ),
+        scope: PocketsScopeType.household,
+        householdId: resolvedHouseholdId,
+        periodMonth: currentMonthState.value,
+        currency: resolvedSelectedCurrency,
+        selectedCurrencies: selectedCurrencies,
+        financialMonthStartDay: financialMonthStartDay,
+        isBootstrapCurrency: isBootstrapCurrency,
+        includeUpcomingRecurring: includeUpcomingRecurring,
+      ),
     };
 
     final currentPocketsState = ref.watch(pocketsProvider(currentScopeParams));
-    final currentPocketsNotifier =
-        ref.read(pocketsProvider(currentScopeParams).notifier);
+    final currentPocketsNotifier = ref.read(
+      pocketsProvider(currentScopeParams).notifier,
+    );
     final hasChanges = currentPocketsState.hasChanges;
 
-    useEffect(() {
-      if (!recurringPreferenceReady.value ||
-          currentPocketsState.isLoading ||
-          prefetchUnlockedState.value) {
-        return null;
-      }
-      prefetchUnlockedState.value = true;
+    useEffect(
+      () {
+        if (!recurringPreferenceReady.value ||
+            currentPocketsState.isLoading ||
+            prefetchUnlockedState.value) {
+          return null;
+        }
+        prefetchUnlockedState.value = true;
 
-      return null;
-    }, [
-      recurringPreferenceReady.value,
-      currentPocketsState.isLoading,
-      prefetchUnlockedState.value,
-      currentScopeParams.periodMonth,
-      currentScopeParams.scope,
-    ]);
+        return null;
+      },
+      [
+        recurringPreferenceReady.value,
+        currentPocketsState.isLoading,
+        prefetchUnlockedState.value,
+        currentScopeParams.periodMonth,
+        currentScopeParams.scope,
+      ],
+    );
 
     return StatusBarOverlayRegion(
-        child: AdaptiveScaffold(
-      body: Stack(
-        children: [
-          const Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: AtmosphericHeaderBackground(),
-          ),
-          PageView.builder(
-            controller: pageController,
-            allowImplicitScrolling: true,
-            itemCount: initialPage + 1, // Prevent swiping to future months
-            onPageChanged: (index) {
-              if (!hasDismissedSwipeHintState.value && index != initialPage) {
-                hasDismissedSwipeHintState.value = true;
-                unawaited(prefs.setBool(pocketsSwipeHintPrefKey, true));
-              }
-            },
-            itemBuilder: (context, index) {
-              final offset = index - initialPage;
-              final month = addFinancialCycles(
-                initialMonth,
-                offset,
-                startDay: financialMonthStartDay,
-              );
+      child: AdaptiveScaffold(
+        body: Stack(
+          children: [
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: AtmosphericHeaderBackground(),
+            ),
+            PageView.builder(
+              controller: pageController,
+              allowImplicitScrolling: true,
+              itemCount: initialPage + 1, // Prevent swiping to future months
+              onPageChanged: (index) {
+                if (!hasDismissedSwipeHintState.value && index != initialPage) {
+                  hasDismissedSwipeHintState.value = true;
+                  unawaited(prefs.setBool(pocketsSwipeHintPrefKey, true));
+                }
+              },
+              itemBuilder: (context, index) {
+                final offset = index - initialPage;
+                final month = addFinancialCycles(
+                  initialMonth,
+                  offset,
+                  startDay: financialMonthStartDay,
+                );
 
-              final settledIndex = settledPageIndexState.value;
-              final currentPageIndex = currentPageIndexState.value;
-              final pendingJumpTargetIndex = pendingJumpTargetIndexState.value;
-              final effectivePrefetchPastMonths =
-                  prefetchUnlockedState.value ? prefetchPastMonths : 0;
-              final effectivePrefetchTowardPresentMonths =
-                  prefetchUnlockedState.value ? prefetchTowardPresentMonths : 0;
+                final settledIndex = settledPageIndexState.value;
+                final currentPageIndex = currentPageIndexState.value;
+                final pendingJumpTargetIndex =
+                    pendingJumpTargetIndexState.value;
+                final effectivePrefetchPastMonths = prefetchUnlockedState.value
+                    ? prefetchPastMonths
+                    : 0;
+                final effectivePrefetchTowardPresentMonths =
+                    prefetchUnlockedState.value
+                    ? prefetchTowardPresentMonths
+                    : 0;
 
-              bool isInWindow(int index, int centerIndex) {
-                return index >= (centerIndex - effectivePrefetchPastMonths) &&
-                    index <=
-                        (centerIndex + effectivePrefetchTowardPresentMonths);
-              }
+                bool isInWindow(int index, int centerIndex) {
+                  return index >= (centerIndex - effectivePrefetchPastMonths) &&
+                      index <=
+                          (centerIndex + effectivePrefetchTowardPresentMonths);
+                }
 
-              final shouldBuildFullView = isInWindow(index, settledIndex) ||
-                  (pendingJumpTargetIndex != null
-                      ? isInWindow(index, pendingJumpTargetIndex)
-                      : isInWindow(index, currentPageIndex));
+                final shouldBuildFullView =
+                    isInWindow(index, settledIndex) ||
+                    (pendingJumpTargetIndex != null
+                        ? isInWindow(index, pendingJumpTargetIndex)
+                        : isInWindow(index, currentPageIndex));
 
-              final scopeParams = switch (householdScope.activeAccountType) {
-                ActiveWalletType.personal => PocketsScopeParams(
+                final scopeParams = switch (householdScope.activeAccountType) {
+                  ActiveWalletType.personal => PocketsScopeParams(
                     scope: PocketsScopeType.personal,
                     periodMonth: month,
                     currency: resolvedSelectedCurrency,
@@ -595,28 +653,29 @@ class PocketsPage extends HookConsumerWidget {
                     isBootstrapCurrency: isBootstrapCurrency,
                     includeUpcomingRecurring: includeUpcomingRecurring,
                   ),
-                ActiveWalletType.portfolio =>
-                  householdScope.activeAccountHouseholdId == null
-                      ? PocketsScopeParams(
-                          scope: PocketsScopeType.personal,
-                          periodMonth: month,
-                          currency: resolvedSelectedCurrency,
-                          selectedCurrencies: selectedCurrencies,
-                          financialMonthStartDay: financialMonthStartDay,
-                          isBootstrapCurrency: isBootstrapCurrency,
-                          includeUpcomingRecurring: includeUpcomingRecurring,
-                        )
-                      : PocketsScopeParams(
-                          scope: PocketsScopeType.portfolio,
-                          householdId: householdScope.activeAccountHouseholdId,
-                          periodMonth: month,
-                          currency: resolvedSelectedCurrency,
-                          selectedCurrencies: selectedCurrencies,
-                          financialMonthStartDay: financialMonthStartDay,
-                          isBootstrapCurrency: isBootstrapCurrency,
-                          includeUpcomingRecurring: includeUpcomingRecurring,
-                        ),
-                ActiveWalletType.household => PocketsScopeParams(
+                  ActiveWalletType.portfolio =>
+                    householdScope.activeAccountHouseholdId == null
+                        ? PocketsScopeParams(
+                            scope: PocketsScopeType.personal,
+                            periodMonth: month,
+                            currency: resolvedSelectedCurrency,
+                            selectedCurrencies: selectedCurrencies,
+                            financialMonthStartDay: financialMonthStartDay,
+                            isBootstrapCurrency: isBootstrapCurrency,
+                            includeUpcomingRecurring: includeUpcomingRecurring,
+                          )
+                        : PocketsScopeParams(
+                            scope: PocketsScopeType.portfolio,
+                            householdId:
+                                householdScope.activeAccountHouseholdId,
+                            periodMonth: month,
+                            currency: resolvedSelectedCurrency,
+                            selectedCurrencies: selectedCurrencies,
+                            financialMonthStartDay: financialMonthStartDay,
+                            isBootstrapCurrency: isBootstrapCurrency,
+                            includeUpcomingRecurring: includeUpcomingRecurring,
+                          ),
+                  ActiveWalletType.household => PocketsScopeParams(
                     scope: PocketsScopeType.household,
                     householdId: resolvedHouseholdId,
                     periodMonth: month,
@@ -626,213 +685,224 @@ class PocketsPage extends HookConsumerWidget {
                     isBootstrapCurrency: isBootstrapCurrency,
                     includeUpcomingRecurring: includeUpcomingRecurring,
                   ),
-              };
+                };
 
-              return AnimatedSwitcher(
-                duration: const Duration(milliseconds: 400),
-                child: !shouldBuildFullView
-                    ? _PocketsMonthPlaceholder(
-                        key: ValueKey(
-                          'month_placeholder_${month.year}_${month.month}_${scopeParams.hashCode}',
-                        ),
-                        colorScheme: colorScheme,
-                      )
-                    : _PocketsMonthView(
-                        key: ValueKey(
-                          'month_view_${month.year}_${month.month}_${scopeParams.hashCode}',
-                        ),
-                        scopeParams: scopeParams,
-                        colorScheme: colorScheme,
-                        isPersonalMode: householdScope.activeAccountType !=
-                            ActiveWalletType.household,
-                        isActiveMonth: scopeParams == currentScopeParams,
-                        showSwipeHint: !hasDismissedSwipeHintState.value,
-                        onDateSelected: (date) {
-                          final diffYears = date.year - initialMonth.year;
-                          final diffMonths = date.month - initialMonth.month;
-                          final totalMonthDiff = diffYears * 12 + diffMonths;
-                          final int targetPage = initialPage + totalMonthDiff;
-
-                          // Allow prefetching the target month without triggering loads
-                          // for all intermediate months during the animation.
-                          pendingJumpTargetIndexState.value = targetPage;
-
-                          pageController.animateToPage(
-                            targetPage,
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInOut,
-                          );
-                        },
-                      ),
-              );
-            },
-          ),
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 500),
-            curve: Curves.easeOutQuart,
-            left: 32,
-            right: 32,
-            bottom:
-                hasChanges ? (PlatformInfo.isIOS26OrHigher() ? 100 : 32) : -100,
-            child: IgnorePointer(
-              ignoring: !hasChanges,
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 400),
-                opacity: hasChanges ? 1.0 : 0.0,
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(100),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colorScheme.shadow.withValues(alpha: 0.12),
-                        blurRadius: 32,
-                        offset: const Offset(0, 12),
-                        spreadRadius: -4,
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(100),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surface.withValues(alpha: 0.8),
-                          borderRadius: BorderRadius.circular(100),
-                          border: Border.all(
-                            color: colorScheme.outline.withValues(alpha: 0.08),
-                            width: 1,
+                return AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 400),
+                  child: !shouldBuildFullView
+                      ? _PocketsMonthPlaceholder(
+                          key: ValueKey(
+                            'month_placeholder_${month.year}_${month.month}_${scopeParams.hashCode}',
                           ),
+                          colorScheme: colorScheme,
+                        )
+                      : _PocketsMonthView(
+                          key: ValueKey(
+                            'month_view_${month.year}_${month.month}_${scopeParams.hashCode}',
+                          ),
+                          scopeParams: scopeParams,
+                          colorScheme: colorScheme,
+                          isPersonalMode:
+                              householdScope.activeAccountType !=
+                              ActiveWalletType.household,
+                          isActiveMonth: scopeParams == currentScopeParams,
+                          showSwipeHint: !hasDismissedSwipeHintState.value,
+                          onDateSelected: (date) {
+                            final diffYears = date.year - initialMonth.year;
+                            final diffMonths = date.month - initialMonth.month;
+                            final totalMonthDiff = diffYears * 12 + diffMonths;
+                            final int targetPage = initialPage + totalMonthDiff;
+
+                            // Allow prefetching the target month without triggering loads
+                            // for all intermediate months during the animation.
+                            pendingJumpTargetIndexState.value = targetPage;
+
+                            pageController.animateToPage(
+                              targetPage,
+                              duration: const Duration(milliseconds: 300),
+                              curve: Curves.easeInOut,
+                            );
+                          },
                         ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: AdaptiveButton.child(
-                                onPressed: isResettingChanges.value ||
-                                        isSavingChanges.value
-                                    ? null
-                                    : () async {
-                                        if (isResettingChanges.value) return;
-                                        isResettingChanges.value = true;
-                                        try {
-                                          await currentPocketsNotifier
-                                              .revertChanges();
-                                          if (context.mounted) {
-                                            AppToast.info(
-                                              context,
-                                              context.l10n.budgetUpdated,
-                                            );
-                                          }
-                                        } catch (e) {
-                                          if (context.mounted) {
-                                            AppToast.error(
-                                              context,
-                                              ErrorHandler
-                                                  .getUserFriendlyMessage(e),
-                                            );
-                                          }
-                                        } finally {
-                                          if (context.mounted) {
-                                            isResettingChanges.value = false;
-                                          }
-                                        }
-                                      },
-                                style: AdaptiveButtonStyle.plain,
-                                child: isResettingChanges.value
-                                    ? SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          valueColor: AlwaysStoppedAnimation(
-                                            colorScheme.error,
-                                          ),
-                                        ),
-                                      )
-                                    : Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            Icons.refresh_rounded,
-                                            size: 18,
-                                            color: colorScheme.error,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Text(
-                                            context.l10n.reset,
-                                            style: TextStyle(
-                                              color: colorScheme.error,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                );
+              },
+            ),
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 500),
+              curve: Curves.easeOutQuart,
+              left: 32,
+              right: 32,
+              bottom: hasChanges
+                  ? (PlatformInfo.isIOS26OrHigher() ? 100 : 32)
+                  : -100,
+              child: IgnorePointer(
+                ignoring: !hasChanges,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 400),
+                  opacity: hasChanges ? 1.0 : 0.0,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(100),
+                      boxShadow: [
+                        BoxShadow(
+                          color: colorScheme.shadow.withValues(alpha: 0.12),
+                          blurRadius: 32,
+                          offset: const Offset(0, 12),
+                          spreadRadius: -4,
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(100),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surface.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(100),
+                            border: Border.all(
+                              color: colorScheme.outline.withValues(
+                                alpha: 0.08,
                               ),
+                              width: 1,
                             ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: PrimaryAdaptiveButton(
-                                onPressed: isSavingChanges.value ||
-                                        isResettingChanges.value
-                                    ? null
-                                    : () async {
-                                        if (isSavingChanges.value) return;
-                                        isSavingChanges.value = true;
-                                        try {
-                                          if (isPreviewMode) {
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: AdaptiveButton.child(
+                                  onPressed:
+                                      isResettingChanges.value ||
+                                          isSavingChanges.value
+                                      ? null
+                                      : () async {
+                                          if (isResettingChanges.value) return;
+                                          isResettingChanges.value = true;
+                                          try {
+                                            await currentPocketsNotifier
+                                                .revertChanges();
                                             if (context.mounted) {
                                               AppToast.info(
                                                 context,
-                                                context.l10n
-                                                    .previewMockUpdatesApplied,
+                                                context.l10n.budgetUpdated,
                                               );
                                             }
-                                            return;
+                                          } catch (e) {
+                                            if (context.mounted) {
+                                              AppToast.error(
+                                                context,
+                                                ErrorHandler.getUserFriendlyMessage(
+                                                  e,
+                                                ),
+                                              );
+                                            }
+                                          } finally {
+                                            if (context.mounted) {
+                                              isResettingChanges.value = false;
+                                            }
                                           }
-                                          await currentPocketsNotifier
-                                              .saveChanges();
-                                          if (context.mounted) {
-                                            AppToast.success(
-                                              context,
-                                              context.l10n
-                                                  .budgetUpdatedSuccessfully,
-                                            );
-                                          }
-                                        } catch (e) {
-                                          if (context.mounted) {
-                                            AppToast.error(
-                                              context,
-                                              ErrorHandler
-                                                  .getUserFriendlyMessage(e),
-                                            );
-                                          }
-                                        } finally {
-                                          if (context.mounted) {
-                                            isSavingChanges.value = false;
-                                          }
-                                        }
-                                      },
-                                prefixIcon: isSavingChanges.value
-                                    ? SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          valueColor: AlwaysStoppedAnimation(
-                                            colorScheme.primaryForeground,
+                                        },
+                                  style: AdaptiveButtonStyle.plain,
+                                  child: isResettingChanges.value
+                                      ? SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            valueColor: AlwaysStoppedAnimation(
+                                              colorScheme.error,
+                                            ),
                                           ),
+                                        )
+                                      : Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.refresh_rounded,
+                                              size: 18,
+                                              color: colorScheme.error,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              context.l10n.reset,
+                                              style: TextStyle(
+                                                color: colorScheme.error,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      )
-                                    : const Icon(
-                                        Icons.check_rounded,
-                                        size: 18,
-                                      ),
-                                child: Text(context.l10n.save),
+                                ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: PrimaryAdaptiveButton(
+                                  onPressed:
+                                      isSavingChanges.value ||
+                                          isResettingChanges.value
+                                      ? null
+                                      : () async {
+                                          if (isSavingChanges.value) return;
+                                          isSavingChanges.value = true;
+                                          try {
+                                            if (isPreviewMode) {
+                                              if (context.mounted) {
+                                                AppToast.info(
+                                                  context,
+                                                  context
+                                                      .l10n
+                                                      .previewMockUpdatesApplied,
+                                                );
+                                              }
+                                              return;
+                                            }
+                                            await currentPocketsNotifier
+                                                .saveChanges();
+                                            if (context.mounted) {
+                                              AppToast.success(
+                                                context,
+                                                context
+                                                    .l10n
+                                                    .budgetUpdatedSuccessfully,
+                                              );
+                                            }
+                                          } catch (e) {
+                                            if (context.mounted) {
+                                              AppToast.error(
+                                                context,
+                                                ErrorHandler.getUserFriendlyMessage(
+                                                  e,
+                                                ),
+                                              );
+                                            }
+                                          } finally {
+                                            if (context.mounted) {
+                                              isSavingChanges.value = false;
+                                            }
+                                          }
+                                        },
+                                  prefixIcon: isSavingChanges.value
+                                      ? SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            valueColor: AlwaysStoppedAnimation(
+                                              colorScheme.primaryForeground,
+                                            ),
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.check_rounded,
+                                          size: 18,
+                                        ),
+                                  child: Text(context.l10n.save),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -840,10 +910,10 @@ class PocketsPage extends HookConsumerWidget {
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ));
+    );
   }
 }
 
@@ -875,59 +945,65 @@ class _PocketsMonthView extends HookConsumerWidget {
       await pocketsNotifier.refresh();
     }
 
-    final shouldShowEmptyMonthCta = !pocketsState.isLoading &&
+    final shouldShowEmptyMonthCta =
+        !pocketsState.isLoading &&
         pocketsState.error == null &&
         pocketsState.editing.isEmpty &&
         pocketsState.totalBudget == 0;
     final previousSetup =
         pocketsState.editing.isEmpty && !pocketsState.isLoading
-            ? ref.watch(latestPreviousPocketMonthProvider(scopeParams))
-            : const AsyncData<DateTime?>(null);
-    final showCreateFromTemplate = shouldShowEmptyMonthCta &&
+        ? ref.watch(latestPreviousPocketMonthProvider(scopeParams))
+        : const AsyncData<DateTime?>(null);
+    final showCreateFromTemplate =
+        shouldShowEmptyMonthCta &&
         previousSetup.hasValue &&
         previousSetup.valueOrNull == null;
 
     final hasAutoOpenedAiSuggestions = useState(false);
-    final shouldAutoOpenAiSuggestions = isActiveMonth &&
+    final shouldAutoOpenAiSuggestions =
+        isActiveMonth &&
         currentTabIndex == 2 &&
         !pocketsState.isLoading &&
         pocketsState.error == null &&
         pocketsState.editing.isEmpty &&
         previousSetup.valueOrNull != null;
 
-    useEffect(() {
-      if (currentTabIndex != 2) {
-        hasAutoOpenedAiSuggestions.value = false;
-        return null;
-      }
-      if (!shouldAutoOpenAiSuggestions || hasAutoOpenedAiSuggestions.value) {
-        return null;
-      }
-      var cancelled = false;
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (cancelled ||
-            !context.mounted ||
-            ref.read(mainShellTabIndexProvider) != 2 ||
-            ref.read(pocketsProvider(scopeParams)).editing.isNotEmpty) {
-          return;
+    useEffect(
+      () {
+        if (currentTabIndex != 2) {
+          hasAutoOpenedAiSuggestions.value = false;
+          return null;
         }
-        hasAutoOpenedAiSuggestions.value = true;
-        await PocketsAiBudgetIntroSheet.show(
-          context: context,
-          ref: ref,
-          scopeParams: scopeParams,
-          currency: scopeParams.currency?.trim().isNotEmpty == true
-              ? scopeParams.currency!.trim()
-              : pocketsState.currency.trim(),
-        );
-      });
-      return () => cancelled = true;
-    }, [
-      shouldAutoOpenAiSuggestions,
-      currentTabIndex,
-      scopeParams,
-      pocketsState.currency,
-    ]);
+        if (!shouldAutoOpenAiSuggestions || hasAutoOpenedAiSuggestions.value) {
+          return null;
+        }
+        var cancelled = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (cancelled ||
+              !context.mounted ||
+              ref.read(mainShellTabIndexProvider) != 2 ||
+              ref.read(pocketsProvider(scopeParams)).editing.isNotEmpty) {
+            return;
+          }
+          hasAutoOpenedAiSuggestions.value = true;
+          await PocketsAiBudgetIntroSheet.show(
+            context: context,
+            ref: ref,
+            scopeParams: scopeParams,
+            currency: scopeParams.currency?.trim().isNotEmpty == true
+                ? scopeParams.currency!.trim()
+                : pocketsState.currency.trim(),
+          );
+        });
+        return () => cancelled = true;
+      },
+      [
+        shouldAutoOpenAiSuggestions,
+        currentTabIndex,
+        scopeParams,
+        pocketsState.currency,
+      ],
+    );
 
     return RefreshIndicator(
       onRefresh: refresh,
@@ -951,7 +1027,8 @@ class _PocketsMonthView extends HookConsumerWidget {
                 child: showCreateFromTemplate
                     ? Padding(
                         key: ValueKey(
-                            'create_template_banner_${scopeParams.periodMonth?.year}_${scopeParams.periodMonth?.month}'),
+                          'create_template_banner_${scopeParams.periodMonth?.year}_${scopeParams.periodMonth?.month}',
+                        ),
                         padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
                         child: _CreateFromTemplateBanner(
                           colorScheme: colorScheme,
@@ -962,12 +1039,13 @@ class _PocketsMonthView extends HookConsumerWidget {
                               useSafeArea: true,
                               isDismissible: false,
                               enableDrag: true,
-                              backgroundColor:
-                                  colorScheme.surface.withValues(alpha: 0.0),
+                              backgroundColor: colorScheme.surface.withValues(
+                                alpha: 0.0,
+                              ),
                               builder: (context) =>
                                   CreateBudgetFromTemplateSheet(
-                                scopeParams: scopeParams,
-                              ),
+                                    scopeParams: scopeParams,
+                                  ),
                             );
                           },
                         ),
@@ -1001,10 +1079,7 @@ class _PocketsMonthView extends HookConsumerWidget {
 }
 
 class _PocketsMonthPlaceholder extends StatelessWidget {
-  const _PocketsMonthPlaceholder({
-    super.key,
-    required this.colorScheme,
-  });
+  const _PocketsMonthPlaceholder({super.key, required this.colorScheme});
 
   final ColorScheme colorScheme;
 
@@ -1071,9 +1146,7 @@ class _CreateFromTemplateBanner extends StatelessWidget {
         decoration: BoxDecoration(
           color: colorScheme.cardSurface,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: colorScheme.outline.withValues(alpha: 0.1),
-          ),
+          border: Border.all(color: colorScheme.outline.withValues(alpha: 0.1)),
           boxShadow: [
             BoxShadow(
               color: colorScheme.shadow.withValues(alpha: 0.05),
