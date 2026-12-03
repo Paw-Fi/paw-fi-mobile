@@ -407,12 +407,16 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
         }
       }
       final existingCarryCents = rolloverEnabledValue
-          ? (existingEnvelope?.rolloverFromPreviousCents ?? 0)
+          ? (existingEnvelope?.inheritedCarryCents ?? 0)
           : 0;
+      final existingOverride =
+          rolloverEnabledValue ? existingEnvelope?.carryOverrideCents : null;
       final optimisticRolloverBreakdown = calculatePocketRolloverBreakdownCents(
         baseBudgetCents: clampedAmountCents,
         spentCents: ((existingEnvelope?.spent ?? 0) * 100).round(),
-        incomingRolloverCents: existingCarryCents,
+        incomingRolloverCents: existingOverride == null
+            ? existingCarryCents
+            : existingOverride - openingRolloverCentsValue,
         rolloverEnabled: rolloverEnabledValue,
         rolloverNegative: rolloverNegativeValue,
         rolloverCapCents: rolloverCapCentsValue,
@@ -521,6 +525,11 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                 openingRolloverCents: openingRolloverCentsValue,
                 rolloverFromPreviousCents:
                     optimisticRolloverBreakdown.rolloverFromPreviousCents,
+                automaticIncomingCents:
+                    existingEnvelope?.automaticIncomingCents,
+                carryOverrideCents: existingEnvelope?.carryOverrideCents,
+                hasCarryOverrideFields:
+                    existingEnvelope?.hasCarryOverrideFields ?? false,
                 hasRolloverFields: shouldWriteRolloverFields,
                 availableBudgetCents:
                     optimisticRolloverBreakdown.availableBudgetCents,
@@ -554,6 +563,10 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
               openingRolloverCents: openingRolloverCentsValue,
               rolloverFromPreviousCents:
                   optimisticRolloverBreakdown.rolloverFromPreviousCents,
+              automaticIncomingCents: existingEnvelope?.automaticIncomingCents,
+              carryOverrideCents: existingEnvelope?.carryOverrideCents,
+              hasCarryOverrideFields:
+                  existingEnvelope?.hasCarryOverrideFields ?? false,
               hasRolloverFields: shouldWriteRolloverFields,
               availableBudgetCents:
                   optimisticRolloverBreakdown.availableBudgetCents,
@@ -580,6 +593,10 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
               openingRolloverCents: openingRolloverCentsValue,
               rolloverFromPreviousCents:
                   optimisticRolloverBreakdown.rolloverFromPreviousCents,
+              automaticIncomingCents: existingEnvelope?.automaticIncomingCents,
+              carryOverrideCents: existingEnvelope?.carryOverrideCents,
+              hasCarryOverrideFields:
+                  existingEnvelope?.hasCarryOverrideFields ?? false,
               hasRolloverFields: shouldWriteRolloverFields,
               availableBudgetCents:
                   optimisticRolloverBreakdown.availableBudgetCents,
@@ -1577,7 +1594,7 @@ class _RolloverSettingsSection extends StatelessWidget {
                           ),
                           const SizedBox(height: 14),
                           Text(
-                            context.l10n.pocketRolloverMaximumLabel,
+                            context.l10n.pocketNextCycleCarryLimit,
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,

@@ -269,3 +269,20 @@ extension HouseholdGroupInviteL10nX on AppLocalizations {
   String get inviteNeverExpires => 'Never expires';
   String get shareInviteLink => 'Share link';
 }
+
+/// English fallback until these translation-catalog entries are exported.
+extension PocketCarryL10n on AppLocalizations {
+  String get pocketEditCurrentCarry => 'Edit this month’s carry-over';
+  String get pocketCarryThisCycle => 'Carry-over this month';
+  String get pocketCarryUseAutomatic => 'Use automatic amount';
+  String get pocketCarryInvalidAmount =>
+      'Enter an amount with up to two decimal places.';
+  String get pocketCarryPendingSync =>
+      'Carry-over saved on this device. Waiting to sync.';
+  String get pocketCarrySaveFailed =>
+      'Could not save this carry-over. Reopen the Pocket to check the latest amount.';
+  String get pocketCarryManualAdjustment => 'Manual carry-over adjustment';
+  String get pocketNextCycleCarryLimit => 'Next month’s carry-over limit';
+  String pocketCarryRemainingPreview(String amount) =>
+      'Remaining after the edit: $amount';
+}

@@ -4141,6 +4141,32 @@ class MonekoDatabase {
     );
   }
 
+  /// Build a replacement against the exact durable occupant of this slot.
+  /// A concurrent editor cannot lose another Pocket's pending change between
+  /// reading the preceding intent and writing its replacement.
+  Future<Map<String, dynamic>> enqueuePocketMonthMutation({
+    required String clientMutationId,
+    required String entityId,
+    required Map<String, dynamic> Function(List<LocalMutationOutboxData>) build,
+  }) async {
+    late Map<String, dynamic> payload;
+    _runInTransaction(() {
+      final rows = _db.select(
+        'SELECT * FROM local_mutation_outbox WHERE client_mutation_id = ?',
+        [clientMutationId],
+      );
+      payload = build(rows.map(_mutationFromRow).toList(growable: false));
+      _enqueueMutationRow(
+        clientMutationId: clientMutationId,
+        entityType: 'pockets_month',
+        entityId: entityId,
+        operation: 'save_pockets_month',
+        payload: payload,
+      );
+    });
+    return payload;
+  }
+
   Future<void> saveCategoryRemapPreference({
     required String userId,
     required String fromCategory,

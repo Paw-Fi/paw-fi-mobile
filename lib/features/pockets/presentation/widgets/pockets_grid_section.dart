@@ -686,15 +686,17 @@ class PocketsGridSection extends HookConsumerWidget {
                         if (isAddTile) {
                           return KeyedSubtree(
                             key: const ValueKey('add_button'),
-                            child: trackPocketPointer(AddEnvelopeCard(
-                              colorScheme: colorScheme,
-                              onTap: openAddPocketSheet,
-                              isEnabled: canAddPocket,
-                              onDisabledTap: () => AppToast.info(
-                                context,
-                                context.l10n.pleaseSetMonthlyBudgetFirst,
+                            child: trackPocketPointer(
+                              AddEnvelopeCard(
+                                colorScheme: colorScheme,
+                                onTap: openAddPocketSheet,
+                                isEnabled: canAddPocket,
+                                onDisabledTap: () => AppToast.info(
+                                  context,
+                                  context.l10n.pleaseSetMonthlyBudgetFirst,
+                                ),
                               ),
-                            )),
+                            ),
                           );
                         }
 
@@ -713,24 +715,26 @@ class PocketsGridSection extends HookConsumerWidget {
                               ),
                             );
                           },
-                          child: trackPocketPointer(PocketCard(
-                            pocket: pocket,
-                            currency: pocket.currency,
-                            colorScheme: colorScheme,
-                            totalBudget: totalBudget,
-                            envelopeMode: true,
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (context) => PocketDetailsPage(
-                                    pocketId: pocket.id,
-                                    scopeParams: scopeParams,
+                          child: trackPocketPointer(
+                            PocketCard(
+                              pocket: pocket,
+                              currency: pocket.currency,
+                              colorScheme: colorScheme,
+                              totalBudget: totalBudget,
+                              envelopeMode: true,
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (context) => PocketDetailsPage(
+                                      pocketId: pocket.id,
+                                      scopeParams: scopeParams,
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
-                            isSkeleton: isLoading,
-                          )),
+                                );
+                              },
+                              isSkeleton: isLoading,
+                            ),
+                          ),
                         );
                       },
                     )
@@ -762,15 +766,17 @@ class PocketsGridSection extends HookConsumerWidget {
                           return Padding(
                             key: const ValueKey('add_button'),
                             padding: const EdgeInsets.only(bottom: 16),
-                            child: trackPocketPointer(AddEnvelopeListTile(
-                              colorScheme: colorScheme,
-                              onTap: openAddPocketSheet,
-                              isEnabled: canAddPocket,
-                              onDisabledTap: () => AppToast.info(
-                                context,
-                                context.l10n.pleaseSetMonthlyBudgetFirst,
+                            child: trackPocketPointer(
+                              AddEnvelopeListTile(
+                                colorScheme: colorScheme,
+                                onTap: openAddPocketSheet,
+                                isEnabled: canAddPocket,
+                                onDisabledTap: () => AppToast.info(
+                                  context,
+                                  context.l10n.pleaseSetMonthlyBudgetFirst,
+                                ),
                               ),
-                            )),
+                            ),
                           );
                         }
 
@@ -791,22 +797,24 @@ class PocketsGridSection extends HookConsumerWidget {
                           },
                           child: Padding(
                             padding: const EdgeInsets.only(bottom: 8),
-                            child: trackPocketPointer(PocketListTile(
-                              pocket: pocket,
-                              currency: pocket.currency,
-                              colorScheme: colorScheme,
-                              totalBudget: totalBudget,
-                              onTap: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (context) => PocketDetailsPage(
-                                      pocketId: pocket.id,
-                                      scopeParams: scopeParams,
+                            child: trackPocketPointer(
+                              PocketListTile(
+                                pocket: pocket,
+                                currency: pocket.currency,
+                                colorScheme: colorScheme,
+                                totalBudget: totalBudget,
+                                onTap: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (context) => PocketDetailsPage(
+                                        pocketId: pocket.id,
+                                        scopeParams: scopeParams,
+                                      ),
                                     ),
-                                  ),
-                                );
-                              },
-                            )),
+                                  );
+                                },
+                              ),
+                            ),
                           ),
                         );
                       },
@@ -867,8 +875,7 @@ class _RolloverSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final totalCarryCents = pockets.fold<int>(
       0,
-      (sum, pocket) =>
-          sum + pocket.rolloverFromPreviousCents + pocket.openingRolloverCents,
+      (sum, pocket) => sum + pocket.effectiveCarryCents,
     );
 
     if (totalCarryCents == 0) return const SizedBox.shrink();
@@ -956,8 +963,7 @@ class _RolloverSummarySheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final totalCarryCents = pockets.fold<int>(
       0,
-      (sum, pocket) =>
-          sum + pocket.rolloverFromPreviousCents + pocket.openingRolloverCents,
+      (sum, pocket) => sum + pocket.effectiveCarryCents,
     );
 
     return DraggableScrollableSheet(
@@ -1057,8 +1063,7 @@ class _RolloverSummaryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final carryCents =
-        pocket.rolloverFromPreviousCents + pocket.openingRolloverCents;
+    final carryCents = pocket.effectiveCarryCents;
 
     return Material(
       color: colorScheme.surface.withValues(alpha: 0.0),

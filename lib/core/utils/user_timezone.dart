@@ -3,6 +3,10 @@ export 'calendar_date.dart';
 import 'dart:developer' as developer;
 
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:timezone/timezone.dart' as timezone;
+
+bool _profileTimezonesInitialized = false;
 
 String currentDeviceTimezoneOffsetLabel() {
   final offset = DateTime.now().timeZoneOffset;
@@ -71,6 +75,27 @@ int effectiveOffsetMinutes({required String? preferredTimezone, DateTime? at}) {
   final parsed = tryParseTimezoneOffsetMinutes(preferredTimezone?.trim() ?? '');
   if (parsed != null) return parsed;
   return (at ?? DateTime.now()).toLocal().timeZoneOffset.inMinutes;
+}
+
+/// Profile wall time for financial cycle decisions made by the server.
+/// Missing or unknown profile zones use the server's UTC fallback.
+DateTime profileFinancialWallTime({
+  required DateTime instant,
+  required String? preferredTimezone,
+}) {
+  final utc = instant.toUtc();
+  final zone = preferredTimezone?.trim() ?? '';
+  if (zone.isEmpty) return utc;
+
+  final offset = tryParseTimezoneOffsetMinutes(zone);
+  if (offset != null) return utc.add(Duration(minutes: offset));
+
+  if (!_profileTimezonesInitialized) {
+    timezone_data.initializeTimeZones();
+    _profileTimezonesInitialized = true;
+  }
+  final location = timezone.timeZoneDatabase.locations[zone];
+  return location == null ? utc : timezone.TZDateTime.from(utc, location);
 }
 
 DateTime effectiveNow({required String? preferredTimezone}) {

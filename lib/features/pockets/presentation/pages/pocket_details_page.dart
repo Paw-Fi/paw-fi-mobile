@@ -7,6 +7,8 @@ import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/features/pockets/presentation/widgets/edit_pocket_carry_sheet.dart';
+import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
@@ -81,26 +83,32 @@ class PocketDetailsPage extends HookConsumerWidget {
         transaction.id: transaction,
     };
 
-    useEffect(() {
-      if (!shouldLoadRecurringTransactions ||
-          recurringTransactionsState.hasLoadedOnce) {
-        return null;
-      }
+    useEffect(
+      () {
+        if (!shouldLoadRecurringTransactions ||
+            recurringTransactionsState.hasLoadedOnce) {
+          return null;
+        }
 
-      Future.microtask(() {
-        if (!context.mounted) return;
-        ref
-            .read(recurringTransactionsProvider(recurringScopeHouseholdId)
-                .notifier)
-            .loadRecurringTransactions(currentUserId);
-      });
-      return null;
-    }, [
-      shouldLoadRecurringTransactions,
-      recurringTransactionsState.hasLoadedOnce,
-      recurringScopeHouseholdId,
-      currentUserId,
-    ]);
+        Future.microtask(() {
+          if (!context.mounted) return;
+          ref
+              .read(
+                recurringTransactionsProvider(
+                  recurringScopeHouseholdId,
+                ).notifier,
+              )
+              .loadRecurringTransactions(currentUserId);
+        });
+        return null;
+      },
+      [
+        shouldLoadRecurringTransactions,
+        recurringTransactionsState.hasLoadedOnce,
+        recurringScopeHouseholdId,
+        currentUserId,
+      ],
+    );
 
     // If state is loading (e.g., after invalidation), show loading indicator
     if (state.isLoading && state.editing.isEmpty && state.saved.isEmpty) {
@@ -117,46 +125,90 @@ class PocketDetailsPage extends HookConsumerWidget {
     // If pocket not found, show error screen
     if (pocket == null) {
       return StatusBarOverlayRegion(
-          child: AdaptiveScaffold(
-        appBar: AdaptiveAppBar(title: context.l10n.pocketNotFound),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.error_outline,
-                  size: 64,
-                  color: colorScheme.error,
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  context.l10n.pocketNotFound,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.foreground,
+        child: AdaptiveScaffold(
+          appBar: AdaptiveAppBar(title: context.l10n.pocketNotFound),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.error_outline, size: 64, color: colorScheme.error),
+                  const SizedBox(height: 16),
+                  Text(
+                    context.l10n.pocketNotFound,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.foreground,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  context.l10n.pocketNotFoundDescription,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: colorScheme.mutedForeground,
+                  const SizedBox(height: 8),
+                  Text(
+                    context.l10n.pocketNotFoundDescription,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: colorScheme.mutedForeground,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(context.l10n.goBack),
-                ),
-              ],
+                  const SizedBox(height: 24),
+                  ElevatedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(context.l10n.goBack),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ));
+      );
+    }
+
+    final activeCycleStart = financialCycleStartForDate(
+      ref.watch(pocketWallClockProvider)(),
+      startDay: scopeParams.normalizedFinancialMonthStartDay,
+    );
+    final writeScope = scopeParams.normalizedSelectedCurrencies == null
+        ? scopeParams
+        : scopeParams.copyWith(
+            currency: pocket.currency,
+            selectedCurrencies: const [],
+            periodMonth: state.periodMonth,
+            isBootstrapCurrency: false,
+          );
+    final writeState = writeScope == scopeParams
+        ? state
+        : ref.watch(pocketsProvider(writeScope));
+    final writePocket = _findPocket(writeState, pocketId);
+    final canEditCarry = state.periodMonth == activeCycleStart &&
+        writeState.periodMonth == activeCycleStart &&
+        writePocket?.automaticIncomingCents != null &&
+        writeState.serverRevision != null &&
+        !writeState.hasChanges;
+
+    void openCarryEditor() {
+      final nextCycleStart = nextFinancialCycleStart(
+        activeCycleStart,
+        startDay: scopeParams.normalizedFinancialMonthStartDay,
+      );
+      EditPocketCarrySheet.show(
+        context,
+        pocket: writePocket!,
+        periodStart: activeCycleStart,
+        periodEnd: DateTime(
+          nextCycleStart.year,
+          nextCycleStart.month,
+          nextCycleStart.day - 1,
+        ),
+        onSave: (cents) async {
+          if (!context.mounted || ref.read(authProvider).uid != currentUserId) {
+            throw StateError('The Pocket editor must reload before saving');
+          }
+          await ref
+              .read(pocketsProvider(writeScope).notifier)
+              .saveCurrentCarryOverride(pocketId: pocketId, cents: cents);
+        },
+      );
     }
 
     final totalBudget = state.totalBudget;
@@ -244,35 +296,31 @@ class PocketDetailsPage extends HookConsumerWidget {
               buildFeedQuery(detailsData.linkedCategories),
             ),
           );
-    final detailTransactions = useMemoized(
-      () {
-        final data = detailsData;
-        if (data == null) {
-          return const <ExpenseEntry>[];
-        }
-        return data.transactions.map(ExpenseEntry.fromJson).toList(
-              growable: false,
-            );
-      },
-      [detailsData],
-    );
-    final aggregateDetailTransactions = useMemoized(
-      () {
-        final data = detailsData;
-        if (data == null) {
-          return const <ExpenseEntry>[];
-        }
-        return data.aggregateTransactions.map(ExpenseEntry.fromJson).toList(
-              growable: false,
-            );
-      },
-      [detailsData],
-    );
+    final detailTransactions = useMemoized(() {
+      final data = detailsData;
+      if (data == null) {
+        return const <ExpenseEntry>[];
+      }
+      return data.transactions
+          .map(ExpenseEntry.fromJson)
+          .toList(growable: false);
+    }, [detailsData]);
+    final aggregateDetailTransactions = useMemoized(() {
+      final data = detailsData;
+      if (data == null) {
+        return const <ExpenseEntry>[];
+      }
+      return data.aggregateTransactions
+          .map(ExpenseEntry.fromJson)
+          .toList(growable: false);
+    }, [detailsData]);
     final feedTransactions = activeFeedState?.items ?? const <ExpenseEntry>[];
-    final feedTransactionsSignature =
-        groupedTransactionEntriesSignature(feedTransactions);
-    final detailTransactionsSignature =
-        groupedTransactionEntriesSignature(detailTransactions);
+    final feedTransactionsSignature = groupedTransactionEntriesSignature(
+      feedTransactions,
+    );
+    final detailTransactionsSignature = groupedTransactionEntriesSignature(
+      detailTransactions,
+    );
     final visibleTransactions = useMemoized(
       () => _mergePocketDetailTransactions(
         feedTransactions: feedTransactions,
@@ -721,7 +769,37 @@ class PocketDetailsPage extends HookConsumerWidget {
                                   currency: effectiveCurrency,
                                   detailsData: detailsData,
                                 ),
+                                if (canEditCarry)
+                                  PrimaryAdaptiveButton.outlined(
+                                    onPressed: openCarryEditor,
+                                    child: Text(
+                                      context.l10n.pocketEditCurrentCarry,
+                                    ),
+                                  ),
                               ],
+                              AnimatedSize(
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 180),
+                                alignment: AlignmentDirectional.topStart,
+                                child: writeState.pendingCarryPocketIds
+                                        .contains(pocketId)
+                                    ? Semantics(
+                                        liveRegion: true,
+                                        child: Text(
+                                          context.l10n.pocketCarryPendingSync,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color:
+                                                    colorScheme.mutedForeground,
+                                              ),
+                                        ),
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
                               _StatsGrid(
                                 spent: pocket.spent,
                                 dailyAverage: detailsData.dailyAverage,
@@ -944,8 +1022,7 @@ bool shouldShowPocketRolloverActivity(
   PocketEnvelope pocket,
   PocketRolloverBreakdown? breakdown,
 ) {
-  final rolloverAdjustmentCents =
-      pocket.rolloverFromPreviousCents + pocket.openingRolloverCents;
+  final rolloverAdjustmentCents = pocket.effectiveCarryCents;
   final preview = breakdown?.nextMonthPreview;
 
   return pocket.rolloverEnabled ||
@@ -974,8 +1051,7 @@ class _RolloverSummaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final rolloverAdjustmentCents =
-        pocket.rolloverFromPreviousCents + pocket.openingRolloverCents;
+    final rolloverAdjustmentCents = pocket.effectiveCarryCents;
 
     if (!shouldShowPocketRolloverActivity(
       pocket,
@@ -1164,8 +1240,7 @@ class _BudgetBreakdownCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
-    final rolloverAdjustmentCents =
-        pocket.rolloverFromPreviousCents + pocket.openingRolloverCents;
+    final rolloverAdjustmentCents = pocket.effectiveCarryCents;
 
     return Container(
       padding: const EdgeInsets.all(24),
@@ -1337,14 +1412,23 @@ class _RolloverActivityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final rows = <Widget>[
-      if (pocket.rolloverFromPreviousCents != 0)
+      if (pocket.inheritedCarryCents != 0)
         _ActivityRow(
           label: context.l10n.pocketRolloverCarryOverFromPreviousMonthLabel,
-          valueCents: pocket.rolloverFromPreviousCents,
+          valueCents: pocket.inheritedCarryCents,
           currency: currency,
-          valueColor: pocket.rolloverFromPreviousCents < 0
+          valueColor: pocket.inheritedCarryCents < 0
               ? colorScheme.error
               : colorScheme.success,
+        ),
+      if (pocket.carryOverrideCents != null && pocket.rolloverEnabled)
+        _ActivityRow(
+          label: context.l10n.pocketCarryManualAdjustment,
+          valueCents: pocket.effectiveCarryCents -
+              pocket.inheritedCarryCents -
+              pocket.openingRolloverCents,
+          currency: currency,
+          valueColor: colorScheme.foreground,
         ),
       if (pocket.openingRolloverCents != 0)
         _ActivityRow(
@@ -1420,6 +1504,15 @@ class RolloverContributionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final rows = breakdown.explanationRows;
+    final showInheritedTotal =
+        rows.isEmpty && breakdown.totalIncomingRolloverCents != 0;
+    final showOpeningTotal =
+        rows.isEmpty && breakdown.openingRolloverCents != 0;
+    final showEmpty = rows.isEmpty &&
+        !showInheritedTotal &&
+        !showOpeningTotal &&
+        breakdown.carryOverrideCents == null &&
+        breakdown.currentRolloverTotalCents == 0;
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 220),
@@ -1479,7 +1572,31 @@ class RolloverContributionCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 32),
-            if (rows.isEmpty)
+            if (showInheritedTotal)
+              _ActivityRow(
+                label:
+                    context.l10n.pocketRolloverCarryOverFromPreviousMonthLabel,
+                valueCents: breakdown.totalIncomingRolloverCents,
+                currency: currency,
+                valueColor: colorScheme.foreground,
+              ),
+            if (showOpeningTotal)
+              _ActivityRow(
+                label: context.l10n.pocketRolloverOpeningLabel,
+                valueCents: breakdown.openingRolloverCents,
+                currency: currency,
+                valueColor: colorScheme.foreground,
+              ),
+            if (breakdown.carryOverrideCents != null)
+              _ActivityRow(
+                label: context.l10n.pocketCarryManualAdjustment,
+                valueCents: breakdown.carryOverrideCents! -
+                    breakdown.totalIncomingRolloverCents -
+                    breakdown.openingRolloverCents,
+                currency: currency,
+                valueColor: colorScheme.foreground,
+              ),
+            if (showEmpty)
               Text(
                 context.l10n.pocketRolloverContributionEmpty,
                 style: TextStyle(
@@ -1670,20 +1787,25 @@ class _NextRolloverPreviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final preview = breakdown?.nextMonthPreview;
-    final rawCarryCents = preview?.rawCarryCents ?? pocket.remainingCents;
-    final nextCarryCents = preview?.carryCents ??
-        (rawCarryCents < 0 && !pocket.rolloverNegative
-            ? 0
-            : (pocket.rolloverCapCents != null && rawCarryCents > 0
-                ? rawCarryCents.clamp(0, pocket.rolloverCapCents!).toInt()
-                : rawCarryCents));
-    final wasCapped = preview?.hasCapAdjustment == true ||
-        (pocket.rolloverCapCents != null &&
-            rawCarryCents > pocket.rolloverCapCents!);
+    final currentBreakdown = breakdown;
+    final preview = currentBreakdown?.nextMonthPreview;
+    final carryDifference = currentBreakdown == null
+        ? 0
+        : pocket.effectiveCarryCents -
+            currentBreakdown.currentRolloverTotalCents;
+    final rawCarryCents = preview == null
+        ? pocket.remainingCents
+        : preview.rawCarryCents + carryDifference;
+    final dropsOverspending = rawCarryCents < 0 && !pocket.rolloverNegative;
+    final cap = pocket.rolloverCapCents;
+    final wasCapped = cap != null && rawCarryCents > cap;
+    final nextCarryCents = dropsOverspending
+        ? 0
+        : wasCapped
+            ? cap
+            : rawCarryCents;
 
-    final description = preview?.hasDroppedNegative == true ||
-            (rawCarryCents < 0 && !pocket.rolloverNegative)
+    final description = dropsOverspending
         ? context.l10n.pocketRolloverNegativeNotCarriedDescription
         : wasCapped
             ? context.l10n.pocketRolloverCapLimitedDescription
@@ -1818,10 +1940,7 @@ class _RolloverHistoryChart extends StatelessWidget {
 
     double maxY = 0;
     for (final month in history) {
-      final available = (month.baseBudgetCents +
-              month.rolloverFromPreviousCents +
-              month.openingRolloverCents) /
-          100.0;
+      final available = month.availableBudgetCents / 100.0;
       final spent = month.spentCents / 100.0;
       if (available > maxY) maxY = available;
       if (spent > maxY) maxY = spent;
@@ -1890,8 +2009,7 @@ class _RolloverHistoryChart extends StatelessWidget {
                       BorderSide(color: colorScheme.border, width: 1),
                   getTooltipItem: (group, groupIndex, rod, rodIndex) {
                     final month = history[groupIndex];
-                    final rolloverCents = month.rolloverFromPreviousCents +
-                        month.openingRolloverCents;
+                    final rolloverCents = month.effectiveCarryCents;
 
                     final baseFormatted = _formatLocalizedCurrency(
                         context, month.baseBudgetCents / 100.0, currency);
@@ -1953,10 +2071,8 @@ class _RolloverHistoryChart extends StatelessWidget {
               ),
               barGroups: List.generate(history.length, (index) {
                 final month = history[index];
-                final available = (month.baseBudgetCents +
-                        month.rolloverFromPreviousCents +
-                        month.openingRolloverCents) /
-                    100.0;
+                final available =
+                    (month.baseBudgetCents + month.effectiveCarryCents) / 100.0;
                 final spent = month.spentCents / 100.0;
 
                 final safeAvailable = available < 0 ? 0.0 : available;

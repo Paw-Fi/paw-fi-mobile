@@ -5,7 +5,6 @@ import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/core/utils/financial_period.dart';
-import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
@@ -108,6 +107,7 @@ final pocketDetailsProvider =
   // visibly stale while the confirmation sheet has already closed.
   ref.watch(transactionsFeedRefreshSignalProvider);
   ref.watch(dashboardRefreshSignalProvider);
+  ref.watch(pocketsRefreshSignalProvider);
   final authUser = ref.read(authProvider);
   final periodSelection = ref.read(periodFilterProvider);
   final selectedCurrency =
@@ -124,6 +124,7 @@ final pocketDetailsProvider =
       );
   final financialMonthStartDay =
       params.scopeParams.normalizedFinancialMonthStartDay;
+  final userNow = ref.watch(pocketWallClockProvider)();
   final monthStart = params.scopeParams.periodMonth != null
       ? financialCycleStartForDate(
           params.scopeParams.periodMonth!,
@@ -131,6 +132,7 @@ final pocketDetailsProvider =
         )
       : resolvePeriodDateRange(
           periodSelection,
+          now: userNow,
           financialMonthStartDay: financialMonthStartDay,
         ).start;
   final monthEnd = nextFinancialCycleStart(
@@ -249,9 +251,6 @@ final pocketDetailsProvider =
       .where((expense) => expense.effectiveSpendingMultiplier != 0)
       .toList(growable: false);
 
-  final preferredTimezone =
-      ref.read(analyticsProvider).contact?.preferredTimezone;
-  final userNow = effectiveNow(preferredTimezone: preferredTimezone);
   // CRITICAL: mirror the main pockets calculation here.
   // STRICT REQUIREMENT: pocket details must include the same month-by-month
   // recurring projection as the pocket totals, or the detail list/insights
@@ -504,8 +503,11 @@ Future<List<PocketRolloverHistoryMonth>> _fetchPocketRolloverHistory({
     return PocketRolloverHistoryMonth(
       periodMonth: DateTime.parse(data['period_month'].toString()),
       baseBudgetCents: (data['base_budget_cents'] as num?)?.toInt() ?? 0,
-      rolloverFromPreviousCents:
-          (data['rollover_from_previous_cents'] as num?)?.toInt() ?? 0,
+      rolloverFromPreviousCents: ((data['automatic_incoming_cents'] ??
+                  data['rollover_from_previous_cents']) as num?)
+              ?.toInt() ??
+          0,
+      carryOverrideCents: (data['carry_override_cents'] as num?)?.toInt(),
       openingRolloverCents:
           (data['opening_rollover_cents'] as num?)?.toInt() ?? 0,
       availableBudgetCents:

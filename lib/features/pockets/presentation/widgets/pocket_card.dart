@@ -62,8 +62,7 @@ class PocketCard extends StatelessWidget {
     final limitNormalized = double.parse(formatAmount(limit));
     final limitLocalized = formatLocalizedNumber(context, limitNormalized);
     final limitDisplay = '$currencySymbol$limitLocalized';
-    final rolloverAdjustmentCents =
-        pocket.rolloverFromPreviousCents + pocket.openingRolloverCents;
+    final rolloverAdjustmentCents = pocket.effectiveCarryCents;
     final rolloverBadgeText = pocket.hasRolloverBreakdown
         ? context.l10n.pocketRolloverCarryOverBadge(
             _formatSignedCurrencyCents(

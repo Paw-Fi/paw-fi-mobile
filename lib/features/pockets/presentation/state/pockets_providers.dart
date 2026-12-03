@@ -17,6 +17,8 @@ import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/financial_period.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
@@ -33,6 +35,14 @@ import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+
+final pocketWallClockProvider = Provider<DateTime Function()>((ref) {
+  final preferredTimezone = ref.watch(appPreferredTimezoneProvider);
+  return () => profileFinancialWallTime(
+        instant: DateTime.now(),
+        preferredTimezone: preferredTimezone,
+      );
+});
 
 const rolloverBackendUnavailableMessage =
     'Pocket rollover is not available until the app backend is updated.';
@@ -109,7 +119,7 @@ PocketRolloverBreakdownCents calculatePocketRolloverBreakdownCents({
   required int? rolloverCapCents,
 }) {
   final sanitizedBase = math.max(0, baseBudgetCents);
-  final sanitizedSpent = math.max(0, spentCents);
+  final signedSpent = spentCents;
   final sanitizedOpening = rolloverEnabled ? openingRolloverCents : 0;
   final sanitizedIncoming = rolloverEnabled ? incomingRolloverCents : 0;
   final positiveCap =
@@ -121,13 +131,13 @@ PocketRolloverBreakdownCents calculatePocketRolloverBreakdownCents({
   }
 
   if (!rolloverEnabled) {
-    final remaining = sanitizedBase - sanitizedSpent;
+    final remaining = sanitizedBase - signedSpent;
     return PocketRolloverBreakdownCents(
       baseBudgetCents: sanitizedBase,
       rolloverFromPreviousCents: 0,
       openingRolloverCents: 0,
       availableBudgetCents: sanitizedBase,
-      spentCents: sanitizedSpent,
+      spentCents: signedSpent,
       remainingCents: remaining,
       carryToNextPeriodCents: 0,
     );
@@ -135,7 +145,7 @@ PocketRolloverBreakdownCents calculatePocketRolloverBreakdownCents({
 
   final incoming = sanitizedIncoming;
   final available = sanitizedBase + incoming + sanitizedOpening;
-  final remaining = available - sanitizedSpent;
+  final remaining = available - signedSpent;
   final carry =
       remaining < 0 && !rolloverNegative ? 0 : cappedPositive(remaining);
 
@@ -144,7 +154,7 @@ PocketRolloverBreakdownCents calculatePocketRolloverBreakdownCents({
     rolloverFromPreviousCents: incoming,
     openingRolloverCents: sanitizedOpening,
     availableBudgetCents: available,
-    spentCents: sanitizedSpent,
+    spentCents: signedSpent,
     remainingCents: remaining,
     carryToNextPeriodCents: carry,
   );
@@ -1772,28 +1782,32 @@ Map<String, dynamic> buildPocketsMonthMutationPayload({
         .toSet()
         .toList(growable: false),
     'pockets': pockets
-        .map((pocket) => {
-              'id': pocket.id,
-              'name': pocket.name,
-              'budgetAmountCents': pocket.budgetAmountCents,
-              'currency': pocket.currency,
-              'icon': pocket.icon,
-              'color': pocket.color,
-              'logoUrl': pocket.logoUrl,
-              if (pocket.hasRolloverFields) ...{
-                if (pocket.rolloverGroupId != null)
-                  'rolloverGroupId': pocket.rolloverGroupId,
-                'rolloverEnabled': pocket.rolloverEnabled,
-                'rolloverNegative': pocket.rolloverNegative,
-                'rolloverCapCents': pocket.rolloverCapCents,
-                'openingRolloverCents': pocket.openingRolloverCents,
-              },
-              'categories': (envelopeCategories[pocket.id] ?? const <String>[])
-                  .map((category) => category.trim().toLowerCase())
-                  .where((category) => category.isNotEmpty)
-                  .toSet()
-                  .toList(growable: false),
-            })
+        .map(
+          (pocket) => {
+            'id': pocket.id,
+            'name': pocket.name,
+            if (pocket.hasCarryOverrideFields)
+              'carryOverrideCents': pocket.carryOverrideCents,
+            'budgetAmountCents': pocket.budgetAmountCents,
+            'currency': pocket.currency,
+            'icon': pocket.icon,
+            'color': pocket.color,
+            'logoUrl': pocket.logoUrl,
+            if (pocket.hasRolloverFields) ...{
+              if (pocket.rolloverGroupId != null)
+                'rolloverGroupId': pocket.rolloverGroupId,
+              'rolloverEnabled': pocket.rolloverEnabled,
+              'rolloverNegative': pocket.rolloverNegative,
+              'rolloverCapCents': pocket.rolloverCapCents,
+              'openingRolloverCents': pocket.openingRolloverCents,
+            },
+            'categories': (envelopeCategories[pocket.id] ?? const <String>[])
+                .map((category) => category.trim().toLowerCase())
+                .where((category) => category.isNotEmpty)
+                .toSet()
+                .toList(growable: false),
+          },
+        )
         .toList(growable: false),
   };
 }
@@ -1808,6 +1822,25 @@ Map<String, dynamic> buildPocketsMonthMutationPayload({
   required String? householdId,
 }) {
   final deletedIds = deletedPocketIds.map((value) => value.toString()).toSet();
+  if (rawPockets.isNotEmpty &&
+      rawPockets.every((row) =>
+          row is Map &&
+          row.containsKey('carryOverrideCents') &&
+          !row.containsKey('budgetAmountCents'))) {
+    final overrides = <String, int?>{
+      for (final row in rawPockets.cast<Map>())
+        row['id'] as String: (row['carryOverrideCents'] as num?)?.toInt(),
+    };
+    return (
+      pockets: [
+        for (final pocket in current.saved)
+          overrides.containsKey(pocket.id)
+              ? pocket.withCarryOverride(overrides[pocket.id])
+              : pocket,
+      ],
+      categories: current.envelopeCategories,
+    );
+  }
   final currentById = <String, PocketEnvelope>{
     for (final pocket in current.saved) pocket.id: pocket,
   };
@@ -1834,7 +1867,8 @@ Map<String, dynamic> buildPocketsMonthMutationPayload({
     final currency = item['currency']?.toString().toUpperCase() ??
         current.currency.toUpperCase();
     if (currency != current.currency.toUpperCase()) continue;
-    pockets.add(PocketEnvelope(
+    final hasOverride = item.containsKey('carryOverrideCents');
+    final draft = PocketEnvelope(
       id: id,
       name: name,
       budgetAmountCents: (item['budgetAmountCents'] as num?)?.toInt() ?? 0,
@@ -1867,8 +1901,20 @@ Map<String, dynamic> buildPocketsMonthMutationPayload({
           : existing?.openingRolloverCents ?? 0,
       hasRolloverFields: item.containsKey('rolloverEnabled') ||
           existing?.hasRolloverFields == true,
+      rolloverFromPreviousCents: existing?.rolloverFromPreviousCents ?? 0,
+      automaticIncomingCents: existing?.automaticIncomingCents,
+      carryOverrideCents: hasOverride
+          ? (item['carryOverrideCents'] as num?)?.toInt()
+          : existing?.carryOverrideCents,
+      hasCarryOverrideFields:
+          hasOverride || existing?.hasCarryOverrideFields == true,
       lastUpdated: existing?.lastUpdated ?? DateTime.now(),
-    ));
+    );
+    pockets.add(
+      draft.hasCarryOverrideFields
+          ? draft.withCarryOverride(draft.carryOverrideCents)
+          : draft,
+    );
     final rawCategories = item['categories'];
     if (rawCategories is List) {
       final incomingCategories = rawCategories
@@ -1912,7 +1958,7 @@ Future<bool> reconcilePocketsMonthWriteResult({
       !const {
         localMutationStatusQueued,
         localMutationStatusFailed,
-        localMutationStatusSyncing
+        localMutationStatusSyncing,
       }.contains(current.status)) {
     return false;
   }
@@ -2001,6 +2047,7 @@ class PocketsState {
     this.savedEnvelopeCategories = const {},
     this.localOverlayExpenseIds = const {},
     this.reviewMutations = const [],
+    this.pendingCarryPocketIds = const {},
   });
 
   final bool isLoading;
@@ -2026,6 +2073,7 @@ class PocketsState {
   final Map<String, List<String>> savedEnvelopeCategories;
   final Set<String> localOverlayExpenseIds;
   final List<LocalMutationOutboxData> reviewMutations;
+  final Set<String> pendingCarryPocketIds;
 
   bool get hasChanges {
     // Check if budget has changed
@@ -2094,6 +2142,7 @@ class PocketsState {
     Map<String, List<String>>? savedEnvelopeCategories,
     Set<String>? localOverlayExpenseIds,
     List<LocalMutationOutboxData>? reviewMutations,
+    Set<String>? pendingCarryPocketIds,
     bool clearError = false,
   }) {
     return PocketsState(
@@ -2104,6 +2153,8 @@ class PocketsState {
       budgetId: budgetId ?? this.budgetId,
       serverRevision: serverRevision ?? this.serverRevision,
       reviewMutations: reviewMutations ?? this.reviewMutations,
+      pendingCarryPocketIds:
+          pendingCarryPocketIds ?? this.pendingCarryPocketIds,
       periodMonth: periodMonth ?? this.periodMonth,
       financialMonthStartDay: normalizeFinancialMonthStartDay(
         financialMonthStartDay ?? this.financialMonthStartDay,
@@ -2326,7 +2377,8 @@ bool _pocketHasUserEditableChanges(
           saved.rolloverEnabled != editing.rolloverEnabled ||
           saved.rolloverNegative != editing.rolloverNegative ||
           saved.rolloverCapCents != editing.rolloverCapCents ||
-          saved.openingRolloverCents != editing.openingRolloverCents
+          saved.openingRolloverCents != editing.openingRolloverCents ||
+          saved.carryOverrideCents != editing.carryOverrideCents
       : false;
 
   return saved.id != editing.id ||
@@ -2818,23 +2870,68 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   }) async {
     final database = await ref.read(localDatabaseProvider.future);
     final mutations = await database.getOutboxMutations();
-    return base.copyWith(
-        reviewMutations: mutations.where((mutation) {
-      if (mutation.status != localMutationStatusNeedsReview ||
-          mutation.operation != 'save_pockets_month') {
-        return false;
-      }
+    final carryOverrides = <String, int?>{};
+    final reviewMutations = <LocalMutationOutboxData>[];
+    for (final mutation in mutations) {
+      if (mutation.operation != 'save_pockets_month') continue;
+      final Object? decoded;
       try {
-        final decoded = jsonDecode(mutation.payloadJson);
-        if (decoded is! Map) return false;
-        return decoded['userId'] == userId &&
-            decoded['scope'] == params.scope.name &&
-            decoded['householdId'] == params.householdId &&
-            decoded['periodMonth'] == _formatBudgetMonth(base.periodMonth);
-      } catch (_) {
-        return false;
+        decoded = jsonDecode(mutation.payloadJson);
+      } on FormatException {
+        continue;
       }
-    }).toList());
+      if (decoded is! Map ||
+          decoded['userId'] != userId ||
+          decoded['scope'] != params.scope.name ||
+          decoded['householdId'] != params.householdId ||
+          decoded['periodMonth'] != _formatBudgetMonth(base.periodMonth)) {
+        continue;
+      }
+      if (mutation.status == localMutationStatusNeedsReview) {
+        reviewMutations.add(mutation);
+      } else if (decoded['carryOverridesOnly'] == true &&
+          const {
+            localMutationStatusQueued,
+            localMutationStatusFailed,
+            localMutationStatusSyncing,
+          }.contains(mutation.status)) {
+        final currency = decoded['currency'];
+        final rows = decoded['pockets'];
+        if (rows is! List) continue;
+        for (final row in rows.whereType<Map>()) {
+          final id = row['id'];
+          if (id is String &&
+              base.saved.any(
+                  (pocket) => pocket.id == id && pocket.currency == currency)) {
+            carryOverrides[id] = (row['carryOverrideCents'] as num?)?.toInt();
+          }
+        }
+      }
+    }
+    return _projectCarryOverrides(
+      base.copyWith(
+        reviewMutations: reviewMutations,
+        pendingCarryPocketIds: carryOverrides.keys.toSet(),
+      ),
+      carryOverrides,
+    );
+  }
+
+  PocketsState _projectCarryOverrides(
+      PocketsState base, Map<String, int?> overrides) {
+    if (overrides.isEmpty) return base;
+    List<PocketEnvelope> project(List<PocketEnvelope> pockets) => [
+          for (final pocket in pockets)
+            if (pocket.rolloverEnabled && overrides.containsKey(pocket.id))
+              pocket.withCarryOverride(overrides[pocket.id])
+            else
+              pocket,
+        ];
+    return base.copyWith(
+      saved: project(base.saved),
+      editing: project(base.editing),
+      clearError: true,
+    );
   }
 
   /// The native scope is taken from the durable intent, independent of the
@@ -2994,15 +3091,23 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         replaceMissingPockets: payload['replaceMissingPockets'] == true,
         householdId: native.params.householdId,
       );
-      native.applyOptimisticPockets(
-          pockets: draft.pockets,
-          totalBudget: (payload['totalBudgetCents'] as num).toDouble() / 100,
-          envelopeCategories: draft.categories);
+      if (payload['carryOverridesOnly'] == true) {
+        native.state =
+            previous.copyWith(saved: draft.pockets, editing: draft.pockets);
+      } else {
+        native.applyOptimisticPockets(
+            pockets: draft.pockets,
+            totalBudget: (payload['totalBudgetCents'] as num).toDouble() / 100,
+            envelopeCategories: draft.categories);
+      }
       final replacement = await native.queueCurrentPocketsSnapshotForSync(
         deletedPocketIds:
             ((payload['deletedPocketIds'] as List?) ?? const []).cast<String>(),
         rollbackState: previous,
         replaceCategories: payload['replaceCategories'] != false,
+        carryOverrides: payload['carryOverridesOnly'] == true
+            ? (payload['pockets'] as List).cast<Map>()
+            : null,
       );
       // A legacy key can differ from the current month key. Retire it only
       // after its replacement is durable; payload matching protects newer work.
@@ -3384,6 +3489,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       } else {
         final range = resolvePeriodDateRange(
           periodSelection,
+          now: ref.read(pocketWallClockProvider)(),
           financialMonthStartDay: financialMonthStartDay,
         );
         monthStart = range.start;
@@ -4079,6 +4185,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               (row['opening_rollover_cents'] as num?)?.toInt() ?? 0,
           rolloverFromPreviousCents:
               (row['rollover_from_previous_cents'] as num?)?.toInt() ?? 0,
+          automaticIncomingCents:
+              (row['automatic_incoming_cents'] as num?)?.toInt(),
+          carryOverrideCents: (row['carry_override_cents'] as num?)?.toInt(),
+          hasCarryOverrideFields: row.containsKey('carry_override_cents'),
           hasRolloverFields: _rowHasRolloverFields(row),
           availableBudgetCents:
               (row['available_budget_cents'] as num?)?.toInt() ??
@@ -4217,6 +4327,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               (row['opening_rollover_cents'] as num?)?.toInt() ?? 0,
           rolloverFromPreviousCents:
               (row['rollover_from_previous_cents'] as num?)?.toInt() ?? 0,
+          automaticIncomingCents:
+              (row['automatic_incoming_cents'] as num?)?.toInt(),
+          carryOverrideCents: (row['carry_override_cents'] as num?)?.toInt(),
+          hasCarryOverrideFields: row.containsKey('carry_override_cents'),
           hasRolloverFields: _rowHasRolloverFields(row),
           availableBudgetCents: availableBudgetCents,
           remainingCents: remainingCents,
@@ -4587,6 +4701,9 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             rolloverCapCents: p.rolloverCapCents,
             openingRolloverCents: p.openingRolloverCents,
             rolloverFromPreviousCents: p.rolloverFromPreviousCents,
+            automaticIncomingCents: p.automaticIncomingCents,
+            carryOverrideCents: p.carryOverrideCents,
+            hasCarryOverrideFields: p.hasCarryOverrideFields,
             hasRolloverFields: p.hasRolloverFields,
             availableBudgetCents: p.availableBudgetCents,
             remainingCents: p.remainingCents,
@@ -5219,15 +5336,58 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   ) =>
       _handlePocketRevisionConflict(mutation, error);
 
-  Future<void> saveChanges() async {
+  Future<void> saveCurrentCarryOverride({
+    required String pocketId,
+    required int? cents,
+  }) async {
+    if (!mounted) {
+      throw StateError('The Pocket editor must reload before saving');
+    }
+    if (_isPreview) {
+      throw StateError('Preview data cannot be saved');
+    }
+    final currentCycleStart = financialCycleStartForDate(
+      ref.read(pocketWallClockProvider)(),
+      startDay: params.normalizedFinancialMonthStartDay,
+    );
+    if (state.periodMonth != currentCycleStart ||
+        params.normalizedSelectedCurrencies != null ||
+        state.isLoading ||
+        state.hasChanges ||
+        state.serverRevision == null) {
+      throw StateError('The current Pocket budget is unavailable for editing');
+    }
+    final original = state;
+    final pocket = state.saved.where((pocket) => pocket.id == pocketId).single;
+    if (!pocket.rolloverEnabled || pocket.automaticIncomingCents == null) {
+      throw StateError(
+        'The current Pocket rollover is unavailable for editing',
+      );
+    }
+    if (pocket.carryOverrideCents == cents) return;
+    await _saveChanges(
+      rollbackState: original,
+      carryPocketId: pocketId,
+      carryOverrideCents: cents,
+    );
+  }
+
+  Future<void> saveChanges() => _saveChanges();
+
+  Future<void> _saveChanges({
+    PocketsState? rollbackState,
+    String? carryPocketId,
+    int? carryOverrideCents,
+  }) async {
     if (!mounted) return;
-    if (!state.hasChanges) return;
+    if (!state.hasChanges && carryPocketId == null) return;
     if (_isPreview) {
       _showPreviewModeToast();
       return;
     }
-    final previousState = state;
+    final previousState = rollbackState ?? state;
     PocketsMutationHandle? queuedMutation;
+    var didQueue = false;
     try {
       final authUser = ref.read(authProvider);
       final selectedCurrency = _resolveWriteCurrency();
@@ -5236,10 +5396,12 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       }
       // Persist against the month being viewed, not the global filter window
       final viewedMonth = params.periodMonth ?? DateTime.now();
-      final monthStart = financialCycleStartForDate(
-        viewedMonth,
-        startDay: params.normalizedFinancialMonthStartDay,
-      );
+      final monthStart = carryPocketId != null
+          ? state.periodMonth
+          : financialCycleStartForDate(
+              viewedMonth,
+              startDay: params.normalizedFinancialMonthStartDay,
+            );
       final financialPeriodMonth = _formatDate(monthStart);
       final periodMonth = _formatBudgetMonth(monthStart);
       final scopeType = params.scope;
@@ -5256,18 +5418,26 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         throw Exception('Pocket currencies do not match the selected budget');
       }
 
-      final optimisticSaved = _normalizePocketBudgetAmountsForCurrency(
-        state.editing,
-        selectedCurrency,
-      );
-      state = state.copyWith(
-        isLoading: false,
-        saved: optimisticSaved,
-        editing: optimisticSaved.map((pocket) => pocket.copyWith()).toList(),
-        savedTotalBudget: state.totalBudget,
-        savedEnvelopeCategories: state.envelopeCategories,
-        clearError: true,
-      );
+      final optimisticSaved = carryPocketId == null
+          ? _normalizePocketBudgetAmountsForCurrency(
+              state.editing, selectedCurrency)
+          : [
+              for (final pocket in state.editing)
+                if (pocket.id == carryPocketId)
+                  pocket.withCarryOverride(carryOverrideCents)
+                else
+                  pocket,
+            ];
+      if (carryPocketId == null) {
+        state = state.copyWith(
+          isLoading: false,
+          saved: optimisticSaved,
+          editing: optimisticSaved.map((pocket) => pocket.copyWith()).toList(),
+          savedTotalBudget: state.totalBudget,
+          savedEnvelopeCategories: state.envelopeCategories,
+          clearError: true,
+        );
+      }
       queuedMutation = _nextPocketsMutation(
         userId: authUser.uid,
         scopeType: scopeType,
@@ -5275,7 +5445,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         periodMonth: financialPeriodMonth,
         currency: selectedCurrency,
       );
-      await _enqueuePocketsSaveMutation(
+      final queuedPayload = await _enqueuePocketsSaveMutation(
         mutation: queuedMutation,
         userId: authUser.uid,
         scopeType: scopeType,
@@ -5286,7 +5456,30 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         totalBudgetCents: (state.totalBudget * 100).round(),
         pockets: optimisticSaved,
         rollbackState: previousState,
+        expectedServerRevision:
+            carryPocketId == null ? null : previousState.serverRevision,
+        carryPocketId: carryPocketId,
       );
+      didQueue = true;
+      if (carryPocketId != null) {
+        if (!mounted ||
+            ref.read(authProvider).uid != authUser.uid ||
+            _latestPocketsMutationRevision != queuedMutation.revision) {
+          return;
+        }
+        final overrides = <String, int?>{
+          for (final row in (queuedPayload['pockets'] as List).cast<Map>())
+            if (row.containsKey('carryOverrideCents') &&
+                row['id'] is String &&
+                (queuedPayload['carryOverridesOnly'] == true ||
+                    row['id'] == carryPocketId))
+              row['id'] as String: (row['carryOverrideCents'] as num?)?.toInt(),
+        };
+        state = _projectCarryOverrides(
+          state.copyWith(pendingCarryPocketIds: overrides.keys.toSet()),
+          overrides,
+        );
+      }
       await _persistCurrentStateSnapshot(
         userId: authUser.uid,
         scopeType: scopeType,
@@ -5300,14 +5493,20 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       ref.read(pocketsRefreshSignalProvider.notifier).state++;
 
       await persistQueuedPocketsSnapshotNow(queuedMutation);
-      if (!mounted ||
-          _latestPocketsMutationRevision != queuedMutation.revision) {
+      if (!mounted) return;
+      if (_latestPocketsMutationRevision != queuedMutation.revision) {
+        if (carryPocketId != null &&
+            ref.read(authProvider).uid == authUser.uid) {
+          _prepareFreshMutationReload();
+          ref.read(pocketsRefreshSignalProvider.notifier).state++;
+        }
         return;
       }
 
       // Reload from backend to ensure consistency
       _prepareFreshMutationReload();
       await _load(bypassCache: true);
+      if (!mounted || ref.read(authProvider).uid != authUser.uid) return;
 
       // Also refresh analytics so widgets and summaries reflect updated
       // budgets and envelope allocations (used by WidgetSyncManager).
@@ -5322,7 +5521,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         await _handlePocketRevisionConflict(queuedMutation, e);
         rethrow;
       }
-      if (queuedMutation != null && _shouldKeepQueuedLocalMutation(e)) {
+      if (didQueue &&
+          queuedMutation != null &&
+          _shouldKeepQueuedLocalMutation(e)) {
+        if (!mounted) return;
         ref
             .read(analyticsProvider.notifier)
             .refresh(ref.read(authProvider).uid);
@@ -5339,6 +5541,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       await restoreOptimisticPockets(
         previousState.copyWith(error: errorMessage),
         mutation: queuedMutation,
+        useDurableRollback: carryPocketId != null,
       );
       rethrow;
     }
@@ -5409,6 +5612,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     List<String> deletedPocketIds = const [],
     PocketsState? rollbackState,
     bool replaceCategories = true,
+    List<Map>? carryOverrides,
   }) async {
     final authUser = ref.read(authProvider);
     if (authUser.isEmpty) {
@@ -5444,6 +5648,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       deletedPocketIds: deletedPocketIds,
       replaceCategories: replaceCategories,
       rollbackState: rollbackState,
+      carryOverrides: carryOverrides,
     );
     await _persistCurrentStateSnapshot(
       userId: authUser.uid,
@@ -5512,6 +5717,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   Future<void> restoreOptimisticPockets(
     PocketsState previousState, {
     PocketsMutationHandle? mutation,
+    bool useDurableRollback = false,
   }) async {
     if (!mounted) return;
     final currentMutation =
@@ -5531,15 +5737,22 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       _prepareFreshMutationReload();
       return;
     }
-    state = previousState;
+    final durableRollback = useDurableRollback && currentMutation != null
+        ? (jsonDecode(currentMutation.payloadJson) as Map)['rollbackState']
+        : null;
+    final restored = durableRollback is Map
+        ? PocketsState.fromCacheJson(Map<String, dynamic>.from(durableRollback))
+            .copyWith(error: previousState.error)
+        : previousState;
+    state = restored;
     final authUser = ref.read(authProvider);
     if (!authUser.isEmpty) {
       await _persistCurrentStateSnapshot(
         userId: authUser.uid,
         scopeType: params.scope,
         householdId: params.householdId,
-        periodMonth: _formatDate(previousState.periodMonth),
-        currency: previousState.currency,
+        periodMonth: _formatDate(restored.periodMonth),
+        currency: restored.currency,
       );
     }
     if (!mounted || ref.read(authProvider).uid != authUser.uid) return;
@@ -6169,7 +6382,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     );
   }
 
-  Future<void> _enqueuePocketsSaveMutation({
+  Future<Map<String, dynamic>> _enqueuePocketsSaveMutation({
     required PocketsMutationHandle mutation,
     required String userId,
     required PocketsScopeType scopeType,
@@ -6184,50 +6397,132 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     int? expectedServerRevision,
     bool replaceCategories = true,
     PocketsState? rollbackState,
+    String? carryPocketId,
+    List<Map>? carryOverrides,
   }) async {
     final database = await ref.read(localDatabaseProvider.future);
-    final existingMutations = await database.getOutboxMutations();
-    final effectiveRollbackState = rollbackState == null
-        ? null
-        : resolvePocketsRollbackStateForReplacement(
-            existingMutations: existingMutations,
-            clientMutationId: mutation.clientMutationId,
-            currentRollbackState: rollbackState,
-          );
-    final effectiveDeletedPocketIds =
-        resolvePocketsDeletedPocketIdsForReplacement(
-      existingMutations: existingMutations,
+    if (!mounted || ref.read(authProvider).uid != userId) {
+      throw StateError('The Pocket editor must reload before saving');
+    }
+    return database.enqueuePocketMonthMutation(
       clientMutationId: mutation.clientMutationId,
-      currentDeletedPocketIds: deletedPocketIds,
-    );
-    final payload = buildPocketsMonthMutationPayload(
-      userId: userId,
-      scopeType: scopeType,
-      householdId: householdId,
-      periodMonth: periodMonth,
-      currency: currency,
-      budgetId: budgetId,
-      totalBudgetCents: totalBudgetCents,
-      pockets: pockets,
-      envelopeCategories: envelopeCategories ?? state.envelopeCategories,
-      deletedPocketIds: effectiveDeletedPocketIds,
-      mutationRevision: mutation.revision,
-      expectedServerRevision: expectedServerRevision ?? state.serverRevision,
-      replaceCategories: replaceCategories,
-      rollbackState: effectiveRollbackState,
-    )..addAll({
-        'selectedCurrencies': params.normalizedSelectedCurrencies,
-        'financialMonthStartDay': params.normalizedFinancialMonthStartDay,
-        'includeUpcomingRecurring': params.includeUpcomingRecurring,
-        'allowCurrencyFallback': params.isBootstrapCurrency,
-      });
-    await database.enqueueMutation(
-      clientMutationId: mutation.clientMutationId,
-      entityType: 'pockets_month',
       entityId:
           '${scopeType.name}:${householdId ?? 'personal'}:$periodMonth:$currency',
-      operation: 'save_pockets_month',
-      payload: payload,
+      build: (existingMutations) {
+        final effectiveRollbackState =
+            rollbackState == null || carryOverrides != null
+                ? rollbackState
+                : resolvePocketsRollbackStateForReplacement(
+                    existingMutations: existingMutations,
+                    clientMutationId: mutation.clientMutationId,
+                    currentRollbackState: rollbackState,
+                  );
+        final effectiveDeletedPocketIds =
+            resolvePocketsDeletedPocketIdsForReplacement(
+          existingMutations: existingMutations,
+          clientMutationId: mutation.clientMutationId,
+          currentDeletedPocketIds: deletedPocketIds,
+        );
+        final payload = buildPocketsMonthMutationPayload(
+          userId: userId,
+          scopeType: scopeType,
+          householdId: householdId,
+          periodMonth: periodMonth,
+          currency: currency,
+          budgetId: budgetId,
+          totalBudgetCents: totalBudgetCents,
+          pockets: pockets,
+          envelopeCategories: envelopeCategories ?? state.envelopeCategories,
+          deletedPocketIds: effectiveDeletedPocketIds,
+          mutationRevision: mutation.revision,
+          expectedServerRevision:
+              expectedServerRevision ?? state.serverRevision,
+          replaceCategories: replaceCategories,
+          rollbackState: effectiveRollbackState,
+        )..addAll({
+            'selectedCurrencies': params.normalizedSelectedCurrencies,
+            'financialMonthStartDay': params.normalizedFinancialMonthStartDay,
+            'includeUpcomingRecurring': params.includeUpcomingRecurring,
+            'allowCurrencyFallback': params.isBootstrapCurrency,
+          });
+        final predecessor = existingMutations
+            .where((row) =>
+                row.clientMutationId == mutation.clientMutationId &&
+                const {
+                  localMutationStatusQueued,
+                  localMutationStatusFailed,
+                  localMutationStatusSyncing,
+                }.contains(row.status))
+            .firstOrNull;
+        Map<String, dynamic>? prior;
+        if (predecessor != null) {
+          try {
+            final decoded = jsonDecode(predecessor.payloadJson);
+            if (decoded is Map) prior = Map<String, dynamic>.from(decoded);
+          } on FormatException {
+            if (carryPocketId != null) rethrow;
+          }
+        }
+        if (carryOverrides != null) {
+          payload.addAll({
+            'carryOverridesOnly': true,
+            'replaceCategories': false,
+            'pockets': carryOverrides,
+          });
+        } else if (carryPocketId != null) {
+          final carry =
+              pockets.singleWhere((pocket) => pocket.id == carryPocketId);
+          final previousPockets =
+              (prior?['pockets'] as List?)?.cast<Map>() ?? [];
+          final carryEdit = {
+            'id': carry.id,
+            'carryOverrideCents': carry.carryOverrideCents,
+          };
+          if (prior != null && prior['carryOverridesOnly'] != true) {
+            // This is a replacement of an already authorized month save. Retain
+            // its exact allocations and category intentions when combining it.
+            final found =
+                previousPockets.any((pocket) => pocket['id'] == carry.id);
+            payload.addAll({
+              'totalBudgetCents': prior['totalBudgetCents'],
+              'replaceCategories': prior['replaceCategories'],
+              'replaceMissingPockets': prior['replaceMissingPockets'],
+              'pockets': [
+                for (final pocket in previousPockets)
+                  pocket['id'] == carry.id ? {...pocket, ...carryEdit} : pocket,
+                if (!found)
+                  (payload['pockets'] as List).cast<Map>().singleWhere(
+                        (pocket) => pocket['id'] == carry.id,
+                      ),
+              ],
+            });
+          } else {
+            payload.addAll({
+              'carryOverridesOnly': true,
+              'replaceCategories': false,
+              'pockets': [
+                for (final pocket in previousPockets)
+                  if (pocket['id'] != carry.id) pocket,
+                carryEdit,
+              ],
+            });
+          }
+        } else if (prior?['carryOverridesOnly'] == true) {
+          final previousOverrides = <Object?, Object?>{
+            for (final row in (prior!['pockets'] as List).cast<Map>())
+              row['id']: row['carryOverrideCents'],
+          };
+          payload['pockets'] = [
+            for (final row in (payload['pockets'] as List).cast<Map>())
+              {
+                ...row,
+                if (previousOverrides.containsKey(row['id']))
+                  'carryOverrideCents': previousOverrides[row['id']],
+              },
+          ];
+        }
+        return payload;
+      },
     );
   }
 
@@ -6469,6 +6764,7 @@ bool _shouldKeepQueuedLocalMutation(Object error) {
   return error is PocketMonthRevisionUnavailable ||
       error is PocketMonthWriteDeferred ||
       error is PocketMonthRevisionResponseError ||
+      isTransientPocketDatabaseError(error) ||
       ErrorHandler.isRetryable(error);
 }
 

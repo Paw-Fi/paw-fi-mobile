@@ -26,6 +26,49 @@ void main() {
       expect(deltaSeconds < 2, isTrue);
     });
 
+    test(
+      'profile financial clock uses the named zone across local midnight',
+      () {
+        DateTime wall(int hour, int minute) => profileFinancialWallTime(
+              instant: DateTime.utc(2026, 12, 3, hour, minute),
+              preferredTimezone: 'Pacific/Kiritimati',
+            );
+        final before = wall(9, 59);
+        final after = wall(10, 0);
+        expect((before.day, before.hour, before.minute), (3, 23, 59));
+        expect((after.day, after.hour, after.minute), (4, 0, 0));
+      },
+    );
+
+    test('profile financial clock follows named-zone daylight saving', () {
+      int localHour(int month) => profileFinancialWallTime(
+            instant: DateTime.utc(2026, month, 5, 4),
+            preferredTimezone: 'America/New_York',
+          ).hour;
+      expect(localHour(1), 23);
+      expect(localHour(7), 0);
+    });
+
+    test(
+      'profile financial clock preserves fixed offsets and UTC fallback',
+      () {
+        final instant = DateTime.utc(2026, 12, 3, 20);
+        expect(
+          profileFinancialWallTime(
+            instant: instant,
+            preferredTimezone: 'UTC+05:30',
+          ),
+          DateTime.utc(2026, 12, 4, 1, 30),
+        );
+        for (final zone in [null, 'UTC', 'Unknown/Zone']) {
+          expect(
+            profileFinancialWallTime(instant: instant, preferredTimezone: zone),
+            instant,
+          );
+        }
+      },
+    );
+
     test('effective timezone conversion round-trips with fixed offset', () {
       const preferredTimezone = 'UTC-05:00';
       final utcInstant = DateTime.utc(2026, 2, 10, 15, 30);

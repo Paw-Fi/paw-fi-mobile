@@ -20,11 +20,17 @@ class PocketEnvelope {
     this.rolloverCapCents,
     this.openingRolloverCents = 0,
     this.rolloverFromPreviousCents = 0,
+    this.automaticIncomingCents,
+    this.carryOverrideCents,
+    bool hasCarryOverrideFields = false,
     this.hasRolloverFields = true,
     int? availableBudgetCents,
     int? remainingCents,
     required this.lastUpdated,
-  })  : availableBudgetCents = availableBudgetCents ?? budgetAmountCents,
+  })  : hasCarryOverrideFields = hasCarryOverrideFields ||
+            automaticIncomingCents != null ||
+            carryOverrideCents != null,
+        availableBudgetCents = availableBudgetCents ?? budgetAmountCents,
         remainingCents = remainingCents ??
             ((availableBudgetCents ?? budgetAmountCents) -
                 (spent * 100).round());
@@ -57,6 +63,10 @@ class PocketEnvelope {
           (json['opening_rollover_cents'] as num?)?.toInt() ?? 0,
       rolloverFromPreviousCents:
           (json['rollover_from_previous_cents'] as num?)?.toInt() ?? 0,
+      automaticIncomingCents:
+          (json['automatic_incoming_cents'] as num?)?.toInt(),
+      carryOverrideCents: (json['carry_override_cents'] as num?)?.toInt(),
+      hasCarryOverrideFields: json.containsKey('carry_override_cents'),
       hasRolloverFields: hasRolloverFields,
       availableBudgetCents: (json['available_budget_cents'] as num?)?.toInt(),
       remainingCents: (json['remaining_cents'] as num?)?.toInt(),
@@ -82,6 +92,29 @@ class PocketEnvelope {
   final int? rolloverCapCents;
   final int openingRolloverCents;
   final int rolloverFromPreviousCents;
+  final int? automaticIncomingCents;
+  final int? carryOverrideCents;
+  final bool hasCarryOverrideFields;
+
+  int get inheritedCarryCents =>
+      automaticIncomingCents ?? rolloverFromPreviousCents;
+
+  int get effectiveCarryCents => rolloverEnabled
+      ? carryOverrideCents ?? (inheritedCarryCents + openingRolloverCents)
+      : 0;
+
+  PocketEnvelope withCarryOverride(int? cents) {
+    final available = budgetAmountCents +
+        (rolloverEnabled
+            ? cents ?? (inheritedCarryCents + openingRolloverCents)
+            : 0);
+    return copyWith(
+      carryOverrideCents: cents,
+      clearCarryOverride: cents == null,
+      availableBudgetCents: available,
+    );
+  }
+
   final bool hasRolloverFields;
   final int availableBudgetCents;
   final int remainingCents;
@@ -108,7 +141,10 @@ class PocketEnvelope {
 
   bool get hasRolloverBreakdown =>
       rolloverEnabled &&
-      (rolloverFromPreviousCents != 0 || openingRolloverCents != 0);
+      (effectiveCarryCents != 0 ||
+          openingRolloverCents != 0 ||
+          carryOverrideCents != null ||
+          inheritedCarryCents != 0);
 
   double getProgress(double totalBudget) {
     final limit = getLimit(totalBudget);
@@ -133,7 +169,7 @@ class PocketEnvelope {
       'id': id,
       'name': name,
       'budget_amount_cents': budgetAmountCents,
-      'spent_cents': (spent * 100).toInt(),
+      'spent_cents': (spent * 100).round(),
       'currency': currency,
       'icon': icon,
       'color': color,
@@ -148,6 +184,10 @@ class PocketEnvelope {
         'rollover_cap_cents': rolloverCapCents,
         'opening_rollover_cents': openingRolloverCents,
         'rollover_from_previous_cents': rolloverFromPreviousCents,
+      },
+      if (hasCarryOverrideFields) ...{
+        'carry_override_cents': carryOverrideCents,
+        'automatic_incoming_cents': automaticIncomingCents,
       },
       'available_budget_cents': availableBudgetCents,
       'remaining_cents': remainingCents,
@@ -172,6 +212,9 @@ class PocketEnvelope {
     bool clearRolloverCap = false,
     int? openingRolloverCents,
     int? rolloverFromPreviousCents,
+    int? automaticIncomingCents,
+    int? carryOverrideCents,
+    bool clearCarryOverride = false,
     bool? hasRolloverFields,
     int? availableBudgetCents,
     int? remainingCents,
@@ -214,6 +257,12 @@ class PocketEnvelope {
       openingRolloverCents: openingRolloverCents ?? this.openingRolloverCents,
       rolloverFromPreviousCents:
           rolloverFromPreviousCents ?? this.rolloverFromPreviousCents,
+      automaticIncomingCents:
+          automaticIncomingCents ?? this.automaticIncomingCents,
+      carryOverrideCents: clearCarryOverride
+          ? null
+          : carryOverrideCents ?? this.carryOverrideCents,
+      hasCarryOverrideFields: hasCarryOverrideFields || clearCarryOverride,
       hasRolloverFields: nextHasRolloverFields,
       availableBudgetCents: nextAvailableBudgetCents,
       remainingCents: remainingCents ??

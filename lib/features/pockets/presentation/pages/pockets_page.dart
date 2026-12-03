@@ -8,7 +8,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -31,7 +30,6 @@ import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/financial_period.dart';
-import 'package:moneko/core/utils/user_timezone.dart';
 
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 import 'package:moneko/shared/widgets/atmospheric_header_lines.dart';
@@ -54,7 +52,6 @@ class PocketsPage extends HookConsumerWidget {
     final financialMonthStartDay = ref.watch(financialMonthStartDayProvider);
     final householdsAsync = ref.watch(userHouseholdsProvider(user.uid));
     final selectedHouseholdState = ref.watch(selectedHouseholdProvider);
-    final preferredTimezone = ref.watch(appPreferredTimezoneProvider);
     final households = householdsAsync.valueOrNull ?? const <Household>[];
     // The resolved Home currency is authoritative for Pockets, including when
     // it was restored during app bootstrap. Existing budgets in another
@@ -98,7 +95,7 @@ class PocketsPage extends HookConsumerWidget {
     // recurring projections are month-based, and the wrong timezone can shift
     // the active month and make recurring transactions appear missing.
     // Always start at the current month
-    final userNow = effectiveNow(preferredTimezone: preferredTimezone);
+    final userNow = ref.watch(pocketWallClockProvider)();
     final initialMonth = financialCycleStartForDate(
       userNow,
       startDay: financialMonthStartDay,

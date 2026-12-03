@@ -4,6 +4,7 @@ class PocketRolloverBreakdown {
     required this.currency,
     required this.totalIncomingRolloverCents,
     required this.openingRolloverCents,
+    this.carryOverrideCents,
     required this.currentRolloverTotalCents,
     required this.contributions,
     required this.adjustments,
@@ -19,6 +20,7 @@ class PocketRolloverBreakdown {
       totalIncomingRolloverCents:
           _parseInt(json['total_incoming_rollover_cents']),
       openingRolloverCents: _parseInt(json['opening_rollover_cents']),
+      carryOverrideCents: (json['carry_override_cents'] as num?)?.toInt(),
       currentRolloverTotalCents: _parseInt(
         json['current_rollover_total_cents'],
         fallback: _parseInt(json['total_incoming_rollover_cents']) +
@@ -50,6 +52,7 @@ class PocketRolloverBreakdown {
   final String currency;
   final int totalIncomingRolloverCents;
   final int openingRolloverCents;
+  final int? carryOverrideCents;
   final int currentRolloverTotalCents;
   final List<PocketRolloverContribution> contributions;
   final List<PocketRolloverContribution> adjustments;
@@ -113,6 +116,7 @@ class PocketRolloverHistoryMonth {
     required this.baseBudgetCents,
     required this.rolloverFromPreviousCents,
     required this.openingRolloverCents,
+    this.carryOverrideCents,
     required this.availableBudgetCents,
     required this.spentCents,
     required this.remainingCents,
@@ -129,9 +133,12 @@ class PocketRolloverHistoryMonth {
       periodMonth: _parseDate(json['period_month']),
       baseBudgetCents: _parseInt(json['base_budget_cents']),
       rolloverFromPreviousCents: _parseInt(
-        json['incoming_rollover_cents'] ?? json['rollover_from_previous_cents'],
+        json['automatic_incoming_cents'] ??
+            json['incoming_rollover_cents'] ??
+            json['rollover_from_previous_cents'],
       ),
       openingRolloverCents: _parseInt(json['opening_rollover_cents']),
+      carryOverrideCents: (json['carry_override_cents'] as num?)?.toInt(),
       availableBudgetCents: _parseInt(json['available_budget_cents']),
       spentCents: _parseInt(json['spent_cents']),
       remainingCents: _parseInt(json['remaining_cents']),
@@ -153,9 +160,13 @@ class PocketRolloverHistoryMonth {
   final int baseBudgetCents;
   final int rolloverFromPreviousCents;
   final int openingRolloverCents;
+  final int? carryOverrideCents;
   final int availableBudgetCents;
   final int spentCents;
   final int remainingCents;
+  int get effectiveCarryCents => rolloverEnabled
+      ? carryOverrideCents ?? rolloverFromPreviousCents + openingRolloverCents
+      : 0;
   final int carryToNextCents;
   final bool rolloverEnabled;
   final bool rolloverNegative;

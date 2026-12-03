@@ -47,6 +47,7 @@ class _PendingPockets extends StateNotifier<PocketsState>
     List<String> deletedPocketIds = const [],
     PocketsState? rollbackState,
     bool replaceCategories = true,
+    List<Map>? carryOverrides,
   }) async =>
       const PocketsMutationHandle(
           clientMutationId: 'mutation', revision: 'revision');
@@ -77,7 +78,8 @@ class _PendingPockets extends StateNotifier<PocketsState>
 
   @override
   Future<void> restoreOptimisticPockets(PocketsState previousState,
-      {PocketsMutationHandle? mutation}) async {
+      {PocketsMutationHandle? mutation,
+      bool useDurableRollback = false}) async {
     restored = true;
     state = previousState;
   }

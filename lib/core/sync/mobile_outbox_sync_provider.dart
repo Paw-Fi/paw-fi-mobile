@@ -65,7 +65,16 @@ final mobileOutboxSyncCoordinatorProvider =
         onSettlementResult: (status) =>
             settlementResults[mutation.clientMutationId] = status),
     onMutationSynced: (mutation) async {
-      if (!active || !isDurableHouseholdSettlementMutation(mutation)) return;
+      if (!active) return;
+      if (mutation.operation == 'save_pockets_month') {
+        final payload = _decodePayload(mutation.payloadJson);
+        if (payload['carryOverridesOnly'] == true &&
+            payload['userId'] == ref.read(authProvider).uid) {
+          ref.read(pocketsRefreshSignalProvider.notifier).state++;
+          ref.read(widgetSyncVersionProvider.notifier).state++;
+        }
+      }
+      if (!isDurableHouseholdSettlementMutation(mutation)) return;
       final actorUserId = ref.read(authProvider).uid;
       final payload = LocalHouseholdSettlementMutationPayload.fromJson(
           _decodePayload(mutation.payloadJson));

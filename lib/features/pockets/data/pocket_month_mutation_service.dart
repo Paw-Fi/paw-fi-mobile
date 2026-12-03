@@ -66,6 +66,12 @@ bool isTerminalPocketDatabaseError(Object error) =>
       'P0001'
     }.contains(error.code);
 
+// PostgREST decodes these gateway errors before handing the exception to the
+// client. The original HTTP status is no longer available on that exception.
+bool isTransientPocketDatabaseError(Object error) =>
+    error is PostgrestException &&
+    const {'PGRST000', 'PGRST001', 'PGRST002', 'PGRST003'}.contains(error.code);
+
 class PocketMonthWriteRejected implements Exception {
   const PocketMonthWriteRejected(this.message);
   final String message;
@@ -157,7 +163,13 @@ Future<PocketMonthWriteResult> savePocketMonthSnapshot({
     'p_currency': currency.trim().toUpperCase(),
     'p_expected_revision': expectedRevision,
     'p_mutation_id': mutationId,
-    'p_snapshot': snapshot,
+    'p_snapshot': snapshot['carryOverridesOnly'] == true
+        ? {
+            'carryOverridesOnly': true,
+            'budgetId': snapshot['budgetId'],
+            'pockets': snapshot['pockets'],
+          }
+        : snapshot,
   };
   Object? response;
   try {
@@ -207,6 +219,12 @@ Future<PocketMonthWriteResult> savePocketMonthSnapshot({
       : null;
   final rawBudgetId = result['budgetId'];
   final budgetId = rawBudgetId is String ? rawBudgetId.trim() : '';
+  if (snapshot['carryOverridesOnly'] == true &&
+      result['carryOverridesOnly'] != true) {
+    throw const PocketMonthRevisionResponseError(
+      'Pocket carry-over acknowledgement is unavailable.',
+    );
+  }
   final rawIds = result['canonicalPocketIds'];
   if (revision == null || budgetId.isEmpty || rawIds is! Map) {
     throw const PocketMonthRevisionResponseError(
