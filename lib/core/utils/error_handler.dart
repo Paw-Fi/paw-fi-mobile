@@ -256,7 +256,8 @@ class ErrorHandler {
     _NormalizedBackendError error,
     BackendErrorContext context,
   ) {
-    final message = error.message?.toLowerCase() ?? '';
+    final originalMessage = error.message?.trim() ?? '';
+    final message = originalMessage.toLowerCase();
     final code = error.code ?? '';
 
     if (context == BackendErrorContext.emailImportSettings &&
@@ -338,7 +339,7 @@ class ErrorHandler {
       if (context == BackendErrorContext.generic &&
           message.isNotEmpty &&
           _isSafeUserMessage(message)) {
-        return _capitalizeFirst(message);
+        return _capitalizeFirst(originalMessage);
       }
       if (context == BackendErrorContext.saveRecurring) {
         return 'Please check the recurring details and try again.';
@@ -373,13 +374,13 @@ class ErrorHandler {
     if (error.status != null && error.status! >= 500 ||
         code == 'SERVER_ERROR') {
       if (message.isNotEmpty && _isSafeUserMessage(message)) {
-        return _capitalizeFirst(message);
+        return _capitalizeFirst(originalMessage);
       }
       return 'Something went wrong on our side. Please try again.';
     }
 
     if (message.isNotEmpty && _isSafeUserMessage(message)) {
-      return _capitalizeFirst(message);
+      return _capitalizeFirst(originalMessage);
     }
 
     return null;

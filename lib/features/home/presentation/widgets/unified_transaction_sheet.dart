@@ -1523,7 +1523,7 @@ class _UnifiedTransactionSheetV2State
                         fontSize: 16,
                         fontWeight: FontWeight.w500,
                       ),
-                    )
+                    ),
                   ],
                 ),
               ),
@@ -1537,33 +1537,39 @@ class _UnifiedTransactionSheetV2State
     required List<String> breakdown,
   }) {
     return MonekoInput(
-      child: AdaptiveExpansionTile(
-        iconColor: colorScheme.mutedForeground,
-        collapsedIconColor: colorScheme.mutedForeground,
-        initiallyExpanded: false,
-        title: Text(
-          context.l10n.breakdown,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: colorScheme.onSurface,
+      child: Material(
+        type: MaterialType.transparency,
+        child: AdaptiveExpansionTile(
+          iconColor: colorScheme.mutedForeground,
+          collapsedIconColor: colorScheme.mutedForeground,
+          initiallyExpanded: false,
+          title: Text(
+            context.l10n.breakdown,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: colorScheme.onSurface,
+            ),
           ),
-        ),
-        children: [
-          for (final item in breakdown)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Text(
-                item,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: colorScheme.onSurface.withValues(alpha: 0.7),
+          children: [
+            for (final item in breakdown)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                child: Text(
+                  item,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: colorScheme.onSurface.withValues(alpha: 0.7),
+                  ),
                 ),
               ),
-            ),
-          const SizedBox(height: 8),
-        ],
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }

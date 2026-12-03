@@ -421,7 +421,7 @@ void main() {
     (const Locale('zh', 'TW'), 'TWD'),
     (const Locale('ur'), 'PKR'),
   ]) {
-    testWidgets('compact ${sample.$1} bar reveals the exact amount on tap', (
+    testWidgets('compact ${sample.$1} bar reveals the exact amount on long press', (
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
@@ -459,7 +459,7 @@ void main() {
       );
       final bar = find.byKey(const ValueKey('budget-bar-food'));
       await tester.ensureVisible(bar);
-      await tester.tap(bar);
+      await tester.longPress(bar);
       await tester.pumpAndSettle();
       expect(find.text(tooltip.message!), findsOneWidget);
       expect(tester.takeException(), isNull);

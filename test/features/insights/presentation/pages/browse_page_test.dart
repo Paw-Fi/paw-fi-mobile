@@ -32,14 +32,38 @@ void main() {
     await tester.pumpWidget(buildTestApp(const BrowsePage()));
     await tester.pumpAndSettle();
 
-    // Verify category header
-    expect(find.text('Account'), findsOneWidget);
-    expect(find.text('Financial health'), findsOneWidget);
+      // Verify category header
+      expect(find.text('Account'), findsOneWidget);
+      expect(find.text('Account Overview'), findsOneWidget);
 
-    // Verify cards are rendered by title
-    expect(find.text('Health report'), findsOneWidget);
-    expect(find.text('Account Overview'), findsOneWidget);
-  });
+      final pageScroll = find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      );
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(BrowsePage)),
+      )!;
+      final healthHeader = find.byElementPredicate((element) {
+        final widget = element.widget;
+        return widget is Text &&
+            widget.data == l10n.financialHealth &&
+            element.findAncestorWidgetOfExactType<InkWell>() == null;
+      });
+      await tester.scrollUntilVisible(
+        healthHeader,
+        120,
+        scrollable: pageScroll,
+      );
+      expect(healthHeader.hitTestable(), findsOneWidget);
+      final healthCard = find.descendant(
+        of: find.byType(InkWell),
+        matching: find.text(l10n.healthReport),
+      );
+      await tester.scrollUntilVisible(healthCard, 100, scrollable: pageScroll);
+      expect(healthCard.hitTestable(), findsOneWidget);
+      expect(find.text('See your financial health at a glance.'), findsNothing);
+    },
+  );
 
   testWidgets(
       'BrowsePage search filters tools dynamically and shows empty state',

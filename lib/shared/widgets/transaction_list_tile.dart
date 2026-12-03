@@ -375,6 +375,7 @@ class TransactionListTile extends StatelessWidget {
       ),
     );
 
+    final Widget tile;
     if (useLocalizedAmount) {
       final amountWidth = TextPainter.computeMaxIntrinsicWidth(
         text: TextSpan(
@@ -383,16 +384,19 @@ class TransactionListTile extends StatelessWidget {
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
       );
-      return LayoutBuilder(
-          builder: (context, constraints) =>
-              isLargeText || amountWidth > constraints.maxWidth * .35
-                  ? largeTile
-                  : defaultTile);
+      tile = LayoutBuilder(
+        builder: (context, constraints) =>
+            isLargeText || amountWidth > constraints.maxWidth * .35
+                ? largeTile
+                : defaultTile,
+      );
+    } else {
+      tile = MonekoTextScale(
+        mode: MonekoTextScaling.constrained,
+        child: isLargeText ? largeTile : defaultTile,
+      );
     }
-    return MonekoTextScale(
-      mode: MonekoTextScaling.constrained,
-      child: isLargeText ? largeTile : defaultTile,
-    );
+    return Material(type: MaterialType.transparency, child: tile);
   }
 }
 

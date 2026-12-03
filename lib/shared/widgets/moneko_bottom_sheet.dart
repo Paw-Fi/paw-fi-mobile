@@ -277,7 +277,12 @@ class _MonekoSheetContent extends StatelessWidget {
           ),
 
           // Content
-          Flexible(child: builder(context)),
+          Flexible(
+            child: Material(
+              type: MaterialType.transparency,
+              child: builder(context),
+            ),
+          ),
         ],
       ),
     );

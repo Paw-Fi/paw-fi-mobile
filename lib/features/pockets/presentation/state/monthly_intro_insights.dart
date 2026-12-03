@@ -231,8 +231,8 @@ MonthlyIntroState evaluateMonthlyIntroInsights({
           priority: 100,
           badge: strings.pocketRolloverLabel.toUpperCase(),
           headline: strings.startingMonthWithExtra(
-            currentMonthName,
             formattedRollover,
+            currentMonthName,
           ),
           description: strings.introRolloverDescription(previousMonthName),
           metric: '+$formattedRollover',
@@ -263,9 +263,9 @@ MonthlyIntroState evaluateMonthlyIntroInsights({
           badge: strings.freshStart.toUpperCase(),
           headline: strings.newMonthFreshBalance,
           description: strings.introPocketAdjustmentDescription(
-            pocketName,
             formattedOverspent,
             currentMonthName,
+            pocketName,
           ),
           metric: '+$formattedOverspent',
           metricLabel: strings.abovePlanInMonth(previousMonthName),

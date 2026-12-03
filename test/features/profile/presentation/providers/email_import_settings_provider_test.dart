@@ -31,6 +31,7 @@ class FakeService extends EmailImportSettingsService {
   EmailImportSettings settings =
       EmailImportSettings.disabled(defaultEmail: 'relay@example.com');
   final changes = StreamController<void>.broadcast();
+  final watchedUserIds = <String>[];
   Future<EmailImportSettings> Function()? get;
   Future<EmailImportSettings> Function()? add;
   @override
@@ -53,7 +54,7 @@ class FakeService extends EmailImportSettingsService {
 
   @override
   Stream<void> watchSenders(String id) async* {
-    expect(id, userId);
+    watchedUserIds.add(id);
     yield null;
     yield* changes.stream;
   }

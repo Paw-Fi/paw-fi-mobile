@@ -118,9 +118,12 @@ class _SectionCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: colorScheme.border.withValues(alpha: 0.3)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: children,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: children,
+        ),
       ),
     );
   }

@@ -211,8 +211,9 @@ void main() {
         tester, _CopyPockets(), Future.value(DateTime(2026, 7)));
     expect(find.byType(MonekoSheetCloseButton), findsNothing);
     expect(tester.getSize(find.byType(MonekoSheetHeader)), Size.zero);
-    await tester.ensureVisible(find.text('Set up manually'));
-    await tester.tap(find.text('Set up manually'));
+    final buildPlan = find.text('Build My October Plan');
+    await tester.ensureVisible(buildPlan);
+    await tester.tap(buildPlan);
     await tester.pumpAndSettle();
     expect(find.byType(PocketsAiBudgetIntroSheet), findsNothing);
   });
@@ -357,7 +358,7 @@ void main() {
         matching: find.byType(PrimaryAdaptiveButton),
       )),
     );
-    expect(find.text('Set up manually'), findsOneWidget);
+    expect(find.text('Set up manually'), findsNothing);
   });
 
   testWidgets(
@@ -427,7 +428,7 @@ void main() {
     expect(find.text('Above plan in August'), findsOneWidget);
   });
 
-  testWidgets('PocketsAiBudgetIntroSheet manual setup button dismisses sheet',
+  testWidgets('PocketsAiBudgetIntroSheet plan button closes the sheet and requests a plan',
       (tester) async {
     final scopeParams = PocketsScopeParams(
       scope: PocketsScopeType.personal,
@@ -455,7 +456,7 @@ void main() {
       previousMonthName: 'August',
     );
 
-    var dismissed = false;
+    bool? planRequested;
 
     await tester.pumpWidget(
       ProviderScope(
@@ -471,7 +472,7 @@ void main() {
             body: Builder(
               builder: (context) => ElevatedButton(
                 onPressed: () async {
-                  await showModalBottomSheet<void>(
+                  planRequested = await showModalBottomSheet<bool>(
                     context: context,
                     isScrollControlled: true,
                     builder: (_) => PocketsAiBudgetIntroSheet(
@@ -479,7 +480,6 @@ void main() {
                       currency: 'USD',
                     ),
                   );
-                  dismissed = true;
                 },
                 child: const Text('Open Sheet'),
               ),
@@ -494,10 +494,12 @@ void main() {
 
     expect(find.byType(PocketsAiBudgetIntroSheet), findsOneWidget);
 
-    await tester.tap(find.text('Set up manually'));
+    final buildPlan = find.text('Build My September Plan');
+    await tester.ensureVisible(buildPlan);
+    await tester.tap(buildPlan);
     await tester.pumpAndSettle();
 
     expect(find.byType(PocketsAiBudgetIntroSheet), findsNothing);
-    expect(dismissed, isTrue);
+    expect(planRequested, isTrue);
   });
 }

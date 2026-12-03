@@ -93,33 +93,34 @@ class PaywallAutoRenewCheckbox extends StatelessWidget {
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomPadding),
-      child: CheckboxListTile(
-        value: value,
-        onChanged:
-            isProcessing ? null : (nextValue) => onChanged(nextValue ?? false),
-        activeColor: colorScheme.primary,
-        checkColor: colorScheme.onPrimary,
-        checkboxShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(6),
-        ),
-        side: BorderSide(
-          color: colorScheme.outlineVariant,
-          width: 1.5,
-        ),
-        controlAffinity: ListTileControlAffinity.leading,
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        visualDensity: compact ? VisualDensity.compact : null,
-        title: Text(
-          paywallAutoRenewTerms(
-            context,
-            option: option,
-            trialMode: trialMode,
+      child: Material(
+        type: MaterialType.transparency,
+        child: CheckboxListTile(
+          value: value,
+          onChanged: isProcessing
+              ? null
+              : (nextValue) => onChanged(nextValue ?? false),
+          activeColor: colorScheme.primary,
+          checkColor: colorScheme.onPrimary,
+          checkboxShape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(6),
           ),
-          style: TextStyle(
-            color: colorScheme.mutedForeground,
-            fontSize: 12,
-            height: 1.4,
+          side: BorderSide(color: colorScheme.outlineVariant, width: 1.5),
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          visualDensity: compact ? VisualDensity.compact : null,
+          title: Text(
+            paywallAutoRenewTerms(
+              context,
+              option: option,
+              trialMode: trialMode,
+            ),
+            style: TextStyle(
+              color: colorScheme.mutedForeground,
+              fontSize: 12,
+              height: 1.4,
+            ),
           ),
         ),
       ),
@@ -228,7 +229,7 @@ class PaywallFooterLinks extends StatelessWidget {
         children: [
           restoreLink,
           if (centered) Text('|', style: linkStyle),
-          const PaywallLegalLinks()
+          const PaywallLegalLinks(),
         ],
       );
     }

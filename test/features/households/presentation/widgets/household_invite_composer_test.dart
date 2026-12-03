@@ -5,8 +5,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
+import 'package:moneko/features/households/domain/repositories/household_repository.dart';
+import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_invite_composer_provider.dart';
 import 'package:moneko/features/households/presentation/widgets/household_invite_composer.dart';
+
+class _EmptyInviteRepository implements HouseholdRepository {
+  @override
+  Future<List<HouseholdInvite>> getHouseholdInvites(String householdId) async =>
+      [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   testWidgets('role help and member/never selectors drive the confirmed link',
@@ -184,7 +195,10 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpWidget(ProviderScope(
-      overrides: [currentUserIdProvider.overrideWithValue('user')],
+      overrides: [
+        currentUserIdProvider.overrideWithValue('user'),
+        householdRepositoryProvider.overrideWithValue(_EmptyInviteRepository()),
+      ],
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
@@ -201,7 +215,13 @@ void main() {
     ));
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Create group link'));
+    final newLink = find.text('Create new link');
+    await tester.ensureVisible(newLink);
+    await tester.tap(newLink);
+    await tester.pumpAndSettle();
+    final create = find.text('Create group link');
+    await tester.ensureVisible(create);
+    expect(create.hitTestable(), findsOneWidget);
     expect(tester.takeException(), null);
     await tester.pumpWidget(const SizedBox.shrink());
   });

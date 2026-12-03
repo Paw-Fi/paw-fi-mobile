@@ -332,7 +332,7 @@ void main() {
     const receiptQuestion = 'レシートの合計は？';
     // ErrorHandler currently normalizes the safe backend message's casing.
     const displayedAnalysisError =
-        "We couldn't check the transaction details. please try again.";
+        "We couldn't check the transaction details. Please try again.";
     testWidgets(
         'resumed analysis $scenario preserves durable capture ownership',
         (tester) async {

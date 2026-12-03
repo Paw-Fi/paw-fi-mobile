@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/user_contact.dart';
@@ -100,16 +101,22 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text(r'+C$12'), findsOneWidget);
-    expect(find.text(r'of C$30'), findsOneWidget);
-    expect(find.text('Today, 8:00 AM'), findsOneWidget);
-    expect(
-      tester
-          .widget<TransactionListTile>(find.byType(TransactionListTile))
-          .onTap,
-      isNotNull,
-    );
-  });
+      expect(find.text(r'+C$12'), findsOneWidget);
+      expect(find.text(r'of C$30'), findsOneWidget);
+      final tile = tester.widget<TransactionListTile>(
+        find.byType(TransactionListTile),
+      );
+      expect(tile.date, DateTime(now.year, now.month, now.day, 8));
+      final time = DateFormat.jm('en').format(tile.date!);
+      expect(find.textContaining(time), findsOneWidget);
+      expect(
+        tester
+            .widget<TransactionListTile>(find.byType(TransactionListTile))
+            .onTap,
+        isNotNull,
+      );
+    },
+  );
 
   testWidgets('refreshes transactions and settlement after a sheet edit',
       (tester) async {

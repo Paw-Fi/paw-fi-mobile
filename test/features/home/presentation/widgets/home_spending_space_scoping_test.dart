@@ -8,6 +8,7 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/budget_companion_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
+import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
@@ -94,6 +95,7 @@ void main() {
       homePeriodSelectionStoreProvider.overrideWithValue(_Store()),
       homePeriodClockProvider.overrideWithValue(() => DateTime(2026, 5, 10)),
       homePeriodFinancialMonthStartDayProvider.overrideWithValue(1),
+      financialMonthStartDayStateProvider.overrideWithValue(const AsyncData(1)),
       includeUpcomingRecurringInPocketsProvider.overrideWith((ref) => false),
       recurringTransactionsProvider
           .overrideWith((ref, id) => _Recurring(ref, id)),
@@ -181,25 +183,31 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
+    void expectBudgetCards(String spent, String budget) {
+      final spentCard =
+          find.byKey(const ValueKey('budget-companion-spent-amount'));
+      final budgetCard =
+          find.byKey(const ValueKey('budget-companion-budget-amount'));
+      expect(tester.widget<Text>(spentCard).data, spent);
+      expect(tester.widget<Text>(budgetCard).data, budget);
+    }
+
     await settleData();
-    expect(find.text('€840'), findsWidgets);
+    expectBudgetCards('€840', '€3,000');
     expect(find.text('€84/day'), findsOneWidget);
-    expect(find.text('spent out of €3,000'), findsOneWidget);
     expect(find.text('8% from last month'), findsOneWidget);
 
     container.read(selected.notifier).state = scope(privateId);
     await settleData();
-    expect(find.text('€210'), findsWidgets);
+    expectBudgetCards('€210', '€2,000');
     expect(find.text('€21/day'), findsOneWidget);
-    expect(find.text('spent out of €2,000'), findsOneWidget);
     expect(find.text('30% from last month'), findsOneWidget);
     expect(find.text('€840'), findsNothing);
 
     container.read(selected.notifier).state = scope(sharedId);
     await settleData();
-    expect(find.text('€420'), findsWidgets);
+    expectBudgetCards('€420', '€1,000');
     expect(find.text('€42/day'), findsOneWidget);
-    expect(find.text('spent out of €1,000'), findsOneWidget);
     expect(find.text('8% from last month'), findsOneWidget);
     expect(find.text('€210'), findsNothing);
     expect(loads.values.every((count) => count == 1), isTrue,

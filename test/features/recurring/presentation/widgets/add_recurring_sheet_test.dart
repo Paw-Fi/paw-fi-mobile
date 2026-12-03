@@ -27,7 +27,6 @@ import 'package:moneko/features/wallets/presentation/providers/wallet_auth_heade
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
-import 'package:moneko/shared/widgets/merchant_logo.dart';
 import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 
@@ -1691,7 +1690,7 @@ void main() {
   }
 
   testWidgets(
-      'Displays floating recurring icon badge on top of category/merchant icon',
+      'recurring editor displays category and lets you change frequency',
       (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
@@ -1757,12 +1756,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byIcon(Icons.repeat_rounded), findsOneWidget);
-
-    // Verify the recurring badge is positioned at the bottom right corner of the merchant/category icon
-    final logoCenter = tester.getCenter(find.byType(MerchantLogo));
-    final badgeCenter = tester.getCenter(find.byIcon(Icons.repeat_rounded));
-    expect(badgeCenter.dx, greaterThan(logoCenter.dx));
-    expect(badgeCenter.dy, greaterThan(logoCenter.dy));
+    expect(find.text('Category'), findsOneWidget);
+    final frequency = find.text('Frequency');
+    await tester.scrollUntilVisible(frequency, 120,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(frequency);
+    await tester.pumpAndSettle();
+    expect(find.text('Weekly'), findsOneWidget);
+    await tester.tap(find.text('Weekly'));
+    await tester.pumpAndSettle();
+    expect(find.text('Weekly'), findsOneWidget);
   });
 }

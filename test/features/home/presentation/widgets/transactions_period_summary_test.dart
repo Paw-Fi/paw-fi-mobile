@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/transactions_period_summary.dart';
@@ -135,20 +136,38 @@ void main() {
       categorySummaries: [],
       yearlyPeriodTotals: {},
     );
-    await tester.pumpWidget(_view(
-      summary: large,
-      width: 288,
-      scale: 2.0,
-      locale: const Locale('ur'),
-      currencyCode: 'PKR',
-    ));
-    final negative = find.textContaining('9,876,543,210.25');
-    final positive = find.textContaining('12,345,678,901.98');
+    await tester.pumpWidget(
+      _view(
+        summary: large,
+        width: 288,
+        scale: 2.0,
+        locale: const Locale('ur'),
+        currencyCode: 'USD',
+      ),
+    );
+    final urduNumber = NumberFormat.decimalPatternDigits(
+      locale: 'ur',
+      decimalDigits: 2,
+    );
+    final negative = find.byKey(const ValueKey((-9876543210.25, 'USD')));
+    final positive = find.byKey(const ValueKey((12345678901.98, 'USD')));
     expect(negative, findsOneWidget);
     expect(positive, findsOneWidget);
-    expect(tester.widget<Text>(negative).maxLines, isNull);
+    final negativeText = tester.widget<Text>(negative);
     expect(
-        tester.getRect(negative).overlaps(tester.getRect(positive)), isFalse);
+      negativeText.data,
+      contains(urduNumber.format(large.expenseTotal.abs())),
+    );
+    expect(negativeText.data, contains(urduNumber.symbols.MINUS_SIGN));
+    expect(
+      tester.widget<Text>(positive).data,
+      contains(urduNumber.format(large.incomeTotal)),
+    );
+    expect(negativeText.maxLines, isNull);
+    expect(
+      tester.getRect(negative).overlaps(tester.getRect(positive)),
+      isFalse,
+    );
     expect(tester.getRect(negative).width, lessThanOrEqualTo(256));
     expect(tester.takeException(), isNull);
   });

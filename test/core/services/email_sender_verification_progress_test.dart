@@ -34,7 +34,7 @@ void main() {
     'expired',
     'invalid',
     'failed',
-    'other account'
+    'other account',
   ]) {
     testWidgets('sender verification displays pending then $outcome',
         (tester) async {
@@ -105,7 +105,7 @@ void main() {
             'id': 'sender-1',
             'email': 'sender@example.com',
             'normalizedEmail': 'sender@example.com',
-            'verified': true
+            'verified': true,
           },
         });
       }
@@ -119,8 +119,14 @@ void main() {
       };
       expect(find.text(expectedMessage), findsOneWidget);
       expect(find.byType(BlockingProcessingDialog), findsNothing);
-      expect(find.text('/email-import-settings'),
-          outcome == 'success' ? findsOneWidget : findsNothing);
+      if (outcome == 'success') {
+        expect(remote.watchedUserIds, isNotEmpty);
+        expect(remote.watchedUserIds, everyElement(userId));
+      }
+      expect(
+        find.text('/email-import-settings'),
+        outcome == 'success' ? findsOneWidget : findsNothing,
+      );
       await tester.pump(const Duration(seconds: 8));
       service.dispose();
       await tester.pump(const Duration(milliseconds: 300));

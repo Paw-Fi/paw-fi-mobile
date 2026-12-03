@@ -174,14 +174,17 @@ extension MonthlyIntroInsightsL10nX on AppLocalizations {
   String get upcoming => 'Upcoming';
   String get milestone => 'Milestone';
   String helloMonthName(String month) => 'Hello, $month ✨';
-  String startingMonthWithExtra(String month, String amount) =>
+  String startingMonthWithExtra(String amount, String month) =>
       'You\'re starting $month with $amount extra';
   String introRolloverDescription(String month) =>
       'Your unused budget from $month has rolled forward. Let\'s decide where it can help most.';
   String get carriedForward => 'Carried forward';
   String get newMonthFreshBalance => 'New month, fresh balance';
   String introPocketAdjustmentDescription(
-          String pocket, String amount, String month) =>
+    String amount,
+    String month,
+    String pocket,
+  ) =>
       '$pocket ran $amount above plan last month. We can adjust $month around how you actually spend.';
   String abovePlanInMonth(String month) => 'Above plan in $month';
   String youFinishedMonthOnPlan(String month) =>

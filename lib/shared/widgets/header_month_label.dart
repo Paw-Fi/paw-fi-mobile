@@ -33,13 +33,13 @@ class HeaderMonthLabel extends StatelessWidget {
           : const Duration(milliseconds: 240),
       child: KeyedSubtree(
         key: ValueKey(animationLabel),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (leadingLabel != null) ...[
               Text(leadingLabel!, style: textStyle),
-              const SizedBox(width: 8),
               ExcludeSemantics(
                 child: Container(
                   width: 3,
@@ -50,7 +50,6 @@ class HeaderMonthLabel extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
             ],
             Text(
               monthLabel,

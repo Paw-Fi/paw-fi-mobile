@@ -133,12 +133,11 @@ Future<T?> showTransactionSelectionSheet<T>({
                       key: const ValueKey('inline-selection-content'),
                       child: inlineContentBuilder!(context),
                     )
-                  : Container(
+                  : Material(
                       key: const ValueKey('selection-content'),
-                      decoration: BoxDecoration(
-                        color: scheme.card,
-                        borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(24)),
+                      color: scheme.card,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(24),
                       ),
                       child: SafeArea(
                         top: false,

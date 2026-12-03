@@ -93,9 +93,9 @@ void main() {
         findsNothing);
     final list = tester
         .widget<SliverReorderableList>(find.byType(SliverReorderableList));
-    list.onReorder(0, 3); // Settlement to end, across the fixed section.
-    list.onReorder(2, 0); // Member to beginning, across the fixed section.
-    list.onReorder(1, 0); // The fixed section never enters saved configs.
+    list.onReorder!(0, 3); // Settlement to end, across the fixed section.
+    list.onReorder!(2, 0); // Member to beginning, across the fixed section.
+    list.onReorder!(1, 0); // The fixed section never enters saved configs.
     expect(calls, [(0, 2), (1, 0)]);
   });
 
@@ -108,7 +108,7 @@ void main() {
         onReorder: (old, next) => calls.add((old, next)));
     final list = tester
         .widget<SliverReorderableList>(find.byType(SliverReorderableList));
-    list.onReorder(0, 2);
+    list.onReorder!(0, 2);
     expect(calls, [(0, 2)]);
     expect(find.text('companion'), findsNothing);
   });

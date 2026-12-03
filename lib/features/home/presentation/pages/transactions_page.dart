@@ -1827,19 +1827,22 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       String Function(double) displayAmount) {
     final dates = periods.keys.toList()..sort();
     var cumulative = 0.0;
-    return ExpansionTile(
-      key: const PageStorageKey<String>('transactions-spending-chart-details'),
-      title: Text(context.l10n.details),
-      childrenPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final date in dates)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text('${_formatChartPeriod(date, granularity)} · '
-                '${displayAmount(currentChartIndex == 1 ? cumulative += periods[date]! : periods[date]!)}'),
-          ),
-      ],
+    return Material(
+      type: MaterialType.transparency,
+      child: ExpansionTile(
+        key: const PageStorageKey<String>('transactions-spending-chart-details'),
+        title: Text(context.l10n.details),
+        childrenPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final date in dates)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text('${_formatChartPeriod(date, granularity)} · '
+                  '${displayAmount(currentChartIndex == 1 ? cumulative += periods[date]! : periods[date]!)}'),
+            ),
+        ],
+      ),
     );
   }
 
