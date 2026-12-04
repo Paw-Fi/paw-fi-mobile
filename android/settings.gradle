@@ -24,6 +24,7 @@ plugins {
     // END: FlutterFire Configuration
     // Firebase Crashlytics Gradle plugin
     id "com.google.firebase.crashlytics" version "3.0.8" apply false
+    // Keep KGP available for Flutter's compatibility mode until all plugins migrate.
     id "org.jetbrains.kotlin.android" version "2.4.20" apply false
 }
 
