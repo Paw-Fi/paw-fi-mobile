@@ -9,6 +9,7 @@ import CryptoKit
 import StoreKit
 import app_links
 import UserNotifications
+import FirebasePerformance
 
 private enum AppStoreCommitmentChannel {
   static let name = "moneko/app_store_commitment"
@@ -3107,6 +3108,8 @@ struct MonekoAppShortcutsProvider: AppShortcutsProvider {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // Keep custom timing without automatically instrumenting financial URLs.
+    Performance.sharedInstance().isInstrumentationEnabled = false
     // Flutter 3.35 plugins observe UIApplication.didFinishLaunchingNotification.
     // Register before this callback returns; scene connection happens too late
     // for Firebase Messaging to install its APNs registration handlers.

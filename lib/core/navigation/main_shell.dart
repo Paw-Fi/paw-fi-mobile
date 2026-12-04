@@ -12,6 +12,7 @@ import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/monitoring/performance_trace.dart';
+import 'package:moneko/core/analytics/use_foreground_app_activity.dart';
 import 'package:moneko/core/sync/foreground_reconciler.dart';
 import 'package:moneko/core/sync/ios_wallet_capture_sync_provider.dart';
 import 'package:moneko/core/sync/android_notification_capture_sync_provider.dart';
@@ -125,8 +126,12 @@ void _silentResyncMainShellData(
   if (userId.isEmpty || ref.read(previewModeProvider).isActive) return;
   if (ref.read(networkReachabilityProvider).valueOrNull == false) return;
 
-  unawaited(PerformanceTrace.withReason(reason,
-      () => _syncThenRefreshMainShellData(ref, userId, currentIndex, guard)));
+  unawaited(
+    PerformanceTrace.withReason(
+      reason,
+      () => _syncThenRefreshMainShellData(ref, userId, currentIndex, guard),
+    ),
+  );
 }
 
 Future<void> _syncThenRefreshMainShellData(
@@ -158,41 +163,54 @@ Future<void> _syncThenRefreshMainShellData(
     ref.read(androidNotificationCaptureSyncRevisionProvider),
   );
   Map<String, Object?> traceIdentity() => {
-        'user': userId,
-        'household': scope.activeAccountHouseholdId,
-        'currencies': filter.normalizedSelectedCurrencies,
-        'displayCurrency': filter.selectedCurrency,
-        'tab': currentIndex,
-        'cycle': walletQuery.currentMonthStart,
-        'financialMonthStartDay': walletQuery.financialMonthStartDay,
-        'revision': identity.$7,
-        'transactionGeneration': identity.$9,
-        'dashboardGeneration': identity.$10,
-        'walletGeneration': identity.$11,
-        'recurringGeneration': identity.$12,
-      };
+    'user': userId,
+    'household': scope.activeAccountHouseholdId,
+    'currencies': filter.normalizedSelectedCurrencies,
+    'displayCurrency': filter.selectedCurrency,
+    'tab': currentIndex,
+    'cycle': walletQuery.currentMonthStart,
+    'financialMonthStartDay': walletQuery.financialMonthStartDay,
+    'revision': identity.$7,
+    'transactionGeneration': identity.$9,
+    'dashboardGeneration': identity.$10,
+    'walletGeneration': identity.$11,
+    'recurringGeneration': identity.$12,
+  };
   PerformanceTrace.event('shell.request', traceIdentity);
-  await ref.read(_foregroundReconcilerProvider).run(
-    identity: identity,
-    isActive: () => guard.isActive,
-    phases: [
-      () => PerformanceTrace.measureAsync(
-          'shell.sync', () => _syncMobileTransactions(ref, userId, guard),
-          identity: traceIdentity),
-      () => PerformanceTrace.measureAsync('shell.settlement',
-          () => _refreshActiveHouseholdSettlementData(ref, guard),
-          identity: traceIdentity),
-      () => PerformanceTrace.measureAsync(
-          'shell.fx', () => _syncCurrencyRates(ref, guard),
-          identity: traceIdentity),
-      () => PerformanceTrace.measureAsync('shell.active-tab',
-          () => _refreshActiveMainShellTab(ref, userId, currentIndex, guard),
-          identity: traceIdentity),
-      () => PerformanceTrace.measureAsync('shell.deferred-tabs',
-          () => _refreshDeferredMainShellData(ref, userId, currentIndex, guard),
-          identity: traceIdentity),
-    ],
-  );
+  await ref
+      .read(_foregroundReconcilerProvider)
+      .run(
+        identity: identity,
+        isActive: () => guard.isActive,
+        phases: [
+          () => PerformanceTrace.measureAsync(
+            'shell.sync',
+            () => _syncMobileTransactions(ref, userId, guard),
+            identity: traceIdentity,
+          ),
+          () => PerformanceTrace.measureAsync(
+            'shell.settlement',
+            () => _refreshActiveHouseholdSettlementData(ref, guard),
+            identity: traceIdentity,
+          ),
+          () => PerformanceTrace.measureAsync(
+            'shell.fx',
+            () => _syncCurrencyRates(ref, guard),
+            identity: traceIdentity,
+          ),
+          () => PerformanceTrace.measureAsync(
+            'shell.active-tab',
+            () => _refreshActiveMainShellTab(ref, userId, currentIndex, guard),
+            identity: traceIdentity,
+          ),
+          () => PerformanceTrace.measureAsync(
+            'shell.deferred-tabs',
+            () =>
+                _refreshDeferredMainShellData(ref, userId, currentIndex, guard),
+            identity: traceIdentity,
+          ),
+        ],
+      );
 }
 
 Future<void> _refreshActiveHouseholdSettlementData(
@@ -250,8 +268,10 @@ Future<void> _refreshActiveMainShellTab(
         if (!guard.isActive) return;
         await ref
             .read(
-                recurringTransactionsProvider(_activeMainShellHouseholdId(ref))
-                    .notifier)
+              recurringTransactionsProvider(
+                _activeMainShellHouseholdId(ref),
+              ).notifier,
+            )
             .refresh(userId);
         return;
       case 2:
@@ -319,8 +339,11 @@ Future<void> _refreshDeferredMainShellData(
       await Future<void>.delayed(_foregroundDeferredResyncSpacing);
       if (!guard.isActive) return;
       await ref
-          .read(recurringTransactionsProvider(_activeMainShellHouseholdId(ref))
-              .notifier)
+          .read(
+            recurringTransactionsProvider(
+              _activeMainShellHouseholdId(ref),
+            ).notifier,
+          )
           .refresh(userId);
     }
 
@@ -378,7 +401,9 @@ Future<void> _syncMobileTransactions(
   if (ref.read(networkReachabilityProvider).valueOrNull == false) return;
 
   final database = ref.read(localDatabaseProvider).valueOrNull;
-  await ref.read(_mobileSyncReconcilerProvider).run(
+  await ref
+      .read(_mobileSyncReconcilerProvider)
+      .run(
         // Preserve per-user outbox/delta sequencing. A newer revision queues a
         // distinct reconciliation instead of joining or racing the old one.
         serializationKey: userId,
@@ -403,9 +428,11 @@ Future<void> _syncMobileTransactions(
               // Android AI work can outlast a delta request. Start recovery now;
               // its completion revision schedules another pull when it saves.
               // Keep unrelated outbox/delta reconciliation responsive meanwhile.
-              unawaited(ref
-                  .read(androidNotificationCaptureSyncProvider)(userId)
-                  .catchError((Object _) {}));
+              unawaited(
+                ref
+                    .read(androidNotificationCaptureSyncProvider)(userId)
+                    .catchError((Object _) {}),
+              );
             } catch (_) {
               // Native queues retain retryable captures; still pull already saved rows.
             }
@@ -471,19 +498,32 @@ class MainShell extends HookConsumerWidget {
     final auth = ref.watch(authProvider);
     ref.watch(iosWalletCaptureSyncProvider);
     ref.watch(androidNotificationCaptureSyncProvider);
-    final androidCaptureSyncRevision =
-        ref.watch(androidNotificationCaptureSyncRevisionProvider);
-    final iosCaptureSyncRevision =
-        ref.watch(iosWalletCaptureSyncRevisionProvider);
-    final isUserDataCleanupInProgress =
-        ref.watch(userFinancialCacheCleanupInProgressProvider);
-    final walletAuthHeaders =
-        previewState.isActive ? null : ref.watch(walletAuthHeadersProvider);
+    final androidCaptureSyncRevision = ref.watch(
+      androidNotificationCaptureSyncRevisionProvider,
+    );
+    final iosCaptureSyncRevision = ref.watch(
+      iosWalletCaptureSyncRevisionProvider,
+    );
+    final isUserDataCleanupInProgress = ref.watch(
+      userFinancialCacheCleanupInProgressProvider,
+    );
+    final walletAuthHeaders = previewState.isActive
+        ? null
+        : ref.watch(walletAuthHeadersProvider);
     final walletScopeHouseholdId = previewState.isActive
         ? null
         : ref.watch(walletScopeHouseholdIdProvider);
     final isAppLockPromptActive = ref.watch(
       appLockControllerProvider.select((state) => state.shouldBlockApp),
+    );
+    useForegroundAppActivity(
+      !previewState.isActive &&
+              auth.uid.isNotEmpty &&
+              hasNetworkAccess &&
+              !isUserDataCleanupInProgress &&
+              !isAppLockPromptActive
+          ? auth.uid
+          : null,
     );
     final pendingAiInputs = previewState.isActive || auth.uid.isEmpty
         ? null
@@ -499,41 +539,48 @@ class MainShell extends HookConsumerWidget {
       }
       return null;
     }, [auth.uid, previewState.isActive, hasNetworkAccess]);
-    useEffect(() {
-      if (previewState.isActive ||
-          auth.uid.isEmpty ||
-          (!hasNetworkAccess && aiOpenRequest == null && !hasOfflineAiWork) ||
-          isUserDataCleanupInProgress ||
-          isAppLockPromptActive ||
-          pendingAiInputs?.isNotEmpty != true) {
-        return null;
-      }
-      var active = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!active || !context.mounted) return;
-        unawaited(
+    useEffect(
+      () {
+        if (previewState.isActive ||
+            auth.uid.isEmpty ||
+            (!hasNetworkAccess && aiOpenRequest == null && !hasOfflineAiWork) ||
+            isUserDataCleanupInProgress ||
+            isAppLockPromptActive ||
+            pendingAiInputs?.isNotEmpty != true) {
+          return null;
+        }
+        var active = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!active || !context.mounted) return;
+          unawaited(
             resumePendingAiInputs(context, ref).catchError((Object error) {
-          if (context.mounted) {
-            AppToast.error(
-                context,
-                ErrorHandler.getUserFriendlyMessage(error,
-                    context: BackendErrorContext.analyzeExpense));
-          }
-        }));
-      });
-      return () {
-        active = false;
-      };
-    }, [
-      auth.uid,
-      previewState.isActive,
-      hasNetworkAccess,
-      isUserDataCleanupInProgress,
-      isAppLockPromptActive,
-      pendingAiInputs,
-      aiResumeSignal,
-      aiOpenRequest
-    ]);
+              if (context.mounted) {
+                AppToast.error(
+                  context,
+                  ErrorHandler.getUserFriendlyMessage(
+                    error,
+                    context: BackendErrorContext.analyzeExpense,
+                  ),
+                );
+              }
+            }),
+          );
+        });
+        return () {
+          active = false;
+        };
+      },
+      [
+        auth.uid,
+        previewState.isActive,
+        hasNetworkAccess,
+        isUserDataCleanupInProgress,
+        isAppLockPromptActive,
+        pendingAiInputs,
+        aiResumeSignal,
+        aiOpenRequest,
+      ],
+    );
     final subscriptionAsync = ref.watch(subscriptionNotifierProvider);
     final subscription = subscriptionAsync.valueOrNull;
     final isSubscriptionResolved = subscriptionAsync.hasValue;
@@ -562,8 +609,10 @@ class MainShell extends HookConsumerWidget {
     final hasUnconfirmedRecurringOccurrences = unconfirmedRecurringCount > 0;
     final isRecurringBadgeLoading =
         recurringBadge.isLoading && !recurringBadge.hasValue;
-    ref.listen<AppMutationErrorEvent?>(appMutationErrorProvider,
-        (previous, next) {
+    ref.listen<AppMutationErrorEvent?>(appMutationErrorProvider, (
+      previous,
+      next,
+    ) {
       if (next == null || previous?.id == next.id) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted) return;
@@ -572,8 +621,8 @@ class MainShell extends HookConsumerWidget {
           next.feature == 'recurring'
               ? context.l10n.failedToSaveRecurringTransaction
               : next.feature == 'pockets'
-                  ? context.l10n.failedToUpdateBudget
-                  : context.l10n.errorLoadingData,
+              ? context.l10n.failedToUpdateBudget
+              : context.l10n.errorLoadingData,
         );
         ref.read(appMutationErrorProvider.notifier).state = null;
       });
@@ -584,45 +633,51 @@ class MainShell extends HookConsumerWidget {
     final isSyncing = useState(false);
     final syncKey = useState(UniqueKey());
 
-    useEffect(() {
-      if (!isSubscriptionResolved) return null;
-      if (previewState.isActive || canUseMultiCurrency) return null;
-      if ((selectedCurrencies?.length ?? 0) <= 1) return null;
+    useEffect(
+      () {
+        if (!isSubscriptionResolved) return null;
+        if (previewState.isActive || canUseMultiCurrency) return null;
+        if ((selectedCurrencies?.length ?? 0) <= 1) return null;
 
-      final String rawPrimaryCurrency = selectedCurrency ??
-          (selectedCurrencies != null && selectedCurrencies.isNotEmpty
-              ? selectedCurrencies.first
-              : null) ??
-          ref.read(selectedHomeCurrencyCodeProvider);
-      final primaryCurrency = rawPrimaryCurrency.trim().toUpperCase();
-      if (primaryCurrency.isEmpty) return null;
+        final String rawPrimaryCurrency =
+            selectedCurrency ??
+            (selectedCurrencies != null && selectedCurrencies.isNotEmpty
+                ? selectedCurrencies.first
+                : null) ??
+            ref.read(selectedHomeCurrencyCodeProvider);
+        final primaryCurrency = rawPrimaryCurrency.trim().toUpperCase();
+        if (primaryCurrency.isEmpty) return null;
 
-      unawaited(() async {
-        final primaryOnly = <String>[primaryCurrency];
-        final service = ref.read(home_state.currencyPreferenceServiceProvider);
-        await service.setSelectedCurrency(primaryCurrency);
-        await service.setSelectedCurrencies(primaryOnly);
-        ref.read(homeFilterProvider.notifier).setSelectedCurrency(
-              primaryCurrency,
-            );
-        ref.read(homeFilterProvider.notifier).setSelectedCurrencies(
-              primaryOnly,
-            );
-        ref.read(analyticsProvider.notifier).updatePreferredCurrency(
-              primaryCurrency,
-            );
-        await WidgetService().saveSelectedWidgetCurrency(primaryCurrency);
-        await WidgetService().reloadWidgets();
-      }());
+        unawaited(() async {
+          final primaryOnly = <String>[primaryCurrency];
+          final service = ref.read(
+            home_state.currencyPreferenceServiceProvider,
+          );
+          await service.setSelectedCurrency(primaryCurrency);
+          await service.setSelectedCurrencies(primaryOnly);
+          ref
+              .read(homeFilterProvider.notifier)
+              .setSelectedCurrency(primaryCurrency);
+          ref
+              .read(homeFilterProvider.notifier)
+              .setSelectedCurrencies(primaryOnly);
+          ref
+              .read(analyticsProvider.notifier)
+              .updatePreferredCurrency(primaryCurrency);
+          await WidgetService().saveSelectedWidgetCurrency(primaryCurrency);
+          await WidgetService().reloadWidgets();
+        }());
 
-      return null;
-    }, [
-      previewState.isActive,
-      isSubscriptionResolved,
-      canUseMultiCurrency,
-      selectedCurrency,
-      selectedCurrencies?.join(','),
-    ]);
+        return null;
+      },
+      [
+        previewState.isActive,
+        isSubscriptionResolved,
+        canUseMultiCurrency,
+        selectedCurrency,
+        selectedCurrencies?.join(','),
+      ],
+    );
 
     useEffect(() {
       if (visitedTabs.value.contains(currentIndex)) {
@@ -633,85 +688,94 @@ class MainShell extends HookConsumerWidget {
       return null;
     }, [currentIndex]);
 
-    useEffect(() {
-      if (previewState.isActive ||
-          auth.uid.isEmpty ||
-          isUserDataCleanupInProgress) {
-        return null;
-      }
-      if (!hasNetworkAccess) {
-        return null;
-      }
+    useEffect(
+      () {
+        if (previewState.isActive ||
+            auth.uid.isEmpty ||
+            isUserDataCleanupInProgress) {
+          return null;
+        }
+        if (!hasNetworkAccess) {
+          return null;
+        }
 
-      final guard = _MainShellAsyncGuard();
-      _silentResyncMainShellData(
-        ref,
+        final guard = _MainShellAsyncGuard();
+        _silentResyncMainShellData(
+          ref,
+          auth.uid,
+          ref.read(mainShellTabIndexProvider),
+          guard,
+        );
+        return guard.cancel;
+      },
+      [
+        previewState.isActive,
         auth.uid,
-        ref.read(mainShellTabIndexProvider),
-        guard,
-      );
-      return guard.cancel;
-    }, [
-      previewState.isActive,
-      auth.uid,
-      hasNetworkAccess,
-      isUserDataCleanupInProgress,
-      iosCaptureSyncRevision,
-      androidCaptureSyncRevision,
-    ]);
+        hasNetworkAccess,
+        isUserDataCleanupInProgress,
+        iosCaptureSyncRevision,
+        androidCaptureSyncRevision,
+      ],
+    );
 
-    useEffect(() {
-      if (previewState.isActive ||
-          auth.uid.isEmpty ||
-          isUserDataCleanupInProgress ||
-          walletAuthHeaders == null ||
-          walletScopeHouseholdId == null &&
-              ref.read(walletScopeHouseholdIdProvider) != null) {
-        return null;
-      }
+    useEffect(
+      () {
+        if (previewState.isActive ||
+            auth.uid.isEmpty ||
+            isUserDataCleanupInProgress ||
+            walletAuthHeaders == null ||
+            walletScopeHouseholdId == null &&
+                ref.read(walletScopeHouseholdIdProvider) != null) {
+          return null;
+        }
 
-      final warmKey = [
-        auth.uid,
-        walletScopeHouseholdId ?? '<none>',
-      ].join('|');
-      if (warmedWalletsKeyRef.value == warmKey) {
-        return null;
-      }
+        final warmKey = [
+          auth.uid,
+          walletScopeHouseholdId ?? '<none>',
+        ].join('|');
+        if (warmedWalletsKeyRef.value == warmKey) {
+          return null;
+        }
 
-      final sessionWallets =
-          ref.read(walletsListSessionCacheProvider)[walletsListCacheKey(
-        userId: auth.uid,
-        householdId: walletScopeHouseholdId,
-      )];
-      final persistedWalletsRaw =
-          ref.read(sharedPreferencesProvider).getString(walletsListCacheKey(
+        final sessionWallets =
+            ref.read(walletsListSessionCacheProvider)[walletsListCacheKey(
+              userId: auth.uid,
+              householdId: walletScopeHouseholdId,
+            )];
+        final persistedWalletsRaw = ref
+            .read(sharedPreferencesProvider)
+            .getString(
+              walletsListCacheKey(
                 userId: auth.uid,
                 householdId: walletScopeHouseholdId,
-              ));
-      if (sessionWallets != null || persistedWalletsRaw != null) {
-        warmedWalletsKeyRef.value = warmKey;
-        return null;
-      }
+              ),
+            );
+        if (sessionWallets != null || persistedWalletsRaw != null) {
+          warmedWalletsKeyRef.value = warmKey;
+          return null;
+        }
 
-      warmedWalletsKeyRef.value = warmKey;
-      var isActive = true;
-      final timer = Timer(const Duration(milliseconds: 800), () async {
-        if (!isActive) return;
-        try {
-          await ref.read(scopedWalletsProvider.future);
-        } catch (_) {}
-      });
-      return () {
-        isActive = false;
-        timer.cancel();
-      };
-    }, [
-      previewState.isActive,
-      auth.uid,
-      isUserDataCleanupInProgress,
-      walletAuthHeaders != null,
-      walletScopeHouseholdId,
-    ]);
+        warmedWalletsKeyRef.value = warmKey;
+        var isActive = true;
+        final timer = Timer(const Duration(milliseconds: 800), () async {
+          if (!isActive) return;
+          try {
+            await ref.read(scopedWalletsProvider.future);
+          } catch (_) {}
+        });
+        return () {
+          isActive = false;
+          timer.cancel();
+        };
+      },
+      [
+        previewState.isActive,
+        auth.uid,
+        isUserDataCleanupInProgress,
+        walletAuthHeaders != null,
+        walletScopeHouseholdId,
+      ],
+    );
 
     useEffect(() {
       final guard = _MainShellAsyncGuard();
@@ -731,22 +795,22 @@ class MainShell extends HookConsumerWidget {
             return;
           }
 
-          unawaited(
-            ref.read(deviceRegistrationServiceProvider).initialize(),
-          );
+          unawaited(ref.read(deviceRegistrationServiceProvider).initialize());
 
           isSyncing.value = true;
           syncKey.value = UniqueKey();
 
-          unawaited(Future<void>.microtask(
-            () => _silentResyncMainShellData(
-              ref,
-              userId,
-              ref.read(mainShellTabIndexProvider),
-              guard,
-              reason: 'foreground-resume',
+          unawaited(
+            Future<void>.microtask(
+              () => _silentResyncMainShellData(
+                ref,
+                userId,
+                ref.read(mainShellTabIndexProvider),
+                guard,
+                reason: 'foreground-resume',
+              ),
             ),
-          ));
+          );
         },
       );
       WidgetsBinding.instance.addObserver(observer);
@@ -787,8 +851,9 @@ class MainShell extends HookConsumerWidget {
       ref.invalidate(scopedWalletsProvider);
     }
 
-    Future<String?> exitPreviewMode(
-        {required bool restorePreauthOnExit}) async {
+    Future<String?> exitPreviewMode({
+      required bool restorePreauthOnExit,
+    }) async {
       final prefs = ref.read(sharedPreferencesProvider);
       final exitRoute = prefs.getString(kPreviewExitRouteKey);
       final returnToPreauth =
@@ -810,8 +875,9 @@ class MainShell extends HookConsumerWidget {
     // One-time native notification prompt logic & listeners
     useEffect(() {
       var disposed = false;
-      final navigationReadyController =
-          ref.read(navigationReadyProvider.notifier);
+      final navigationReadyController = ref.read(
+        navigationReadyProvider.notifier,
+      );
       final dispatcher = ref.read(notificationDispatcherProvider);
       final widgetLaunchNotifier = ref.read(widgetLaunchProvider.notifier);
       final tabController = ref.read(mainShellTabIndexProvider.notifier);
@@ -847,16 +913,16 @@ class MainShell extends HookConsumerWidget {
         dispatcher.replayPendingIntents();
       }());
 
-      final ProviderSubscription<AppUser> authSubscription =
-          ref.listenManual<AppUser>(authProvider, (previous, next) {
-        if (next.uid.isNotEmpty) {
-          // ignore: discarded_futures
-          dispatcher.replayPendingIntents();
-        }
-      });
+      final ProviderSubscription<AppUser> authSubscription = ref
+          .listenManual<AppUser>(authProvider, (previous, next) {
+            if (next.uid.isNotEmpty) {
+              // ignore: discarded_futures
+              dispatcher.replayPendingIntents();
+            }
+          });
 
-      final ProviderSubscription<WidgetLaunchEvent> widgetLaunchSubscription =
-          ref.listenManual<WidgetLaunchEvent>(
+      final ProviderSubscription<WidgetLaunchEvent>
+      widgetLaunchSubscription = ref.listenManual<WidgetLaunchEvent>(
         widgetLaunchProvider,
         (previous, next) {
           if (next == previous) return;
@@ -873,8 +939,9 @@ class MainShell extends HookConsumerWidget {
               }
               final command = homePageCommandFromWidgetLaunch(next);
               if (command != null) {
-                ref.read(homePageCommandProvider.notifier).state =
-                    HomePageCommand(
+                ref
+                    .read(homePageCommandProvider.notifier)
+                    .state = HomePageCommand(
                   command.type,
                   requestId: DateTime.now().microsecondsSinceEpoch,
                 );
@@ -938,7 +1005,8 @@ class MainShell extends HookConsumerWidget {
     ];
 
     final pages = List<Widget>.generate(pageBuilders.length, (index) {
-      final shouldBuildPage = !isUserDataCleanupInProgress &&
+      final shouldBuildPage =
+          !isUserDataCleanupInProgress &&
           (index == currentIndex || visitedTabs.value.contains(index));
       if (!shouldBuildPage) {
         return const SizedBox.shrink();
@@ -975,7 +1043,8 @@ class MainShell extends HookConsumerWidget {
                               onRegisterTap: () {
                                 unawaited(() async {
                                   await exitPreviewMode(
-                                      restorePreauthOnExit: false);
+                                    restorePreauthOnExit: false,
+                                  );
                                   if (context.mounted) {
                                     context.go('/register');
                                   }
@@ -1119,8 +1188,9 @@ class MainShell extends HookConsumerWidget {
                               right: -10,
                               isVisible: hasUnconfirmedRecurringOccurrences,
                               isLoading: isRecurringBadgeLoading,
-                              child:
-                                  const _MainShellNavigationIcon('recurring'),
+                              child: const _MainShellNavigationIcon(
+                                'recurring',
+                              ),
                             ),
                             label: context.l10n.recurring,
                           ),
@@ -1162,9 +1232,9 @@ class MainShell extends HookConsumerWidget {
                   child: MediaQuery(
                     // IOS26NativeTabBar otherwise reads the device brightness
                     // instead of the app-selected ThemeMode.
-                    data: MediaQuery.of(context).copyWith(
-                      platformBrightness: appBrightness,
-                    ),
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(platformBrightness: appBrightness),
                     child: IOS26NativeTabBar(
                       // Keep the platform-view identity stable. Recreating this
                       // native view during rebuilds can trigger a duplicate-view
@@ -1215,7 +1285,8 @@ class MainShell extends HookConsumerWidget {
             ),
           if (showAiFab && currentIndex != 4)
             Positioned(
-              bottom: MediaQuery.of(context).padding.bottom +
+              bottom:
+                  MediaQuery.of(context).padding.bottom +
                   kBottomNavigationBarHeight +
                   35,
               right: 16,
@@ -1234,10 +1305,8 @@ class MainShell extends HookConsumerWidget {
                       ),
                     )
                   : currentIndex == 1
-                      ? _RecurringFab(
-                          colorScheme: colorScheme,
-                        )
-                      : HomeAiExpandableFab(key: ValueKey(currentIndex)),
+                  ? _RecurringFab(colorScheme: colorScheme)
+                  : HomeAiExpandableFab(key: ValueKey(currentIndex)),
             ),
         ],
       ),
@@ -1245,7 +1314,10 @@ class MainShell extends HookConsumerWidget {
   }
 
   Future<void> _showWidgetConfigurationDialog(
-      BuildContext context, WidgetRef ref, int widgetId) async {
+    BuildContext context,
+    WidgetRef ref,
+    int widgetId,
+  ) async {
     final user = ref.read(authProvider);
     final households = ref.read(userHouseholdsProvider(user.uid)).valueOrNull;
     final currencyCode = ref.read(selectedHomeCurrencyCodeProvider);
@@ -1263,18 +1335,15 @@ class MainShell extends HookConsumerWidget {
             valueListenable: selectedScopeNotifier,
             builder: (context, value, child) => DropdownButtonFormField<String>(
               initialValue: value,
-              decoration: InputDecoration(
-                labelText: context.l10n.space,
-              ),
+              decoration: InputDecoration(labelText: context.l10n.space),
               items: [
                 DropdownMenuItem(
                   value: 'personal',
                   child: Text(context.l10n.personalScope),
                 ),
-                ...?households?.map((h) => DropdownMenuItem(
-                      value: h.id,
-                      child: Text(h.name),
-                    )),
+                ...?households?.map(
+                  (h) => DropdownMenuItem(value: h.id, child: Text(h.name)),
+                ),
               ],
               onChanged: (value) {
                 if (value != null) selectedScopeNotifier.value = value;
@@ -1312,10 +1381,7 @@ class MainShell extends HookConsumerWidget {
 }
 
 class _AnimatedTopBannerSlot extends StatelessWidget {
-  const _AnimatedTopBannerSlot({
-    required this.visible,
-    required this.child,
-  });
+  const _AnimatedTopBannerSlot({required this.visible, required this.child});
 
   static const _duration = Duration(milliseconds: 240);
   static const _reverseDuration = Duration(milliseconds: 180);
@@ -1342,10 +1408,7 @@ class _AnimatedTopBannerSlot extends StatelessWidget {
             axisAlignment: -1,
             child: FadeTransition(
               opacity: animation,
-              child: SlideTransition(
-                position: offset,
-                child: child,
-              ),
+              child: SlideTransition(position: offset, child: child),
             ),
           ),
         );
@@ -1380,11 +1443,7 @@ class _SubscriptionVerificationBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.wifi_off_rounded,
-            color: colorScheme.warning,
-            size: 18,
-          ),
+          Icon(Icons.wifi_off_rounded, color: colorScheme.warning, size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -1396,8 +1455,9 @@ class _SubscriptionVerificationBanner extends StatelessWidget {
                 height: 1.25,
               ),
               maxLines: isLargeText ? null : 2,
-              overflow:
-                  isLargeText ? TextOverflow.visible : TextOverflow.ellipsis,
+              overflow: isLargeText
+                  ? TextOverflow.visible
+                  : TextOverflow.ellipsis,
             ),
           ),
         ],
