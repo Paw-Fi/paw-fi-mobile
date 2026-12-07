@@ -32,8 +32,10 @@ class UpcomingRecurringBanner extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final transaction = upcoming.transaction;
     final isIncome = transaction.type == 'income';
-    final heading =
-        isIncome ? context.l10n.upcomingPaychecks : context.l10n.upcomingBills;
+    final isReminder = transaction.recurrenceRule?.isReminder == true;
+    final heading = isIncome
+        ? context.l10n.upcomingPaychecks
+        : context.l10n.upcomingBills;
     final detail = (transaction.description?.trim().isNotEmpty ?? false)
         ? transaction.description!.trim()
         : transaction.category;
@@ -42,10 +44,11 @@ class UpcomingRecurringBanner extends StatelessWidget {
       formatAmount((displayAmount ?? transaction.amount).abs()),
     );
     final localized = formatLocalizedNumber(context, normalized);
-    final symbol =
-        resolveCurrencySymbol(displayCurrency ?? transaction.currency);
+    final symbol = resolveCurrencySymbol(
+      displayCurrency ?? transaction.currency,
+    );
     final sign = isIncome ? '+' : '-';
-    final amountText = '$sign$symbol$localized';
+    final amountText = isReminder ? 'Reminder' : '$sign$symbol$localized';
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
 
     return MonekoTextScale(
@@ -80,7 +83,7 @@ class UpcomingRecurringBanner extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    Icons.repeat,
+                    isReminder ? Icons.notifications_outlined : Icons.repeat,
                     color: isIncome ? colorScheme.success : colorScheme.primary,
                     size: 22,
                   ),
@@ -95,7 +98,7 @@ class UpcomingRecurringBanner extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        heading,
+                        isReminder ? 'Recurring reminder' : heading,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

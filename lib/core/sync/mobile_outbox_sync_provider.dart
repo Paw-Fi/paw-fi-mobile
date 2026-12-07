@@ -43,29 +43,60 @@ final mobileOutboxSupabaseClientProvider = Provider<SupabaseClient>(
   (ref) => supabase,
 );
 
-final mobileOutboxSyncCoordinatorProvider =
-    FutureProvider<SyncCoordinator>((ref) async {
+final mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
+  ref,
+) async {
   final database = await ref.watch(localDatabaseProvider.future);
   var active = true;
   ref.onDispose(() => active = false);
   final settlementResults = <String, SettlementWriteStatusV2>{};
   return SyncCoordinator(
     database: database,
+    recurringActorId: () => active ? ref.read(authProvider).uid : null,
     beforeNextMutation: () async {
       try {
         await ref.read(aiInputCancellationProvider).reconcile();
       } catch (error, stackTrace) {
-        logAiCaptureStage('outbox_stop_check_failed',
-            error: error, stackTrace: stackTrace);
+        logAiCaptureStage(
+          'outbox_stop_check_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
         rethrow;
       }
     },
     dispatchMutation: (mutation) => _dispatchMobileMutation(
-        ref, database, mutation,
-        onSettlementResult: (status) =>
-            settlementResults[mutation.clientMutationId] = status),
+      ref,
+      database,
+      mutation,
+      onSettlementResult: (status) =>
+          settlementResults[mutation.clientMutationId] = status,
+    ),
     onMutationSynced: (mutation) async {
       if (!active) return;
+      if (mutation.entityType == 'recurring_occurrence') {
+        final payload = _decodePayload(mutation.payloadJson);
+        if (payload['functionName'] == 'recurring-lifecycle' &&
+            payload['userId'] == ref.read(authProvider).uid) {
+          ref
+              .read(recurringOccurrenceOptimisticProvider.notifier)
+              .commitMutation(mutation.clientMutationId);
+          ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
+          final operation = _mapValue(payload['requestBody'])?['operation'];
+          if (operation == 'convertReminder' ||
+              operation == 'stop' ||
+              operation == 'setCount') {
+            final scope = payload['householdId']?.toString();
+            unawaited(
+              ref
+                  .read(recurringTransactionsProvider(scope).notifier)
+                  .refresh(payload['userId'] as String),
+            );
+            _publishRecurringMutationSurfaces(ref);
+          }
+        }
+        return;
+      }
       if (mutation.operation == 'save_pockets_month') {
         final payload = _decodePayload(mutation.payloadJson);
         if (payload['carryOverridesOnly'] == true &&
@@ -77,7 +108,8 @@ final mobileOutboxSyncCoordinatorProvider =
       if (!isDurableHouseholdSettlementMutation(mutation)) return;
       final actorUserId = ref.read(authProvider).uid;
       final payload = LocalHouseholdSettlementMutationPayload.fromJson(
-          _decodePayload(mutation.payloadJson));
+        _decodePayload(mutation.payloadJson),
+      );
       final payment = pendingSettlementPaymentRecord(
         currentUserId: actorUserId,
         memberUserId: payload.memberUserId,
@@ -92,18 +124,25 @@ final mobileOutboxSyncCoordinatorProvider =
             .removePayment(mutation.entityId, payment);
       }
       ref.invalidate(
-          pendingHouseholdSettlementPaymentsProvider(mutation.entityId));
+        pendingHouseholdSettlementPaymentsProvider(mutation.entityId),
+      );
       ref
-          .read(householdRemoteMutationRefreshSignalProvider(mutation.entityId)
-              .notifier)
+          .read(
+            householdRemoteMutationRefreshSignalProvider(
+              mutation.entityId,
+            ).notifier,
+          )
           .state++;
       ref.invalidate(householdPairwiseSettlementBalancesV2Provider);
       ref.invalidate(householdSettlementCalculationV3Provider);
       if (settlementResults.remove(mutation.clientMutationId) ==
           SettlementWriteStatusV2.snapshotConflict) {
-        ref.read(appMutationErrorProvider.notifier).state =
-            AppMutationErrorEvent(
-                id: mutation.clientMutationId, feature: 'households');
+        ref
+            .read(appMutationErrorProvider.notifier)
+            .state = AppMutationErrorEvent(
+          id: mutation.clientMutationId,
+          feature: 'households',
+        );
       }
     },
     onMutationCancelled: (mutation, _) =>
@@ -126,20 +165,18 @@ bool _isMobileOutboxDrainScheduled = false;
 bool _mobileOutboxDrainRequested = false;
 Future<int>? _mobileOutboxDrainInFlight;
 
-final mobileOutboxDrainerProvider = Provider<MobileOutboxDrainer>(
-  (ref) {
-    ref.watch(authProvider.select((auth) => auth.uid));
-    final drainer = MobileOutboxDrainer(
-      () => ref.read(mobileOutboxSyncCoordinatorProvider.future),
-    );
-    ref.onDispose(drainer.dispose);
-    return drainer;
-  },
-);
+final mobileOutboxDrainerProvider = Provider<MobileOutboxDrainer>((ref) {
+  ref.watch(authProvider.select((auth) => auth.uid));
+  final drainer = MobileOutboxDrainer(
+    () => ref.read(mobileOutboxSyncCoordinatorProvider.future),
+  );
+  ref.onDispose(drainer.dispose);
+  return drainer;
+});
 
 class MobileOutboxDrainer {
   MobileOutboxDrainer(this._readCoordinator, {DateTime Function()? now})
-      : _now = now ?? DateTime.now;
+    : _now = now ?? DateTime.now;
 
   final Future<SyncCoordinator> Function() _readCoordinator;
   final DateTime Function() _now;
@@ -156,23 +193,31 @@ class MobileOutboxDrainer {
     if (_disposed) return result;
     final coordinator = await _readCoordinator();
     if (coordinator.database.activeResetOwner != null) return result;
-    final mutations =
-        await coordinator.database.getSchedulableOutboxMutations();
+    final mutations = await coordinator.getSchedulableMutations();
     if (_disposed) return result;
     _retryTimer?.cancel();
     final delay = resolveNextMobileOutboxRetryDelay(mutations, now: _now());
     if (delay != null) {
       // A deferred dependency can leave a queued row immediately eligible.
       // Keep its retries bounded instead of spinning a zero-delay timer.
-      _retryTimer =
-          Timer(delay > Duration.zero ? delay : const Duration(seconds: 1), () {
-        unawaited(drain(maxMutations: maxMutations)
-            .catchError((Object error, StackTrace stackTrace) {
-          logAiCaptureStage('outbox_retry_drain_failed',
-              error: error, stackTrace: stackTrace);
-          return 0;
-        }));
-      });
+      _retryTimer = Timer(
+        delay > Duration.zero ? delay : const Duration(seconds: 1),
+        () {
+          unawaited(
+            drain(maxMutations: maxMutations).catchError((
+              Object error,
+              StackTrace stackTrace,
+            ) {
+              logAiCaptureStage(
+                'outbox_retry_drain_failed',
+                error: error,
+                stackTrace: stackTrace,
+              );
+              return 0;
+            }),
+          );
+        },
+      );
     }
     return result;
   }
@@ -238,8 +283,11 @@ void scheduleMobileOutboxDrain(
       );
       logAiCaptureStage('outbox_drain_finished', itemCount: syncedCount);
     } catch (error, stackTrace) {
-      logAiCaptureStage('outbox_drain_failed',
-          error: error, stackTrace: stackTrace);
+      logAiCaptureStage(
+        'outbox_drain_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
       // Main shell lifecycle sync remains the fallback if the container is
       // disposed or the local database/provider graph is unavailable.
     } finally {
@@ -262,9 +310,9 @@ Future<int> _drainMobileOutboxWithContainer(
   ProviderContainer container, {
   required int maxMutations,
 }) {
-  return container.read(mobileOutboxDrainerProvider).drain(
-        maxMutations: maxMutations,
-      );
+  return container
+      .read(mobileOutboxDrainerProvider)
+      .drain(maxMutations: maxMutations);
 }
 
 Future<int> _drainMobileOutboxWithReader(
@@ -308,10 +356,11 @@ Future<void> _dispatchMobileMutation(
         payload,
         onResult: (result) async {
           await persistHouseholdSettlementAcknowledgement(
-              database: database,
-              actorUserId: actorUserId,
-              payload: settlementPayload,
-              result: result);
+            database: database,
+            actorUserId: actorUserId,
+            payload: settlementPayload,
+            result: result,
+          );
           onSettlementResult?.call(result.status);
         },
       );
@@ -339,8 +388,8 @@ Future<void> _dispatchMobileMutation(
         // Use the UTC instant recorded when the create was enqueued.
         final createdAt =
             row != null && row.clientMutationId == mutation.clientMutationId
-                ? row.createdAt
-                : mutation.createdAt;
+            ? row.createdAt
+            : mutation.createdAt;
         requestBody!['clientCreatedAt'] = createdAt.toUtc().toIso8601String();
       }
       final aiCaptureId = payload['aiCaptureId'];
@@ -356,8 +405,11 @@ Future<void> _dispatchMobileMutation(
           throw StateError('AI transaction owner is not active');
         }
         final canDispatch = await database.beginAiTransactionDispatch(mutation);
-        logAiCaptureStage('outbox_dispatch_gate',
-            captureId: aiCaptureId, accepted: canDispatch);
+        logAiCaptureStage(
+          'outbox_dispatch_gate',
+          captureId: aiCaptureId,
+          accepted: canDispatch,
+        );
         if (!canDispatch) return;
       }
       final responseBody = await _invokeMutationFunction(
@@ -383,14 +435,14 @@ Future<void> _dispatchMobileMutation(
         final parsedSavedEntry = ExpenseEntry.fromJson(savedPayload);
         final matchingQueuedMerchantDomain =
             parsedSavedEntry.merchantId != null &&
-                    parsedSavedEntry.merchantId == queuedEntry?.merchantId
-                ? queuedEntry?.merchantDomain
-                : null;
+                parsedSavedEntry.merchantId == queuedEntry?.merchantId
+            ? queuedEntry?.merchantDomain
+            : null;
         final matchingQueuedMerchantLogoUrl =
             parsedSavedEntry.merchantId != null &&
-                    parsedSavedEntry.merchantId == queuedEntry?.merchantId
-                ? queuedEntry?.merchantLogoUrl
-                : null;
+                parsedSavedEntry.merchantId == queuedEntry?.merchantId
+            ? queuedEntry?.merchantLogoUrl
+            : null;
         final savedEntry = parsedSavedEntry.copyWith(
           merchantDomain:
               parsedSavedEntry.merchantDomain ?? matchingQueuedMerchantDomain,
@@ -400,7 +452,7 @@ Future<void> _dispatchMobileMutation(
           clientMutationId: mutation.clientMutationId,
           idempotencyKey:
               _metadataFromPayload(payload)['idempotencyKey']?.toString() ??
-                  mutation.clientMutationId,
+              mutation.clientMutationId,
         );
         final reconciledEntry = await database.replaceOptimisticTransaction(
           optimisticId: mutation.entityId,
@@ -413,21 +465,25 @@ Future<void> _dispatchMobileMutation(
           if (reconciledEntry != null &&
               reconciledEntry.householdId?.trim().isNotEmpty != true) {
             analytics.replaceOptimisticTransaction(
-                mutation.entityId, reconciledEntry);
+              mutation.entityId,
+              reconciledEntry,
+            );
           } else {
             analytics.removeOptimisticTransactionById(mutation.entityId);
           }
         }
         if (reconciledEntry != null) {
           reconcileSyncedHouseholdTransactionOverlays(
-            expensesNotifier:
-                ref.read(householdOptimisticExpensesProvider.notifier),
-            splitsNotifier:
-                ref.read(householdOptimisticSplitsProvider.notifier),
+            expensesNotifier: ref.read(
+              householdOptimisticExpensesProvider.notifier,
+            ),
+            splitsNotifier: ref.read(
+              householdOptimisticSplitsProvider.notifier,
+            ),
             optimisticId: mutation.entityId,
             optimisticHouseholdId:
                 queuedTransaction?['household_id']?.toString() ??
-                    queuedTransaction?['householdId']?.toString(),
+                queuedTransaction?['householdId']?.toString(),
             savedEntry: reconciledEntry,
           );
         }
@@ -448,6 +504,10 @@ Future<void> _dispatchMobileMutation(
     case 'invoke_function':
       final functionName = payload['functionName']?.toString();
       final requestBody = _mapValue(payload['requestBody']);
+      if (functionName == 'recurring-lifecycle' &&
+          payload['userId'] != ref.read(authProvider).uid) {
+        throw const DeferredLocalMutationException();
+      }
       final transferId = requestBody?['transferId']?.toString();
       if ((functionName == 'update-wallet-transfer' ||
               functionName == 'delete-wallet-transfer') &&
@@ -534,19 +594,22 @@ Future<void> _dispatchMobileMutation(
       final responseData = responseBody['data'];
       if (responseData is! List) {
         throw StateError(
-            'Batch transaction update sync succeeded without rows');
+          'Batch transaction update sync succeeded without rows',
+        );
       }
       final entries = responseData
           .whereType<Map>()
-          .map((entry) =>
-              ExpenseEntry.fromJson(Map<String, dynamic>.from(entry)))
+          .map(
+            (entry) => ExpenseEntry.fromJson(Map<String, dynamic>.from(entry)),
+          )
           .toList(growable: false);
       if (!batchTransactionResponseMatchesRequest(
         payload['transactionIds'],
         entries.map((entry) => entry.id),
       )) {
         throw StateError(
-            'Batch transaction update sync returned incomplete rows');
+          'Batch transaction update sync returned incomplete rows',
+        );
       }
       await database.markOptimisticTransactionBatchUpdateSynced(
         entries: entries,
@@ -639,7 +702,7 @@ Future<void> _dispatchMobileMutation(
           clientMutationId: mutation.clientMutationId,
           idempotencyKey:
               _metadataFromPayload(payload)['idempotencyKey']?.toString() ??
-                  mutation.clientMutationId,
+              mutation.clientMutationId,
         ),
         clientMutationId: mutation.clientMutationId,
       );
@@ -656,7 +719,8 @@ Future<void> _dispatchMobileMutation(
       return;
     default:
       throw UnsupportedError(
-          'Unsupported local mutation: ${mutation.operation}');
+        'Unsupported local mutation: ${mutation.operation}',
+      );
   }
 }
 
@@ -706,7 +770,8 @@ Future<void> _reconcileSyncedWalletMutation(
     final savedTransfer = _mapValue(responseBody['data']);
     if (savedTransfer == null) {
       throw StateError(
-          'Transfer update sync succeeded without a saved transfer');
+        'Transfer update sync succeeded without a saved transfer',
+      );
     }
     await database.markOptimisticWalletTransferMutationSynced(
       clientMutationId: mutation.clientMutationId,
@@ -741,10 +806,7 @@ Future<void> _handleCancelledMobileMutation(
 ) async {
   if (mutation.entityType == 'pockets_month') {
     final currentMutations = await database.getOutboxMutations();
-    if (!cancelledPocketMutationStillOwnsOutbox(
-      mutation,
-      currentMutations,
-    )) {
+    if (!cancelledPocketMutationStillOwnsOutbox(mutation, currentMutations)) {
       return;
     }
     final payload = _decodePayload(mutation.payloadJson);
@@ -766,6 +828,22 @@ Future<void> _handleCancelledMobileMutation(
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: mutation.clientMutationId,
       feature: 'pockets',
+    );
+    return;
+  }
+  if (mutation.entityType == 'recurring_occurrence' &&
+      _decodePayload(mutation.payloadJson)['functionName'] ==
+          'recurring-lifecycle') {
+    if (recurringOutboxMutationActor(mutation) != ref.read(authProvider).uid) {
+      return;
+    }
+    ref
+        .read(recurringOccurrenceOptimisticProvider.notifier)
+        .rollbackMutation(mutation.clientMutationId);
+    ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
+    ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+      id: mutation.clientMutationId,
+      feature: 'recurring',
     );
     return;
   }
@@ -869,7 +947,8 @@ bool batchTransactionResponseMatchesRequest(
 }
 
 List<ExpenseEntry> _walletTransferOriginalEntries(
-    Map<String, dynamic> payload) {
+  Map<String, dynamic> payload,
+) {
   final entries = payload['originalEntries'];
   if (entries is! List) return const [];
   return entries
@@ -904,10 +983,7 @@ Set<String> _walletIdsForMutation(
   return walletIds;
 }
 
-Future<void> _clearWalletOptimisticState(
-  Ref ref,
-  Set<String> walletIds,
-) async {
+Future<void> _clearWalletOptimisticState(Ref ref, Set<String> walletIds) async {
   final overrides = ref.read(optimisticScopedAccountsOverridesProvider);
   if (overrides.isNotEmpty) {
     final nextOverrides = Map.of(overrides)
@@ -973,8 +1049,9 @@ Future<void> _saveCategoryRemap(Map<String, dynamic> payload) async {
     throw ArgumentError('Invalid category remap payload');
   }
 
-  final localUseCount =
-      (payload['useCount'] is num) ? (payload['useCount'] as num).toInt() : 1;
+  final localUseCount = (payload['useCount'] is num)
+      ? (payload['useCount'] as num).toInt()
+      : 1;
   var nextUseCount = localUseCount < 1 ? 1 : localUseCount;
   try {
     final existing = await supabase
@@ -993,18 +1070,16 @@ Future<void> _saveCategoryRemap(Map<String, dynamic> payload) async {
     // idempotent and will retry from the outbox if Supabase is unavailable.
   }
 
-  await supabase.from('user_category_remaps').upsert(
-    <String, dynamic>{
-      'user_id': userId,
-      'transaction_type': transactionType,
-      'from_category_name': fromCategory,
-      'to_category_name': toCategory,
-      'use_count': nextUseCount,
-      'last_used_at': payload['lastUsedAt']?.toString() ??
-          DateTime.now().toUtc().toIso8601String(),
-    },
-    onConflict: 'user_id,transaction_type,from_category_name',
-  );
+  await supabase.from('user_category_remaps').upsert(<String, dynamic>{
+    'user_id': userId,
+    'transaction_type': transactionType,
+    'from_category_name': fromCategory,
+    'to_category_name': toCategory,
+    'use_count': nextUseCount,
+    'last_used_at':
+        payload['lastUsedAt']?.toString() ??
+        DateTime.now().toUtc().toIso8601String(),
+  }, onConflict: 'user_id,transaction_type,from_category_name');
 }
 
 Future<void> _deleteCategoryRemap(Map<String, dynamic> payload) async {
@@ -1046,8 +1121,8 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     'save-recurring-occurrence-override' ||
     'skip-recurring-occurrence' ||
     'update-recurring-occurrence' ||
-    'unconfirm-recurring-occurrence' =>
-      true,
+    'unconfirm-recurring-occurrence' ||
+    'recurring-lifecycle' => true,
     _ => false,
   };
   Map<String, dynamic>? responseBody;
@@ -1058,8 +1133,8 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     final request = supabase.functions.invoke(functionName, body: body);
     final isKeyedCreate =
         (functionName == 'save-expense' || functionName == 'save-income') &&
-            body['idempotencyKey'] is String &&
-            (body['idempotencyKey'] as String).isNotEmpty;
+        body['idempotencyKey'] is String &&
+        (body['idempotencyKey'] as String).isNotEmpty;
     // A lost response must not strand the shared drainer. Keyed saves can
     // safely retry even if the original request eventually commits.
     final response = await (isKeyedCreate
@@ -1067,20 +1142,31 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
         : request);
     responseBody = _mapValue(response.data);
     if (isAiCapture) {
-      logAiCaptureStage('save_response',
-          captureId: aiCaptureId,
-          status: response.status,
-          accepted: responseBody?['success'] == true);
+      logAiCaptureStage(
+        'save_response',
+        captureId: aiCaptureId,
+        status: response.status,
+        accepted: responseBody?['success'] == true,
+      );
     }
   } on FunctionException catch (error, stackTrace) {
     if (isAiCapture) {
-      logAiCaptureStage('save_response',
-          captureId: aiCaptureId, error: error, stackTrace: stackTrace);
+      logAiCaptureStage(
+        'save_response',
+        captureId: aiCaptureId,
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
     // The SDK throws for non-2xx responses before the domain code is checked.
     // Preserve retry semantics for auth, throttling, transport and server errors.
     final details = _mapValue(error.details);
     final code = details?['code']?.toString() ?? '';
+    if (_isProtectedSeriesDeleteError(functionName, code)) {
+      throw NonRetryableLocalMutationException(
+        details?['error']?.toString() ?? code,
+      );
+    }
     if (isAiCapture && isTerminalAiCaptureStatus(error.status)) {
       throw NonRetryableLocalMutationException(
         details?['error']?.toString() ?? '$functionName failed',
@@ -1096,14 +1182,23 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     );
   } catch (error, stackTrace) {
     if (isAiCapture) {
-      logAiCaptureStage('save_request',
-          captureId: aiCaptureId, error: error, stackTrace: stackTrace);
+      logAiCaptureStage(
+        'save_request',
+        captureId: aiCaptureId,
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
     rethrow;
   }
   if (responseBody == null || responseBody['success'] != true) {
     final code = responseBody?['code']?.toString() ?? '';
     final status = responseBody?['status'];
+    if (_isProtectedSeriesDeleteError(functionName, code)) {
+      throw NonRetryableLocalMutationException(
+        responseBody?['error']?.toString() ?? code,
+      );
+    }
     if (isAiCapture && status is int && isTerminalAiCaptureStatus(status)) {
       throw NonRetryableLocalMutationException(
         responseBody?['error']?.toString() ?? '$functionName failed',
@@ -1126,9 +1221,15 @@ bool _isTerminalRecurringOccurrenceCode(String code) =>
     code == 'VALIDATION_ERROR' ||
     (code.startsWith('OCCURRENCE_') && code != 'OCCURRENCE_FAILED');
 
+bool _isProtectedSeriesDeleteError(String? functionName, String code) =>
+    (functionName == 'delete-expense' ||
+        functionName == 'delete-recurring-template') &&
+    code == 'RECURRING_HAS_HISTORY';
+
 Future<Map<String, dynamic>> _invokeRecurringOccurrenceConfirmation(
-    Map<String, dynamic>? body,
-    {String? functionName}) async {
+  Map<String, dynamic>? body, {
+  String? functionName,
+}) async {
   if (body == null || body.isEmpty) {
     throw ArgumentError('Missing recurring occurrence confirmation payload');
   }
@@ -1138,8 +1239,9 @@ Future<Map<String, dynamic>> _invokeRecurringOccurrenceConfirmation(
   );
 }
 
-final _legacyLocalCreateTimestamp =
-    RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:\d{3})?$');
+final _legacyLocalCreateTimestamp = RegExp(
+  r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:\d{3})?$',
+);
 
 Future<Map<String, dynamic>?> _requestBodyWithQueuedReceipt(
   Map<String, dynamic>? requestBody,
@@ -1160,13 +1262,11 @@ Future<Map<String, dynamic>?> _requestBodyWithQueuedReceipt(
   final receiptUrl = await _uploadQueuedReceiptImage(
     localReceiptImagePath,
     userId,
-    storageKey: payload['clientMutationId']?.toString() ??
+    storageKey:
+        payload['clientMutationId']?.toString() ??
         payload['idempotencyKey']?.toString(),
   );
-  return <String, dynamic>{
-    ...requestBody,
-    'receiptImageUrl': receiptUrl,
-  };
+  return <String, dynamic>{...requestBody, 'receiptImageUrl': receiptUrl};
 }
 
 bool isTerminalAiCaptureStatus(int status) =>
@@ -1174,16 +1274,20 @@ bool isTerminalAiCaptureStatus(int status) =>
     status < 500 &&
     !const {401, 408, 425, 429}.contains(status);
 
-Future<void> deleteQueuedReceiptIfUnused(MonekoDatabase database,
-    LocalMutationOutboxData mutation, Map<String, dynamic> payload) async {
+Future<void> deleteQueuedReceiptIfUnused(
+  MonekoDatabase database,
+  LocalMutationOutboxData mutation,
+  Map<String, dynamic> payload,
+) async {
   final path = payload['localReceiptImagePath'];
   if (path is! String || path.isEmpty) {
     return;
   }
   if (await database.hasOtherPendingReceiptReference(
-      path: path,
-      clientMutationId: mutation.clientMutationId,
-      expectedPayloadJson: mutation.payloadJson)) {
+    path: path,
+    clientMutationId: mutation.clientMutationId,
+    expectedPayloadJson: mutation.payloadJson,
+  )) {
     return;
   }
   await _deleteQueuedLocalFile(path);
@@ -1209,7 +1313,9 @@ Future<String> _uploadQueuedReceiptImage(
   final imageFile = File(localImagePath);
   if (!await imageFile.exists()) {
     throw FileSystemException(
-        'Queued receipt image is missing', localImagePath);
+      'Queued receipt image is missing',
+      localImagePath,
+    );
   }
 
   final compressedBytes = await ImageCompressor.compressFile(
@@ -1229,7 +1335,9 @@ Future<String> _uploadQueuedReceiptImage(
       ? '$safeStorageKey.jpg'
       : '${DateTime.now().millisecondsSinceEpoch}.jpg';
   final path = 'receipts/$userId/$fileName';
-  final response = await supabase.storage.from('expense-receipts').uploadBinary(
+  final response = await supabase.storage
+      .from('expense-receipts')
+      .uploadBinary(
         path,
         compressedBytes,
         fileOptions: const FileOptions(
@@ -1336,7 +1444,10 @@ Future<void> _savePocketsMonth(
       snapshot: payload,
     );
     await reconcilePocketsMonthWriteResult(
-        database: database, completed: mutation, result: result);
+      database: database,
+      completed: mutation,
+      result: result,
+    );
   } on PocketMonthWriteRejected catch (error) {
     throw NonRetryableLocalMutationException(error.toString());
   } on PocketMonthRevisionConflict catch (error) {
@@ -1360,14 +1471,11 @@ Future<void> _assignPocketCategory(Map<String, dynamic> payload) async {
   if (category == null || category.isEmpty) {
     throw ArgumentError('Missing category for pocket category sync');
   }
-  await supabase.from('envelope_category_links').upsert(
-    {
-      'envelope_id': pocketId,
-      'category': category,
-      'created_at': DateTime.now().toUtc().toIso8601String(),
-    },
-    onConflict: 'envelope_id,category',
-  );
+  await supabase.from('envelope_category_links').upsert({
+    'envelope_id': pocketId,
+    'category': category,
+    'created_at': DateTime.now().toUtc().toIso8601String(),
+  }, onConflict: 'envelope_id,category');
 }
 
 Future<void> _saveSharedBudget(Map<String, dynamic> payload) async {

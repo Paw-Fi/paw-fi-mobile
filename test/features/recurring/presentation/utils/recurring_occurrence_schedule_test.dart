@@ -38,6 +38,29 @@ RecurringTransaction _transaction({
 void main() {
   final scheduledOccurrence = DateTime(2026, 8, 26);
 
+  test('bulk candidates clamp month-end and count excluded slots', () {
+    final anchor = DateTime(2026, 1, 31);
+    final transaction =
+        _transaction(
+          reminderEnabled: false,
+          reminderValue: 0,
+          reminderUnit: 'days',
+        ).copyWith(
+          date: anchor,
+          recurrenceRule: RecurrenceRule(
+            frequency: 'monthly',
+            anchorDate: anchor,
+            occurrenceCount: 4,
+            excludedDates: [DateTime(2026, 3, 31)],
+          ),
+        );
+    expect(getOccurrencesList(transaction, DateTime(2026, 4, 30)), [
+      anchor,
+      DateTime(2026, 2, 28),
+      DateTime(2026, 4, 30),
+    ]);
+  });
+
   test('history dates do not duplicate a skipped future reference', () {
     final staleFutureReference = DateTime(2026, 7, 27, 12);
     final skippedDate = DateTime(2026, 7, 27, 8);
@@ -66,16 +89,9 @@ void main() {
     expect(
       mergeRecurringHistoryOccurrenceDates(
         futureReference: DateTime(2026, 8, 27),
-        occurrences: [
-          DateTime(2026, 6, 27),
-          DateTime(2026, 7, 27),
-        ],
+        occurrences: [DateTime(2026, 6, 27), DateTime(2026, 7, 27)],
       ),
-      [
-        DateTime(2026, 8, 27),
-        DateTime(2026, 7, 27),
-        DateTime(2026, 6, 27),
-      ],
+      [DateTime(2026, 8, 27), DateTime(2026, 7, 27), DateTime(2026, 6, 27)],
     );
   });
 
@@ -125,42 +141,44 @@ void main() {
     );
   });
 
-  test('allows submission inside reminder window with a non-future paid date',
-      () {
-    final transaction = _transaction(
-      reminderEnabled: true,
-      reminderValue: 3,
-      reminderUnit: 'days',
-    );
+  test(
+    'allows submission inside reminder window with a non-future paid date',
+    () {
+      final transaction = _transaction(
+        reminderEnabled: true,
+        reminderValue: 3,
+        reminderUnit: 'days',
+      );
 
-    expect(
-      canSubmitRecurringOccurrenceConfirmationAt(
-        transaction: transaction,
-        scheduledOccurrenceDate: scheduledOccurrence,
-        paidDate: DateTime(2026, 8, 23),
-        userNow: DateTime(2026, 8, 23, 9),
-      ),
-      isTrue,
-    );
-    expect(
-      canSubmitRecurringOccurrenceConfirmationAt(
-        transaction: transaction,
-        scheduledOccurrenceDate: scheduledOccurrence,
-        paidDate: DateTime(2026, 8, 23),
-        userNow: DateTime(2026, 8, 22, 23, 59),
-      ),
-      isFalse,
-    );
-    expect(
-      canSubmitRecurringOccurrenceConfirmationAt(
-        transaction: transaction,
-        scheduledOccurrenceDate: scheduledOccurrence,
-        paidDate: DateTime(2026, 8, 24),
-        userNow: DateTime(2026, 8, 23, 9),
-      ),
-      isFalse,
-    );
-  });
+      expect(
+        canSubmitRecurringOccurrenceConfirmationAt(
+          transaction: transaction,
+          scheduledOccurrenceDate: scheduledOccurrence,
+          paidDate: DateTime(2026, 8, 23),
+          userNow: DateTime(2026, 8, 23, 9),
+        ),
+        isTrue,
+      );
+      expect(
+        canSubmitRecurringOccurrenceConfirmationAt(
+          transaction: transaction,
+          scheduledOccurrenceDate: scheduledOccurrence,
+          paidDate: DateTime(2026, 8, 23),
+          userNow: DateTime(2026, 8, 22, 23, 59),
+        ),
+        isFalse,
+      );
+      expect(
+        canSubmitRecurringOccurrenceConfirmationAt(
+          transaction: transaction,
+          scheduledOccurrenceDate: scheduledOccurrence,
+          paidDate: DateTime(2026, 8, 24),
+          userNow: DateTime(2026, 8, 23, 9),
+        ),
+        isFalse,
+      );
+    },
+  );
 
   test('allows only the server next future occurrence to be preconfirmed', () {
     final transaction = _transaction(

@@ -21,148 +21,273 @@ void main() {
     await database.close();
   });
 
-  test('reset waits for admitted dispatch and fences queued writes on reopen',
-      () async {
-    final directory = await Directory.systemTemp.createTemp('reset-outbox-');
-    final path = '${directory.path}/queue.sqlite';
-    MonekoDatabase open() =>
-        MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path));
-    var disk = open();
-    Future<void> queue(String id) => disk.enqueueMutation(
+  test(
+    'recurring replay leaves foreign and ownerless rows untouched',
+    () async {
+      for (final (id, actor) in [
+        ('foreign', 'A'),
+        ('ownerless', null),
+        ('mine', 'B'),
+      ]) {
+        await database.enqueueMutation(
+          clientMutationId: id,
+          entityType: 'recurring_occurrence',
+          entityId: 'series',
+          operation: 'invoke_function',
+          payload: {
+            if (actor != null) 'userId': actor,
+            'functionName': 'recurring-lifecycle',
+          },
+        );
+      }
+      final sent = <String>[];
+      final coordinator = SyncCoordinator(
+        database: database,
+        recurringActorId: () => 'B',
+        dispatchMutation: (row) async => sent.add(row.clientMutationId),
+      );
+      expect(await coordinator.drainOutbox(maxMutations: 1), 1);
+      expect(sent, ['mine']);
+      expect(
+        (await coordinator.getSchedulableMutations()).map(
+          (row) => row.clientMutationId,
+        ),
+        isEmpty,
+      );
+      final rows = await database.getOutboxMutations();
+      expect(
+        rows
+            .where((row) => row.status == localMutationStatusQueued)
+            .map((row) => row.clientMutationId),
+        unorderedEquals(['foreign', 'ownerless']),
+      );
+    },
+  );
+
+  test(
+    'a reminder command survives retry exhaustion and SQLite reopen',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'reminder-outbox-',
+      );
+      final path = '${directory.path}/queue.sqlite';
+      MonekoDatabase open() =>
+          MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path));
+      var disk = open();
+      try {
+        await disk.enqueueMutation(
+          clientMutationId: 'complete-slot',
+          entityType: 'recurring_occurrence',
+          entityId: 'series',
+          operation: 'invoke_function',
+          payload: {
+            'userId': 'actor',
+            'functionName': 'recurring-lifecycle',
+            'requestBody': {
+              'operation': 'completeReminder',
+              'idempotencyKey': 'complete-slot',
+            },
+          },
+        );
+        final original = (await disk.getOutboxMutations()).single;
+        expect(
+          await SyncCoordinator(
+            database: disk,
+            maxAttempts: 1,
+            dispatchMutation: (_) async =>
+                throw const SocketException('offline'),
+          ).drainOutbox(),
+          0,
+        );
+        await disk.close();
+        disk = open();
+        final restored = (await disk.getOutboxMutations()).single;
+        expect(restored.payloadJson, original.payloadJson);
+        expect(restored.status, isNot(localMutationStatusCancelled));
+        final sent = <String>[];
+        expect(
+          await SyncCoordinator(
+            database: disk,
+            now: () => DateTime.now().add(const Duration(minutes: 10)),
+            dispatchMutation: (row) async => sent.add(row.payloadJson),
+          ).drainOutbox(),
+          1,
+        );
+        expect(sent, [original.payloadJson]);
+      } finally {
+        await disk.close();
+        await directory.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
+    'reset waits for admitted dispatch and fences queued writes on reopen',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('reset-outbox-');
+      final path = '${directory.path}/queue.sqlite';
+      MonekoDatabase open() =>
+          MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path));
+      var disk = open();
+      Future<void> queue(String id) => disk.enqueueMutation(
         clientMutationId: id,
         entityId: id,
         entityType: 'transaction',
         operation: 'create',
-        payload: {'userId': 'A'});
-    final started = Completer<void>();
-    final finish = Completer<void>();
-    final sent = <String>[];
-    try {
-      await queue('in-flight');
-      await queue('old-offline-write');
-      final drain = SyncCoordinator(
+        payload: {'userId': 'A'},
+      );
+      final started = Completer<void>();
+      final finish = Completer<void>();
+      final sent = <String>[];
+      try {
+        await queue('in-flight');
+        await queue('old-offline-write');
+        final drain = SyncCoordinator(
           database: disk,
           dispatchMutation: (m) async {
             sent.add(m.entityId);
             started.complete();
             await finish.future;
-          }).drainOutbox();
-      await started.future;
-      disk.saveResetJob('A', {'id': 'request', 'status': 'prepared'});
-      var idle = false;
-      final waiting = disk.waitForOutboxIdle().then((_) => idle = true);
-      await Future<void>.delayed(Duration.zero);
-      expect(idle, false);
-      finish.complete();
-      await waiting;
-      await drain;
-      await disk.close();
-      disk = open();
-      expect(
+          },
+        ).drainOutbox();
+        await started.future;
+        disk.saveResetJob('A', {'id': 'request', 'status': 'prepared'});
+        var idle = false;
+        final waiting = disk.waitForOutboxIdle().then((_) => idle = true);
+        await Future<void>.delayed(Duration.zero);
+        expect(idle, false);
+        finish.complete();
+        await waiting;
+        await drain;
+        await disk.close();
+        disk = open();
+        expect(
           await SyncCoordinator(
-                  database: disk,
-                  dispatchMutation: (m) async => sent.add(m.entityId))
-              .drainOutbox(),
-          0);
-      expect(sent, ['in-flight']);
-      await expectLater(queue('new-write'), throwsA(anything));
-      await disk.clearAllLocalData();
-      expect(disk.activeResetOwner, 'A');
-      await expectLater(queue('during-cleanup'), throwsA(anything));
-      disk.removeResetJob('A');
-      await queue('after-cleanup');
-      expect(
-          (await disk.getOutboxMutations()).single.entityId, 'after-cleanup');
-    } finally {
-      await disk.close();
-      await directory.delete(recursive: true);
-    }
-  });
+            database: disk,
+            dispatchMutation: (m) async => sent.add(m.entityId),
+          ).drainOutbox(),
+          0,
+        );
+        expect(sent, ['in-flight']);
+        await expectLater(queue('new-write'), throwsA(anything));
+        await disk.clearAllLocalData();
+        expect(disk.activeResetOwner, 'A');
+        await expectLater(queue('during-cleanup'), throwsA(anything));
+        disk.removeResetJob('A');
+        await queue('after-cleanup');
+        expect(
+          (await disk.getOutboxMutations()).single.entityId,
+          'after-cleanup',
+        );
+      } finally {
+        await disk.close();
+        await directory.delete(recursive: true);
+      }
+    },
+  );
 
   test(
-      'a Pocket review survives SQLite reopen and an explicit discard remains retired',
-      () async {
-    final directory = await Directory.systemTemp.createTemp('pocket-review-');
-    final path = '${directory.path}/outbox.sqlite';
-    var disk =
-        MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path));
-    try {
-      await disk.enqueueMutation(
+    'a Pocket review survives SQLite reopen and an explicit discard remains retired',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('pocket-review-');
+      final path = '${directory.path}/outbox.sqlite';
+      var disk = MonekoDatabase.fromExistingDatabaseForTesting(
+        sqlite3.open(path),
+      );
+      try {
+        await disk.enqueueMutation(
           clientMutationId: 'month',
           entityType: 'pockets_month',
           entityId: 'month',
           operation: 'save_pockets_month',
-          payload: {'mutationRevision': '1'});
-      final row = (await disk.getOutboxMutations()).single;
-      await disk.markMutationNeedsReviewIfPayloadMatches(
+          payload: {'mutationRevision': '1'},
+        );
+        final row = (await disk.getOutboxMutations()).single;
+        await disk.markMutationNeedsReviewIfPayloadMatches(
           clientMutationId: row.clientMutationId,
           expectedPayloadJson: row.payloadJson,
-          error: 'conflict');
-      await disk.close();
-      disk = MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path));
-      final restored = (await disk.getOutboxMutations()).single;
-      expect(restored.status, localMutationStatusNeedsReview);
-      expect(restored.payloadJson, row.payloadJson);
-      expect(await disk.nextRetryableMutation(DateTime.now()), isNull);
-      await disk.discardMutationReviewIfPayloadMatches(
+          error: 'conflict',
+        );
+        await disk.close();
+        disk = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite3.open(path),
+        );
+        final restored = (await disk.getOutboxMutations()).single;
+        expect(restored.status, localMutationStatusNeedsReview);
+        expect(restored.payloadJson, row.payloadJson);
+        expect(await disk.nextRetryableMutation(DateTime.now()), isNull);
+        await disk.discardMutationReviewIfPayloadMatches(
           clientMutationId: restored.clientMutationId,
-          expectedPayloadJson: restored.payloadJson);
-      await disk.close();
-      disk = MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path));
-      expect((await disk.getOutboxMutations()).single.status,
-          localMutationStatusCancelled);
-    } finally {
-      await disk.close();
-      await directory.delete(recursive: true);
-    }
-  });
+          expectedPayloadJson: restored.payloadJson,
+        );
+        await disk.close();
+        disk = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite3.open(path),
+        );
+        expect(
+          (await disk.getOutboxMutations()).single.status,
+          localMutationStatusCancelled,
+        );
+      } finally {
+        await disk.close();
+        await directory.delete(recursive: true);
+      }
+    },
+  );
 
-  test('a superseded conflict cannot hold or annotate the newer Pocket intent',
-      () async {
-    await database.enqueueMutation(
+  test(
+    'a superseded conflict cannot hold or annotate the newer Pocket intent',
+    () async {
+      await database.enqueueMutation(
         clientMutationId: 'month',
         entityType: 'pockets_month',
         entityId: 'month',
         operation: 'save_pockets_month',
-        payload: {'mutationRevision': '1'});
-    var reviews = 0;
-    final coordinator = SyncCoordinator(
+        payload: {'mutationRevision': '1'},
+      );
+      var reviews = 0;
+      final coordinator = SyncCoordinator(
         database: database,
         onMutationNeedsReview: (_, error) async {
           reviews++;
         },
         dispatchMutation: (_) async {
           await database.enqueueMutation(
-              clientMutationId: 'month',
-              entityType: 'pockets_month',
-              entityId: 'month',
-              operation: 'save_pockets_month',
-              payload: {'mutationRevision': '2'});
+            clientMutationId: 'month',
+            entityType: 'pockets_month',
+            entityId: 'month',
+            operation: 'save_pockets_month',
+            payload: {'mutationRevision': '2'},
+          );
           throw const ManualReviewLocalMutationException('stale request');
-        });
-    await coordinator.drainOutbox(maxMutations: 1);
-    final latest = (await database.getOutboxMutations()).single;
-    expect(latest.status, localMutationStatusQueued);
-    expect(latest.lastError, isNull);
-    expect(reviews, 0);
-  });
+        },
+      );
+      await coordinator.drainOutbox(maxMutations: 1);
+      final latest = (await database.getOutboxMutations()).single;
+      expect(latest.status, localMutationStatusQueued);
+      expect(latest.lastError, isNull);
+      expect(reviews, 0);
+    },
+  );
 
   for (final operation in ['save_pockets_month', 'assign_pocket_category']) {
     test('$operation survives retry exhaustion and later reconciles', () async {
       var now = DateTime.now().toUtc();
       await database.enqueueMutation(
-          clientMutationId: 'durable',
-          entityType: 'pockets_month',
-          entityId: 'month',
-          operation: operation,
-          payload: {'mutationRevision': '1'});
+        clientMutationId: 'durable',
+        entityType: 'pockets_month',
+        entityId: 'month',
+        operation: operation,
+        payload: {'mutationRevision': '1'},
+      );
       var online = false;
       final coordinator = SyncCoordinator(
-          database: database,
-          now: () => now,
-          dispatchMutation: (_) async {
-            if (!online) throw StateError('offline');
-          });
+        database: database,
+        now: () => now,
+        dispatchMutation: (_) async {
+          if (!online) throw StateError('offline');
+        },
+      );
       for (var i = 0; i < 10; i++) {
         now = now.add(const Duration(minutes: 10));
         await coordinator.drainOutbox(maxMutations: 1);
@@ -173,86 +298,101 @@ void main() {
       online = true;
       now = now.add(const Duration(minutes: 10));
       expect(await coordinator.drainOutbox(), 1);
-      expect((await database.getOutboxMutations()).single.status,
-          localMutationStatusSynced);
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusSynced,
+      );
     });
   }
 
-  test('discarding a review checks the payload and cannot cancel a replacement',
-      () async {
-    await database.enqueueMutation(
+  test(
+    'discarding a review checks the payload and cannot cancel a replacement',
+    () async {
+      await database.enqueueMutation(
         clientMutationId: 'month',
         entityType: 'pockets_month',
         entityId: 'month',
         operation: 'save_pockets_month',
-        payload: {'mutationRevision': '1'});
-    final original = (await database.getOutboxMutations()).single;
-    await database.markMutationNeedsReviewIfPayloadMatches(
+        payload: {'mutationRevision': '1'},
+      );
+      final original = (await database.getOutboxMutations()).single;
+      await database.markMutationNeedsReviewIfPayloadMatches(
         clientMutationId: 'month',
         expectedPayloadJson: original.payloadJson,
-        error: 'conflict');
-    await database.enqueueMutation(
+        error: 'conflict',
+      );
+      await database.enqueueMutation(
         clientMutationId: 'month',
         entityType: 'pockets_month',
         entityId: 'month',
         operation: 'save_pockets_month',
-        payload: {'mutationRevision': '2'});
-    expect(
+        payload: {'mutationRevision': '2'},
+      );
+      expect(
         await database.discardMutationReviewIfPayloadMatches(
-            clientMutationId: 'month',
-            expectedPayloadJson: original.payloadJson),
-        isFalse);
-    final latest = (await database.getOutboxMutations()).single;
-    await database.markMutationNeedsReviewIfPayloadMatches(
+          clientMutationId: 'month',
+          expectedPayloadJson: original.payloadJson,
+        ),
+        isFalse,
+      );
+      final latest = (await database.getOutboxMutations()).single;
+      await database.markMutationNeedsReviewIfPayloadMatches(
         clientMutationId: 'month',
         expectedPayloadJson: latest.payloadJson,
-        error: 'conflict');
-    expect(
+        error: 'conflict',
+      );
+      expect(
         await database.discardMutationReviewIfPayloadMatches(
-            clientMutationId: 'month', expectedPayloadJson: latest.payloadJson),
-        isTrue);
-    expect(await database.nextRetryableMutation(DateTime.now()), isNull);
-  });
+          clientMutationId: 'month',
+          expectedPayloadJson: latest.payloadJson,
+        ),
+        isTrue,
+      );
+      expect(await database.nextRetryableMutation(DateTime.now()), isNull);
+    },
+  );
 
-  test('drainOutbox dispatches retryable mutations in creation order',
-      () async {
-    final now = DateTime.utc(2026, 4, 8, 12);
-    await database.enqueueMutation(
-      clientMutationId: 'first',
-      entityType: 'transaction',
-      entityId: 'txn_1',
-      operation: 'create',
-      payload: {'id': 'txn_1'},
-      createdAt: now.subtract(const Duration(minutes: 2)),
-    );
-    await database.enqueueMutation(
-      clientMutationId: 'second',
-      entityType: 'transaction',
-      entityId: 'txn_2',
-      operation: 'create',
-      payload: {'id': 'txn_2'},
-      createdAt: now.subtract(const Duration(minutes: 1)),
-    );
+  test(
+    'drainOutbox dispatches retryable mutations in creation order',
+    () async {
+      final now = DateTime.utc(2026, 4, 8, 12);
+      await database.enqueueMutation(
+        clientMutationId: 'first',
+        entityType: 'transaction',
+        entityId: 'txn_1',
+        operation: 'create',
+        payload: {'id': 'txn_1'},
+        createdAt: now.subtract(const Duration(minutes: 2)),
+      );
+      await database.enqueueMutation(
+        clientMutationId: 'second',
+        entityType: 'transaction',
+        entityId: 'txn_2',
+        operation: 'create',
+        payload: {'id': 'txn_2'},
+        createdAt: now.subtract(const Duration(minutes: 1)),
+      );
 
-    final dispatched = <String>[];
-    final coordinator = SyncCoordinator(
-      database: database,
-      now: () => now,
-      dispatchMutation: (mutation) async {
-        dispatched.add(mutation.clientMutationId);
-      },
-    );
+      final dispatched = <String>[];
+      final coordinator = SyncCoordinator(
+        database: database,
+        now: () => now,
+        dispatchMutation: (mutation) async {
+          dispatched.add(mutation.clientMutationId);
+        },
+      );
 
-    final count = await coordinator.drainOutbox();
-    final mutations = await database.getOutboxMutations();
+      final count = await coordinator.drainOutbox();
+      final mutations = await database.getOutboxMutations();
 
-    expect(count, 2);
-    expect(dispatched, ['first', 'second']);
-    expect(
-      mutations.map((mutation) => mutation.status),
-      [localMutationStatusSynced, localMutationStatusSynced],
-    );
-  });
+      expect(count, 2);
+      expect(dispatched, ['first', 'second']);
+      expect(mutations.map((mutation) => mutation.status), [
+        localMutationStatusSynced,
+        localMutationStatusSynced,
+      ]);
+    },
+  );
 
   test('an older success cannot mark a replacement payload synced', () async {
     final now = DateTime.utc(2026, 9, 22, 12);
@@ -317,42 +457,44 @@ void main() {
     expect(await database.nextRetryableMutation(now), isNull);
   });
 
-  test('an older terminal failure cannot cancel a replacement payload',
-      () async {
-    final now = DateTime.utc(2026, 9, 22, 12);
-    await database.enqueueMutation(
-      clientMutationId: 'pockets-month',
-      entityType: 'pockets_month',
-      entityId: 'personal:2026-09-01:EUR',
-      operation: 'save_pockets_month',
-      payload: const {'mutationRevision': '1'},
-      createdAt: now,
-    );
-    final cancelled = <String>[];
-    final coordinator = SyncCoordinator(
-      database: database,
-      now: () => now,
-      maxAttempts: 1,
-      dispatchMutation: (_) async {
-        await database.enqueueMutation(
-          clientMutationId: 'pockets-month',
-          entityType: 'pockets_month',
-          entityId: 'personal:2026-09-01:EUR',
-          operation: 'save_pockets_month',
-          payload: const {'mutationRevision': '2'},
-        );
-        throw StateError('old failure');
-      },
-      onMutationCancelled: (mutation, _) async {
-        cancelled.add(mutation.clientMutationId);
-      },
-    );
+  test(
+    'an older terminal failure cannot cancel a replacement payload',
+    () async {
+      final now = DateTime.utc(2026, 9, 22, 12);
+      await database.enqueueMutation(
+        clientMutationId: 'pockets-month',
+        entityType: 'pockets_month',
+        entityId: 'personal:2026-09-01:EUR',
+        operation: 'save_pockets_month',
+        payload: const {'mutationRevision': '1'},
+        createdAt: now,
+      );
+      final cancelled = <String>[];
+      final coordinator = SyncCoordinator(
+        database: database,
+        now: () => now,
+        maxAttempts: 1,
+        dispatchMutation: (_) async {
+          await database.enqueueMutation(
+            clientMutationId: 'pockets-month',
+            entityType: 'pockets_month',
+            entityId: 'personal:2026-09-01:EUR',
+            operation: 'save_pockets_month',
+            payload: const {'mutationRevision': '2'},
+          );
+          throw StateError('old failure');
+        },
+        onMutationCancelled: (mutation, _) async {
+          cancelled.add(mutation.clientMutationId);
+        },
+      );
 
-    expect(await coordinator.drainOutbox(maxMutations: 1), 0);
-    final mutation = (await database.getOutboxMutations()).single;
-    expect(mutation.status, localMutationStatusQueued);
-    expect(cancelled, isEmpty);
-  });
+      expect(await coordinator.drainOutbox(maxMutations: 1), 0);
+      final mutation = (await database.getOutboxMutations()).single;
+      expect(mutation.status, localMutationStatusQueued);
+      expect(cancelled, isEmpty);
+    },
+  );
 
   test('a late retryable failure cannot overwrite a synced payload', () async {
     final now = DateTime.utc(2026, 9, 22, 12);
@@ -447,47 +589,49 @@ void main() {
     expect(mutation.payloadJson, contains('"mutationRevision":"2"'));
   });
 
-  test('drainOutbox applies retry backoff and continues after failure',
-      () async {
-    final now = DateTime.utc(2026, 4, 8, 12);
-    await database.enqueueMutation(
-      clientMutationId: 'failing',
-      entityType: 'transaction',
-      entityId: 'txn_1',
-      operation: 'create',
-      payload: {'id': 'txn_1'},
-      createdAt: now.subtract(const Duration(minutes: 2)),
-    );
-    await database.enqueueMutation(
-      clientMutationId: 'not-yet',
-      entityType: 'transaction',
-      entityId: 'txn_2',
-      operation: 'create',
-      payload: {'id': 'txn_2'},
-      createdAt: now.subtract(const Duration(minutes: 1)),
-    );
+  test(
+    'drainOutbox applies retry backoff and continues after failure',
+    () async {
+      final now = DateTime.utc(2026, 4, 8, 12);
+      await database.enqueueMutation(
+        clientMutationId: 'failing',
+        entityType: 'transaction',
+        entityId: 'txn_1',
+        operation: 'create',
+        payload: {'id': 'txn_1'},
+        createdAt: now.subtract(const Duration(minutes: 2)),
+      );
+      await database.enqueueMutation(
+        clientMutationId: 'not-yet',
+        entityType: 'transaction',
+        entityId: 'txn_2',
+        operation: 'create',
+        payload: {'id': 'txn_2'},
+        createdAt: now.subtract(const Duration(minutes: 1)),
+      );
 
-    final coordinator = SyncCoordinator(
-      database: database,
-      now: () => now,
-      dispatchMutation: (_) async {
-        throw StateError('offline');
-      },
-    );
+      final coordinator = SyncCoordinator(
+        database: database,
+        now: () => now,
+        dispatchMutation: (_) async {
+          throw StateError('offline');
+        },
+      );
 
-    final count = await coordinator.drainOutbox();
-    final mutations = await database.getOutboxMutations();
+      final count = await coordinator.drainOutbox();
+      final mutations = await database.getOutboxMutations();
 
-    expect(count, 0);
-    expect(
-      mutations.map((mutation) => mutation.status),
-      [localMutationStatusFailed, localMutationStatusFailed],
-    );
-    expect(mutations.map((mutation) => mutation.attemptCount), [1, 1]);
-    expect(mutations.first.lastError, contains('offline'));
-    expect(mutations.first.retryAfter, now.add(const Duration(seconds: 2)));
-    expect(mutations.last.retryAfter, now.add(const Duration(seconds: 2)));
-  });
+      expect(count, 0);
+      expect(mutations.map((mutation) => mutation.status), [
+        localMutationStatusFailed,
+        localMutationStatusFailed,
+      ]);
+      expect(mutations.map((mutation) => mutation.attemptCount), [1, 1]);
+      expect(mutations.first.lastError, contains('offline'));
+      expect(mutations.first.retryAfter, now.add(const Duration(seconds: 2)));
+      expect(mutations.last.retryAfter, now.add(const Duration(seconds: 2)));
+    },
+  );
 
   test('defers a dependency without consuming a retry attempt', () async {
     final now = DateTime.utc(2026, 4, 8, 12);
@@ -513,49 +657,51 @@ void main() {
     expect(mutation.retryAfter, isNull);
   });
 
-  test('drainOutbox cancels poison mutation and continues later rows',
-      () async {
-    final now = DateTime.utc(2026, 4, 8, 12);
-    await database.enqueueMutation(
-      clientMutationId: 'poison',
-      entityType: 'transaction',
-      entityId: 'txn_1',
-      operation: 'create',
-      payload: {'id': 'txn_1'},
-      createdAt: now.subtract(const Duration(minutes: 2)),
-    );
-    await database.enqueueMutation(
-      clientMutationId: 'next',
-      entityType: 'transaction',
-      entityId: 'txn_2',
-      operation: 'create',
-      payload: {'id': 'txn_2'},
-      createdAt: now.subtract(const Duration(minutes: 1)),
-    );
+  test(
+    'drainOutbox cancels poison mutation and continues later rows',
+    () async {
+      final now = DateTime.utc(2026, 4, 8, 12);
+      await database.enqueueMutation(
+        clientMutationId: 'poison',
+        entityType: 'transaction',
+        entityId: 'txn_1',
+        operation: 'create',
+        payload: {'id': 'txn_1'},
+        createdAt: now.subtract(const Duration(minutes: 2)),
+      );
+      await database.enqueueMutation(
+        clientMutationId: 'next',
+        entityType: 'transaction',
+        entityId: 'txn_2',
+        operation: 'create',
+        payload: {'id': 'txn_2'},
+        createdAt: now.subtract(const Duration(minutes: 1)),
+      );
 
-    final dispatched = <String>[];
-    final coordinator = SyncCoordinator(
-      database: database,
-      now: () => now,
-      maxAttempts: 1,
-      dispatchMutation: (mutation) async {
-        dispatched.add(mutation.clientMutationId);
-        if (mutation.clientMutationId == 'poison') {
-          throw StateError('bad payload');
-        }
-      },
-    );
+      final dispatched = <String>[];
+      final coordinator = SyncCoordinator(
+        database: database,
+        now: () => now,
+        maxAttempts: 1,
+        dispatchMutation: (mutation) async {
+          dispatched.add(mutation.clientMutationId);
+          if (mutation.clientMutationId == 'poison') {
+            throw StateError('bad payload');
+          }
+        },
+      );
 
-    final count = await coordinator.drainOutbox();
-    final mutations = await database.getOutboxMutations();
+      final count = await coordinator.drainOutbox();
+      final mutations = await database.getOutboxMutations();
 
-    expect(count, 1);
-    expect(dispatched, ['poison', 'next']);
-    expect(
-      mutations.map((mutation) => mutation.status),
-      [localMutationStatusCancelled, localMutationStatusSynced],
-    );
-  });
+      expect(count, 1);
+      expect(dispatched, ['poison', 'next']);
+      expect(mutations.map((mutation) => mutation.status), [
+        localMutationStatusCancelled,
+        localMutationStatusSynced,
+      ]);
+    },
+  );
 
   test('drainOutbox notifies when a mutation is exhausted', () async {
     final now = DateTime.utc(2026, 4, 8, 12);
@@ -633,46 +779,51 @@ void main() {
     'unconfirm_recurring_occurrence',
     'skip_recurring_occurrence',
   ]) {
-    test('$operation survives retry exhaustion but cancels terminal rejection',
-        () async {
-      var now = DateTime.now().toUtc();
-      await database.enqueueMutation(
-        clientMutationId: 'durable-occurrence',
-        entityType: 'transaction',
-        entityId: 'occurrence-actual',
-        operation: operation,
-        payload: const {
-          'requestBody': {'recurringId': 'series'}
-        },
-      );
-      var terminal = false;
-      var cancellations = 0;
-      final coordinator = SyncCoordinator(
-        database: database,
-        now: () => now,
-        dispatchMutation: (_) async {
-          if (terminal) {
-            throw const NonRetryableLocalMutationException(
-                'OCCURRENCE_CONFLICT');
-          }
-          throw StateError('temporary outage');
-        },
-        onMutationCancelled: (_, __) async => cancellations += 1,
-      );
-      for (var attempt = 1; attempt <= 10; attempt++) {
+    test(
+      '$operation survives retry exhaustion but cancels terminal rejection',
+      () async {
+        var now = DateTime.now().toUtc();
+        await database.enqueueMutation(
+          clientMutationId: 'durable-occurrence',
+          entityType: 'transaction',
+          entityId: 'occurrence-actual',
+          operation: operation,
+          payload: const {
+            'requestBody': {'recurringId': 'series'},
+          },
+        );
+        var terminal = false;
+        var cancellations = 0;
+        final coordinator = SyncCoordinator(
+          database: database,
+          now: () => now,
+          dispatchMutation: (_) async {
+            if (terminal) {
+              throw const NonRetryableLocalMutationException(
+                'OCCURRENCE_CONFLICT',
+              );
+            }
+            throw StateError('temporary outage');
+          },
+          onMutationCancelled: (_, __) async => cancellations += 1,
+        );
+        for (var attempt = 1; attempt <= 10; attempt++) {
+          await coordinator.drainOutbox();
+          final mutation = (await database.getOutboxMutations()).single;
+          expect(mutation.status, localMutationStatusFailed);
+          expect(mutation.attemptCount, attempt);
+          expect(cancellations, 0);
+          now = now.add(const Duration(minutes: 6));
+        }
+        terminal = true;
         await coordinator.drainOutbox();
-        final mutation = (await database.getOutboxMutations()).single;
-        expect(mutation.status, localMutationStatusFailed);
-        expect(mutation.attemptCount, attempt);
-        expect(cancellations, 0);
-        now = now.add(const Duration(minutes: 6));
-      }
-      terminal = true;
-      await coordinator.drainOutbox();
-      expect((await database.getOutboxMutations()).single.status,
-          localMutationStatusCancelled);
-      expect(cancellations, 1);
-    });
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusCancelled,
+        );
+        expect(cancellations, 1);
+      },
+    );
   }
 
   test('cancels non-retryable occurrence failures without retrying', () async {
@@ -705,8 +856,10 @@ void main() {
     );
     await coordinator.drainOutbox();
 
-    expect((await database.getOutboxMutations()).single.status,
-        localMutationStatusCancelled);
+    expect(
+      (await database.getOutboxMutations()).single.status,
+      localMutationStatusCancelled,
+    );
     expect(
       await database.getRecentTransactions(userId: 'user-1', householdId: null),
       isEmpty,
@@ -714,19 +867,20 @@ void main() {
   });
 
   test(
-      'a manual expense survives repeated transport failures and syncs after restart',
-      () async {
-    final dir = await Directory.systemTemp.createTemp('expense-send-retry-');
-    MonekoDatabase open() => MonekoDatabase.fromExistingDatabaseForTesting(
-        sqlite3.open('${dir.path}/outbox.sqlite'));
-    var disk = open();
-    addTearDown(() async {
-      await disk.close();
-      await dir.delete(recursive: true);
-    });
-    var now = DateTime.utc(2026, 4, 8, 12);
-    const key = 'mobile:optimistic_manual';
-    final entry = ExpenseEntry(
+    'a manual expense survives repeated transport failures and syncs after restart',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('expense-send-retry-');
+      MonekoDatabase open() => MonekoDatabase.fromExistingDatabaseForTesting(
+        sqlite3.open('${dir.path}/outbox.sqlite'),
+      );
+      var disk = open();
+      addTearDown(() async {
+        await disk.close();
+        await dir.delete(recursive: true);
+      });
+      var now = DateTime.utc(2026, 4, 8, 12);
+      const key = 'mobile:optimistic_manual';
+      final entry = ExpenseEntry(
         id: 'optimistic_manual',
         userId: 'owner',
         date: now,
@@ -734,8 +888,9 @@ void main() {
         amountCents: 1250,
         currency: 'USD',
         category: 'food',
-        type: 'expense');
-    await disk.writeOptimisticTransaction(
+        type: 'expense',
+      );
+      await disk.writeOptimisticTransaction(
         entry: entry,
         clientMutationId: key,
         operation: 'create',
@@ -745,99 +900,116 @@ void main() {
           'requestBody': {
             'userId': 'owner',
             'amount': 12.5,
-            'idempotencyKey': key
+            'idempotencyKey': key,
           },
-        });
-    final original = (await disk.getOutboxMutations()).single;
-    final offline = SyncCoordinator(
+        },
+      );
+      final original = (await disk.getOutboxMutations()).single;
+      final offline = SyncCoordinator(
         database: disk,
         now: () => now,
         dispatchMutation: (_) async =>
             throw const SocketException('Network is unreachable'),
         onMutationCancelled: (mutation, _) =>
-            disk.markTransactionMutationExhausted(mutation: mutation));
-    for (var attempt = 0; attempt < 9; attempt++) {
-      await offline.drainOutbox();
-      now = now.add(const Duration(minutes: 6));
-    }
-    await disk.close();
-    disk = open();
-    final pending = (await disk.getOutboxMutations()).single;
-    expect(pending.status, localMutationStatusFailed);
-    expect(pending.attemptCount, 9);
-    expect(pending.payloadJson, original.payloadJson);
-    const query =
-        LocalTransactionsFeedQuery(userId: 'owner', householdId: null);
-    expect(
-        (await disk.getTransactionsFeedSummary(query)).expenseTotalCents, 1250);
-    await SyncCoordinator(
+            disk.markTransactionMutationExhausted(mutation: mutation),
+      );
+      for (var attempt = 0; attempt < 9; attempt++) {
+        await offline.drainOutbox();
+        now = now.add(const Duration(minutes: 6));
+      }
+      await disk.close();
+      disk = open();
+      final pending = (await disk.getOutboxMutations()).single;
+      expect(pending.status, localMutationStatusFailed);
+      expect(pending.attemptCount, 9);
+      expect(pending.payloadJson, original.payloadJson);
+      const query = LocalTransactionsFeedQuery(
+        userId: 'owner',
+        householdId: null,
+      );
+      expect(
+        (await disk.getTransactionsFeedSummary(query)).expenseTotalCents,
+        1250,
+      );
+      await SyncCoordinator(
         database: disk,
         now: () => now,
         dispatchMutation: (mutation) async {
           expect(mutation.clientMutationId, key);
           await disk.replaceOptimisticTransaction(
-              optimisticId: mutation.entityId,
-              savedEntry: entry.copyWith(id: 'confirmed'),
-              clientMutationId: key);
-        }).drainOutbox();
-    expect((await disk.getTransactionsFeedItems(query)).map((row) => row.id),
-        ['confirmed']);
-    expect(
-        (await disk.getTransactionsFeedSummary(query)).expenseTotalCents, 1250);
-    expect((await disk.getOutboxMutations()).single.status,
-        localMutationStatusSynced);
-  });
+            optimisticId: mutation.entityId,
+            savedEntry: entry.copyWith(id: 'confirmed'),
+            clientMutationId: key,
+          );
+        },
+      ).drainOutbox();
+      expect(
+        (await disk.getTransactionsFeedItems(query)).map((row) => row.id),
+        ['confirmed'],
+      );
+      expect(
+        (await disk.getTransactionsFeedSummary(query)).expenseTotalCents,
+        1250,
+      );
+      expect(
+        (await disk.getOutboxMutations()).single.status,
+        localMutationStatusSynced,
+      );
+    },
+  );
 
-  test('exhausted create mutations are excluded from feed and summaries',
-      () async {
-    final now = DateTime.utc(2026, 4, 8, 12);
-    final entry = ExpenseEntry(
-      id: 'txn_1',
-      userId: 'user-1',
-      date: DateTime(2026, 4, 8),
-      amountCents: 1200,
-      currency: 'USD',
-      category: 'food',
-      createdAt: now,
-      type: 'expense',
-    );
-    await database.writeOptimisticTransaction(
-      entry: entry,
-      clientMutationId: 'create-1',
-      operation: 'create',
-      payload: {'id': entry.id},
-    );
+  test(
+    'exhausted create mutations are excluded from feed and summaries',
+    () async {
+      final now = DateTime.utc(2026, 4, 8, 12);
+      final entry = ExpenseEntry(
+        id: 'txn_1',
+        userId: 'user-1',
+        date: DateTime(2026, 4, 8),
+        amountCents: 1200,
+        currency: 'USD',
+        category: 'food',
+        createdAt: now,
+        type: 'expense',
+      );
+      await database.writeOptimisticTransaction(
+        entry: entry,
+        clientMutationId: 'create-1',
+        operation: 'create',
+        payload: {'id': entry.id},
+      );
 
-    final coordinator = SyncCoordinator(
-      database: database,
-      now: () => now,
-      maxAttempts: 1,
-      dispatchMutation: (_) async {
-        throw StateError('bad payload');
-      },
-      onMutationCancelled: (mutation, _) async {
-        await database.markTransactionMutationExhausted(mutation: mutation);
-      },
-    );
+      final coordinator = SyncCoordinator(
+        database: database,
+        now: () => now,
+        maxAttempts: 1,
+        dispatchMutation: (_) async {
+          throw StateError('bad payload');
+        },
+        onMutationCancelled: (mutation, _) async {
+          await database.markTransactionMutationExhausted(mutation: mutation);
+        },
+      );
 
-    await coordinator.drainOutbox();
+      await coordinator.drainOutbox();
 
-    final recent = await database.getRecentTransactions(
-      userId: 'user-1',
-      householdId: null,
-    );
-    final summary = await database.getTransactionsFeedSummary(
-      const LocalTransactionsFeedQuery(
+      final recent = await database.getRecentTransactions(
         userId: 'user-1',
         householdId: null,
-        currency: 'USD',
-      ),
-    );
+      );
+      final summary = await database.getTransactionsFeedSummary(
+        const LocalTransactionsFeedQuery(
+          userId: 'user-1',
+          householdId: null,
+          currency: 'USD',
+        ),
+      );
 
-    expect(recent, isEmpty);
-    expect(summary.transactionCount, 0);
-    expect(summary.expenseTotalCents, 0);
-  });
+      expect(recent, isEmpty);
+      expect(summary.transactionCount, 0);
+      expect(summary.expenseTotalCents, 0);
+    },
+  );
 
   test('exhausted update mutations restore the original transaction', () async {
     final now = DateTime.utc(2026, 4, 8, 12);

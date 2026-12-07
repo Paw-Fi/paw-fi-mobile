@@ -5,6 +5,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
+import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
@@ -16,6 +17,7 @@ import 'package:moneko/features/home/presentation/state/state.dart'
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
+import 'package:moneko/features/recurring/presentation/providers/pending_reminder_history_provider.dart';
 import 'package:moneko/features/recurring/presentation/utils/recurring_occurrence_schedule.dart';
 import 'package:moneko/features/recurring/presentation/widgets/confirm_recurring_occurrence_sheet.dart';
 import 'package:moneko/features/recurring/presentation/widgets/recurring_transaction_card.dart';
@@ -31,10 +33,7 @@ enum _HistoryFilter { all, paid, pending }
 class RecurringHistoryPage extends HookConsumerWidget {
   final RecurringTransaction transaction;
 
-  const RecurringHistoryPage({
-    super.key,
-    required this.transaction,
-  });
+  const RecurringHistoryPage({super.key, required this.transaction});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,12 +41,14 @@ class RecurringHistoryPage extends HookConsumerWidget {
     final activeFilter = useState<_HistoryFilter>(_HistoryFilter.all);
     final locallySkippedDates = useState<Set<String>>(<String>{});
 
-    final preferredTimezone = ref
-        .watch(analyticsProvider.select((s) => s.contact?.preferredTimezone));
+    final preferredTimezone = ref.watch(
+      analyticsProvider.select((s) => s.contact?.preferredTimezone),
+    );
     final userNow = effectiveNow(preferredTimezone: preferredTimezone);
     final userToday = DateTime(userNow.year, userNow.month, userNow.day);
     final recurrenceEndDate = transaction.recurrenceRule?.endDate;
-    final hasEnded = recurrenceEndDate != null &&
+    final hasEnded =
+        recurrenceEndDate != null &&
         DateTime(
           recurrenceEndDate.year,
           recurrenceEndDate.month,
@@ -56,19 +57,23 @@ class RecurringHistoryPage extends HookConsumerWidget {
     final nextOccurrence = hasEnded
         ? null
         : transaction.serverNextOccurrenceDate ??
-            transaction.getNextOccurrence(
-              userToday.subtract(const Duration(days: 1)),
-            );
+              transaction.getNextOccurrence(
+                userToday.subtract(const Duration(days: 1)),
+              );
 
     final description = transaction.description?.trim();
     final hasDescription = description != null && description.isNotEmpty;
-    final localizedCategory =
-        getCategoryTranslation(context, transaction.category);
+    final localizedCategory = getCategoryTranslation(
+      context,
+      transaction.category,
+    );
     final title = hasDescription ? description : localizedCategory;
 
     final categoryColor = getCategoryColor(transaction.category, context);
-    final adaptedCategoryColor =
-        AppTheme.adaptCategoryColorForTheme(categoryColor, colorScheme);
+    final adaptedCategoryColor = AppTheme.adaptCategoryColorForTheme(
+      categoryColor,
+      colorScheme,
+    );
     final categoryIcon = buildCategoryIcon(transaction.category, size: 24);
 
     final isIncome = transaction.type == 'income';
@@ -94,23 +99,46 @@ class RecurringHistoryPage extends HookConsumerWidget {
           )
         : ref.watch(recurringOccurrenceHistoryProvider(historyQuery));
     final historyState = history.valueOrNull;
-    final fullRangeTimeline = (historyState?.items ?? const [])
-        .map((item) => RecurringOccurrenceTimelineItem(
-              occurrenceId: item.id,
-              scheduledOccurrenceDate: item.scheduledOccurrenceDate,
-              status: item.status,
-              paidDate: item.paidDate,
-              amountCents: item.amountCents,
-              currency: item.currency,
-              confirmedAt: item.confirmedAt,
-              confirmationSource: item.confirmationSource,
-            ))
+    final pendingReminders = userId.isEmpty
+        ? null
+        : ref
+              .watch(
+                pendingReminderHistoryProvider((
+                  userId: userId,
+                  recurringId: transaction.id,
+                )),
+              )
+              .valueOrNull;
+    final historyByDate = {
+      for (final item in historyState?.items ?? const [])
+        formatDateOnlyYmd(item.scheduledOccurrenceDate): item,
+      ...?pendingReminders,
+    };
+    final fullRangeTimeline = historyByDate.values
+        .map(
+          (item) => RecurringOccurrenceTimelineItem(
+            occurrenceId: item.id,
+            scheduledOccurrenceDate: item.scheduledOccurrenceDate,
+            status: item.status,
+            paidDate: item.paidDate,
+            amountCents: item.amountCents,
+            currency: item.currency,
+            confirmedAt: item.confirmedAt,
+            confirmationSource: item.confirmationSource,
+            completionDate: item.completionDate,
+            completionNotes: item.completionNotes,
+            updatedAt: item.updatedAt,
+          ),
+        )
         .toList(growable: false);
     final hasConfirmedFutureOccurrence = fullRangeTimeline.any((item) {
       final scheduledDate = item.scheduledOccurrenceDate;
       return item.isConfirmed &&
-          DateTime(scheduledDate.year, scheduledDate.month, scheduledDate.day)
-              .isAfter(userToday);
+          DateTime(
+            scheduledDate.year,
+            scheduledDate.month,
+            scheduledDate.day,
+          ).isAfter(userToday);
     });
     final latestServerActionable =
         transaction.serverLatestActionableOccurrenceDate;
@@ -155,16 +183,22 @@ class RecurringHistoryPage extends HookConsumerWidget {
       }
     }
 
-    final latestUnconfirmedOccurrence = eligibleOccurrences.where((occurrence) {
-      final item = timelineByDate[formatDateOnlyYmd(occurrence)];
-      return item?.isConfirmed != true &&
-          item?.isSkipped != true &&
-          !locallySkippedDates.value.contains(formatDateOnlyYmd(occurrence));
-    }).fold<DateTime?>(null, (latest, occurrence) {
-      if (latest == null || occurrence.isAfter(latest)) return occurrence;
-      return latest;
-    });
-    final futureReference = nextOccurrence == null ||
+    final latestUnconfirmedOccurrence = eligibleOccurrences
+        .where((occurrence) {
+          final item = timelineByDate[formatDateOnlyYmd(occurrence)];
+          return item?.isConfirmed != true &&
+              item?.isReminderCompleted != true &&
+              item?.isSkipped != true &&
+              !locallySkippedDates.value.contains(
+                formatDateOnlyYmd(occurrence),
+              );
+        })
+        .fold<DateTime?>(null, (latest, occurrence) {
+          if (latest == null || occurrence.isAfter(latest)) return occurrence;
+          return latest;
+        });
+    final futureReference =
+        nextOccurrence == null ||
             latestUnconfirmedOccurrence != null &&
                 formatDateOnlyYmd(latestUnconfirmedOccurrence) ==
                     formatDateOnlyYmd(nextOccurrence)
@@ -177,27 +211,48 @@ class RecurringHistoryPage extends HookConsumerWidget {
       futureReference: futureReference,
       occurrences: occurrences,
     );
-    double totalCumulativeAmount = 0.0;
+    int totalCumulativeCents = 0;
+    var hasCompleteTotal = true;
+    final totalCurrency = transaction.currency.trim().toUpperCase();
+    final needsRates = fullRangeTimeline.any(
+      (item) =>
+          item.isConfirmed &&
+          item.currency != null &&
+          item.currency!.trim().toUpperCase() != totalCurrency,
+    );
+    final rates = needsRates
+        ? ref.watch(currencyRateTableProvider).valueOrNull
+        : null;
     int paidCyclesCount = 0;
     int pendingCyclesCount = 0;
 
     for (final occurrence in reversedOccurrences) {
       final dateStr = formatDateOnlyYmd(occurrence);
       final item = timelineByDate[dateStr];
-      final double occAmount = item?.amountCents != null
-          ? (item!.amountCents! / 100.0)
-          : transaction.amount;
-
       if (item?.isConfirmed == true) {
         paidCyclesCount++;
-        totalCumulativeAmount += occAmount;
-      } else if (item?.isSkipped != true) {
+        final cents = item!.amountCents;
+        final from = item.currency?.trim().toUpperCase();
+        if (cents == null || from == null || from.isEmpty) {
+          hasCompleteTotal = false;
+        } else if (from == totalCurrency) {
+          totalCumulativeCents += cents;
+        } else {
+          final converted = rates?.tryConvert(cents / 100, from, totalCurrency);
+          if (converted == null) {
+            hasCompleteTotal = false;
+          } else {
+            totalCumulativeCents += (converted * 100).round();
+          }
+        }
+      } else if (item?.isSkipped != true && item?.isReminderCompleted != true) {
         pendingCyclesCount++;
       }
     }
 
-    final totalCumulativeText =
-        '$sign$currencySymbol${formatLocalizedNumber(context, double.parse(formatAmount(totalCumulativeAmount)))}';
+    final totalCumulativeText = hasCompleteTotal
+        ? '$sign$currencySymbol${formatLocalizedNumber(context, totalCumulativeCents / 100)}'
+        : '—';
 
     final filteredList = reversedOccurrences.where((occurrence) {
       final dateString = formatDateOnlyYmd(occurrence);
@@ -207,7 +262,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
         return item?.isConfirmed == true;
       }
       if (activeFilter.value == _HistoryFilter.pending) {
-        return item?.isConfirmed != true && item?.isSkipped != true;
+        return item?.isConfirmed != true &&
+            item?.isSkipped != true &&
+            item?.isReminderCompleted != true;
       }
       return true;
     }).toList();
@@ -247,9 +304,7 @@ class RecurringHistoryPage extends HookConsumerWidget {
       body: SafeArea(
         child: Column(
           children: [
-            AsyncRefreshStrip(
-              isRefreshing: historyState?.isRefreshing == true,
-            ),
+            AsyncRefreshStrip(isRefreshing: historyState?.isRefreshing == true),
             Expanded(
               child: history.hasError && !history.hasValue
                   ? Center(
@@ -273,7 +328,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
                           SliverToBoxAdapter(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 12),
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
                               child: Container(
                                 padding: const EdgeInsets.all(16),
                                 decoration: BoxDecoration(
@@ -322,11 +379,11 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                                 title,
                                                 maxLines:
                                                     MonekoTextScale.isAtLeast(
-                                                  context,
-                                                  1.5,
-                                                )
-                                                        ? 2
-                                                        : 1,
+                                                      context,
+                                                      1.5,
+                                                    )
+                                                    ? 2
+                                                    : 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
                                                   fontSize: 17,
@@ -340,7 +397,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                                 hasDescription
                                                     ? '$localizedCategory · ${getLocalizedFrequencyText(context, transaction)}'
                                                     : getLocalizedFrequencyText(
-                                                        context, transaction),
+                                                        context,
+                                                        transaction,
+                                                      ),
                                                 style: TextStyle(
                                                   fontSize: 13,
                                                   color: colorScheme
@@ -382,8 +441,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                     const SizedBox(height: 16),
                                     Divider(
                                       height: 1,
-                                      color: colorScheme.onSurface
-                                          .withValues(alpha: 0.08),
+                                      color: colorScheme.onSurface.withValues(
+                                        alpha: 0.08,
+                                      ),
                                     ),
                                     const SizedBox(height: 12),
                                     Row(
@@ -427,7 +487,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
                           SliverToBoxAdapter(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 8),
+                                horizontal: 16,
+                                vertical: 8,
+                              ),
                               child: Row(
                                 children: [
                                   Expanded(
@@ -435,7 +497,8 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                       context,
                                       colorScheme,
                                       label: context.l10n.all,
-                                      isSelected: activeFilter.value ==
+                                      isSelected:
+                                          activeFilter.value ==
                                           _HistoryFilter.all,
                                       count: reversedOccurrences.length,
                                       onTap: () => activeFilter.value =
@@ -448,7 +511,8 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                       context,
                                       colorScheme,
                                       label: context.l10n.paid,
-                                      isSelected: activeFilter.value ==
+                                      isSelected:
+                                          activeFilter.value ==
                                           _HistoryFilter.paid,
                                       count: paidCyclesCount,
                                       onTap: () => activeFilter.value =
@@ -461,7 +525,8 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                       context,
                                       colorScheme,
                                       label: context.l10n.pending,
-                                      isSelected: activeFilter.value ==
+                                      isSelected:
+                                          activeFilter.value ==
                                           _HistoryFilter.pending,
                                       count: pendingCyclesCount,
                                       onTap: () => activeFilter.value =
@@ -477,8 +542,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
                           if (filteredList.isEmpty)
                             SliverToBoxAdapter(
                               child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 60),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 60,
+                                ),
                                 child: Center(
                                   child: Text(
                                     context.l10n.noTransactionsFound,
@@ -494,590 +560,636 @@ class RecurringHistoryPage extends HookConsumerWidget {
                             SliverPadding(
                               padding: const EdgeInsets.all(16),
                               sliver: SliverList(
-                                delegate: SliverChildBuilderDelegate(
-                                  (context, index) {
-                                    final occurrence = filteredList[index];
-                                    final isLast =
-                                        index == filteredList.length - 1;
-                                    final dateString =
-                                        formatDateOnlyYmd(occurrence);
+                                delegate: SliverChildBuilderDelegate((
+                                  context,
+                                  index,
+                                ) {
+                                  final occurrence = filteredList[index];
+                                  final isLast =
+                                      index == filteredList.length - 1;
+                                  final dateString = formatDateOnlyYmd(
+                                    occurrence,
+                                  );
 
-                                    final timelineItem =
-                                        timelineByDate[dateString];
-                                    final isConfirmed =
-                                        timelineItem?.isConfirmed == true;
-                                    final isSkipped =
-                                        timelineItem?.isSkipped == true;
+                                  final timelineItem =
+                                      timelineByDate[dateString];
+                                  final isPendingSync =
+                                      pendingReminders?.containsKey(
+                                        dateString,
+                                      ) ==
+                                      true;
+                                  final isConfirmed =
+                                      timelineItem?.isConfirmed == true ||
+                                      timelineItem?.isReminderCompleted == true;
+                                  final isSkipped =
+                                      timelineItem?.isSkipped == true;
 
-                                    final formattedDate = formatLocalizedDate(
-                                        context, occurrence);
-                                    final isActionableConfirmation =
-                                        !isSkipped &&
-                                            latestUnconfirmedOccurrence !=
-                                                null &&
-                                            occurrence.year ==
-                                                latestUnconfirmedOccurrence
-                                                    .year &&
-                                            occurrence.month ==
-                                                latestUnconfirmedOccurrence
-                                                    .month &&
-                                            occurrence.day ==
-                                                latestUnconfirmedOccurrence.day;
-                                    final occurrenceDateOnly = DateTime(
-                                      occurrence.year,
-                                      occurrence.month,
-                                      occurrence.day,
-                                    );
-                                    final daysDifference = occurrenceDateOnly
-                                        .difference(userToday)
-                                        .inDays;
-                                    final isNextFutureOccurrence =
-                                        isNextFutureRecurringOccurrence(
-                                      transaction: transaction,
-                                      scheduledOccurrenceDate: occurrence,
-                                      userNow: userNow,
-                                    );
-                                    final isUpcoming = isNextFutureOccurrence;
-                                    final canUseActionableConfirmation =
-                                        isActionableConfirmation &&
-                                            (!occurrenceDateOnly
-                                                    .isAfter(userToday) ||
-                                                !hasConfirmedFutureOccurrence);
-                                    final canPreconfirm = !isConfirmed &&
-                                        !isSkipped &&
-                                        !hasConfirmedFutureOccurrence &&
-                                        isNextFutureOccurrence;
-                                    final isOverdue =
-                                        daysDifference < 0 && !isConfirmed;
+                                  final formattedDate = formatLocalizedDate(
+                                    context,
+                                    occurrence,
+                                  );
+                                  final isActionableConfirmation =
+                                      !isPendingSync &&
+                                      !isSkipped &&
+                                      latestUnconfirmedOccurrence != null &&
+                                      occurrence.year ==
+                                          latestUnconfirmedOccurrence.year &&
+                                      occurrence.month ==
+                                          latestUnconfirmedOccurrence.month &&
+                                      occurrence.day ==
+                                          latestUnconfirmedOccurrence.day;
+                                  final occurrenceDateOnly = DateTime(
+                                    occurrence.year,
+                                    occurrence.month,
+                                    occurrence.day,
+                                  );
+                                  final daysDifference = occurrenceDateOnly
+                                      .difference(userToday)
+                                      .inDays;
+                                  final isNextFutureOccurrence =
+                                      !isPendingSync &&
+                                      isNextFutureRecurringOccurrence(
+                                        transaction: transaction,
+                                        scheduledOccurrenceDate: occurrence,
+                                        userNow: userNow,
+                                      );
+                                  final isUpcoming = isNextFutureOccurrence;
+                                  final canUseActionableConfirmation =
+                                      isActionableConfirmation &&
+                                      (!occurrenceDateOnly.isAfter(userToday) ||
+                                          !hasConfirmedFutureOccurrence);
+                                  final canPreconfirm =
+                                      !isConfirmed &&
+                                      !isSkipped &&
+                                      !hasConfirmedFutureOccurrence &&
+                                      isNextFutureOccurrence;
+                                  final isOverdue =
+                                      daysDifference < 0 && !isConfirmed;
 
-                                    final String dueText = daysDifference == 0
-                                        ? context.l10n.dueTodayStatus
-                                        : daysDifference == 1
-                                            ? context.l10n.dueTomorrowStatus
-                                            : daysDifference > 1
-                                                ? context.l10n.dueInDaysStatus(
-                                                    daysDifference)
-                                                : context.l10n
-                                                    .overdueByDaysStatus(
-                                                        -daysDifference);
+                                  final String dueText = daysDifference == 0
+                                      ? context.l10n.dueTodayStatus
+                                      : daysDifference == 1
+                                      ? context.l10n.dueTomorrowStatus
+                                      : daysDifference > 1
+                                      ? context.l10n.dueInDaysStatus(
+                                          daysDifference,
+                                        )
+                                      : context.l10n.overdueByDaysStatus(
+                                          -daysDifference,
+                                        );
 
-                                    final Color nodeColor = isConfirmed
-                                        ? colorScheme.success
-                                        : (isSkipped
+                                  final Color nodeColor = isConfirmed
+                                      ? colorScheme.success
+                                      : (isSkipped
                                             ? colorScheme.mutedForeground
                                             : (isUpcoming
-                                                ? (isOverdue
-                                                    ? colorScheme.destructive
-                                                    : colorScheme.primary)
-                                                : colorScheme.mutedForeground));
+                                                  ? (isOverdue
+                                                        ? colorScheme
+                                                              .destructive
+                                                        : colorScheme.primary)
+                                                  : colorScheme
+                                                        .mutedForeground));
 
-                                    final IconData nodeIcon = isConfirmed
-                                        ? Icons.check_circle_rounded
-                                        : (isSkipped
+                                  final IconData nodeIcon = isConfirmed
+                                      ? Icons.check_circle_rounded
+                                      : (isSkipped
                                             ? Icons.remove_circle_outline
                                             : (isUpcoming
-                                                ? (isOverdue
-                                                    ? Icons
-                                                        .error_outline_rounded
-                                                    : Icons.schedule_rounded)
-                                                : Icons.circle_outlined));
+                                                  ? (isOverdue
+                                                        ? Icons
+                                                              .error_outline_rounded
+                                                        : Icons
+                                                              .schedule_rounded)
+                                                  : Icons.circle_outlined));
 
-                                    final paidDate = timelineItem?.paidDate;
-                                    final paidDateFormatted = paidDate != null
-                                        ? formatLocalizedDate(context, paidDate)
-                                        : null;
-                                    final confirmedDateText = timelineItem
-                                                ?.isImported ==
-                                            true
-                                        ? context.l10n.importedPayment
-                                        : (paidDate != null &&
-                                                formatDateOnlyYmd(paidDate) !=
-                                                    dateString)
-                                            ? context.l10n.paidStatusOn(
-                                                paidDateFormatted!)
-                                            : context.l10n.paid;
+                                  final paidDate = timelineItem?.paidDate;
+                                  final paidDateFormatted = paidDate != null
+                                      ? formatLocalizedDate(context, paidDate)
+                                      : null;
+                                  final confirmedDateText =
+                                      timelineItem?.isImported == true
+                                      ? context.l10n.importedPayment
+                                      : (paidDate != null &&
+                                            formatDateOnlyYmd(paidDate) !=
+                                                dateString)
+                                      ? context.l10n.paidStatusOn(
+                                          paidDateFormatted!,
+                                        )
+                                      : context.l10n.paid;
 
-                                    final occurrenceId =
-                                        timelineItem?.occurrenceId;
-                                    final hasServerOccurrenceId =
-                                        occurrenceId != null &&
-                                            !occurrenceId.startsWith(
-                                              'optimistic-recurring-occurrence-',
-                                            );
-                                    final onTileTap = isConfirmed &&
-                                            hasServerOccurrenceId
-                                        ? () =>
-                                            showLazyRecurringOccurrenceSheet(
+                                  final occurrenceId =
+                                      timelineItem?.occurrenceId;
+                                  final hasServerOccurrenceId =
+                                      occurrenceId != null &&
+                                      !occurrenceId.startsWith(
+                                        'optimistic-recurring-occurrence-',
+                                      );
+                                  final onTileTap =
+                                      (isConfirmed ||
+                                              timelineItem
+                                                      ?.isReminderCompleted ==
+                                                  true) &&
+                                          hasServerOccurrenceId
+                                      ? () => showLazyRecurringOccurrenceSheet(
+                                          context: context,
+                                          recurringTransaction: transaction,
+                                          occurrence: timelineItem!,
+                                        )
+                                      : transaction.isManuallyConfirmable &&
+                                            (canUseActionableConfirmation ||
+                                                canPreconfirm)
+                                      ? () =>
+                                            showConfirmRecurringOccurrenceSheet(
                                               context: context,
                                               recurringTransaction: transaction,
-                                              occurrence: timelineItem!,
+                                              scheduledOccurrenceDate:
+                                                  occurrence,
+                                              allowNextPreconfirmation:
+                                                  canPreconfirm,
                                             )
-                                        : transaction.isManuallyConfirmable &&
-                                                (canUseActionableConfirmation ||
-                                                    canPreconfirm)
-                                            ? () =>
-                                                showConfirmRecurringOccurrenceSheet(
-                                                  context: context,
-                                                  recurringTransaction:
-                                                      transaction,
-                                                  scheduledOccurrenceDate:
-                                                      occurrence,
-                                                  allowNextPreconfirmation:
-                                                      canPreconfirm,
-                                                )
-                                            : null;
+                                      : null;
 
-                                    Future<void> skipOccurrence() async {
-                                      final result =
-                                          await MonekoAlertDialog.show(
-                                        context: context,
-                                        title: context.l10n.skipNextOccurrence,
-                                        description: null,
-                                        confirmLabel: context.l10n.skip,
-                                        cancelLabel: context.l10n.cancel,
-                                        isDestructive: true,
-                                      );
-                                      if (result == null ||
-                                          result.action ==
-                                              MonekoAlertDialogAction.cancel) {
-                                        return;
-                                      }
-                                      final success = await ref
-                                          .read(recurringTransactionsProvider(
-                                                  transaction.householdId)
-                                              .notifier)
-                                          .skipOccurrence(
-                                            userId,
-                                            transaction.id,
-                                            occurrence,
-                                            transaction: transaction,
-                                          );
-                                      if (!context.mounted) return;
-                                      if (success.success) {
-                                        locallySkippedDates.value = {
-                                          ...locallySkippedDates.value,
-                                          formatDateOnlyYmd(occurrence),
-                                        };
-                                        ref.invalidate(
-                                          recurringOccurrenceHistoryProvider(
-                                              historyQuery),
-                                        );
-                                        return;
-                                      }
-                                      AppToast.error(
-                                        context,
-                                        success.error ??
-                                            context.l10n.unableToSkipOccurrence,
-                                      );
+                                  Future<void> skipOccurrence() async {
+                                    final result = await MonekoAlertDialog.show(
+                                      context: context,
+                                      title: context.l10n.skipNextOccurrence,
+                                      description: null,
+                                      confirmLabel: context.l10n.skip,
+                                      cancelLabel: context.l10n.cancel,
+                                      isDestructive: true,
+                                    );
+                                    if (result == null ||
+                                        result.action ==
+                                            MonekoAlertDialogAction.cancel) {
+                                      return;
                                     }
+                                    final success = await ref
+                                        .read(
+                                          recurringTransactionsProvider(
+                                            transaction.householdId,
+                                          ).notifier,
+                                        )
+                                        .skipOccurrence(
+                                          userId,
+                                          transaction.id,
+                                          occurrence,
+                                          transaction: transaction,
+                                        );
+                                    if (!context.mounted) return;
+                                    if (success.success) {
+                                      locallySkippedDates.value = {
+                                        ...locallySkippedDates.value,
+                                        formatDateOnlyYmd(occurrence),
+                                      };
+                                      ref.invalidate(
+                                        recurringOccurrenceHistoryProvider(
+                                          historyQuery,
+                                        ),
+                                      );
+                                      return;
+                                    }
+                                    AppToast.error(
+                                      context,
+                                      success.error ??
+                                          context.l10n.unableToSkipOccurrence,
+                                    );
+                                  }
 
-                                    return IntrinsicHeight(
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          SizedBox(
-                                            width: 28,
-                                            child: Column(
-                                              children: [
-                                                const SizedBox(
-                                                  height: 6,
+                                  return IntrinsicHeight(
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        SizedBox(
+                                          width: 28,
+                                          child: Column(
+                                            children: [
+                                              const SizedBox(height: 6),
+                                              if (isConfirmed)
+                                                Container(
+                                                  width: 18,
+                                                  height: 18,
+                                                  alignment: Alignment.center,
+                                                  decoration: BoxDecoration(
+                                                    color: colorScheme.success,
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                  child: Icon(
+                                                    Icons.check_rounded,
+                                                    size: 12,
+                                                    color:
+                                                        colorScheme.onPrimary,
+                                                  ),
+                                                )
+                                              else
+                                                Icon(
+                                                  nodeIcon,
+                                                  size: 18,
+                                                  color: nodeColor,
                                                 ),
-                                                if (isConfirmed)
-                                                  Container(
-                                                    width: 18,
-                                                    height: 18,
-                                                    alignment: Alignment.center,
+                                              if (!isLast)
+                                                Expanded(
+                                                  child: Container(
+                                                    width: 2,
+                                                    margin:
+                                                        const EdgeInsets.symmetric(
+                                                          vertical: 4,
+                                                        ),
                                                     decoration: BoxDecoration(
-                                                      color:
-                                                          colorScheme.success,
-                                                      shape: BoxShape.circle,
-                                                    ),
-                                                    child: Icon(
-                                                      Icons.check_rounded,
-                                                      size: 12,
-                                                      color:
-                                                          colorScheme.onPrimary,
-                                                    ),
-                                                  )
-                                                else
-                                                  Icon(
-                                                    nodeIcon,
-                                                    size: 18,
-                                                    color: nodeColor,
-                                                  ),
-                                                if (!isLast)
-                                                  Expanded(
-                                                    child: Container(
-                                                      width: 2,
-                                                      margin: const EdgeInsets
-                                                          .symmetric(
-                                                          vertical: 4),
-                                                      decoration: BoxDecoration(
-                                                        color: colorScheme
-                                                            .onSurface
-                                                            .withValues(
-                                                                alpha: 0.12),
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(1),
-                                                      ),
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: InkWell(
-                                              onTap: onTileTap,
-                                              borderRadius:
-                                                  BorderRadius.circular(14),
-                                              child: Container(
-                                                margin: const EdgeInsets.only(
-                                                    bottom: 12),
-                                                padding:
-                                                    const EdgeInsets.all(14),
-                                                decoration: BoxDecoration(
-                                                  color: colorScheme
-                                                      .homeCardSurface,
-                                                  borderRadius:
-                                                      BorderRadius.circular(14),
-                                                  border: Border.all(
-                                                    color: isUpcoming &&
-                                                            !isConfirmed
-                                                        ? (isOverdue
-                                                            ? colorScheme
-                                                                .destructive
-                                                                .withValues(
-                                                                    alpha: 0.4)
-                                                            : colorScheme
-                                                                .primary
-                                                                .withValues(
-                                                                    alpha: 0.4))
-                                                        : colorScheme
-                                                            .homeCardBorder,
-                                                    width: 1,
-                                                  ),
-                                                  boxShadow: [
-                                                    BoxShadow(
                                                       color: colorScheme
-                                                          .homeCardShadow,
-                                                      blurRadius: 12,
-                                                      offset:
-                                                          const Offset(0, 2),
-                                                      spreadRadius: -2,
+                                                          .onSurface
+                                                          .withValues(
+                                                            alpha: 0.12,
+                                                          ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            1,
+                                                          ),
                                                     ),
-                                                  ],
+                                                  ),
                                                 ),
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: InkWell(
+                                            onTap: onTileTap,
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
+                                            child: Container(
+                                              margin: const EdgeInsets.only(
+                                                bottom: 12,
+                                              ),
+                                              padding: const EdgeInsets.all(14),
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    colorScheme.homeCardSurface,
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                                border: Border.all(
+                                                  color:
+                                                      isUpcoming && !isConfirmed
+                                                      ? (isOverdue
+                                                            ? colorScheme
+                                                                  .destructive
+                                                                  .withValues(
+                                                                    alpha: 0.4,
+                                                                  )
+                                                            : colorScheme
+                                                                  .primary
+                                                                  .withValues(
+                                                                    alpha: 0.4,
+                                                                  ))
+                                                      : colorScheme
+                                                            .homeCardBorder,
+                                                  width: 1,
+                                                ),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: colorScheme
+                                                        .homeCardShadow,
+                                                    blurRadius: 12,
+                                                    offset: const Offset(0, 2),
+                                                    spreadRadius: -2,
+                                                  ),
+                                                ],
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Row(
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .spaceBetween,
+                                                    children: [
+                                                      Text(
+                                                        formattedDate,
+                                                        style: TextStyle(
+                                                          fontSize: 15,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          color: colorScheme
+                                                              .foreground,
+                                                        ),
+                                                      ),
+                                                      Text(
+                                                        timelineItem?.isReminderCompleted ==
+                                                                true
+                                                            ? ''
+                                                            : timelineItem?.isConfirmed ==
+                                                                      true &&
+                                                                  timelineItem
+                                                                          ?.amountCents !=
+                                                                      null &&
+                                                                  timelineItem
+                                                                          ?.currency !=
+                                                                      null
+                                                            ? '$sign${resolveCurrencySymbol(timelineItem!.currency!)}${formatLocalizedNumber(context, timelineItem.amountCents! / 100)}'
+                                                            : timelineItem
+                                                                      ?.isConfirmed ==
+                                                                  true
+                                                            ? '—'
+                                                            : amountText,
+                                                        style: TextStyle(
+                                                          fontSize: 15,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: amountColor,
+                                                          fontFamily:
+                                                              'monospace',
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  if ((canUseActionableConfirmation ||
+                                                          canPreconfirm) &&
+                                                      !isConfirmed)
+                                                    Wrap(
+                                                      alignment: WrapAlignment
+                                                          .spaceBetween,
+                                                      runAlignment:
+                                                          WrapAlignment
+                                                              .spaceBetween,
+                                                      spacing: 8,
+                                                      runSpacing: 8,
+                                                      children: [
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 3,
+                                                              ),
+                                                          decoration: BoxDecoration(
+                                                            color:
+                                                                (isOverdue
+                                                                        ? colorScheme
+                                                                              .destructive
+                                                                        : colorScheme
+                                                                              .primary)
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          0.12,
+                                                                    ),
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  6,
+                                                                ),
+                                                          ),
+                                                          child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              Icon(
+                                                                isOverdue
+                                                                    ? Icons
+                                                                          .warning_amber_rounded
+                                                                    : Icons
+                                                                          .autorenew_rounded,
+                                                                size: 12,
+                                                                color: isOverdue
+                                                                    ? colorScheme
+                                                                          .destructive
+                                                                    : colorScheme
+                                                                          .primary,
+                                                              ),
+                                                              const SizedBox(
+                                                                width: 4,
+                                                              ),
+                                                              Text(
+                                                                dueText,
+                                                                style: TextStyle(
+                                                                  fontSize: 11,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color:
+                                                                      isOverdue
+                                                                      ? colorScheme
+                                                                            .destructive
+                                                                      : colorScheme
+                                                                            .primary,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                        Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            if (isNextFutureOccurrence)
+                                                              TextButton(
+                                                                onPressed:
+                                                                    userId
+                                                                        .isEmpty
+                                                                    ? null
+                                                                    : skipOccurrence,
+                                                                style: TextButton.styleFrom(
+                                                                  minimumSize:
+                                                                      Size.zero,
+                                                                  tapTargetSize:
+                                                                      MaterialTapTargetSize
+                                                                          .shrinkWrap,
+                                                                  padding:
+                                                                      const EdgeInsets.symmetric(
+                                                                        horizontal:
+                                                                            8,
+                                                                        vertical:
+                                                                            2,
+                                                                      ),
+                                                                  visualDensity:
+                                                                      VisualDensity
+                                                                          .compact,
+                                                                ),
+                                                                child: Text(
+                                                                  context
+                                                                      .l10n
+                                                                      .skip,
+                                                                ),
+                                                              ),
+                                                            if (transaction
+                                                                .isManuallyConfirmable)
+                                                              InkWell(
+                                                                onTap: () => showConfirmRecurringOccurrenceSheet(
+                                                                  context:
+                                                                      context,
+                                                                  recurringTransaction:
+                                                                      transaction,
+                                                                  scheduledOccurrenceDate:
+                                                                      occurrence,
+                                                                  allowNextPreconfirmation:
+                                                                      canPreconfirm,
+                                                                ),
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      100,
+                                                                    ),
+                                                                child: Container(
+                                                                  padding:
+                                                                      const EdgeInsets.symmetric(
+                                                                        horizontal:
+                                                                            12,
+                                                                        vertical:
+                                                                            4,
+                                                                      ),
+                                                                  decoration: BoxDecoration(
+                                                                    color: colorScheme
+                                                                        .primary,
+                                                                    borderRadius:
+                                                                        BorderRadius.circular(
+                                                                          100,
+                                                                        ),
+                                                                  ),
+                                                                  child: Row(
+                                                                    mainAxisSize:
+                                                                        MainAxisSize
+                                                                            .min,
+                                                                    children: [
+                                                                      Icon(
+                                                                        Icons
+                                                                            .check_rounded,
+                                                                        size:
+                                                                            12,
+                                                                        color: colorScheme
+                                                                            .onPrimary,
+                                                                      ),
+                                                                      const SizedBox(
+                                                                        width:
+                                                                            4,
+                                                                      ),
+                                                                      Text(
+                                                                        context
+                                                                            .l10n
+                                                                            .confirmPayment,
+                                                                        style: TextStyle(
+                                                                          color:
+                                                                              colorScheme.onPrimary,
+                                                                          fontSize:
+                                                                              11,
+                                                                          fontWeight:
+                                                                              FontWeight.w700,
+                                                                        ),
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                          ],
+                                                        ),
+                                                      ],
+                                                    )
+                                                  else if (isPendingSync)
+                                                    Text(context.l10n.pending)
+                                                  else if (isSkipped)
+                                                    Text(
+                                                      context.l10n.skipped,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        color: colorScheme
+                                                            .mutedForeground,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    )
+                                                  else if (timelineItem
+                                                          ?.isReminderCompleted ==
+                                                      true)
+                                                    Text(
+                                                      timelineItem
+                                                                  ?.completionNotes
+                                                                  ?.isNotEmpty ==
+                                                              true
+                                                          ? '${context.l10n.completed}: ${timelineItem!.completionNotes}'
+                                                          : context
+                                                                .l10n
+                                                                .completed,
+                                                    )
+                                                  else if (isConfirmed)
+                                                    Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Text(
+                                                          confirmedDateText,
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            color: colorScheme
+                                                                .success,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    )
+                                                  else
                                                     Row(
                                                       mainAxisAlignment:
                                                           MainAxisAlignment
                                                               .spaceBetween,
                                                       children: [
                                                         Text(
-                                                          formattedDate,
+                                                          dueText,
                                                           style: TextStyle(
-                                                            fontSize: 15,
-                                                            fontWeight:
-                                                                FontWeight.w600,
+                                                            fontSize: 12,
                                                             color: colorScheme
-                                                                .foreground,
-                                                          ),
-                                                        ),
-                                                        Text(
-                                                          isConfirmed &&
-                                                                  timelineItem
-                                                                          ?.amountCents !=
-                                                                      null
-                                                              ? '$sign$currencySymbol${formatLocalizedNumber(context, timelineItem!.amountCents! / 100)}'
-                                                              : amountText,
-                                                          style: TextStyle(
-                                                            fontSize: 15,
+                                                                .mutedForeground,
                                                             fontWeight:
-                                                                FontWeight.w700,
-                                                            color: amountColor,
-                                                            fontFamily:
-                                                                'monospace',
+                                                                FontWeight.w400,
                                                           ),
                                                         ),
+                                                        if (isNextFutureOccurrence)
+                                                          TextButton(
+                                                            onPressed:
+                                                                userId.isEmpty
+                                                                ? null
+                                                                : skipOccurrence,
+                                                            style: TextButton.styleFrom(
+                                                              minimumSize:
+                                                                  Size.zero,
+                                                              tapTargetSize:
+                                                                  MaterialTapTargetSize
+                                                                      .shrinkWrap,
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        8,
+                                                                    vertical: 2,
+                                                                  ),
+                                                              visualDensity:
+                                                                  VisualDensity
+                                                                      .compact,
+                                                            ),
+                                                            child: Text(
+                                                              context.l10n.skip,
+                                                            ),
+                                                          ),
                                                       ],
                                                     ),
-                                                    const SizedBox(height: 6),
-                                                    if ((canUseActionableConfirmation ||
-                                                            canPreconfirm) &&
-                                                        !isConfirmed)
-                                                      Wrap(
-                                                        alignment: WrapAlignment
-                                                            .spaceBetween,
-                                                        runAlignment:
-                                                            WrapAlignment
-                                                                .spaceBetween,
-                                                        spacing: 8,
-                                                        runSpacing: 8,
-                                                        children: [
-                                                          Container(
-                                                            padding:
-                                                                const EdgeInsets
-                                                                    .symmetric(
-                                                              horizontal: 8,
-                                                              vertical: 3,
-                                                            ),
-                                                            decoration:
-                                                                BoxDecoration(
-                                                              color: (isOverdue
-                                                                      ? colorScheme
-                                                                          .destructive
-                                                                      : colorScheme
-                                                                          .primary)
-                                                                  .withValues(
-                                                                      alpha:
-                                                                          0.12),
-                                                              borderRadius:
-                                                                  BorderRadius
-                                                                      .circular(
-                                                                          6),
-                                                            ),
-                                                            child: Row(
-                                                              mainAxisSize:
-                                                                  MainAxisSize
-                                                                      .min,
-                                                              children: [
-                                                                Icon(
-                                                                  isOverdue
-                                                                      ? Icons
-                                                                          .warning_amber_rounded
-                                                                      : Icons
-                                                                          .autorenew_rounded,
-                                                                  size: 12,
-                                                                  color: isOverdue
-                                                                      ? colorScheme
-                                                                          .destructive
-                                                                      : colorScheme
-                                                                          .primary,
-                                                                ),
-                                                                const SizedBox(
-                                                                    width: 4),
-                                                                Text(
-                                                                  dueText,
-                                                                  style:
-                                                                      TextStyle(
-                                                                    fontSize:
-                                                                        11,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .w600,
-                                                                    color: isOverdue
-                                                                        ? colorScheme
-                                                                            .destructive
-                                                                        : colorScheme
-                                                                            .primary,
-                                                                  ),
-                                                                ),
-                                                              ],
-                                                            ),
-                                                          ),
-                                                          Row(
-                                                            mainAxisSize:
-                                                                MainAxisSize
-                                                                    .min,
-                                                            children: [
-                                                              if (isNextFutureOccurrence)
-                                                                TextButton(
-                                                                  onPressed: userId
-                                                                          .isEmpty
-                                                                      ? null
-                                                                      : skipOccurrence,
-                                                                  style: TextButton
-                                                                      .styleFrom(
-                                                                    minimumSize:
-                                                                        Size.zero,
-                                                                    tapTargetSize:
-                                                                        MaterialTapTargetSize
-                                                                            .shrinkWrap,
-                                                                    padding:
-                                                                        const EdgeInsets
-                                                                            .symmetric(
-                                                                      horizontal:
-                                                                          8,
-                                                                      vertical:
-                                                                          2,
-                                                                    ),
-                                                                    visualDensity:
-                                                                        VisualDensity
-                                                                            .compact,
-                                                                  ),
-                                                                  child: Text(
-                                                                      context
-                                                                          .l10n
-                                                                          .skip),
-                                                                ),
-                                                              if (transaction
-                                                                  .isManuallyConfirmable)
-                                                                InkWell(
-                                                                  onTap: () =>
-                                                                      showConfirmRecurringOccurrenceSheet(
-                                                                    context:
-                                                                        context,
-                                                                    recurringTransaction:
-                                                                        transaction,
-                                                                    scheduledOccurrenceDate:
-                                                                        occurrence,
-                                                                    allowNextPreconfirmation:
-                                                                        canPreconfirm,
-                                                                  ),
-                                                                  borderRadius:
-                                                                      BorderRadius
-                                                                          .circular(
-                                                                              100),
-                                                                  child:
-                                                                      Container(
-                                                                    padding:
-                                                                        const EdgeInsets
-                                                                            .symmetric(
-                                                                      horizontal:
-                                                                          12,
-                                                                      vertical:
-                                                                          4,
-                                                                    ),
-                                                                    decoration:
-                                                                        BoxDecoration(
-                                                                      color: colorScheme
-                                                                          .primary,
-                                                                      borderRadius:
-                                                                          BorderRadius.circular(
-                                                                              100),
-                                                                    ),
-                                                                    child: Row(
-                                                                      mainAxisSize:
-                                                                          MainAxisSize
-                                                                              .min,
-                                                                      children: [
-                                                                        Icon(
-                                                                          Icons
-                                                                              .check_rounded,
-                                                                          size:
-                                                                              12,
-                                                                          color:
-                                                                              colorScheme.onPrimary,
-                                                                        ),
-                                                                        const SizedBox(
-                                                                            width:
-                                                                                4),
-                                                                        Text(
-                                                                          context
-                                                                              .l10n
-                                                                              .confirmPayment,
-                                                                          style:
-                                                                              TextStyle(
-                                                                            color:
-                                                                                colorScheme.onPrimary,
-                                                                            fontSize:
-                                                                                11,
-                                                                            fontWeight:
-                                                                                FontWeight.w700,
-                                                                          ),
-                                                                        ),
-                                                                      ],
-                                                                    ),
-                                                                  ),
-                                                                ),
-                                                            ],
-                                                          ),
-                                                        ],
-                                                      )
-                                                    else if (isSkipped)
-                                                      Text(context.l10n.skipped,
-                                                          style: TextStyle(
-                                                              fontSize: 12,
-                                                              color: colorScheme
-                                                                  .mutedForeground,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600))
-                                                    else if (isConfirmed)
-                                                      Row(
-                                                        mainAxisSize:
-                                                            MainAxisSize.min,
-                                                        children: [
-                                                          Text(
-                                                            confirmedDateText,
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                              color: colorScheme
-                                                                  .success,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      )
-                                                    else
-                                                      Row(
-                                                        mainAxisAlignment:
-                                                            MainAxisAlignment
-                                                                .spaceBetween,
-                                                        children: [
-                                                          Text(dueText,
-                                                              style: TextStyle(
-                                                                  fontSize: 12,
-                                                                  color: colorScheme
-                                                                      .mutedForeground,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w400)),
-                                                          if (isNextFutureOccurrence)
-                                                            TextButton(
-                                                              onPressed: userId
-                                                                      .isEmpty
-                                                                  ? null
-                                                                  : skipOccurrence,
-                                                              style: TextButton
-                                                                  .styleFrom(
-                                                                minimumSize:
-                                                                    Size.zero,
-                                                                tapTargetSize:
-                                                                    MaterialTapTargetSize
-                                                                        .shrinkWrap,
-                                                                padding:
-                                                                    const EdgeInsets
-                                                                        .symmetric(
-                                                                  horizontal: 8,
-                                                                  vertical: 2,
-                                                                ),
-                                                                visualDensity:
-                                                                    VisualDensity
-                                                                        .compact,
-                                                              ),
-                                                              child: Text(
-                                                                  context.l10n
-                                                                      .skip),
-                                                            ),
-                                                        ],
-                                                      ),
-                                                  ],
-                                                ),
+                                                ],
                                               ),
                                             ),
                                           ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                  childCount: filteredList.length,
-                                ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }, childCount: filteredList.length),
                               ),
                             ),
                           if (historyState?.hasMore == true)
                             SliverToBoxAdapter(
                               child: Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  0,
+                                  16,
+                                  24,
+                                ),
                                 child: Skeletonizer(
                                   enabled: historyState?.isLoadingMore == true,
                                   effect: ShimmerEffect(
@@ -1086,15 +1198,16 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                         colorScheme.skeletonHighlight,
                                   ),
                                   child: OutlinedButton(
-                                    onPressed: historyState?.isLoadingMore ==
-                                            true
+                                    onPressed:
+                                        historyState?.isLoadingMore == true
                                         ? null
                                         : () => ref
-                                            .read(
+                                              .read(
                                                 recurringOccurrenceHistoryProvider(
-                                                        historyQuery)
-                                                    .notifier)
-                                            .loadMore(),
+                                                  historyQuery,
+                                                ).notifier,
+                                              )
+                                              .loadMore(),
                                     child: Text(context.l10n.moreOptions),
                                   ),
                                 ),

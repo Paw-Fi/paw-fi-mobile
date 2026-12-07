@@ -7,6 +7,8 @@ import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/widgets/transaction_date_picker.dart';
 import 'package:moneko/core/ui/widgets/transaction_selection_sheet.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
@@ -43,10 +45,30 @@ Future<void> showConfirmRecurringOccurrenceSheet({
   RecurringOccurrenceTimelineItem? existingOccurrence,
   bool allowNextPreconfirmation = false,
 }) {
+  if (existingOccurrence == null &&
+      recurringTransaction.recurrenceRule?.hasDatedTerms == true) {
+    final userId = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(authProvider).uid;
+    return showConfirmRecurringOccurrenceSheetById(
+      context: context,
+      userId: userId,
+      recurringId: recurringTransaction.id,
+      scheduledOccurrenceDate: scheduledOccurrenceDate,
+    );
+  }
   final isEditing = existingOccurrence?.isConfirmed == true;
+  final isReminder =
+      existingOccurrence?.isReminderCompleted == true ||
+      recurringTransaction.recurrenceRule?.isReminder == true;
   return MonekoBottomSheet.show<void>(
     context: context,
-    title: isEditing ? context.l10n.editPayment : context.l10n.confirmPayment,
+    title: isReminder
+        ? context.l10n.reminder
+        : isEditing
+        ? context.l10n.editPayment
+        : context.l10n.confirmPayment,
     isScrollControlled: true,
     onCloseWithContext: _closeOccurrenceSheet,
     builder: (_) => _ConfirmRecurringOccurrenceForm(
@@ -66,13 +88,18 @@ Future<void> showConfirmRecurringOccurrenceSheetById({
   required DateTime scheduledOccurrenceDate,
 }) {
   ProviderScope.containerOf(context, listen: false).invalidate(
-    recurringOccurrenceHistoryProvider(RecurringOccurrenceHistoryQuery(
-      userId: userId,
-      recurringId: recurringId,
-      beforeScheduledDate: DateTime(scheduledOccurrenceDate.year,
-          scheduledOccurrenceDate.month, scheduledOccurrenceDate.day + 1),
-      pageSize: 1,
-    )),
+    recurringOccurrenceHistoryProvider(
+      RecurringOccurrenceHistoryQuery(
+        userId: userId,
+        recurringId: recurringId,
+        beforeScheduledDate: DateTime(
+          scheduledOccurrenceDate.year,
+          scheduledOccurrenceDate.month,
+          scheduledOccurrenceDate.day + 1,
+        ),
+        pageSize: 1,
+      ),
+    ),
   );
   return MonekoBottomSheet.show<void>(
     context: context,
@@ -106,7 +133,9 @@ class _NotificationRecurringSeries extends ConsumerWidget {
     );
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 220),
-      child: ref.watch(recurringSeriesDetailProvider(query)).when(
+      child: ref
+          .watch(recurringSeriesDetailProvider(query))
+          .when(
             skipLoadingOnReload: true,
             data: (transaction) => _NotificationRecurringOccurrence(
               transaction: transaction,
@@ -143,8 +172,11 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
     final historyQuery = RecurringOccurrenceHistoryQuery(
       userId: userId,
       recurringId: transaction.id,
-      beforeScheduledDate: DateTime(scheduledOccurrenceDate.year,
-          scheduledOccurrenceDate.month, scheduledOccurrenceDate.day + 1),
+      beforeScheduledDate: DateTime(
+        scheduledOccurrenceDate.year,
+        scheduledOccurrenceDate.month,
+        scheduledOccurrenceDate.day + 1,
+      ),
       pageSize: 1,
     );
     final materializationQuery = RecurringOccurrenceMaterializationQuery(
@@ -154,8 +186,9 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
       scheduledOccurrenceDate: scheduledOccurrenceDate,
     );
     final history = ref.watch(recurringOccurrenceHistoryProvider(historyQuery));
-    final materialized = ref
-        .watch(recurringOccurrenceMaterializedProvider(materializationQuery));
+    final materialized = ref.watch(
+      recurringOccurrenceMaterializedProvider(materializationQuery),
+    );
     Widget content;
     if ((history.hasError && !history.hasValue) ||
         (materialized.hasError && !materialized.hasValue)) {
@@ -166,7 +199,8 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
           onPressed: () {
             ref.invalidate(recurringOccurrenceHistoryProvider(historyQuery));
             ref.invalidate(
-                recurringOccurrenceMaterializedProvider(materializationQuery));
+              recurringOccurrenceMaterializedProvider(materializationQuery),
+            );
           },
           child: Text(context.l10n.retry),
         ),
@@ -176,9 +210,11 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
         key: ValueKey('notification-occurrence-loading'),
       );
     } else {
-      final matching = history.requireValue.items.where((item) =>
-          formatDateOnlyYmd(item.scheduledOccurrenceDate) ==
-          formatDateOnlyYmd(scheduledOccurrenceDate));
+      final matching = history.requireValue.items.where(
+        (item) =>
+            formatDateOnlyYmd(item.scheduledOccurrenceDate) ==
+            formatDateOnlyYmd(scheduledOccurrenceDate),
+      );
       final occurrence = matching.isEmpty ? null : matching.first;
       if (materialized.requireValue || occurrence?.status != 'pending') {
         content = Padding(
@@ -187,7 +223,8 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
           child: Text(context.l10n.recurringOccurrenceNotAvailable),
         );
       } else {
-        final isRevalidating = history.hasError ||
+        final isRevalidating =
+            history.hasError ||
             history.isLoading ||
             history.requireValue.isRefreshing;
         content = Column(
@@ -207,7 +244,21 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
                   key: const ValueKey('notification-occurrence-revalidation'),
                   absorbing: isRevalidating,
                   child: _ConfirmRecurringOccurrenceForm(
-                    recurringTransaction: transaction,
+                    recurringTransaction: occurrence?.effectiveReminder == null
+                        ? transaction
+                        : transaction.copyWith(
+                            amount: (occurrence!.amountCents ?? 0) / 100,
+                            currency: occurrence.currency,
+                            category: occurrence.effectiveCategory,
+                            accountId: occurrence.effectiveAccountId,
+                            clearAccountId:
+                                occurrence.effectiveAccountId == null,
+                            description: occurrence.effectiveNotes,
+                            recurrenceRule: transaction.recurrenceRule
+                                ?.copyWith(
+                                  isReminder: occurrence.effectiveReminder,
+                                ),
+                          ),
                     scheduledOccurrenceDate: scheduledOccurrenceDate,
                     allowNextPreconfirmation: isNextFutureRecurringOccurrence(
                       transaction: transaction,
@@ -229,7 +280,8 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
                 child: PrimaryAdaptiveButton(
                   isExpanded: false,
                   onPressed: () => ref.invalidate(
-                      recurringOccurrenceHistoryProvider(historyQuery)),
+                    recurringOccurrenceHistoryProvider(historyQuery),
+                  ),
                   child: Text(context.l10n.retry),
                 ),
               ),
@@ -253,7 +305,8 @@ Future<void> showLazyRecurringOccurrenceSheet({
   required RecurringOccurrenceTimelineItem occurrence,
 }) {
   final occurrenceId = occurrence.occurrenceId;
-  if (!occurrence.isConfirmed || occurrenceId == null) {
+  if ((!occurrence.isConfirmed && !occurrence.isReminderCompleted) ||
+      occurrenceId == null) {
     return showConfirmRecurringOccurrenceSheet(
       context: context,
       recurringTransaction: recurringTransaction,
@@ -263,7 +316,9 @@ Future<void> showLazyRecurringOccurrenceSheet({
   }
   return MonekoBottomSheet.show<void>(
     context: context,
-    title: context.l10n.editPayment,
+    title: occurrence.isReminderCompleted
+        ? context.l10n.reminder
+        : context.l10n.editPayment,
     isScrollControlled: true,
     onCloseWithContext: _closeOccurrenceSheet,
     builder: (_) => _LazyRecurringOccurrenceEditor(
@@ -295,18 +350,32 @@ class _LazyRecurringOccurrenceEditor extends ConsumerWidget {
       child: detail.when(
         data: (value) {
           final transaction = value.transaction;
+          final actual = transaction == null
+              ? null
+              : ExpenseEntry.fromJson(transaction);
           return _ConfirmRecurringOccurrenceForm(
-            key: const ValueKey('recurring-occurrence-detail'),
-            recurringTransaction: recurringTransaction,
+            key: ValueKey(value.occurrence.id),
+            recurringTransaction: recurringTransaction.copyWith(
+              currency: actual?.currency,
+              merchant: actual?.merchant,
+              recurrenceRule: recurringTransaction.recurrenceRule?.copyWith(
+                isReminder: switch (value.occurrence.status) {
+                  'confirmed' => false,
+                  'completed_no_transaction' => true,
+                  _ => value.occurrence.effectiveReminder,
+                },
+              ),
+            ),
             scheduledOccurrenceDate: value.occurrence.scheduledOccurrenceDate,
             existingOccurrence: RecurringOccurrenceTimelineItem(
               occurrenceId: value.occurrence.id,
               scheduledOccurrenceDate: value.occurrence.scheduledOccurrenceDate,
               status: value.occurrence.status,
-              actualTransaction: transaction == null
-                  ? null
-                  : ExpenseEntry.fromJson(transaction),
+              actualTransaction: actual,
               paidDate: value.occurrence.paidDate,
+              completionDate: value.occurrence.completionDate,
+              completionNotes: value.occurrence.completionNotes,
+              updatedAt: value.occurrence.updatedAt,
               amountCents: value.occurrence.amountCents,
               currency: value.occurrence.currency,
               confirmedAt: value.occurrence.confirmedAt,
@@ -326,9 +395,8 @@ class _LazyRecurringOccurrenceEditor extends ConsumerWidget {
             padding: const EdgeInsets.all(24),
             child: PrimaryAdaptiveButton(
               isExpanded: false,
-              onPressed: () => ref.invalidate(
-                recurringOccurrenceDetailProvider(query),
-              ),
+              onPressed: () =>
+                  ref.invalidate(recurringOccurrenceDetailProvider(query)),
               child: Text(context.l10n.retry),
             ),
           ),
@@ -399,7 +467,12 @@ class _ConfirmRecurringOccurrenceFormState
   bool _isSubmitting = false;
   String? _error;
 
-  bool get _isEditing => widget.existingOccurrence?.isConfirmed == true;
+  bool get _isEditing =>
+      widget.existingOccurrence?.isConfirmed == true ||
+      widget.existingOccurrence?.isReminderCompleted == true;
+  bool get _isReminder =>
+      widget.existingOccurrence?.isReminderCompleted == true ||
+      widget.recurringTransaction.recurrenceRule?.isReminder == true;
   bool get _isSettlementLocked =>
       widget.existingOccurrence?.isSettlementLocked == true;
   bool get _isSharedConfirmedOccurrence =>
@@ -419,23 +492,30 @@ class _ConfirmRecurringOccurrenceFormState
     super.initState();
     final existing = widget.existingOccurrence;
     _amountController = TextEditingController(
-        text: existing?.amountCents != null
-            ? (existing!.amountCents! / 100).toStringAsFixed(2)
-            : widget.recurringTransaction.amount.toStringAsFixed(2));
+      text: existing?.amountCents != null
+          ? (existing!.amountCents! / 100).toStringAsFixed(2)
+          : widget.recurringTransaction.amount.toStringAsFixed(2),
+    );
     _notesController = TextEditingController(
-      text: existing?.actualTransaction?.rawText ??
+      text:
+          (existing?.isReminderCompleted == true
+              ? existing?.completionNotes ?? ''
+              : null) ??
+          existing?.actualTransaction?.rawText ??
           widget.recurringTransaction.description ??
           '',
     );
     final today = effectiveToday(
       preferredTimezone: ref.read(analyticsProvider).contact?.preferredTimezone,
     );
-    _paidDate = existing?.paidDate ??
+    _paidDate =
+        existing?.completionDate ??
+        existing?.paidDate ??
         (widget.allowNextPreconfirmation
             ? widget.scheduledOccurrenceDate
             : widget.scheduledOccurrenceDate.isAfter(today)
-                ? today
-                : widget.scheduledOccurrenceDate);
+            ? today
+            : widget.scheduledOccurrenceDate);
     _accountId = existing?.actualTransaction != null
         ? existing!.actualTransaction!.walletId
         : widget.recurringTransaction.accountId;
@@ -449,6 +529,8 @@ class _ConfirmRecurringOccurrenceFormState
   }
 
   int? get _amountCents {
+    if (widget.recurringTransaction.recurrenceRule?.isReminder == true)
+      return 0;
     final normalized = _amountController.text.trim().replaceAll(',', '.');
     final amount = double.tryParse(normalized);
     if (amount == null || amount <= 0) return null;
@@ -456,6 +538,10 @@ class _ConfirmRecurringOccurrenceFormState
   }
 
   Future<void> _submit() async {
+    if (widget.existingOccurrence?.isReminderCompleted == true) {
+      await _reviseReminder(undo: false);
+      return;
+    }
     final amountCents = _amountCents;
     final userId = ref.read(authProvider).uid;
     final today = effectiveToday(
@@ -464,7 +550,8 @@ class _ConfirmRecurringOccurrenceFormState
     final userNow = effectiveNow(
       preferredTimezone: ref.read(analyticsProvider).contact?.preferredTimezone,
     );
-    final isNextPreconfirmation = widget.allowNextPreconfirmation &&
+    final isNextPreconfirmation =
+        widget.allowNextPreconfirmation &&
         isNextFutureRecurringOccurrence(
           transaction: widget.recurringTransaction,
           scheduledOccurrenceDate: widget.scheduledOccurrenceDate,
@@ -488,18 +575,23 @@ class _ConfirmRecurringOccurrenceFormState
       setState(() => _error = context.l10n.recurringOccurrenceNotAvailable);
       return;
     }
-    if (!_isSettlementLocked) {
-      final walletsAsync = ref.read(walletsByCurrencyStateProvider(
-        WalletsCurrencyQuery(
-          householdId: widget.recurringTransaction.householdId,
-          currency: widget.recurringTransaction.currency,
+    if (!_isSettlementLocked &&
+        widget.recurringTransaction.recurrenceRule?.isReminder != true) {
+      final walletsAsync = ref.read(
+        walletsByCurrencyStateProvider(
+          WalletsCurrencyQuery(
+            householdId: widget.recurringTransaction.householdId,
+            currency: widget.recurringTransaction.currency,
+          ),
         ),
-      ));
+      );
       final loadedWallets = walletsAsync.valueOrNull;
       if (loadedWallets == null) {
-        setState(() => _error = walletsAsync.hasError
-            ? context.l10n.recurringOccurrenceUnableToLoadWallets
-            : context.l10n.recurringOccurrenceWalletsLoading);
+        setState(
+          () => _error = walletsAsync.hasError
+              ? context.l10n.recurringOccurrenceUnableToLoadWallets
+              : context.l10n.recurringOccurrenceWalletsLoading,
+        );
         return;
       }
       final activeWallets = loadedWallets
@@ -509,15 +601,17 @@ class _ConfirmRecurringOccurrenceFormState
         _accountId = null;
       } else if (_accountId != null &&
           !activeWallets.any((wallet) => wallet.id == _accountId)) {
-        setState(() =>
-            _error = context.l10n.recurringOccurrenceChooseWalletInCurrency);
+        setState(
+          () => _error = context.l10n.recurringOccurrenceChooseWalletInCurrency,
+        );
         return;
       }
       if (!_isEditing &&
           activeWallets.isNotEmpty &&
           (_accountId == null || _accountId!.isEmpty)) {
-        setState(() =>
-            _error = context.l10n.recurringOccurrenceChooseWalletInCurrency);
+        setState(
+          () => _error = context.l10n.recurringOccurrenceChooseWalletInCurrency,
+        );
         return;
       }
     }
@@ -525,7 +619,8 @@ class _ConfirmRecurringOccurrenceFormState
         !isNextPreconfirmation &&
         _paidDate.isAfter(today)) {
       setState(
-          () => _error = context.l10n.recurringOccurrencePaidDateAfterToday);
+        () => _error = context.l10n.recurringOccurrencePaidDateAfterToday,
+      );
       return;
     }
     if (userId.isEmpty) {
@@ -538,38 +633,43 @@ class _ConfirmRecurringOccurrenceFormState
       _error = null;
     });
     final result = _isEditing
-        ? await ref.read(recurringOccurrenceUpdateProvider).update(
-              RecurringOccurrenceUpdateCommand(
-                userId: userId,
-                recurringTransaction: widget.recurringTransaction,
-                occurrence: widget.existingOccurrence!,
-                paidDate: _paidDate,
-                amountCents: amountCents,
-                accountId: _accountId,
-                merchant: _merchant,
-                description: _notesController.text,
-                updateFutureAmount: _updateFutureAmount,
-              ),
-            )
+        ? await ref
+              .read(recurringOccurrenceUpdateProvider)
+              .update(
+                RecurringOccurrenceUpdateCommand(
+                  userId: userId,
+                  recurringTransaction: widget.recurringTransaction,
+                  occurrence: widget.existingOccurrence!,
+                  paidDate: _paidDate,
+                  amountCents: amountCents,
+                  accountId: _accountId,
+                  merchant: _merchant,
+                  description: _notesController.text,
+                  updateFutureAmount: _updateFutureAmount,
+                ),
+              )
         : await ref
-            .read(recurringOccurrenceConfirmationProvider)
-            .confirm(RecurringOccurrenceConfirmationCommand(
-              userId: userId,
-              recurringTransaction: widget.recurringTransaction,
-              scheduledOccurrenceDate: widget.scheduledOccurrenceDate,
-              paidDate: _paidDate,
-              amountCents: amountCents!,
-              accountId: _accountId,
-              merchant: _merchant,
-              description: _notesController.text,
-              updateFutureAmount: _updateFutureAmount,
-              allowNextPreconfirmation: isNextPreconfirmation,
-            ));
+              .read(recurringOccurrenceConfirmationProvider)
+              .confirm(
+                RecurringOccurrenceConfirmationCommand(
+                  userId: userId,
+                  recurringTransaction: widget.recurringTransaction,
+                  scheduledOccurrenceDate: widget.scheduledOccurrenceDate,
+                  paidDate: _paidDate,
+                  amountCents: amountCents!,
+                  accountId: _accountId,
+                  merchant: _merchant,
+                  description: _notesController.text,
+                  updateFutureAmount: _updateFutureAmount,
+                  allowNextPreconfirmation: isNextPreconfirmation,
+                ),
+              );
     if (!mounted) return;
     if (!result.isQueued) {
       setState(() {
         _isSubmitting = false;
-        _error = result.error ??
+        _error =
+            result.error ??
             (_isEditing
                 ? context.l10n.recurringOccurrenceUnableToUpdate
                 : context.l10n.recurringOccurrenceUnableToConfirm);
@@ -577,16 +677,21 @@ class _ConfirmRecurringOccurrenceFormState
       return;
     }
     List<DateTime> remainingPastOccurrences = const [];
-    if (!_isEditing) {
-      final preferredTimezone =
-          ref.read(analyticsProvider).contact?.preferredTimezone;
+    if (!_isEditing && widget.recurringTransaction.supportsBatchConfirmation) {
+      final preferredTimezone = ref
+          .read(analyticsProvider)
+          .contact
+          ?.preferredTimezone;
       final userNow = effectiveNow(preferredTimezone: preferredTimezone);
       final userToday = DateTime(userNow.year, userNow.month, userNow.day);
 
-      final generated =
-          getOccurrencesList(widget.recurringTransaction, userNow);
-      final confirmedDateStr =
-          formatDateOnlyYmd(widget.scheduledOccurrenceDate);
+      final generated = getOccurrencesList(
+        widget.recurringTransaction,
+        userNow,
+      );
+      final confirmedDateStr = formatDateOnlyYmd(
+        widget.scheduledOccurrenceDate,
+      );
 
       final candidatePastOccurrences = generated.where((occ) {
         final occDate = DateTime(occ.year, occ.month, occ.day);
@@ -595,16 +700,19 @@ class _ConfirmRecurringOccurrenceFormState
       }).toList();
 
       if (candidatePastOccurrences.isNotEmpty) {
-        final timeline = ref
-                .read(recurringOccurrenceTimelineProvider(
-                  RecurringOccurrenceTimelineQuery(
-                    userId: userId,
-                    householdId: widget.recurringTransaction.householdId,
-                    recurringId: widget.recurringTransaction.id,
-                    startDate: candidatePastOccurrences.first,
-                    endDate: candidatePastOccurrences.last,
+        final timeline =
+            ref
+                .read(
+                  recurringOccurrenceTimelineProvider(
+                    RecurringOccurrenceTimelineQuery(
+                      userId: userId,
+                      householdId: widget.recurringTransaction.householdId,
+                      recurringId: widget.recurringTransaction.id,
+                      startDate: candidatePastOccurrences.first,
+                      endDate: candidatePastOccurrences.last,
+                    ),
                   ),
-                ))
+                )
                 .valueOrNull ??
             const <RecurringOccurrenceTimelineItem>[];
 
@@ -622,7 +730,9 @@ class _ConfirmRecurringOccurrenceFormState
 
     Navigator.of(context).pop();
 
-    if (!_isEditing && remainingPastOccurrences.isNotEmpty) {
+    if (!_isEditing &&
+        widget.recurringTransaction.supportsBatchConfirmation &&
+        remainingPastOccurrences.isNotEmpty) {
       showBulkConfirmPastOccurrencesSheet(
         context: context,
         recurringTransaction: widget.recurringTransaction,
@@ -651,7 +761,14 @@ class _ConfirmRecurringOccurrenceFormState
       cancelLabel: context.l10n.cancel,
       isDestructive: true,
     );
-    if (!mounted || confirmation?.confirmed != true) return;
+    if (!mounted ||
+        confirmation?.confirmed != true ||
+        ref.read(authProvider).uid != userId)
+      return;
+    if (occurrence.isReminderCompleted) {
+      await _reviseReminder(undo: true);
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -659,11 +776,13 @@ class _ConfirmRecurringOccurrenceFormState
     });
     final result = await ref
         .read(recurringOccurrenceUnconfirmProvider)
-        .unconfirm(RecurringOccurrenceUnconfirmCommand(
-          userId: userId,
-          recurringTransaction: widget.recurringTransaction,
-          occurrence: occurrence,
-        ));
+        .unconfirm(
+          RecurringOccurrenceUnconfirmCommand(
+            userId: userId,
+            recurringTransaction: widget.recurringTransaction,
+            occurrence: occurrence,
+          ),
+        );
     if (!mounted) return;
     if (!result.isQueued) {
       setState(() {
@@ -677,24 +796,80 @@ class _ConfirmRecurringOccurrenceFormState
     AppToast.success(context, context.l10n.recurringOccurrenceUnconfirmed);
   }
 
+  Future<void> _reviseReminder({required bool undo}) async {
+    final userId = ref.read(authProvider).uid;
+    final revision = widget.existingOccurrence?.updatedAt;
+    if (_isSubmitting || userId.isEmpty || revision == null) return;
+    setState(() {
+      _isSubmitting = true;
+      _error = null;
+    });
+    try {
+      final db = await ref.read(localDatabaseProvider.future);
+      if (!mounted) return;
+      if (ref.read(authProvider).uid != userId)
+        throw StateError('Reminder outbox unavailable');
+      final id = widget.recurringTransaction.id;
+      final scheduled = formatDateOnlyYmd(widget.scheduledOccurrenceDate);
+      final key =
+          'reminder:$id:$scheduled:${DateTime.now().microsecondsSinceEpoch}';
+      await db.enqueueMutation(
+        clientMutationId: key,
+        entityType: 'recurring_occurrence',
+        entityId: id,
+        operation: 'invoke_function',
+        payload: {
+          'userId': userId,
+          'functionName': 'recurring-lifecycle',
+          'requestBody': {
+            'operation': undo ? 'undoReminder' : 'editReminder',
+            'recurringId': id,
+            'scheduledOccurrenceDate': scheduled,
+            'completionDate': formatDateOnlyYmd(_paidDate),
+            'notes': _notesController.text,
+            'expectedUpdatedAt': revision.toUtc().toIso8601String(),
+            'idempotencyKey': key,
+          },
+        },
+      );
+      if (!mounted) return;
+      ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
+      scheduleMobileOutboxDrain(
+        ProviderScope.containerOf(context, listen: false),
+      );
+      Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _isSubmitting = false;
+          _error = context.l10n.recurringOccurrenceUnableToUpdate;
+        });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final transaction = widget.recurringTransaction;
-    final walletsAsync = ref.watch(walletsByCurrencyStateProvider(
-      WalletsCurrencyQuery(
-        householdId: transaction.householdId,
-        currency: transaction.currency,
-      ),
-    ));
+    final walletsAsync = _isReminder
+        ? const AsyncData(<WalletEntity>[])
+        : ref.watch(
+            walletsByCurrencyStateProvider(
+              WalletsCurrencyQuery(
+                householdId: transaction.householdId,
+                currency: transaction.currency,
+              ),
+            ),
+          );
     final loadedWallets = walletsAsync.valueOrNull;
     final wallets = (loadedWallets ?? const <WalletEntity>[])
         .where((wallet) => !wallet.isArchived)
         .toList(growable: false);
     final existingWalletId =
         widget.existingOccurrence?.actualTransaction?.walletId;
-    var selectedWallet =
-        wallets.where((wallet) => wallet.id == _accountId).firstOrNull;
+    var selectedWallet = wallets
+        .where((wallet) => wallet.id == _accountId)
+        .firstOrNull;
     // An unresolved read must not erase the template, actual, or chosen wallet.
     if (loadedWallets != null &&
         selectedWallet == null &&
@@ -702,23 +877,25 @@ class _ConfirmRecurringOccurrenceFormState
       selectedWallet = wallets.firstOrNull;
       _accountId = selectedWallet?.id;
     }
-    final amountChanged = !_isAmountLocked &&
+    final amountChanged =
+        !_isAmountLocked &&
         _amountCents != null &&
         _amountCents != (transaction.amount * 100).round();
-    final dateLabel = transaction.type == 'income'
+    final dateLabel = _isReminder
+        ? context.l10n.date
+        : transaction.type == 'income'
         ? context.l10n.recurringOccurrenceDateReceived
         : context.l10n.recurringOccurrenceDatePaid;
-    final walletName = selectedWallet?.name ??
+    final walletName =
+        selectedWallet?.name ??
         (loadedWallets == null
             ? (walletsAsync.hasError
-                ? context.l10n.recurringOccurrenceWalletsUnavailable
-                : context.l10n.recurringOccurrenceLoadingWallets)
+                  ? context.l10n.recurringOccurrenceWalletsUnavailable
+                  : context.l10n.recurringOccurrenceLoadingWallets)
             : wallets.isEmpty ||
-                    (_isEditing &&
-                        existingWalletId == null &&
-                        _accountId == null)
-                ? context.l10n.noWallet
-                : context.l10n.recurringOccurrenceChooseWallet);
+                  (_isEditing && existingWalletId == null && _accountId == null)
+            ? context.l10n.noWallet
+            : context.l10n.recurringOccurrenceChooseWallet);
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -733,64 +910,70 @@ class _ConfirmRecurringOccurrenceFormState
           _OccurrenceIdentityHeader(
             recurringTransaction: widget.recurringTransaction,
           ),
-          GestureDetector(
-            onTap: _isSubmitting || _isAmountLocked
-                ? null
-                : () async {
-                    final amount = await showCalculatorKeypadSheet(
-                      context: context,
-                      initialValue: _amountController.text,
-                      prefix: resolveCurrencySymbol(transaction.currency),
-                    );
-                    if (amount != null && mounted) {
-                      setState(() {
-                        _amountController.text = amount;
-                        _error = null;
-                      });
-                    }
-                  },
-            behavior: HitTestBehavior.opaque,
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Column(
-                children: [
-                  Text(
-                    '${resolveCurrencySymbol(transaction.currency)}${_amountController.text}',
-                    textAlign: TextAlign.center,
-                    style: WidgetTextStyles.roundedNumber(
-                      Theme.of(context),
-                      baseStyle: TextStyle(
-                        fontSize: 44,
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.onSurface,
-                        letterSpacing: 0,
-                        height: 1.1,
+          if (!_isReminder)
+            GestureDetector(
+              onTap:
+                  _isSubmitting ||
+                      _isAmountLocked ||
+                      transaction.recurrenceRule?.isReminder == true
+                  ? null
+                  : () async {
+                      final amount = await showCalculatorKeypadSheet(
+                        context: context,
+                        initialValue: _amountController.text,
+                        prefix: resolveCurrencySymbol(transaction.currency),
+                      );
+                      if (amount != null && mounted) {
+                        setState(() {
+                          _amountController.text = amount;
+                          _error = null;
+                        });
+                      }
+                    },
+              behavior: HitTestBehavior.opaque,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Column(
+                  children: [
+                    Text(
+                      '${resolveCurrencySymbol(transaction.currency)}${_amountController.text}',
+                      textAlign: TextAlign.center,
+                      style: WidgetTextStyles.roundedNumber(
+                        Theme.of(context),
+                        baseStyle: TextStyle(
+                          fontSize: 44,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurface,
+                          letterSpacing: 0,
+                          height: 1.1,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _isAmountLocked
-                        ? context.l10n.recurringOccurrenceActualAmount
-                        : context.l10n.tapToEditAmount,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: colorScheme.onSurface.withValues(alpha: 0.5),
+                    const SizedBox(height: 8),
+                    Text(
+                      _isAmountLocked
+                          ? context.l10n.recurringOccurrenceActualAmount
+                          : context.l10n.tapToEditAmount,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        color: colorScheme.onSurface.withValues(alpha: 0.5),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
           const SizedBox(height: 12),
           MonekoInput(
             child: _ReadOnlyRow(
               label: context.l10n.recurringOccurrenceScheduledDate,
-              value:
-                  formatLocalizedDate(context, widget.scheduledOccurrenceDate),
+              value: formatLocalizedDate(
+                context,
+                widget.scheduledOccurrenceDate,
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -822,28 +1005,30 @@ class _ConfirmRecurringOccurrenceFormState
                             }
                           },
                   ),
-                  const Divider(height: 1),
-                  MonekoDisclosureRow(
-                    label: context.l10n.wallet,
-                    value: walletName,
-                    isLast: true,
-                    isValuePlaceholder: _accountId == null,
-                    onTap: _isSubmitting || wallets.isEmpty
-                        ? null
-                        : () async {
-                            final selected =
-                                await showTransactionSelectionSheet<
-                                    WalletEntity>(
-                              context: context,
-                              items: wallets,
-                              getLabel: (wallet) => wallet.name,
-                              initial: selectedWallet,
-                            );
-                            if (selected != null && mounted) {
-                              setState(() => _accountId = selected.id);
-                            }
-                          },
-                  ),
+                  if (!_isReminder) const Divider(height: 1),
+                  if (!_isReminder)
+                    MonekoDisclosureRow(
+                      label: context.l10n.wallet,
+                      value: walletName,
+                      isLast: true,
+                      isValuePlaceholder: _accountId == null,
+                      onTap: _isSubmitting || wallets.isEmpty
+                          ? null
+                          : () async {
+                              final selected =
+                                  await showTransactionSelectionSheet<
+                                    WalletEntity
+                                  >(
+                                    context: context,
+                                    items: wallets,
+                                    getLabel: (wallet) => wallet.name,
+                                    initial: selectedWallet,
+                                  );
+                              if (selected != null && mounted) {
+                                setState(() => _accountId = selected.id);
+                              }
+                            },
+                    ),
                 ],
               ),
             ),
@@ -870,13 +1055,16 @@ class _ConfirmRecurringOccurrenceFormState
                           result?.confirmed == true &&
                           result?.text != null) {
                         setState(
-                            () => _notesController.text = result!.text!.trim());
+                          () => _notesController.text = result!.text!.trim(),
+                        );
                       }
                     },
               borderRadius: BorderRadius.circular(12),
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -925,22 +1113,22 @@ class _ConfirmRecurringOccurrenceFormState
           ],
           AnimatedSize(
             duration: const Duration(milliseconds: 200),
-            child: amountChanged
+            child: amountChanged && !_isReminder
                 ? CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: _updateFutureAmount,
                     onChanged: _isSubmitting
                         ? null
                         : (value) => setState(
-                            () => _updateFutureAmount = value ?? false),
+                            () => _updateFutureAmount = value ?? false,
+                          ),
                     title: Text(
-                        context.l10n.recurringOccurrenceUpdateFutureAmount),
+                      context.l10n.recurringOccurrenceUpdateFutureAmount,
+                    ),
                   )
                 : const SizedBox.shrink(),
           ),
-          const SizedBox(
-            height: 18,
-          ),
+          const SizedBox(height: 18),
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 200),
             child: _error == null
@@ -963,13 +1151,15 @@ class _ConfirmRecurringOccurrenceFormState
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.check_rounded),
-            label: Text(_isSubmitting
-                ? (_isEditing
-                    ? context.l10n.saving
-                    : context.l10n.recurringOccurrenceConfirming)
-                : (_isEditing
-                    ? context.l10n.saveChanges
-                    : context.l10n.confirmPayment)),
+            label: Text(
+              _isSubmitting
+                  ? (_isEditing
+                        ? context.l10n.saving
+                        : context.l10n.recurringOccurrenceConfirming)
+                  : (_isEditing
+                        ? context.l10n.saveChanges
+                        : context.l10n.confirmPayment),
+            ),
           ),
           if (_isEditing && !_isSettlementLocked) ...[
             const SizedBox(height: 12),
@@ -993,7 +1183,8 @@ class _OccurrenceIdentityHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final category = recurringTransaction.category;
-    final hasResolvableMerchantLogo = buildMerchantLogoUrl(
+    final hasResolvableMerchantLogo =
+        buildMerchantLogoUrl(
           logoUrl: recurringTransaction.merchantLogoUrl,
           merchantId: recurringTransaction.merchantId,
           domain: recurringTransaction.merchantDomain,

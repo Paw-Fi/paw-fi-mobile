@@ -11,7 +11,10 @@ import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
+import 'package:moneko/features/recurring/presentation/providers/pending_reminder_history_provider.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
@@ -124,8 +127,9 @@ class AddRecurringSheet extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
-    final selectedType =
-        useState<String>(type == 'income' ? 'income' : 'expense');
+    final selectedType = useState<String>(
+      type == 'income' ? 'income' : 'expense',
+    );
     final isExpense = selectedType.value == 'expense';
     final isEditing = existingTransaction != null;
     // Ensure custom category style overrides are loaded for display widgets.
@@ -134,24 +138,38 @@ class AddRecurringSheet extends HookConsumerWidget {
     final txn = existingTransaction;
     final amountText = txn != null
         ? (txn.amount == txn.amount.toInt()
-            ? txn.amount.toInt().toString()
-            : txn.amount.toString())
+              ? txn.amount.toInt().toString()
+              : txn.amount.toString())
         : '';
     final amountController = useTextEditingController(text: amountText);
+    final isRecurringReminder = useState(
+      existingTransaction?.recurrenceRule?.isReminder == true,
+    );
+    final previousFinancialAmount = useRef(amountText);
+    final conversionAllowed =
+        const bool.fromEnvironment('RECURRING_REMINDER_CONVERSION') &&
+        existingTransaction?.updatedAt != null &&
+        existingTransaction?.splitGroupId == null &&
+        existingTransaction?.bankAccountId == null &&
+        existingTransaction?.providerRecurring != true;
     final descriptionController = useTextEditingController(
       text: existingTransaction?.description ?? '',
     );
     final merchantController = useTextEditingController(
       text: existingTransaction?.merchant ?? '',
     );
-    final selectedMerchantId =
-        useState<String?>(existingTransaction?.merchantId);
-    final selectedMerchantDomain =
-        useState<String?>(existingTransaction?.merchantDomain);
-    final selectedMerchantLogoUrl =
-        useState<String?>(existingTransaction?.merchantLogoUrl);
-    final selectedMerchantStructuredName =
-        useState<String?>(existingTransaction?.merchantStructuredName);
+    final selectedMerchantId = useState<String?>(
+      existingTransaction?.merchantId,
+    );
+    final selectedMerchantDomain = useState<String?>(
+      existingTransaction?.merchantDomain,
+    );
+    final selectedMerchantLogoUrl = useState<String?>(
+      existingTransaction?.merchantLogoUrl,
+    );
+    final selectedMerchantStructuredName = useState<String?>(
+      existingTransaction?.merchantStructuredName,
+    );
 
     // Rebuild when amount changes so splits can use the latest value
     useListenable(amountController);
@@ -184,8 +202,10 @@ class AddRecurringSheet extends HookConsumerWidget {
     final startDate = useState<DateTime>(() {
       final existing = existingTransaction;
       if (existing == null) {
-        final preferredTimezone =
-            ref.read(analyticsProvider).contact?.preferredTimezone;
+        final preferredTimezone = ref
+            .read(analyticsProvider)
+            .contact
+            ?.preferredTimezone;
         final today = effectiveToday(preferredTimezone: preferredTimezone);
         return DateTime(today.year, today.month, today.day);
       }
@@ -194,6 +214,11 @@ class AddRecurringSheet extends HookConsumerWidget {
     }());
     final hasEndDate = useState<bool>(
       existingTransaction?.recurrenceRule?.endDate != null,
+    );
+    final savedCount = existingTransaction?.recurrenceRule?.occurrenceCount;
+    final useCount = useState(savedCount != null);
+    final countController = useTextEditingController(
+      text: '${savedCount ?? 1}',
     );
     final endDate = useState<DateTime?>(() {
       final existingEndDate = existingTransaction?.recurrenceRule?.endDate;
@@ -213,12 +238,8 @@ class AddRecurringSheet extends HookConsumerWidget {
     final hasReminder = useState<bool>(
       isEditing ? (existingRule?.reminderEnabled ?? false) : true,
     );
-    final reminderValue = useState<int>(
-      existingRule?.reminderValue ?? 1,
-    );
-    final reminderUnit = useState<String>(
-      existingRule?.reminderUnit ?? 'days',
-    );
+    final reminderValue = useState<int>(existingRule?.reminderValue ?? 1);
+    final reminderUnit = useState<String>(existingRule?.reminderUnit ?? 'days');
     final reminderBeforeAffixes = resolveReminderBeforeAffixes(
       before: context.l10n.before,
       beforePrefix: context.l10n.beforePrefix,
@@ -232,7 +253,8 @@ class AddRecurringSheet extends HookConsumerWidget {
     final currentUserId = authState.uid.isNotEmpty ? authState.uid : null;
 
     final existingHouseholdId = existingTransaction?.householdId;
-    final isExistingPortfolio = existingHouseholdId != null &&
+    final isExistingPortfolio =
+        existingHouseholdId != null &&
         householdScope.isPortfolioId(existingHouseholdId);
 
     final initialAccountType = () {
@@ -247,8 +269,9 @@ class AddRecurringSheet extends HookConsumerWidget {
     final initialAccountHouseholdId =
         existingHouseholdId ?? householdScope.activeAccountHouseholdId;
     final selectedAccountType = useState<ActiveWalletType>(initialAccountType);
-    final selectedAccountHouseholdId =
-        useState<String?>(initialAccountHouseholdId);
+    final selectedAccountHouseholdId = useState<String?>(
+      initialAccountHouseholdId,
+    );
 
     // Sharing + split state
     final isSharedWithHousehold = useState<bool>(
@@ -280,8 +303,9 @@ class AddRecurringSheet extends HookConsumerWidget {
     final householdsAsync = currentUserId != null
         ? ref.watch(userHouseholdsProvider(currentUserId))
         : const AsyncValue<List<Household>>.data([]);
-    final selectedFinancialAccountId =
-        useState<String?>(existingTransaction?.accountId);
+    final selectedFinancialAccountId = useState<String?>(
+      existingTransaction?.accountId,
+    );
     final hasManuallySelectedFinancialAccount = useState<bool>(false);
     final availableHouseholds =
         householdsAsync.valueOrNull ?? const <Household>[];
@@ -374,11 +398,11 @@ class AddRecurringSheet extends HookConsumerWidget {
 
       final selected =
           await showTransactionSelectionSheet<_RecurringAccountOption>(
-        context: context,
-        items: options,
-        getLabel: (option) => option.label,
-        initial: initial,
-      );
+            context: context,
+            items: options,
+            getLabel: (option) => option.label,
+            initial: initial,
+          );
 
       if (selected == null || selected == current) return;
 
@@ -409,7 +433,8 @@ class AddRecurringSheet extends HookConsumerWidget {
       }
     }
 
-    final canShowSharingSection = currentUserId != null &&
+    final canShowSharingSection =
+        currentUserId != null &&
         selectedAccountType.value == ActiveWalletType.household &&
         selectedAccountHouseholdId.value != null;
     final walletScopeHouseholdId = switch (selectedAccountType.value) {
@@ -431,143 +456,150 @@ class AddRecurringSheet extends HookConsumerWidget {
     final canSelectFinancialAccount =
         scopedAccountsAsync.hasValue && scopedAccounts.isNotEmpty;
 
-    useEffect(() {
-      if (scopedAccounts.isEmpty) {
-        if (selectedFinancialAccountId.value != null) {
-          selectedFinancialAccountId.value = null;
+    useEffect(
+      () {
+        if (scopedAccounts.isEmpty) {
+          if (selectedFinancialAccountId.value != null) {
+            selectedFinancialAccountId.value = null;
+          }
+          hasManuallySelectedFinancialAccount.value = false;
+          return null;
         }
-        hasManuallySelectedFinancialAccount.value = false;
-        return null;
-      }
 
-      final currentId = selectedFinancialAccountId.value;
-      final hasCurrent = currentId != null &&
-          scopedAccounts.any((account) => account.id == currentId);
-      final defaultId = () {
-        for (final account in scopedAccounts) {
-          if (account.isDefault) return account.id;
-        }
-        return null;
-      }();
+        final currentId = selectedFinancialAccountId.value;
+        final hasCurrent =
+            currentId != null &&
+            scopedAccounts.any((account) => account.id == currentId);
+        final defaultId = () {
+          for (final account in scopedAccounts) {
+            if (account.isDefault) return account.id;
+          }
+          return null;
+        }();
 
-      String? desiredId;
+        String? desiredId;
 
-      if (isEditing) {
-        if (hasCurrent) {
-          desiredId = currentId;
+        if (isEditing) {
+          if (hasCurrent) {
+            desiredId = currentId;
+          } else {
+            final boundId = existingTransaction?.accountId;
+            if (boundId != null &&
+                scopedAccounts.any((account) => account.id == boundId)) {
+              desiredId = boundId;
+            } else {
+              desiredId = defaultId;
+            }
+          }
         } else {
-          final boundId = existingTransaction?.accountId;
-          if (boundId != null &&
-              scopedAccounts.any((account) => account.id == boundId)) {
-            desiredId = boundId;
+          if (hasManuallySelectedFinancialAccount.value && hasCurrent) {
+            desiredId = currentId;
           } else {
             desiredId = defaultId;
           }
         }
-      } else {
-        if (hasManuallySelectedFinancialAccount.value && hasCurrent) {
-          desiredId = currentId;
-        } else {
-          desiredId = defaultId;
+
+        if (selectedFinancialAccountId.value != desiredId) {
+          selectedFinancialAccountId.value = desiredId;
         }
-      }
+        return null;
+      },
+      [
+        scopedAccounts,
+        isEditing,
+        existingTransaction?.accountId,
+        hasManuallySelectedFinancialAccount.value,
+      ],
+    );
 
-      if (selectedFinancialAccountId.value != desiredId) {
-        selectedFinancialAccountId.value = desiredId;
-      }
-      return null;
-    }, [
-      scopedAccounts,
-      isEditing,
-      existingTransaction?.accountId,
-      hasManuallySelectedFinancialAccount.value,
-    ]);
-
-    useEffect(() {
-      String? resolvePreferredHouseholdId(List<Household> households) {
-        if (households.isEmpty) return null;
-        final preferredIds = <String?>[
-          existingHouseholdId,
-          selectedAccountHouseholdId.value,
-          householdScope.activeAccountHouseholdId,
-        ];
-        for (final candidateId in preferredIds) {
-          if (candidateId != null &&
-              households.any((household) => household.id == candidateId)) {
-            return candidateId;
-          }
-        }
-        return households.first.id;
-      }
-
-      switch (selectedAccountType.value) {
-        case ActiveWalletType.personal:
-          if (selectedAccountHouseholdId.value != null) {
-            selectedAccountHouseholdId.value = null;
-          }
-          if (selectedHouseholdId.value != null) {
-            clearSplitConfig();
-            selectedHouseholdId.value = null;
-          }
-          if (isSharedWithHousehold.value) {
-            isSharedWithHousehold.value = false;
-          }
-          return null;
-        case ActiveWalletType.portfolio:
-          final resolvedPortfolioId = resolvePreferredHouseholdId(
-            portfolioHouseholds,
-          );
-          if (selectedAccountHouseholdId.value != resolvedPortfolioId) {
-            selectedAccountHouseholdId.value = resolvedPortfolioId;
-          }
-          if (selectedHouseholdId.value != null) {
-            clearSplitConfig();
-            selectedHouseholdId.value = null;
-          }
-          if (isSharedWithHousehold.value) {
-            isSharedWithHousehold.value = false;
-          }
-          return null;
-        case ActiveWalletType.household:
-          final resolvedHouseholdId = resolvePreferredHouseholdId(
-            shareableHouseholds,
-          );
-          if (selectedAccountHouseholdId.value != resolvedHouseholdId) {
-            selectedAccountHouseholdId.value = resolvedHouseholdId;
-          }
-          if (selectedHouseholdId.value != resolvedHouseholdId) {
-            if (selectedHouseholdId.value != null &&
-                selectedHouseholdId.value != resolvedHouseholdId) {
-              clearSplitConfig();
+    useEffect(
+      () {
+        String? resolvePreferredHouseholdId(List<Household> households) {
+          if (households.isEmpty) return null;
+          final preferredIds = <String?>[
+            existingHouseholdId,
+            selectedAccountHouseholdId.value,
+            householdScope.activeAccountHouseholdId,
+          ];
+          for (final candidateId in preferredIds) {
+            if (candidateId != null &&
+                households.any((household) => household.id == candidateId)) {
+              return candidateId;
             }
-            selectedHouseholdId.value = resolvedHouseholdId;
           }
-          final shouldShare = resolvedHouseholdId != null;
-          if (isSharedWithHousehold.value != shouldShare) {
-            isSharedWithHousehold.value = shouldShare;
-          }
-          if (shouldShare) {
-            selectedPayerUserId.value ??=
-                existingTransaction?.payerUserId ?? currentUserId;
-          }
-          return null;
-      }
-    }, [
-      selectedAccountType.value,
-      shareableHouseholds,
-      portfolioHouseholds,
-      householdScope.activeAccountHouseholdId,
-      existingHouseholdId,
-      existingTransaction?.payerUserId,
-      currentUserId,
-    ]);
+          return households.first.id;
+        }
+
+        switch (selectedAccountType.value) {
+          case ActiveWalletType.personal:
+            if (selectedAccountHouseholdId.value != null) {
+              selectedAccountHouseholdId.value = null;
+            }
+            if (selectedHouseholdId.value != null) {
+              clearSplitConfig();
+              selectedHouseholdId.value = null;
+            }
+            if (isSharedWithHousehold.value) {
+              isSharedWithHousehold.value = false;
+            }
+            return null;
+          case ActiveWalletType.portfolio:
+            final resolvedPortfolioId = resolvePreferredHouseholdId(
+              portfolioHouseholds,
+            );
+            if (selectedAccountHouseholdId.value != resolvedPortfolioId) {
+              selectedAccountHouseholdId.value = resolvedPortfolioId;
+            }
+            if (selectedHouseholdId.value != null) {
+              clearSplitConfig();
+              selectedHouseholdId.value = null;
+            }
+            if (isSharedWithHousehold.value) {
+              isSharedWithHousehold.value = false;
+            }
+            return null;
+          case ActiveWalletType.household:
+            final resolvedHouseholdId = resolvePreferredHouseholdId(
+              shareableHouseholds,
+            );
+            if (selectedAccountHouseholdId.value != resolvedHouseholdId) {
+              selectedAccountHouseholdId.value = resolvedHouseholdId;
+            }
+            if (selectedHouseholdId.value != resolvedHouseholdId) {
+              if (selectedHouseholdId.value != null &&
+                  selectedHouseholdId.value != resolvedHouseholdId) {
+                clearSplitConfig();
+              }
+              selectedHouseholdId.value = resolvedHouseholdId;
+            }
+            final shouldShare = resolvedHouseholdId != null;
+            if (isSharedWithHousehold.value != shouldShare) {
+              isSharedWithHousehold.value = shouldShare;
+            }
+            if (shouldShare) {
+              selectedPayerUserId.value ??=
+                  existingTransaction?.payerUserId ?? currentUserId;
+            }
+            return null;
+        }
+      },
+      [
+        selectedAccountType.value,
+        shareableHouseholds,
+        portfolioHouseholds,
+        householdScope.activeAccountHouseholdId,
+        existingHouseholdId,
+        existingTransaction?.payerUserId,
+        currentUserId,
+      ],
+    );
 
     final membersAsync =
         (selectedAccountType.value == ActiveWalletType.household &&
-                isSharedWithHousehold.value &&
-                selectedHouseholdId.value != null)
-            ? ref.watch(householdMembersProvider(selectedHouseholdId.value!))
-            : const AsyncValue<List<HouseholdMember>>.data([]);
+            isSharedWithHousehold.value &&
+            selectedHouseholdId.value != null)
+        ? ref.watch(householdMembersProvider(selectedHouseholdId.value!))
+        : const AsyncValue<List<HouseholdMember>>.data([]);
 
     useEffect(() {
       hasManuallySelectedFinancialAccount.value = false;
@@ -577,121 +609,126 @@ class AddRecurringSheet extends HookConsumerWidget {
     // When editing a shared recurring transaction, load existing split configuration
     // from the household split groups so the inline split editor reflects the
     // latest backend state.
-    useEffect(() {
-      if (!isEditing) {
-        return null;
-      }
-      if (existingTransaction?.householdId == null) {
-        return null;
-      }
-      if (!isSharedWithHousehold.value) {
-        return null;
-      }
-      if (selectedHouseholdId.value != existingTransaction?.householdId) {
-        return null;
-      }
+    useEffect(
+      () {
+        if (!isEditing) {
+          return null;
+        }
+        if (existingTransaction?.householdId == null) {
+          return null;
+        }
+        if (!isSharedWithHousehold.value) {
+          return null;
+        }
+        if (selectedHouseholdId.value != existingTransaction?.householdId) {
+          return null;
+        }
 
-      if (!membersAsync.hasValue) {
-        return null;
-      }
+        if (!membersAsync.hasValue) {
+          return null;
+        }
 
-      final members = membersAsync.value;
-      if (members == null || members.isEmpty) {
-        return null;
-      }
+        final members = membersAsync.value;
+        if (members == null || members.isEmpty) {
+          return null;
+        }
 
-      Future.microtask(() async {
-        final householdId = existingTransaction!.householdId!;
-        final expenseId = existingTransaction!.id;
+        Future.microtask(() async {
+          final householdId = existingTransaction!.householdId!;
+          final expenseId = existingTransaction!.id;
 
-        try {
-          // IMPORTANT: For the recurring edit sheet we always want
-          // the freshest split data from the backend, not a
-          // potentially stale cached snapshot. Use the base
-          // householdSplitsProvider here (no RequestDeduplicator),
-          // which is exactly what happens after a full app restart
-          // when you see the correct 500/900 amounts.
-          final effectiveSplits = await ref.read(
-            householdSplitsProvider(
-              HouseholdSplitsParams(householdId: householdId),
-            ).future,
-          );
-
-          final matchingGroups =
-              effectiveSplits.where((g) => g.expenseId == expenseId).toList();
-
-          if (matchingGroups.isEmpty) {
-            return;
-          }
-
-          // If there are multiple groups (should be rare), prefer the newest
-          matchingGroups.sort(
-            (a, b) => b.createdAt.compareTo(a.createdAt),
-          );
-          final splitGroup = matchingGroups.first;
-          loadedSplitGroupId.value = splitGroup.id;
-
-          final lines = splitGroup.splitLines;
-          if (lines == null || lines.isEmpty) {
-            return;
-          }
-
-          final memberSplits = <MemberSplit>[];
-          for (final member in members) {
-            ExpenseSplitLine? matchingLine;
-            for (final line in lines) {
-              if (line.userId == member.userId) {
-                matchingLine = line;
-                break;
-              }
-            }
-
-            if (matchingLine == null) {
-              continue;
-            }
-
-            memberSplits.add(
-              MemberSplit(
-                member: member,
-                amount: matchingLine.amountCents != null
-                    ? matchingLine.amountCents! / 100.0
-                    : null,
-                percentage: matchingLine.percentage,
-                shares: matchingLine.shares,
-                includedInAmount: true,
-                includedInPercentage: true,
-              ),
+          try {
+            // IMPORTANT: For the recurring edit sheet we always want
+            // the freshest split data from the backend, not a
+            // potentially stale cached snapshot. Use the base
+            // householdSplitsProvider here (no RequestDeduplicator),
+            // which is exactly what happens after a full app restart
+            // when you see the correct 500/900 amounts.
+            final effectiveSplits = await ref.read(
+              householdSplitsProvider(
+                HouseholdSplitsParams(householdId: householdId),
+              ).future,
             );
-          }
 
-          if (memberSplits.isEmpty) {
-            return;
-          }
+            final matchingGroups = effectiveSplits
+                .where((g) => g.expenseId == expenseId)
+                .toList();
 
-          final uiSplitType =
-              _mapDbSplitTypeToUiSplitType(splitGroup.splitType);
+            if (matchingGroups.isEmpty) {
+              return;
+            }
 
-          customSplitType.value = uiSplitType;
-          customSplits.value = memberSplits;
-          initialSplitSignature.value =
-              _buildSplitSignature(uiSplitType, memberSplits);
+            // If there are multiple groups (should be rare), prefer the newest
+            matchingGroups.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+            final splitGroup = matchingGroups.first;
+            loadedSplitGroupId.value = splitGroup.id;
 
-          if (selectedPayerUserId.value == null &&
-              splitGroup.payerUserId.isNotEmpty) {
-            selectedPayerUserId.value = splitGroup.payerUserId;
-          }
-        } catch (error) {}
-      });
+            final lines = splitGroup.splitLines;
+            if (lines == null || lines.isEmpty) {
+              return;
+            }
 
-      return null;
-    }, [
-      isEditing,
-      existingTransaction?.id,
-      existingTransaction?.householdId,
-      selectedHouseholdId.value,
-      isSharedWithHousehold.value,
-      membersAsync,
-    ]);
+            final memberSplits = <MemberSplit>[];
+            for (final member in members) {
+              ExpenseSplitLine? matchingLine;
+              for (final line in lines) {
+                if (line.userId == member.userId) {
+                  matchingLine = line;
+                  break;
+                }
+              }
+
+              if (matchingLine == null) {
+                continue;
+              }
+
+              memberSplits.add(
+                MemberSplit(
+                  member: member,
+                  amount: matchingLine.amountCents != null
+                      ? matchingLine.amountCents! / 100.0
+                      : null,
+                  percentage: matchingLine.percentage,
+                  shares: matchingLine.shares,
+                  includedInAmount: true,
+                  includedInPercentage: true,
+                ),
+              );
+            }
+
+            if (memberSplits.isEmpty) {
+              return;
+            }
+
+            final uiSplitType = _mapDbSplitTypeToUiSplitType(
+              splitGroup.splitType,
+            );
+
+            customSplitType.value = uiSplitType;
+            customSplits.value = memberSplits;
+            initialSplitSignature.value = _buildSplitSignature(
+              uiSplitType,
+              memberSplits,
+            );
+
+            if (selectedPayerUserId.value == null &&
+                splitGroup.payerUserId.isNotEmpty) {
+              selectedPayerUserId.value = splitGroup.payerUserId;
+            }
+          } catch (error) {}
+        });
+
+        return null;
+      },
+      [
+        isEditing,
+        existingTransaction?.id,
+        existingTransaction?.householdId,
+        selectedHouseholdId.value,
+        isSharedWithHousehold.value,
+        membersAsync,
+      ],
+    );
 
     // Parsed amount used for split editor defaults
     final parsedAmount = double.tryParse(amountController.text.trim());
@@ -707,40 +744,43 @@ class AddRecurringSheet extends HookConsumerWidget {
     }, [hasAmountForSplit]);
 
     // Initialize payer when household mode is active on mount
-    useEffect(() {
-      // For EDIT mode, we must NOT blindly override the payer with the
-      // current user. The authoritative source for payer on shared
-      // recurring expenses is the split group, which is loaded
-      // asynchronously in the RECURRENT LOAD SPLIT effect above.
-      // Only seed from existingTransaction.payerUserId when it is
-      // actually present.
-      if (isEditing &&
-          isSharedWithHousehold.value &&
-          selectedHouseholdId.value != null &&
-          selectedPayerUserId.value == null &&
-          existingTransaction?.payerUserId != null) {
-        selectedPayerUserId.value = existingTransaction!.payerUserId;
-      }
+    useEffect(
+      () {
+        // For EDIT mode, we must NOT blindly override the payer with the
+        // current user. The authoritative source for payer on shared
+        // recurring expenses is the split group, which is loaded
+        // asynchronously in the RECURRENT LOAD SPLIT effect above.
+        // Only seed from existingTransaction.payerUserId when it is
+        // actually present.
+        if (isEditing &&
+            isSharedWithHousehold.value &&
+            selectedHouseholdId.value != null &&
+            selectedPayerUserId.value == null &&
+            existingTransaction?.payerUserId != null) {
+          selectedPayerUserId.value = existingTransaction!.payerUserId;
+        }
 
-      // Only for ADD mode in household mode
-      if (!isEditing &&
-          selectedAccountType.value == ActiveWalletType.household &&
-          isSharedWithHousehold.value &&
-          selectedHouseholdId.value != null &&
-          selectedPayerUserId.value == null &&
-          currentUserId != null) {
-        selectedPayerUserId.value = currentUserId;
-      }
-      return null;
-    }, [
-      isEditing,
-      selectedAccountType.value,
-      isSharedWithHousehold.value,
-      selectedHouseholdId.value,
-      selectedPayerUserId.value,
-      currentUserId,
-      existingTransaction?.payerUserId,
-    ]);
+        // Only for ADD mode in household mode
+        if (!isEditing &&
+            selectedAccountType.value == ActiveWalletType.household &&
+            isSharedWithHousehold.value &&
+            selectedHouseholdId.value != null &&
+            selectedPayerUserId.value == null &&
+            currentUserId != null) {
+          selectedPayerUserId.value = currentUserId;
+        }
+        return null;
+      },
+      [
+        isEditing,
+        selectedAccountType.value,
+        isSharedWithHousehold.value,
+        selectedHouseholdId.value,
+        selectedPayerUserId.value,
+        currentUserId,
+        existingTransaction?.payerUserId,
+      ],
+    );
 
     // Whenever the amount changes for NEW recurring expenses, clear any
     // previously configured custom splits so the split editor can
@@ -778,22 +818,131 @@ class AddRecurringSheet extends HookConsumerWidget {
       return null;
     }, [parsedAmount, customSplitType.value]);
 
+    const lifecycleEnabled = bool.fromEnvironment('RECURRING_LIFECYCLE_WRITES');
+    final lifecycleActor = ref.watch(authProvider.select((state) => state.uid));
+    final lifecycleState = existingTransaction != null && lifecycleEnabled
+        ? ref.watch(pendingRecurringSeriesLifecycleProvider(lifecycleActor))
+        : null;
+    final lifecyclePending =
+        existingTransaction != null &&
+        lifecycleState?.valueOrNull?.contains(existingTransaction!.id) == true;
+
+    Future<void> queueSeriesLifecycle(Map<String, dynamic> body) async {
+      final series = existingTransaction;
+      if (series == null ||
+          lifecycleActor.isEmpty ||
+          lifecyclePending ||
+          isLoading.value)
+        return;
+      final container = ProviderScope.containerOf(context, listen: false);
+      isLoading.value = true;
+      try {
+        final db = await container.read(localDatabaseProvider.future);
+        if (!context.mounted ||
+            container.read(authProvider).uid != lifecycleActor)
+          return;
+        final requestId =
+            'series:${series.id}:${DateTime.now().microsecondsSinceEpoch}';
+        await db.enqueueMutation(
+          clientMutationId: requestId,
+          entityType: 'recurring_occurrence',
+          entityId: series.id,
+          operation: 'invoke_function',
+          payload: {
+            'userId': lifecycleActor,
+            'householdId': series.householdId,
+            'functionName': 'recurring-lifecycle',
+            'requestBody': {
+              'recurringId': series.id,
+              'idempotencyKey': requestId,
+              ...body,
+            },
+          },
+        );
+        if (!context.mounted ||
+            container.read(authProvider).uid != lifecycleActor)
+          return;
+        container.read(recurringReadRefreshSignalProvider.notifier).state++;
+        scheduleMobileOutboxDrain(container);
+      } catch (_) {
+        if (context.mounted)
+          AppToast.error(context, context.l10n.failedToUpdateRecurringExpense);
+      } finally {
+        if (context.mounted) isLoading.value = false;
+      }
+    }
+
+    Future<void> handleStop() async {
+      final confirmed = await MonekoAlertDialog.show(
+        context: context,
+        title: 'Stop recurring schedule',
+        description:
+            'Stopping keeps your history and any occurrences already due.',
+        confirmLabel: 'Stop recurring schedule',
+        cancelLabel: context.l10n.cancel,
+        isDestructive: true,
+      );
+      if (context.mounted && confirmed?.confirmed == true) {
+        await queueSeriesLifecycle({'operation': 'stop'});
+      }
+    }
+
+    Future<void> handleCountChange() async {
+      final revision = existingTransaction?.updatedAt;
+      if (revision == null) return;
+      final count = await MonekoBottomSheet.show<int>(
+        context: context,
+        title: 'Scheduled occurrences',
+        builder: (_) => _RecurringCountEditor(initialCount: savedCount),
+      );
+      if (context.mounted && count != null) {
+        await queueSeriesLifecycle({
+          'operation': 'setCount',
+          'count': count,
+          'expectedUpdatedAt': revision.toUtc().toIso8601String(),
+        });
+      }
+    }
+
     Future<void> handleSave() async {
+      if (lifecyclePending) return;
+      final occurrenceCount = useCount.value
+          ? int.tryParse(countController.text.trim())
+          : null;
+      final finalSlot = occurrenceCount == null
+          ? null
+          : RecurrenceRule.finalSlotDate(
+              startDate.value,
+              selectedFrequency.value,
+              customInterval.value ?? 1,
+              occurrenceCount,
+            );
+      if (useCount.value && finalSlot == null) {
+        countController.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: countController.text.length,
+        );
+        return;
+      }
       final l10n = context.l10n;
-      if (selectedCategory.value == null) {
+      if (selectedCategory.value == null && !isRecurringReminder.value) {
         AppToast.error(context, context.l10n.pleaseSelectCategory);
         return;
       }
 
       final amountText = amountController.text.trim();
-      if (amountText.isEmpty) {
+      if (amountText.isEmpty && !isRecurringReminder.value) {
         AppToast.error(context, context.l10n.pleaseEnterAmount);
         return;
       }
 
-      final amountCents = tryParseMoneyToCents(amountText);
+      final amountCents = isRecurringReminder.value
+          ? 0
+          : tryParseMoneyToCents(amountText);
       final amount = amountCents == null ? null : centsToAmount(amountCents);
-      if (amount == null || amountCents == null || amountCents <= 0) {
+      if (amount == null ||
+          amountCents == null ||
+          (amountCents <= 0 && !isRecurringReminder.value)) {
         AppToast.error(context, context.l10n.pleaseEnterValidAmount);
         return;
       }
@@ -810,7 +959,61 @@ class AddRecurringSheet extends HookConsumerWidget {
         return;
       }
 
-      if (isSharedWithHousehold.value &&
+      final series = existingTransaction;
+      if (series != null &&
+          isRecurringReminder.value !=
+              (series.recurrenceRule?.isReminder == true)) {
+        final userId = ref.read(authProvider).uid;
+        if (!conversionAllowed || userId.isEmpty || isLoading.value) return;
+        isLoading.value = true;
+        try {
+          final db = await ref.read(localDatabaseProvider.future);
+          if (!context.mounted || ref.read(authProvider).uid != userId) return;
+          final requestId =
+              'convert:${series.id}:${DateTime.now().microsecondsSinceEpoch}';
+          await db.enqueueMutation(
+            clientMutationId: requestId,
+            entityType: 'recurring_occurrence',
+            entityId: series.id,
+            operation: 'invoke_function',
+            payload: {
+              'userId': userId,
+              'householdId': series.householdId,
+              'functionName': 'recurring-lifecycle',
+              'requestBody': {
+                'operation': 'convertReminder',
+                'recurringId': series.id,
+                'isReminder': isRecurringReminder.value,
+                'amountCents': amountCents,
+                if (!isRecurringReminder.value) ...{
+                  'category': selectedCategory.value,
+                  'currency': selectedCurrency.value,
+                  'accountId': selectedFinancialAccountId.value,
+                },
+                'expectedUpdatedAt': series.updatedAt!
+                    .toUtc()
+                    .toIso8601String(),
+                'idempotencyKey': requestId,
+              },
+            },
+          );
+          if (!context.mounted) return;
+          scheduleMobileOutboxDrain(
+            ProviderScope.containerOf(context, listen: false),
+          );
+          ref.read(recurringReadRefreshSignalProvider.notifier).state++;
+          Navigator.of(context).pop(true);
+        } catch (_) {
+          if (context.mounted)
+            AppToast.error(context, 'Unable to queue the recurring change.');
+        } finally {
+          if (context.mounted) isLoading.value = false;
+        }
+        return;
+      }
+
+      if (!isRecurringReminder.value &&
+          isSharedWithHousehold.value &&
           customSplitType.value == SplitType.amount &&
           customSplits.value != null &&
           customSplits.value!.isNotEmpty) {
@@ -836,11 +1039,14 @@ class AddRecurringSheet extends HookConsumerWidget {
         }
       }
 
-      final originalCategoryForRemap =
-          _normalizeCategoryRemapKey(existingTransaction?.category);
-      final selectedCategoryForRemap =
-          _normalizeCategoryRemapKey(selectedCategory.value);
-      final shouldPromptCategoryRemap = isEditing &&
+      final originalCategoryForRemap = _normalizeCategoryRemapKey(
+        existingTransaction?.category,
+      );
+      final selectedCategoryForRemap = _normalizeCategoryRemapKey(
+        selectedCategory.value,
+      );
+      final shouldPromptCategoryRemap =
+          isEditing &&
           selectedCategoryForRemap.isNotEmpty &&
           selectedCategoryForRemap != originalCategoryForRemap &&
           originalCategoryForRemap != 'other' &&
@@ -882,9 +1088,10 @@ class AddRecurringSheet extends HookConsumerWidget {
 
         final isPortfolioScope =
             selectedAccountType.value == ActiveWalletType.portfolio ||
-                (effectiveHouseholdId != null &&
-                    householdScope.isPortfolioId(effectiveHouseholdId));
-        final selectedAccountId = selectedFinancialAccountId.value ??
+            (effectiveHouseholdId != null &&
+                householdScope.isPortfolioId(effectiveHouseholdId));
+        final selectedAccountId =
+            selectedFinancialAccountId.value ??
             (() {
               for (final account in scopedAccounts) {
                 if (account.isDefault) return account.id;
@@ -894,41 +1101,45 @@ class AddRecurringSheet extends HookConsumerWidget {
         // Only household-group accounts support shared splits.
         final shareWithHousehold =
             selectedAccountType.value == ActiveWalletType.household &&
-                !isPortfolioScope &&
-                isSharedWithHousehold.value &&
-                selectedHouseholdId.value != null;
+            !isPortfolioScope &&
+            isSharedWithHousehold.value &&
+            selectedHouseholdId.value != null;
         final activeHouseholdId = effectiveHouseholdId;
         final originalHouseholdId = existingTransaction?.householdId;
-        final hasSplitConfig = customSplitType.value != null &&
+        final hasSplitConfig =
+            customSplitType.value != null &&
             customSplits.value != null &&
             customSplits.value!.isNotEmpty;
         final currentSplitSignature = hasSplitConfig
-            ? _buildSplitSignature(
-                customSplitType.value!,
-                customSplits.value!,
-              )
+            ? _buildSplitSignature(customSplitType.value!, customSplits.value!)
             : null;
         final initialSignature = initialSplitSignature.value;
-        final sameSharedHousehold = shareWithHousehold &&
+        final sameSharedHousehold =
+            shareWithHousehold &&
             originalHouseholdId != null &&
             originalHouseholdId == activeHouseholdId;
         final existingSplitGroupId =
             existingTransaction?.splitGroupId ?? loadedSplitGroupId.value;
-        final amountChanged = isEditing &&
+        final amountChanged =
+            isEditing &&
             existingTransaction != null &&
             (existingTransaction!.amount - amount).abs() > 0.0001;
-        final currencyChanged = isEditing &&
+        final currencyChanged =
+            isEditing &&
             existingTransaction != null &&
             existingTransaction!.currency.toUpperCase() !=
                 selectedCurrency.value.toUpperCase();
-        final splitConfigChanged = initialSignature != null &&
+        final splitConfigChanged =
+            initialSignature != null &&
             currentSplitSignature != null &&
             currentSplitSignature != initialSignature;
         final payerChangedByUser = hasManuallyChangedPayer.value;
-        final shouldCreateSplitGroup = shareWithHousehold &&
+        final shouldCreateSplitGroup =
+            shareWithHousehold &&
             hasSplitConfig &&
             (!sameSharedHousehold || existingSplitGroupId == null);
-        final shouldSendSplitUpdate = shareWithHousehold &&
+        final shouldSendSplitUpdate =
+            shareWithHousehold &&
             hasSplitConfig &&
             sameSharedHousehold &&
             existingSplitGroupId != null &&
@@ -942,15 +1153,18 @@ class AddRecurringSheet extends HookConsumerWidget {
             result = await ref
                 .read(recurringTransactionSaveProvider.notifier)
                 .updateRecurringExpense(
+                  originalTransaction: existingTransaction,
                   userId: userId,
                   expenseId: existingTransaction!.id,
                   amount: amount,
-                  category: selectedCategory.value!,
+                  category: selectedCategory.value ?? 'uncategorized',
                   currency: selectedCurrency.value,
                   startDate: startDate.value,
                   frequency: selectedFrequency.value,
                   dueTime: selectedDueTime.value,
-                  endDate: hasEndDate.value ? endDate.value : null,
+                  endDate:
+                      finalSlot ?? (hasEndDate.value ? endDate.value : null),
+                  occurrenceCount: occurrenceCount,
                   interval: customInterval.value,
                   description: descriptionController.text.trim().isEmpty
                       ? null
@@ -968,12 +1182,12 @@ class AddRecurringSheet extends HookConsumerWidget {
                   previousHouseholdId: existingTransaction?.householdId,
                   customSplitType:
                       (shouldCreateSplitGroup || shouldSendSplitUpdate)
-                          ? customSplitType.value
-                          : null,
+                      ? customSplitType.value
+                      : null,
                   customSplits:
                       (shouldCreateSplitGroup || shouldSendSplitUpdate)
-                          ? customSplits.value
-                          : null,
+                      ? customSplits.value
+                      : null,
                   payerUserId: shareWithHousehold
                       ? (selectedPayerUserId.value ?? userId)
                       : null,
@@ -982,21 +1196,26 @@ class AddRecurringSheet extends HookConsumerWidget {
                     splitChangedByUser: splitConfigChanged,
                     payerChangedByUser: payerChangedByUser,
                   ),
-                  accountId: selectedAccountId,
+                  accountId: isRecurringReminder.value
+                      ? null
+                      : selectedAccountId,
                 );
           } else {
             // CREATE new expense
             final saveFuture = ref
                 .read(recurringTransactionSaveProvider.notifier)
                 .saveRecurringExpense(
+                  isRecurringReminder: isRecurringReminder.value,
                   userId: userId,
                   amount: amount,
-                  category: selectedCategory.value!,
+                  category: selectedCategory.value ?? 'uncategorized',
                   currency: selectedCurrency.value,
                   startDate: startDate.value,
                   frequency: selectedFrequency.value,
                   dueTime: selectedDueTime.value,
-                  endDate: hasEndDate.value ? endDate.value : null,
+                  endDate:
+                      finalSlot ?? (hasEndDate.value ? endDate.value : null),
+                  occurrenceCount: occurrenceCount,
                   interval: customInterval.value,
                   description: descriptionController.text.trim().isEmpty
                       ? null
@@ -1011,13 +1230,18 @@ class AddRecurringSheet extends HookConsumerWidget {
                   reminderValue: hasReminder.value ? reminderValue.value : null,
                   reminderUnit: hasReminder.value ? reminderUnit.value : null,
                   householdId: activeHouseholdId,
-                  customSplitType:
-                      shareWithHousehold ? customSplitType.value : null,
-                  customSplits: shareWithHousehold ? customSplits.value : null,
+                  customSplitType: shareWithHousehold
+                      ? customSplitType.value
+                      : null,
+                  customSplits: shareWithHousehold && !isRecurringReminder.value
+                      ? customSplits.value
+                      : null,
                   payerUserId: shareWithHousehold
                       ? (selectedPayerUserId.value ?? userId)
                       : null,
-                  accountId: selectedAccountId,
+                  accountId: isRecurringReminder.value
+                      ? null
+                      : selectedAccountId,
                 );
             final providerContainer = ProviderScope.containerOf(
               context,
@@ -1032,20 +1256,22 @@ class AddRecurringSheet extends HookConsumerWidget {
                 l10n.recurringExpenseAddedSuccessfully,
               );
             }
-            unawaited(saveFuture.then((saved) {
-              if (saved != null) {
-                providerContainer
-                    .read(walletActionsProvider)
-                    .refreshAccountData();
-                providerContainer.invalidate(pocketDetailsProvider);
-                return;
-              }
-              if (!toastContext.mounted) return;
-              AppToast.error(
-                toastContext,
-                l10n.failedToSaveRecurringTransaction,
-              );
-            }));
+            unawaited(
+              saveFuture.then((saved) {
+                if (saved != null) {
+                  providerContainer
+                      .read(walletActionsProvider)
+                      .refreshAccountData();
+                  providerContainer.invalidate(pocketDetailsProvider);
+                  return;
+                }
+                if (!toastContext.mounted) return;
+                AppToast.error(
+                  toastContext,
+                  l10n.failedToSaveRecurringTransaction,
+                );
+              }),
+            );
             return;
           }
         } else {
@@ -1053,15 +1279,18 @@ class AddRecurringSheet extends HookConsumerWidget {
             result = await ref
                 .read(recurringTransactionSaveProvider.notifier)
                 .updateRecurringIncome(
+                  originalTransaction: existingTransaction,
                   userId: userId,
                   expenseId: existingTransaction!.id,
                   amount: amount,
-                  category: selectedCategory.value!,
+                  category: selectedCategory.value ?? 'uncategorized',
                   currency: selectedCurrency.value,
                   startDate: startDate.value,
                   frequency: selectedFrequency.value,
                   dueTime: selectedDueTime.value,
-                  endDate: hasEndDate.value ? endDate.value : null,
+                  endDate:
+                      finalSlot ?? (hasEndDate.value ? endDate.value : null),
+                  occurrenceCount: occurrenceCount,
                   interval: customInterval.value,
                   description: descriptionController.text.trim().isEmpty
                       ? null
@@ -1079,12 +1308,12 @@ class AddRecurringSheet extends HookConsumerWidget {
                   previousHouseholdId: existingTransaction?.householdId,
                   customSplitType:
                       (shouldCreateSplitGroup || shouldSendSplitUpdate)
-                          ? customSplitType.value
-                          : null,
+                      ? customSplitType.value
+                      : null,
                   customSplits:
                       (shouldCreateSplitGroup || shouldSendSplitUpdate)
-                          ? customSplits.value
-                          : null,
+                      ? customSplits.value
+                      : null,
                   payerUserId: shareWithHousehold
                       ? (selectedPayerUserId.value ?? userId)
                       : null,
@@ -1093,21 +1322,26 @@ class AddRecurringSheet extends HookConsumerWidget {
                     splitChangedByUser: splitConfigChanged,
                     payerChangedByUser: payerChangedByUser,
                   ),
-                  accountId: selectedAccountId,
+                  accountId: isRecurringReminder.value
+                      ? null
+                      : selectedAccountId,
                 );
           } else {
             // CREATE new income
             final saveFuture = ref
                 .read(recurringTransactionSaveProvider.notifier)
                 .saveRecurringIncome(
+                  isRecurringReminder: isRecurringReminder.value,
                   userId: userId,
                   amount: amount,
-                  category: selectedCategory.value!,
+                  category: selectedCategory.value ?? 'uncategorized',
                   currency: selectedCurrency.value,
                   startDate: startDate.value,
                   frequency: selectedFrequency.value,
                   dueTime: selectedDueTime.value,
-                  endDate: hasEndDate.value ? endDate.value : null,
+                  endDate:
+                      finalSlot ?? (hasEndDate.value ? endDate.value : null),
+                  occurrenceCount: occurrenceCount,
                   interval: customInterval.value,
                   description: descriptionController.text.trim().isEmpty
                       ? null
@@ -1122,13 +1356,18 @@ class AddRecurringSheet extends HookConsumerWidget {
                   reminderValue: hasReminder.value ? reminderValue.value : null,
                   reminderUnit: hasReminder.value ? reminderUnit.value : null,
                   householdId: activeHouseholdId,
-                  customSplitType:
-                      shareWithHousehold ? customSplitType.value : null,
-                  customSplits: shareWithHousehold ? customSplits.value : null,
+                  customSplitType: shareWithHousehold
+                      ? customSplitType.value
+                      : null,
+                  customSplits: shareWithHousehold && !isRecurringReminder.value
+                      ? customSplits.value
+                      : null,
                   payerUserId: shareWithHousehold
                       ? (selectedPayerUserId.value ?? userId)
                       : null,
-                  accountId: selectedAccountId,
+                  accountId: isRecurringReminder.value
+                      ? null
+                      : selectedAccountId,
                 );
             final providerContainer = ProviderScope.containerOf(
               context,
@@ -1143,20 +1382,22 @@ class AddRecurringSheet extends HookConsumerWidget {
                 l10n.recurringIncomeAddedSuccessfully,
               );
             }
-            unawaited(saveFuture.then((saved) {
-              if (saved != null) {
-                providerContainer
-                    .read(walletActionsProvider)
-                    .refreshAccountData();
-                providerContainer.invalidate(pocketDetailsProvider);
-                return;
-              }
-              if (!toastContext.mounted) return;
-              AppToast.error(
-                toastContext,
-                l10n.failedToSaveRecurringTransaction,
-              );
-            }));
+            unawaited(
+              saveFuture.then((saved) {
+                if (saved != null) {
+                  providerContainer
+                      .read(walletActionsProvider)
+                      .refreshAccountData();
+                  providerContainer.invalidate(pocketDetailsProvider);
+                  return;
+                }
+                if (!toastContext.mounted) return;
+                AppToast.error(
+                  toastContext,
+                  l10n.failedToSaveRecurringTransaction,
+                );
+              }),
+            );
             return;
           }
         }
@@ -1190,7 +1431,8 @@ class AddRecurringSheet extends HookConsumerWidget {
 
             await ref
                 .read(
-                    recurringTransactionsProvider(currentHouseholdId).notifier)
+                  recurringTransactionsProvider(currentHouseholdId).notifier,
+                )
                 .refresh(userId);
 
             ref.invalidate(pocketsProvider);
@@ -1269,11 +1511,11 @@ class AddRecurringSheet extends HookConsumerWidget {
             Navigator.of(context).pop(true);
             final successMsg = isExpense
                 ? (isEditing
-                    ? l10n.recurringExpenseUpdatedSuccessfully
-                    : l10n.recurringExpenseAddedSuccessfully)
+                      ? l10n.recurringExpenseUpdatedSuccessfully
+                      : l10n.recurringExpenseAddedSuccessfully)
                 : (isEditing
-                    ? l10n.recurringIncomeUpdatedSuccessfully
-                    : l10n.recurringIncomeAddedSuccessfully);
+                      ? l10n.recurringIncomeUpdatedSuccessfully
+                      : l10n.recurringIncomeAddedSuccessfully);
 
             if (shouldPromptCategoryRemap) {
               unawaited(
@@ -1321,11 +1563,11 @@ class AddRecurringSheet extends HookConsumerWidget {
           Navigator.of(context).pop(true);
           final successMsg = isExpense
               ? (isEditing
-                  ? l10n.recurringExpenseUpdatedSuccessfully
-                  : l10n.recurringExpenseAddedSuccessfully)
+                    ? l10n.recurringExpenseUpdatedSuccessfully
+                    : l10n.recurringExpenseAddedSuccessfully)
               : (isEditing
-                  ? l10n.recurringIncomeUpdatedSuccessfully
-                  : l10n.recurringIncomeAddedSuccessfully);
+                    ? l10n.recurringIncomeUpdatedSuccessfully
+                    : l10n.recurringIncomeAddedSuccessfully);
           final savedUserId = committedUserId;
           if (shouldPromptCategoryRemap && savedUserId != null) {
             unawaited(
@@ -1431,8 +1673,9 @@ class AddRecurringSheet extends HookConsumerWidget {
 
       try {
         final notifier = ref.read(
-          recurringTransactionsProvider(existingTransaction!.householdId)
-              .notifier,
+          recurringTransactionsProvider(
+            existingTransaction!.householdId,
+          ).notifier,
         );
 
         final result = await notifier.deleteRecurring(
@@ -1451,10 +1694,7 @@ class AddRecurringSheet extends HookConsumerWidget {
           if (Navigator.of(context).canPop()) {
             Navigator.of(context).pop(true);
           }
-          AppToast.success(
-            toastContext,
-            l10n.recurringTransactionDeleted,
-          );
+          AppToast.success(toastContext, l10n.recurringTransactionDeleted);
           return;
         }
 
@@ -1464,8 +1704,8 @@ class AddRecurringSheet extends HookConsumerWidget {
 
         final message =
             (result.error != null && result.error!.trim().isNotEmpty)
-                ? result.error!
-                : l10n.failedToDeleteRecurringTransaction;
+            ? result.error!
+            : l10n.failedToDeleteRecurringTransaction;
         AppToast.error(toastContext, message);
       } catch (e) {
         closeDialog();
@@ -1507,9 +1747,7 @@ class AddRecurringSheet extends HookConsumerWidget {
       final isIncomeMode = !isExpense;
       UserCategoryLists? lists;
       try {
-        lists = await ref.read(
-          userCategoryListsProvider.future,
-        );
+        lists = await ref.read(userCategoryListsProvider.future);
       } catch (_) {
         lists = null;
       }
@@ -1540,8 +1778,10 @@ class AddRecurringSheet extends HookConsumerWidget {
       final displayCategory = selectedCategory.value ?? 'other';
       final categoryColor = getCategoryColor(displayCategory, context);
       final categoryIcon = buildCategoryIcon(displayCategory, size: 12);
-      final localizedCategory =
-          getCategoryTranslation(context, displayCategory);
+      final localizedCategory = getCategoryTranslation(
+        context,
+        displayCategory,
+      );
       final displayMerchant = merchantController.text.trim();
       final displayDescription = descriptionController.text.trim();
       final effectiveTitle = displayDescription.isNotEmpty
@@ -1555,8 +1795,10 @@ class AddRecurringSheet extends HookConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: isIncomeMode
                       ? colorScheme.success.withValues(alpha: 0.12)
@@ -1598,8 +1840,10 @@ class AddRecurringSheet extends HookConsumerWidget {
               ),
               const SizedBox(width: 8),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: categoryColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(100),
@@ -1668,17 +1912,21 @@ class AddRecurringSheet extends HookConsumerWidget {
 
     final displayCategory = selectedCategory.value ?? 'other';
     final categoryColor = getCategoryColor(displayCategory, context);
-    final gradientColors =
-        AppTheme.pocketDetailsGradient(categoryColor, colorScheme);
+    final gradientColors = AppTheme.pocketDetailsGradient(
+      categoryColor,
+      colorScheme,
+    );
     final isBackgroundLight = gradientColors.first.computeLuminance() > 0.5;
-    final textColor =
-        isBackgroundLight ? AppTheme.lightForeground : AppTheme.darkForeground;
+    final textColor = isBackgroundLight
+        ? AppTheme.lightForeground
+        : AppTheme.darkForeground;
     final secondaryTextColor = textColor.withValues(alpha: 0.7);
 
     final merchantDomain = selectedMerchantDomain.value;
     final merchantId = selectedMerchantId.value;
     final merchantLogoUrl = selectedMerchantLogoUrl.value;
-    final hasResolvableMerchantLogo = buildMerchantLogoUrl(
+    final hasResolvableMerchantLogo =
+        buildMerchantLogoUrl(
           logoUrl: merchantLogoUrl,
           merchantId: merchantId,
           domain: merchantDomain,
@@ -1746,9 +1994,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                           ),
                           const SizedBox(height: 20),
                           if (isEditing && existingTransaction != null) ...[
-                            _PaymentHistorySection(
-                              tx: existingTransaction!,
-                            ),
+                            _PaymentHistorySection(tx: existingTransaction!),
                             const SizedBox(height: 20),
                           ],
                           // Detail cards grouped in single section
@@ -1762,8 +2008,49 @@ class AddRecurringSheet extends HookConsumerWidget {
                                       ? '0.00'
                                       : amountController.text.trim(),
                                   isFirst: true,
-                                  onTap: handleEditAmount,
+                                  onTap: isRecurringReminder.value
+                                      ? null
+                                      : handleEditAmount,
                                 ),
+                                if ((!isEditing &&
+                                        const bool.fromEnvironment(
+                                          'RECURRING_REMINDER_WRITES',
+                                        )) ||
+                                    isRecurringReminder.value ||
+                                    (isEditing &&
+                                        const bool.fromEnvironment(
+                                          'RECURRING_REMINDER_CONVERSION',
+                                        )))
+                                  Material(
+                                    type: MaterialType.transparency,
+                                    child: CheckboxListTile(
+                                      title: const Text(
+                                        'Set as recurring reminder',
+                                      ),
+                                      subtitle: Text(
+                                        isEditing
+                                            ? conversionAllowed
+                                                  ? 'Changing this setting affects future occurrences only. Save other schedule changes separately.'
+                                                  : 'Conversion is unavailable for split-bound, bank-generated, or unsynced schedules.'
+                                            : 'Recurring reminders do not create financial transactions.',
+                                      ),
+                                      value: isRecurringReminder.value,
+                                      onChanged: isEditing && !conversionAllowed
+                                          ? null
+                                          : (value) {
+                                              if (value == true)
+                                                previousFinancialAmount.value =
+                                                    amountController.text;
+                                              amountController.text =
+                                                  value == true
+                                                  ? '0'
+                                                  : previousFinancialAmount
+                                                        .value;
+                                              isRecurringReminder.value =
+                                                  value == true;
+                                            },
+                                    ),
+                                  ),
                                 _buildDivider(colorScheme),
                                 _buildDetailCard(
                                   colorScheme: colorScheme,
@@ -1771,8 +2058,8 @@ class AddRecurringSheet extends HookConsumerWidget {
                                   value: accountDisplayValue(),
                                   isValuePlaceholder:
                                       householdsAsync.isLoading &&
-                                          selectedAccountType.value !=
-                                              ActiveWalletType.personal,
+                                      selectedAccountType.value !=
+                                          ActiveWalletType.personal,
                                   onTap: handleEditSpace,
                                 ),
                                 _buildDivider(colorScheme),
@@ -1808,25 +2095,29 @@ class AddRecurringSheet extends HookConsumerWidget {
                                       ? () async {
                                           final currentId =
                                               selectedFinancialAccountId.value;
-                                          final initial =
-                                              scopedAccounts.firstWhere(
-                                            (account) =>
-                                                account.id == currentId,
-                                            orElse: () => scopedAccounts.first,
-                                          );
+                                          final initial = scopedAccounts
+                                              .firstWhere(
+                                                (account) =>
+                                                    account.id == currentId,
+                                                orElse: () =>
+                                                    scopedAccounts.first,
+                                              );
                                           final selected =
                                               await showTransactionSelectionSheet<
-                                                  WalletEntity>(
-                                            context: context,
-                                            items: scopedAccounts,
-                                            getLabel: (account) => account.name,
-                                            initial: initial,
-                                          );
+                                                WalletEntity
+                                              >(
+                                                context: context,
+                                                items: scopedAccounts,
+                                                getLabel: (account) =>
+                                                    account.name,
+                                                initial: initial,
+                                              );
                                           if (selected != null) {
                                             selectedFinancialAccountId.value =
                                                 selected.id;
                                             hasManuallySelectedFinancialAccount
-                                                .value = true;
+                                                    .value =
+                                                true;
                                           }
                                         }
                                       : null,
@@ -1853,11 +2144,12 @@ class AddRecurringSheet extends HookConsumerWidget {
                                       : context.l10n.source,
                                   value: merchantController.text.trim().isEmpty
                                       ? (isExpense
-                                          ? context.l10n.addMerchant
-                                          : context.l10n.addSource)
+                                            ? context.l10n.addMerchant
+                                            : context.l10n.addSource)
                                       : merchantController.text.trim(),
-                                  isValuePlaceholder:
-                                      merchantController.text.trim().isEmpty,
+                                  isValuePlaceholder: merchantController.text
+                                      .trim()
+                                      .isEmpty,
                                   onTap: handleEditMerchant,
                                 ),
                                 _buildDivider(colorScheme),
@@ -1911,8 +2203,8 @@ class AddRecurringSheet extends HookConsumerWidget {
                                     final interval = result.interval;
                                     customInterval.value =
                                         (interval != null && interval > 1)
-                                            ? interval
-                                            : null;
+                                        ? interval
+                                        : null;
                                   },
                                 ),
                                 _buildDivider(colorScheme),
@@ -1933,18 +2225,18 @@ class AddRecurringSheet extends HookConsumerWidget {
                                               onTap: () async {
                                                 final initialTime =
                                                     _timeOfDayFromDueTime(
-                                                  selectedDueTime.value ??
-                                                      '09:00:00',
-                                                );
+                                                      selectedDueTime.value ??
+                                                          '09:00:00',
+                                                    );
                                                 final result =
-                                                    await AdaptiveTimePicker
-                                                        .show(
-                                                  context: context,
-                                                  initialTime: initialTime,
-                                                  use24HourFormat: MediaQuery
-                                                          .of(context)
-                                                      .alwaysUse24HourFormat,
-                                                );
+                                                    await AdaptiveTimePicker.show(
+                                                      context: context,
+                                                      initialTime: initialTime,
+                                                      use24HourFormat:
+                                                          MediaQuery.of(
+                                                            context,
+                                                          ).alwaysUse24HourFormat,
+                                                    );
                                                 if (result != null &&
                                                     context.mounted) {
                                                   selectedDueTime.value =
@@ -1961,16 +2253,18 @@ class AddRecurringSheet extends HookConsumerWidget {
                                   colorScheme: colorScheme,
                                   label: context.l10n.startDate,
                                   value: formatLocalizedDate(
-                                      context, startDate.value,
-                                      includeYear: true),
+                                    context,
+                                    startDate.value,
+                                    includeYear: true,
+                                  ),
                                   onTap: () async {
                                     final result =
                                         await showTransactionDatePicker(
-                                      context: context,
-                                      currentDate: startDate.value,
-                                      firstDate: DateTime(2020),
-                                      lastDate: DateTime(2030),
-                                    );
+                                          context: context,
+                                          currentDate: startDate.value,
+                                          firstDate: DateTime(2020),
+                                          lastDate: DateTime(2030),
+                                        );
                                     if (result != null) {
                                       startDate.value = result;
                                     }
@@ -1978,56 +2272,99 @@ class AddRecurringSheet extends HookConsumerWidget {
                                 ),
                                 _buildDivider(colorScheme),
                                 // End date toggle row
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 12),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          context.l10n.setEndDate,
-                                          style: TextStyle(
-                                            color: colorScheme.onSurface,
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w500,
+                                if ((!isEditing &&
+                                        const bool.fromEnvironment(
+                                          'RECURRING_LIFECYCLE_WRITES',
+                                        )) ||
+                                    savedCount != null)
+                                  Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Row(
+                                      children: [
+                                        const Expanded(
+                                          child: Text(
+                                            'After a number of occurrences',
                                           ),
                                         ),
-                                      ),
-                                      AdaptiveSwitch(
-                                        value: hasEndDate.value,
-                                        onChanged: (value) {
-                                          hasEndDate.value = value;
-                                          if (!value) {
-                                            endDate.value = null;
-                                          }
-                                        },
-                                      ),
-                                    ],
+                                        AdaptiveSwitch(
+                                          value: useCount.value,
+                                          onChanged: (value) {
+                                            if (savedCount == null)
+                                              useCount.value = value;
+                                          },
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
+                                if (useCount.value)
+                                  Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: TextField(
+                                      controller: countController,
+                                      readOnly: savedCount != null,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Scheduled occurrences',
+                                      ),
+                                    ),
+                                  ),
+                                if (!useCount.value)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            context.l10n.setEndDate,
+                                            style: TextStyle(
+                                              color: colorScheme.onSurface,
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ),
+                                        AdaptiveSwitch(
+                                          value: hasEndDate.value,
+                                          onChanged: (value) {
+                                            hasEndDate.value = value;
+                                            if (!value) {
+                                              endDate.value = null;
+                                            }
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 // End date picker (if enabled)
-                                if (hasEndDate.value) ...[
+                                if (hasEndDate.value && !useCount.value) ...[
                                   _buildDivider(colorScheme),
                                   _buildDetailCard(
                                     colorScheme: colorScheme,
                                     label: context.l10n.endDate,
                                     value: endDate.value != null
                                         ? formatLocalizedDate(
-                                            context, endDate.value!,
-                                            includeYear: true)
+                                            context,
+                                            endDate.value!,
+                                            includeYear: true,
+                                          )
                                         : context.l10n.selectEndDate,
                                     isValuePlaceholder: endDate.value == null,
                                     isLast: true,
                                     onTap: () async {
                                       final result =
                                           await showTransactionDatePicker(
-                                        context: context,
-                                        currentDate: endDate.value ??
-                                            startDate.value
-                                                .add(const Duration(days: 365)),
-                                        firstDate: startDate.value,
-                                        lastDate: DateTime(2100, 12, 31),
-                                      );
+                                            context: context,
+                                            currentDate:
+                                                endDate.value ??
+                                                startDate.value.add(
+                                                  const Duration(days: 365),
+                                                ),
+                                            firstDate: startDate.value,
+                                            lastDate: DateTime(2100, 12, 31),
+                                          );
                                       if (result != null) {
                                         endDate.value = DateTime(
                                           result.year,
@@ -2051,7 +2388,9 @@ class AddRecurringSheet extends HookConsumerWidget {
                                 // Row 1: Title + switch
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 12),
+                                    horizontal: 16,
+                                    vertical: 12,
+                                  ),
                                   child: Row(
                                     children: [
                                       Text(
@@ -2076,13 +2415,17 @@ class AddRecurringSheet extends HookConsumerWidget {
                                 if (hasReminder.value) ...[
                                   Padding(
                                     padding: const EdgeInsets.only(
-                                        left: 16, right: 16, bottom: 8),
+                                      left: 16,
+                                      right: 16,
+                                      bottom: 8,
+                                    ),
                                     child: Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
                                         if (reminderBeforeAffixes
-                                            .prefix.isNotEmpty) ...[
+                                            .prefix
+                                            .isNotEmpty) ...[
                                           Text(
                                             reminderBeforeAffixes.prefix,
                                             style: TextStyle(
@@ -2097,23 +2440,28 @@ class AddRecurringSheet extends HookConsumerWidget {
                                         GestureDetector(
                                           onTap: () async {
                                             final numbers = List.generate(
-                                                31, (index) => index + 1);
+                                              31,
+                                              (index) => index + 1,
+                                            );
                                             final result =
                                                 await MonekoListPicker.show<
-                                                    int>(
-                                              context: context,
-                                              items: numbers,
-                                              labelBuilder: (number) =>
-                                                  number.toString(),
-                                              initial: reminderValue.value,
-                                            );
+                                                  int
+                                                >(
+                                                  context: context,
+                                                  items: numbers,
+                                                  labelBuilder: (number) =>
+                                                      number.toString(),
+                                                  initial: reminderValue.value,
+                                                );
                                             if (result != null) {
                                               reminderValue.value = result;
                                             }
                                           },
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(
-                                                horizontal: 12, vertical: 8),
+                                              horizontal: 12,
+                                              vertical: 8,
+                                            ),
                                             decoration: BoxDecoration(
                                               color: colorScheme.muted
                                                   .withValues(alpha: 0.08),
@@ -2149,24 +2497,27 @@ class AddRecurringSheet extends HookConsumerWidget {
                                           onTap: () async {
                                             final result =
                                                 await showTransactionSelectionSheet<
-                                                    String>(
-                                              context: context,
-                                              items: ['days'],
-                                              getLabel: (unit) {
-                                                if (unit == 'days') {
-                                                  return context.l10n.days;
-                                                }
-                                                return unit;
-                                              },
-                                              initial: reminderUnit.value,
-                                            );
+                                                  String
+                                                >(
+                                                  context: context,
+                                                  items: ['days'],
+                                                  getLabel: (unit) {
+                                                    if (unit == 'days') {
+                                                      return context.l10n.days;
+                                                    }
+                                                    return unit;
+                                                  },
+                                                  initial: reminderUnit.value,
+                                                );
                                             if (result != null) {
                                               reminderUnit.value = result;
                                             }
                                           },
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(
-                                                horizontal: 12, vertical: 8),
+                                              horizontal: 12,
+                                              vertical: 8,
+                                            ),
                                             decoration: BoxDecoration(
                                               color: colorScheme.muted
                                                   .withValues(alpha: 0.08),
@@ -2198,7 +2549,8 @@ class AddRecurringSheet extends HookConsumerWidget {
                                           ),
                                         ),
                                         if (reminderBeforeAffixes
-                                            .suffix.isNotEmpty) ...[
+                                            .suffix
+                                            .isNotEmpty) ...[
                                           const SizedBox(width: 8),
                                           Text(
                                             reminderBeforeAffixes.suffix,
@@ -2217,15 +2569,18 @@ class AddRecurringSheet extends HookConsumerWidget {
                                 if (hasReminder.value) ...[
                                   Padding(
                                     padding: const EdgeInsets.only(
-                                        left: 16, right: 16, bottom: 12),
+                                      left: 16,
+                                      right: 16,
+                                      bottom: 12,
+                                    ),
                                     child: Text(
                                       context.l10n
                                           .youWillBeNotifiedBeforeEachOccurrence(
-                                        reminderValue.value,
-                                        reminderUnit.value == 'days'
-                                            ? context.l10n.days
-                                            : context.l10n.hours,
-                                      ),
+                                            reminderValue.value,
+                                            reminderUnit.value == 'days'
+                                                ? context.l10n.days
+                                                : context.l10n.hours,
+                                          ),
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: colorScheme.mutedForeground,
@@ -2264,7 +2619,8 @@ class AddRecurringSheet extends HookConsumerWidget {
                                 customSplits: customSplits,
                                 amountController: amountController,
                                 currencySymbol: resolveCurrencySymbol(
-                                    selectedCurrency.value),
+                                  selectedCurrency.value,
+                                ),
                                 isEditing: isEditing,
                                 currentUserId: currentUserId,
                               ),
@@ -2282,8 +2638,8 @@ class AddRecurringSheet extends HookConsumerWidget {
                                   confirmLabel: context.l10n.save,
                                   cancelLabel: context.l10n.cancel,
                                   inputConfig: MonekoAlertDialogInputConfig(
-                                    initialValue:
-                                        descriptionController.text.trim(),
+                                    initialValue: descriptionController.text
+                                        .trim(),
                                     placeholder: context.l10n.addANote,
                                     isRequired: false,
                                     keyboardType: TextInputType.multiline,
@@ -2297,13 +2653,15 @@ class AddRecurringSheet extends HookConsumerWidget {
                                   return;
                                 }
 
-                                descriptionController.text =
-                                    result.text!.trim();
+                                descriptionController.text = result.text!
+                                    .trim();
                               },
                               borderRadius: BorderRadius.circular(12),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 16.0, vertical: 12.0),
+                                  horizontal: 16.0,
+                                  vertical: 12.0,
+                                ),
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -2332,11 +2690,12 @@ class AddRecurringSheet extends HookConsumerWidget {
                                         style: TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w400,
-                                          color: descriptionController.text
+                                          color:
+                                              descriptionController.text
                                                   .trim()
                                                   .isEmpty
                                               ? colorScheme.onSurface
-                                                  .withValues(alpha: 0.3)
+                                                    .withValues(alpha: 0.3)
                                               : colorScheme.onSurface,
                                         ),
                                       ),
@@ -2349,11 +2708,36 @@ class AddRecurringSheet extends HookConsumerWidget {
 
                           if (isEditing) ...[
                             const SizedBox(height: 24),
-                            DestructiveAdaptiveButton(
-                              onPressed: isLoading.value ? null : handleDelete,
-                              child:
-                                  Text(context.l10n.deleteRecurringTransaction),
-                            ),
+                            if (lifecyclePending) Text(context.l10n.pending),
+                            if (lifecycleEnabled &&
+                                existingTransaction
+                                        ?.recurrenceRule
+                                        ?.stoppedAt ==
+                                    null) ...[
+                              if (existingTransaction?.updatedAt != null)
+                                PrimaryAdaptiveButton(
+                                  onPressed: lifecyclePending || isLoading.value
+                                      ? null
+                                      : handleCountChange,
+                                  child: const Text('Scheduled occurrences'),
+                                ),
+                              if (existingTransaction?.isActive == true)
+                                DestructiveAdaptiveButton(
+                                  onPressed: lifecyclePending || isLoading.value
+                                      ? null
+                                      : handleStop,
+                                  child: const Text('Stop recurring schedule'),
+                                ),
+                            ],
+                            if (existingTransaction?.hasHistory != true)
+                              DestructiveAdaptiveButton(
+                                onPressed: lifecyclePending || isLoading.value
+                                    ? null
+                                    : handleDelete,
+                                child: Text(
+                                  context.l10n.deleteRecurringTransaction,
+                                ),
+                              ),
                           ],
                           const SizedBox(height: 24),
                         ],
@@ -2500,7 +2884,8 @@ class AddRecurringSheet extends HookConsumerWidget {
               if (selectedPayerUserId.value == null && members.isNotEmpty) {
                 if (!isEditing) {
                   // For ADD mode: prefer current user if they're a member.
-                  final isCurrentUserMember = currentUserId != null &&
+                  final isCurrentUserMember =
+                      currentUserId != null &&
                       members.any((m) => m.userId == currentUserId);
                   selectedPayerUserId.value = isCurrentUserMember
                       ? currentUserId
@@ -2516,8 +2901,9 @@ class AddRecurringSheet extends HookConsumerWidget {
               }
               if (selectedPayerUserId.value != null &&
                   !members.any((m) => m.userId == selectedPayerUserId.value)) {
-                selectedPayerUserId.value =
-                    members.isNotEmpty ? members.first.userId : null;
+                selectedPayerUserId.value = members.isNotEmpty
+                    ? members.first.userId
+                    : null;
               }
 
               return GroupSplitEditorSection(
@@ -2588,8 +2974,8 @@ class AddRecurringSheet extends HookConsumerWidget {
           final cents = ((split.amount ?? 0) * 100).round();
           return MapEntry(userId, cents.toString());
         case SplitType.percentage:
-          final basisPoints =
-              ((split.percentage ?? 0) * 100).round(); // 100.00% = 10000
+          final basisPoints = ((split.percentage ?? 0) * 100)
+              .round(); // 100.00% = 10000
           return MapEntry(userId, basisPoints.toString());
         case SplitType.shares:
           final shares = (split.shares ?? 0) > 0 ? split.shares : null;
@@ -2599,10 +2985,43 @@ class AddRecurringSheet extends HookConsumerWidget {
           final cents = ((split.amount ?? 0) * 100).round();
           return MapEntry(userId, cents.toString());
       }
-    }).toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
+    }).toList()..sort((a, b) => a.key.compareTo(b.key));
 
     return '${effectiveType.name}|${entries.map((e) => '${e.key}:${e.value}').join(',')}';
+  }
+}
+
+class _RecurringCountEditor extends HookWidget {
+  const _RecurringCountEditor({this.initialCount});
+
+  final int? initialCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = useTextEditingController(text: initialCount?.toString());
+    useListenable(controller);
+    final count = int.tryParse(controller.text.trim());
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Scheduled occurrences',
+            ),
+          ),
+          PrimaryAdaptiveButton(
+            onPressed: count == null || count < 1 || count > 2147483647
+                ? null
+                : () => Navigator.of(context).pop(count),
+            child: Text(context.l10n.save),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -2618,12 +3037,11 @@ Future<bool?> showAddRecurringSheet(
     useSafeArea: true,
     isScrollControlled: true,
     isDismissible: true,
-    backgroundColor:
-        Theme.of(context).colorScheme.surface.withValues(alpha: 0.0),
-    builder: (context) => AddRecurringSheet(
-      type: type,
-      existingTransaction: existingTransaction,
-    ),
+    backgroundColor: Theme.of(
+      context,
+    ).colorScheme.surface.withValues(alpha: 0.0),
+    builder: (context) =>
+        AddRecurringSheet(type: type, existingTransaction: existingTransaction),
   );
 }
 
@@ -2638,11 +3056,10 @@ Future<bool?> showLazyEditRecurringSheet(
     useSafeArea: true,
     isScrollControlled: true,
     isDismissible: true,
-    backgroundColor:
-        Theme.of(context).colorScheme.surface.withValues(alpha: 0.0),
-    builder: (context) => _LazyRecurringEditor(
-      summary: summary,
-    ),
+    backgroundColor: Theme.of(
+      context,
+    ).colorScheme.surface.withValues(alpha: 0.0),
+    builder: (context) => _LazyRecurringEditor(summary: summary),
   );
 }
 
@@ -2659,12 +3076,11 @@ Future<bool?> showLazyRecurringSheetById(
     useSafeArea: true,
     isScrollControlled: true,
     isDismissible: true,
-    backgroundColor:
-        Theme.of(context).colorScheme.surface.withValues(alpha: 0.0),
-    builder: (_) => _LazyRecurringEditorById(
-      userId: userId,
-      recurringId: recurringId,
-    ),
+    backgroundColor: Theme.of(
+      context,
+    ).colorScheme.surface.withValues(alpha: 0.0),
+    builder: (_) =>
+        _LazyRecurringEditorById(userId: userId, recurringId: recurringId),
   );
 }
 
@@ -2701,9 +3117,8 @@ class _LazyRecurringEditorById extends ConsumerWidget {
             padding: const EdgeInsets.all(24),
             child: PrimaryAdaptiveButton(
               isExpanded: false,
-              onPressed: () => ref.invalidate(
-                recurringSeriesDetailProvider(query),
-              ),
+              onPressed: () =>
+                  ref.invalidate(recurringSeriesDetailProvider(query)),
               child: Text(context.l10n.retry),
             ),
           ),
@@ -2714,9 +3129,7 @@ class _LazyRecurringEditorById extends ConsumerWidget {
 }
 
 class _LazyRecurringEditor extends ConsumerWidget {
-  const _LazyRecurringEditor({
-    required this.summary,
-  });
+  const _LazyRecurringEditor({required this.summary});
 
   final RecurringTransaction summary;
 
@@ -2757,9 +3170,8 @@ class _LazyRecurringEditor extends ConsumerWidget {
             padding: const EdgeInsets.all(24),
             child: PrimaryAdaptiveButton(
               isExpanded: false,
-              onPressed: () => ref.invalidate(
-                recurringSeriesDetailProvider(query),
-              ),
+              onPressed: () =>
+                  ref.invalidate(recurringSeriesDetailProvider(query)),
               child: Text(context.l10n.retry),
             ),
           ),
@@ -2790,20 +3202,24 @@ class _RecurringEditorSkeleton extends StatelessWidget {
             Bone.text(words: 2),
             SizedBox(height: 20),
             Bone(
-                height: 56,
-                borderRadius: BorderRadius.all(Radius.circular(12))),
+              height: 56,
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+            ),
             SizedBox(height: 12),
             Bone(
-                height: 56,
-                borderRadius: BorderRadius.all(Radius.circular(12))),
+              height: 56,
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+            ),
             SizedBox(height: 12),
             Bone(
-                height: 56,
-                borderRadius: BorderRadius.all(Radius.circular(12))),
+              height: 56,
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+            ),
             SizedBox(height: 20),
             Bone(
-                height: 48,
-                borderRadius: BorderRadius.all(Radius.circular(12))),
+              height: 48,
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+            ),
           ],
         ),
       ),
@@ -2814,9 +3230,7 @@ class _RecurringEditorSkeleton extends StatelessWidget {
 class _PaymentHistorySection extends StatelessWidget {
   final RecurringTransaction tx;
 
-  const _PaymentHistorySection({
-    required this.tx,
-  });
+  const _PaymentHistorySection({required this.tx});
 
   @override
   Widget build(BuildContext context) {

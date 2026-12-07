@@ -14,12 +14,13 @@ class RecurringReadScope {
   final List<String> currencies;
 
   List<String> get normalizedCurrencies {
-    final normalized = currencies
-        .map((value) => value.trim().toUpperCase())
-        .where((value) => value.isNotEmpty)
-        .toSet()
-        .toList(growable: false)
-      ..sort();
+    final normalized =
+        currencies
+            .map((value) => value.trim().toUpperCase())
+            .where((value) => value.isNotEmpty)
+            .toSet()
+            .toList(growable: false)
+          ..sort();
     return normalized;
   }
 
@@ -31,11 +32,8 @@ class RecurringReadScope {
       listEquals(normalizedCurrencies, other.normalizedCurrencies);
 
   @override
-  int get hashCode => Object.hash(
-        userId,
-        householdId,
-        Object.hashAll(normalizedCurrencies),
-      );
+  int get hashCode =>
+      Object.hash(userId, householdId, Object.hashAll(normalizedCurrencies));
 }
 
 @immutable
@@ -50,8 +48,9 @@ class RecurringSeriesCursor {
 
   factory RecurringSeriesCursor.fromJson(Map<String, dynamic> json) {
     return RecurringSeriesCursor(
-      nextOccurrenceDate:
-          DateTime.parse(json['next_occurrence_date'].toString()),
+      nextOccurrenceDate: DateTime.parse(
+        json['next_occurrence_date'].toString(),
+      ),
       id: json['id'].toString(),
     );
   }
@@ -79,14 +78,17 @@ class RecurringSeriesSummary {
     return RecurringSeriesSummary(
       transaction: RecurringTransaction.fromJson(json),
       nextOccurrenceDate: _parseNullableDate(json['next_occurrence_date']),
-      latestActionableOccurrenceDate:
-          _parseNullableDate(json['latest_actionable_occurrence_date']),
-      actionableCount:
-          ((json['actionable_count'] as num?)?.round() ?? 0).clamp(0, 1000000),
+      latestActionableOccurrenceDate: _parseNullableDate(
+        json['latest_actionable_occurrence_date'],
+      ),
+      actionableCount: ((json['actionable_count'] as num?)?.round() ?? 0).clamp(
+        0,
+        1000000,
+      ),
       currentMonthConfirmedAmountDeltaCents:
           (json['current_month_confirmed_amount_delta_cents'] as num?)
-                  ?.round() ??
-              0,
+              ?.round() ??
+          0,
     );
   }
 }
@@ -109,17 +111,17 @@ class RecurringSeriesPage {
     return RecurringSeriesPage(
       items: rawItems is List
           ? rawItems
-              .whereType<Map>()
-              .map((item) => RecurringSeriesSummary.fromJson(
+                .whereType<Map>()
+                .map(
+                  (item) => RecurringSeriesSummary.fromJson(
                     Map<String, dynamic>.from(item),
-                  ))
-              .toList(growable: false)
+                  ),
+                )
+                .toList(growable: false)
           : const [],
       hasMore: json['has_more'] == true,
       nextCursor: rawCursor is Map
-          ? RecurringSeriesCursor.fromJson(
-              Map<String, dynamic>.from(rawCursor),
-            )
+          ? RecurringSeriesCursor.fromJson(Map<String, dynamic>.from(rawCursor))
           : null,
     );
   }
@@ -141,6 +143,12 @@ class RecurringOccurrenceSummary {
     required this.confirmedByUserId,
     required this.createdAt,
     required this.updatedAt,
+    this.completionDate,
+    this.completionNotes,
+    this.effectiveReminder,
+    this.effectiveCategory,
+    this.effectiveAccountId,
+    this.effectiveNotes,
     this.wasSkippedBeforeConfirmation = false,
   });
 
@@ -157,6 +165,12 @@ class RecurringOccurrenceSummary {
   final String? confirmedByUserId;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final DateTime? completionDate;
+  final String? completionNotes;
+  final bool? effectiveReminder;
+  final String? effectiveCategory;
+  final String? effectiveAccountId;
+  final String? effectiveNotes;
   final bool wasSkippedBeforeConfirmation;
 
   bool get isConfirmed => status == 'confirmed';
@@ -166,8 +180,9 @@ class RecurringOccurrenceSummary {
     return RecurringOccurrenceSummary(
       id: json['id'].toString(),
       recurringId: json['recurring_id'].toString(),
-      scheduledOccurrenceDate:
-          DateTime.parse(json['scheduled_occurrence_date'].toString()),
+      scheduledOccurrenceDate: DateTime.parse(
+        json['scheduled_occurrence_date'].toString(),
+      ),
       status: json['status']?.toString() ?? 'pending',
       confirmationSource: json['confirmation_source']?.toString(),
       actualTransactionId: json['actual_transaction_id']?.toString(),
@@ -178,6 +193,12 @@ class RecurringOccurrenceSummary {
       confirmedByUserId: json['confirmed_by_user_id']?.toString(),
       createdAt: _parseNullableDate(json['created_at']),
       updatedAt: _parseNullableDate(json['updated_at']),
+      completionDate: _parseNullableDate(json['completion_date']),
+      completionNotes: json['completion_notes'] as String?,
+      effectiveReminder: json['is_reminder'] as bool?,
+      effectiveCategory: json['effective_category'] as String?,
+      effectiveAccountId: json['effective_account_id'] as String?,
+      effectiveNotes: json['effective_notes'] as String?,
       wasSkippedBeforeConfirmation:
           json['was_skipped_before_confirmation'] == true,
     );
@@ -201,11 +222,13 @@ class RecurringOccurrencePage {
     return RecurringOccurrencePage(
       items: rawItems is List
           ? rawItems
-              .whereType<Map>()
-              .map((item) => RecurringOccurrenceSummary.fromJson(
+                .whereType<Map>()
+                .map(
+                  (item) => RecurringOccurrenceSummary.fromJson(
                     Map<String, dynamic>.from(item),
-                  ))
-              .toList(growable: false)
+                  ),
+                )
+                .toList(growable: false)
           : const [],
       hasMore: json['has_more'] == true,
       nextCursor: _parseNullableDate(json['next_cursor']),

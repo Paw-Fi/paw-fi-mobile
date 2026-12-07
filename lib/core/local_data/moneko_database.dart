@@ -36,10 +36,7 @@ bool _isTransactionDeleteOperation(String operation) =>
 const int _localDatabaseSchemaVersion = 14; // Adds category_icon_key.
 const Duration localMutationSyncLease = Duration(minutes: 10);
 
-String localScopeKey({
-  required String userId,
-  required String? householdId,
-}) {
+String localScopeKey({required String userId, required String? householdId}) {
   final trimmedHouseholdId = householdId?.trim();
   if (trimmedHouseholdId != null && trimmedHouseholdId.isNotEmpty) {
     return 'household:$trimmedHouseholdId';
@@ -399,15 +396,15 @@ class LocalHouseholdSettlementMutationPayload {
   final String clientMutationId;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'householdId': householdId,
-        'memberUserId': memberUserId,
-        'mode': mode,
-        'amountCents': amountCents,
-        'currency': currency,
-        'note': note,
-        'expectedSnapshotToken': expectedSnapshotToken,
-        'clientMutationId': clientMutationId,
-      };
+    'householdId': householdId,
+    'memberUserId': memberUserId,
+    'mode': mode,
+    'amountCents': amountCents,
+    'currency': currency,
+    'note': note,
+    'expectedSnapshotToken': expectedSnapshotToken,
+    'clientMutationId': clientMutationId,
+  };
 }
 
 bool isDurableHouseholdSettlementMutation(LocalMutationOutboxData mutation) =>
@@ -433,10 +430,7 @@ class LocalCategoryRemapPreference {
 }
 
 class LocalJsonCacheEntry {
-  const LocalJsonCacheEntry({
-    required this.payload,
-    required this.cachedAt,
-  });
+  const LocalJsonCacheEntry({required this.payload, required this.cachedAt});
 
   final Map<String, dynamic> payload;
   final DateTime cachedAt;
@@ -468,14 +462,17 @@ class MonekoDatabase {
   }
 
   String? get activeResetOwner =>
-      _db.select('''SELECT owner FROM financial_reset_jobs
-      WHERE json_extract(job, '\$.status') IS NOT 'failed' LIMIT 1''').firstOrNull?[
-          'owner'] as String?;
+      _db.select(
+            '''SELECT owner FROM financial_reset_jobs
+      WHERE json_extract(job, '\$.status') IS NOT 'failed' LIMIT 1''',
+          ).firstOrNull?['owner']
+          as String?;
 
   Map<String, dynamic>? resetJob(String owner) {
     final raw = _db.select(
-        'SELECT job FROM financial_reset_jobs WHERE owner = ?',
-        [owner]).firstOrNull?['job'];
+      'SELECT job FROM financial_reset_jobs WHERE owner = ?',
+      [owner],
+    ).firstOrNull?['job'];
     return raw == null
         ? null
         : jsonDecode(raw as String) as Map<String, dynamic>;
@@ -483,8 +480,9 @@ class MonekoDatabase {
 
   void saveResetJob(String owner, Map<String, dynamic> job) {
     _db.execute(
-        'INSERT OR REPLACE INTO financial_reset_jobs (owner, job) VALUES (?, ?)',
-        [owner, jsonEncode(job)]);
+      'INSERT OR REPLACE INTO financial_reset_jobs (owner, job) VALUES (?, ?)',
+      [owner, jsonEncode(job)],
+    );
   }
 
   void removeResetJob(String owner) =>
@@ -565,40 +563,50 @@ class MonekoDatabase {
         ['awaiting_ai', clientMutationId],
       );
     });
-    final mutation = _mutationFromRow(_db.select(
-      'SELECT * FROM local_mutation_outbox WHERE client_mutation_id = ?',
-      [clientMutationId],
-    ).single);
+    final mutation = _mutationFromRow(
+      _db.select(
+        'SELECT * FROM local_mutation_outbox WHERE client_mutation_id = ?',
+        [clientMutationId],
+      ).single,
+    );
     _aiInputChanges.add(null);
     return mutation;
   }
 
   Future<List<LocalMutationOutboxData>> getPendingAiInputs(
-      String userId) async {
-    final rows = _db.select('''
+    String userId,
+  ) async {
+    final rows = _db.select(
+      '''
       SELECT * FROM local_mutation_outbox
       WHERE entity_type = 'ai_input' AND operation = 'analyze_ai_input'
         AND status NOT IN (?, ?)
         AND json_valid(payload_json)
         AND json_extract(payload_json, '\$.userId') = ?
       ORDER BY created_at ASC
-    ''', [localMutationStatusSynced, localMutationStatusCancelled, userId]);
+    ''',
+      [localMutationStatusSynced, localMutationStatusCancelled, userId],
+    );
     return rows.map(_mutationFromRow).toList(growable: false);
   }
 
   Future<bool> holdAiInputForForeground(
-      LocalMutationOutboxData mutation) async {
-    _db.execute('''
+    LocalMutationOutboxData mutation,
+  ) async {
+    _db.execute(
+      '''
       UPDATE local_mutation_outbox SET status = 'awaiting_ai', retry_after = NULL
       WHERE client_mutation_id = ? AND payload_json = ?
         AND entity_type = 'ai_input' AND operation = 'analyze_ai_input'
         AND status NOT IN (?, ?)
-    ''', [
-      mutation.clientMutationId,
-      mutation.payloadJson,
-      localMutationStatusSynced,
-      localMutationStatusCancelled
-    ]);
+    ''',
+      [
+        mutation.clientMutationId,
+        mutation.payloadJson,
+        localMutationStatusSynced,
+        localMutationStatusCancelled,
+      ],
+    );
     final changed = _lastStatementChangedRow();
     if (changed) _aiInputChanges.add(null);
     return changed;
@@ -609,34 +617,40 @@ class MonekoDatabase {
     required String expectedPayloadJson,
     required Map<String, dynamic> payload,
   }) async {
-    _db.execute('''
+    _db.execute(
+      '''
       UPDATE local_mutation_outbox SET payload_json = ?, updated_at = ?
       WHERE client_mutation_id = ? AND payload_json = ?
         AND entity_type = 'ai_input' AND status = 'awaiting_ai'
-    ''', [
-      jsonEncode(payload),
-      _instant(DateTime.now().toUtc()),
-      clientMutationId,
-      expectedPayloadJson
-    ]);
+    ''',
+      [
+        jsonEncode(payload),
+        _instant(DateTime.now().toUtc()),
+        clientMutationId,
+        expectedPayloadJson,
+      ],
+    );
     final changed = _lastStatementChangedRow();
     if (changed) _aiInputChanges.add(null);
     return changed;
   }
 
   Future<bool> cancelAiInput(LocalMutationOutboxData mutation) async {
-    _db.execute('''
+    _db.execute(
+      '''
       UPDATE local_mutation_outbox
       SET status = ?, last_error = NULL, retry_after = NULL, updated_at = ?
       WHERE client_mutation_id = ? AND payload_json = ?
         AND entity_type = 'ai_input' AND operation = 'analyze_ai_input'
         AND status = 'awaiting_ai'
-    ''', [
-      localMutationStatusCancelled,
-      _instant(DateTime.now().toUtc()),
-      mutation.clientMutationId,
-      mutation.payloadJson,
-    ]);
+    ''',
+      [
+        localMutationStatusCancelled,
+        _instant(DateTime.now().toUtc()),
+        mutation.clientMutationId,
+        mutation.payloadJson,
+      ],
+    );
     final changed = _lastStatementChangedRow();
     if (changed) _aiInputChanges.add(null);
     return changed;
@@ -653,49 +667,63 @@ class MonekoDatabase {
     final removed = <LocalMutationOutboxData>[];
     var changed = false;
     _runInTransaction(() {
-      final sources = _db.select('''
+      final sources = _db.select(
+        '''
         SELECT * FROM local_mutation_outbox
         WHERE entity_type = 'ai_input' AND entity_id = ?
           AND json_extract(payload_json, '\$.userId') = ?
           AND json_extract(payload_json, '\$.executionId') = ?
-      ''', [captureId, userId, executionId]);
+      ''',
+        [captureId, userId, executionId],
+      );
       if (sources.isEmpty) return;
-      _db.execute('''
+      _db.execute(
+        '''
         UPDATE local_mutation_outbox SET status = ?, retry_after = NULL,
           last_error = NULL, updated_at = ? WHERE id = ?
-      ''', [
-        localMutationStatusCancelled,
-        _instant(DateTime.now()),
-        sources.single['id']
-      ]);
-      final children = _db.select('''
+      ''',
+        [
+          localMutationStatusCancelled,
+          _instant(DateTime.now()),
+          sources.single['id'],
+        ],
+      );
+      final children = _db.select(
+        '''
         SELECT * FROM local_mutation_outbox
         WHERE entity_type = 'transaction' AND operation = 'create'
           AND status != ? AND json_valid(payload_json)
           AND json_extract(payload_json, '\$.aiCaptureId') = ?
-      ''', [localMutationStatusSynced, captureId]);
+      ''',
+        [localMutationStatusSynced, captureId],
+      );
       final touched = <_SummaryKey>{};
       for (final row in children) {
         final child = _mutationFromRow(row);
         // A sent request can still confirm, but a failed/unknown request is
         // never automatically retried after Stop, including after restart.
         _markMutationCancelledRow(
-            clientMutationId: child.clientMutationId,
-            error: 'AI input stopped');
-        _db.execute('''
+          clientMutationId: child.clientMutationId,
+          error: 'AI input stopped',
+        );
+        _db.execute(
+          '''
           UPDATE local_mutation_outbox SET status = ?, retry_after = NULL
           WHERE entity_type = 'transaction' AND entity_id = ? AND status != ?
-        ''', [
-          localMutationStatusCancelled,
-          child.entityId,
-          localMutationStatusSynced
-        ]);
+        ''',
+          [
+            localMutationStatusCancelled,
+            child.entityId,
+            localMutationStatusSynced,
+          ],
+        );
         if (row['ai_dispatch_started'] == 1) continue;
         final key = _summaryKeyForTransactionId(child.entityId);
         if (key != null) touched.add(key);
         _db.execute(
-            'DELETE FROM local_transactions WHERE id = ? AND sync_status = ?',
-            [child.entityId, localSyncStatusLocal]);
+          'DELETE FROM local_transactions WHERE id = ? AND sync_status = ?',
+          [child.entityId, localSyncStatusLocal],
+        );
         _deleteTransactionTombstone(child.entityId);
         removed.add(child);
       }
@@ -714,8 +742,10 @@ class MonekoDatabase {
   /// Last synchronous admission boundary after receipt preparation, immediately
   /// before HTTP dispatch. Stop can retire a selected/syncing but unsent row.
   Future<bool> beginAiTransactionDispatch(
-      LocalMutationOutboxData mutation) async {
-    _db.execute('''
+    LocalMutationOutboxData mutation,
+  ) async {
+    _db.execute(
+      '''
       UPDATE local_mutation_outbox SET ai_dispatch_started = 1
       WHERE client_mutation_id = ? AND payload_json = ? AND status = ?
         AND NOT EXISTS (
@@ -723,12 +753,14 @@ class MonekoDatabase {
           WHERE source.entity_type = 'ai_input' AND source.status = ?
             AND source.entity_id = json_extract(local_mutation_outbox.payload_json, '\$.aiCaptureId')
         )
-    ''', [
-      mutation.clientMutationId,
-      mutation.payloadJson,
-      localMutationStatusSyncing,
-      localMutationStatusCancelled
-    ]);
+    ''',
+      [
+        mutation.clientMutationId,
+        mutation.payloadJson,
+        localMutationStatusSyncing,
+        localMutationStatusCancelled,
+      ],
+    );
     return _lastStatementChangedRow();
   }
 
@@ -736,20 +768,24 @@ class MonekoDatabase {
     required String path,
     required String clientMutationId,
     required String expectedPayloadJson,
-  }) async =>
-      _db.select('''
+  }) async => _db
+      .select(
+        '''
     SELECT 1 FROM local_mutation_outbox
     WHERE (status NOT IN (?, ?) OR (status = 'cancelled' AND ai_dispatch_started = 1)) AND json_valid(payload_json)
       AND json_extract(payload_json, '\$.localReceiptImagePath') = ?
       AND (client_mutation_id != ? OR payload_json != ?)
     LIMIT 1
-  ''', [
-        localMutationStatusSynced,
-        localMutationStatusCancelled,
-        path,
-        clientMutationId,
-        expectedPayloadJson
-      ]).isNotEmpty;
+  ''',
+        [
+          localMutationStatusSynced,
+          localMutationStatusCancelled,
+          path,
+          clientMutationId,
+          expectedPayloadJson,
+        ],
+      )
+      .isNotEmpty;
 
   Future<bool> materializeAiInputDestination({
     required String clientMutationId,
@@ -757,29 +793,35 @@ class MonekoDatabase {
     required String expectedReadyResponseJson,
     required String destinationKey,
     required List<
-            ({
-              ExpenseEntry entry,
-              String clientMutationId,
-              String operation,
-              Map<String, dynamic> payload
-            })>
-        mutations,
+      ({
+        ExpenseEntry entry,
+        String clientMutationId,
+        String operation,
+        Map<String, dynamic> payload,
+      })
+    >
+    mutations,
   }) async {
     var wrote = false;
     _runInTransaction(() {
-      final rows = _db.select('''
+      final rows = _db.select(
+        '''
         SELECT * FROM local_mutation_outbox
         WHERE client_mutation_id = ? AND entity_type = 'ai_input'
-      ''', [clientMutationId]);
+      ''',
+        [clientMutationId],
+      );
       if (rows.isEmpty) throw StateError('AI capture no longer exists');
       final payload = Map<String, dynamic>.from(
-          jsonDecode(rows.single['payload_json'] as String) as Map);
+        jsonDecode(rows.single['payload_json'] as String) as Map,
+      );
       if (payload['userId'] != userId ||
           jsonEncode(payload['readyResponse']) != expectedReadyResponseJson) {
         throw StateError('AI capture changed before local save');
       }
-      final completed =
-          List<String>.from(payload['completedDestinations'] ?? []);
+      final completed = List<String>.from(
+        payload['completedDestinations'] ?? [],
+      );
       final destinations = List<String>.from(payload['destinationKeys'] ?? []);
       if (payload['readyResponse'] is! Map ||
           destinations.isEmpty ||
@@ -799,24 +841,28 @@ class MonekoDatabase {
           throw ArgumentError('AI transaction owner mismatch');
         }
         _writeOptimisticTransactionRow(
-            entry: mutation.entry,
-            clientMutationId: mutation.clientMutationId,
-            operation: mutation.operation,
-            payload: mutation.payload);
+          entry: mutation.entry,
+          clientMutationId: mutation.clientMutationId,
+          operation: mutation.operation,
+          payload: mutation.payload,
+        );
       }
       completed.add(destinationKey);
       payload['completedDestinations'] = completed;
-      _db.execute('''
+      _db.execute(
+        '''
         UPDATE local_mutation_outbox SET payload_json = ?, status = ?, updated_at = ?
         WHERE client_mutation_id = ?
-      ''', [
-        jsonEncode(payload),
-        completed.length == destinations.length
-            ? localMutationStatusSynced
-            : 'awaiting_ai',
-        _instant(DateTime.now().toUtc()),
-        clientMutationId
-      ]);
+      ''',
+        [
+          jsonEncode(payload),
+          completed.length == destinations.length
+              ? localMutationStatusSynced
+              : 'awaiting_ai',
+          _instant(DateTime.now().toUtc()),
+          clientMutationId,
+        ],
+      );
       wrote = true;
     });
     if (wrote) {
@@ -876,7 +922,7 @@ class MonekoDatabase {
         normalizedId,
         if (syncStatus != null) syncStatus,
         if (visibleOnly) localSyncStatusFailed,
-        normalizedId
+        normalizedId,
       ],
     );
     return rows.isEmpty ? null : _entryFromTransactionRow(rows.first);
@@ -905,13 +951,14 @@ class MonekoDatabase {
 
   Future<void> writeOptimisticTransactionBatch(
     List<
-            ({
-              ExpenseEntry entry,
-              String clientMutationId,
-              String operation,
-              Map<String, dynamic> payload,
-            })>
-        mutations,
+      ({
+        ExpenseEntry entry,
+        String clientMutationId,
+        String operation,
+        Map<String, dynamic> payload,
+      })
+    >
+    mutations,
   ) async {
     if (mutations.isEmpty) return;
     _runInTransaction(() {
@@ -938,7 +985,8 @@ class MonekoDatabase {
     final entryWithMutationMetadata = entry.copyWith(
       clientRecordId: entry.clientRecordId ?? entry.id,
       clientMutationId: entry.clientMutationId ?? clientMutationId,
-      idempotencyKey: entry.idempotencyKey ??
+      idempotencyKey:
+          entry.idempotencyKey ??
           payload['idempotencyKey']?.toString() ??
           clientMutationId,
     );
@@ -1052,12 +1100,14 @@ class MonekoDatabase {
           continue;
         }
         final direction = _transferDirectionFromFeedEntryId(entry.id);
-        final newerEntry =
-            direction == null ? null : newerEntriesByDirection[direction];
+        final newerEntry = direction == null
+            ? null
+            : newerEntriesByDirection[direction];
         _upsertTransaction(
           newerEntry?.copyWith(id: entry.id) ?? entry,
-          syncStatus:
-              newerEntry == null ? localSyncStatusSynced : localSyncStatusLocal,
+          syncStatus: newerEntry == null
+              ? localSyncStatusSynced
+              : localSyncStatusLocal,
           preserveLocalPending: false,
         );
         touched.add(_SummaryKey.fromEntry(newerEntry ?? entry));
@@ -1092,8 +1142,9 @@ class MonekoDatabase {
       ],
     );
     for (final mutation in mutations) {
-      final payload =
-          _tryDecodeJsonObject(mutation['payload_json']?.toString() ?? '');
+      final payload = _tryDecodeJsonObject(
+        mutation['payload_json']?.toString() ?? '',
+      );
       final requestBodyValue = payload?['requestBody'];
       final requestBody = requestBodyValue is Map
           ? Map<String, dynamic>.from(requestBodyValue)
@@ -1139,16 +1190,18 @@ class MonekoDatabase {
   }) {
     final originalEntries = payload['originalEntries'];
     if (originalEntries is! List) return;
-    payload['originalEntries'] = originalEntries.map((value) {
-      if (value is! Map) return value;
-      final entry = Map<String, dynamic>.from(value);
-      entry['id'] = _retargetWalletTransferFeedEntryId(
-        entry['id']?.toString(),
-        optimisticTransferId: optimisticTransferId,
-        canonicalTransferId: canonicalTransferId,
-      );
-      return entry;
-    }).toList(growable: false);
+    payload['originalEntries'] = originalEntries
+        .map((value) {
+          if (value is! Map) return value;
+          final entry = Map<String, dynamic>.from(value);
+          entry['id'] = _retargetWalletTransferFeedEntryId(
+            entry['id']?.toString(),
+            optimisticTransferId: optimisticTransferId,
+            canonicalTransferId: canonicalTransferId,
+          );
+          return entry;
+        })
+        .toList(growable: false);
   }
 
   void _retargetWalletTransferTombstones({
@@ -1180,8 +1233,9 @@ class MonekoDatabase {
     required String optimisticTransferId,
     required String canonicalTransferId,
   }) {
-    final direction =
-        entryId == null ? null : _transferDirectionFromFeedEntryId(entryId);
+    final direction = entryId == null
+        ? null
+        : _transferDirectionFromFeedEntryId(entryId);
     if (_transferIdFromFeedEntryId(entryId) != optimisticTransferId ||
         direction == null) {
       return entryId;
@@ -1257,8 +1311,9 @@ class MonekoDatabase {
         operation: 'invoke_function',
         payload: {
           ...payload,
-          'originalEntries':
-              originalEntries.map((entry) => entry.toJson()).toList(),
+          'originalEntries': originalEntries
+              .map((entry) => entry.toJson())
+              .toList(),
         },
       );
       for (final key in touched) {
@@ -1310,10 +1365,11 @@ class MonekoDatabase {
       for (final entry in savedEntries) {
         if (_transactionMutationStillOwnsEntry(entry.id, clientMutationId) &&
             _isLocalPendingTransaction(entry.id)) {
-          final current = _entryFromTransactionRow(_db.select(
-            'SELECT * FROM local_transactions WHERE id = ?',
-            [entry.id],
-          ).first);
+          final current = _entryFromTransactionRow(
+            _db.select('SELECT * FROM local_transactions WHERE id = ?', [
+              entry.id,
+            ]).first,
+          );
           final saved = entry.walletId == current.walletId
               ? entry.copyWith(
                   accountName: entry.accountName ?? current.accountName,
@@ -1321,8 +1377,11 @@ class MonekoDatabase {
                   accountColor: entry.accountColor ?? current.accountColor,
                 )
               : entry;
-          _upsertTransaction(saved,
-              syncStatus: localSyncStatusSynced, preserveLocalPending: false);
+          _upsertTransaction(
+            saved,
+            syncStatus: localSyncStatusSynced,
+            preserveLocalPending: false,
+          );
         }
       }
       _markMutationStatus(
@@ -1376,7 +1435,9 @@ class MonekoDatabase {
         _rebuildSummary(key);
       }
       _markMutationCancelledRow(
-          clientMutationId: clientMutationId, error: error);
+        clientMutationId: clientMutationId,
+        error: error,
+      );
     });
     _notifyChanged();
   }
@@ -1400,8 +1461,9 @@ class MonekoDatabase {
         ],
       );
       for (final mutation in mutations) {
-        final payload =
-            _tryDecodeJsonObject(mutation['payload_json']?.toString() ?? '');
+        final payload = _tryDecodeJsonObject(
+          mutation['payload_json']?.toString() ?? '',
+        );
         final request = payload?['requestBody'];
         if (request is! Map ||
             request['transferId']?.toString() != transferId) {
@@ -1497,8 +1559,9 @@ class MonekoDatabase {
         operation: 'batch_update_transaction',
         payload: {
           ...payload,
-          'originalEntries':
-              originalEntries.map((entry) => entry.toJson()).toList(),
+          'originalEntries': originalEntries
+              .map((entry) => entry.toJson())
+              .toList(),
         },
       );
       for (final key in touched) {
@@ -1515,8 +1578,11 @@ class MonekoDatabase {
     _runInTransaction(() {
       for (final entry in entries) {
         if (_transactionMutationStillOwnsEntry(entry.id, clientMutationId)) {
-          _upsertTransaction(entry,
-              syncStatus: localSyncStatusSynced, preserveLocalPending: false);
+          _upsertTransaction(
+            entry,
+            syncStatus: localSyncStatusSynced,
+            preserveLocalPending: false,
+          );
           _rebuildSummary(_SummaryKey.fromEntry(entry));
         }
       }
@@ -1553,10 +1619,7 @@ class MonekoDatabase {
     required String clientMutationId,
   }) async {
     _runInTransaction(() {
-      if (_transactionMutationStillOwnsEntry(
-        entry.id,
-        clientMutationId,
-      )) {
+      if (_transactionMutationStillOwnsEntry(entry.id, clientMutationId)) {
         _upsertTransaction(
           entry,
           syncStatus: localSyncStatusSynced,
@@ -1637,10 +1700,7 @@ class MonekoDatabase {
           status: localMutationStatusQueued,
           fallbackUserId: actingUserId,
         );
-        _db.execute(
-          'DELETE FROM local_transactions WHERE id = ?',
-          [entry.id],
-        );
+        _db.execute('DELETE FROM local_transactions WHERE id = ?', [entry.id]);
       }
       if (relatedUpdatedEntry != null) {
         _upsertTransaction(
@@ -1700,8 +1760,9 @@ class MonekoDatabase {
     _runInTransaction(() {
       if (_isTransactionDeleteOperation(mutation.operation)) {
         final originals = _originalEntriesFromMutationPayload(mutation);
-        final relatedOriginal =
-            _relatedOriginalEntryFromMutationPayload(mutation);
+        final relatedOriginal = _relatedOriginalEntryFromMutationPayload(
+          mutation,
+        );
         for (final original in originals) {
           touched.add(_SummaryKey.fromEntry(original));
           _deleteTransactionTombstone(original.id);
@@ -1767,8 +1828,9 @@ class MonekoDatabase {
               syncStatus: localSyncStatusSynced,
               preserveLocalPending: false,
             );
-            final relatedOriginal =
-                _relatedOriginalEntryFromMutationPayload(mutation);
+            final relatedOriginal = _relatedOriginalEntryFromMutationPayload(
+              mutation,
+            );
             if (relatedOriginal != null &&
                 _transactionMutationStillOwnsEntry(
                   relatedOriginal.id,
@@ -1801,8 +1863,9 @@ class MonekoDatabase {
           'DELETE FROM local_transactions WHERE id IN ($placeholders)',
           ids,
         );
-        final relatedOriginal =
-            _relatedOriginalEntryFromMutationPayload(mutation);
+        final relatedOriginal = _relatedOriginalEntryFromMutationPayload(
+          mutation,
+        );
         if (relatedOriginal != null &&
             _transactionMutationStillOwnsEntry(
               relatedOriginal.id,
@@ -1854,10 +1917,7 @@ class MonekoDatabase {
         rows.first['client_mutation_id']?.toString() == clientMutationId;
   }
 
-  bool _transactionTombstoneOwnedBy(
-    String entryId,
-    String clientMutationId,
-  ) {
+  bool _transactionTombstoneOwnedBy(String entryId, String clientMutationId) {
     final rows = _db.select(
       'SELECT client_mutation_id FROM local_transaction_tombstones WHERE transaction_id = ? LIMIT 1',
       [entryId],
@@ -1869,8 +1929,7 @@ class MonekoDatabase {
   Future<bool> transactionMutationStillOwnsEntry({
     required String entryId,
     required String clientMutationId,
-  }) async =>
-      _transactionMutationStillOwnsEntry(entryId, clientMutationId);
+  }) async => _transactionMutationStillOwnsEntry(entryId, clientMutationId);
 
   ExpenseEntry? _originalEntryFromMutationPayload(
     LocalMutationOutboxData mutation,
@@ -1896,8 +1955,9 @@ class MonekoDatabase {
       if (originals is! List) return const [];
       return originals
           .whereType<Map>()
-          .map((entry) =>
-              ExpenseEntry.fromJson(Map<String, dynamic>.from(entry)))
+          .map(
+            (entry) => ExpenseEntry.fromJson(Map<String, dynamic>.from(entry)),
+          )
           .toList(growable: false);
     } catch (_) {
       return const [];
@@ -1968,23 +2028,24 @@ class MonekoDatabase {
         'SELECT * FROM local_transactions WHERE id = ? LIMIT 1',
         [optimisticId],
       );
-      final localEntry =
-          localRows.isEmpty ? null : _entryFromTransactionRow(localRows.first);
+      final localEntry = localRows.isEmpty
+          ? null
+          : _entryFromTransactionRow(localRows.first);
       final savedOccurrenceEntry = localEntry == null
           ? savedEntryWithMutationMetadata
           : savedEntryWithMutationMetadata.copyWith(
               parentRecurringId:
                   savedEntryWithMutationMetadata.parentRecurringId ??
-                      localEntry.parentRecurringId,
+                  localEntry.parentRecurringId,
               scheduledOccurrenceDate:
                   savedEntryWithMutationMetadata.scheduledOccurrenceDate ??
-                      localEntry.scheduledOccurrenceDate,
+                  localEntry.scheduledOccurrenceDate,
               recurringConfirmedAt:
                   savedEntryWithMutationMetadata.recurringConfirmedAt ??
-                      localEntry.recurringConfirmedAt,
+                  localEntry.recurringConfirmedAt,
               recurringConfirmationSource:
                   savedEntryWithMutationMetadata.recurringConfirmationSource ??
-                      localEntry.recurringConfirmationSource,
+                  localEntry.recurringConfirmationSource,
             );
       final tombstoneRows = _db.select(
         '''
@@ -2001,10 +2062,9 @@ class MonekoDatabase {
         canonicalId: savedEntryWithMutationMetadata.id,
       );
 
-      _db.execute(
-        'DELETE FROM local_transactions WHERE id = ?',
-        [optimisticId],
-      );
+      _db.execute('DELETE FROM local_transactions WHERE id = ?', [
+        optimisticId,
+      ]);
       if (tombstoneRows.isNotEmpty) {
         final tombstone = tombstoneRows.first;
         _deleteTransactionTombstone(optimisticId);
@@ -2014,7 +2074,8 @@ class MonekoDatabase {
           status: tombstone['status'] as String,
         );
       } else {
-        final hasNewerLocalUpdate = localEntry != null &&
+        final hasNewerLocalUpdate =
+            localEntry != null &&
             localEntry.clientMutationId != null &&
             localEntry.clientMutationId != clientMutationId;
         reconciledEntry = hasNewerLocalUpdate
@@ -2103,13 +2164,16 @@ class MonekoDatabase {
   }
 
   bool _transactionPayloadReferencesId(
-      Map<String, dynamic> payload, String id) {
+    Map<String, dynamic> payload,
+    String id,
+  ) {
     return payload['expenseId'] == id ||
         _transactionIdListContains(payload['expenseIds'], id) ||
         _payloadEntryReferencesId(payload['originalEntry'], id) ||
         (payload['originalEntries'] is List &&
-            (payload['originalEntries'] as List)
-                .any((entry) => _payloadEntryReferencesId(entry, id)));
+            (payload['originalEntries'] as List).any(
+              (entry) => _payloadEntryReferencesId(entry, id),
+            ));
   }
 
   bool _payloadEntryReferencesId(Object? value, String id) {
@@ -2125,8 +2189,10 @@ class MonekoDatabase {
       if (value is Map) {
         return {
           for (final entry in value.entries)
-            entry.key.toString():
-                rewrite(entry.value, key: entry.key.toString()),
+            entry.key.toString(): rewrite(
+              entry.value,
+              key: entry.key.toString(),
+            ),
         };
       }
       if (value is List) {
@@ -2177,10 +2243,9 @@ class MonekoDatabase {
       final optimisticKey = _summaryKeyForTransactionId(optimisticId);
       if (optimisticKey != null) touched.add(optimisticKey);
 
-      _db.execute(
-        'DELETE FROM local_transactions WHERE id = ?',
-        [optimisticId],
-      );
+      _db.execute('DELETE FROM local_transactions WHERE id = ?', [
+        optimisticId,
+      ]);
       _markMutationCancelledRow(
         clientMutationId: clientMutationId,
         error: error,
@@ -2238,9 +2303,11 @@ class MonekoDatabase {
 
         final mutation = mutationRows.first;
         final status = mutation['status'] as String?;
-        final isQueuedOrFailed = status == localMutationStatusQueued ||
+        final isQueuedOrFailed =
+            status == localMutationStatusQueued ||
             status == localMutationStatusFailed;
-        final isMatchingCreate = mutation['entity_type'] == 'transaction' &&
+        final isMatchingCreate =
+            mutation['entity_type'] == 'transaction' &&
             mutation['entity_id'] == transactionId &&
             mutation['operation'] == 'create';
 
@@ -2259,10 +2326,9 @@ class MonekoDatabase {
         final key = _summaryKeyForTransactionId(transactionId);
         if (key != null) touched.add(key);
 
-        _db.execute(
-          'DELETE FROM local_transactions WHERE id = ?',
-          [transactionId],
-        );
+        _db.execute('DELETE FROM local_transactions WHERE id = ?', [
+          transactionId,
+        ]);
         _markMutationCancelledRow(
           clientMutationId: clientMutationId,
           error: error,
@@ -2280,7 +2346,8 @@ class MonekoDatabase {
   }
 
   Future<bool> hasPendingOptimisticTransactionCreate(
-      String transactionId) async {
+    String transactionId,
+  ) async {
     final rows = _db.select(
       '''
       SELECT 1
@@ -2304,8 +2371,10 @@ class MonekoDatabase {
   }
 
   Future<void> deleteTransactionsByIds(List<String> ids) async {
-    final normalizedIds =
-        ids.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet();
+    final normalizedIds = ids
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
     if (normalizedIds.isEmpty) return;
 
     final touched = <_SummaryKey>{};
@@ -2451,8 +2520,9 @@ class MonekoDatabase {
         .map((entry) => entry.id.trim())
         .where((id) => id.isNotEmpty)
         .toSet();
-    final boundary =
-        authoritativeItems.isEmpty ? null : authoritativeItems.last;
+    final boundary = authoritativeItems.isEmpty
+        ? null
+        : authoritativeItems.last;
 
     if (remoteHasMore && boundary == null) {
       return;
@@ -2505,26 +2575,25 @@ class MonekoDatabase {
     final touched = <_SummaryKey>{};
 
     _runInTransaction(() {
-      final candidateRows = _db.select(
-        '''
+      final candidateRows = _db.select('''
         SELECT id, user_id, household_id, date, currency
         FROM local_transactions
         WHERE $whereSql
-        ''',
-        candidateArgs,
-      );
+        ''', candidateArgs);
       final staleRows = candidateRows
           .where((row) => !authoritativeIds.contains(row['id'] as String))
           .toList(growable: false);
       for (final row in staleRows) {
-        touched.add(_SummaryKey(
-          scopeKey: localScopeKey(
-            userId: row['user_id'] as String,
-            householdId: row['household_id'] as String?,
+        touched.add(
+          _SummaryKey(
+            scopeKey: localScopeKey(
+              userId: row['user_id'] as String,
+              householdId: row['household_id'] as String?,
+            ),
+            month: localMonthBucket(DateTime.parse(row['date'] as String)),
+            currency: (row['currency'] as String).toUpperCase(),
           ),
-          month: localMonthBucket(DateTime.parse(row['date'] as String)),
-          currency: (row['currency'] as String).toUpperCase(),
-        ));
+        );
       }
 
       if (staleRows.isEmpty) {
@@ -2532,9 +2601,11 @@ class MonekoDatabase {
       }
 
       const deleteBatchSize = 400;
-      for (var offset = 0;
-          offset < staleRows.length;
-          offset += deleteBatchSize) {
+      for (
+        var offset = 0;
+        offset < staleRows.length;
+        offset += deleteBatchSize
+      ) {
         final end = offset + deleteBatchSize < staleRows.length
             ? offset + deleteBatchSize
             : staleRows.length;
@@ -2582,11 +2653,13 @@ class MonekoDatabase {
         [scope, localSyncStatusSynced],
       );
       for (final row in existingRows) {
-        touched.add(_SummaryKey(
-          scopeKey: scope,
-          month: localMonthBucket(DateTime.parse(row['date'] as String)),
-          currency: (row['currency'] as String).toUpperCase(),
-        ));
+        touched.add(
+          _SummaryKey(
+            scopeKey: scope,
+            month: localMonthBucket(DateTime.parse(row['date'] as String)),
+            currency: (row['currency'] as String).toUpperCase(),
+          ),
+        );
       }
 
       _db.execute(
@@ -2701,15 +2774,12 @@ class MonekoDatabase {
       args.add(recurringId);
     }
 
-    final rows = _db.select(
-      '''
+    final rows = _db.select('''
       SELECT *
       FROM local_transactions
       WHERE ${conditions.join(' AND ')}
       ORDER BY scheduled_occurrence_date DESC, created_at DESC, id DESC
-      ''',
-      args,
-    );
+      ''', args);
     return rows.map(_entryFromTransactionRow).toList(growable: false);
   }
 
@@ -2834,10 +2904,11 @@ class MonekoDatabase {
     );
 
     final visibleRows = rows.take(pageSize).toList(growable: false);
-    final items = PerformanceTrace.measureSync('sqlite.feed.row-transform',
-        () => visibleRows.map(_entryFromTransactionRow).toList(growable: false),
-        identity: () =>
-            _feedTraceIdentity(query)..['rows'] = visibleRows.length);
+    final items = PerformanceTrace.measureSync(
+      'sqlite.feed.row-transform',
+      () => visibleRows.map(_entryFromTransactionRow).toList(growable: false),
+      identity: () => _feedTraceIdentity(query)..['rows'] = visibleRows.length,
+    );
     final last = items.isEmpty ? null : items.last;
 
     return LocalTransactionsFeedPage(
@@ -2862,10 +2933,7 @@ class MonekoDatabase {
     var hasMore = true;
     while (hasMore) {
       final page = await getTransactionsFeedPage(
-        query.copyWith(
-          cursor: cursor,
-          pageSize: query.pageSize,
-        ),
+        query.copyWith(cursor: cursor, pageSize: query.pageSize),
         syncStatus: syncStatus,
       );
       items.addAll(page.items);
@@ -2887,10 +2955,7 @@ class MonekoDatabase {
       'deleted_at IS NULL',
       'sync_status = ?',
     ];
-    final args = <Object?>[
-      userId,
-      localSyncStatusLocal,
-    ];
+    final args = <Object?>[userId, localSyncStatusLocal];
     if (startDate != null) {
       conditions.add('date >= ?');
       args.add(_dateOnly(startDate));
@@ -2904,15 +2969,12 @@ class MonekoDatabase {
       conditions.add('UPPER(COALESCE(currency, \'\')) = ?');
       args.add(normalizedCurrency);
     }
-    final rows = _db.select(
-      '''
+    final rows = _db.select('''
       SELECT *
       FROM local_transactions
       WHERE ${conditions.join(' AND ')}
       ORDER BY date DESC, created_at DESC, id DESC
-      ''',
-      args,
-    );
+      ''', args);
     return rows.map(_entryFromTransactionRow).toList(growable: false);
   }
 
@@ -2932,28 +2994,23 @@ class MonekoDatabase {
             [userId],
           )
         : normalizedHouseholdId != null && normalizedHouseholdId.isNotEmpty
-            ? _db.select(
-                '''
+        ? _db.select(
+            '''
                 SELECT transaction_id
                 FROM local_transaction_tombstones
                 WHERE scope_key = ?
                 ''',
-                [
-                  localScopeKey(
-                    userId: userId,
-                    householdId: normalizedHouseholdId,
-                  ),
-                ],
-              )
-            : _db.select(
-                '''
+            [localScopeKey(userId: userId, householdId: normalizedHouseholdId)],
+          )
+        : _db.select(
+            '''
                 SELECT transaction_id
                 FROM local_transaction_tombstones
                 WHERE user_id = ?
                   AND (household_id IS NULL OR TRIM(household_id) = '')
                 ''',
-                [userId],
-              );
+            [userId],
+          );
     return rows
         .map((row) => row['transaction_id']?.toString())
         .whereType<String>()
@@ -2973,9 +3030,7 @@ class MonekoDatabase {
     String? householdId,
   }) async {
     final normalizedHouseholdId = householdId?.trim();
-    final conditions = <String>[
-      'status IN (?, ?, ?)',
-    ];
+    final conditions = <String>['status IN (?, ?, ?)'];
     final args = <Object?>[
       localMutationStatusQueued,
       localMutationStatusSyncing,
@@ -2984,24 +3039,18 @@ class MonekoDatabase {
     if (normalizedHouseholdId != null && normalizedHouseholdId.isNotEmpty) {
       conditions.add('scope_key = ?');
       args.add(
-        localScopeKey(
-          userId: userId,
-          householdId: normalizedHouseholdId,
-        ),
+        localScopeKey(userId: userId, householdId: normalizedHouseholdId),
       );
     } else {
       conditions.add('user_id = ?');
       conditions.add("(household_id IS NULL OR TRIM(household_id) = '')");
       args.add(userId);
     }
-    final rows = _db.select(
-      '''
+    final rows = _db.select('''
       SELECT transaction_id
       FROM local_transaction_tombstones
       WHERE ${conditions.join(' AND ')}
-      ''',
-      args,
-    );
+      ''', args);
     return rows
         .map((row) => row['transaction_id']?.toString())
         .whereType<String>()
@@ -3037,15 +3086,12 @@ class MonekoDatabase {
         conditions.add("(household_id IS NULL OR TRIM(household_id) = '')");
       }
     }
-    final rows = _db.select(
-      '''
+    final rows = _db.select('''
       SELECT *
       FROM local_transactions
       WHERE ${conditions.join(' AND ')}
       ORDER BY date DESC, created_at DESC, id DESC
-      ''',
-      args,
-    );
+      ''', args);
     return rows.map(_entryFromTransactionRow).toList(growable: false);
   }
 
@@ -3162,9 +3208,9 @@ class MonekoDatabase {
         final existingPayload = _tryDecodeJsonObject(existing.payloadJson);
         final isSameImmutableAttempt =
             isDurableHouseholdSettlementMutation(existing) &&
-                existing.entityId == payload.householdId &&
-                existingPayload != null &&
-                _settlementPayloadMapsEqual(existingPayload, payloadMap);
+            existing.entityId == payload.householdId &&
+            existingPayload != null &&
+            _settlementPayloadMapsEqual(existingPayload, payloadMap);
         if (!isSameImmutableAttempt) {
           throw StateError(
             'clientMutationId is already bound to a different immutable mutation',
@@ -3218,15 +3264,17 @@ class MonekoDatabase {
         ],
       );
       result = _mutationFromRow(
-        _db.select(
-          '''
+        _db
+            .select(
+              '''
           SELECT *
           FROM local_mutation_outbox
           WHERE client_mutation_id = ?
           LIMIT 1
           ''',
-          [payload.clientMutationId],
-        ).single,
+              [payload.clientMutationId],
+            )
+            .single,
       );
     });
 
@@ -3289,32 +3337,36 @@ class MonekoDatabase {
       ],
     );
 
-    return rows.map(_mutationFromRow).where((mutation) {
-      final decoded = _tryDecodeJsonObject(mutation.payloadJson);
-      if (decoded == null) {
-        // This is an accounting mutation with an unknown durable payload.
-        // Keep it blocking for its household rather than risking a duplicate.
-        return true;
-      }
-      try {
-        final payload =
-            LocalHouseholdSettlementMutationPayload.fromJson(decoded);
-        if (normalizedMemberUserId != null &&
-            normalizedMemberUserId.isNotEmpty &&
-            payload.memberUserId != normalizedMemberUserId) {
-          return false;
-        }
-        if (normalizedCurrency != null &&
-            normalizedCurrency.isNotEmpty &&
-            payload.currency != normalizedCurrency) {
-          return false;
-        }
-        return true;
-      } catch (_) {
-        // Malformed settlement attempts are unresolved and must fail closed.
-        return true;
-      }
-    }).toList(growable: false);
+    return rows
+        .map(_mutationFromRow)
+        .where((mutation) {
+          final decoded = _tryDecodeJsonObject(mutation.payloadJson);
+          if (decoded == null) {
+            // This is an accounting mutation with an unknown durable payload.
+            // Keep it blocking for its household rather than risking a duplicate.
+            return true;
+          }
+          try {
+            final payload = LocalHouseholdSettlementMutationPayload.fromJson(
+              decoded,
+            );
+            if (normalizedMemberUserId != null &&
+                normalizedMemberUserId.isNotEmpty &&
+                payload.memberUserId != normalizedMemberUserId) {
+              return false;
+            }
+            if (normalizedCurrency != null &&
+                normalizedCurrency.isNotEmpty &&
+                payload.currency != normalizedCurrency) {
+              return false;
+            }
+            return true;
+          } catch (_) {
+            // Malformed settlement attempts are unresolved and must fail closed.
+            return true;
+          }
+        })
+        .toList(growable: false);
   }
 
   Future<bool> hasPendingHouseholdSettlementMutations({
@@ -3356,9 +3408,7 @@ class MonekoDatabase {
       await getPendingHouseholdTransactionMutationBlocker(householdId) != null;
 
   Future<LocalHouseholdTransactionMutationBlocker?>
-      getPendingHouseholdTransactionMutationBlocker(
-    String householdId,
-  ) async {
+  getPendingHouseholdTransactionMutationBlocker(String householdId) async {
     final normalizedHouseholdId = householdId.trim();
     if (normalizedHouseholdId.isEmpty) return null;
 
@@ -3435,7 +3485,7 @@ class MonekoDatabase {
   }
 
   LocalHouseholdTransactionMutationBlocker
-      _householdTransactionMutationBlockerFromRow(Row row) {
+  _householdTransactionMutationBlockerFromRow(Row row) {
     final mutation = _mutationFromRow(row);
     return LocalHouseholdTransactionMutationBlocker(
       source: 'outbox',
@@ -3468,8 +3518,11 @@ class MonekoDatabase {
   void _collectHouseholdIds(Object? value, Set<String> householdIds) {
     if (value is Map) {
       for (final entry in value.entries) {
-        final normalizedKey =
-            entry.key.toString().trim().toLowerCase().replaceAll('_', '');
+        final normalizedKey = entry.key
+            .toString()
+            .trim()
+            .toLowerCase()
+            .replaceAll('_', '');
         if (normalizedKey == 'householdid') {
           final householdId = entry.value?.toString().trim();
           if (householdId != null && householdId.isNotEmpty) {
@@ -3524,10 +3577,7 @@ class MonekoDatabase {
     final args = <Object?>[...filter.args, localSyncStatusFailed];
     final summaryWhereSql = '$whereSql AND id NOT LIKE ?';
     final summaryArgs = <Object?>[...args, 'transfer:%'];
-    final totals = _selectFeed(
-      query,
-      'sqlite.feed.summary.totals',
-      '''
+    final totals = _selectFeed(query, 'sqlite.feed.summary.totals', '''
       SELECT
         COUNT(*) AS transaction_count,
         SUM(CASE WHEN COALESCE(analytics_is_final, 1) = 1
@@ -3541,9 +3591,7 @@ class MonekoDatabase {
         COUNT(DISTINCT currency) AS currency_count
       FROM local_transactions
       WHERE $summaryWhereSql
-      ''',
-      summaryArgs,
-    ).first;
+      ''', summaryArgs).first;
 
     final categoryRows = _selectFeed(
       query,
@@ -3565,10 +3613,7 @@ class MonekoDatabase {
       summaryArgs,
     );
 
-    final yearlyRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.yearly',
-      '''
+    final yearlyRows = _selectFeed(query, 'sqlite.feed.summary.yearly', '''
       SELECT
         SUBSTR(date, 1, 4) || '-01-01' AS bucket_start,
         SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
@@ -3580,14 +3625,9 @@ class MonekoDatabase {
           CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
       GROUP BY bucket_start
       ORDER BY bucket_start ASC
-      ''',
-      summaryArgs,
-    );
+      ''', summaryArgs);
 
-    final periodRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.period',
-      '''
+    final periodRows = _selectFeed(query, 'sqlite.feed.summary.period', '''
       SELECT
         ${_periodBucketExpression(query.intervalGranularity)} AS bucket_start,
         SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
@@ -3599,9 +3639,7 @@ class MonekoDatabase {
           CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
       GROUP BY bucket_start
       ORDER BY bucket_start ASC
-      ''',
-      summaryArgs,
-    );
+      ''', summaryArgs);
 
     final currencyCategoryRows = _selectFeed(
       query,
@@ -3693,43 +3731,53 @@ class MonekoDatabase {
       incomeTotalCents: _rowInt(totals['income_total_cents']),
       hasMultipleCurrencies: _rowInt(totals['currency_count']) > 1,
       categorySummaries: categoryRows
-          .map((row) => LocalTransactionCategorySummary(
-                category: row['category_key']?.toString() ?? 'uncategorized',
-                amountCents: _rowInt(row['amount_cents']),
-                transactionCount: _rowInt(row['transaction_count']),
-              ))
+          .map(
+            (row) => LocalTransactionCategorySummary(
+              category: row['category_key']?.toString() ?? 'uncategorized',
+              amountCents: _rowInt(row['amount_cents']),
+              transactionCount: _rowInt(row['transaction_count']),
+            ),
+          )
           .toList(growable: false),
       yearlyPeriodTotalsCents: _bucketMapFromRows(yearlyRows),
       periodTotalsCents: _bucketMapFromRows(periodRows),
       currencyCategorySummaries: currencyCategoryRows
-          .map((row) => LocalTransactionCurrencyCategorySummary(
-                category: row['category_key']?.toString() ?? 'uncategorized',
-                currency: row['currency_key']?.toString() ?? '',
-                amountCents: _rowInt(row['amount_cents']),
-                transactionCount: _rowInt(row['transaction_count']),
-              ))
+          .map(
+            (row) => LocalTransactionCurrencyCategorySummary(
+              category: row['category_key']?.toString() ?? 'uncategorized',
+              currency: row['currency_key']?.toString() ?? '',
+              amountCents: _rowInt(row['amount_cents']),
+              transactionCount: _rowInt(row['transaction_count']),
+            ),
+          )
           .toList(growable: false),
       currencyYearlyPeriodTotals: currencyYearlyRows
-          .map((row) => LocalTransactionCurrencyPeriodTotal(
-                bucketStart: DateTime.parse(row['bucket_start'] as String),
-                currency: row['currency_key']?.toString() ?? '',
-                amountCents: _rowInt(row['amount_cents']),
-              ))
+          .map(
+            (row) => LocalTransactionCurrencyPeriodTotal(
+              bucketStart: DateTime.parse(row['bucket_start'] as String),
+              currency: row['currency_key']?.toString() ?? '',
+              amountCents: _rowInt(row['amount_cents']),
+            ),
+          )
           .toList(growable: false),
       currencyPeriodTotals: currencyPeriodRows
-          .map((row) => LocalTransactionCurrencyPeriodTotal(
-                bucketStart: DateTime.parse(row['bucket_start'] as String),
-                currency: row['currency_key']?.toString() ?? '',
-                amountCents: _rowInt(row['amount_cents']),
-              ))
+          .map(
+            (row) => LocalTransactionCurrencyPeriodTotal(
+              bucketStart: DateTime.parse(row['bucket_start'] as String),
+              currency: row['currency_key']?.toString() ?? '',
+              amountCents: _rowInt(row['amount_cents']),
+            ),
+          )
           .toList(growable: false),
       currencyTypeTotals: currencyTypeRows
-          .map((row) => LocalTransactionCurrencyTypeTotal(
-                currency: row['currency_key']?.toString() ?? '',
-                expenseTotalCents: _rowInt(row['expense_total_cents']),
-                incomeTotalCents: _rowInt(row['income_total_cents']),
-                transactionCount: _rowInt(row['transaction_count']),
-              ))
+          .map(
+            (row) => LocalTransactionCurrencyTypeTotal(
+              currency: row['currency_key']?.toString() ?? '',
+              expenseTotalCents: _rowInt(row['expense_total_cents']),
+              incomeTotalCents: _rowInt(row['income_total_cents']),
+              transactionCount: _rowInt(row['transaction_count']),
+            ),
+          )
           .toList(growable: false),
     );
   }
@@ -3781,11 +3829,7 @@ class MonekoDatabase {
         is_complete = excluded.is_complete,
         updated_at = excluded.updated_at
       ''',
-      [
-        _feedCacheKey(query),
-        isComplete ? 1 : 0,
-        _instant(now),
-      ],
+      [_feedCacheKey(query), isComplete ? 1 : 0, _instant(now)],
     );
   }
 
@@ -3820,21 +3864,26 @@ class MonekoDatabase {
       'SELECT payload_json FROM local_json_cache WHERE namespace = ? AND cache_key LIKE ?',
       [
         localHouseholdSettlementAcknowledgementNamespace,
-        '$actorUserId|$householdId|%'
+        '$actorUserId|$householdId|%',
       ],
     );
     return rows
-        .map((row) => Map<String, dynamic>.from(
-              jsonDecode(row['payload_json'] as String) as Map,
-            ))
+        .map(
+          (row) => Map<String, dynamic>.from(
+            jsonDecode(row['payload_json'] as String) as Map,
+          ),
+        )
         .toList(growable: false);
   }
 
-  Future<void> deleteJsonCache(
-      {required String namespace, required String cacheKey}) async {
+  Future<void> deleteJsonCache({
+    required String namespace,
+    required String cacheKey,
+  }) async {
     _db.execute(
-        'DELETE FROM local_json_cache WHERE namespace = ? AND cache_key = ?',
-        [namespace, cacheKey]);
+      'DELETE FROM local_json_cache WHERE namespace = ? AND cache_key = ?',
+      [namespace, cacheKey],
+    );
   }
 
   Future<void> upsertJsonCache({
@@ -3935,10 +3984,9 @@ class MonekoDatabase {
       );
     }
     if (maxEntries <= 0) {
-      _db.execute(
-        'DELETE FROM local_json_cache WHERE namespace = ?',
-        [namespace],
-      );
+      _db.execute('DELETE FROM local_json_cache WHERE namespace = ?', [
+        namespace,
+      ]);
       return;
     }
     _db.execute(
@@ -4021,11 +4069,7 @@ class MonekoDatabase {
       WHERE scope_key = ? AND month = ? AND currency = ?
       LIMIT 1
       ''',
-      [
-        scopeKey,
-        _dateOnly(localMonthBucket(month)),
-        currency.toUpperCase(),
-      ],
+      [scopeKey, _dateOnly(localMonthBucket(month)), currency.toUpperCase()],
     );
     if (rows.isEmpty) return null;
     return _monthlySummaryFromRow(rows.first);
@@ -4035,12 +4079,11 @@ class MonekoDatabase {
     required String scopeKey,
     required DateTime month,
     required String currency,
-  }) async =>
-      getMonthlySummarySync(
-        scopeKey: scopeKey,
-        month: month,
-        currency: currency,
-      );
+  }) async => getMonthlySummarySync(
+    scopeKey: scopeKey,
+    month: month,
+    currency: currency,
+  );
 
   Future<DateTime?> getSyncCursor({
     required String entityName,
@@ -4105,12 +4148,7 @@ class MonekoDatabase {
         cursor = excluded.cursor,
         updated_at = excluded.updated_at
       ''',
-      [
-        entityName,
-        scopeKey,
-        cursor,
-        _instant(now),
-      ],
+      [entityName, scopeKey, cursor, _instant(now)],
     );
   }
 
@@ -4198,8 +4236,9 @@ class MonekoDatabase {
       ''',
       [normalizedUserId, normalizedType, normalizedFrom],
     );
-    final existingUseCount =
-        existing.isEmpty ? 0 : ((existing.first['use_count'] as int?) ?? 0);
+    final existingUseCount = existing.isEmpty
+        ? 0
+        : ((existing.first['use_count'] as int?) ?? 0);
     final nextUseCount = existingUseCount + 1;
 
     _runInTransaction(() {
@@ -4345,8 +4384,9 @@ class MonekoDatabase {
       final normalizedUserId = remap.userId.trim();
       final normalizedFrom = _normalizeCategoryRemapValue(remap.fromCategory);
       final normalizedTo = _normalizeCategoryRemapValue(remap.toCategory);
-      final normalizedType =
-          _normalizeCategoryRemapValue(remap.transactionType);
+      final normalizedType = _normalizeCategoryRemapValue(
+        remap.transactionType,
+      );
       if (normalizedUserId.isEmpty ||
           normalizedFrom.isEmpty ||
           normalizedTo.isEmpty ||
@@ -4406,8 +4446,9 @@ class MonekoDatabase {
         final normalizedUserId = remap.userId.trim();
         final normalizedFrom = _normalizeCategoryRemapValue(remap.fromCategory);
         final normalizedTo = _normalizeCategoryRemapValue(remap.toCategory);
-        final normalizedType =
-            _normalizeCategoryRemapValue(remap.transactionType);
+        final normalizedType = _normalizeCategoryRemapValue(
+          remap.transactionType,
+        );
         if (normalizedUserId.isEmpty ||
             normalizedFrom.isEmpty ||
             normalizedTo.isEmpty ||
@@ -4504,7 +4545,8 @@ class MonekoDatabase {
             fromCategory: fromCategory,
             toCategory: toCategory,
             useCount: (row['use_count'] as int?) ?? 1,
-            lastUsedAt: _parseNullableDate(row['last_used_at']?.toString()) ??
+            lastUsedAt:
+                _parseNullableDate(row['last_used_at']?.toString()) ??
                 DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
           );
         })
@@ -4537,25 +4579,24 @@ class MonekoDatabase {
         if ((row['from_category_name']?.toString().trim().isNotEmpty ??
                 false) &&
             (row['to_category_name']?.toString().trim().isNotEmpty ?? false))
-          row['from_category_name'].toString():
-              row['to_category_name'].toString(),
+          row['from_category_name'].toString(): row['to_category_name']
+              .toString(),
     };
   }
 
   Future<List<LocalMutationOutboxData>> getOutboxMutations() async {
-    final rows = _db.select(
-      '''
+    final rows = _db.select('''
       SELECT *
       FROM local_mutation_outbox
       ORDER BY created_at ASC
-      ''',
-    );
+      ''');
     return rows.map(_mutationFromRow).toList(growable: false);
   }
 
   // An edit or delete cannot use a transaction's local ID on the server.
   // Reconciliation rewrites its target when the create receives a server ID.
-  static const _hasResolvedCreate = '''
+  static const _hasResolvedCreate =
+      '''
     (q.entity_type != 'transaction'
      OR q.operation NOT IN ('update_transaction', 'delete_transaction')
      OR NOT EXISTS (
@@ -4570,19 +4611,25 @@ class MonekoDatabase {
   ''';
 
   Future<List<LocalMutationOutboxData>> getSchedulableOutboxMutations() async {
-    final rows = _db.select('''
+    final rows = _db.select(
+      '''
       SELECT q.* FROM local_mutation_outbox AS q
       WHERE q.status IN (?, ?, ?) AND $_hasResolvedCreate
       ORDER BY q.created_at, q.id
-    ''', [
-      localMutationStatusQueued,
-      localMutationStatusFailed,
-      localMutationStatusSyncing,
-    ]);
+    ''',
+      [
+        localMutationStatusQueued,
+        localMutationStatusFailed,
+        localMutationStatusSyncing,
+      ],
+    );
     return rows.map(_mutationFromRow).toList(growable: false);
   }
 
-  Future<LocalMutationOutboxData?> nextRetryableMutation(DateTime now) async {
+  Future<LocalMutationOutboxData?> nextRetryableMutation(
+    DateTime now, {
+    bool Function(LocalMutationOutboxData)? accepts,
+  }) async {
     final effectiveNow = now.toUtc();
     _requeueExpiredSyncingMutations(effectiveNow);
     final rows = _db.select(
@@ -4592,7 +4639,7 @@ class MonekoDatabase {
         AND (q.retry_after IS NULL OR q.retry_after <= ?)
         AND $_hasResolvedCreate
       ORDER BY q.created_at, q.id
-      LIMIT 1
+      ${accepts == null ? 'LIMIT 1' : ''}
       ''',
       [
         localMutationStatusQueued,
@@ -4600,8 +4647,11 @@ class MonekoDatabase {
         _instant(effectiveNow),
       ],
     );
-    if (rows.isEmpty) return null;
-    return _mutationFromRow(rows.first);
+    for (final row in rows) {
+      final mutation = _mutationFromRow(row);
+      if (accepts == null || accepts(mutation)) return mutation;
+    }
+    return null;
   }
 
   void _requeueExpiredSyncingMutations(DateTime now) {
@@ -4779,10 +4829,7 @@ class MonekoDatabase {
     required String clientMutationId,
     required Object error,
   }) async {
-    _markMutationCancelledRow(
-      clientMutationId: clientMutationId,
-      error: error,
-    );
+    _markMutationCancelledRow(clientMutationId: clientMutationId, error: error);
   }
 
   Future<bool> discardMutationReviewIfPayloadMatches({
@@ -4798,7 +4845,7 @@ class MonekoDatabase {
         _instant(DateTime.now()),
         clientMutationId,
         expectedPayloadJson,
-        localMutationStatusNeedsReview
+        localMutationStatusNeedsReview,
       ],
     );
     return _lastStatementChangedRow();
@@ -4821,7 +4868,7 @@ class MonekoDatabase {
         expectedPayloadJson,
         localMutationStatusQueued,
         localMutationStatusFailed,
-        localMutationStatusSyncing
+        localMutationStatusSyncing,
       ],
     );
     return _lastStatementChangedRow();
@@ -5172,7 +5219,10 @@ class MonekoDatabase {
       _ensureColumn('local_transactions', 'contact_id', 'TEXT');
       _ensureColumn('local_transactions', 'household_id', 'TEXT');
       _ensureColumn(
-          'local_transactions', 'scope_key', "TEXT NOT NULL DEFAULT ''");
+        'local_transactions',
+        'scope_key',
+        "TEXT NOT NULL DEFAULT ''",
+      );
       _ensureColumn('local_transactions', 'updated_at', 'TEXT');
       _ensureColumn('local_transactions', 'raw_text', 'TEXT');
       _ensureColumn('local_transactions', 'merchant', 'TEXT');
@@ -5190,82 +5240,166 @@ class MonekoDatabase {
       _ensureColumn('local_transactions', 'scheduled_occurrence_date', 'TEXT');
       _ensureColumn('local_transactions', 'recurring_confirmed_at', 'TEXT');
       _ensureColumn(
-          'local_transactions', 'recurring_confirmation_source', 'TEXT');
+        'local_transactions',
+        'recurring_confirmation_source',
+        'TEXT',
+      );
       _ensureColumn('local_transactions', 'bank_account_id', 'TEXT');
       _ensureColumn('local_transactions', 'wallet_id', 'TEXT');
       _ensureColumn('local_transactions', 'account_name', 'TEXT');
       _ensureColumn('local_transactions', 'account_icon', 'TEXT');
       _ensureColumn('local_transactions', 'account_color', 'TEXT');
       _ensureColumn(
-          'local_transactions', 'type', "TEXT NOT NULL DEFAULT 'expense'");
+        'local_transactions',
+        'type',
+        "TEXT NOT NULL DEFAULT 'expense'",
+      );
       _ensureColumn('local_transactions', 'analytics_class', 'TEXT');
-      _ensureColumn('local_transactions', 'analytics_is_final',
-          'INTEGER NOT NULL DEFAULT 1');
       _ensureColumn(
-          'local_transactions', 'analytics_spending_multiplier', 'INTEGER');
+        'local_transactions',
+        'analytics_is_final',
+        'INTEGER NOT NULL DEFAULT 1',
+      );
       _ensureColumn(
-          'local_transactions', 'analytics_counts_toward_income', 'INTEGER');
+        'local_transactions',
+        'analytics_spending_multiplier',
+        'INTEGER',
+      );
       _ensureColumn(
-          'local_transactions', 'is_recurring', 'INTEGER NOT NULL DEFAULT 0');
-      _ensureColumn('local_transactions', 'provider_recurring',
-          'INTEGER NOT NULL DEFAULT 0');
+        'local_transactions',
+        'analytics_counts_toward_income',
+        'INTEGER',
+      );
+      _ensureColumn(
+        'local_transactions',
+        'is_recurring',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      _ensureColumn(
+        'local_transactions',
+        'provider_recurring',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
       _ensureColumn('local_transactions', 'recurrence_rule_json', 'TEXT');
       _ensureColumn('local_transactions', 'client_record_id', 'TEXT');
       _ensureColumn('local_transactions', 'client_mutation_id', 'TEXT');
       _ensureColumn('local_transactions', 'idempotency_key', 'TEXT');
-      _ensureColumn('local_transactions', 'sync_status',
-          "TEXT NOT NULL DEFAULT 'synced'");
       _ensureColumn(
-          'local_transactions', 'local_revision', 'INTEGER NOT NULL DEFAULT 0');
+        'local_transactions',
+        'sync_status',
+        "TEXT NOT NULL DEFAULT 'synced'",
+      );
+      _ensureColumn(
+        'local_transactions',
+        'local_revision',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
       _ensureColumn('local_transactions', 'server_revision', 'INTEGER');
       _ensureColumn('local_transactions', 'last_error', 'TEXT');
       _ensureColumn('local_transactions', 'created_device_id', 'TEXT');
       _ensureColumn('local_transactions', 'deleted_at', 'TEXT');
       _ensureColumn('local_transactions', 'transfer_time', 'TEXT');
       _ensureColumn(
-          'local_transactions', 'local_updated_at', "TEXT NOT NULL DEFAULT ''");
+        'local_transactions',
+        'local_updated_at',
+        "TEXT NOT NULL DEFAULT ''",
+      );
 
-      _ensureColumn('local_mutation_outbox', 'attempt_count',
-          'INTEGER NOT NULL DEFAULT 0');
       _ensureColumn(
-          'local_mutation_outbox', 'status', "TEXT NOT NULL DEFAULT 'queued'");
+        'local_mutation_outbox',
+        'attempt_count',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      _ensureColumn(
+        'local_mutation_outbox',
+        'status',
+        "TEXT NOT NULL DEFAULT 'queued'",
+      );
       _ensureColumn('local_mutation_outbox', 'last_error', 'TEXT');
       _ensureColumn('local_mutation_outbox', 'retry_after', 'TEXT');
-      _ensureColumn('local_mutation_outbox', 'ai_dispatch_started',
-          'INTEGER NOT NULL DEFAULT 0');
+      _ensureColumn(
+        'local_mutation_outbox',
+        'ai_dispatch_started',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
       _ensureColumn('local_transaction_tombstones', 'transaction_id', 'TEXT');
-      _ensureColumn('local_transaction_tombstones', 'user_id',
-          "TEXT NOT NULL DEFAULT ''");
+      _ensureColumn(
+        'local_transaction_tombstones',
+        'user_id',
+        "TEXT NOT NULL DEFAULT ''",
+      );
       _ensureColumn('local_transaction_tombstones', 'household_id', 'TEXT');
-      _ensureColumn('local_transaction_tombstones', 'scope_key',
-          "TEXT NOT NULL DEFAULT ''");
-      _ensureColumn('local_transaction_tombstones', 'client_mutation_id',
-          "TEXT NOT NULL DEFAULT ''");
-      _ensureColumn('local_transaction_tombstones', 'status',
-          "TEXT NOT NULL DEFAULT 'queued'");
-      _ensureColumn('local_transaction_tombstones', 'created_at',
-          "TEXT NOT NULL DEFAULT ''");
-      _ensureColumn('local_transaction_tombstones', 'updated_at',
-          "TEXT NOT NULL DEFAULT ''");
+      _ensureColumn(
+        'local_transaction_tombstones',
+        'scope_key',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      _ensureColumn(
+        'local_transaction_tombstones',
+        'client_mutation_id',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      _ensureColumn(
+        'local_transaction_tombstones',
+        'status',
+        "TEXT NOT NULL DEFAULT 'queued'",
+      );
+      _ensureColumn(
+        'local_transaction_tombstones',
+        'created_at',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      _ensureColumn(
+        'local_transaction_tombstones',
+        'updated_at',
+        "TEXT NOT NULL DEFAULT ''",
+      );
       _ensureColumn('local_transaction_feed_cache', 'query_key', 'TEXT');
-      _ensureColumn('local_transaction_feed_cache', 'is_complete',
-          'INTEGER NOT NULL DEFAULT 0');
-      _ensureColumn('local_transaction_feed_cache', 'updated_at',
-          "TEXT NOT NULL DEFAULT ''");
       _ensureColumn(
-          'local_category_remaps', 'user_id', "TEXT NOT NULL DEFAULT ''");
-      _ensureColumn('local_category_remaps', 'transaction_type',
-          "TEXT NOT NULL DEFAULT 'expense'");
-      _ensureColumn('local_category_remaps', 'from_category_name',
-          "TEXT NOT NULL DEFAULT ''");
-      _ensureColumn('local_category_remaps', 'to_category_name',
-          "TEXT NOT NULL DEFAULT ''");
+        'local_transaction_feed_cache',
+        'is_complete',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
       _ensureColumn(
-          'local_category_remaps', 'use_count', 'INTEGER NOT NULL DEFAULT 1');
+        'local_transaction_feed_cache',
+        'updated_at',
+        "TEXT NOT NULL DEFAULT ''",
+      );
       _ensureColumn(
-          'local_category_remaps', 'last_used_at', "TEXT NOT NULL DEFAULT ''");
+        'local_category_remaps',
+        'user_id',
+        "TEXT NOT NULL DEFAULT ''",
+      );
       _ensureColumn(
-          'local_category_remaps', 'updated_at', "TEXT NOT NULL DEFAULT ''");
+        'local_category_remaps',
+        'transaction_type',
+        "TEXT NOT NULL DEFAULT 'expense'",
+      );
+      _ensureColumn(
+        'local_category_remaps',
+        'from_category_name',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      _ensureColumn(
+        'local_category_remaps',
+        'to_category_name',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      _ensureColumn(
+        'local_category_remaps',
+        'use_count',
+        'INTEGER NOT NULL DEFAULT 1',
+      );
+      _ensureColumn(
+        'local_category_remaps',
+        'last_used_at',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      _ensureColumn(
+        'local_category_remaps',
+        'updated_at',
+        "TEXT NOT NULL DEFAULT ''",
+      );
 
       _db.execute('''
         UPDATE local_transactions
@@ -5314,10 +5448,11 @@ class MonekoDatabase {
       throw ArgumentError('Local transactions require userId');
     }
 
-    final currency = (entry.currency?.trim().isNotEmpty == true
-            ? entry.currency!.trim()
-            : 'USD')
-        .toUpperCase();
+    final currency =
+        (entry.currency?.trim().isNotEmpty == true
+                ? entry.currency!.trim()
+                : 'USD')
+            .toUpperCase();
 
     if (preserveLocalPending &&
         syncStatus == localSyncStatusSynced &&
@@ -5476,8 +5611,8 @@ class MonekoDatabase {
         entry.analyticsCountsTowardIncome == null
             ? null
             : entry.analyticsCountsTowardIncome!
-                ? 1
-                : 0,
+            ? 1
+            : 0,
         entry.isRecurring ? 1 : 0,
         entry.providerRecurring ? 1 : 0,
         _encodeJsonMap(entry.recurrenceRuleJson),
@@ -5501,25 +5636,30 @@ class MonekoDatabase {
       // A wallet-scoped feed returns one direction. Both rows describe the same
       // recorded clock; synchronize an already-cached, non-pending counterpart.
       final separator = entry.id.lastIndexOf(':');
-      final pairedId = '${entry.id.substring(0, separator + 1)}'
+      final pairedId =
+          '${entry.id.substring(0, separator + 1)}'
           '${entry.id.endsWith(':in') ? 'out' : 'in'}';
-      final updatedAt =
-          entry.updatedAt == null ? null : _instant(entry.updatedAt!);
-      _db.execute('''
+      final updatedAt = entry.updatedAt == null
+          ? null
+          : _instant(entry.updatedAt!);
+      _db.execute(
+        '''
         UPDATE local_transactions
         SET date = ?, transfer_time = ?, updated_at = ?, local_updated_at = ?
         WHERE id = ? AND sync_status = ?
           AND (? IS NULL OR updated_at IS NULL OR ? >= updated_at)
-      ''', [
-        _dateOnly(entry.date),
-        entry.transferTime,
-        updatedAt,
-        _instant(DateTime.now().toUtc()),
-        pairedId,
-        localSyncStatusSynced,
-        updatedAt,
-        updatedAt,
-      ]);
+      ''',
+        [
+          _dateOnly(entry.date),
+          entry.transferTime,
+          updatedAt,
+          _instant(DateTime.now().toUtc()),
+          pairedId,
+          localSyncStatusSynced,
+          updatedAt,
+          updatedAt,
+        ],
+      );
     }
     return true;
   }
@@ -5566,8 +5706,9 @@ class MonekoDatabase {
     final entryUserId = entry.userId?.trim();
     // Tombstones belong to the signed-in actor's local scope, including when
     // a household admin deletes another member's transaction.
-    final userId =
-        actingUserId?.isNotEmpty == true ? actingUserId : entryUserId;
+    final userId = actingUserId?.isNotEmpty == true
+        ? actingUserId
+        : entryUserId;
     if (userId == null || userId.isEmpty) return;
     final now = _instant(DateTime.now().toUtc());
     _db.execute(
@@ -5636,8 +5777,9 @@ class MonekoDatabase {
       'currency': currencies == null ? query.currency?.toUpperCase() : null,
       'currencies': currencies,
       'category': query.category?.toLowerCase(),
-      'categories':
-          query.categories?.map((value) => value.toLowerCase()).toList(),
+      'categories': query.categories
+          ?.map((value) => value.toLowerCase())
+          .toList(),
       'accountId': query.accountId,
       'includeUnassignedAccount': query.includeUnassignedAccount,
       'type': query.type.toLowerCase(),
@@ -5724,9 +5866,10 @@ class MonekoDatabase {
       final isFinal = (row['analytics_is_final'] as int? ?? 1) == 1;
       final spendingMultiplier = isFinal
           ? (row['analytics_spending_multiplier'] as int? ??
-              (type == 'income' ? 0 : 1))
+                (type == 'income' ? 0 : 1))
           : 0;
-      final countsTowardIncome = isFinal &&
+      final countsTowardIncome =
+          isFinal &&
           ((row['analytics_counts_toward_income'] as int?) == 1 ||
               (row['analytics_counts_toward_income'] == null &&
                   type == 'income'));
@@ -5851,35 +5994,42 @@ class MonekoDatabase {
   }
 
   Map<String, Object?> _feedTraceIdentity(LocalTransactionsFeedQuery query) {
-    final fields =
-        Map<String, Object?>.from(jsonDecode(_feedCacheKey(query)) as Map);
+    final fields = Map<String, Object?>.from(
+      jsonDecode(_feedCacheKey(query)) as Map,
+    );
     final search = fields.remove('searchQuery');
-    return fields
-      ..addAll({
-        'searchFingerprint': search?.hashCode,
-        'revision': transactionRevision,
-        'pageSize': query.pageSize,
-        'cursor': query.cursor == null
-            ? null
-            : {
-                'id': query.cursor!.id,
-                'date': query.cursor!.date,
-                'createdAt': query.cursor!.createdAt,
-              },
-      });
+    return fields..addAll({
+      'searchFingerprint': search?.hashCode,
+      'revision': transactionRevision,
+      'pageSize': query.pageSize,
+      'cursor': query.cursor == null
+          ? null
+          : {
+              'id': query.cursor!.id,
+              'date': query.cursor!.date,
+              'createdAt': query.cursor!.createdAt,
+            },
+    });
   }
 
-  ResultSet _selectFeed(LocalTransactionsFeedQuery query, String readType,
-      String sql, List<Object?> arguments,
-      {String? syncStatus, bool? excludeWalletTransferFeedRows}) {
+  ResultSet _selectFeed(
+    LocalTransactionsFeedQuery query,
+    String readType,
+    String sql,
+    List<Object?> arguments, {
+    String? syncStatus,
+    bool? excludeWalletTransferFeedRows,
+  }) {
     if (!PerformanceTrace.enabled) return _db.select(sql, arguments);
     return PerformanceTrace.measureSync(
-        readType, () => _db.select(sql, arguments),
-        identity: () => _feedTraceIdentity(query)
-          ..addAll({
-            'syncStatus': syncStatus,
-            'excludeWalletTransferFeedRows': excludeWalletTransferFeedRows,
-          }));
+      readType,
+      () => _db.select(sql, arguments),
+      identity: () => _feedTraceIdentity(query)
+        ..addAll({
+          'syncStatus': syncStatus,
+          'excludeWalletTransferFeedRows': excludeWalletTransferFeedRows,
+        }),
+    );
   }
 
   void _notifyChanged() {
@@ -5916,14 +6066,17 @@ ExpenseEntry _entryFromTransactionRow(Row row) {
     breakdown: _decodeStringList(row['breakdown_json'] as String?),
     receiptImageUrl: row['receipt_image_url'] as String?,
     localReceiptImagePath: row['local_receipt_image_path'] as String?,
-    sharedMemberIds:
-        _decodeStringList(row['shared_member_ids_json'] as String?),
+    sharedMemberIds: _decodeStringList(
+      row['shared_member_ids_json'] as String?,
+    ),
     splitGroupId: row['split_group_id'] as String?,
     parentRecurringId: row['parent_recurring_id'] as String?,
-    scheduledOccurrenceDate:
-        _parseNullableDate(row['scheduled_occurrence_date'] as String?),
-    recurringConfirmedAt:
-        _parseNullableDate(row['recurring_confirmed_at'] as String?),
+    scheduledOccurrenceDate: _parseNullableDate(
+      row['scheduled_occurrence_date'] as String?,
+    ),
+    recurringConfirmedAt: _parseNullableDate(
+      row['recurring_confirmed_at'] as String?,
+    ),
     recurringConfirmationSource:
         row['recurring_confirmation_source'] as String?,
     bankAccountId: row['bank_account_id'] as String?,
@@ -6014,10 +6167,7 @@ DateTime? _parseNullableDate(String? value) {
 }
 
 class _LocalFeedFilter {
-  const _LocalFeedFilter({
-    required this.whereSql,
-    required this.args,
-  });
+  const _LocalFeedFilter({required this.whereSql, required this.args});
 
   final String whereSql;
   final List<Object?> args;
@@ -6088,9 +6238,11 @@ _LocalFeedFilter _localFeedFilter(
     localMutationStatusFailed,
   ];
 
-  final currencies = _normalizedCurrencyList(query.currencies) ??
+  final currencies =
+      _normalizedCurrencyList(query.currencies) ??
       _normalizedCurrencyList(
-          query.currency == null ? null : [query.currency!]);
+        query.currency == null ? null : [query.currency!],
+      );
   if (currencies != null && currencies.isNotEmpty) {
     conditions.add(
       'currency IN (${List.filled(currencies.length, '?').join(', ')})',
@@ -6201,10 +6353,7 @@ _LocalFeedFilter _localFeedFilter(
     ]);
   }
 
-  return _LocalFeedFilter(
-    whereSql: conditions.join(' AND '),
-    args: args,
-  );
+  return _LocalFeedFilter(whereSql: conditions.join(' AND '), args: args);
 }
 
 String? _normalizeTextFilter(String? value) {
@@ -6215,12 +6364,13 @@ String? _normalizeTextFilter(String? value) {
 
 List<String>? _normalizedCurrencyList(List<String>? values) {
   if (values == null) return null;
-  final normalized = values
-      .map((value) => value.trim().toUpperCase())
-      .where((value) => value.isNotEmpty)
-      .toSet()
-      .toList()
-    ..sort();
+  final normalized =
+      values
+          .map((value) => value.trim().toUpperCase())
+          .where((value) => value.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
   return normalized.isEmpty ? null : normalized;
 }
 
@@ -6253,8 +6403,9 @@ Map<DateTime, int> _bucketMapFromRows(ResultSet rows) {
     if (bucket == null || bucket.isEmpty) continue;
     final parsed = DateTime.tryParse(bucket);
     if (parsed == null) continue;
-    buckets[DateTime(parsed.year, parsed.month, parsed.day)] =
-        _rowInt(row['amount_cents']);
+    buckets[DateTime(parsed.year, parsed.month, parsed.day)] = _rowInt(
+      row['amount_cents'],
+    );
   }
   return buckets;
 }
