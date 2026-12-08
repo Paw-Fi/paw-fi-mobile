@@ -332,7 +332,7 @@ UserCategoryRemapPreference? _userCategoryRemapFromRow(
   final toCategory = _normalizeCategoryName(
     row['to_category_name']?.toString() ?? '',
   );
-  if (!_isValidCategoryRemap(
+  if (!canSaveCategoryRemap(
     fromCategory: fromCategory,
     toCategory: toCategory,
     transactionType: transactionType,
@@ -642,24 +642,42 @@ Future<bool> renameUserCustomCategory({
   return true;
 }
 
+enum CategoryRemapSaveStatus { synced, queued, failed }
+
 Future<bool> saveUserCategoryRemapPreference({
   required WidgetRef ref,
   required String fromCategory,
   required String toCategory,
   required String transactionType,
 }) async {
-  final user = ref.read(authProvider);
-  if (user.uid.isEmpty) return false;
+  return await saveUserCategoryRemapWithStatus(
+        ref: ref,
+        fromCategory: fromCategory,
+        toCategory: toCategory,
+        transactionType: transactionType,
+      ) !=
+      CategoryRemapSaveStatus.failed;
+}
+
+Future<CategoryRemapSaveStatus> saveUserCategoryRemapWithStatus({
+  required WidgetRef ref,
+  required String fromCategory,
+  required String toCategory,
+  required String transactionType,
+}) async {
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final user = container.read(authProvider);
+  if (user.uid.isEmpty) return CategoryRemapSaveStatus.failed;
 
   final fromNormalized = _normalizeCategoryName(fromCategory);
   final toNormalized = _normalizeCategoryName(toCategory);
   final typeNormalized = _normalizeCategoryName(transactionType);
-  if (!_isValidCategoryRemap(
+  if (!canSaveCategoryRemap(
     fromCategory: fromNormalized,
     toCategory: toNormalized,
     transactionType: typeNormalized,
   )) {
-    return false;
+    return CategoryRemapSaveStatus.failed;
   }
 
   final clientMutationId = _categoryRemapClientMutationId(
@@ -668,8 +686,15 @@ Future<bool> saveUserCategoryRemapPreference({
     fromCategory: fromNormalized,
   );
 
+  void refreshRemaps() {
+    if (container.read(authProvider).uid == user.uid) {
+      container.invalidate(userCategoryRemapsProvider);
+    }
+  }
+
+  MonekoDatabase database;
   try {
-    final database = await ref.read(localDatabaseProvider.future);
+    database = await container.read(localDatabaseProvider.future);
     await database.saveCategoryRemapPreference(
       userId: user.uid,
       fromCategory: fromNormalized,
@@ -677,33 +702,42 @@ Future<bool> saveUserCategoryRemapPreference({
       transactionType: typeNormalized,
       clientMutationId: clientMutationId,
     );
-
-    try {
-      final synced = await saveUserCategoryRemapPreferenceForUser(
-        userId: user.uid,
-        fromCategory: fromNormalized,
-        toCategory: toNormalized,
-        transactionType: typeNormalized,
-      );
-      if (synced) {
-        await database.markMutationSynced(clientMutationId);
-      }
-    } catch (_) {
-      // The local row and outbox entry already preserve the preference.
-    }
-
-    ref.invalidate(userCategoryRemapsProvider);
-    return true;
   } catch (_) {
+    if (container.read(authProvider).uid != user.uid) {
+      return CategoryRemapSaveStatus.failed;
+    }
     final saved = await saveUserCategoryRemapPreferenceForUser(
       userId: user.uid,
       fromCategory: fromNormalized,
       toCategory: toNormalized,
       transactionType: typeNormalized,
     );
-    if (saved) ref.invalidate(userCategoryRemapsProvider);
-    return saved;
+    if (saved) refreshRemaps();
+    return saved
+        ? CategoryRemapSaveStatus.synced
+        : CategoryRemapSaveStatus.failed;
   }
+
+  if (container.read(authProvider).uid != user.uid) {
+    return CategoryRemapSaveStatus.queued;
+  }
+  final saved = await saveUserCategoryRemapPreferenceForUser(
+    userId: user.uid,
+    fromCategory: fromNormalized,
+    toCategory: toNormalized,
+    transactionType: typeNormalized,
+  );
+  if (saved) {
+    try {
+      await database.markMutationSynced(clientMutationId);
+    } catch (_) {
+      // The remote write succeeded; an unreconciled local intent can retry.
+    }
+  }
+  refreshRemaps();
+  return saved
+      ? CategoryRemapSaveStatus.synced
+      : CategoryRemapSaveStatus.queued;
 }
 
 Future<bool> deleteUserCategoryRemapPreference({
@@ -771,7 +805,7 @@ String _categoryRemapClientMutationId({
   return 'mobile:category_remap_$entity';
 }
 
-bool _isValidCategoryRemap({
+bool canSaveCategoryRemap({
   required String fromCategory,
   required String toCategory,
   required String transactionType,
@@ -841,7 +875,7 @@ Future<bool> saveUserCategoryRemapPreferenceForUser({
   final toNormalized = _normalizeCategoryName(toCategory);
   final typeNormalized = _normalizeCategoryName(transactionType);
 
-  if (!_isValidCategoryRemap(
+  if (!canSaveCategoryRemap(
     fromCategory: fromNormalized,
     toCategory: toNormalized,
     transactionType: typeNormalized,
@@ -907,7 +941,7 @@ Future<void> syncUserCategoryRemapsFromSupabase(
     final toCategory = _normalizeCategoryName(
       row['to_category_name']?.toString() ?? '',
     );
-    if (!_isValidCategoryRemap(
+    if (!canSaveCategoryRemap(
       fromCategory: fromCategory,
       toCategory: toCategory,
       transactionType: transactionType,
