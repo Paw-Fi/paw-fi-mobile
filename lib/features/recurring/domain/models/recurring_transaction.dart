@@ -59,6 +59,7 @@ class RecurringTransaction {
   final bool? analyticsCountsTowardIncome;
   final DateTime? serverNextOccurrenceDate;
   final bool? hasHistory;
+  final int? scheduledElapsed;
   final DateTime? serverLatestActionableOccurrenceDate;
 
   RecurringTransaction({
@@ -94,6 +95,7 @@ class RecurringTransaction {
     this.analyticsCountsTowardIncome,
     this.serverNextOccurrenceDate,
     this.hasHistory,
+    this.scheduledElapsed,
     this.serverLatestActionableOccurrenceDate,
   });
 
@@ -216,6 +218,7 @@ class RecurringTransaction {
         json['next_occurrence_date'],
       ),
       hasHistory: json['has_history'] as bool?,
+      scheduledElapsed: (json['scheduled_elapsed'] as num?)?.toInt(),
       serverLatestActionableOccurrenceDate: _parseRecurrenceCalendarDate(
         json['latest_actionable_occurrence_date'],
       ),
@@ -310,6 +313,7 @@ class RecurringTransaction {
           ? null
           : formatDateOnlyYmd(serverNextOccurrenceDate!),
       if (hasHistory != null) 'has_history': hasHistory,
+      if (scheduledElapsed != null) 'scheduled_elapsed': scheduledElapsed,
       'latest_actionable_occurrence_date':
           serverLatestActionableOccurrenceDate == null
           ? null
@@ -392,6 +396,7 @@ class RecurringTransaction {
           ? null
           : serverNextOccurrenceDate ?? this.serverNextOccurrenceDate,
       hasHistory: hasHistory,
+      scheduledElapsed: scheduledElapsed,
       serverLatestActionableOccurrenceDate:
           clearServerLatestActionableOccurrenceDate
           ? null
@@ -495,26 +500,28 @@ class RecurringTransaction {
         final anchorDay = dateOnly(anchor);
         final referenceDay = dateOnly(reference);
 
-        final daysBetween = referenceDay.difference(anchorDay).inDays;
+        final daysBetween = calendarDaysBetween(anchorDay, referenceDay);
         final alignedDays = (daysBetween ~/ intervalDays) * intervalDays;
-        var candidate = anchor.add(Duration(days: alignedDays));
+        var candidate = addCalendarDays(anchor, alignedDays);
         if (!candidate.isAfter(reference)) {
-          candidate = candidate.add(Duration(days: intervalDays));
+          candidate = addCalendarDays(candidate, intervalDays);
         }
         return nextNonExcluded(candidate);
 
       case 'weekly':
+      case 'semi_monthly':
         final configuredInterval = rule.interval ?? 1;
         final intervalWeeks = configuredInterval > 0 ? configuredInterval : 1;
-        final intervalDays = intervalWeeks * 7;
+        final intervalDays =
+            intervalWeeks * (rule.frequency == 'semi_monthly' ? 15 : 7);
         final anchorDay = dateOnly(anchor);
         final referenceDay = dateOnly(reference);
 
-        final daysBetween = referenceDay.difference(anchorDay).inDays;
+        final daysBetween = calendarDaysBetween(anchorDay, referenceDay);
         final alignedDays = (daysBetween ~/ intervalDays) * intervalDays;
-        var candidate = anchor.add(Duration(days: alignedDays));
+        var candidate = addCalendarDays(anchor, alignedDays);
         if (!candidate.isAfter(reference)) {
-          candidate = candidate.add(Duration(days: intervalDays));
+          candidate = addCalendarDays(candidate, intervalDays);
         }
         return nextNonExcluded(candidate);
 
@@ -523,11 +530,11 @@ class RecurringTransaction {
         final anchorDay = dateOnly(anchor);
         final referenceDay = dateOnly(reference);
 
-        final daysBetween = referenceDay.difference(anchorDay).inDays;
+        final daysBetween = calendarDaysBetween(anchorDay, referenceDay);
         final alignedDays = (daysBetween ~/ intervalDays) * intervalDays;
-        var candidate = anchor.add(Duration(days: alignedDays));
+        var candidate = addCalendarDays(anchor, alignedDays);
         if (!candidate.isAfter(reference)) {
-          candidate = candidate.add(const Duration(days: intervalDays));
+          candidate = addCalendarDays(candidate, intervalDays);
         }
         return nextNonExcluded(candidate);
 
@@ -770,6 +777,7 @@ class RecurrenceRule {
     final days = switch (frequency) {
       'daily' => periods,
       'weekly' when periods <= 521722 => periods * 7,
+      'semi_monthly' when periods <= 243471 => periods * 15,
       'biweekly' => steps * 14,
       _ => -1,
     };
@@ -924,6 +932,23 @@ class RecurrenceRule {
     );
   }
 }
+
+int calendarDaysBetween(DateTime start, DateTime end) => DateTime.utc(
+  end.year,
+  end.month,
+  end.day,
+).difference(DateTime.utc(start.year, start.month, start.day)).inDays;
+
+DateTime addCalendarDays(DateTime value, int days) => DateTime(
+  value.year,
+  value.month,
+  value.day + days,
+  value.hour,
+  value.minute,
+  value.second,
+  value.millisecond,
+  value.microsecond,
+);
 
 /// Attachment model for transaction documentation
 class Attachment {

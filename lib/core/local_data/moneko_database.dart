@@ -4179,6 +4179,70 @@ class MonekoDatabase {
     );
   }
 
+  /// Never replace an unresolved completion that the server might have seen.
+  /// After undo, a deliberate second completion must have a fresh receipt ID.
+  Future<LocalMutationOutboxData> enqueueReminderCompletion({
+    required String actorId,
+    required String seriesId,
+    required String scheduledDate,
+    required String completionDate,
+    required String notes,
+    required String requestId,
+  }) async {
+    late final LocalMutationOutboxData mutation;
+    _runInTransaction(() {
+      final pending = _db.select(
+        '''
+        SELECT * FROM local_mutation_outbox
+        WHERE entity_type = 'recurring_occurrence' AND entity_id = ?
+          AND operation = 'invoke_function' AND status IN (?, ?, ?)
+          AND json_extract(payload_json, '\$.userId') = ?
+          AND json_extract(payload_json, '\$.functionName') = 'recurring-lifecycle'
+          AND json_extract(payload_json, '\$.requestBody.operation') = 'completeReminder'
+          AND json_extract(payload_json, '\$.requestBody.scheduledOccurrenceDate') = ?
+        ORDER BY id LIMIT 1
+      ''',
+        [
+          seriesId,
+          localMutationStatusQueued,
+          localMutationStatusFailed,
+          localMutationStatusSyncing,
+          actorId,
+          scheduledDate,
+        ],
+      );
+      if (pending.isNotEmpty) {
+        mutation = _mutationFromRow(pending.first);
+        return;
+      }
+      _enqueueMutationRow(
+        clientMutationId: requestId,
+        entityType: 'recurring_occurrence',
+        entityId: seriesId,
+        operation: 'invoke_function',
+        payload: {
+          'userId': actorId,
+          'functionName': 'recurring-lifecycle',
+          'requestBody': {
+            'operation': 'completeReminder',
+            'recurringId': seriesId,
+            'scheduledOccurrenceDate': scheduledDate,
+            'completionDate': completionDate,
+            'notes': notes,
+            'idempotencyKey': requestId,
+          },
+        },
+      );
+      mutation = _mutationFromRow(
+        _db.select(
+          'SELECT * FROM local_mutation_outbox WHERE client_mutation_id = ?',
+          [requestId],
+        ).single,
+      );
+    });
+    return mutation;
+  }
+
   /// Build a replacement against the exact durable occupant of this slot.
   /// A concurrent editor cannot lose another Pocket's pending change between
   /// reading the preceding intent and writing its replacement.

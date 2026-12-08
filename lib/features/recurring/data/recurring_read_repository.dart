@@ -24,7 +24,19 @@ class SupabaseRecurringReadRemoteDataSource
     String functionName, {
     required Map<String, dynamic> body,
   }) async {
-    final response = await _client.functions.invoke(functionName, body: body);
+    final actor = body['userId'];
+    final session = _client.auth.currentSession;
+    if (actor is! String || session == null || session.user.id != actor) {
+      throw const RecurringReadException('The active account changed');
+    }
+    final response = await _client.functions.invoke(
+      functionName,
+      body: body,
+      headers: {'Authorization': 'Bearer ${session.accessToken}'},
+    );
+    if (_client.auth.currentSession?.user.id != actor) {
+      throw const RecurringReadException('The active account changed');
+    }
     return response.data;
   }
 }

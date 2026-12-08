@@ -184,7 +184,10 @@ void main() {
         await tester.ensureVisible(reminder);
         await tester.tap(reminder);
         await tester.pumpAndSettle();
-        expect(find.text('Meter reading sent'), findsOneWidget);
+        expect(
+          find.widgetWithText(TextField, 'Meter reading sent'),
+          findsOneWidget,
+        );
         expect(find.text('Wallet'), findsNothing);
         final undo = find.text('Unconfirm payment');
         await tester.ensureVisible(undo);

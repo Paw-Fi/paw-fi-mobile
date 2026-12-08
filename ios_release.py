@@ -372,7 +372,7 @@ def main():
         "--clean", action="store_true", help="Explicitly run flutter clean first"
     )
     parser.add_argument(
-        "--ios-only", action="store_true", help="Skip Android APK and App Bundle"
+        "--ios-only", action="store_true", help="Skip Android App Bundle"
     )
     parser.add_argument(
         "--android", action="store_true", help="Also build Android (default)"
@@ -527,7 +527,6 @@ def execute(args, logs, work, lock_fd):
         pending.unlink()
     if not archive_arg and not args.ios_only:
         for artifact, label, relative_path in (
-            ("apk", "Android APK", "flutter-apk/app-release.apk"),
             (
                 "appbundle",
                 "Android App Bundle (Google Play)",

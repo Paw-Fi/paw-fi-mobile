@@ -74,6 +74,19 @@ extension RecurrencePickerL10nX on AppLocalizations {
   String recurrenceYearsUnit(int count) => count == 1 ? 'year' : 'years';
 }
 
+/// English fallback until the recurring lifecycle strings are exported.
+extension RecurringLifecycleL10n on AppLocalizations {
+  String get recurringStopSchedule => 'Stop recurring schedule';
+  String get recurringReplaceSchedule => 'Replace future schedule';
+  String get recurringStoppedSchedule => 'Schedule stopped';
+  String get recurringStopScheduleDescription =>
+      'Stopping keeps your history and any occurrences already due.';
+  String get recurringScheduledOccurrences => 'Scheduled occurrences';
+  String get recurringStopAfterCount => 'After a number of occurrences';
+  String get recurringSeparateConversion =>
+      'Save other schedule changes before changing the reminder type.';
+}
+
 /// English fallback until these translation-catalog entries are exported.
 extension WalletDebtL10nX on AppLocalizations {
   String get walletRemainingDebt => 'Remaining debt';

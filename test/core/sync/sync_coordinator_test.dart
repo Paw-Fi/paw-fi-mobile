@@ -11,6 +11,33 @@ String _settlementSnapshotToken(String character) =>
     'v1:${List<String>.filled(64, character).join()}';
 
 void main() {
+  test(
+    'reminder completion keeps the sent payload until resolved, then permits a new intent',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      Future<LocalMutationOutboxData> enqueue(String key, String notes) =>
+          database.enqueueReminderCompletion(
+            actorId: 'owner',
+            seriesId: 'series',
+            scheduledDate: '2026-12-01',
+            completionDate: '2026-12-02',
+            notes: notes,
+            requestId: key,
+          );
+
+      final first = await enqueue('first', 'Originally sent');
+      await database.markMutationSyncing(first.clientMutationId);
+      final retried = await enqueue('second', 'Changed note');
+      expect(retried.clientMutationId, first.clientMutationId);
+      expect(retried.payloadJson, first.payloadJson);
+      expect(retried.status, localMutationStatusSyncing);
+      await database.markMutationSynced(first.clientMutationId);
+      final later = await enqueue('third', 'Completed again');
+      expect(later.clientMutationId, 'third');
+      expect(later.payloadJson, contains('Completed again'));
+    },
+  );
   late MonekoDatabase database;
 
   setUp(() {

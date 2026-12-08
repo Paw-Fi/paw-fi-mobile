@@ -85,7 +85,8 @@ final mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
           final operation = _mapValue(payload['requestBody'])?['operation'];
           if (operation == 'convertReminder' ||
               operation == 'stop' ||
-              operation == 'setCount') {
+              operation == 'setCount' ||
+              operation == 'stopAndReplace') {
             final scope = payload['householdId']?.toString();
             unawaited(
               ref
@@ -504,8 +505,12 @@ Future<void> _dispatchMobileMutation(
     case 'invoke_function':
       final functionName = payload['functionName']?.toString();
       final requestBody = _mapValue(payload['requestBody']);
-      if (functionName == 'recurring-lifecycle' &&
-          payload['userId'] != ref.read(authProvider).uid) {
+      final isLifecycle = functionName == 'recurring-lifecycle';
+      final session = isLifecycle ? supabase.auth.currentSession : null;
+      if (isLifecycle &&
+          (session == null ||
+              session.user.id != payload['userId'] ||
+              session.user.id != ref.read(authProvider).uid)) {
         throw const DeferredLocalMutationException();
       }
       final transferId = requestBody?['transferId']?.toString();
@@ -517,7 +522,30 @@ Future<void> _dispatchMobileMutation(
       final responseBody = await _invokeMutationFunction(
         functionName,
         requestBody,
+        accessToken: session?.accessToken,
       );
+      final lifecycleOperation = requestBody?['operation'];
+      if (session != null &&
+          const {
+            'convertReminder',
+            'stop',
+            'setCount',
+            'stopAndReplace',
+          }.contains(lifecycleOperation)) {
+        // Persist a fresh authorized read, not a possibly historical replay receipt.
+        final replacementId = _mapValue(
+          responseBody['data'],
+        )?['replacement_series_id'];
+        await _cacheRecurringLifecycleSeries(
+          database,
+          actor: session.user.id,
+          token: session.accessToken,
+          seriesIds: {
+            mutation.entityId,
+            if (replacementId is String) replacementId,
+          },
+        );
+      }
       if (mutation.entityType == 'wallet') {
         await _reconcileSyncedWalletMutation(
           ref,
@@ -743,6 +771,45 @@ void _publishRecurringMutationSurfaces(Ref ref) {
   ref.invalidate(pocketsProvider);
   ref.invalidate(pocketDetailsProvider);
   ref.invalidate(currencyTransactionCountsProvider);
+}
+
+Future<void> _cacheRecurringLifecycleSeries(
+  MonekoDatabase database, {
+  required String actor,
+  required String token,
+  required Set<String> seriesIds,
+}) async {
+  final snapshots = <ExpenseEntry>[];
+  for (final id in seriesIds) {
+    final response = await supabase.functions
+        .invoke(
+          'recurring-read',
+          body: {'operation': 'getSeries', 'userId': actor, 'recurringId': id},
+          headers: {'Authorization': 'Bearer $token'},
+        )
+        .timeout(const Duration(seconds: 30));
+    final body = _mapValue(response.data);
+    final row = _mapValue(body?['data']);
+    if (body?['success'] != true ||
+        row == null ||
+        row['id'] != id ||
+        row['is_recurring'] != true) {
+      throw StateError(
+        'Recurring lifecycle reconciliation returned an invalid series',
+      );
+    }
+    final canonical = ExpenseEntry.fromJson(row);
+    final previous = await database.getTransactionByIdOrClientRecordId(id);
+    if (previous?.updatedAt != null &&
+        (canonical.updatedAt == null ||
+            previous!.updatedAt!.isAfter(canonical.updatedAt!)))
+      continue;
+    snapshots.add(canonical);
+  }
+  if (supabase.auth.currentSession?.user.id != actor) {
+    throw const DeferredLocalMutationException();
+  }
+  await database.upsertTransactions(snapshots);
 }
 
 Future<void> _reconcileSyncedWalletMutation(
@@ -1107,6 +1174,7 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
   String? functionName,
   Map<String, dynamic>? body, {
   String? aiCaptureId,
+  String? accessToken,
 }) async {
   final isAiCapture = aiCaptureId != null;
   if (functionName == null || functionName.isEmpty) {
@@ -1130,16 +1198,23 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     if (isAiCapture) {
       logAiCaptureStage('save_request_$functionName', captureId: aiCaptureId);
     }
-    final request = supabase.functions.invoke(functionName, body: body);
+    final request = supabase.functions.invoke(
+      functionName,
+      body: body,
+      headers: accessToken == null
+          ? null
+          : {'Authorization': 'Bearer $accessToken'},
+    );
     final isKeyedCreate =
         (functionName == 'save-expense' || functionName == 'save-income') &&
         body['idempotencyKey'] is String &&
         (body['idempotencyKey'] as String).isNotEmpty;
     // A lost response must not strand the shared drainer. Keyed saves can
     // safely retry even if the original request eventually commits.
-    final response = await (isKeyedCreate
-        ? request.timeout(const Duration(seconds: 60))
-        : request);
+    final response =
+        await (isKeyedCreate || functionName == 'recurring-lifecycle'
+            ? request.timeout(const Duration(seconds: 60))
+            : request);
     responseBody = _mapValue(response.data);
     if (isAiCapture) {
       logAiCaptureStage(

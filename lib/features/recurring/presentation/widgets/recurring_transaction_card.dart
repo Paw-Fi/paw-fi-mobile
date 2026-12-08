@@ -61,6 +61,7 @@ class RecurringTransactionCard extends StatelessWidget {
   final VoidCallback? onDelete;
   final bool showCurrencyFlag;
   final bool grouped;
+  final bool isPending;
 
   const RecurringTransactionCard({
     super.key,
@@ -71,6 +72,7 @@ class RecurringTransactionCard extends StatelessWidget {
     this.onDelete,
     this.showCurrencyFlag = false,
     this.grouped = false,
+    this.isPending = false,
   });
 
   @override
@@ -84,8 +86,9 @@ class RecurringTransactionCard extends StatelessWidget {
       transaction.category,
     );
 
-    final nextOccurrence =
-        nextOccurrenceDate ?? transaction.getNextOccurrence(DateTime.now());
+    final nextOccurrence = transaction.isActive
+        ? nextOccurrenceDate ?? transaction.getNextSkippableOccurrence()
+        : null;
 
     // Format amount
     final sign = isIncome ? '+' : '-';
@@ -94,10 +97,11 @@ class RecurringTransactionCard extends StatelessWidget {
     final localizedNumber = formatLocalizedNumber(context, normalizedAmount);
     final currencySymbol = resolveCurrencySymbol(transaction.currency);
     final amountText = transaction.recurrenceRule?.isReminder == true
-        ? 'Reminder'
+        ? context.l10n.reminder
         : '$sign$currencySymbol$localizedNumber';
 
     final canConfirm =
+        !isPending &&
         transaction.isManuallyConfirmable &&
         latestActionableOccurrenceDate != null;
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
@@ -148,7 +152,13 @@ class RecurringTransactionCard extends StatelessWidget {
             const SizedBox(width: 4),
             Flexible(
               child: Text(
-                formatLocalizedDate(context, nextOccurrence),
+                isPending
+                    ? context.l10n.pending
+                    : nextOccurrence == null
+                    ? transaction.recurrenceRule?.stoppedAt == null
+                          ? context.l10n.ended
+                          : context.l10n.recurringStoppedSchedule
+                    : formatLocalizedDate(context, nextOccurrence),
                 style: TextStyle(
                   color: colorScheme.mutedForeground,
                   fontSize: 11,
@@ -172,23 +182,25 @@ class RecurringTransactionCard extends StatelessWidget {
         margin: grouped ? EdgeInsets.zero : const EdgeInsets.only(bottom: 8),
         child: Slidable(
           key: ValueKey(transaction.id),
-          endActionPane: ActionPane(
-            motion: const ScrollMotion(),
-            extentRatio: 0.22,
-            children: [
-              SlidableAction(
-                onPressed: (_) async {
-                  if (onDelete != null) {
-                    onDelete!();
-                  }
-                },
-                backgroundColor: colorScheme.destructive,
-                foregroundColor: colorScheme.onError,
-                icon: Icons.delete,
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ],
-          ),
+          endActionPane: onDelete == null || isPending
+              ? null
+              : ActionPane(
+                  motion: const ScrollMotion(),
+                  extentRatio: 0.22,
+                  children: [
+                    SlidableAction(
+                      onPressed: (_) async {
+                        if (onDelete != null) {
+                          onDelete!();
+                        }
+                      },
+                      backgroundColor: colorScheme.destructive,
+                      foregroundColor: colorScheme.onError,
+                      icon: Icons.delete,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ],
+                ),
           child: Container(
             decoration: grouped
                 ? null
@@ -318,7 +330,10 @@ class RecurringTransactionCard extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                context.l10n.ended.toUpperCase(),
+                                (transaction.recurrenceRule?.stoppedAt == null
+                                        ? context.l10n.ended
+                                        : context.l10n.recurringStoppedSchedule)
+                                    .toUpperCase(),
                                 style: TextStyle(
                                   color: colorScheme.mutedForeground,
                                   fontSize: 9,

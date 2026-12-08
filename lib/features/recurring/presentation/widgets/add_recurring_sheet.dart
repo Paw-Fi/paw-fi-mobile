@@ -182,8 +182,11 @@ class AddRecurringSheet extends HookConsumerWidget {
       existingTransaction?.recurrenceRule?.frequency ?? 'monthly',
     );
     final selectedDueTime = useState<String?>(
-      existingTransaction?.recurrenceRule?.dueTime ??
-          (selectedFrequency.value == 'daily' ? '09:00:00' : null),
+      isEditing
+          ? existingTransaction?.recurrenceRule?.dueTime
+          : selectedFrequency.value == 'daily'
+          ? '09:00:00'
+          : null,
     );
 
     // Default currency:
@@ -875,10 +878,9 @@ class AddRecurringSheet extends HookConsumerWidget {
     Future<void> handleStop() async {
       final confirmed = await MonekoAlertDialog.show(
         context: context,
-        title: 'Stop recurring schedule',
-        description:
-            'Stopping keeps your history and any occurrences already due.',
-        confirmLabel: 'Stop recurring schedule',
+        title: context.l10n.recurringStopSchedule,
+        description: context.l10n.recurringStopScheduleDescription,
+        confirmLabel: context.l10n.recurringStopSchedule,
         cancelLabel: context.l10n.cancel,
         isDestructive: true,
       );
@@ -892,7 +894,7 @@ class AddRecurringSheet extends HookConsumerWidget {
       if (revision == null) return;
       final count = await MonekoBottomSheet.show<int>(
         context: context,
-        title: 'Scheduled occurrences',
+        title: context.l10n.recurringScheduledOccurrences,
         builder: (_) => _RecurringCountEditor(initialCount: savedCount),
       );
       if (context.mounted && count != null) {
@@ -902,6 +904,54 @@ class AddRecurringSheet extends HookConsumerWidget {
           'expectedUpdatedAt': revision.toUtc().toIso8601String(),
         });
       }
+    }
+
+    Future<void> handleReplaceSchedule() async {
+      final series = existingTransaction;
+      final revision = series?.updatedAt;
+      if (series == null || revision == null) return;
+      final rule = series.recurrenceRule;
+      final cadence = await showRecurrencePicker(
+        context: context,
+        currentFrequency: rule?.frequency ?? 'monthly',
+        currentInterval: rule?.interval,
+      );
+      if (cadence == null || !context.mounted) return;
+      final today = effectiveToday(
+        preferredTimezone: ref
+            .read(analyticsProvider)
+            .contact
+            ?.preferredTimezone,
+      );
+      final firstDay = DateTime(today.year, today.month, today.day + 1);
+      final lastDay = rule?.endDate ?? DateTime(today.year + 10, 12, 31);
+      if (lastDay.isBefore(firstDay)) {
+        AppToast.error(context, context.l10n.recurringOccurrenceNotAvailable);
+        return;
+      }
+      final start = await showTransactionDatePicker(
+        context: context,
+        currentDate: firstDay,
+        firstDate: firstDay,
+        lastDate: lastDay,
+      );
+      if (start == null || !context.mounted) return;
+      final confirmation = await MonekoAlertDialog.show(
+        context: context,
+        title: context.l10n.recurringReplaceSchedule,
+        description:
+            '${formatLocalizedDate(context, start)} · ${context.l10n.recurringStopScheduleDescription}',
+        confirmLabel: context.l10n.recurringReplaceSchedule,
+        cancelLabel: context.l10n.cancel,
+      );
+      if (!context.mounted || confirmation?.confirmed != true) return;
+      await queueSeriesLifecycle({
+        'operation': 'stopAndReplace',
+        'startDate': formatDateOnlyYmd(start),
+        'frequency': cadence.frequency,
+        'interval': cadence.frequency == 'biweekly' ? 1 : cadence.interval ?? 1,
+        'expectedUpdatedAt': revision.toUtc().toIso8601String(),
+      });
     }
 
     Future<void> handleSave() async {
@@ -963,52 +1013,39 @@ class AddRecurringSheet extends HookConsumerWidget {
       if (series != null &&
           isRecurringReminder.value !=
               (series.recurrenceRule?.isReminder == true)) {
-        final userId = ref.read(authProvider).uid;
-        if (!conversionAllowed || userId.isEmpty || isLoading.value) return;
-        isLoading.value = true;
-        try {
-          final db = await ref.read(localDatabaseProvider.future);
-          if (!context.mounted || ref.read(authProvider).uid != userId) return;
-          final requestId =
-              'convert:${series.id}:${DateTime.now().microsecondsSinceEpoch}';
-          await db.enqueueMutation(
-            clientMutationId: requestId,
-            entityType: 'recurring_occurrence',
-            entityId: series.id,
-            operation: 'invoke_function',
-            payload: {
-              'userId': userId,
-              'householdId': series.householdId,
-              'functionName': 'recurring-lifecycle',
-              'requestBody': {
-                'operation': 'convertReminder',
-                'recurringId': series.id,
-                'isReminder': isRecurringReminder.value,
-                'amountCents': amountCents,
-                if (!isRecurringReminder.value) ...{
-                  'category': selectedCategory.value,
-                  'currency': selectedCurrency.value,
-                  'accountId': selectedFinancialAccountId.value,
-                },
-                'expectedUpdatedAt': series.updatedAt!
-                    .toUtc()
-                    .toIso8601String(),
-                'idempotencyKey': requestId,
-              },
-            },
-          );
-          if (!context.mounted) return;
-          scheduleMobileOutboxDrain(
-            ProviderScope.containerOf(context, listen: false),
-          );
-          ref.read(recurringReadRefreshSignalProvider.notifier).state++;
-          Navigator.of(context).pop(true);
-        } catch (_) {
-          if (context.mounted)
-            AppToast.error(context, 'Unable to queue the recurring change.');
-        } finally {
-          if (context.mounted) isLoading.value = false;
+        if (!conversionAllowed || series.recurrenceRule?.stoppedAt != null)
+          return;
+        final rule = series.recurrenceRule;
+        final end = hasEndDate.value ? endDate.value : null;
+        final changesOtherFields =
+            walletScopeHouseholdId != series.householdId ||
+            !DateUtils.isSameDay(startDate.value, series.date) ||
+            !DateUtils.isSameDay(end, rule?.endDate) ||
+            selectedFrequency.value != (rule?.frequency ?? 'monthly') ||
+            (customInterval.value ?? 1) != (rule?.interval ?? 1) ||
+            selectedDueTime.value != rule?.dueTime ||
+            descriptionController.text.trim() !=
+                (series.description ?? '').trim() ||
+            merchantController.text.trim() != (series.merchant ?? '').trim() ||
+            hasReminder.value != (rule?.reminderEnabled ?? false) ||
+            (hasReminder.value &&
+                (reminderValue.value != rule?.reminderValue ||
+                    reminderUnit.value != rule?.reminderUnit));
+        if (changesOtherFields) {
+          AppToast.error(context, context.l10n.recurringSeparateConversion);
+          return;
         }
+        await queueSeriesLifecycle({
+          'operation': 'convertReminder',
+          'isReminder': isRecurringReminder.value,
+          'amountCents': amountCents,
+          if (!isRecurringReminder.value) ...{
+            'category': selectedCategory.value,
+            'currency': selectedCurrency.value,
+            'accountId': selectedFinancialAccountId.value,
+          },
+          'expectedUpdatedAt': series.updatedAt!.toUtc().toIso8601String(),
+        });
         return;
       }
 
@@ -2281,9 +2318,11 @@ class AddRecurringSheet extends HookConsumerWidget {
                                     padding: const EdgeInsets.all(16),
                                     child: Row(
                                       children: [
-                                        const Expanded(
+                                        Expanded(
                                           child: Text(
-                                            'After a number of occurrences',
+                                            context
+                                                .l10n
+                                                .recurringStopAfterCount,
                                           ),
                                         ),
                                         AdaptiveSwitch(
@@ -2303,9 +2342,23 @@ class AddRecurringSheet extends HookConsumerWidget {
                                       controller: countController,
                                       readOnly: savedCount != null,
                                       keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Scheduled occurrences',
+                                      decoration: InputDecoration(
+                                        labelText: context
+                                            .l10n
+                                            .recurringScheduledOccurrences,
                                       ),
+                                    ),
+                                  ),
+                                if (savedCount != null &&
+                                    existingTransaction?.scheduledElapsed !=
+                                        null)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 8,
+                                    ),
+                                    child: Text(
+                                      '${context.l10n.recurringScheduledOccurrences}: ${existingTransaction!.scheduledElapsed} / $savedCount',
                                     ),
                                   ),
                                 if (!useCount.value)
@@ -2719,14 +2772,36 @@ class AddRecurringSheet extends HookConsumerWidget {
                                   onPressed: lifecyclePending || isLoading.value
                                       ? null
                                       : handleCountChange,
-                                  child: const Text('Scheduled occurrences'),
+                                  child: Text(
+                                    context.l10n.recurringScheduledOccurrences,
+                                  ),
+                                ),
+                              if (existingTransaction case final series?
+                                  when series.updatedAt != null &&
+                                      series.isActive &&
+                                      series.amount > 0 &&
+                                      series.splitGroupId == null &&
+                                      !series.providerRecurring &&
+                                      series.bankAccountId == null &&
+                                      series.recurrenceRule?.occurrenceCount ==
+                                          null &&
+                                      series.recurrenceRule?.isReminder != true)
+                                PrimaryAdaptiveButton(
+                                  onPressed: lifecyclePending || isLoading.value
+                                      ? null
+                                      : handleReplaceSchedule,
+                                  child: Text(
+                                    context.l10n.recurringReplaceSchedule,
+                                  ),
                                 ),
                               if (existingTransaction?.isActive == true)
                                 DestructiveAdaptiveButton(
                                   onPressed: lifecyclePending || isLoading.value
                                       ? null
                                       : handleStop,
-                                  child: const Text('Stop recurring schedule'),
+                                  child: Text(
+                                    context.l10n.recurringStopSchedule,
+                                  ),
                                 ),
                             ],
                             if (existingTransaction?.hasHistory != true)
@@ -3009,8 +3084,8 @@ class _RecurringCountEditor extends HookWidget {
           TextField(
             controller: controller,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Scheduled occurrences',
+            decoration: InputDecoration(
+              labelText: context.l10n.recurringScheduledOccurrences,
             ),
           ),
           PrimaryAdaptiveButton(

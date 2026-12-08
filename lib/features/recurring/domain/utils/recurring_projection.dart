@@ -122,10 +122,10 @@ DateTime _firstOnOrAfterDayStep({
 
   final anchorDate = _dateOnly(anchor);
   final startDate = _dateOnly(rangeStart);
-  final diffDays = startDate.difference(anchorDate).inDays;
+  final diffDays = calendarDaysBetween(anchorDate, startDate);
   final offsetDays = diffDays % stepDays;
   final k = offsetDays == 0 ? diffDays : diffDays + (stepDays - offsetDays);
-  return anchor.add(Duration(days: k));
+  return addCalendarDays(anchor, k);
 }
 
 /// Expands recurring transactions into synthetic [ExpenseEntry] occurrences
@@ -198,12 +198,13 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
           );
           while (!_dateOnly(current).isAfter(effectiveEnd)) {
             yield _dateOnly(current);
-            current = current.add(Duration(days: stepDays));
+            current = addCalendarDays(current, stepDays);
           }
           return;
 
         case 'weekly':
-          final stepDays = max(1, interval) * 7;
+        case 'semi_monthly':
+          final stepDays = max(1, interval) * (freq == 'semi_monthly' ? 15 : 7);
           var current = _firstOnOrAfterDayStep(
             anchor: anchor,
             rangeStart: startDay,
@@ -211,7 +212,7 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
           );
           while (!_dateOnly(current).isAfter(effectiveEnd)) {
             yield _dateOnly(current);
-            current = current.add(Duration(days: stepDays));
+            current = addCalendarDays(current, stepDays);
           }
           return;
 
@@ -224,7 +225,7 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
           );
           while (!_dateOnly(current).isAfter(effectiveEnd)) {
             yield _dateOnly(current);
-            current = current.add(const Duration(days: stepDays));
+            current = addCalendarDays(current, stepDays);
           }
           return;
 
@@ -315,10 +316,16 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
 
   for (final series in recurringTransactions) {
     final currentRule = series.recurrenceRule;
+    if (currentRule?.hasDatedTerms == true &&
+        currentRule!.effectiveTerms.isEmpty)
+      continue;
     var segmentStart = startDay;
     for (final terms
         in currentRule?.effectiveTerms ?? const <RecurringEffectiveTerms>[]) {
-      final segmentEnd = _minDate(endDay, terms.throughDate);
+      final segmentEnd = _minDate(
+        _minDate(endDay, currentRule?.endDate),
+        terms.throughDate,
+      );
       if (!segmentEnd.isBefore(segmentStart)) {
         projectSegment(
           series,

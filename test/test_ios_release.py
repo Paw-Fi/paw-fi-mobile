@@ -18,12 +18,10 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "pubspec.yaml").write_text("version: 5.0.9+276\n")
-            apk = root / "build/app/outputs/flutter-apk/app-release.apk"
             aab = root / "build/app/outputs/bundle/release/app-release.aab"
             ipa = root / "release.ipa"
-            for artifact in (apk, aab):
-                artifact.parent.mkdir(parents=True, exist_ok=True)
-                artifact.write_bytes(b"artifact")
+            aab.parent.mkdir(parents=True, exist_ok=True)
+            aab.write_bytes(b"artifact")
             args = SimpleNamespace(
                 upload_symbols=None,
                 export=None,
@@ -53,8 +51,26 @@ class ReleaseTests(unittest.TestCase):
                 run.call_args.args[2], ["/usr/bin/open", "-a", "Xcode", archive]
             )
             summary = stdout.getvalue().split("Release artifacts", 1)[1]
-            for artifact in (archive, ipa, apk, aab):
+            for artifact in (archive, ipa, aab):
                 self.assertIn(str(artifact), summary)
+            android_commands = [
+                call.args[2]
+                for call in step.call_args_list
+                if call.args[1].startswith("android-")
+            ]
+            self.assertEqual(
+                android_commands,
+                [
+                    [
+                        "flutter",
+                        "build",
+                        "appbundle",
+                        "--release",
+                        "--dart-define=ENV=prod",
+                    ]
+                ],
+            )
+            self.assertNotIn("Android APK", summary)
             self.assertIn("not uploaded", summary)
 
     def test_project_has_single_last_crashlytics_phase(self):

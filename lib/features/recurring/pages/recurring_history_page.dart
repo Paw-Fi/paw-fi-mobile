@@ -603,9 +603,10 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                     occurrence.month,
                                     occurrence.day,
                                   );
-                                  final daysDifference = occurrenceDateOnly
-                                      .difference(userToday)
-                                      .inDays;
+                                  final daysDifference = calendarDaysBetween(
+                                    userToday,
+                                    occurrenceDateOnly,
+                                  );
                                   final isNextFutureOccurrence =
                                       !isPendingSync &&
                                       isNextFutureRecurringOccurrence(
@@ -1099,15 +1100,32 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                                   else if (timelineItem
                                                           ?.isReminderCompleted ==
                                                       true)
-                                                    Text(
-                                                      timelineItem
-                                                                  ?.completionNotes
-                                                                  ?.isNotEmpty ==
-                                                              true
-                                                          ? '${context.l10n.completed}: ${timelineItem!.completionNotes}'
-                                                          : context
-                                                                .l10n
-                                                                .completed,
+                                                    Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Text(
+                                                          context
+                                                              .l10n
+                                                              .completed,
+                                                        ),
+                                                        if (timelineItem
+                                                                ?.completionDate
+                                                            case final date?)
+                                                          Text(
+                                                            formatLocalizedDate(
+                                                              context,
+                                                              date,
+                                                            ),
+                                                          ),
+                                                        if (timelineItem
+                                                                ?.completionNotes
+                                                            case final notes?
+                                                            when notes
+                                                                .isNotEmpty)
+                                                          Text(notes),
+                                                      ],
                                                     )
                                                   else if (isConfirmed)
                                                     Row(

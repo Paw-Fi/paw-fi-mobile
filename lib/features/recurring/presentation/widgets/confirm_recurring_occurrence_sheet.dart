@@ -46,7 +46,8 @@ Future<void> showConfirmRecurringOccurrenceSheet({
   bool allowNextPreconfirmation = false,
 }) {
   if (existingOccurrence == null &&
-      recurringTransaction.recurrenceRule?.hasDatedTerms == true) {
+      (recurringTransaction.recurrenceRule?.hasDatedTerms == true ||
+          recurringTransaction.recurrenceRule?.isReminder == true)) {
     final userId = ProviderScope.containerOf(
       context,
       listen: false,
@@ -216,7 +217,10 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
             formatDateOnlyYmd(scheduledOccurrenceDate),
       );
       final occurrence = matching.isEmpty ? null : matching.first;
-      if (materialized.requireValue || occurrence?.status != 'pending') {
+      if (materialized.requireValue ||
+          occurrence?.status != 'pending' ||
+          (occurrence?.effectiveReminder == true &&
+              occurrence?.canCompleteReminder != true)) {
         content = Padding(
           key: const ValueKey('notification-occurrence-resolved'),
           padding: const EdgeInsets.all(24),
@@ -250,6 +254,7 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
                             amount: (occurrence!.amountCents ?? 0) / 100,
                             currency: occurrence.currency,
                             category: occurrence.effectiveCategory,
+                            merchant: occurrence.effectiveMerchant ?? '',
                             accountId: occurrence.effectiveAccountId,
                             clearAccountId:
                                 occurrence.effectiveAccountId == null,
@@ -305,8 +310,12 @@ Future<void> showLazyRecurringOccurrenceSheet({
   required RecurringOccurrenceTimelineItem occurrence,
 }) {
   final occurrenceId = occurrence.occurrenceId;
-  if ((!occurrence.isConfirmed && !occurrence.isReminderCompleted) ||
-      occurrenceId == null) {
+  // Reminder history carries its own edit revision and completion data. Use
+  // that snapshot when available so this nonfinancial editor can open offline.
+  final requiresDetail =
+      occurrence.isConfirmed ||
+      (occurrence.isReminderCompleted && occurrence.updatedAt == null);
+  if (!requiresDetail || occurrenceId == null) {
     return showConfirmRecurringOccurrenceSheet(
       context: context,
       recurringTransaction: recurringTransaction,
@@ -473,6 +482,9 @@ class _ConfirmRecurringOccurrenceFormState
   bool get _isReminder =>
       widget.existingOccurrence?.isReminderCompleted == true ||
       widget.recurringTransaction.recurrenceRule?.isReminder == true;
+  bool get _canUpdateFutureAmount =>
+      !_isReminder &&
+      widget.recurringTransaction.recurrenceRule?.hasDatedTerms != true;
   bool get _isSettlementLocked =>
       widget.existingOccurrence?.isSettlementLocked == true;
   bool get _isSharedConfirmedOccurrence =>
@@ -598,6 +610,14 @@ class _ConfirmRecurringOccurrenceFormState
           .where((wallet) => !wallet.isArchived)
           .toList(growable: false);
       if (activeWallets.isEmpty) {
+        if (widget.recurringTransaction.recurrenceRule?.hasDatedTerms == true &&
+            _accountId != null) {
+          setState(
+            () =>
+                _error = context.l10n.recurringOccurrenceChooseWalletInCurrency,
+          );
+          return;
+        }
         _accountId = null;
       } else if (_accountId != null &&
           !activeWallets.any((wallet) => wallet.id == _accountId)) {
@@ -645,7 +665,8 @@ class _ConfirmRecurringOccurrenceFormState
                   accountId: _accountId,
                   merchant: _merchant,
                   description: _notesController.text,
-                  updateFutureAmount: _updateFutureAmount,
+                  updateFutureAmount:
+                      _canUpdateFutureAmount && _updateFutureAmount,
                 ),
               )
         : await ref
@@ -660,7 +681,8 @@ class _ConfirmRecurringOccurrenceFormState
                   accountId: _accountId,
                   merchant: _merchant,
                   description: _notesController.text,
-                  updateFutureAmount: _updateFutureAmount,
+                  updateFutureAmount:
+                      _canUpdateFutureAmount && _updateFutureAmount,
                   allowNextPreconfirmation: isNextPreconfirmation,
                 ),
               );
@@ -799,7 +821,11 @@ class _ConfirmRecurringOccurrenceFormState
   Future<void> _reviseReminder({required bool undo}) async {
     final userId = ref.read(authProvider).uid;
     final revision = widget.existingOccurrence?.updatedAt;
-    if (_isSubmitting || userId.isEmpty || revision == null) return;
+    if (_isSubmitting) return;
+    if (userId.isEmpty || revision == null) {
+      setState(() => _error = context.l10n.recurringOccurrenceUnableToUpdate);
+      return;
+    }
     setState(() {
       _isSubmitting = true;
       _error = null;
@@ -871,7 +897,8 @@ class _ConfirmRecurringOccurrenceFormState
         .where((wallet) => wallet.id == _accountId)
         .firstOrNull;
     // An unresolved read must not erase the template, actual, or chosen wallet.
-    if (loadedWallets != null &&
+    if (transaction.recurrenceRule?.hasDatedTerms != true &&
+        loadedWallets != null &&
         selectedWallet == null &&
         (!_isEditing || existingWalletId != null)) {
       selectedWallet = wallets.firstOrNull;
@@ -1113,7 +1140,7 @@ class _ConfirmRecurringOccurrenceFormState
           ],
           AnimatedSize(
             duration: const Duration(milliseconds: 200),
-            child: amountChanged && !_isReminder
+            child: amountChanged && _canUpdateFutureAmount
                 ? CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: _updateFutureAmount,

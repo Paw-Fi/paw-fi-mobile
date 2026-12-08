@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 
 import 'package:flutter/foundation.dart' show immutable;
@@ -1204,30 +1205,26 @@ class RecurringOccurrenceConfirmationController {
             'Unable to queue reminder completion.',
           );
         }
-        await db.enqueueMutation(
-          clientMutationId: command.idempotencyKey,
-          entityType: 'recurring_occurrence',
-          entityId: command.recurringTransaction.id,
-          operation: 'invoke_function',
-          payload: {
-            'userId': command.userId,
-            'functionName': 'recurring-lifecycle',
-            'requestBody': {
-              'operation': 'completeReminder',
-              'recurringId': command.recurringTransaction.id,
-              'scheduledOccurrenceDate': formatDateOnlyYmd(
-                command.scheduledOccurrenceDate,
-              ),
-              'completionDate': formatDateOnlyYmd(command.paidDate),
-              'notes': command.description ?? '',
-              'idempotencyKey': command.idempotencyKey,
-            },
-          },
+        final queued = await db.enqueueReminderCompletion(
+          actorId: command.userId,
+          seriesId: command.recurringTransaction.id,
+          scheduledDate: formatDateOnlyYmd(command.scheduledOccurrenceDate),
+          completionDate: formatDateOnlyYmd(command.paidDate),
+          notes: command.description ?? '',
+          requestId:
+              'reminder:${command.idempotencyKey}:${DateTime.now().microsecondsSinceEpoch}',
         );
+        if (_ref.read(authProvider).uid != command.userId) {
+          return const RecurringOccurrenceConfirmationResult.failure(
+            'The active account changed.',
+          );
+        }
+        final payload = jsonDecode(queued.payloadJson) as Map<String, dynamic>;
+        final body = payload['requestBody'] as Map<String, dynamic>;
         _ref
             .read(recurringOccurrenceOptimisticProvider.notifier)
             .upsert(
-              mutationId: command.idempotencyKey,
+              mutationId: queued.clientMutationId,
               occurrence: RecurringOccurrenceSummary(
                 id: command.optimisticId,
                 recurringId: command.recurringTransaction.id,
@@ -1242,15 +1239,18 @@ class RecurringOccurrenceConfirmationController {
                 confirmedByUserId: command.userId,
                 createdAt: null,
                 updatedAt: null,
-                completionDate: command.paidDate,
-                completionNotes: command.description,
+                completionDate: DateTime.parse(
+                  body['completionDate'] as String,
+                ),
+                completionNotes: body['notes'] as String,
+                effectiveReminder: true,
               ),
             );
         _ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
         unawaited(drainMobileOutbox(_ref));
         return RecurringOccurrenceConfirmationResult.queued(
           optimisticId: command.optimisticId,
-          idempotencyKey: command.idempotencyKey,
+          idempotencyKey: queued.clientMutationId,
         );
       } catch (_) {
         return const RecurringOccurrenceConfirmationResult.failure(
