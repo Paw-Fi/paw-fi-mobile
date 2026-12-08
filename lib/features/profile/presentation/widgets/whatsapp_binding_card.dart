@@ -4,8 +4,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/features/profile/data/providers/whatsapp_binding_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/profile_helpers.dart';
+import 'package:moneko/features/profile/presentation/widgets/whatsapp_tutorial_modal.dart';
+import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
+import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/theme/app_theme.dart';
-import 'package:moneko/shared/widgets/whatsapp_unavailable_modal.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 Widget buildWhatsAppBindingCard(BuildContext context, WidgetRef ref) {
   final colorScheme = Theme.of(context).colorScheme;
@@ -16,7 +19,21 @@ Widget buildWhatsAppBindingCard(BuildContext context, WidgetRef ref) {
       if (isBound) {
         // Success state - show connected
         return InkWell(
-          onTap: () => showWhatsAppUnavailableModal(context),
+          onTap: () async {
+            final hasAccess = await PlusLockedSheet.ensureAccess(
+              context,
+              ref,
+              feature: PlusFeature.messagingAppCapture,
+            );
+            if (!hasAccess || !context.mounted) return;
+            final launched = await launchUrl(
+              Uri.parse('https://wa.link/zxwtld'),
+              mode: LaunchMode.externalApplication,
+            );
+            if (!launched && context.mounted) {
+              AppToast.error(context, context.l10n.couldNotLaunchWhatsApp);
+            }
+          },
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             decoration: BoxDecoration(
@@ -57,10 +74,7 @@ Widget buildWhatsAppBindingCard(BuildContext context, WidgetRef ref) {
                     ],
                   ),
                 ),
-                Icon(
-                  Icons.chevron_right,
-                  color: colorScheme.mutedForeground,
-                ),
+                Icon(Icons.chevron_right, color: colorScheme.mutedForeground),
               ],
             ),
           ),
@@ -69,7 +83,21 @@ Widget buildWhatsAppBindingCard(BuildContext context, WidgetRef ref) {
 
       // CTA state - not bound yet
       return GestureDetector(
-        onTap: () => showWhatsAppUnavailableModal(context),
+        onTap: () async {
+          final hasAccess = await PlusLockedSheet.ensureAccess(
+            context,
+            ref,
+            feature: PlusFeature.messagingAppCapture,
+          );
+          if (!hasAccess || !context.mounted) return;
+          final result = await showDialog<bool>(
+            context: context,
+            builder: (_) => const WhatsAppTutorialModal(),
+          );
+          if (result == true && context.mounted) {
+            ref.invalidate(whatsAppBindingProvider);
+          }
+        },
         child: Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -137,10 +165,7 @@ Widget buildWhatsAppBindingCard(BuildContext context, WidgetRef ref) {
                       ],
                     ),
                   ),
-                  Icon(
-                    Icons.arrow_forward,
-                    color: colorScheme.foreground,
-                  ),
+                  Icon(Icons.arrow_forward, color: colorScheme.foreground),
                 ],
               ),
               const SizedBox(height: 16),
@@ -163,9 +188,7 @@ Widget buildWhatsAppBindingCard(BuildContext context, WidgetRef ref) {
         color: colorScheme.card,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: const Center(
-        child: CircularProgressIndicator(),
-      ),
+      child: const Center(child: CircularProgressIndicator()),
     ),
     error: (error, stack) => const SizedBox.shrink(),
   );

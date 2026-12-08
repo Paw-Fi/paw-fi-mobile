@@ -33,6 +33,7 @@ import 'package:moneko/features/subscription/data/models/subscription_details.da
 import 'package:moneko/features/profile/data/providers/whatsapp_binding_provider.dart';
 import 'package:moneko/features/profile/data/providers/telegram_binding_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/telegram_tutorial_modal.dart';
+import 'package:moneko/features/profile/presentation/widgets/whatsapp_tutorial_modal.dart';
 import 'package:moneko/features/profile/presentation/widgets/support_contact_options_sheet.dart';
 // import 'package:moneko/features/subscription/data/models/subscription_details.dart'; // Removed unused import
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
@@ -62,7 +63,6 @@ import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_settings_tile.dart';
 import 'package:moneko/shared/widgets/messaging_app_logo.dart';
-import 'package:moneko/shared/widgets/whatsapp_unavailable_modal.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -95,10 +95,7 @@ bool _isAvatarUploadInProgress = false;
 const String _compareWithChatGptUrl =
     'https://moneko.io/compare-with-chatgpt?source=compare-with-chatgpt-mobile-settings';
 
-String _appLockTimeoutLabel(
-  AppLocalizations l10n,
-  AppLockTimeout timeout,
-) {
+String _appLockTimeoutLabel(AppLocalizations l10n, AppLockTimeout timeout) {
   return switch (timeout) {
     AppLockTimeout.immediately => l10n.appLockTimeoutImmediately,
     AppLockTimeout.afterThirtySeconds => l10n.appLockTimeoutAfterThirtySeconds,
@@ -188,18 +185,22 @@ class SettingsPage extends HookConsumerWidget {
           );
     final appLockSwitchValue = useState(appLockConfigured);
 
-    final selectedCurrency =
-        useState<String?>(contact?.preferredCurrency?.toUpperCase());
+    final selectedCurrency = useState<String?>(
+      contact?.preferredCurrency?.toUpperCase(),
+    );
     final selectedTimezone = useState<String?>(contact?.preferredTimezone);
-    final selectedFinancialMonthStartDay =
-        useState<int>(contact?.financialMonthStartDay ?? 1);
+    final selectedFinancialMonthStartDay = useState<int>(
+      contact?.financialMonthStartDay ?? 1,
+    );
     final prefs = ref.read(sharedPreferencesProvider);
-    final holdQuickAction =
-        useState<AiHoldQuickAction?>(readAiHoldQuickActionPreference(prefs));
+    final holdQuickAction = useState<AiHoldQuickAction?>(
+      readAiHoldQuickActionPreference(prefs),
+    );
     final isAccountDeletionInProgress = useState(false);
     final isAppLockSetupInProgress = useState(false);
-    final isNotificationRepairInProgress =
-        ref.watch(notificationRepairProvider);
+    final isNotificationRepairInProgress = ref.watch(
+      notificationRepairProvider,
+    );
     final nameReloadKey = useState(0);
     final deviceTimezoneFuture = useFuture(
       useMemoized(resolveCanonicalDeviceTimezone),
@@ -208,20 +209,23 @@ class SettingsPage extends HookConsumerWidget {
         deviceTimezoneFuture.data ?? currentDeviceTimezoneOffsetLabel();
     final deviceOffsetMinutes = DateTime.now().timeZoneOffset.inMinutes;
 
-    useEffect(() {
-      selectedCurrency.value = contact?.preferredCurrency?.toUpperCase();
-      selectedTimezone.value = contact?.preferredTimezone;
-      selectedFinancialMonthStartDay.value =
-          contact?.financialMonthStartDay ?? 1;
-      // Sync the switch value with the actual app lock state
-      appLockSwitchValue.value = appLockConfigured;
-      return null;
-    }, [
-      contact?.preferredCurrency,
-      contact?.preferredTimezone,
-      contact?.financialMonthStartDay,
-      appLockConfigured
-    ]);
+    useEffect(
+      () {
+        selectedCurrency.value = contact?.preferredCurrency?.toUpperCase();
+        selectedTimezone.value = contact?.preferredTimezone;
+        selectedFinancialMonthStartDay.value =
+            contact?.financialMonthStartDay ?? 1;
+        // Sync the switch value with the actual app lock state
+        appLockSwitchValue.value = appLockConfigured;
+        return null;
+      },
+      [
+        contact?.preferredCurrency,
+        contact?.preferredTimezone,
+        contact?.financialMonthStartDay,
+        appLockConfigured,
+      ],
+    );
 
     Future<void> handleNotificationToggle() async {
       try {
@@ -290,17 +294,16 @@ class SettingsPage extends HookConsumerWidget {
             asAnotherTask: true,
           );
           if (context.mounted) {
-            AppToast.error(
-              context,
-              context.l10n.enableNotificationsInSettings,
-            );
+            AppToast.error(context, context.l10n.enableNotificationsInSettings);
           }
           return;
         }
 
         if (result == DeviceRegistrationResult.registered) {
           AppToast.success(
-              context, context.l10n.notificationsRefreshedSuccessfully);
+            context,
+            context.l10n.notificationsRefreshedSuccessfully,
+          );
         } else {
           AppToast.error(context, context.l10n.failedToUpdateAppSetting);
         }
@@ -316,10 +319,7 @@ class SettingsPage extends HookConsumerWidget {
         final isSupported = await AppBadgePlus.isSupported();
         if (!isSupported) {
           if (context.mounted) {
-            AppToast.info(
-              context,
-              context.l10n.appIconBadgeNotSupported,
-            );
+            AppToast.info(context, context.l10n.appIconBadgeNotSupported);
           }
           return;
         }
@@ -362,7 +362,9 @@ class SettingsPage extends HookConsumerWidget {
       } catch (error) {
         if (context.mounted) {
           AppToast.error(
-              context, '${context.l10n.siriShortcutsSyncFailed}: $error');
+            context,
+            '${context.l10n.siriShortcutsSyncFailed}: $error',
+          );
         }
       }
     }
@@ -401,8 +403,10 @@ class SettingsPage extends HookConsumerWidget {
       required String errorMessage,
     }) async {
       try {
-        var launched =
-            await launchUrl(url, mode: LaunchMode.externalApplication);
+        var launched = await launchUrl(
+          url,
+          mode: LaunchMode.externalApplication,
+        );
         if (!launched) {
           launched = await launchUrl(url, mode: LaunchMode.inAppBrowserView);
         }
@@ -440,13 +444,12 @@ class SettingsPage extends HookConsumerWidget {
 
     final selectedLocale = ref.watch(localeProvider);
     const supportedLocales = AppLocalizations.supportedLocales;
-    final selectedSupportedLocale =
-        _coerceToSupported(selectedLocale, supportedLocales);
+    final selectedSupportedLocale = _coerceToSupported(
+      selectedLocale,
+      supportedLocales,
+    );
     final localeOptions = <_LocalePickerOption>[
-      _LocalePickerOption(
-        locale: null,
-        label: context.l10n.systemDefault,
-      ),
+      _LocalePickerOption(locale: null, label: context.l10n.systemDefault),
       ...supportedLocales.map(
         (locale) => _LocalePickerOption(
           locale: locale,
@@ -454,28 +457,27 @@ class SettingsPage extends HookConsumerWidget {
         ),
       ),
     ];
-    final selectedLocaleOption = localeOptions.firstWhere(
-      (option) {
-        final locale = option.locale;
-        if (locale == null) {
-          return selectedSupportedLocale == null;
-        }
-        if (selectedSupportedLocale == null) {
-          return false;
-        }
-        return locale.languageCode.toLowerCase() ==
-                selectedSupportedLocale.languageCode.toLowerCase() &&
-            (locale.countryCode ?? '').toUpperCase() ==
-                (selectedSupportedLocale.countryCode ?? '').toUpperCase();
-      },
-      orElse: () => localeOptions.first,
-    );
+    final selectedLocaleOption = localeOptions.firstWhere((option) {
+      final locale = option.locale;
+      if (locale == null) {
+        return selectedSupportedLocale == null;
+      }
+      if (selectedSupportedLocale == null) {
+        return false;
+      }
+      return locale.languageCode.toLowerCase() ==
+              selectedSupportedLocale.languageCode.toLowerCase() &&
+          (locale.countryCode ?? '').toUpperCase() ==
+              (selectedSupportedLocale.countryCode ?? '').toUpperCase();
+    }, orElse: () => localeOptions.first);
     final localeDisplay = selectedLocaleOption.label;
     final themeDisplay = _themeModeLabel(context, currentTheme);
-    final canonicalSelectedTimezone =
-        canonicalTimezoneValue(selectedTimezone.value);
-    final isLegacyTimezone =
-        _isLegacyTimezoneValue(selectedTimezone.value ?? '');
+    final canonicalSelectedTimezone = canonicalTimezoneValue(
+      selectedTimezone.value,
+    );
+    final isLegacyTimezone = _isLegacyTimezoneValue(
+      selectedTimezone.value ?? '',
+    );
     final timezoneValue = isLegacyTimezone
         ? _deviceTimezoneSentinel
         : (canonicalSelectedTimezone ?? _deviceTimezoneSentinel);
@@ -497,15 +499,18 @@ class SettingsPage extends HookConsumerWidget {
       context: context,
       hideMatchingDeviceOffsetOption: timezoneValue == _deviceTimezoneSentinel,
     );
-    final packageInfo =
-        useFuture(useMemoized(() => PackageInfo.fromPlatform()));
+    final packageInfo = useFuture(
+      useMemoized(() => PackageInfo.fromPlatform()),
+    );
     final integrationStatusReloadKey = useState(0);
     final walletCaptureEnabledFuture = useMemoized(
-        () => _getWalletCaptureEnabled(ref),
-        [authState.uid, integrationStatusReloadKey.value]);
+      () => _getWalletCaptureEnabled(ref),
+      [authState.uid, integrationStatusReloadKey.value],
+    );
     final emailImportEnabledFuture = useMemoized(
-        () => _getEmailImportEnabled(ref),
-        [authState.uid, integrationStatusReloadKey.value]);
+      () => _getEmailImportEnabled(ref),
+      [authState.uid, integrationStatusReloadKey.value],
+    );
     final currentTimezoneOption = timezoneOptions.firstWhere(
       (option) => option.value == timezoneValue,
       orElse: () => timezoneOptions.first,
@@ -521,10 +526,7 @@ class SettingsPage extends HookConsumerWidget {
       try {
         final response = await Supabase.instance.client.functions.invoke(
           'update-preferred-timezone',
-          body: {
-            'userId': authState.uid,
-            'timezone': timezoneToPersist,
-          },
+          body: {'userId': authState.uid, 'timezone': timezoneToPersist},
         );
         final data = response.data;
         final isSuccessful = response.status < 400 &&
@@ -558,10 +560,7 @@ class SettingsPage extends HookConsumerWidget {
     Future<void> handleDeleteAccount() async {
       if (ref.read(previewModeProvider).isActive) {
         if (context.mounted) {
-          AppToast.info(
-            context,
-            context.l10n.previewAccountDeletionDisabled,
-          );
+          AppToast.info(context, context.l10n.previewAccountDeletionDisabled);
         }
         return;
       }
@@ -644,9 +643,9 @@ class SettingsPage extends HookConsumerWidget {
         try {
           await ref.read(selectedHouseholdProvider.notifier).clearSelection();
           await ref.read(appInitializationV2Provider.notifier).onLogout();
-          await ref.read(userFinancialCacheCleanupProvider).clearForLogout(
-                userId: authState.uid,
-              );
+          await ref
+              .read(userFinancialCacheCleanupProvider)
+              .clearForLogout(userId: authState.uid);
         } catch (error) {
           // The account no longer exists remotely. Local cleanup must not keep
           // its deleted session alive if a cache operation fails.
@@ -818,9 +817,8 @@ class SettingsPage extends HookConsumerWidget {
     Future<void> handleChangeAppLockPasscode() async {
       await Navigator.of(context).push<bool>(
         MaterialPageRoute<bool>(
-          builder: (context) => const AppLockSetupPage(
-            mode: AppLockSetupMode.change,
-          ),
+          builder: (context) =>
+              const AppLockSetupPage(mode: AppLockSetupMode.change),
         ),
       );
     }
@@ -856,972 +854,1009 @@ class SettingsPage extends HookConsumerWidget {
     }
 
     return StatusBarOverlayRegion(
-        child: AdaptiveScaffold(
-      appBar: AdaptiveAppBar(
-        title: context.l10n.settings,
-      ),
-      floatingActionButton: kDebugMode
-          ? AdaptiveFloatingActionButton(
-              onPressed: () {
-                showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  useSafeArea: true,
-                  builder: (context) {
-                    final scheme = Theme.of(context).colorScheme;
-                    return Material(
-                      child: SafeArea(
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            left: 16,
-                            right: 16,
-                            top: 16,
-                            bottom:
-                                16 + MediaQuery.of(context).viewInsets.bottom,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              material.Text(
-                                'Debug Menu',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: scheme.foreground,
+      child: AdaptiveScaffold(
+        appBar: AdaptiveAppBar(title: context.l10n.settings),
+        floatingActionButton: kDebugMode
+            ? AdaptiveFloatingActionButton(
+                onPressed: () {
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    useSafeArea: true,
+                    builder: (context) {
+                      final scheme = Theme.of(context).colorScheme;
+                      return Material(
+                        child: SafeArea(
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              left: 16,
+                              right: 16,
+                              top: 16,
+                              bottom:
+                                  16 + MediaQuery.of(context).viewInsets.bottom,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                material.Text(
+                                  'Debug Menu',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.foreground,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  },
-                );
-              },
-              child: const Icon(Icons.bug_report),
-            )
-          : null,
-      body: Material(
-        color: colorScheme.appBackground,
-        child: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 40),
-            child: Padding(
-              padding: EdgeInsets.only(top: getSubPageTopPadding(context)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 16),
-                  // Premium Profile Header
-                  _ProfileHeader(
-                    authState: authState,
-                    nameReloadKey: nameReloadKey.value,
-                    onAvatarTap: () async {
-                      final l10n = context.l10n;
-                      try {
-                        await _showAvatarSourceSheet(
-                          context,
-                          () {
+                      );
+                    },
+                  );
+                },
+                child: const Icon(Icons.bug_report),
+              )
+            : null,
+        body: Material(
+          color: colorScheme.appBackground,
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 40),
+              child: Padding(
+                padding: EdgeInsets.only(top: getSubPageTopPadding(context)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 16),
+                    // Premium Profile Header
+                    _ProfileHeader(
+                      authState: authState,
+                      nameReloadKey: nameReloadKey.value,
+                      onAvatarTap: () async {
+                        final l10n = context.l10n;
+                        try {
+                          await _showAvatarSourceSheet(context, () {
                             nameReloadKey.value++;
                             if (authState.uid.isNotEmpty) {
                               ref.invalidate(
-                                  userProfileProvider(authState.uid));
-                            }
-                          },
-                        );
-                      } catch (e) {
-                        if (context.mounted) {
-                          AppToast.error(context, l10n.failedToSaveAvatar);
-                        }
-                      }
-                    },
-                  ),
-
-                  const SizedBox(height: 32),
-
-                  // Account Settings Group
-                  _SettingsGroup(
-                    title: context.l10n.account,
-                    children: [
-                      FutureBuilder<Map<String, dynamic>?>(
-                        key: ValueKey('name-${nameReloadKey.value}'),
-                        future: () async {
-                          if (authState.uid.isEmpty) return null;
-                          return Supabase.instance.client
-                              .from('users')
-                              .select('full_name')
-                              .eq('id', authState.uid)
-                              .maybeSingle();
-                        }(),
-                        builder: (context, snapshot) {
-                          final dbName = snapshot.data != null
-                              ? snapshot.data!['full_name'] as String?
-                              : null;
-                          final currentName =
-                              (dbName?.trim().isNotEmpty == true)
-                                  ? dbName!.trim()
-                                  : (authState.displayName?.trim().isNotEmpty ==
-                                          true
-                                      ? authState.displayName!.trim()
-                                      : '');
-
-                          return _SettingsTile(
-                            icon: Icons.person_rounded,
-                            label: context.l10n.fullName,
-                            value: currentName.isEmpty
-                                ? context.l10n.tapToSet
-                                : currentName,
-                            onTap: () => _showEditNameSheet(
-                              context: context,
-                              ref: ref,
-                              initialName: currentName,
-                              onUpdated: () {
-                                nameReloadKey.value++;
-                                ref.invalidate(
-                                    userProfileProvider(authState.uid));
-                              },
-                            ),
-                          );
-                        },
-                      ),
-                      _SettingsTile(
-                        icon: Icons.email_rounded,
-                        label: context.l10n.email,
-                        value: authState.email,
-                        onTap: () =>
-                            _copyEmailToClipboard(context, authState.email),
-                        showChevron: false,
-                      ),
-                    ],
-                  ),
-
-                  // Manage Membership
-                  _SettingsGroup(
-                    title: context.l10n.membership,
-                    children: [
-                      _SettingsTile(
-                        icon: Icons.star_outline_rounded,
-                        label: context.l10n.membership,
-                        value: subscriptionAsync.when(
-                          data: (details) =>
-                              _membershipTileValue(context, details),
-                          loading: () => '...',
-                          error: (_, __) => context.l10n.error('unknown'),
-                        ),
-                        onTap: () async {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) => const PlanSelectionPage(),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-
-                  _SettingsGroup(
-                    title: context.l10n.security,
-                    children: [
-                      _SettingsTile(
-                        icon: Icons.lock_rounded,
-                        label: context.l10n.appLock,
-                        isLocked: !canUsePlusFeatures,
-                        onTap: !canUsePlusFeatures
-                            ? () => PlusLockedSheet.show(
-                                  context,
-                                  highlightedFeature: PlusFeature.appLock,
-                                )
-                            : null,
-                        trailing: Padding(
-                          padding: const EdgeInsets.only(right: 16),
-                          child: AdaptiveSwitch(
-                            value: appLockSwitchValue.value,
-                            onChanged: isAppLockSetupInProgress.value ||
-                                    !canUsePlusFeatures
-                                ? null
-                                : (value) => handleAppLockToggle(value),
-                          ),
-                        ),
-                        showChevron: false,
-                      ),
-                      if (appLockConfigured) ...[
-                        if (appLockState.biometricAvailable)
-                          _SettingsTile(
-                            customIcon: biometricIcon,
-                            label:
-                                appLockState.biometricDisplayName(context.l10n),
-                            trailing: Padding(
-                              padding: const EdgeInsets.only(right: 16),
-                              child: AdaptiveSwitch(
-                                value: appLockState.config?.biometricEnabled ??
-                                    false,
-                                onChanged: (value) async {
-                                  final changed = await ref
-                                      .read(
-                                        appLockControllerProvider.notifier,
-                                      )
-                                      .setBiometricEnabled(value);
-                                  if (!context.mounted) {
-                                    return;
-                                  }
-                                  if (changed) {
-                                    AppToast.success(
-                                      context,
-                                      value
-                                          ? context.l10n.biometricUnlockEnabled
-                                          : context
-                                              .l10n.biometricUnlockDisabled,
-                                    );
-                                  } else if (value) {
-                                    AppToast.info(
-                                      context,
-                                      context.l10n.biometricUnlockNotEnabled,
-                                    );
-                                  }
-                                },
-                              ),
-                            ),
-                            showChevron: false,
-                          ),
-                        _SettingsTile(
-                          icon: Icons.password_rounded,
-                          label: context.l10n.changePasscode,
-                          onTap: handleChangeAppLockPasscode,
-                        ),
-                        _SettingsTile(
-                          icon: Icons.timer_rounded,
-                          label: context.l10n.lockTimeout,
-                          value: _appLockTimeoutLabel(
-                            context.l10n,
-                            appLockState.config?.lockTimeout ??
-                                AppLockTimeout.immediately,
-                          ),
-                          onTap: handleAppLockTimeoutChange,
-                        ),
-                      ],
-                    ],
-                  ),
-
-                  // Preferences Group
-                  _SettingsGroup(
-                    title: context.l10n.preferences,
-                    children: [
-                      _SettingsTile(
-                        icon: Icons.language_rounded,
-                        label: context.l10n.language,
-                        value: localeDisplay,
-                        onTap: () async {
-                          final pickedOption =
-                              await MonekoListPicker.show<_LocalePickerOption>(
-                            context: context,
-                            items: localeOptions,
-                            initial: selectedLocaleOption,
-                            title: context.l10n.language,
-                            labelBuilder: (option) => option.label,
-                          );
-                          if (pickedOption == null) return;
-
-                          final localeNotifier =
-                              ref.read(localeProvider.notifier);
-                          final pickedLocale = pickedOption.locale;
-                          final unchanged = pickedLocale == null
-                              ? selectedSupportedLocale == null
-                              : selectedSupportedLocale != null &&
-                                  pickedLocale.languageCode.toLowerCase() ==
-                                      selectedSupportedLocale.languageCode
-                                          .toLowerCase() &&
-                                  (pickedLocale.countryCode ?? '')
-                                          .toUpperCase() ==
-                                      (selectedSupportedLocale.countryCode ??
-                                              '')
-                                          .toUpperCase();
-                          if (unchanged) return;
-
-                          if (pickedLocale == null) {
-                            await localeNotifier.setSystem();
-                          } else {
-                            await localeNotifier.setLocale(pickedLocale);
-                          }
-
-                          if (authState.uid.isNotEmpty) {
-                            await ref
-                                .read(preferredLanguageSyncServiceProvider)
-                                .syncForUserSafely(
-                                  userId: authState.uid,
-                                  locale: pickedLocale == null
-                                      ? await resolveEffectiveAppLocale()
-                                      : normalizeAppLocale(pickedLocale),
-                                  force: true,
-                                );
-                          }
-                        },
-                      ),
-                      _SettingsTile(
-                        icon: Icons.public_rounded,
-                        label: context.l10n.timezone,
-                        value: timezoneDisplay,
-                        onTap: () async {
-                          final selection =
-                              await MonekoListPicker.show<_TimezoneOption>(
-                            context: context,
-                            items: timezoneOptions,
-                            initial: currentTimezoneOption,
-                            title: context.l10n.chooseTimezone,
-                            labelBuilder: (option) {
-                              if (option.value == _deviceTimezoneSentinel) {
-                                final deviceOption = _resolveTimezoneOption(
-                                  timezone: deviceTimezone,
-                                  fallbackOffsetMinutes: deviceOffsetMinutes,
-                                  preferFallback: true,
-                                );
-                                return '${_formatTimezoneLabel(deviceOption)} (${context.l10n.currentTimezone})';
-                              }
-                              return _formatTimezoneLabel(option);
-                            },
-                          );
-                          final normalizedSelection =
-                              selection?.value == _deviceTimezoneSentinel
-                                  ? null
-                                  : canonicalTimezoneValue(selection?.value);
-                          if (selection != null &&
-                              normalizedSelection != selectedTimezone.value) {
-                            await handleTimezoneChange(selection.value);
-                          }
-                        },
-                      ),
-                      _SettingsTile(
-                        icon: Icons.calendar_month_rounded,
-                        label: context.l10n.financialMonthStart,
-                        value: context.l10n.financialMonthStartDayLabel(
-                          selectedFinancialMonthStartDay.value,
-                        ),
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (context) =>
-                                  const FinancialMonthSettingsPage(),
-                            ),
-                          );
-                        },
-                      ),
-                      _SettingsTile(
-                        icon: currentTheme == ThemeMode.dark ||
-                                (currentTheme == ThemeMode.system && isDarkMode)
-                            ? Icons.dark_mode_rounded
-                            : Icons.light_mode_rounded,
-                        label: context.l10n.appearance,
-                        value: themeDisplay,
-                        onTap: () async {
-                          final pickedTheme =
-                              await MonekoListPicker.show<ThemeMode>(
-                            context: context,
-                            items: ThemeMode.values,
-                            initial: currentTheme,
-                            title: context.l10n.appearance,
-                            labelBuilder: (mode) =>
-                                _themeModeLabel(context, mode),
-                          );
-                          if (pickedTheme == null ||
-                              pickedTheme == currentTheme) {
-                            return;
-                          }
-                          await ref
-                              .read(themeModeProvider.notifier)
-                              .setThemeMode(pickedTheme);
-                        },
-                      ),
-                    ],
-                  ),
-
-                  // Notifications Group
-                  _SettingsGroup(
-                    title: context.l10n.notifications,
-                    children: [
-                      _SettingsTile(
-                        icon: Icons.notifications_active_rounded,
-                        label: context.l10n.pushNotifications,
-                        onTap: isNotificationRepairInProgress
-                            ? null
-                            : handleNotificationToggle,
-                      ),
-                      _SettingsTile(
-                        icon: Icons.build_circle_rounded,
-                        label: context.l10n.fixNotificationIssuesTitle,
-                        onTap: isNotificationRepairInProgress
-                            ? null
-                            : handleManualNotificationFix,
-                      ),
-                      _SettingsTile(
-                        icon: Icons.remove_circle_outline_rounded,
-                        label: context.l10n.clearAppIconBadgeTitle,
-                        onTap: () => handleClearAppBadge(),
-                      ),
-                    ],
-                  ),
-
-                  // Integrations
-                  _SettingsGroup(title: context.l10n.integrations, children: [
-                    if (Platform.isIOS)
-                      _SettingsTile(
-                        icon: Icons.mic_rounded,
-                        label: context.l10n.logExpenseWithSiri,
-                        onTap: handleSiriExpenseTutorial,
-                      ),
-                    if (Platform.isIOS)
-                      _SettingsTile(
-                        icon: Icons.widgets_rounded,
-                        label: context.l10n.homeScreenWidgets,
-                        onTap: () => launchIntegrationUrl(
-                          Uri.parse(
-                              'https://moneko.io/help/ios-home-screen-widgets'),
-                          errorMessage: context.l10n.couldNotOpenWidgetsHelp,
-                        ),
-                      ),
-                    if (kDebugMode && Platform.isIOS)
-                      _SettingsTile(
-                        icon: Icons.bug_report_rounded,
-                        label: "Test Siri Integration",
-                        onTap: handleSiriIntegrationDebugTest,
-                      ),
-                    _SettingsTile(
-                      icon: Icons.upload_file_rounded,
-                      label: context.l10n.importData,
-                      onTap: () {
-                        context.push('/import');
-                      },
-                    ),
-                    _SettingsTile(
-                      icon: Icons.currency_exchange_rounded,
-                      label: context.l10n.currencyConverter,
-                      isLocked: !canUsePlusFeatures,
-                      onTap: () {
-                        if (!canUsePlusFeatures) {
-                          PlusLockedSheet.show(
-                            context,
-                            highlightedFeature: PlusFeature.currencyConverter,
-                          );
-                          return;
-                        }
-                        context.push('/currency-rates');
-                      },
-                    ),
-                    _SettingsTile(
-                      icon: Icons.forward_to_inbox_rounded,
-                      label: context.l10n.emailFileImportEnableSwitchTitle,
-                      isLocked: !canUsePlusFeatures,
-                      valueWidget: canUsePlusFeatures
-                          ? FutureBuilder<bool>(
-                              future: emailImportEnabledFuture,
-                              builder: (context, snapshot) {
-                                final isEnabled = snapshot.data ?? false;
-                                return Text(
-                                  isEnabled
-                                      ? context.l10n.activeStatus
-                                      : context.l10n.tapToSet,
-                                  textAlign: TextAlign.right,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: colorScheme.mutedForeground,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 1,
-                                );
-                              },
-                            )
-                          : null,
-                      onTap: () {
-                        if (!canUsePlusFeatures) {
-                          PlusLockedSheet.show(
-                            context,
-                            highlightedFeature: PlusFeature.emailReceiptImport,
-                          );
-                          return;
-                        }
-                        context
-                            .push<void>('/email-import-settings')
-                            .then((_) => integrationStatusReloadKey.value++);
-                      },
-                    ),
-                    _SettingsTile(
-                      customIcon: MessagingAppLogo(
-                        type: MessagingAppLogoType.telegram,
-                        color: colorScheme.onSurface,
-                      ),
-                      label: ref.watch(telegramBindingProvider).asData?.value ==
-                              true
-                          ? context.l10n.telegramConnected
-                          : context.l10n.connectTelegram,
-                      value: ref.watch(telegramBindingProvider).asData?.value ==
-                              true
-                          ? context.l10n.activeStatus
-                          : context.l10n.tapToSet,
-                      isLocked: !canUsePlusFeatures,
-                      onTap: () async {
-                        if (!canUsePlusFeatures) {
-                          PlusLockedSheet.show(
-                            context,
-                            highlightedFeature: PlusFeature.messagingAppCapture,
-                          );
-                          return;
-                        }
-                        final isBound =
-                            ref.read(telegramBindingProvider).valueOrNull ??
-                                false;
-                        if (isBound) {
-                          await launchIntegrationUrl(
-                            Uri.parse('https://t.me/moneko_ai_bot'),
-                            errorMessage: context.l10n.couldNotLaunchTelegram,
-                          );
-                        } else {
-                          final result = await showDialog<bool>(
-                            context: context,
-                            builder: (context) => const TelegramTutorialModal(),
-                          );
-                          if (result == true) {
-                            ref.invalidate(telegramBindingProvider);
-                          }
-                        }
-                      },
-                    ),
-                    _SettingsTile(
-                      customIcon: MessagingAppLogo(
-                        type: MessagingAppLogoType.whatsapp,
-                        color: colorScheme.onSurface,
-                      ),
-                      label: context.l10n.whatsAppConnected,
-                      value: ref.watch(whatsAppBindingProvider).asData?.value ==
-                              true
-                          ? context.l10n.activeStatus
-                          : context.l10n.tapToSet,
-                      isLocked: !canUsePlusFeatures,
-                      onTap: () async {
-                        final tileContext = context;
-                        final useTelegram =
-                            await showWhatsAppUnavailableModal(tileContext);
-                        if (!useTelegram || !tileContext.mounted) return;
-
-                        if (!canUsePlusFeatures) {
-                          await PlusLockedSheet.show(
-                            tileContext,
-                            highlightedFeature: PlusFeature.messagingAppCapture,
-                          );
-                          return;
-                        }
-
-                        final isBound =
-                            ref.read(telegramBindingProvider).valueOrNull ??
-                                false;
-                        if (isBound) {
-                          await launchIntegrationUrl(
-                            Uri.parse('https://t.me/moneko_ai_bot'),
-                            errorMessage:
-                                tileContext.l10n.couldNotLaunchTelegram,
-                          );
-                        } else {
-                          final result = await showDialog<bool>(
-                            context: tileContext,
-                            builder: (context) => const TelegramTutorialModal(),
-                          );
-                          if (result == true) {
-                            ref.invalidate(telegramBindingProvider);
-                          }
-                        }
-                      },
-                    ),
-                    _SettingsTile(
-                      icon: Icons.account_balance_wallet_rounded,
-                      label: Platform.isIOS
-                          ? context.l10n.applePayIntegration
-                          : context.l10n.autoTransactionCapture,
-                      isLocked: !canUsePlusFeatures,
-                      valueWidget: canUsePlusFeatures
-                          ? FutureBuilder<bool>(
-                              future: walletCaptureEnabledFuture,
-                              builder: (context, snapshot) {
-                                final isEnabled = snapshot.data ?? false;
-                                return Text(
-                                  isEnabled
-                                      ? context.l10n.activeStatus
-                                      : context.l10n.tapToSet,
-                                  textAlign: TextAlign.right,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: colorScheme.mutedForeground,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 1,
-                                );
-                              },
-                            )
-                          : null,
-                      onTap: () {
-                        if (!canUsePlusFeatures) {
-                          PlusLockedSheet.show(
-                            context,
-                            highlightedFeature: PlusFeature.messagingAppCapture,
-                          );
-                          return;
-                        }
-                        if (Platform.isIOS) {
-                          Navigator.of(context)
-                              .push(
-                                MaterialPageRoute<void>(
-                                  builder: (context) =>
-                                      const IosWalletCapturePage(),
-                                ),
-                              )
-                              .then((_) => integrationStatusReloadKey.value++);
-                        } else if (Platform.isAndroid) {
-                          Navigator.of(context)
-                              .push(
-                                MaterialPageRoute<void>(
-                                  builder: (context) =>
-                                      const AndroidNotificationCapturePage(),
-                                ),
-                              )
-                              .then((_) => integrationStatusReloadKey.value++);
-                        }
-                      },
-                    ),
-                    // _SettingsTile(
-                    //   icon: Icons.account_balance_rounded,
-                    //   label: context.l10n.syncBankAccountsTitle,
-                    //   value: context.l10n.comingSoon,
-                    //   onTap: () {
-                    //     Navigator.of(context).push(
-                    //       MaterialPageRoute<void>(
-                    //         builder: (context) =>
-                    //             const PlaidSyncWalkthroughPage(),
-                    //       ),
-                    //     );
-                    //   },
-                    // ),
-                  ]),
-
-                  // Wallet
-                  _SettingsGroup(
-                    title: context.l10n.wallet,
-                    children: [
-                      _SettingsTile(
-                        icon: Icons.archive_outlined,
-                        label: context.l10n.archivedWallets,
-                        value: context.l10n.tapToManage,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (context) => const ArchivedWalletsPage(),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-
-                  // App Experience
-                  _SettingsGroup(
-                    title: context.l10n.appExperience,
-                    children: [
-                      _SettingsTile(
-                        icon: Icons.touch_app_rounded,
-                        label: context.l10n.pressAndHoldQuickAction,
-                        value: _holdQuickActionLabel(
-                          context,
-                          holdQuickAction.value,
-                        ),
-                        onTap: handleHoldQuickActionChange,
-                      ),
-                      _SettingsTile(
-                        icon: Icons.play_circle_rounded,
-                        label: context.l10n.restartOnboarding,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (context) => const OnboardingPreviewPage(
-                                  fromSettings: true),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-
-                  // Support
-                  _SettingsGroup(
-                    title: context.l10n.support,
-                    children: [
-                      _SettingsTile(
-                        icon: Icons.star_rounded,
-                        label: context.l10n.rateUs,
-                        onTap: () async {
-                          try {
-                            final inAppReview = InAppReview.instance;
-                            final isAvailable = await inAppReview.isAvailable();
-                            if (!isAvailable) return;
-                            await inAppReview.requestReview();
-                          } catch (_) {}
-                        },
-                      ),
-                      _SettingsTile(
-                        icon: Icons.help_rounded,
-                        label: context.l10n.helpCenter,
-                        onTap: () => launchIntegrationUrl(
-                          Uri.parse('https://moneko.io/help'),
-                          errorMessage: context.l10n.couldNotOpenHelpCenter,
-                        ),
-                      ),
-                      _SettingsTile(
-                        icon: Icons.new_releases_rounded,
-                        label: context.l10n.changelog,
-                        onTap: () => launchIntegrationUrl(
-                          Uri.parse(Links.changelog),
-                          errorMessage: context.l10n.couldNotOpenLink,
-                        ),
-                      ),
-                      _SettingsTile(
-                        icon: Icons.bug_report_rounded,
-                        label: context.l10n.reportABug,
-                        onTap: () => handleSupportRequest(
-                          () => _showReportBugSheet(context),
-                        ),
-                      ),
-                      _SettingsTile(
-                        icon: Icons.chat_bubble_rounded,
-                        label: context.l10n.submitNewFeatureRequest,
-                        onTap: () => handleSupportRequest(
-                          () => _showSubmitFeedbackSheet(context),
-                        ),
-                      ),
-                      _SettingsTile(
-                        icon: Icons.headset_mic_rounded,
-                        label: context.l10n.contactUs,
-                        trailing: hasPremiumFeatureAccess(subscription)
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.primary
-                                      .withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  context.l10n.prioritySupport,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: colorScheme.primary,
-                                  ),
-                                ),
-                              )
-                            : null,
-                        onTap: () async {
-                          await AdaptiveAlertDialog.show(
-                            context: context,
-                            title: context.l10n.contactUs,
-                            message: context.l10n.contactUsDescription,
-                            actions: [
-                              AlertAction(
-                                title: context.l10n.email,
-                                style: AlertActionStyle.secondary,
-                                onPressed: () {
-                                  launchIntegrationUrl(
-                                    Uri.parse(Links.supportEmail),
-                                    errorMessage:
-                                        context.l10n.couldNotOpenEmail,
-                                  );
-                                },
-                              ),
-                              AlertAction(
-                                title: context.l10n.discord,
-                                style: AlertActionStyle.primary,
-                                onPressed: () {
-                                  launchIntegrationUrl(
-                                    Uri.parse(Links.discordSupport),
-                                    errorMessage:
-                                        context.l10n.couldNotOpenDiscord,
-                                  );
-                                },
-                              ),
-                              AlertAction(
-                                title: context.l10n.cancel,
-                                style: AlertActionStyle.cancel,
-                                onPressed: () {},
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                      _SettingsTile(
-                        customIcon: Image.asset(
-                          'lib/assets/images/chatgpt.svg.webp',
-                          width: 20,
-                          height: 20,
-                          color: colorScheme.onSurface,
-                          colorBlendMode: BlendMode.srcIn,
-                        ),
-                        label: context.l10n.compareWithChatGPT,
-                        onTap: () => launchIntegrationUrl(
-                          Uri.parse(_compareWithChatGptUrl),
-                          errorMessage:
-                              context.l10n.couldNotOpenChatGPTComparison,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  _SettingsGroup(
-                    title: context.l10n.dangerZone,
-                    children: [
-                      FinancialResetTile(
-                        key: ValueKey(authState.uid),
-                        userId: authState.uid,
-                        isPreview: () => ref.read(previewModeProvider).isActive,
-                        ownsActor: () =>
-                            ref.read(authProvider).uid == authState.uid &&
-                            Supabase.instance.client.auth.currentUser?.id ==
-                                authState.uid,
-                      ),
-                      _SettingsTile(
-                        icon: Icons.delete_forever_rounded,
-                        iconColor: colorScheme.destructive,
-                        label: context.l10n.settingsDeleteAccountButton,
-                        labelColor: colorScheme.destructive,
-                        value: isAccountDeletionInProgress.value
-                            ? context.l10n.settingsDeleteAccountInProgress
-                            : null,
-                        onTap: isAccountDeletionInProgress.value
-                            ? null
-                            : () => handleDeleteAccount(),
-                      ),
-                    ],
-                  ),
-
-                  _SettingsGroup(
-                    title: context.l10n.socialMedia,
-                    children: [
-                      _SettingsTile(
-                        customIcon: SvgPicture.asset(
-                          'lib/assets/social-media/reddit.svg',
-                          width: 20,
-                          height: 20,
-                          colorFilter: ColorFilter.mode(
-                            colorScheme.onSurface,
-                            BlendMode.srcIn,
-                          ),
-                        ),
-                        label: context.l10n.reddit,
-                        onTap: () => launchIntegrationUrl(
-                          Uri.parse(Links.redditCommunity),
-                          errorMessage: context.l10n.couldNotOpenReddit,
-                        ),
-                      ),
-                      _SettingsTile(
-                        customIcon: SvgPicture.asset(
-                          'lib/assets/social-media/discord.svg',
-                          width: 20,
-                          height: 20,
-                          colorFilter: ColorFilter.mode(
-                            colorScheme.onSurface,
-                            BlendMode.srcIn,
-                          ),
-                        ),
-                        label: context.l10n.discord,
-                        onTap: () => launchIntegrationUrl(
-                          Uri.parse(Links.discordSupport),
-                          errorMessage: context.l10n.couldNotOpenDiscord,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 48),
-
-                  // Sign Out
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: DestructiveAdaptiveButton(
-                      onPressed: () async {
-                        showBlockingProcessingDialog(
-                          context: context,
-                          message: context.l10n.signingOut,
-                        );
-
-                        try {
-                          if (ref.read(previewModeProvider).isActive) {
-                            if (context.mounted) {
-                              AppToast.info(
-                                context,
-                                context.l10n.previewSignOutDisabled,
+                                userProfileProvider(authState.uid),
                               );
                             }
-                          } else {
-                            await ref
-                                .read(selectedHouseholdProvider.notifier)
-                                .clearSelection();
-                            await ref
-                                .read(appInitializationV2Provider.notifier)
-                                .onLogout();
-                            await ref
-                                .read(userFinancialCacheCleanupProvider)
-                                .clearForLogout(
-                                  userId: authState.uid,
-                                  signOut:
-                                      ref.read(authProvider.notifier).signOut,
-                                );
-
-                            ref.invalidate(incomeSummaryProvider);
-                            ref.invalidate(incomeListProvider);
-                            ref.invalidate(goalsListProvider);
-                            ref.invalidate(goalSummaryProvider);
-                            ref.invalidate(subscriptionManagementProvider);
-                            ref.invalidate(userProfileProvider);
-                          }
-                        } catch (error) {
+                          });
+                        } catch (e) {
                           if (context.mounted) {
-                            final navigator = Navigator.of(
-                              context,
-                              rootNavigator: true,
-                            );
-                            if (navigator.canPop()) navigator.pop();
-                            AppToast.error(
-                              context,
-                              ErrorHandler.getUserFriendlyMessage(error),
-                            );
+                            AppToast.error(context, l10n.failedToSaveAvatar);
                           }
-                        } finally {}
+                        }
                       },
-                      child: material.Text(context.l10n.signOut,
+                    ),
+
+                    const SizedBox(height: 32),
+
+                    // Account Settings Group
+                    _SettingsGroup(
+                      title: context.l10n.account,
+                      children: [
+                        FutureBuilder<Map<String, dynamic>?>(
+                          key: ValueKey('name-${nameReloadKey.value}'),
+                          future: () async {
+                            if (authState.uid.isEmpty) return null;
+                            return Supabase.instance.client
+                                .from('users')
+                                .select('full_name')
+                                .eq('id', authState.uid)
+                                .maybeSingle();
+                          }(),
+                          builder: (context, snapshot) {
+                            final dbName = snapshot.data != null
+                                ? snapshot.data!['full_name'] as String?
+                                : null;
+                            final currentName = (dbName?.trim().isNotEmpty ==
+                                    true)
+                                ? dbName!.trim()
+                                : (authState.displayName?.trim().isNotEmpty ==
+                                        true
+                                    ? authState.displayName!.trim()
+                                    : '');
+
+                            return _SettingsTile(
+                              icon: Icons.person_rounded,
+                              label: context.l10n.fullName,
+                              value: currentName.isEmpty
+                                  ? context.l10n.tapToSet
+                                  : currentName,
+                              onTap: () => _showEditNameSheet(
+                                context: context,
+                                ref: ref,
+                                initialName: currentName,
+                                onUpdated: () {
+                                  nameReloadKey.value++;
+                                  ref.invalidate(
+                                    userProfileProvider(authState.uid),
+                                  );
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                        _SettingsTile(
+                          icon: Icons.email_rounded,
+                          label: context.l10n.email,
+                          value: authState.email,
+                          onTap: () =>
+                              _copyEmailToClipboard(context, authState.email),
+                          showChevron: false,
+                        ),
+                      ],
+                    ),
+
+                    // Manage Membership
+                    _SettingsGroup(
+                      title: context.l10n.membership,
+                      children: [
+                        _SettingsTile(
+                          icon: Icons.star_outline_rounded,
+                          label: context.l10n.membership,
+                          value: subscriptionAsync.when(
+                            data: (details) =>
+                                _membershipTileValue(context, details),
+                            loading: () => '...',
+                            error: (_, __) => context.l10n.error('unknown'),
+                          ),
+                          onTap: () async {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (context) => const PlanSelectionPage(),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+
+                    _SettingsGroup(
+                      title: context.l10n.security,
+                      children: [
+                        _SettingsTile(
+                          icon: Icons.lock_rounded,
+                          label: context.l10n.appLock,
+                          isLocked: !canUsePlusFeatures,
+                          onTap: !canUsePlusFeatures
+                              ? () => PlusLockedSheet.show(
+                                    context,
+                                    highlightedFeature: PlusFeature.appLock,
+                                  )
+                              : null,
+                          trailing: Padding(
+                            padding: const EdgeInsets.only(right: 16),
+                            child: AdaptiveSwitch(
+                              value: appLockSwitchValue.value,
+                              onChanged: isAppLockSetupInProgress.value ||
+                                      !canUsePlusFeatures
+                                  ? null
+                                  : (value) => handleAppLockToggle(value),
+                            ),
+                          ),
+                          showChevron: false,
+                        ),
+                        if (appLockConfigured) ...[
+                          if (appLockState.biometricAvailable)
+                            _SettingsTile(
+                              customIcon: biometricIcon,
+                              label: appLockState.biometricDisplayName(
+                                context.l10n,
+                              ),
+                              trailing: Padding(
+                                padding: const EdgeInsets.only(right: 16),
+                                child: AdaptiveSwitch(
+                                  value:
+                                      appLockState.config?.biometricEnabled ??
+                                          false,
+                                  onChanged: (value) async {
+                                    final changed = await ref
+                                        .read(
+                                          appLockControllerProvider.notifier,
+                                        )
+                                        .setBiometricEnabled(value);
+                                    if (!context.mounted) {
+                                      return;
+                                    }
+                                    if (changed) {
+                                      AppToast.success(
+                                        context,
+                                        value
+                                            ? context
+                                                .l10n.biometricUnlockEnabled
+                                            : context
+                                                .l10n.biometricUnlockDisabled,
+                                      );
+                                    } else if (value) {
+                                      AppToast.info(
+                                        context,
+                                        context.l10n.biometricUnlockNotEnabled,
+                                      );
+                                    }
+                                  },
+                                ),
+                              ),
+                              showChevron: false,
+                            ),
+                          _SettingsTile(
+                            icon: Icons.password_rounded,
+                            label: context.l10n.changePasscode,
+                            onTap: handleChangeAppLockPasscode,
+                          ),
+                          _SettingsTile(
+                            icon: Icons.timer_rounded,
+                            label: context.l10n.lockTimeout,
+                            value: _appLockTimeoutLabel(
+                              context.l10n,
+                              appLockState.config?.lockTimeout ??
+                                  AppLockTimeout.immediately,
+                            ),
+                            onTap: handleAppLockTimeoutChange,
+                          ),
+                        ],
+                      ],
+                    ),
+
+                    // Preferences Group
+                    _SettingsGroup(
+                      title: context.l10n.preferences,
+                      children: [
+                        _SettingsTile(
+                          icon: Icons.language_rounded,
+                          label: context.l10n.language,
+                          value: localeDisplay,
+                          onTap: () async {
+                            final pickedOption = await MonekoListPicker.show<
+                                _LocalePickerOption>(
+                              context: context,
+                              items: localeOptions,
+                              initial: selectedLocaleOption,
+                              title: context.l10n.language,
+                              labelBuilder: (option) => option.label,
+                            );
+                            if (pickedOption == null) return;
+
+                            final localeNotifier = ref.read(
+                              localeProvider.notifier,
+                            );
+                            final pickedLocale = pickedOption.locale;
+                            final unchanged = pickedLocale == null
+                                ? selectedSupportedLocale == null
+                                : selectedSupportedLocale != null &&
+                                    pickedLocale.languageCode.toLowerCase() ==
+                                        selectedSupportedLocale.languageCode
+                                            .toLowerCase() &&
+                                    (pickedLocale.countryCode ?? '')
+                                            .toUpperCase() ==
+                                        (selectedSupportedLocale.countryCode ??
+                                                '')
+                                            .toUpperCase();
+                            if (unchanged) return;
+
+                            if (pickedLocale == null) {
+                              await localeNotifier.setSystem();
+                            } else {
+                              await localeNotifier.setLocale(pickedLocale);
+                            }
+
+                            if (authState.uid.isNotEmpty) {
+                              await ref
+                                  .read(preferredLanguageSyncServiceProvider)
+                                  .syncForUserSafely(
+                                    userId: authState.uid,
+                                    locale: pickedLocale == null
+                                        ? await resolveEffectiveAppLocale()
+                                        : normalizeAppLocale(pickedLocale),
+                                    force: true,
+                                  );
+                            }
+                          },
+                        ),
+                        _SettingsTile(
+                          icon: Icons.public_rounded,
+                          label: context.l10n.timezone,
+                          value: timezoneDisplay,
+                          onTap: () async {
+                            final selection =
+                                await MonekoListPicker.show<_TimezoneOption>(
+                              context: context,
+                              items: timezoneOptions,
+                              initial: currentTimezoneOption,
+                              title: context.l10n.chooseTimezone,
+                              labelBuilder: (option) {
+                                if (option.value == _deviceTimezoneSentinel) {
+                                  final deviceOption = _resolveTimezoneOption(
+                                    timezone: deviceTimezone,
+                                    fallbackOffsetMinutes: deviceOffsetMinutes,
+                                    preferFallback: true,
+                                  );
+                                  return '${_formatTimezoneLabel(deviceOption)} (${context.l10n.currentTimezone})';
+                                }
+                                return _formatTimezoneLabel(option);
+                              },
+                            );
+                            final normalizedSelection =
+                                selection?.value == _deviceTimezoneSentinel
+                                    ? null
+                                    : canonicalTimezoneValue(selection?.value);
+                            if (selection != null &&
+                                normalizedSelection != selectedTimezone.value) {
+                              await handleTimezoneChange(selection.value);
+                            }
+                          },
+                        ),
+                        _SettingsTile(
+                          icon: Icons.calendar_month_rounded,
+                          label: context.l10n.financialMonthStart,
+                          value: context.l10n.financialMonthStartDayLabel(
+                            selectedFinancialMonthStartDay.value,
+                          ),
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (context) =>
+                                    const FinancialMonthSettingsPage(),
+                              ),
+                            );
+                          },
+                        ),
+                        _SettingsTile(
+                          icon: currentTheme == ThemeMode.dark ||
+                                  (currentTheme == ThemeMode.system &&
+                                      isDarkMode)
+                              ? Icons.dark_mode_rounded
+                              : Icons.light_mode_rounded,
+                          label: context.l10n.appearance,
+                          value: themeDisplay,
+                          onTap: () async {
+                            final pickedTheme =
+                                await MonekoListPicker.show<ThemeMode>(
+                              context: context,
+                              items: ThemeMode.values,
+                              initial: currentTheme,
+                              title: context.l10n.appearance,
+                              labelBuilder: (mode) =>
+                                  _themeModeLabel(context, mode),
+                            );
+                            if (pickedTheme == null ||
+                                pickedTheme == currentTheme) {
+                              return;
+                            }
+                            await ref
+                                .read(themeModeProvider.notifier)
+                                .setThemeMode(pickedTheme);
+                          },
+                        ),
+                      ],
+                    ),
+
+                    // Notifications Group
+                    _SettingsGroup(
+                      title: context.l10n.notifications,
+                      children: [
+                        _SettingsTile(
+                          icon: Icons.notifications_active_rounded,
+                          label: context.l10n.pushNotifications,
+                          onTap: isNotificationRepairInProgress
+                              ? null
+                              : handleNotificationToggle,
+                        ),
+                        _SettingsTile(
+                          icon: Icons.build_circle_rounded,
+                          label: context.l10n.fixNotificationIssuesTitle,
+                          onTap: isNotificationRepairInProgress
+                              ? null
+                              : handleManualNotificationFix,
+                        ),
+                        _SettingsTile(
+                          icon: Icons.remove_circle_outline_rounded,
+                          label: context.l10n.clearAppIconBadgeTitle,
+                          onTap: () => handleClearAppBadge(),
+                        ),
+                      ],
+                    ),
+
+                    // Integrations
+                    _SettingsGroup(
+                      title: context.l10n.integrations,
+                      children: [
+                        if (Platform.isIOS)
+                          _SettingsTile(
+                            icon: Icons.mic_rounded,
+                            label: context.l10n.logExpenseWithSiri,
+                            onTap: handleSiriExpenseTutorial,
+                          ),
+                        if (Platform.isIOS)
+                          _SettingsTile(
+                            icon: Icons.widgets_rounded,
+                            label: context.l10n.homeScreenWidgets,
+                            onTap: () => launchIntegrationUrl(
+                              Uri.parse(
+                                'https://moneko.io/help/ios-home-screen-widgets',
+                              ),
+                              errorMessage:
+                                  context.l10n.couldNotOpenWidgetsHelp,
+                            ),
+                          ),
+                        if (kDebugMode && Platform.isIOS)
+                          _SettingsTile(
+                            icon: Icons.bug_report_rounded,
+                            label: "Test Siri Integration",
+                            onTap: handleSiriIntegrationDebugTest,
+                          ),
+                        _SettingsTile(
+                          icon: Icons.upload_file_rounded,
+                          label: context.l10n.importData,
+                          onTap: () {
+                            context.push('/import');
+                          },
+                        ),
+                        _SettingsTile(
+                          icon: Icons.currency_exchange_rounded,
+                          label: context.l10n.currencyConverter,
+                          isLocked: !canUsePlusFeatures,
+                          onTap: () {
+                            if (!canUsePlusFeatures) {
+                              PlusLockedSheet.show(
+                                context,
+                                highlightedFeature:
+                                    PlusFeature.currencyConverter,
+                              );
+                              return;
+                            }
+                            context.push('/currency-rates');
+                          },
+                        ),
+                        _SettingsTile(
+                          icon: Icons.forward_to_inbox_rounded,
+                          label: context.l10n.emailFileImportEnableSwitchTitle,
+                          isLocked: !canUsePlusFeatures,
+                          valueWidget: canUsePlusFeatures
+                              ? FutureBuilder<bool>(
+                                  future: emailImportEnabledFuture,
+                                  builder: (context, snapshot) {
+                                    final isEnabled = snapshot.data ?? false;
+                                    return Text(
+                                      isEnabled
+                                          ? context.l10n.activeStatus
+                                          : context.l10n.tapToSet,
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: colorScheme.mutedForeground,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                      maxLines: 1,
+                                    );
+                                  },
+                                )
+                              : null,
+                          onTap: () {
+                            if (!canUsePlusFeatures) {
+                              PlusLockedSheet.show(
+                                context,
+                                highlightedFeature:
+                                    PlusFeature.emailReceiptImport,
+                              );
+                              return;
+                            }
+                            context.push<void>('/email-import-settings').then(
+                                  (_) => integrationStatusReloadKey.value++,
+                                );
+                          },
+                        ),
+                        _SettingsTile(
+                          customIcon: MessagingAppLogo(
+                            type: MessagingAppLogoType.telegram,
+                            color: colorScheme.onSurface,
+                          ),
+                          label: ref
+                                      .watch(telegramBindingProvider)
+                                      .asData
+                                      ?.value ==
+                                  true
+                              ? context.l10n.telegramConnected
+                              : context.l10n.connectTelegram,
+                          value: ref
+                                      .watch(telegramBindingProvider)
+                                      .asData
+                                      ?.value ==
+                                  true
+                              ? context.l10n.activeStatus
+                              : context.l10n.tapToSet,
+                          isLocked: !canUsePlusFeatures,
+                          onTap: () async {
+                            if (!canUsePlusFeatures) {
+                              PlusLockedSheet.show(
+                                context,
+                                highlightedFeature:
+                                    PlusFeature.messagingAppCapture,
+                              );
+                              return;
+                            }
+                            final isBound =
+                                ref.read(telegramBindingProvider).valueOrNull ??
+                                    false;
+                            if (isBound) {
+                              await launchIntegrationUrl(
+                                Uri.parse('https://t.me/moneko_ai_bot'),
+                                errorMessage:
+                                    context.l10n.couldNotLaunchTelegram,
+                              );
+                            } else {
+                              final result = await showDialog<bool>(
+                                context: context,
+                                builder: (context) =>
+                                    const TelegramTutorialModal(),
+                              );
+                              if (result == true) {
+                                ref.invalidate(telegramBindingProvider);
+                              }
+                            }
+                          },
+                        ),
+                        _SettingsTile(
+                          customIcon: MessagingAppLogo(
+                            type: MessagingAppLogoType.whatsapp,
+                            color: colorScheme.onSurface,
+                          ),
+                          label: context.l10n.whatsAppConnected,
+                          value: ref
+                                      .watch(whatsAppBindingProvider)
+                                      .asData
+                                      ?.value ==
+                                  true
+                              ? context.l10n.activeStatus
+                              : context.l10n.tapToSet,
+                          isLocked: !canUsePlusFeatures,
+                          onTap: () async {
+                            final tileContext = context;
+                            if (!canUsePlusFeatures) {
+                              await PlusLockedSheet.show(
+                                tileContext,
+                                highlightedFeature:
+                                    PlusFeature.messagingAppCapture,
+                              );
+                              return;
+                            }
+
+                            final isBound =
+                                ref.read(whatsAppBindingProvider).valueOrNull ??
+                                    false;
+                            if (isBound) {
+                              await launchIntegrationUrl(
+                                Uri.parse('https://wa.link/zxwtld'),
+                                errorMessage:
+                                    tileContext.l10n.couldNotLaunchWhatsApp,
+                              );
+                            } else {
+                              final result = await showDialog<bool>(
+                                context: tileContext,
+                                builder: (context) =>
+                                    const WhatsAppTutorialModal(),
+                              );
+                              if (result == true && tileContext.mounted) {
+                                ref.invalidate(whatsAppBindingProvider);
+                              }
+                            }
+                          },
+                        ),
+                        _SettingsTile(
+                          icon: Icons.account_balance_wallet_rounded,
+                          label: Platform.isIOS
+                              ? context.l10n.applePayIntegration
+                              : context.l10n.autoTransactionCapture,
+                          isLocked: !canUsePlusFeatures,
+                          valueWidget: canUsePlusFeatures
+                              ? FutureBuilder<bool>(
+                                  future: walletCaptureEnabledFuture,
+                                  builder: (context, snapshot) {
+                                    final isEnabled = snapshot.data ?? false;
+                                    return Text(
+                                      isEnabled
+                                          ? context.l10n.activeStatus
+                                          : context.l10n.tapToSet,
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: colorScheme.mutedForeground,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                      maxLines: 1,
+                                    );
+                                  },
+                                )
+                              : null,
+                          onTap: () {
+                            if (!canUsePlusFeatures) {
+                              PlusLockedSheet.show(
+                                context,
+                                highlightedFeature:
+                                    PlusFeature.messagingAppCapture,
+                              );
+                              return;
+                            }
+                            if (Platform.isIOS) {
+                              Navigator.of(context)
+                                  .push(
+                                    MaterialPageRoute<void>(
+                                      builder: (context) =>
+                                          const IosWalletCapturePage(),
+                                    ),
+                                  )
+                                  .then(
+                                    (_) => integrationStatusReloadKey.value++,
+                                  );
+                            } else if (Platform.isAndroid) {
+                              Navigator.of(context)
+                                  .push(
+                                    MaterialPageRoute<void>(
+                                      builder: (context) =>
+                                          const AndroidNotificationCapturePage(),
+                                    ),
+                                  )
+                                  .then(
+                                    (_) => integrationStatusReloadKey.value++,
+                                  );
+                            }
+                          },
+                        ),
+                        // _SettingsTile(
+                        //   icon: Icons.account_balance_rounded,
+                        //   label: context.l10n.syncBankAccountsTitle,
+                        //   value: context.l10n.comingSoon,
+                        //   onTap: () {
+                        //     Navigator.of(context).push(
+                        //       MaterialPageRoute<void>(
+                        //         builder: (context) =>
+                        //             const PlaidSyncWalkthroughPage(),
+                        //       ),
+                        //     );
+                        //   },
+                        // ),
+                      ],
+                    ),
+
+                    // Wallet
+                    _SettingsGroup(
+                      title: context.l10n.wallet,
+                      children: [
+                        _SettingsTile(
+                          icon: Icons.archive_outlined,
+                          label: context.l10n.archivedWallets,
+                          value: context.l10n.tapToManage,
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (context) =>
+                                    const ArchivedWalletsPage(),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+
+                    // App Experience
+                    _SettingsGroup(
+                      title: context.l10n.appExperience,
+                      children: [
+                        _SettingsTile(
+                          icon: Icons.touch_app_rounded,
+                          label: context.l10n.pressAndHoldQuickAction,
+                          value: _holdQuickActionLabel(
+                            context,
+                            holdQuickAction.value,
+                          ),
+                          onTap: handleHoldQuickActionChange,
+                        ),
+                        _SettingsTile(
+                          icon: Icons.play_circle_rounded,
+                          label: context.l10n.restartOnboarding,
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (context) =>
+                                    const OnboardingPreviewPage(
+                                  fromSettings: true,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+
+                    // Support
+                    _SettingsGroup(
+                      title: context.l10n.support,
+                      children: [
+                        _SettingsTile(
+                          icon: Icons.star_rounded,
+                          label: context.l10n.rateUs,
+                          onTap: () async {
+                            try {
+                              final inAppReview = InAppReview.instance;
+                              final isAvailable =
+                                  await inAppReview.isAvailable();
+                              if (!isAvailable) return;
+                              await inAppReview.requestReview();
+                            } catch (_) {}
+                          },
+                        ),
+                        _SettingsTile(
+                          icon: Icons.help_rounded,
+                          label: context.l10n.helpCenter,
+                          onTap: () => launchIntegrationUrl(
+                            Uri.parse('https://moneko.io/help'),
+                            errorMessage: context.l10n.couldNotOpenHelpCenter,
+                          ),
+                        ),
+                        _SettingsTile(
+                          icon: Icons.new_releases_rounded,
+                          label: context.l10n.changelog,
+                          onTap: () => launchIntegrationUrl(
+                            Uri.parse(Links.changelog),
+                            errorMessage: context.l10n.couldNotOpenLink,
+                          ),
+                        ),
+                        _SettingsTile(
+                          icon: Icons.bug_report_rounded,
+                          label: context.l10n.reportABug,
+                          onTap: () => handleSupportRequest(
+                            () => _showReportBugSheet(context),
+                          ),
+                        ),
+                        _SettingsTile(
+                          icon: Icons.chat_bubble_rounded,
+                          label: context.l10n.submitNewFeatureRequest,
+                          onTap: () => handleSupportRequest(
+                            () => _showSubmitFeedbackSheet(context),
+                          ),
+                        ),
+                        _SettingsTile(
+                          icon: Icons.headset_mic_rounded,
+                          label: context.l10n.contactUs,
+                          trailing: hasPremiumFeatureAccess(subscription)
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.primary.withValues(
+                                      alpha: 0.1,
+                                    ),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    context.l10n.prioritySupport,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: colorScheme.primary,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                          onTap: () async {
+                            await AdaptiveAlertDialog.show(
+                              context: context,
+                              title: context.l10n.contactUs,
+                              message: context.l10n.contactUsDescription,
+                              actions: [
+                                AlertAction(
+                                  title: context.l10n.email,
+                                  style: AlertActionStyle.secondary,
+                                  onPressed: () {
+                                    launchIntegrationUrl(
+                                      Uri.parse(Links.supportEmail),
+                                      errorMessage:
+                                          context.l10n.couldNotOpenEmail,
+                                    );
+                                  },
+                                ),
+                                AlertAction(
+                                  title: context.l10n.discord,
+                                  style: AlertActionStyle.primary,
+                                  onPressed: () {
+                                    launchIntegrationUrl(
+                                      Uri.parse(Links.discordSupport),
+                                      errorMessage:
+                                          context.l10n.couldNotOpenDiscord,
+                                    );
+                                  },
+                                ),
+                                AlertAction(
+                                  title: context.l10n.cancel,
+                                  style: AlertActionStyle.cancel,
+                                  onPressed: () {},
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                        _SettingsTile(
+                          customIcon: Image.asset(
+                            'lib/assets/images/chatgpt.svg.webp',
+                            width: 20,
+                            height: 20,
+                            color: colorScheme.onSurface,
+                            colorBlendMode: BlendMode.srcIn,
+                          ),
+                          label: context.l10n.compareWithChatGPT,
+                          onTap: () => launchIntegrationUrl(
+                            Uri.parse(_compareWithChatGptUrl),
+                            errorMessage:
+                                context.l10n.couldNotOpenChatGPTComparison,
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    _SettingsGroup(
+                      title: context.l10n.dangerZone,
+                      children: [
+                        FinancialResetTile(
+                          key: ValueKey(authState.uid),
+                          userId: authState.uid,
+                          isPreview: () =>
+                              ref.read(previewModeProvider).isActive,
+                          ownsActor: () =>
+                              ref.read(authProvider).uid == authState.uid &&
+                              Supabase.instance.client.auth.currentUser?.id ==
+                                  authState.uid,
+                        ),
+                        _SettingsTile(
+                          icon: Icons.delete_forever_rounded,
+                          iconColor: colorScheme.destructive,
+                          label: context.l10n.settingsDeleteAccountButton,
+                          labelColor: colorScheme.destructive,
+                          value: isAccountDeletionInProgress.value
+                              ? context.l10n.settingsDeleteAccountInProgress
+                              : null,
+                          onTap: isAccountDeletionInProgress.value
+                              ? null
+                              : () => handleDeleteAccount(),
+                        ),
+                      ],
+                    ),
+
+                    _SettingsGroup(
+                      title: context.l10n.socialMedia,
+                      children: [
+                        _SettingsTile(
+                          customIcon: SvgPicture.asset(
+                            'lib/assets/social-media/reddit.svg',
+                            width: 20,
+                            height: 20,
+                            colorFilter: ColorFilter.mode(
+                              colorScheme.onSurface,
+                              BlendMode.srcIn,
+                            ),
+                          ),
+                          label: context.l10n.reddit,
+                          onTap: () => launchIntegrationUrl(
+                            Uri.parse(Links.redditCommunity),
+                            errorMessage: context.l10n.couldNotOpenReddit,
+                          ),
+                        ),
+                        _SettingsTile(
+                          customIcon: SvgPicture.asset(
+                            'lib/assets/social-media/discord.svg',
+                            width: 20,
+                            height: 20,
+                            colorFilter: ColorFilter.mode(
+                              colorScheme.onSurface,
+                              BlendMode.srcIn,
+                            ),
+                          ),
+                          label: context.l10n.discord,
+                          onTap: () => launchIntegrationUrl(
+                            Uri.parse(Links.discordSupport),
+                            errorMessage: context.l10n.couldNotOpenDiscord,
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 48),
+
+                    // Sign Out
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: DestructiveAdaptiveButton(
+                        onPressed: () async {
+                          showBlockingProcessingDialog(
+                            context: context,
+                            message: context.l10n.signingOut,
+                          );
+
+                          try {
+                            if (ref.read(previewModeProvider).isActive) {
+                              if (context.mounted) {
+                                AppToast.info(
+                                  context,
+                                  context.l10n.previewSignOutDisabled,
+                                );
+                              }
+                            } else {
+                              await ref
+                                  .read(selectedHouseholdProvider.notifier)
+                                  .clearSelection();
+                              await ref
+                                  .read(appInitializationV2Provider.notifier)
+                                  .onLogout();
+                              await ref
+                                  .read(userFinancialCacheCleanupProvider)
+                                  .clearForLogout(
+                                    userId: authState.uid,
+                                    signOut:
+                                        ref.read(authProvider.notifier).signOut,
+                                  );
+
+                              ref.invalidate(incomeSummaryProvider);
+                              ref.invalidate(incomeListProvider);
+                              ref.invalidate(goalsListProvider);
+                              ref.invalidate(goalSummaryProvider);
+                              ref.invalidate(subscriptionManagementProvider);
+                              ref.invalidate(userProfileProvider);
+                            }
+                          } catch (error) {
+                            if (context.mounted) {
+                              final navigator = Navigator.of(
+                                context,
+                                rootNavigator: true,
+                              );
+                              if (navigator.canPop()) navigator.pop();
+                              AppToast.error(
+                                context,
+                                ErrorHandler.getUserFriendlyMessage(error),
+                              );
+                            }
+                          } finally {}
+                        },
+                        child: material.Text(
+                          context.l10n.signOut,
                           style: const TextStyle(
                             fontWeight: FontWeight.w600,
                             fontSize: 14,
-                          )),
-                    ),
-                  ),
-
-                  const SizedBox(height: 40),
-                  Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        material.Text(
-                          packageInfo.hasData
-                              ? context.l10n.version(packageInfo.data!.version)
-                              : '',
-                          style: TextStyle(
-                            color: Colors.grey.shade500,
-                            fontSize: 10,
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+
+                    const SizedBox(height: 40),
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          material.Text(
+                            packageInfo.hasData
+                                ? context.l10n.version(
+                                    packageInfo.data!.version,
+                                  )
+                                : '',
+                            style: TextStyle(
+                              color: Colors.grey.shade500,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ));
+    );
   }
 
   /// Checks if wallet capture is enabled by querying Supabase for the wallet_capture_enabled flag
@@ -1971,10 +2006,7 @@ class _SiriExpenseTutorial extends HookWidget {
 }
 
 class _AttachmentPreview extends StatelessWidget {
-  const _AttachmentPreview({
-    required this.file,
-    required this.onRemove,
-  });
+  const _AttachmentPreview({required this.file, required this.onRemove});
 
   final File file;
   final VoidCallback onRemove;
@@ -1987,12 +2019,7 @@ class _AttachmentPreview extends StatelessWidget {
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
-          child: Image.file(
-            file,
-            width: 96,
-            height: 96,
-            fit: BoxFit.cover,
-          ),
+          child: Image.file(file, width: 96, height: 96, fit: BoxFit.cover),
         ),
         Positioned(
           top: -8,
@@ -2076,17 +2103,11 @@ Future<void> _showAvatarSourceSheet(
 }
 
 Future<void> _showReportBugSheet(BuildContext context) async {
-  await _showSupportSheet(
-    context: context,
-    mode: _SupportSheetMode.reportBug,
-  );
+  await _showSupportSheet(context: context, mode: _SupportSheetMode.reportBug);
 }
 
 Future<void> _showSubmitFeedbackSheet(BuildContext context) async {
-  await _showSupportSheet(
-    context: context,
-    mode: _SupportSheetMode.feedback,
-  );
+  await _showSupportSheet(context: context, mode: _SupportSheetMode.feedback);
 }
 
 /// Shared entry points for the Browse catalog. Settings keeps its original
@@ -2190,10 +2211,7 @@ class _SupportSheet extends HookConsumerWidget {
           maxWidth: 2048,
         );
         if (selection == null) return;
-        attachments.value = [
-          ...currentAttachments(),
-          File(selection.path),
-        ];
+        attachments.value = [...currentAttachments(), File(selection.path)];
         return;
       }
 
@@ -2204,10 +2222,7 @@ class _SupportSheet extends HookConsumerWidget {
       if (picked.isEmpty) return;
       final files =
           picked.take(remainingSlots).map((xfile) => File(xfile.path));
-      attachments.value = [
-        ...currentAttachments(),
-        ...files,
-      ];
+      attachments.value = [...currentAttachments(), ...files];
     }
 
     Future<void> handleAttach() async {
@@ -2242,15 +2257,14 @@ class _SupportSheet extends HookConsumerWidget {
       if (message.isEmpty) {
         HapticFeedback.mediumImpact();
         AppToast.info(
-            context, context.l10n.pleaseDescribeTheIssueBeforeSubmitting);
+          context,
+          context.l10n.pleaseDescribeTheIssueBeforeSubmitting,
+        );
         return;
       }
       if (message.length < 10) {
         HapticFeedback.mediumImpact();
-        AppToast.info(
-          context,
-          context.l10n.pleaseIncludeAtLeast10Characters,
-        );
+        AppToast.info(context, context.l10n.pleaseIncludeAtLeast10Characters);
         return;
       }
       if (isSubmitting.value) return;
@@ -2292,10 +2306,7 @@ class _SupportSheet extends HookConsumerWidget {
         }
       } on SupportTicketException catch (error) {
         if (context.mounted) {
-          AppToast.error(
-            context,
-            error.message,
-          );
+          AppToast.error(context, error.message);
         }
       } catch (error) {
         if (context.mounted) {
@@ -2368,19 +2379,23 @@ class _SupportSheet extends HookConsumerWidget {
                         ),
                         CupertinoButton(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
                           borderRadius: BorderRadius.circular(999),
                           color: colorScheme.primary,
-                          disabledColor:
-                              colorScheme.primary.withValues(alpha: 0.4),
+                          disabledColor: colorScheme.primary.withValues(
+                            alpha: 0.4,
+                          ),
                           onPressed: isSubmitDisabled ? null : handleSubmit,
                           minimumSize: const Size(0, 0),
                           child: isSubmitting.value
                               ? const SizedBox(
                                   width: 16,
                                   height: 16,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 )
                               : Text(
                                   context.l10n.submit,
@@ -2419,8 +2434,12 @@ class _SupportSheet extends HookConsumerWidget {
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,
-                          contentPadding:
-                              const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            20,
+                            18,
+                            20,
+                            24,
+                          ),
                         ),
                       ),
                     ),
@@ -2433,7 +2452,8 @@ class _SupportSheet extends HookConsumerWidget {
                           : context.l10n.addAnotherAttachment,
                       subtitle: attachments.value.isEmpty
                           ? context.l10n.addUpToImagesUnder5MBEach(
-                              _maxTicketAttachments.toString())
+                              _maxTicketAttachments.toString(),
+                            )
                           : context.l10n.ofAttached(
                               attachments.value.length.toString(),
                               _maxTicketAttachments.toString(),
@@ -2441,8 +2461,10 @@ class _SupportSheet extends HookConsumerWidget {
                       trailing: attachments.value.isEmpty
                           ? null
                           : IconButton(
-                              icon: const Icon(Icons.delete_outline_rounded,
-                                  size: 20),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                              ),
                               color: colorScheme.mutedForeground,
                               onPressed: () => attachments.value = const [],
                             ),
@@ -2472,7 +2494,9 @@ class _SupportSheet extends HookConsumerWidget {
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 16),
+                          horizontal: 20,
+                          vertical: 16,
+                        ),
                         child: Row(
                           children: [
                             Expanded(
@@ -2661,10 +2685,7 @@ Future<Map<String, dynamic>> _collectDeviceDiagnostics() async {
     });
   } else {
     final info = await plugin.deviceInfo;
-    payload.addAll({
-      'platform': 'other',
-      'data': info.data,
-    });
+    payload.addAll({'platform': 'other', 'data': info.data});
   }
 
   return payload;
@@ -2683,9 +2704,7 @@ Future<List<SupportTicketAttachment>> _createSupportAttachments(
     final optimized = await _compressAttachment(file);
     final bytes = optimized ?? await file.readAsBytes();
     if (bytes.length > _maxAttachmentBytes) {
-      throw SupportTicketException(
-        sizeErrorMessage,
-      );
+      throw SupportTicketException(sizeErrorMessage);
     }
     final fileName = file.path.split('/').last;
     attachments.add(
@@ -2827,10 +2846,7 @@ Future<File?> _pickAndCropAvatarImage(
     return outputFile;
   } catch (e) {
     if (context.mounted) {
-      AppToast.error(
-        context,
-        context.l10n.failedToProcessImage(e.toString()),
-      );
+      AppToast.error(context, context.l10n.failedToProcessImage(e.toString()));
     }
     return null;
   }
@@ -3095,10 +3111,7 @@ class _ProfileHeader extends ConsumerWidget {
 }
 
 class _SettingsGroup extends StatelessWidget {
-  const _SettingsGroup({
-    required this.title,
-    required this.children,
-  });
+  const _SettingsGroup({required this.title, required this.children});
 
   final String title;
   final List<Widget> children;
@@ -3214,10 +3227,7 @@ String _formatOffsetMinutes(int offsetMinutes) {
 }
 
 class _LocalePickerOption {
-  const _LocalePickerOption({
-    required this.locale,
-    required this.label,
-  });
+  const _LocalePickerOption({required this.locale, required this.label});
 
   final Locale? locale;
   final String label;
@@ -3412,13 +3422,7 @@ Future<void> _showEditNameSheet({
   if (!context.mounted) return;
 
   final controller = TextEditingController(text: result.text!);
-  await _saveName(
-    context,
-    ref,
-    controller,
-    authState.uid,
-    onUpdated,
-  );
+  await _saveName(context, ref, controller, authState.uid, onUpdated);
 }
 
 Future<void> _saveName(
@@ -3436,15 +3440,12 @@ Future<void> _saveName(
 
   try {
     await Supabase.instance.client.auth.updateUser(
-      UserAttributes(data: {
-        'full_name': newName,
-        'name': newName,
-      }),
+      UserAttributes(data: {'full_name': newName, 'name': newName}),
     );
 
     await Supabase.instance.client.from('users').update({
       'full_name': newName,
-      'updated_at': DateTime.now().toIso8601String()
+      'updated_at': DateTime.now().toIso8601String(),
     }).eq('id', userId);
 
     // Keep denormalized household member names in sync in environments where
@@ -3470,10 +3471,7 @@ Future<void> _saveName(
     AppToast.success(ctx, ctx.l10n.profileUpdated);
   } catch (e) {
     if (ctx.mounted) {
-      AppToast.error(
-        ctx,
-        ctx.l10n.failedToUpdate(e.toString()),
-      );
+      AppToast.error(ctx, ctx.l10n.failedToUpdate(e.toString()));
     }
   }
 }

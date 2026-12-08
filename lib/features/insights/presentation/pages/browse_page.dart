@@ -25,7 +25,9 @@ import 'package:moneko/features/profile/presentation/pages/settings_page.dart';
 import 'package:moneko/features/home/presentation/pages/overview_dashboard_page.dart';
 import 'package:moneko/features/profile/presentation/widgets/category_customization_sheet.dart';
 import 'package:moneko/features/profile/data/providers/telegram_binding_provider.dart';
+import 'package:moneko/features/profile/data/providers/whatsapp_binding_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/telegram_tutorial_modal.dart';
+import 'package:moneko/features/profile/presentation/widgets/whatsapp_tutorial_modal.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/subscription/presentation/pages/plan_selection_page.dart';
@@ -37,7 +39,6 @@ import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_controller.dart';
 import 'package:moneko/shared/widgets/messaging_app_logo.dart';
-import 'package:moneko/shared/widgets/whatsapp_unavailable_modal.dart';
 import 'monthly_report_page.dart';
 
 class BrowsePage extends ConsumerStatefulWidget {
@@ -73,21 +74,15 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
     switch (tool.destination) {
       case _BrowseDestination.report:
         await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const MonthlyReportPage(),
-          ),
+          MaterialPageRoute<void>(builder: (_) => const MonthlyReportPage()),
         );
       case _BrowseDestination.scenario:
         await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const _ScenarioToolPage(),
-          ),
+          MaterialPageRoute<void>(builder: (_) => const _ScenarioToolPage()),
         );
       case _BrowseDestination.membership:
         await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const PlanSelectionPage(),
-          ),
+          MaterialPageRoute<void>(builder: (_) => const PlanSelectionPage()),
         );
       case _BrowseDestination.accountOverview:
         await Navigator.of(context).push(
@@ -97,9 +92,7 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
         );
       case _BrowseDestination.bankConnections:
         await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const BankConnectionsPage(),
-          ),
+          MaterialPageRoute<void>(builder: (_) => const BankConnectionsPage()),
         );
       case _BrowseDestination.categories:
         await MonekoBottomSheet.show<void>(
@@ -127,9 +120,7 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
         await _openWhatsApp();
       case _BrowseDestination.applePay:
         await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const IosWalletCapturePage(),
-          ),
+          MaterialPageRoute<void>(builder: (_) => const IosWalletCapturePage()),
         );
       case _BrowseDestination.androidNotifications:
         await Navigator.of(context).push(
@@ -158,10 +149,7 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
     }
   }
 
-  Future<void> _launchUrl(
-    Uri url, {
-    required String errorMessage,
-  }) async {
+  Future<void> _launchUrl(Uri url, {required String errorMessage}) async {
     try {
       var launched = await launchUrl(url, mode: LaunchMode.externalApplication);
       if (!launched) {
@@ -190,10 +178,19 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
   }
 
   Future<void> _openWhatsApp() async {
-    final useTelegram = await showWhatsAppUnavailableModal(context);
-    if (useTelegram && mounted) {
-      await _openTelegram();
+    final isBound = ref.read(whatsAppBindingProvider).valueOrNull ?? false;
+    if (isBound) {
+      await _launchUrl(
+        Uri.parse('https://wa.link/zxwtld'),
+        errorMessage: context.l10n.couldNotLaunchWhatsApp,
+      );
+      return;
     }
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (_) => const WhatsAppTutorialModal(),
+    );
+    if (result == true && mounted) ref.invalidate(whatsAppBindingProvider);
   }
 
   Future<void> _changeHoldQuickAction() async {
@@ -284,10 +281,7 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
     final canUsePlusFeatures = !subscriptionAsync.hasValue ||
         hasPremiumFeatureAccess(subscriptionAsync.valueOrNull);
 
-    final tools = _browseTools(
-      context,
-      canUsePlusFeatures: canUsePlusFeatures,
-    )
+    final tools = _browseTools(context, canUsePlusFeatures: canUsePlusFeatures)
         .where(
           (tool) => query.isEmpty || tool.title.toLowerCase().contains(query),
         )
@@ -299,16 +293,15 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
     }
     for (final group in groupedTools.values) {
       group.sort(
-        (left, right) => _browseToolOrder(left).compareTo(
-          _browseToolOrder(right),
-        ),
+        (left, right) =>
+            _browseToolOrder(left).compareTo(_browseToolOrder(right)),
       );
     }
     final orderedGroups = groupedTools.entries.toList()
       ..sort(
-        (left, right) => _browseCategoryOrder(left.key).compareTo(
-          _browseCategoryOrder(right.key),
-        ),
+        (left, right) => _browseCategoryOrder(
+          left.key,
+        ).compareTo(_browseCategoryOrder(right.key)),
       );
 
     return Scaffold(
@@ -324,10 +317,7 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
                 controller: _searchController,
                 onChanged: (value) => setState(() => _query = value),
                 textInputAction: TextInputAction.search,
-                style: TextStyle(
-                  color: colorScheme.foreground,
-                  fontSize: 14,
-                ),
+                style: TextStyle(color: colorScheme.foreground, fontSize: 14),
                 decoration: InputDecoration(
                   hintText: context.l10n.search,
                   hintStyle: TextStyle(
@@ -537,10 +527,12 @@ Color _browseCategoryAccent(ColorScheme colorScheme, String category) {
   return switch (category) {
     'Financial health' => colorScheme.browseIconBackground(colorScheme.success),
     'Account' => colorScheme.browseIconBackground(colorScheme.info),
-    'Capture & integrations' =>
-      colorScheme.browseIconBackground(colorScheme.warning),
-    'App experience' =>
-      colorScheme.browseIconBackground(colorScheme.progressOrange),
+    'Capture & integrations' => colorScheme.browseIconBackground(
+        colorScheme.warning,
+      ),
+    'App experience' => colorScheme.browseIconBackground(
+        colorScheme.progressOrange,
+      ),
     'Support' => colorScheme.browseIconBackground(colorScheme.errorAccent),
     _ => colorScheme.browseIconBackground(colorScheme.primary),
   };
@@ -794,10 +786,7 @@ List<_BrowseTool> _browseTools(
     ];
 
 class _BrowseToolCard extends StatefulWidget {
-  const _BrowseToolCard({
-    required this.tool,
-    required this.onTap,
-  });
+  const _BrowseToolCard({required this.tool, required this.onTap});
 
   final _BrowseTool tool;
   final VoidCallback onTap;
@@ -831,9 +820,7 @@ class _BrowseToolCardState extends State<_BrowseToolCard> {
           decoration: BoxDecoration(
             color: colorScheme.card,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: colorScheme.surfaceBorder,
-            ),
+            border: Border.all(color: colorScheme.surfaceBorder),
             boxShadow: isLight
                 ? [
                     BoxShadow(
@@ -929,8 +916,9 @@ class _ScenarioToolPageState extends ConsumerState<_ScenarioToolPage> {
   @override
   void initState() {
     super.initState();
-    _spotlightController =
-        SpotlightTourController(tourId: 'browse_ai_scenario_v1');
+    _spotlightController = SpotlightTourController(
+      tourId: 'browse_ai_scenario_v1',
+    );
   }
 
   @override
