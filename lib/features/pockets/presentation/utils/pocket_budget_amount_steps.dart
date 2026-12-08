@@ -36,6 +36,7 @@ const Map<String, double> pocketCurrencyBudgetBaselines = {
   'IDR': 15000000,
   'ILS': 35000,
   'INR': 100000,
+  'IQD': 15000000,
   'JPY': 300000,
   'JMD': 1500000,
   'KES': 120000,
@@ -116,10 +117,7 @@ double calculatePocketBudgetSliderMax({
   final candidate = math.max(baseline, paddedObserved);
   final capped = math.min(candidate, hardCap).toDouble();
 
-  return roundPocketAmountUpToChunk(
-    capped,
-    roundingChunk,
-  );
+  return roundPocketAmountUpToChunk(capped, roundingChunk);
 }
 
 double calculatePocketBudgetSliderStep(double min, double max) {
@@ -129,10 +127,10 @@ double calculatePocketBudgetSliderStep(double min, double max) {
   final targetDivisions = span <= 50000
       ? 1000
       : span <= 500000
-          ? 700
-          : span <= 20000000
-              ? 450
-              : 300;
+      ? 700
+      : span <= 20000000
+      ? 450
+      : 300;
   final rawStep = span / targetDivisions;
   return pocketNiceNumber(rawStep);
 }
@@ -147,10 +145,7 @@ int pocketBudgetAdjustmentStepCents(String _) {
   return pocketBudgetAllocationPrecisionStepCents;
 }
 
-int quantizePocketBudgetAmountCents(
-  int amountCents, {
-  required int stepCents,
-}) {
+int quantizePocketBudgetAmountCents(int amountCents, {required int stepCents}) {
   final safeStep = math.max(1, stepCents);
   if (amountCents <= 0) return 0;
   return (amountCents ~/ safeStep) * safeStep;

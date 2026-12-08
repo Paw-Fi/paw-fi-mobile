@@ -27,6 +27,7 @@ String? getCurrencyFlagPath(String currencyCode) {
     'CHF': 'switzerland',
     'KRW': 'kr',
     'INR': 'india',
+    'IQD': 'iraq',
     'RUB': 'russia',
     'BRL': 'brazil',
     'MXN': 'mexico',

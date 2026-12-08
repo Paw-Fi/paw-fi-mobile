@@ -3,6 +3,13 @@ import 'package:moneko/features/utils/currency.dart';
 
 void main() {
   group('Currency Symbol Resolution', () {
+    test('supports Iraqi dinar', () {
+      expect(isSupportedCurrencyCode('iىd'), false);
+      expect(isSupportedCurrencyCode('iqd'), true);
+      expect(resolveCurrencySymbol('IQD'), 'د.ع');
+      expect(getAvailableCurrencyOptions()['IQD'], 'د.ع');
+      expect(canonicalizeCurrencyCode('د.ع'), 'IQD');
+    });
     test('returns correct symbols for major currencies', () {
       expect(resolveCurrencySymbol('USD'), '\$');
       expect(resolveCurrencySymbol('EUR'), '€');

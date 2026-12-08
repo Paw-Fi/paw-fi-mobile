@@ -54,8 +54,9 @@ double? parseManualPreauthBudgetAmount(String input) {
   final normalized = input.trim();
   if (!manualPreauthBudgetInputPattern.hasMatch(normalized)) return null;
 
-  final usesDotGroupingOnly =
-      RegExp(r'^[0-9]{1,3}(?:\.[0-9]{3})+$').hasMatch(normalized);
+  final usesDotGroupingOnly = RegExp(
+    r'^[0-9]{1,3}(?:\.[0-9]{3})+$',
+  ).hasMatch(normalized);
   final cents = tryParseMoneyToCents(
     usesDotGroupingOnly ? normalized.replaceAll('.', '') : normalized,
   );
@@ -100,6 +101,7 @@ const Map<String, double> _currencyBaselines = {
   'KRW': 6000000,
   'MYR': 10000,
   'INR': 100000,
+  'IQD': 15000000,
   'IDR': 15000000,
   'THB': 70000,
   'PHP': 70000,
@@ -138,9 +140,7 @@ const Map<String, double> _currencyBaselines = {
   'XOF': 6000000,
 };
 
-const Map<String, double> _currencyMinimums = {
-  'JPY': 50000,
-};
+const Map<String, double> _currencyMinimums = {'JPY': 50000};
 
 const Map<String, double> _currencyMaximums = {};
 
@@ -161,6 +161,7 @@ const Map<String, double> _currencyRounding = {
   'KRW': 50000,
   'MYR': 50,
   'INR': 1000,
+  'IQD': 500000,
   'IDR': 500000,
   'THB': 500,
   'PHP': 500,

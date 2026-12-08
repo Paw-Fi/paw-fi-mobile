@@ -249,14 +249,6 @@ class _UnifiedTransactionSheetV2State
   String _getLocalizedCategory(String category) =>
       getCategoryTranslation(context, category);
 
-  String _normalizeCategoryRemapKey(String? category) {
-    final raw = (category ?? '').trim().toLowerCase();
-    if (raw.isEmpty) return '';
-    if (categoryColors.containsKey(raw)) return raw;
-    if (!raw.contains(' ')) return normalizeCategory(raw);
-    return raw;
-  }
-
   @override
   void initState() {
     super.initState();
@@ -4611,22 +4603,16 @@ class _UnifiedTransactionSheetV2State
           return;
         }
 
+        // Rules match stored category keys, not localized labels or aliases.
         final originalCategoryForRemap =
-            _normalizeCategoryRemapKey(widget.existingExpense!.category);
-        final String? nextCategoryForRemap = updates.containsKey('category')
-            ? _normalizeCategoryRemapKey(updates['category']?.toString())
-            : null;
-        final shouldPromptCategoryRemap = updates.containsKey('category') &&
-            nextCategoryForRemap != null &&
-            nextCategoryForRemap.trim().isNotEmpty &&
-            nextCategoryForRemap != originalCategoryForRemap &&
-            originalCategoryForRemap != 'other' &&
-            originalCategoryForRemap != 'uncategorized';
-
-        if (updates.containsKey('category') &&
-            nextCategoryForRemap != originalCategoryForRemap) {
-          extraBody = {...?extraBody, 'confirmCategoryPreference': true};
-        }
+            widget.existingExpense!.category?.trim().toLowerCase() ?? '';
+        final nextCategoryForRemap = (updates['category'] as String?)
+            ?.trim()
+            .toLowerCase();
+        final transactionType =
+            widget.existingExpense?.type?.toLowerCase() == 'income'
+            ? 'income'
+            : 'expense';
 
         final updatedAmount = updates.containsKey('amount_cents')
             ? ((updates['amount_cents'] as int) / 100.0)
@@ -4688,19 +4674,23 @@ class _UnifiedTransactionSheetV2State
           // second blocking refresh from the sheet.
           closeDialog();
 
-          final remapToCategory = nextCategoryForRemap;
-          if (!mounted || !toastContext.mounted) {
+          if (!mounted ||
+              !toastContext.mounted ||
+              ref.read(authProvider).uid != user.uid) {
             return;
           }
-          if (shouldPromptCategoryRemap && remapToCategory != null) {
+          if (nextCategoryForRemap != null &&
+              canSaveCategoryRemap(
+                fromCategory: originalCategoryForRemap,
+                toCategory: nextCategoryForRemap,
+                transactionType: transactionType,
+              )) {
             await _handleCategoryRemapPrompt(
               toastContext: toastContext,
-              transactionType:
-                  (widget.existingExpense?.type?.toLowerCase() == 'income')
-                      ? 'income'
-                      : 'expense',
+              userId: user.uid,
+              transactionType: transactionType,
               fromCategory: originalCategoryForRemap,
-              toCategory: remapToCategory,
+              toCategory: nextCategoryForRemap,
             );
             if (!mounted) return;
             Navigator.of(context).pop(true);
@@ -4782,6 +4772,7 @@ class _UnifiedTransactionSheetV2State
 
   Future<void> _handleCategoryRemapPrompt({
     required BuildContext toastContext,
+    required String userId,
     required String transactionType,
     required String fromCategory,
     required String toCategory,
@@ -4801,32 +4792,44 @@ class _UnifiedTransactionSheetV2State
       barrierDismissible: true,
     );
 
-    if (!toastContext.mounted) return;
+    if (!mounted ||
+        !toastContext.mounted ||
+        ref.read(authProvider).uid != userId) {
+      return;
+    }
 
     if (result?.confirmed == true) {
-      final saved = await saveUserCategoryRemapPreference(
+      final status = await saveUserCategoryRemapWithStatus(
         ref: ref,
         fromCategory: fromCategory,
         toCategory: toCategory,
         transactionType: transactionType,
       );
 
-      if (!toastContext.mounted) return;
-
-      if (saved) {
-        AppToast.success(
-          toastContext,
-          toastContext.l10n.preferenceUpdatedSuccessfully,
-          duration: const Duration(seconds: 3),
-        );
+      if (!mounted ||
+          !toastContext.mounted ||
+          ref.read(authProvider).uid != userId) {
         return;
       }
 
-      AppToast.success(
-        toastContext,
-        toastContext.l10n.expenseUpdatedSuccessfully,
-        duration: const Duration(seconds: 4),
-      );
+      switch (status) {
+        case CategoryRemapSaveStatus.synced:
+          AppToast.success(
+            toastContext,
+            toastContext.l10n.preferenceUpdatedSuccessfully,
+          );
+        case CategoryRemapSaveStatus.queued:
+          final l10n = toastContext.l10n;
+          AppToast.info(
+            toastContext,
+            '${l10n.remapTitle(fromLabel, toLabel)} · ${l10n.pending}',
+          );
+        case CategoryRemapSaveStatus.failed:
+          AppToast.error(
+            toastContext,
+            toastContext.l10n.preferenceUpdateFailed,
+          );
+      }
       return;
     }
 

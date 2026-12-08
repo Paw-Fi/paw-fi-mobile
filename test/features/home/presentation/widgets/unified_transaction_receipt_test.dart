@@ -8,10 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
+import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/transaction_receipt_image.dart';
 import 'package:moneko/features/home/presentation/widgets/unified_transaction_sheet.dart';
@@ -46,6 +49,8 @@ class _Edit extends TransactionEditNotifier {
   _Edit(super.ref);
 
   final patches = <Map<String, dynamic>>[];
+  Map<String, dynamic>? requestOptions;
+  Completer<bool>? updateResult;
 
   @override
   Future<bool> updateExpense(
@@ -56,7 +61,8 @@ class _Edit extends TransactionEditNotifier {
     String? optimisticMerchantDomain,
   }) async {
     patches.add(Map.of(updates));
-    return true;
+    requestOptions = extraBody;
+    return updateResult == null ? true : await updateResult!.future;
   }
 }
 
@@ -122,43 +128,67 @@ void main() {
         .setMockMethodCallHandler(pickerChannel, null);
   });
 
-  Future<void> openSheet(WidgetTester tester) async {
+  Future<void> openSheet(
+    WidgetTester tester, {
+    MonekoDatabase? database,
+  }) async {
     final preferences = await SharedPreferences.getInstance();
-    final container = ProviderContainer(overrides: [
-      authProvider.overrideWith(_Auth.new),
-      sharedPreferencesProvider.overrideWithValue(preferences),
-      preloadedUserHouseholdsProvider('owner').overrideWith((ref) => []),
-      householdScopeProvider.overrideWithValue(const HouseholdScope(
-        viewMode: ViewMode.personal,
-        selected: SelectedHouseholdState(),
-        portfolioHouseholdIds: {},
-      )),
-      walletsByCurrencyProvider.overrideWith((ref, query) async => []),
-      expenseSaveNotifierProvider
-          .overrideWith((ref) => save = _ReceiptSave(ref)),
-      transactionEditProvider.overrideWith((ref) => edit = _Edit(ref)),
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_Auth.new),
+        if (database != null) ...[
+          localDatabaseProvider.overrideWith((ref) async => database),
+          userCategoryListsProvider.overrideWith(
+            (ref) async => const UserCategoryLists(
+              expenseCategories: ['car repairs', 'groceries'],
+              incomeCategories: [],
+            ),
+          ),
+        ],
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        preloadedUserHouseholdsProvider('owner').overrideWith((ref) => []),
+        householdScopeProvider.overrideWithValue(
+          const HouseholdScope(
+            viewMode: ViewMode.personal,
+            selected: SelectedHouseholdState(),
+            portfolioHouseholdIds: {},
+          ),
+        ),
+        walletsByCurrencyProvider.overrideWith((ref, query) async => []),
+        expenseSaveNotifierProvider.overrideWith(
+          (ref) => save = _ReceiptSave(ref),
+        ),
+        transactionEditProvider.overrideWith((ref) => edit = _Edit(ref)),
+      ],
+    );
     addTearDown(container.dispose);
     save = container.read(expenseSaveNotifierProvider.notifier) as _ReceiptSave;
     edit = container.read(transactionEditProvider.notifier) as _Edit;
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Builder(
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
             builder: (context) => Scaffold(
-                  body: TextButton(
-                    onPressed: () async {
-                      await showUnifiedTransactionSheet(context,
-                          existingExpense: expense);
-                      sheetClosed = true;
-                    },
-                    child: const Text('Open'),
-                  ),
-                )),
+              body: TextButton(
+                onPressed: () async {
+                  await showUnifiedTransactionSheet(
+                    context,
+                    existingExpense: database == null
+                        ? expense
+                        : expense.copyWith(category: 'car repairs'),
+                  );
+                  sheetClosed = true;
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
       ),
-    ));
+    );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
   }
@@ -196,17 +226,61 @@ void main() {
 
   Future<void> saveSheet(WidgetTester tester) async {
     final confirm = find.descendant(
-      of: find.byType(MonekoSheetConfirmButton),
-      matching: find.byType(IconButton),
-    );
+        of: find.byType(MonekoSheetConfirmButton),
+        matching: find.byType(IconButton));
     await tester.ensureVisible(confirm);
     await tester.tap(confirm);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets('a late Done tap in the iOS time picker leaves the editor open',
-      (tester) async {
+  for (final confirm in [false, true]) {
+    testWidgets('category edit only saves a future rule after Yes: $confirm', (
+      tester,
+    ) async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      await openSheet(tester, database: database);
+      final category = find.text('Category');
+      await tester.ensureVisible(category);
+      await tester.tap(category);
+      await tester.pumpAndSettle();
+      final groceries = find.text('Groceries');
+      await tester.ensureVisible(groceries);
+      await tester.tap(groceries);
+      await tester.pumpAndSettle();
+      edit.updateResult = Completer<bool>();
+      await saveSheet(tester);
+      expect(edit.patches.single['category'], 'groceries');
+      expect(edit.requestOptions?['confirmCategoryPreference'], isNot(true));
+      edit.updateResult!.complete(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        await database.getCategoryRemapPreferences(userId: 'owner'),
+        isEmpty,
+      );
+      await tester.tap(find.text(confirm ? 'Yes' : 'No'));
+      await tester.pumpAndSettle();
+      final remaps = await database.getCategoryRemapPreferences(
+        userId: 'owner',
+      );
+      if (confirm) {
+        expect(remaps.single.fromCategory, 'car repairs');
+        expect(remaps.single.toCategory, 'groceries');
+        expect(find.textContaining('Pending'), findsOneWidget);
+      } else {
+        expect(remaps, isEmpty);
+      }
+      await tester.pump(const Duration(seconds: 8));
+      expect(sheetClosed, isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('a late Done tap in the iOS time picker leaves the editor open', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -280,8 +354,9 @@ void main() {
       (tester) async {
     await openCamera(tester);
     final confirm = find.descendant(
-        of: find.byType(MonekoSheetConfirmButton),
-        matching: find.byType(IconButton));
+      of: find.byType(MonekoSheetConfirmButton),
+      matching: find.byType(IconButton),
+    );
     await tester.tapAt(tester.getCenter(confirm));
     await tester.pump();
     expect(sheetClosed, isFalse);

@@ -23,8 +23,8 @@ class CurrencyRateTable {
         final rate = value is num
             ? value.toDouble()
             : value is String
-                ? double.tryParse(value)
-                : null;
+            ? double.tryParse(value)
+            : null;
         if (code.isNotEmpty && rate != null && rate > 0) {
           parsedRates[code] = rate;
         }
@@ -47,13 +47,12 @@ class CurrencyRateTable {
   }
 
   Map<String, dynamic> toJson() => {
-        'baseCurrency': baseCurrency,
-        'rates': rates,
-        if (fetchedAt != null)
-          'fetchedAt': fetchedAt!.toUtc().toIso8601String(),
-        if (source != null) 'source': source,
-        'isStale': isStale,
-      };
+    'baseCurrency': baseCurrency,
+    'rates': rates,
+    if (fetchedAt != null) 'fetchedAt': fetchedAt!.toUtc().toIso8601String(),
+    if (source != null) 'source': source,
+    'isStale': isStale,
+  };
 
   double convert(double amount, String fromCurrency, String toCurrency) {
     return CurrencyRates.convertWithRates(
@@ -93,8 +92,8 @@ class CurrencyRates {
   // To convert USD to specific currency: Amount * Rate
   // To convert A to B: (Amount / RateA) * RateB
 
-// Rates are units of <currency> per 1 USD.
-// Last updated: Wed, 06 May 2026 00:02:31 +0000 (source: open.er-api.com / ExchangeRate-API).
+  // Rates are units of <currency> per 1 USD.
+  // Last updated: Wed, 06 May 2026 00:02:31 +0000 (source: open.er-api.com / ExchangeRate-API).
   static const Map<String, double> rates = {
     'USD': 1.0,
     'AED': 3.6725,
@@ -125,6 +124,7 @@ class CurrencyRates {
     'IDR': 17431.73152,
     'ILS': 2.943936,
     'INR': 95.312484,
+    'IQD': 1516.0,
     'JPY': 157.672786,
     'JMD': 157.49548,
     'KES': 129.179288,

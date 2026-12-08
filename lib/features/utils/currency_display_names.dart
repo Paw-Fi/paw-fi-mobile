@@ -12,6 +12,7 @@ const Map<String, String> currencyDisplayNames = {
   'SGD': 'Singapore Dollar',
   'NZD': 'New Zealand Dollar',
   'INR': 'Indian Rupee',
+  'IQD': 'Iraqi Dinar',
   'MXN': 'Mexican Peso',
   'BRL': 'Brazilian Real',
   'ZAR': 'South African Rand',
