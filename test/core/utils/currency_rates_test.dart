@@ -3,6 +3,10 @@ import 'package:moneko/core/utils/currency_rates.dart';
 
 void main() {
   group('CurrencyRateTable', () {
+    test('bundled Iraqi dinar fallback uses the configured USD rate', () {
+      expect(CurrencyRates.rates['IQD'], 1516);
+      expect(CurrencyRates.convert(1516, 'IQD', 'USD'), 1);
+    });
     test('bundled fallback includes Moldovan and Mauritian rates', () {
       expect(CurrencyRates.rates['MDL'], greaterThan(0));
       expect(CurrencyRates.rates['MUR'], greaterThan(0));

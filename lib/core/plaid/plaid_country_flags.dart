@@ -99,6 +99,7 @@ String getPlaidCountryFlagPath(String countryCode) {
     'ZA': 'ZAR',
     'AE': 'AED',
     'IL': 'ILS',
+    'IQ': 'IQD',
     'SA': 'SAR',
     'MW': 'MWK',
     'MU': 'MUR',

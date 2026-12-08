@@ -4,12 +4,18 @@ import 'package:moneko/features/utils/currency_flags.dart';
 
 void main() {
   group('Currency Flag Path Resolution', () {
+    test('uses the Iraqi flag for IQD and Iraq', () {
+      expect(getCurrencyFlagPath('iqd'), 'lib/assets/images/flags/iraq.png');
+      expect(getPlaidCountryFlagPath('iq'), 'lib/assets/images/flags/iraq.png');
+    });
     test('returns correct paths for currencies with flags', () {
       expect(getCurrencyFlagPath('USD'), 'lib/assets/images/flags/us.png');
       expect(getCurrencyFlagPath('EUR'), 'lib/assets/images/flags/europe.png');
       expect(getCurrencyFlagPath('GBP'), 'lib/assets/images/flags/uk.png');
-      expect(getCurrencyFlagPath('AED'),
-          'lib/assets/images/flags/uae.png'); // Fixed typo!
+      expect(
+        getCurrencyFlagPath('AED'),
+        'lib/assets/images/flags/uae.png',
+      ); // Fixed typo!
       expect(getCurrencyFlagPath('ILS'), 'lib/assets/images/flags/israel.png');
       expect(getCurrencyFlagPath('JPY'), 'lib/assets/images/flags/jp.png');
       expect(getCurrencyFlagPath('CNY'), 'lib/assets/images/flags/cn.png');
@@ -19,11 +25,15 @@ void main() {
       expect(getCurrencyFlagPath('MWK'), 'lib/assets/images/flags/malawi.png');
       expect(getCurrencyFlagPath('MDL'), 'lib/assets/images/flags/moldova.png');
       expect(
-          getCurrencyFlagPath('MUR'), 'lib/assets/images/flags/mauritius.png');
+        getCurrencyFlagPath('MUR'),
+        'lib/assets/images/flags/mauritius.png',
+      );
       expect(getCurrencyFlagPath('ZMW'), 'lib/assets/images/flags/zambia.png');
       expect(getCurrencyFlagPath('MAD'), 'lib/assets/images/flags/morocco.png');
       expect(
-          getCurrencyFlagPath('HNL'), 'lib/assets/images/flags/honduras.png');
+        getCurrencyFlagPath('HNL'),
+        'lib/assets/images/flags/honduras.png',
+      );
       expect(getCurrencyFlagPath('AMD'), 'lib/assets/images/flags/armenia.png');
     });
 
@@ -44,7 +54,9 @@ void main() {
       expect(getCurrencyFlagPath('zmw'), 'lib/assets/images/flags/zambia.png');
       expect(getCurrencyFlagPath('mad'), 'lib/assets/images/flags/morocco.png');
       expect(
-          getCurrencyFlagPath('hnl'), 'lib/assets/images/flags/honduras.png');
+        getCurrencyFlagPath('hnl'),
+        'lib/assets/images/flags/honduras.png',
+      );
       expect(getCurrencyFlagPath('amd'), 'lib/assets/images/flags/armenia.png');
     });
 
