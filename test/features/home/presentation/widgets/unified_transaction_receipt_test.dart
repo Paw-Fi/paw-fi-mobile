@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -10,6 +11,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
@@ -131,6 +134,7 @@ void main() {
   Future<void> openSheet(
     WidgetTester tester, {
     MonekoDatabase? database,
+    ExpenseEntry? edited,
   }) async {
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(
@@ -138,6 +142,10 @@ void main() {
         authProvider.overrideWith(_Auth.new),
         if (database != null) ...[
           localDatabaseProvider.overrideWith((ref) async => database),
+          // Keep queued writes in the outbox so the test can read them.
+          mobileOutboxDrainerProvider.overrideWithValue(
+            MobileOutboxDrainer(() => Completer<SyncCoordinator>().future),
+          ),
           userCategoryListsProvider.overrideWith(
             (ref) async => const UserCategoryLists(
               expenseCategories: ['car repairs', 'groceries'],
@@ -176,9 +184,10 @@ void main() {
                 onPressed: () async {
                   await showUnifiedTransactionSheet(
                     context,
-                    existingExpense: database == null
-                        ? expense
-                        : expense.copyWith(category: 'car repairs'),
+                    existingExpense: edited ??
+                        (database == null
+                            ? expense
+                            : expense.copyWith(category: 'car repairs')),
                   );
                   sheetClosed = true;
                 },
@@ -234,49 +243,114 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  for (final confirm in [false, true]) {
-    testWidgets('category edit only saves a future rule after Yes: $confirm', (
-      tester,
-    ) async {
-      final database = MonekoDatabase.inMemory();
-      addTearDown(database.close);
-      await openSheet(tester, database: database);
-      final category = find.text('Category');
-      await tester.ensureVisible(category);
-      await tester.tap(category);
-      await tester.pumpAndSettle();
-      final groceries = find.text('Groceries');
-      await tester.ensureVisible(groceries);
-      await tester.tap(groceries);
-      await tester.pumpAndSettle();
-      edit.updateResult = Completer<bool>();
-      await saveSheet(tester);
-      expect(edit.patches.single['category'], 'groceries');
-      expect(edit.requestOptions?['confirmCategoryPreference'], isNot(true));
-      edit.updateResult!.complete(true);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(
-        await database.getCategoryRemapPreferences(userId: 'owner'),
-        isEmpty,
-      );
-      await tester.tap(find.text(confirm ? 'Yes' : 'No'));
-      await tester.pumpAndSettle();
-      final remaps = await database.getCategoryRemapPreferences(
-        userId: 'owner',
-      );
-      if (confirm) {
-        expect(remaps.single.fromCategory, 'car repairs');
-        expect(remaps.single.toCategory, 'groceries');
-        expect(find.textContaining('Pending'), findsOneWidget);
-      } else {
-        expect(remaps, isEmpty);
-      }
-      await tester.pump(const Duration(seconds: 8));
-      expect(sheetClosed, isTrue);
-      await tester.pumpWidget(const SizedBox());
-    });
+  Future<void> changeCategoryAndSave(WidgetTester tester) async {
+    final category = find.text('Category');
+    await tester.ensureVisible(category);
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    final groceries = find.text('Groceries');
+    await tester.ensureVisible(groceries);
+    await tester.tap(groceries);
+    await tester.pumpAndSettle();
+    edit.updateResult = Completer<bool>();
+    await saveSheet(tester);
+    expect(edit.patches.single['category'], 'groceries');
+    edit.updateResult!.complete(true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
   }
+
+  final promptCases = <(String, ExpenseEntry, String)>[
+    (
+      'merchant',
+      expense.copyWith(
+        category: 'car repairs',
+        merchant: 'Blue Bottle',
+        rawText: 'flat white',
+      ),
+      'Blue Bottle',
+    ),
+    (
+      'description only',
+      expense.copyWith(category: 'car repairs', rawText: 'weekly shop'),
+      'weekly shop',
+    ),
+    (
+      'Japanese merchant',
+      expense.copyWith(category: 'car repairs', merchant: 'セブンイレブン'),
+      'セブンイレブン',
+    ),
+    (
+      'Arabic description',
+      expense.copyWith(category: 'car repairs', rawText: 'قهوة الصباح'),
+      'قهوة الصباح',
+    ),
+  ];
+
+  for (final (name, edited, label) in promptCases) {
+    for (final always in [false, true]) {
+      testWidgets(
+          'category edit asks to remember it for the $name; '
+          'Always: $always', (tester) async {
+        final database = MonekoDatabase.inMemory();
+        addTearDown(database.close);
+        await openSheet(tester, database: database, edited: edited);
+        await changeCategoryAndSave(tester);
+
+        expect(find.text('Remember this category?'), findsOneWidget);
+        expect(find.text('Always use Groceries for $label?'), findsOneWidget);
+        expect(await database.getOutboxMutations(), isEmpty);
+        await tester.tap(find.text(always ? 'Always' : 'Just this one'));
+        await tester.pumpAndSettle();
+
+        final mutations = await database.getOutboxMutations();
+        final remembered = await database.getCategoryPreferences(
+          userId: 'owner',
+          householdId: null,
+        );
+        if (always) {
+          expect(mutations.single.operation, 'set_preference');
+          expect(
+            (jsonDecode(mutations.single.payloadJson) as Map)['requestBody'],
+            {
+              'action': 'set_preference',
+              'expenseId': expense.id,
+              'category': 'groceries',
+            },
+          );
+          // Visible in the local cache before the server answers.
+          expect(remembered.single.label, label);
+          expect(remembered.single.category, 'groceries');
+          expect(remembered.single.isPending, isTrue);
+        } else {
+          expect(mutations, isEmpty);
+          expect(remembered, isEmpty);
+        }
+        // Neither answer writes a category rule or the legacy confirmation.
+        expect(
+          await database.getCategoryRemapPreferences(userId: 'owner'),
+          isEmpty,
+        );
+        expect(edit.requestOptions?['confirmCategoryPreference'], isNot(true));
+        await tester.pump(const Duration(seconds: 8));
+        expect(sheetClosed, isTrue);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
+  testWidgets('no prompt without a merchant or description', (tester) async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    await openSheet(tester, database: database);
+    await changeCategoryAndSave(tester);
+
+    expect(find.text('Remember this category?'), findsNothing);
+    expect(await database.getOutboxMutations(), isEmpty);
+    await tester.pump(const Duration(seconds: 8));
+    expect(sheetClosed, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('a late Done tap in the iOS time picker leaves the editor open', (
     tester,

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +8,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -1767,4 +1774,131 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Weekly'), findsOneWidget);
   });
+  for (final always in [false, true]) {
+    testWidgets(
+        'editing a series category asks to remember it; Always: $always',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final prefs = await SharedPreferences.getInstance();
+      final householdRepository = _FakeHouseholdRepository(
+        members: const [],
+        splits: const [],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          recurringTransactionSaveProvider
+              .overrideWith((ref) => _TestRecurringSaveNotifier(ref)),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          // Keep the queued write in the outbox so the test can read it.
+          mobileOutboxDrainerProvider.overrideWithValue(
+            MobileOutboxDrainer(() => Completer<SyncCoordinator>().future),
+          ),
+          authProvider.overrideWith(() => _MockAuth()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          householdRepositoryProvider.overrideWithValue(householdRepository),
+          userHouseholdsProvider('user_1').overrideWith(
+            (ref) => UserHouseholdsNotifier(
+              householdRepository,
+              'user_1',
+              ref,
+              initialHouseholds: const [],
+            ),
+          ),
+          ..._defaultWalletOverrides(),
+          householdScopeProvider.overrideWith((ref) {
+            final viewMode = ref.watch(viewModeProvider).mode;
+            final selected = ref.watch(selectedHouseholdProvider);
+            return HouseholdScope(
+              viewMode: viewMode,
+              selected: selected,
+              portfolioHouseholdIds: const {},
+            );
+          }),
+          selectedHouseholdProvider.overrideWith(
+            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+          ),
+          viewModeProvider.overrideWith(
+            (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
+          ),
+          homeFilterProvider.overrideWith(
+            (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
+          ),
+          userCategoryListsProvider.overrideWith(
+            (ref) async => const UserCategoryLists(
+              expenseCategories: ['groceries', 'rent'],
+              incomeCategories: ['salary'],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: AddRecurringSheet(
+                type: 'expense',
+                existingTransaction: _recurringExpense(
+                  id: 'series-1',
+                  description: 'ジムの会費',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      container.read(recurringTransactionSaveProvider);
+
+      await tester.tap(find.text('Category'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Groceries').last);
+      await tester.pumpAndSettle();
+      await _tapUpdateRecurringButton(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Remember this category?'), findsOneWidget);
+      expect(find.text('Always use Groceries for ジムの会費?'), findsOneWidget);
+      expect(await database.getOutboxMutations(), isEmpty);
+      await tester.tap(find.text(always ? 'Always' : 'Just this one'));
+      await tester.pumpAndSettle();
+
+      final mutations = await database.getOutboxMutations();
+      if (always) {
+        expect(mutations.single.operation, 'set_preference');
+        expect(
+          (jsonDecode(mutations.single.payloadJson) as Map)['requestBody'],
+          {
+            'action': 'set_preference',
+            'expenseId': 'series-1',
+            'category': 'groceries',
+          },
+        );
+        final remembered = await database.getCategoryPreferences(
+          userId: 'user_1',
+          householdId: null,
+        );
+        expect(remembered.single.label, 'ジムの会費');
+        expect(remembered.single.anchorKind, 'description');
+      } else {
+        expect(mutations, isEmpty);
+      }
+      // No category rule is written by either answer.
+      expect(
+        await database.getCategoryRemapPreferences(userId: 'user_1'),
+        isEmpty,
+      );
+      await tester.pump(const Duration(seconds: 8));
+    });
+  }
 }

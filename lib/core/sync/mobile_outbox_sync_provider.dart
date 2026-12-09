@@ -8,6 +8,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/monitoring/ai_capture_diagnostics.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
+import 'package:moneko/core/sync/category_learning_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
 import 'package:moneko/features/households/data/services/shared_budget_identity.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
@@ -66,6 +67,10 @@ final mobileOutboxSyncCoordinatorProvider =
             settlementResults[mutation.clientMutationId] = status),
     onMutationSynced: (mutation) async {
       if (!active) return;
+      if (isCategoryLearningMutation(mutation)) {
+        handleSyncedCategoryLearningMutation(ref, mutation);
+        return;
+      }
       if (mutation.operation == 'save_pockets_month') {
         final payload = _decodePayload(mutation.payloadJson);
         if (payload['carryOverridesOnly'] == true &&
@@ -492,11 +497,19 @@ Future<void> _dispatchMobileMutation(
     case 'save_shared_budget':
       await _saveSharedBudget(payload);
       return;
-    case 'save_category_remap':
-      await _saveCategoryRemap(payload);
-      return;
-    case 'delete_category_remap':
-      await _deleteCategoryRemap(payload);
+    case 'save_category_remap' ||
+          'delete_category_remap' ||
+          'activate_category_remap' ||
+          'set_preference' ||
+          'update_preference' ||
+          'delete_preference' ||
+          'delete_remembered_description':
+      await dispatchCategoryLearningMutation(
+        ref.read(mobileOutboxSupabaseClientProvider),
+        database,
+        mutation,
+        payload,
+      );
       return;
     case 'update_transaction':
       final responseBody = await _invokeMutationFunction('update-expense', {
@@ -739,6 +752,10 @@ Future<void> _handleCancelledMobileMutation(
   MonekoDatabase database,
   LocalMutationOutboxData mutation,
 ) async {
+  if (isCategoryLearningMutation(mutation)) {
+    await handleCancelledCategoryLearningMutation(ref, database, mutation);
+    return;
+  }
   if (mutation.entityType == 'pockets_month') {
     final currentMutations = await database.getOutboxMutations();
     if (!cancelledPocketMutationStillOwnsOutbox(
@@ -955,77 +972,6 @@ Future<void> _deleteScenarioHistory(Map<String, dynamic> payload) async {
     throw ArgumentError('Missing scenarioId for scenario history delete sync');
   }
   await supabase.from('ai_scenario_history').delete().eq('id', scenarioId);
-}
-
-Future<void> _saveCategoryRemap(Map<String, dynamic> payload) async {
-  final userId = payload['userId']?.toString().trim();
-  final transactionType = payload['transactionType']?.toString().trim();
-  final fromCategory = payload['fromCategory']?.toString().trim();
-  final toCategory = payload['toCategory']?.toString().trim();
-  if (userId == null ||
-      userId.isEmpty ||
-      transactionType == null ||
-      (transactionType != 'expense' && transactionType != 'income') ||
-      fromCategory == null ||
-      fromCategory.isEmpty ||
-      toCategory == null ||
-      toCategory.isEmpty) {
-    throw ArgumentError('Invalid category remap payload');
-  }
-
-  final localUseCount =
-      (payload['useCount'] is num) ? (payload['useCount'] as num).toInt() : 1;
-  var nextUseCount = localUseCount < 1 ? 1 : localUseCount;
-  try {
-    final existing = await supabase
-        .from('user_category_remaps')
-        .select('use_count')
-        .eq('user_id', userId)
-        .eq('transaction_type', transactionType)
-        .eq('from_category_name', fromCategory)
-        .maybeSingle();
-    final existingUseCount = existing?['use_count'];
-    if (existingUseCount is num && existingUseCount >= nextUseCount) {
-      nextUseCount = existingUseCount.toInt() + 1;
-    }
-  } catch (_) {
-    // Keep the local count when the pre-read fails; the upsert below remains
-    // idempotent and will retry from the outbox if Supabase is unavailable.
-  }
-
-  await supabase.from('user_category_remaps').upsert(
-    <String, dynamic>{
-      'user_id': userId,
-      'transaction_type': transactionType,
-      'from_category_name': fromCategory,
-      'to_category_name': toCategory,
-      'use_count': nextUseCount,
-      'last_used_at': payload['lastUsedAt']?.toString() ??
-          DateTime.now().toUtc().toIso8601String(),
-    },
-    onConflict: 'user_id,transaction_type,from_category_name',
-  );
-}
-
-Future<void> _deleteCategoryRemap(Map<String, dynamic> payload) async {
-  final userId = payload['userId']?.toString().trim();
-  final transactionType = payload['transactionType']?.toString().trim();
-  final fromCategory = payload['fromCategory']?.toString().trim();
-  if (userId == null ||
-      userId.isEmpty ||
-      transactionType == null ||
-      (transactionType != 'expense' && transactionType != 'income') ||
-      fromCategory == null ||
-      fromCategory.isEmpty) {
-    throw ArgumentError('Invalid category remap delete payload');
-  }
-
-  await supabase
-      .from('user_category_remaps')
-      .delete()
-      .eq('user_id', userId)
-      .eq('transaction_type', transactionType)
-      .eq('from_category_name', fromCategory);
 }
 
 Future<Map<String, dynamic>> _invokeMutationFunction(

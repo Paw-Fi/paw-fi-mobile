@@ -9,6 +9,7 @@ import 'package:moneko/core/core.dart';
 import 'package:moneko/shared/widgets/moneko_tab_bar_view.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/features/home/presentation/widgets/remember_category_prompt.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
@@ -76,14 +77,6 @@ String _canonicalDueTime(TimeOfDay value) =>
 
 String _formatDueTime(BuildContext context, String value) =>
     _timeOfDayFromDueTime(value).format(context);
-
-String _normalizeCategoryRemapKey(String? category) {
-  final raw = (category ?? '').trim().toLowerCase();
-  if (raw.isEmpty) return '';
-  if (categoryColors.containsKey(raw)) return raw;
-  if (!raw.contains(' ')) return normalizeCategory(raw);
-  return raw;
-}
 
 class _RecurringAccountOption {
   final ActiveWalletType type;
@@ -836,15 +829,45 @@ class AddRecurringSheet extends HookConsumerWidget {
         }
       }
 
-      final originalCategoryForRemap =
-          _normalizeCategoryRemapKey(existingTransaction?.category);
-      final selectedCategoryForRemap =
-          _normalizeCategoryRemapKey(selectedCategory.value);
-      final shouldPromptCategoryRemap = isEditing &&
-          selectedCategoryForRemap.isNotEmpty &&
-          selectedCategoryForRemap != originalCategoryForRemap &&
-          originalCategoryForRemap != 'other' &&
-          originalCategoryForRemap != 'uncategorized';
+      final editedSeries = existingTransaction;
+      final rememberedCategory = selectedCategory.value?.trim().toLowerCase();
+      final rememberedMerchant = merchantController.text.trim();
+      final rememberedDescription = descriptionController.text.trim();
+      final rememberedHouseholdId = switch (selectedAccountType.value) {
+        ActiveWalletType.personal => null,
+        ActiveWalletType.portfolio => selectedAccountHouseholdId.value,
+        ActiveWalletType.household => selectedHouseholdId.value,
+      };
+      final rememberedType = selectedType.value;
+      final container = ProviderScope.containerOf(context, listen: false);
+      final shouldOfferRememberCategory = editedSeries != null &&
+          rememberedCategory != null &&
+          shouldOfferToRememberCategory(
+            merchant: rememberedMerchant,
+            description: rememberedDescription,
+            previousCategory: editedSeries.category,
+            category: rememberedCategory,
+          );
+
+      // The sheet has already closed, so the prompt runs on the root context.
+      Future<void> offerToRememberCategory({
+        required BuildContext toastContext,
+        required String userId,
+        required String successMessage,
+      }) async {
+        await promptToRememberCategory(
+          context: toastContext,
+          container: container,
+          userId: userId,
+          expenseId: editedSeries!.id,
+          householdId: rememberedHouseholdId,
+          transactionType: rememberedType,
+          merchant: rememberedMerchant,
+          description: rememberedDescription,
+          category: rememberedCategory!,
+        );
+        if (toastContext.mounted) AppToast.success(toastContext, successMessage);
+      }
 
       final rootNavigator = Navigator.of(context, rootNavigator: true);
       final toastContext = rootNavigator.context;
@@ -1275,15 +1298,12 @@ class AddRecurringSheet extends HookConsumerWidget {
                     ? l10n.recurringIncomeUpdatedSuccessfully
                     : l10n.recurringIncomeAddedSuccessfully);
 
-            if (shouldPromptCategoryRemap) {
+            if (shouldOfferRememberCategory) {
               unawaited(
-                _handleCategoryRemapPrompt(
+                offerToRememberCategory(
                   toastContext: toastContext,
                   userId: userId,
-                  transactionType: selectedType.value,
-                  fromCategory: originalCategoryForRemap,
-                  toCategory: selectedCategoryForRemap,
-                  fallbackSuccessMessage: successMsg,
+                  successMessage: successMsg,
                 ),
               );
               return;
@@ -1327,15 +1347,12 @@ class AddRecurringSheet extends HookConsumerWidget {
                   ? l10n.recurringIncomeUpdatedSuccessfully
                   : l10n.recurringIncomeAddedSuccessfully);
           final savedUserId = committedUserId;
-          if (shouldPromptCategoryRemap && savedUserId != null) {
+          if (shouldOfferRememberCategory && savedUserId != null) {
             unawaited(
-              _handleCategoryRemapPrompt(
+              offerToRememberCategory(
                 toastContext: toastContext,
                 userId: savedUserId,
-                transactionType: selectedType.value,
-                fromCategory: originalCategoryForRemap,
-                toCategory: selectedCategoryForRemap,
-                fallbackSuccessMessage: successMsg,
+                successMessage: successMsg,
               ),
             );
           } else {
@@ -2367,56 +2384,6 @@ class AddRecurringSheet extends HookConsumerWidget {
         ),
       ),
     );
-  }
-
-  Future<void> _handleCategoryRemapPrompt({
-    required BuildContext toastContext,
-    required String userId,
-    required String transactionType,
-    required String fromCategory,
-    required String toCategory,
-    required String fallbackSuccessMessage,
-  }) async {
-    final fromLabel = getCategoryTranslation(toastContext, fromCategory);
-    final toLabel = getCategoryTranslation(toastContext, toCategory);
-
-    final result = await MonekoAlertDialog.show(
-      context: toastContext,
-      title: toastContext.l10n.updateCategoryPreferenceTitle,
-      description: toastContext.l10n.updateCategoryPreferenceDescription(
-        toLabel,
-        fromLabel,
-      ),
-      confirmLabel: toastContext.l10n.yes,
-      cancelLabel: toastContext.l10n.no,
-      barrierDismissible: true,
-    );
-
-    if (!toastContext.mounted) return;
-
-    if (result?.confirmed != true) {
-      AppToast.success(toastContext, fallbackSuccessMessage);
-      return;
-    }
-
-    final saved = await saveUserCategoryRemapPreferenceForUser(
-      userId: userId,
-      transactionType: transactionType,
-      fromCategory: fromCategory,
-      toCategory: toCategory,
-    );
-
-    if (!toastContext.mounted) return;
-
-    if (saved) {
-      AppToast.success(
-        toastContext,
-        toastContext.l10n.preferenceUpdatedSuccessfully,
-      );
-      return;
-    }
-
-    AppToast.success(toastContext, fallbackSuccessMessage);
   }
 
   Widget _buildDetailCard({
