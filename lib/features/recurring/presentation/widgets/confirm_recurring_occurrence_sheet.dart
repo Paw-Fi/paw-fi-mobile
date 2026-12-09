@@ -219,8 +219,8 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
       final occurrence = matching.isEmpty ? null : matching.first;
       if (materialized.requireValue ||
           occurrence?.status != 'pending' ||
-          (occurrence?.effectiveReminder == true &&
-              occurrence?.canCompleteReminder != true)) {
+          (transaction.recurrenceRule?.hasDatedTerms == true &&
+              occurrence?.effectiveReminder == null)) {
         content = Padding(
           key: const ValueKey('notification-occurrence-resolved'),
           padding: const EdgeInsets.all(24),
@@ -258,10 +258,22 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
                             accountId: occurrence.effectiveAccountId,
                             clearAccountId:
                                 occurrence.effectiveAccountId == null,
-                            description: occurrence.effectiveNotes,
+                            description: occurrence.effectiveNotes ?? '',
                             recurrenceRule: transaction.recurrenceRule
                                 ?.copyWith(
                                   isReminder: occurrence.effectiveReminder,
+                                  reminderEnabled: transaction.recurrenceRule
+                                      ?.termsOn(scheduledOccurrenceDate)
+                                      ?.rule
+                                      .reminderEnabled,
+                                  reminderValue: transaction.recurrenceRule
+                                      ?.termsOn(scheduledOccurrenceDate)
+                                      ?.rule
+                                      .reminderValue,
+                                  reminderUnit: transaction.recurrenceRule
+                                      ?.termsOn(scheduledOccurrenceDate)
+                                      ?.rule
+                                      .reminderUnit,
                                 ),
                           ),
                     scheduledOccurrenceDate: scheduledOccurrenceDate,
@@ -541,8 +553,9 @@ class _ConfirmRecurringOccurrenceFormState
   }
 
   int? get _amountCents {
-    if (widget.recurringTransaction.recurrenceRule?.isReminder == true)
+    if (widget.recurringTransaction.recurrenceRule?.isReminder == true) {
       return 0;
+    }
     final normalized = _amountController.text.trim().replaceAll(',', '.');
     final amount = double.tryParse(normalized);
     if (amount == null || amount <= 0) return null;
@@ -627,6 +640,7 @@ class _ConfirmRecurringOccurrenceFormState
         return;
       }
       if (!_isEditing &&
+          widget.recurringTransaction.recurrenceRule?.hasDatedTerms != true &&
           activeWallets.isNotEmpty &&
           (_accountId == null || _accountId!.isEmpty)) {
         setState(
@@ -775,18 +789,27 @@ class _ConfirmRecurringOccurrenceFormState
     final userId = ref.read(authProvider).uid;
     final occurrence = widget.existingOccurrence;
     if (userId.isEmpty || occurrence == null) return;
+    // A reminder undo removes no transaction; it only reopens the occurrence.
+    final isReminderUndo = occurrence.isReminderCompleted;
     final confirmation = await MonekoAlertDialog.show(
       context: context,
-      title: context.l10n.recurringOccurrenceUnconfirmQuestion,
-      description: context.l10n.recurringOccurrenceUnconfirmDescription,
-      confirmLabel: context.l10n.recurringOccurrenceUnconfirm,
+      title: isReminderUndo
+          ? context.l10n.recurringUndoCompletion
+          : context.l10n.recurringOccurrenceUnconfirmQuestion,
+      description: isReminderUndo
+          ? null
+          : context.l10n.recurringOccurrenceUnconfirmDescription,
+      confirmLabel: isReminderUndo
+          ? context.l10n.recurringUndoCompletion
+          : context.l10n.recurringOccurrenceUnconfirm,
       cancelLabel: context.l10n.cancel,
       isDestructive: true,
     );
     if (!mounted ||
         confirmation?.confirmed != true ||
-        ref.read(authProvider).uid != userId)
+        ref.read(authProvider).uid != userId) {
       return;
+    }
     if (occurrence.isReminderCompleted) {
       await _reviseReminder(undo: true);
       return;
@@ -833,8 +856,9 @@ class _ConfirmRecurringOccurrenceFormState
     try {
       final db = await ref.read(localDatabaseProvider.future);
       if (!mounted) return;
-      if (ref.read(authProvider).uid != userId)
+      if (ref.read(authProvider).uid != userId) {
         throw StateError('Reminder outbox unavailable');
+      }
       final id = widget.recurringTransaction.id;
       final scheduled = formatDateOnlyYmd(widget.scheduledOccurrenceDate);
       final key =
@@ -865,11 +889,12 @@ class _ConfirmRecurringOccurrenceFormState
       );
       Navigator.of(context).pop();
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSubmitting = false;
           _error = context.l10n.recurringOccurrenceUnableToUpdate;
         });
+      }
     }
   }
 
@@ -1185,6 +1210,8 @@ class _ConfirmRecurringOccurrenceFormState
                         : context.l10n.recurringOccurrenceConfirming)
                   : (_isEditing
                         ? context.l10n.saveChanges
+                        : _isReminder
+                        ? context.l10n.recurringMarkDone
                         : context.l10n.confirmPayment),
             ),
           ),
@@ -1192,7 +1219,11 @@ class _ConfirmRecurringOccurrenceFormState
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: _isSubmitting ? null : _unconfirm,
-              child: Text(context.l10n.recurringOccurrenceUnconfirmPayment),
+              child: Text(
+                _isReminder
+                    ? context.l10n.recurringUndoCompletion
+                    : context.l10n.recurringOccurrenceUnconfirmPayment,
+              ),
             ),
           ],
         ],

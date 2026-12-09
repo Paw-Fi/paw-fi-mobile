@@ -591,13 +591,10 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                   final isActionableConfirmation =
                                       !isPendingSync &&
                                       !isSkipped &&
-                                      latestUnconfirmedOccurrence != null &&
-                                      occurrence.year ==
-                                          latestUnconfirmedOccurrence.year &&
-                                      occurrence.month ==
-                                          latestUnconfirmedOccurrence.month &&
-                                      occurrence.day ==
-                                          latestUnconfirmedOccurrence.day;
+                                      DateUtils.isSameDay(
+                                        occurrence,
+                                        latestUnconfirmedOccurrence,
+                                      );
                                   final occurrenceDateOnly = DateTime(
                                     occurrence.year,
                                     occurrence.month,
@@ -622,6 +619,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                   final canPreconfirm =
                                       !isConfirmed &&
                                       !isSkipped &&
+                                      historyByDate[dateString]
+                                              ?.effectiveReminder !=
+                                          true &&
                                       !hasConfirmedFutureOccurrence &&
                                       isNextFutureOccurrence;
                                   final isOverdue =

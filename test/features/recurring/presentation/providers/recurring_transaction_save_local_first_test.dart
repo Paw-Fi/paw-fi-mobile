@@ -1543,6 +1543,12 @@ void main() {
       ((payload['updates'] as Map)['recurrence_rule'] as Map)['due_time'],
       '09:00:00',
     );
+    // An edit that does not change the type leaves it to the server, so a
+    // queued or stale edit cannot undo a conversion made on another device.
+    expect(
+      (payload['updates'] as Map)['recurrence_rule'] as Map,
+      isNot(contains('is_reminder')),
+    );
     expect(saved?.recurrenceRule?.dueTime, '09:00:00');
     expect(mutation.status, localMutationStatusSynced);
   });

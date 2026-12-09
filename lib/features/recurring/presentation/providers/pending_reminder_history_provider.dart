@@ -14,21 +14,18 @@ final pendingRecurringSeriesLifecycleProvider = FutureProvider.autoDispose
       final ids = <String>{};
       for (final row in await database.getSchedulableOutboxMutations()) {
         if (row.entityType != 'recurring_occurrence' ||
-            row.operation != 'invoke_function')
+            row.operation != 'invoke_function') {
           continue;
+        }
         final payload = _decodeLifecyclePayload(row.payloadJson);
         if (payload is! Map ||
             payload['userId'] != userId ||
-            payload['functionName'] != 'recurring-lifecycle')
+            payload['functionName'] != 'recurring-lifecycle') {
           continue;
+        }
         final body = payload['requestBody'];
         if (body is Map &&
-            const {
-              'stop',
-              'setCount',
-              'convertReminder',
-              'stopAndReplace',
-            }.contains(body['operation'])) {
+            const {'stop', 'replace'}.contains(body['operation'])) {
           ids.add(row.entityId);
         }
       }

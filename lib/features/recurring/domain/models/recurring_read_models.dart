@@ -150,7 +150,6 @@ class RecurringOccurrenceSummary {
     this.effectiveAccountId,
     this.effectiveNotes,
     this.effectiveMerchant,
-    this.canCompleteReminder,
     this.wasSkippedBeforeConfirmation = false,
   });
 
@@ -174,7 +173,6 @@ class RecurringOccurrenceSummary {
   final String? effectiveAccountId;
   final String? effectiveNotes;
   final String? effectiveMerchant;
-  final bool? canCompleteReminder;
   final bool wasSkippedBeforeConfirmation;
 
   bool get isConfirmed => status == 'confirmed';
@@ -204,7 +202,6 @@ class RecurringOccurrenceSummary {
       effectiveAccountId: json['effective_account_id'] as String?,
       effectiveNotes: json['effective_notes'] as String?,
       effectiveMerchant: json['effective_merchant'] as String?,
-      canCompleteReminder: json['can_complete_reminder'] as bool?,
       wasSkippedBeforeConfirmation:
           json['was_skipped_before_confirmation'] == true,
     );

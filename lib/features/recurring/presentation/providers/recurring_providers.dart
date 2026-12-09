@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/core.dart';
@@ -820,21 +820,26 @@ buildRecurringOccurrenceProjectionResolution({
   final recurringIdsByActualTransactionId = <String, String>{};
 
   for (final transaction in recurringTransactions) {
-    // A ledger confirmation alone cannot replace the scheduled occurrence.
-    // Suppress it only after the materialized actual is locally available for
-    // the dashboard to render, otherwise the amount would disappear entirely.
-    final confirmed =
-        (occurrencesByRecurringId[transaction.id] ??
-                const <RecurringOccurrenceTimelineItem>[])
-            .where(
-              (item) => item.isConfirmed && item.actualTransaction != null,
-            );
+    final occurrences =
+        occurrencesByRecurringId[transaction.id] ??
+        const <RecurringOccurrenceTimelineItem>[];
+    final confirmed = occurrences.where(
+      (item) => item.isConfirmed && item.actualTransaction != null,
+    );
     suppressionEntries.addAll(
       buildConfirmedOccurrenceSuppressionEntries(
         recurringId: transaction.id,
-        confirmedScheduledDates: confirmed.map(
-          (item) => item.scheduledOccurrenceDate,
-        ),
+        // A ledger confirmation alone cannot replace the scheduled amount:
+        // suppress it only once the actual is locally available. Skipped and
+        // completed-reminder slots carry no amount to render.
+        confirmedScheduledDates: occurrences
+            .where(
+              (item) =>
+                  confirmed.contains(item) ||
+                  item.isSkipped ||
+                  item.isReminderCompleted,
+            )
+            .map((item) => item.scheduledOccurrenceDate),
       ),
     );
     for (final occurrence in confirmed) {
@@ -1887,22 +1892,19 @@ class RecurringTransactionsNotifier
             .range(offset, offset + pageSize - 1)
             .timeout(timeout);
         final typedRows = (rows as List).cast<Map<String, dynamic>>();
-        final datedIds = typedRows
-            .where(
-              (row) =>
-                  row['recurrence_rule'] is Map &&
-                  (row['recurrence_rule'] as Map)['has_dated_terms'] == true,
-            )
-            .map((row) => row['id'] as String)
+        // Deletion eligibility, limit progress and historical terms.
+        final seriesIds = typedRows
+            .map((row) => row['id'])
+            .whereType<String>()
             .toList(growable: false);
         final lifecycleContext = <String, dynamic>{};
-        for (var start = 0; start < datedIds.length; start += 100) {
+        for (var start = 0; start < seriesIds.length; start += 100) {
           final data = await supabase
               .rpc(
                 'list_recurring_series_lifecycle_context_v1',
                 params: {
-                  'p_actor': userId,
-                  'p_series_ids': datedIds
+                  'p_actor_user_id': userId,
+                  'p_series_ids': seriesIds
                       .skip(start)
                       .take(100)
                       .toList(growable: false),
@@ -1917,14 +1919,15 @@ class RecurringTransactionsNotifier
             final terms = extra is Map ? extra['effective_terms'] : null;
             final rule = item['recurrence_rule'];
             allTransactions.add(
-              RecurringTransaction.fromJson(
-                terms is List && rule is Map<String, dynamic>
-                    ? {
-                        ...item,
-                        'recurrence_rule': {...rule, 'effective_terms': terms},
-                      }
-                    : item,
-              ),
+              RecurringTransaction.fromJson({
+                ...item,
+                if (extra is Map) ...{
+                  'has_history': extra['has_history'],
+                  'scheduled_elapsed': extra['scheduled_elapsed'],
+                },
+                if (terms is List && rule is Map<String, dynamic>)
+                  'recurrence_rule': {...rule, 'effective_terms': terms},
+              }),
             );
           } catch (parseError) {}
         }
@@ -2622,13 +2625,15 @@ final upcomingRecurringTransactionsProvider =
           final transaction = summary.transaction;
           if (!transaction.isActiveOn(today)) continue;
           final transactionCurrency = transaction.currency.toUpperCase();
-          if (currencies != null && !currencies.contains(transactionCurrency))
+          if (currencies != null && !currencies.contains(transactionCurrency)) {
             continue;
+          }
           if (currencies == null &&
               currency != null &&
               currency.isNotEmpty &&
-              transactionCurrency != currency)
+              transactionCurrency != currency) {
             continue;
+          }
           final nextDate =
               summary.nextOccurrenceDate ??
               transaction.getNextSkippableOccurrence(
@@ -3427,6 +3432,8 @@ class RecurringTransactionSaveNotifier
   /// Update recurring expense
   Future<RecurringTransaction?> updateRecurringExpense({
     int? occurrenceCount,
+    // Null keeps the series type; a value different from it converts.
+    bool? isRecurringReminder,
     RecurringTransaction? originalTransaction,
     required String userId,
     required String expenseId,
@@ -3509,22 +3516,31 @@ class RecurringTransactionSaveNotifier
       final anchorDateYmd = _buildAnchorDateYmd(startDate);
       final endDateYmd = _buildEndDateYmd(endDate);
 
+      // Server-owned keys (stopped_at, has_dated_terms, replaces_series_id)
+      // are preserved by the server when omitted. is_reminder is sent only
+      // when the user changed the type: an explicit value converts the series
+      // from the server's due cutoff onward, and an omitted one keeps the
+      // server's current type, so a stale editor cannot undo a conversion
+      // made elsewhere.
+      final isReminder =
+          isRecurringReminder ??
+          originalExpense?.recurrenceRule?.isReminder == true;
       final recurrenceRule = <String, dynamic>{
-        if (originalExpense?.recurrenceRule?.stoppedAt case final stopped?)
-          'stopped_at': stopped.toUtc().toIso8601String(),
-        if (originalExpense?.recurrenceRule?.hasDatedTerms == true)
-          'has_dated_terms': true,
         'frequency': frequency,
         'anchor_date': anchorDateYmd,
-        'projection_enabled':
-            originalExpense?.recurrenceRule?.projectionEnabled ?? true,
-        if (originalExpense?.recurrenceRule?.isReminder == true)
-          'is_reminder': true,
+        'projection_enabled': isReminder
+            ? false
+            : originalExpense?.recurrenceRule?.isReminder == true ||
+                  (originalExpense?.recurrenceRule?.projectionEnabled ?? true),
+        if (isRecurringReminder != null) 'is_reminder': isRecurringReminder,
         if (originalExpense?.recurrenceRule?.excludedDates case final dates?)
           if (dates.isNotEmpty)
             'excluded_dates': dates.map(formatDateOnlyYmd).toList(),
         if (endDateYmd != null) 'end_date': endDateYmd,
-        if (occurrenceCount != null) 'occurrence_count': occurrenceCount,
+        // An explicit null removes a stored occurrence limit.
+        if (occurrenceCount != null ||
+            originalExpense?.recurrenceRule?.occurrenceCount != null)
+          'occurrence_count': occurrenceCount,
         if (dueTime ?? originalExpense?.recurrenceRule?.dueTime
             case final value?)
           'due_time': value,
@@ -3635,12 +3651,11 @@ class RecurringTransactionSaveNotifier
 
       final optimisticExpense =
           _buildOptimisticRecurringTransaction(
-            effectiveRule: RecurrenceRule.fromJson({
-              ...recurrenceRule,
-              if (originalExpense?.recurrenceRule?.effectiveTerms
-                  case final terms?)
-                'effective_terms': terms.map((term) => term.toJson()).toList(),
-            }),
+            effectiveRule: optimisticRecurringSeriesRule(
+              original: originalExpense,
+              rule: recurrenceRule,
+              now: DateTime.now(),
+            ),
             userId: userId,
             type: 'expense',
             amount: amount,
@@ -3828,6 +3843,8 @@ class RecurringTransactionSaveNotifier
   /// Update recurring income
   Future<RecurringTransaction?> updateRecurringIncome({
     int? occurrenceCount,
+    // Null keeps the series type; a value different from it converts.
+    bool? isRecurringReminder,
     RecurringTransaction? originalTransaction,
     required String userId,
     required String expenseId,
@@ -3910,22 +3927,31 @@ class RecurringTransactionSaveNotifier
       final anchorDateYmd = _buildAnchorDateYmd(startDate);
       final endDateYmd = _buildEndDateYmd(endDate);
 
+      // Server-owned keys (stopped_at, has_dated_terms, replaces_series_id)
+      // are preserved by the server when omitted. is_reminder is sent only
+      // when the user changed the type: an explicit value converts the series
+      // from the server's due cutoff onward, and an omitted one keeps the
+      // server's current type, so a stale editor cannot undo a conversion
+      // made elsewhere.
+      final isReminder =
+          isRecurringReminder ??
+          originalIncome?.recurrenceRule?.isReminder == true;
       final recurrenceRule = <String, dynamic>{
-        if (originalIncome?.recurrenceRule?.stoppedAt case final stopped?)
-          'stopped_at': stopped.toUtc().toIso8601String(),
-        if (originalIncome?.recurrenceRule?.hasDatedTerms == true)
-          'has_dated_terms': true,
         'frequency': frequency,
         'anchor_date': anchorDateYmd,
-        'projection_enabled':
-            originalIncome?.recurrenceRule?.projectionEnabled ?? true,
-        if (originalIncome?.recurrenceRule?.isReminder == true)
-          'is_reminder': true,
+        'projection_enabled': isReminder
+            ? false
+            : originalIncome?.recurrenceRule?.isReminder == true ||
+                  (originalIncome?.recurrenceRule?.projectionEnabled ?? true),
+        if (isRecurringReminder != null) 'is_reminder': isRecurringReminder,
         if (originalIncome?.recurrenceRule?.excludedDates case final dates?)
           if (dates.isNotEmpty)
             'excluded_dates': dates.map(formatDateOnlyYmd).toList(),
         if (endDateYmd != null) 'end_date': endDateYmd,
-        if (occurrenceCount != null) 'occurrence_count': occurrenceCount,
+        // An explicit null removes a stored occurrence limit.
+        if (occurrenceCount != null ||
+            originalIncome?.recurrenceRule?.occurrenceCount != null)
+          'occurrence_count': occurrenceCount,
         if (dueTime ?? originalIncome?.recurrenceRule?.dueTime
             case final value?)
           'due_time': value,
@@ -3968,12 +3994,11 @@ class RecurringTransactionSaveNotifier
 
       final optimisticIncome =
           _buildOptimisticRecurringTransaction(
-            effectiveRule: RecurrenceRule.fromJson({
-              ...recurrenceRule,
-              if (originalIncome?.recurrenceRule?.effectiveTerms
-                  case final terms?)
-                'effective_terms': terms.map((term) => term.toJson()).toList(),
-            }),
+            effectiveRule: optimisticRecurringSeriesRule(
+              original: originalIncome,
+              rule: recurrenceRule,
+              now: DateTime.now(),
+            ),
             userId: userId,
             type: 'income',
             amount: amount,
@@ -4270,4 +4295,70 @@ void _showPreviewToast() {
     ctx,
     'Preview mode is read-only. Create an account to save recurring changes.',
   );
+}
+
+/// Local projection of an edited series until the server reconciles it. A
+/// conversion keeps the slots already due on the previous terms, mirroring the
+/// boundary the server records at the owner's due cutoff.
+@visibleForTesting
+RecurrenceRule optimisticRecurringSeriesRule({
+  required RecurringTransaction? original,
+  required Map<String, dynamic> rule,
+  required DateTime now,
+}) {
+  final previous = original?.recurrenceRule;
+  final terms = [...?previous?.effectiveTerms];
+  // An omitted is_reminder keeps the current type.
+  if (original != null &&
+      previous != null &&
+      rule.containsKey('is_reminder') &&
+      previous.isReminder != (rule['is_reminder'] == true)) {
+    final dueTime = previous.dueTime?.split(':');
+    final dueMinutes = dueTime == null || dueTime.length < 2
+        ? 0
+        : (int.tryParse(dueTime[0]) ?? 0) * 60 +
+              (int.tryParse(dueTime[1]) ?? 0);
+    final cutoff = DateTime(
+      now.year,
+      now.month,
+      now.day - (now.hour * 60 + now.minute < dueMinutes ? 1 : 0),
+    );
+    final through = previous.latestSlotOnOrBefore(cutoff);
+    final lastBoundary = terms.isEmpty ? null : terms.last.throughDate;
+    if (through != null &&
+        (lastBoundary == null || through.isAfter(lastBoundary))) {
+      terms.add(
+        RecurringEffectiveTerms(
+          throughDate: through,
+          amountCents: (original.amount * 100).round(),
+          currency: original.currency,
+          category: original.category,
+          accountId: original.accountId,
+          description: original.description,
+          analyticsClass: original.analyticsClass,
+          analyticsIsFinal: original.analyticsIsFinal,
+          analyticsSpendingMultiplier: original.analyticsSpendingMultiplier,
+          analyticsCountsTowardIncome: original.analyticsCountsTowardIncome,
+          rule: RecurrenceRule.fromJson(
+            previous.toJson()
+              ..remove('effective_terms')
+              ..remove('has_dated_terms'),
+          ),
+        ),
+      );
+    }
+  }
+  return RecurrenceRule.fromJson({
+    ...rule,
+    if (previous?.isReminder == true && !rule.containsKey('is_reminder'))
+      'is_reminder': true,
+    if (previous?.stoppedAt case final stopped?)
+      'stopped_at': stopped.toUtc().toIso8601String(),
+    if (previous?.occurrenceCount != null &&
+        !rule.containsKey('occurrence_count'))
+      'occurrence_count': previous!.occurrenceCount,
+    if (terms.isNotEmpty) 'has_dated_terms': true,
+    if (terms.isNotEmpty)
+      'effective_terms': terms.map((term) => term.toJson()).toList(),
+  });
 }

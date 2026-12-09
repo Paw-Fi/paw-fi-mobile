@@ -184,16 +184,14 @@ void main() {
         await tester.ensureVisible(reminder);
         await tester.tap(reminder);
         await tester.pumpAndSettle();
-        expect(
-          find.widgetWithText(TextField, 'Meter reading sent'),
-          findsOneWidget,
-        );
+        // The reminder editor shows its notes and has no wallet or amount.
+        expect(find.text('Meter reading sent'), findsNWidgets(2));
         expect(find.text('Wallet'), findsNothing);
-        final undo = find.text('Unconfirm payment');
+        final undo = find.widgetWithText(OutlinedButton, 'Mark as not done');
         await tester.ensureVisible(undo);
         await tester.tap(undo);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Unconfirm'));
+        await tester.tap(find.text('Mark as not done').last);
         await tester.pumpAndSettle();
         final payload =
             jsonDecode((await database.getOutboxMutations()).single.payloadJson)

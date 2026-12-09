@@ -203,8 +203,7 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
           return;
 
         case 'weekly':
-        case 'semi_monthly':
-          final stepDays = max(1, interval) * (freq == 'semi_monthly' ? 15 : 7);
+          final stepDays = max(1, interval) * 7;
           var current = _firstOnOrAfterDayStep(
             anchor: anchor,
             rangeStart: startDay,
@@ -298,14 +297,22 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
           currency: currency,
           category: terms == null ? r.category : terms.category,
           createdAt: now,
-          rawText: r.description,
+          rawText: terms == null ? r.description : terms.description,
           type: r.type,
           splitGroupId: r.splitGroupId,
           walletId: terms == null ? r.accountId : terms.accountId,
-          analyticsClass: r.analyticsClass,
-          analyticsIsFinal: r.analyticsIsFinal,
-          analyticsSpendingMultiplier: r.analyticsSpendingMultiplier,
-          analyticsCountsTowardIncome: r.analyticsCountsTowardIncome,
+          analyticsClass: terms == null
+              ? r.analyticsClass
+              : terms.analyticsClass,
+          analyticsIsFinal: terms == null
+              ? r.analyticsIsFinal
+              : terms.analyticsIsFinal != false,
+          analyticsSpendingMultiplier: terms == null
+              ? r.analyticsSpendingMultiplier
+              : terms.analyticsSpendingMultiplier,
+          analyticsCountsTowardIncome: terms == null
+              ? r.analyticsCountsTowardIncome
+              : terms.analyticsCountsTowardIncome,
           parentRecurringId: r.id,
           scheduledOccurrenceDate: day,
           isRecurring: false,
@@ -314,12 +321,17 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
     }
   }
 
+  final today = _dateOnly(now);
   for (final series in recurringTransactions) {
     final currentRule = series.recurrenceRule;
-    if (currentRule?.hasDatedTerms == true &&
-        currentRule!.effectiveTerms.isEmpty)
-      continue;
     var segmentStart = startDay;
+    // Historical terms not loaded yet (cached or optimistic row): forecast
+    // only slots that cannot predate a conversion boundary.
+    if (currentRule?.hasDatedTerms == true &&
+        currentRule!.effectiveTerms.isEmpty &&
+        !today.isBefore(segmentStart)) {
+      segmentStart = DateTime(today.year, today.month, today.day + 1);
+    }
     for (final terms
         in currentRule?.effectiveTerms ?? const <RecurringEffectiveTerms>[]) {
       final segmentEnd = _minDate(

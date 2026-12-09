@@ -509,11 +509,9 @@ class RecurringTransaction {
         return nextNonExcluded(candidate);
 
       case 'weekly':
-      case 'semi_monthly':
         final configuredInterval = rule.interval ?? 1;
         final intervalWeeks = configuredInterval > 0 ? configuredInterval : 1;
-        final intervalDays =
-            intervalWeeks * (rule.frequency == 'semi_monthly' ? 15 : 7);
+        final intervalDays = intervalWeeks * 7;
         final anchorDay = dateOnly(anchor);
         final referenceDay = dateOnly(reference);
 
@@ -698,6 +696,11 @@ class RecurringEffectiveTerms {
     required this.category,
     required this.accountId,
     required this.rule,
+    this.description,
+    this.analyticsClass,
+    this.analyticsIsFinal,
+    this.analyticsSpendingMultiplier,
+    this.analyticsCountsTowardIncome,
   });
 
   final DateTime throughDate;
@@ -706,6 +709,11 @@ class RecurringEffectiveTerms {
   final String? category;
   final String? accountId;
   final RecurrenceRule rule;
+  final String? description;
+  final String? analyticsClass;
+  final bool? analyticsIsFinal;
+  final int? analyticsSpendingMultiplier;
+  final bool? analyticsCountsTowardIncome;
 
   static RecurringEffectiveTerms? tryParse(Object? input) {
     if (input is! Map<String, dynamic>) return null;
@@ -727,6 +735,13 @@ class RecurringEffectiveTerms {
         currency: currency,
         category: input['category'] as String?,
         accountId: input['account_id'] as String?,
+        description: input['raw_text'] as String?,
+        analyticsClass: input['analytics_class'] as String?,
+        analyticsIsFinal: input['analytics_is_final'] as bool?,
+        analyticsSpendingMultiplier:
+            (input['analytics_spending_multiplier'] as num?)?.toInt(),
+        analyticsCountsTowardIncome:
+            input['analytics_counts_toward_income'] as bool?,
         rule: RecurrenceRule.fromJson({...rule}..remove('effective_terms')),
       );
     } on FormatException {
@@ -742,11 +757,26 @@ class RecurringEffectiveTerms {
     'currency': currency,
     'category': category,
     'account_id': accountId,
+    'raw_text': description,
+    'analytics_class': analyticsClass,
+    'analytics_is_final': analyticsIsFinal,
+    'analytics_spending_multiplier': analyticsSpendingMultiplier,
+    'analytics_counts_toward_income': analyticsCountsTowardIncome,
     'recurrence_rule': rule.toJson(),
   };
 }
 
 class RecurrenceRule {
+  /// Frequencies the server expands slot by slot. Only these support an
+  /// occurrence limit or a recurring reminder.
+  static const lifecycleFrequencies = {
+    'daily',
+    'weekly',
+    'biweekly',
+    'monthly',
+    'yearly',
+  };
+
   static DateTime? finalSlotDate(
     DateTime anchor,
     String frequency,
@@ -756,8 +786,9 @@ class RecurrenceRule {
     if (count < 1 ||
         count > 2147483647 ||
         interval < 1 ||
-        interval > 2147483647)
+        interval > 2147483647) {
       return null;
+    }
     final steps = count - 1;
     final periods = steps * interval;
     if (frequency == 'monthly' || frequency == 'yearly') {
@@ -777,16 +808,57 @@ class RecurrenceRule {
     final days = switch (frequency) {
       'daily' => periods,
       'weekly' when periods <= 521722 => periods * 7,
-      'semi_monthly' when periods <= 243471 => periods * 15,
+      'weekly' => -1,
       'biweekly' => steps * 14,
-      _ => -1,
+      // Like the server, other frequencies only schedule their anchor.
+      _ => count == 1 ? 0 : -1,
     };
     final utcAnchor = DateTime.utc(anchor.year, anchor.month, anchor.day);
     if (days < 0 ||
-        days > DateTime.utc(9999, 12, 31).difference(utcAnchor).inDays)
+        days > DateTime.utc(9999, 12, 31).difference(utcAnchor).inDays) {
       return null;
+    }
     final end = utcAnchor.add(Duration(days: days));
     return DateTime(end.year, end.month, end.day);
+  }
+
+  /// Latest scheduled slot on or before [day], honoring the end date.
+  DateTime? latestSlotOnOrBefore(DateTime day) {
+    final anchor = DateTime(anchorDate.year, anchorDate.month, anchorDate.day);
+    var limit = DateTime(day.year, day.month, day.day);
+    final end = endDate;
+    if (end != null) {
+      final endDay = DateTime(end.year, end.month, end.day);
+      if (endDay.isBefore(limit)) limit = endDay;
+    }
+    if (limit.isBefore(anchor)) return null;
+    final step = (interval ?? 1) < 1 ? 1 : interval ?? 1;
+    if (frequency == 'monthly' || frequency == 'yearly') {
+      final months =
+          (limit.year - anchor.year) * 12 + limit.month - anchor.month;
+      var ordinal = months ~/ (step * (frequency == 'yearly' ? 12 : 1)) + 1;
+      var slot = finalSlotDate(anchor, frequency, step, ordinal);
+      if (slot != null && slot.isAfter(limit)) {
+        ordinal -= 1;
+        slot = ordinal < 1
+            ? null
+            : finalSlotDate(anchor, frequency, step, ordinal);
+      }
+      return slot;
+    }
+    final stepDays = switch (frequency) {
+      'daily' => step,
+      'weekly' => 7 * step,
+      'biweekly' => 14,
+      _ => null,
+    };
+    if (stepDays == null) return anchor;
+    return finalSlotDate(
+      anchor,
+      frequency,
+      step,
+      calendarDaysBetween(anchor, limit) ~/ stepDays + 1,
+    );
   }
 
   final String

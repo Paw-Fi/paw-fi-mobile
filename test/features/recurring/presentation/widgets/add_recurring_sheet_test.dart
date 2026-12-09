@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,6 +39,7 @@ class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
   Future<RecurringTransaction?> updateRecurringExpense({
     RecurringTransaction? originalTransaction,
     int? occurrenceCount,
+    bool? isRecurringReminder,
     required String userId,
     required String expenseId,
     required double amount,
@@ -71,6 +71,8 @@ class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
   }) async {
     updateCalled = true;
     lastUpdateArgs = {
+      'isRecurringReminder': isRecurringReminder,
+      'occurrenceCount': occurrenceCount,
       'userId': userId,
       'expenseId': expenseId,
       'amount': amount,
@@ -550,15 +552,9 @@ void main() {
           await tester.pumpAndSettle();
 
           if (!isEditing) {
-            final toggle = find.descendant(
-              of: find.ancestor(
-                of: find.text('Set end date'),
-                matching: find.byType(Row),
-              ),
-              matching: find.byType(AdaptiveSwitch),
-            );
-            await tester.ensureVisible(toggle);
-            await tester.tap(toggle);
+            final onDate = find.text('On a date');
+            await tester.ensureVisible(onDate);
+            await tester.tap(onDate);
             await tester.pumpAndSettle();
           }
 
@@ -1219,6 +1215,117 @@ void main() {
     expect(saveNotifier!.lastUpdateArgs?['createSplitGroup'], isFalse);
     expect(saveNotifier!.lastUpdateArgs?['reSplitRequested'], isFalse);
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  // The save notifier is created on first use, when the sheet saves.
+  Future<_TestRecurringSaveNotifier Function()> pumpPersonalEditor(
+    WidgetTester tester,
+    RecurringTransaction series,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final prefs = await SharedPreferences.getInstance();
+    final repository = _FakeHouseholdRepository(
+      members: const [],
+      splits: const [],
+    );
+    _TestRecurringSaveNotifier? saveNotifier;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          recurringTransactionSaveProvider.overrideWith((ref) {
+            return saveNotifier = _TestRecurringSaveNotifier(ref);
+          }),
+          authProvider.overrideWith(() => _MockAuth()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          householdRepositoryProvider.overrideWithValue(repository),
+          userHouseholdsProvider('user_1').overrideWith(
+            (ref) => UserHouseholdsNotifier(
+              repository,
+              'user_1',
+              ref,
+              initialHouseholds: const [],
+            ),
+          ),
+          ..._defaultWalletOverrides(),
+          householdScopeProvider.overrideWith(
+            (ref) => HouseholdScope(
+              viewMode: ViewMode.personal,
+              selected: ref.watch(selectedHouseholdProvider),
+              portfolioHouseholdIds: const {},
+            ),
+          ),
+          selectedHouseholdProvider.overrideWith(
+            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+          ),
+          homeFilterProvider.overrideWith(
+            (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: AddRecurringSheet(
+              type: 'expense',
+              existingTransaction: series,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return () => saveNotifier!;
+  }
+
+  testWidgets('converting to a reminder saves through the normal update', (
+    tester,
+  ) async {
+    final saveNotifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_reminder', accountId: 'wallet_usd'),
+    );
+    final toggle = find.byKey(const ValueKey('recurring-reminder-toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    // A reminder has no wallet or category to choose.
+    expect(find.text('Wallet'), findsNothing);
+    await _tapUpdateRecurringButton(tester);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+
+    expect(saveNotifier().updateCalled, isTrue);
+    expect(saveNotifier().lastUpdateArgs?['isRecurringReminder'], isTrue);
+    expect(saveNotifier().lastUpdateArgs?['amount'], 0);
+    expect(saveNotifier().lastUpdateArgs?['accountId'], isNull);
+  });
+
+  testWidgets('an occurrence limit saves with its derived final date', (
+    tester,
+  ) async {
+    final saveNotifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_count'),
+    );
+    final afterCount = find.text('After a number of times');
+    await tester.ensureVisible(afterCount);
+    await tester.tap(afterCount);
+    await tester.pumpAndSettle();
+    final countField = find.byKey(const ValueKey('recurring-occurrence-count'));
+    await tester.enterText(countField, '6');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('of 6 due'), findsOneWidget);
+    await _tapUpdateRecurringButton(tester);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+
+    expect(saveNotifier().lastUpdateArgs?['occurrenceCount'], 6);
+    expect(saveNotifier().lastUpdateArgs?['endDate'], DateTime(2026, 6, 1));
+    // The type was not touched, so the save leaves it to the server.
+    expect(saveNotifier().lastUpdateArgs?['isRecurringReminder'], isNull);
   });
 
   testWidgets('Delete button confirms and deletes the series', (tester) async {

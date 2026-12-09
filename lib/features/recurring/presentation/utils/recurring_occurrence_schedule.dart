@@ -43,8 +43,9 @@ List<DateTime> getOccurrencesList(
     );
     if (date == null ||
         date.isAfter(endLimit) ||
-        (rule.endDate != null && date.isAfter(rule.endDate!)))
+        (rule.endDate != null && date.isAfter(rule.endDate!))) {
       break;
+    }
     if (!excluded.contains(formatDateOnlyYmd(date))) dates.add(date);
   }
   return dates;

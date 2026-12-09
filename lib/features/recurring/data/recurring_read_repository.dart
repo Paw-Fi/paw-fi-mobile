@@ -171,6 +171,31 @@ class RecurringReadRepository {
     return RecurringTransaction.fromJson(data);
   }
 
+  Future<({int? remainingCount, DateTime firstStartDate})>
+  fetchReplacementBudget({
+    required String userId,
+    required String recurringId,
+  }) async {
+    final data = _requireMap(
+      await _invokeData(
+        'recurring-read',
+        body: {
+          'operation': 'getReplacementBudget',
+          'userId': userId,
+          'recurringId': recurringId,
+        },
+      ).timeout(const Duration(seconds: 5)),
+    );
+    final date = DateTime.tryParse(data['first_start_date']?.toString() ?? '');
+    final count = data['remaining_count'];
+    if (date == null || (count != null && (count is! int || count < 0))) {
+      throw const RecurringReadException(
+        'Invalid recurring replacement budget',
+      );
+    }
+    return (remainingCount: count as int?, firstStartDate: date);
+  }
+
   Future<RecurringOccurrencePage?> readCachedOccurrencePage({
     required String userId,
     required String recurringId,
@@ -274,7 +299,12 @@ class RecurringReadRepository {
     String functionName, {
     required Map<String, dynamic> body,
   }) async {
-    final response = await _remote.invoke(functionName, body: body);
+    // This app understands recurring reminders; without the version the
+    // server shows them as released apps expect.
+    final response = await _remote.invoke(
+      functionName,
+      body: {...body, 'reminderHistoryVersion': 1},
+    );
     if (response is! Map || response['success'] != true) {
       final message = response is Map ? response['error']?.toString() : null;
       throw RecurringReadException(

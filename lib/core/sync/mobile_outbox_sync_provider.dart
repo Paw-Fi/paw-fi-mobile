@@ -83,10 +83,7 @@ final mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
               .commitMutation(mutation.clientMutationId);
           ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
           final operation = _mapValue(payload['requestBody'])?['operation'];
-          if (operation == 'convertReminder' ||
-              operation == 'stop' ||
-              operation == 'setCount' ||
-              operation == 'stopAndReplace') {
+          if (operation == 'stop' || operation == 'replace') {
             final scope = payload['householdId']?.toString();
             unawaited(
               ref
@@ -526,12 +523,7 @@ Future<void> _dispatchMobileMutation(
       );
       final lifecycleOperation = requestBody?['operation'];
       if (session != null &&
-          const {
-            'convertReminder',
-            'stop',
-            'setCount',
-            'stopAndReplace',
-          }.contains(lifecycleOperation)) {
+          const {'stop', 'replace'}.contains(lifecycleOperation)) {
         // Persist a fresh authorized read, not a possibly historical replay receipt.
         final replacementId = _mapValue(
           responseBody['data'],
@@ -784,7 +776,12 @@ Future<void> _cacheRecurringLifecycleSeries(
     final response = await supabase.functions
         .invoke(
           'recurring-read',
-          body: {'operation': 'getSeries', 'userId': actor, 'recurringId': id},
+          body: {
+            'operation': 'getSeries',
+            'userId': actor,
+            'recurringId': id,
+            'reminderHistoryVersion': 1,
+          },
           headers: {'Authorization': 'Bearer $token'},
         )
         .timeout(const Duration(seconds: 30));
@@ -802,8 +799,9 @@ Future<void> _cacheRecurringLifecycleSeries(
     final previous = await database.getTransactionByIdOrClientRecordId(id);
     if (previous?.updatedAt != null &&
         (canonical.updatedAt == null ||
-            previous!.updatedAt!.isAfter(canonical.updatedAt!)))
+            previous!.updatedAt!.isAfter(canonical.updatedAt!))) {
       continue;
+    }
     snapshots.add(canonical);
   }
   if (supabase.auth.currentSession?.user.id != actor) {

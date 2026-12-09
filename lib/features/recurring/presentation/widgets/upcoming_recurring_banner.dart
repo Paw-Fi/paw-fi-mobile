@@ -48,7 +48,9 @@ class UpcomingRecurringBanner extends StatelessWidget {
       displayCurrency ?? transaction.currency,
     );
     final sign = isIncome ? '+' : '-';
-    final amountText = isReminder ? 'Reminder' : '$sign$symbol$localized';
+    final amountText = isReminder
+        ? context.l10n.recurringReminderLabel
+        : '$sign$symbol$localized';
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
 
     return MonekoTextScale(
@@ -98,7 +100,9 @@ class UpcomingRecurringBanner extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        isReminder ? 'Recurring reminder' : heading,
+                        isReminder
+                            ? context.l10n.recurringReminderLabel
+                            : heading,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
