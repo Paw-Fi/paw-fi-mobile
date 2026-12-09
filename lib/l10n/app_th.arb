@@ -3832,5 +3832,18 @@
   "microphoneOffTitle": "ปิดไมโครโฟนอยู่",
   "microphoneOffDescription": "เปิดสิทธิ์ใช้ไมโครโฟนให้ Moneko ในการตั้งค่า เพื่อบันทึกรายจ่ายด้วยเสียง หรือจะพิมพ์เองเมื่อไรก็ได้",
   "openSettingsAction": "เปิดการตั้งค่า",
-  "microphoneReadyHoldToRecord": "ไมโครโฟนพร้อมแล้ว กดค้างไว้เพื่อบันทึกเสียง"
+  "microphoneReadyHoldToRecord": "ไมโครโฟนพร้อมแล้ว กดค้างไว้เพื่อบันทึกเสียง",
+  "rememberCategoryTitle": "จำหมวดหมู่นี้ไว้หรือไม่?",
+  "rememberCategoryBody": "ใช้หมวดหมู่ \"{category}\" กับ \"{label}\" ทุกครั้งหรือไม่?",
+  "rememberCategoryJustThisOne": "เฉพาะครั้งนี้",
+  "rememberCategoryAlways": "ทุกครั้ง",
+  "rememberedCategoriesTitle": "หมวดหมู่ที่จำไว้",
+  "rememberedCategoriesEmpty": "ยังไม่มีหมวดหมู่ที่จำไว้ เมื่อเปลี่ยนหมวดหมู่ของรายการแล้วเลือก \"ทุกครั้ง\" หมวดหมู่นั้นจะแสดงที่นี่",
+  "rememberedCategoryChange": "เปลี่ยนหมวดหมู่",
+  "rememberedDescriptionsTitle": "จำไว้ในเวอร์ชันเก่า",
+  "categoryRulesExplanation": "เมื่อ AI เลือกหมวดหมู่แรก Moneko จะบันทึกรายการไว้ในหมวดหมู่ที่สอง ใช้กับทุกสเปซของคุณ",
+  "categoryRulesAllSpaces": "ทุกสเปซ",
+  "categoryRuleHeld": "สร้างในเวอร์ชันเก่า",
+  "categoryRuleActivate": "เปิดใช้งาน",
+  "categoryLearningSaveFailed": "บันทึกการเปลี่ยนหมวดหมู่ไม่สำเร็จ การตั้งค่าเดิมของคุณถูกกู้คืนแล้ว"
 }

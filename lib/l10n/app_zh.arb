@@ -3811,5 +3811,18 @@
   "microphoneOffTitle": "麦克风未开启",
   "microphoneOffDescription": "在设置中允许 Moneko 使用麦克风，即可通过语音记录支出。你也可以随时手动输入。",
   "openSettingsAction": "打开设置",
-  "microphoneReadyHoldToRecord": "麦克风已就绪，长按即可录音。"
+  "microphoneReadyHoldToRecord": "麦克风已就绪，长按即可录音。",
+  "rememberCategoryTitle": "要记住这个类别吗？",
+  "rememberCategoryBody": "要对“{label}”始终使用“{category}”吗？",
+  "rememberCategoryJustThisOne": "仅此一次",
+  "rememberCategoryAlways": "始终使用",
+  "rememberedCategoriesTitle": "已记住的类别",
+  "rememberedCategoriesEmpty": "暂无已记住的类别。更改交易的类别后选择“始终使用”，它就会显示在这里。",
+  "rememberedCategoryChange": "更改类别",
+  "rememberedDescriptionsTitle": "在旧版本中记住",
+  "categoryRulesExplanation": "当 AI 选择第一个类别时，Moneko 会将交易保存到第二个类别。适用于您的所有空间。",
+  "categoryRulesAllSpaces": "所有空间",
+  "categoryRuleHeld": "在旧版本中创建",
+  "categoryRuleActivate": "启用",
+  "categoryLearningSaveFailed": "无法保存类别更改，已恢复之前的设置。"
 }

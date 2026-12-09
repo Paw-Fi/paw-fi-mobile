@@ -3759,5 +3759,18 @@
   "microphoneOffTitle": "麥克風尚未開啟",
   "microphoneOffDescription": "在設定中允許 Moneko 使用麥克風，即可透過語音記錄支出。你也可以隨時手動輸入。",
   "openSettingsAction": "開啟設定",
-  "microphoneReadyHoldToRecord": "麥克風已就緒，長按即可錄音。"
+  "microphoneReadyHoldToRecord": "麥克風已就緒，長按即可錄音。",
+  "rememberCategoryTitle": "要記住這個類別嗎？",
+  "rememberCategoryBody": "要對「{label}」一律使用「{category}」嗎？",
+  "rememberCategoryJustThisOne": "僅此一次",
+  "rememberCategoryAlways": "一律使用",
+  "rememberedCategoriesTitle": "已記住的類別",
+  "rememberedCategoriesEmpty": "尚無已記住的類別。更改交易的類別後選擇「一律使用」，它就會顯示在這裡。",
+  "rememberedCategoryChange": "更改類別",
+  "rememberedDescriptionsTitle": "在舊版本中記住",
+  "categoryRulesExplanation": "當 AI 選擇第一個類別時，Moneko 會將交易儲存至第二個類別。適用於您的所有空間。",
+  "categoryRulesAllSpaces": "所有空間",
+  "categoryRuleHeld": "在舊版本中建立",
+  "categoryRuleActivate": "啟用",
+  "categoryLearningSaveFailed": "無法儲存類別變更，已還原先前的設定。"
 }

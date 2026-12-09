@@ -3817,5 +3817,18 @@
   "microphoneOffTitle": "Micrófono desactivado",
   "microphoneOffDescription": "Activa el acceso al micrófono para Moneko en Ajustes para registrar gastos con la voz. También puedes seguir escribiendo cuando quieras.",
   "openSettingsAction": "Abrir Ajustes",
-  "microphoneReadyHoldToRecord": "Micrófono listo. Mantén pulsado para grabar."
+  "microphoneReadyHoldToRecord": "Micrófono listo. Mantén pulsado para grabar.",
+  "rememberCategoryTitle": "¿Recordar esta categoría?",
+  "rememberCategoryBody": "¿Usar siempre \"{category}\" para \"{label}\"?",
+  "rememberCategoryJustThisOne": "Solo esta vez",
+  "rememberCategoryAlways": "Siempre",
+  "rememberedCategoriesTitle": "Categorías recordadas",
+  "rememberedCategoriesEmpty": "Aún no hay nada recordado. Elige \"Siempre\" después de cambiar la categoría de una transacción y aparecerá aquí.",
+  "rememberedCategoryChange": "Cambiar categoría",
+  "rememberedDescriptionsTitle": "Recordadas en una versión anterior",
+  "categoryRulesExplanation": "Cuando la IA elige la primera categoría, Moneko guarda la transacción en la segunda. Se aplica en todos tus espacios.",
+  "categoryRulesAllSpaces": "Todos los espacios",
+  "categoryRuleHeld": "Creada en una versión anterior",
+  "categoryRuleActivate": "Activar",
+  "categoryLearningSaveFailed": "No se pudo guardar el cambio de categoría. Se restauró tu ajuste anterior."
 }

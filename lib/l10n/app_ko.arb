@@ -3628,5 +3628,18 @@
   "microphoneOffTitle": "마이크가 꺼져 있어요",
   "microphoneOffDescription": "음성으로 지출을 기록하려면 설정에서 Moneko의 마이크 접근을 허용해 주세요. 언제든지 직접 입력할 수도 있어요.",
   "openSettingsAction": "설정 열기",
-  "microphoneReadyHoldToRecord": "마이크가 준비됐어요. 길게 눌러 녹음하세요."
+  "microphoneReadyHoldToRecord": "마이크가 준비됐어요. 길게 눌러 녹음하세요.",
+  "rememberCategoryTitle": "이 카테고리를 기억할까요?",
+  "rememberCategoryBody": "\"{label}\"에는 항상 \"{category}\" 카테고리를 사용할까요?",
+  "rememberCategoryJustThisOne": "이번만",
+  "rememberCategoryAlways": "항상",
+  "rememberedCategoriesTitle": "기억한 카테고리",
+  "rememberedCategoriesEmpty": "아직 기억한 카테고리가 없습니다. 거래의 카테고리를 변경한 뒤 \"항상\"을 선택하면 여기에 표시됩니다.",
+  "rememberedCategoryChange": "카테고리 변경",
+  "rememberedDescriptionsTitle": "이전 버전에서 기억됨",
+  "categoryRulesExplanation": "AI가 첫 번째 카테고리를 선택하면 Moneko가 거래를 두 번째 카테고리로 저장합니다. 모든 공간에 적용됩니다.",
+  "categoryRulesAllSpaces": "모든 공간",
+  "categoryRuleHeld": "이전 버전에서 생성됨",
+  "categoryRuleActivate": "활성화",
+  "categoryLearningSaveFailed": "카테고리 변경 사항을 저장하지 못했습니다. 이전 설정으로 복원되었습니다."
 }

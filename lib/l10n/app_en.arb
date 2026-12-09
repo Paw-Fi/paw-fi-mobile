@@ -3859,5 +3859,28 @@
   "microphoneOffTitle": "Microphone is off",
   "microphoneOffDescription": "Turn on microphone access for Moneko in Settings to log by voice. You can keep typing anytime.",
   "openSettingsAction": "Open Settings",
-  "microphoneReadyHoldToRecord": "Microphone is ready. Press and hold to record."
+  "microphoneReadyHoldToRecord": "Microphone is ready. Press and hold to record.",
+  "rememberCategoryTitle": "Remember this category?",
+  "rememberCategoryBody": "Always use {category} for {label}?",
+  "@rememberCategoryBody": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "rememberCategoryJustThisOne": "Just this one",
+  "rememberCategoryAlways": "Always",
+  "rememberedCategoriesTitle": "Remembered categories",
+  "rememberedCategoriesEmpty": "Nothing remembered yet. Choose Always after changing a transaction's category and it will appear here.",
+  "rememberedCategoryChange": "Change category",
+  "rememberedDescriptionsTitle": "Remembered in an older version",
+  "categoryRulesExplanation": "When the AI picks the first category, Moneko saves it under the second. Applies in all your spaces.",
+  "categoryRulesAllSpaces": "All Spaces",
+  "categoryRuleHeld": "Created in an older version",
+  "categoryRuleActivate": "Activate",
+  "categoryLearningSaveFailed": "Could not save your category change. Your previous setting was restored."
 }

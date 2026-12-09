@@ -3765,5 +3765,18 @@
   "microphoneOffTitle": "Микрофон выключен",
   "microphoneOffDescription": "Чтобы добавлять расходы голосом, разрешите Moneko доступ к микрофону в настройках. Вводить расходы вручную тоже можно в любое время.",
   "openSettingsAction": "Открыть настройки",
-  "microphoneReadyHoldToRecord": "Микрофон готов. Нажмите и удерживайте для записи."
+  "microphoneReadyHoldToRecord": "Микрофон готов. Нажмите и удерживайте для записи.",
+  "rememberCategoryTitle": "Запомнить эту категорию?",
+  "rememberCategoryBody": "Всегда использовать категорию «{category}» для «{label}»?",
+  "rememberCategoryJustThisOne": "Только сейчас",
+  "rememberCategoryAlways": "Всегда",
+  "rememberedCategoriesTitle": "Запомненные категории",
+  "rememberedCategoriesEmpty": "Пока ничего не запомнено. Измените категорию транзакции и выберите «Всегда» — запомненная категория появится здесь.",
+  "rememberedCategoryChange": "Сменить категорию",
+  "rememberedDescriptionsTitle": "Запомнено в более ранней версии",
+  "categoryRulesExplanation": "Когда ИИ выбирает первую категорию, Moneko сохраняет транзакцию во вторую. Действует во всех ваших пространствах.",
+  "categoryRulesAllSpaces": "Все пространства",
+  "categoryRuleHeld": "Создано в более ранней версии",
+  "categoryRuleActivate": "Включить",
+  "categoryLearningSaveFailed": "Не удалось сохранить изменение категории. Прежняя настройка восстановлена."
 }

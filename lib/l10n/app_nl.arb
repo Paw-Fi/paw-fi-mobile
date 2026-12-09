@@ -3762,5 +3762,18 @@
   "microphoneOffTitle": "Microfoon staat uit",
   "microphoneOffDescription": "Geef Moneko in Instellingen toegang tot je microfoon om uitgaven met je stem toe te voegen. Je kunt ook altijd blijven typen.",
   "openSettingsAction": "Instellingen openen",
-  "microphoneReadyHoldToRecord": "De microfoon is klaar. Houd ingedrukt om op te nemen."
+  "microphoneReadyHoldToRecord": "De microfoon is klaar. Houd ingedrukt om op te nemen.",
+  "rememberCategoryTitle": "Deze categorie onthouden?",
+  "rememberCategoryBody": "Altijd \"{category}\" gebruiken voor \"{label}\"?",
+  "rememberCategoryJustThisOne": "Alleen deze",
+  "rememberCategoryAlways": "Altijd",
+  "rememberedCategoriesTitle": "Onthouden categorieën",
+  "rememberedCategoriesEmpty": "Nog niets onthouden. Kies \"Altijd\" nadat je de categorie van een transactie hebt gewijzigd, dan verschijnt die hier.",
+  "rememberedCategoryChange": "Categorie wijzigen",
+  "rememberedDescriptionsTitle": "Onthouden in een oudere versie",
+  "categoryRulesExplanation": "Als de AI de eerste categorie kiest, slaat Moneko de transactie op onder de tweede. Geldt in al je ruimtes.",
+  "categoryRulesAllSpaces": "Alle ruimtes",
+  "categoryRuleHeld": "Aangemaakt in een oudere versie",
+  "categoryRuleActivate": "Activeren",
+  "categoryLearningSaveFailed": "Je categoriewijziging kon niet worden opgeslagen. Je vorige instelling is hersteld."
 }

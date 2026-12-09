@@ -24,28 +24,6 @@ extension FinancialResetL10n on AppLocalizations {
       'Could not finish checking or cleaning up the reset. Tap Retry to continue.';
 }
 
-/// English fallback until the category learning strings in
-/// `translations.json` are exported to the ARB files.
-extension CategoryLearningL10n on AppLocalizations {
-  String get rememberCategoryTitle => 'Remember this category?';
-  String rememberCategoryBody(String category, String label) =>
-      'Always use $category for $label?';
-  String get rememberCategoryJustThisOne => 'Just this one';
-  String get rememberCategoryAlways => 'Always';
-  String get rememberedCategoriesTitle => 'Remembered categories';
-  String get rememberedCategoriesEmpty =>
-      'Nothing remembered yet. Choose Always after changing a transaction\'s category and it will appear here.';
-  String get rememberedCategoryChange => 'Change category';
-  String get rememberedDescriptionsTitle => 'Remembered in an older version';
-  String get categoryRulesExplanation =>
-      'When the AI picks the first category, Moneko saves it under the second. Applies in all your spaces.';
-  String get categoryRulesAllSpaces => 'All Spaces';
-  String get categoryRuleHeld => 'Created in an older version';
-  String get categoryRuleActivate => 'Activate';
-  String get categoryLearningSaveFailed =>
-      'Could not save your category change. Your previous setting was restored.';
-}
-
 /// English fallback until the consent translation catalog is exported.
 extension AiProcessingConsentL10nX on AppLocalizations {
   String get aiConsentPrivacySettings => 'Privacy Settings';
