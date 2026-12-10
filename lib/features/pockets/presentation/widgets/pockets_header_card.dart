@@ -46,6 +46,10 @@ class PocketsHeaderCard extends StatelessWidget {
     this.onAddPocket,
     this.onAddPocketForCurrency,
     this.isAddingPocket = false,
+    this.addPocketKey,
+    this.showBudgetSetupHint = false,
+    this.budgetSetupCurrency,
+    this.onBudgetSetupOpened,
   });
 
   final double totalBudget;
@@ -74,6 +78,10 @@ class PocketsHeaderCard extends StatelessWidget {
   final VoidCallback? onAddPocket;
   final Future<void> Function(String currency)? onAddPocketForCurrency;
   final bool isAddingPocket;
+  final GlobalKey? addPocketKey;
+  final bool showBudgetSetupHint;
+  final String? budgetSetupCurrency;
+  final VoidCallback? onBudgetSetupOpened;
 
   @override
   Widget build(BuildContext context) {
@@ -289,13 +297,22 @@ class PocketsHeaderCard extends StatelessWidget {
     final VoidCallback? addPocketAction = addPocketForCurrency == null
         ? onAddPocket
         : isAddingPocket || savingCurrency != null
-            ? null
-            : () async {
-                final selectedCurrency = await chooseNativeCurrency();
-                if (selectedCurrency == null || !context.mounted) return;
-                await addPocketForCurrency(selectedCurrency);
-              };
+        ? null
+        : () async {
+            final selectedCurrency = await chooseNativeCurrency();
+            if (selectedCurrency == null || !context.mounted) return;
+            await addPocketForCurrency(selectedCurrency);
+          };
 
+    VoidCallback? setupCurrencyAction;
+    if (showBudgetSetupHint) {
+      for (final entry in nativeBudgets) {
+        if (entry.key == budgetSetupCurrency) {
+          setupCurrencyAction = editCurrencyBudget(entry);
+          break;
+        }
+      }
+    }
     final VoidCallback? editBudgetAction = onCurrencyBudgetChanged == null
         ? editBudget
         : savingCurrency != null || isAddingPocket
@@ -610,12 +627,15 @@ class PocketsHeaderCard extends StatelessWidget {
                 child: Row(
                   children: [
                     if (hasAddPocketAction)
-                      SeamlessHeaderAction(
-                        key: const ValueKey('pocket_add_button'),
-                        label: context.l10n.newPocketTitle,
-                        icon: CupertinoIcons.plus,
-                        onPressed: isSkeleton ? null : addPocketAction,
-                        isLoading: isAddingPocket,
+                      KeyedSubtree(
+                        key: addPocketKey,
+                        child: SeamlessHeaderAction(
+                          key: const ValueKey('pocket_add_button'),
+                          label: context.l10n.newPocketTitle,
+                          icon: CupertinoIcons.plus,
+                          onPressed: isSkeleton ? null : addPocketAction,
+                          isLoading: isAddingPocket,
+                        ),
                       ),
                     if (hasAddPocketAction) const SizedBox(width: 12),
                     KeyedSubtree(
@@ -624,13 +644,42 @@ class PocketsHeaderCard extends StatelessWidget {
                         key: const ValueKey('budget_edit_button'),
                         label: context.l10n.editBudget,
                         icon: CupertinoIcons.pencil,
-                        onPressed: isSkeleton ? null : editBudgetAction,
-                        isLoading: onCurrencyBudgetChanged != null &&
+                        onPressed: isSkeleton || editBudgetAction == null
+                            ? null
+                            : () {
+                                onBudgetSetupOpened?.call();
+                                editBudgetAction();
+                              },
+                        isHighlighted: showBudgetSetupHint && !isSkeleton,
+                        isLoading:
+                            onCurrencyBudgetChanged != null &&
                             savingCurrency != null,
                       ),
                     ),
                   ],
                 ),
+              ),
+              AnimatedSize(
+                alignment: AlignmentDirectional.topStart,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                child: showBudgetSetupHint && !isSkeleton
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            context.l10n.pocketSetBudgetHereFirst,
+                            style: TextStyle(
+                              color: colorScheme.foreground,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
               ),
             ],
 

@@ -11,12 +11,14 @@ class SeamlessHeaderAction extends ConsumerWidget {
     required this.icon,
     required this.onPressed,
     this.isLoading = false,
+    this.isHighlighted = false,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
   final bool isLoading;
+  final bool isHighlighted;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -24,13 +26,20 @@ class SeamlessHeaderAction extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final colors = Theme.of(context).colorScheme;
-    final foreground = colors.foreground.withValues(
-      alpha: onPressed == null && !isLoading ? 0.45 : 1.0,
-    );
-    return DecoratedBox(
+    final foreground =
+        (isHighlighted ? colors.onPrimaryContainer : colors.foreground)
+            .withValues(alpha: onPressed == null && !isLoading ? 0.45 : 1.0);
+    return AnimatedContainer(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
       decoration: ShapeDecoration(
-        color: colors.cardSurface,
-        shape: StadiumBorder(side: BorderSide(color: colors.controlBorder)),
+        color: isHighlighted ? colors.primaryContainer : colors.cardSurface,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: isHighlighted ? colors.primary : colors.controlBorder,
+          ),
+        ),
       ),
       child: AdaptiveButton.child(
         onPressed: onPressed,

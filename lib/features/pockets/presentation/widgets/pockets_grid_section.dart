@@ -110,6 +110,41 @@ class PocketsGridSection extends HookConsumerWidget {
     // anchor the spotlight here so only the label+amount are
     // highlighted while the whole card remains tappable.
     final amountSpotlightKey = useMemoized(() => GlobalKey(), []);
+    final addPocketKey = useMemoized(() => GlobalKey(), []);
+    final budgetHeaderKey = useMemoized(() => GlobalKey(), []);
+    final budgetSetup =
+        useState<({PocketsScopeParams scope, String? currency})?>(null);
+
+    void revealHeaderAction(GlobalKey key) {
+      final target = key.currentContext;
+      final renderObject = target?.findRenderObject();
+      if (target == null || renderObject == null || !renderObject.attached) {
+        return;
+      }
+      final duration = MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 220);
+      // Reveal the button without scrolling the horizontal month pager.
+      Scrollable.maybeOf(target, axis: Axis.horizontal)?.position.ensureVisible(
+        renderObject,
+        alignment: 0.8,
+        duration: duration,
+        curve: Curves.easeOutCubic,
+      );
+      final header = budgetHeaderKey.currentContext?.findRenderObject();
+      if (header != null && header.attached) {
+        Scrollable.maybeOf(
+          context,
+          axis: Axis.vertical,
+        )?.position.ensureVisible(
+          header,
+          targetRenderObject: renderObject,
+          alignment: 0.2,
+          duration: duration,
+          curve: Curves.easeOutCubic,
+        );
+      }
+    }
 
     final pocketsBudgetTourController = useMemoized(
       () => SpotlightTourController(
@@ -292,8 +327,27 @@ class PocketsGridSection extends HookConsumerWidget {
         currency: state.nativeBudgetByCurrency[currency] ?? 0,
     };
 
+    void guideToBudget({String? currency}) {
+      if (isLoading || isPreviewMode) return;
+      budgetSetup.value = (scope: scopeParams, currency: currency);
+      revealHeaderAction(amountSpotlightKey);
+    }
+
+    void onBlockedPocketTileTap() {
+      if (isLoading || isPreviewMode) return;
+      if (isMultiCurrencySelection &&
+          selectedCurrencyBudgets.values.any((amount) => amount > 0)) {
+        revealHeaderAction(addPocketKey);
+        return;
+      }
+      guideToBudget();
+    }
+
     void openAddPocketSheet() {
-      if (!canAddPocket) return;
+      if (!canAddPocket) {
+        guideToBudget();
+        return;
+      }
       EditPocketEnvelopeSheet.show(
         context: context,
         scopeParams: scopeParams,
@@ -344,7 +398,7 @@ class PocketsGridSection extends HookConsumerWidget {
         final nativeTotalBudget = nativeState.totalBudget;
         final nativeBudgetId = nativeState.budgetId;
         if (nativeTotalBudget <= 0 || !hasNativeBudgetId) {
-          AppToast.info(context, context.l10n.pleaseSetMonthlyBudgetFirst);
+          guideToBudget(currency: normalizedCurrency);
           return;
         }
 
@@ -483,18 +537,17 @@ class PocketsGridSection extends HookConsumerWidget {
             ),
           ),
           PocketsHeaderCard(
+            key: budgetHeaderKey,
             isSeamless: true,
             showEditActions: !isPreviewMode,
-            onAddPocket: isMultiCurrencySelection
-                ? null
-                : canAddPocket
-                    ? openAddPocketSheet
-                    : () => AppToast.info(
-                          context,
-                          context.l10n.pleaseSetMonthlyBudgetFirst,
-                        ),
-            onAddPocketForCurrency:
-                isMultiCurrencySelection ? openAddPocketSheetForCurrency : null,
+            onAddPocket: isMultiCurrencySelection ? null : openAddPocketSheet,
+            addPocketKey: addPocketKey,
+            showBudgetSetupHint: budgetSetup.value?.scope == scopeParams,
+            budgetSetupCurrency: budgetSetup.value?.currency,
+            onBudgetSetupOpened: () => budgetSetup.value = null,
+            onAddPocketForCurrency: isMultiCurrencySelection
+                ? openAddPocketSheetForCurrency
+                : null,
             isAddingPocket: addingPocketCurrency.value != null,
             totalBudget: totalBudget,
             periodMonth: state.periodMonth,
@@ -691,10 +744,7 @@ class PocketsGridSection extends HookConsumerWidget {
                                 colorScheme: colorScheme,
                                 onTap: openAddPocketSheet,
                                 isEnabled: canAddPocket,
-                                onDisabledTap: () => AppToast.info(
-                                  context,
-                                  context.l10n.pleaseSetMonthlyBudgetFirst,
-                                ),
+                                onDisabledTap: onBlockedPocketTileTap,
                               ),
                             ),
                           );
@@ -771,10 +821,7 @@ class PocketsGridSection extends HookConsumerWidget {
                                 colorScheme: colorScheme,
                                 onTap: openAddPocketSheet,
                                 isEnabled: canAddPocket,
-                                onDisabledTap: () => AppToast.info(
-                                  context,
-                                  context.l10n.pleaseSetMonthlyBudgetFirst,
-                                ),
+                                onDisabledTap: onBlockedPocketTileTap,
                               ),
                             ),
                           );

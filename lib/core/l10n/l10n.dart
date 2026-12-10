@@ -216,6 +216,7 @@ extension PocketsAiSuggestionsL10nX on AppLocalizations {
 
 /// English fallback until the normal translation catalog export.
 extension PocketsPlanReviewL10nX on AppLocalizations {
+  String get pocketSetBudgetHereFirst => 'Set a budget here first.';
   String get pocketPlanNeedsReview => 'Saved Pocket plan needs review';
   String get pocketPlanReviewDescription =>
       'Compare your saved changes with the current plan before reapplying them.';

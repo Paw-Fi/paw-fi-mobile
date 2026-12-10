@@ -13,7 +13,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const _rejection = 'Pocket does not belong to this budget scope';
 
 class _TestPockets extends PocketsNotifier {
-  _TestPockets(super.ref, super.params) {
+  _TestPockets(super.ref, super.params, {required double budget}) {
     state = state.copyWith(
       isLoading: false,
       currency: 'EUR',
@@ -42,14 +42,20 @@ void main() {
     WidgetTester tester,
     PocketsScopeParams scope, {
     String layout = 'grid',
+    double budget = 150,
   }) async {
     SharedPreferences.setMockInitialValues({'pockets_view_mode': layout});
     final theme = ThemeData.light();
-    final container = ProviderContainer(overrides: [
-      localTransactionRevisionProvider
-          .overrideWith((ref) => const Stream.empty()),
-      pocketsProvider(scope).overrideWith((ref) => _TestPockets(ref, scope)),
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        localTransactionRevisionProvider.overrideWith(
+          (ref) => const Stream.empty(),
+        ),
+        pocketsProvider(
+          scope,
+        ).overrideWith((ref) => _TestPockets(ref, scope, budget: budget)),
+      ],
+    );
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -83,63 +89,89 @@ void main() {
     periodMonth: DateTime(2026, 12),
   );
   List<PocketEnvelope> samplePockets() => [
-        for (final id in ['food', 'fuel', 'coffee'])
-          PocketEnvelope(
-            id: id,
-            name: id,
-            budgetAmountCents: 5000,
-            spent: 0,
-            currency: 'EUR',
-            lastUpdated: DateTime(2026, 12),
-          ),
-      ];
+    for (final id in ['food', 'fuel', 'coffee'])
+      PocketEnvelope(
+        id: id,
+        name: id,
+        budgetAmountCents: 5000,
+        spent: 0,
+        currency: 'EUR',
+        lastUpdated: DateTime(2026, 12),
+      ),
+  ];
 
   testWidgets(
-      'a rejected budget save reports the error without escaping the editor',
-      (tester) async {
-    final container = await pumpPockets(tester, scope);
+    'a rejected budget save reports the error without escaping the editor',
+    (tester) async {
+      final container = await pumpPockets(tester, scope);
 
-    final editButton = find.byKey(const ValueKey('budget_edit_button'));
-    await tester.ensureVisible(editButton);
-    await tester.tap(editButton);
-    await tester.pumpAndSettle();
-    tester
-        .widget<CalculatorKeypad>(find.byType(CalculatorKeypad))
-        .onConfirm('200');
-    await tester.pumpAndSettle();
-
-    expect(tester.takeException(), isNull);
-    expect(find.text(_rejection), findsOneWidget);
-    final state = container.read(pocketsProvider(scope));
-    expect(state.savedTotalBudget, 150);
-    expect(state.totalBudget, 200);
-    await tester.pump(const Duration(seconds: 8));
-    await tester.pumpAndSettle();
-  });
-
-  for (final layout in ['grid', 'list']) {
-    testWidgets('a pending drag cancels when its Pocket disappears in $layout',
-        (tester) async {
-      final container = await pumpPockets(tester, scope, layout: layout);
-      final notifier =
-          container.read(pocketsProvider(scope).notifier) as _TestPockets;
-      notifier.replacePockets(samplePockets());
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
-      final pocket = find.byKey(const ValueKey('coffee'));
-      await tester.ensureVisible(pocket.last);
-      await tester.pump();
-      final gesture = await tester.startGesture(tester.getCenter(pocket.last));
-      await tester.pump(const Duration(milliseconds: 100));
-      notifier.replacePockets([]);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      await gesture.up();
+      final editButton = find.byKey(const ValueKey('budget_edit_button'));
+      await tester.ensureVisible(editButton);
+      await tester.tap(editButton);
+      await tester.pumpAndSettle();
+      tester
+          .widget<CalculatorKeypad>(find.byType(CalculatorKeypad))
+          .onConfirm('200');
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(pocket, findsNothing);
-    });
+      expect(find.text(_rejection), findsOneWidget);
+      final state = container.read(pocketsProvider(scope));
+      expect(state.savedTotalBudget, 150);
+      expect(state.totalBudget, 200);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  for (final layout in ['grid', 'list']) {
+    testWidgets(
+      'empty budget guides the $layout Add Pocket tap to Edit Budget',
+      (tester) async {
+        await pumpPockets(tester, scope, layout: layout, budget: 0);
+        final add = find.byKey(const ValueKey('add_button'));
+        await tester.ensureVisible(add);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+
+        final edit = find.byKey(const ValueKey('budget_edit_button'));
+        expect(edit.hitTestable(), findsOneWidget);
+        expect(find.text('Set a budget here first.'), findsOneWidget);
+        expect(find.byType(CalculatorKeypad), findsNothing);
+
+        await tester.tap(edit);
+        await tester.pumpAndSettle();
+        expect(find.byType(CalculatorKeypad), findsOneWidget);
+        expect(find.text('Set a budget here first.'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a pending drag cancels when its Pocket disappears in $layout',
+      (tester) async {
+        final container = await pumpPockets(tester, scope, layout: layout);
+        final notifier =
+            container.read(pocketsProvider(scope).notifier) as _TestPockets;
+        notifier.replacePockets(samplePockets());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+        final pocket = find.byKey(const ValueKey('coffee'));
+        await tester.ensureVisible(pocket.last);
+        await tester.pump();
+        final gesture = await tester.startGesture(
+          tester.getCenter(pocket.last),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        notifier.replacePockets([]);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(pocket, findsNothing);
+      },
+    );
   }
 
   testWidgets('a long press can still reorder visible Pockets', (tester) async {
