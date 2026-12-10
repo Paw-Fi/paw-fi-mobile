@@ -98,18 +98,20 @@ class HomePeriodSelectionNotifier
     required DateTime Function() now,
     required int financialMonthStartDay,
     required bool isPreviewMode,
-  })  : _store = store,
-        _now = now,
-        _financialMonthStartDay = financialMonthStartDay,
-        _isPreviewMode = isPreviewMode,
-        super(_defaultState(now(), financialMonthStartDay)) {
+  }) : _store = store,
+       _now = now,
+       _initialDate = now(),
+       _financialMonthStartDay = financialMonthStartDay,
+       _isPreviewMode = isPreviewMode,
+       super(_defaultState(now(), financialMonthStartDay)) {
     _hydrate();
   }
 
   final String userId;
   final HomePeriodSelectionStore _store;
   final DateTime Function() _now;
-  final int _financialMonthStartDay;
+  final DateTime _initialDate;
+  int _financialMonthStartDay;
   final bool _isPreviewMode;
   bool _hasUserSelection = false;
 
@@ -132,27 +134,36 @@ class HomePeriodSelectionNotifier
       return;
     }
     final stored = await _store.load(userId);
-    if (_hasUserSelection) return;
-    if (stored == null) {
-      state = state.copyWith(isHydrated: true);
-      return;
-    }
-    state = HomePeriodSelectionState(
-      mode: stored.mode,
-      selectedDate: normalizeHomePeriodSelection(
-        stored.selectedDate,
-        mode: stored.mode,
-        now: _now(),
-        financialMonthStartDay: _financialMonthStartDay,
-      ),
+    if (!mounted || _hasUserSelection) return;
+    final mode = stored?.mode ?? HomePeriodMode.monthly;
+    // Restore the view mode, not the date from the previous app session.
+    state = state.copyWith(
+      mode: mode,
+      selectedDate: mode == HomePeriodMode.daily
+          ? normalizeHomePeriodDate(_initialDate)
+          : _defaultState(_initialDate, _financialMonthStartDay).selectedDate,
       isHydrated: true,
     );
   }
 
-  Future<void> select(DateTime date) => _setSelection(
-        mode: state.mode,
-        selectedDate: date,
-      );
+  void _updateFinancialMonthStartDay(int startDay) {
+    _financialMonthStartDay = startDay;
+    if (state.mode == HomePeriodMode.daily) return;
+    final selectedDate = _hasUserSelection
+        ? normalizeHomePeriodSelection(
+            state.selectedDate,
+            mode: state.mode,
+            now: _now(),
+            financialMonthStartDay: startDay,
+          )
+        : _defaultState(_initialDate, startDay).selectedDate;
+    if (selectedDate != state.selectedDate) {
+      state = state.copyWith(selectedDate: selectedDate);
+    }
+  }
+
+  Future<void> select(DateTime date) =>
+      _setSelection(mode: state.mode, selectedDate: date);
 
   Future<void> setMode(HomePeriodMode mode) {
     return _setSelection(
@@ -190,18 +201,28 @@ class HomePeriodSelectionNotifier
   }
 }
 
-final homePeriodSelectionProvider = StateNotifierProvider.family<
-    HomePeriodSelectionNotifier,
-    HomePeriodSelectionState,
-    String>((ref, userId) {
-  return HomePeriodSelectionNotifier(
-    userId: userId,
-    store: ref.read(homePeriodSelectionStoreProvider),
-    now: ref.read(homePeriodClockProvider),
-    financialMonthStartDay: ref.watch(homePeriodFinancialMonthStartDayProvider),
-    isPreviewMode: ref.watch(previewModeProvider).isActive,
-  );
-});
+final homePeriodSelectionProvider =
+    StateNotifierProvider.family<
+      HomePeriodSelectionNotifier,
+      HomePeriodSelectionState,
+      String
+    >((ref, userId) {
+      final notifier = HomePeriodSelectionNotifier(
+        userId: userId,
+        store: ref.read(homePeriodSelectionStoreProvider),
+        now: ref.read(homePeriodClockProvider),
+        financialMonthStartDay: ref.read(
+          homePeriodFinancialMonthStartDayProvider,
+        ),
+        isPreviewMode: ref.watch(
+          previewModeProvider.select((mode) => mode.isActive),
+        ),
+      );
+      ref.listen(homePeriodFinancialMonthStartDayProvider, (_, startDay) {
+        notifier._updateFinancialMonthStartDay(startDay);
+      });
+      return notifier;
+    });
 
 final homePeriodDateRangeProvider =
     Provider.family<HomePeriodDateRange, String>(

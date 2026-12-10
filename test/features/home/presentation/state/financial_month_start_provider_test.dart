@@ -130,7 +130,7 @@ void main() {
         isNot(initial.pocketsScope));
   });
 
-  test('waits for contact and saved period before the first scoped request',
+  test('waits for contact and saved mode before requesting the current cycle',
       () async {
     final contact = Completer<UserContact?>();
     final selection = Completer<HomePeriodSelectionState?>();
@@ -150,7 +150,7 @@ void main() {
         isHydrated: true));
     await _settleHomeProviders(container);
     expect(container.read(budgetCompanionRequestProvider)!.query.startDate,
-        DateTime(2026, 9, 2));
+        DateTime(2026, 10, 2));
   });
 
   test('confirmed absent contact uses day one; failed contact shows an error',
