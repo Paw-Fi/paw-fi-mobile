@@ -337,7 +337,7 @@ void main() {
   group('pocketMembershipChanges', () {
     test('adds, removes and restores with the minimal decision', () {
       final row = expense('e');
-      final assignments = PocketAssignmentIndex.from([
+      final assignments = PocketAssignmentIndex.from(const [
         PocketAssignment(
           expenseId: 'e',
           pocketId: 'excluded-category',
