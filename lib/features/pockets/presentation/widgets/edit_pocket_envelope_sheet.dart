@@ -175,7 +175,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
     final isLoading = useState<bool>(false);
     final prefs = ref.read(sharedPreferencesProvider);
     final autoAdjustOtherPockets = useState<bool>(
-      prefs.getBool(_autoAdjustOtherPocketsPreferenceKey) ?? true,
+      prefs.getBool(_autoAdjustOtherPocketsPreferenceKey) ?? false,
     );
     final rolloverEnabled = useState<bool>(
       existingEnvelope?.rolloverEnabled ?? false,

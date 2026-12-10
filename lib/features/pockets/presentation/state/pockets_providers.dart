@@ -2845,6 +2845,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   int _refreshRevision = 0;
   int _pocketsMutationSequence = 0;
   String? _latestPocketsMutationRevision;
+  Object? _stagedEnvelopeSnapshot;
+  String? _envelopeSnapshotRevision;
   int _categoryAssignmentMutationSequence = 0;
   final Map<String, int> _categoryAssignmentRevisions = {};
   final Map<String, _PendingPocketCategoryAssignment>
@@ -3464,7 +3466,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   Future<void> _load({bool bypassCache = false}) async {
     final refreshRevision = _refreshRevision;
 
-    if (!mounted) return;
+    if (!mounted || _stagedEnvelopeSnapshot != null) return;
 
     // Ensure global invalidation listeners are registered.
     ref.watch(_pocketsMonthCacheInvalidationProvider);
@@ -3591,14 +3593,23 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           ref.read(pocketsPersistedCacheBypassCountProvider) > 0;
 
       final now = DateTime.now();
-      final hasPendingLocalChanges =
-          await _hasPendingLocalPocketMutations(authUser.uid);
+      final pending = await _pendingLocalPocketMutations(
+        authUser.uid,
+        monthStart,
+        selectedCurrency,
+      );
+      if (!mounted || _refreshRevision != refreshRevision) return;
+      if (pending.ownsVisibleSnapshot && state.hasDisplayData) {
+        state = state.copyWith(isLoading: false);
+        return;
+      }
       final isOffline =
           ref.read(networkReachabilityProvider).valueOrNull == false;
-      if (!bypassCache) {
+      if (!bypassCache || pending.nativeMonthWrite) {
         final cached = _pocketsMonthCache.getAny(cacheKey, now);
         if (cached != null) {
-          final isFresh = !hasPendingLocalChanges &&
+          final isFresh =
+              !pending.any &&
               _pocketsMonthCache.isFresh(cacheKey, now, monthStart);
 
           // Serve cached state immediately.
@@ -3608,12 +3619,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             userId: authUser.uid,
           );
           if (!mounted || _refreshRevision != refreshRevision) return;
-          state = _withPendingCategoryAssignments(
-            cachedWithReviewDraft,
-          );
+          state = _withPendingCategoryAssignments(cachedWithReviewDraft);
 
           // If stale, refresh in the background (deduped per key).
-          if (!isFresh && !isOffline) {
+          if (!isFresh && !isOffline && !pending.nativeMonthWrite) {
             final existingInFlight = _pocketsMonthCache.getInFlight(cacheKey);
             if (existingInFlight == null) {
               final backgroundRefreshRevision = _refreshRevision;
@@ -3653,30 +3662,31 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             key: persistedCacheKey,
           );
           if (persistedPayload != null) {
-            final statePayload =
-                resolvePersistedPocketsStatePayload(persistedPayload);
+            final statePayload = resolvePersistedPocketsStatePayload(
+              persistedPayload,
+            );
             if (statePayload != null) {
-              final persistedState = PocketsState.fromCacheJson(statePayload)
-                  .copyWith(isLoading: false, clearError: true);
-              final cachedAt =
-                  resolvePersistedPocketsCachedAt(persistedPayload);
-              final isFresh = !hasPendingLocalChanges && cachedAt != null
+              final persistedState = PocketsState.fromCacheJson(
+                statePayload,
+              ).copyWith(isLoading: false, clearError: true);
+              final cachedAt = resolvePersistedPocketsCachedAt(
+                persistedPayload,
+              );
+              final isFresh = !pending.any && cachedAt != null
                   ? now.difference(cachedAt) <=
-                      _pocketsCacheTtl(cacheKey, monthStart)
+                        _pocketsCacheTtl(cacheKey, monthStart)
                   : false;
 
               _pocketsMonthCache.set(cacheKey, persistedState, now);
               if (!mounted) return;
               final persistedWithReviewDraft =
                   await _withNeedsReviewPocketDraft(
-                persistedState,
-                userId: authUser.uid,
-              );
+                    persistedState,
+                    userId: authUser.uid,
+                  );
               if (!mounted || _refreshRevision != refreshRevision) return;
-              state = _withPendingCategoryAssignments(
-                persistedWithReviewDraft,
-              );
-              if (!isFresh && !isOffline) {
+              state = _withPendingCategoryAssignments(persistedWithReviewDraft);
+              if (!isFresh && !isOffline && !pending.nativeMonthWrite) {
                 final backgroundRefreshRevision = _refreshRevision;
                 Future<void>(() async {
                   try {
@@ -4460,8 +4470,17 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     try {
       final loaded = await future;
       final completedAt = DateTime.now();
-      if (_refreshRevision != refreshRevision) {
+      if (!mounted || _refreshRevision != refreshRevision) {
         return loaded;
+      }
+      // The write receipt is newer than a read started against an older plan.
+      final revision = state.serverRevision;
+      if (params.normalizedSelectedCurrencies == null &&
+          revision != null &&
+          state.periodMonth == loaded.periodMonth &&
+          state.currency == loaded.currency &&
+          (loaded.serverRevision ?? -1) < revision) {
+        return state.copyWith(isLoading: false);
       }
       _pocketsMonthCache.set(cacheKey, loaded, completedAt);
 
@@ -4625,22 +4644,71 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     return _mergeUniquePocketExpenses(base, overlay);
   }
 
-  Future<bool> _hasPendingLocalPocketMutations(String userId) async {
-    if (userId.trim().isEmpty) return false;
+  Future<({bool any, bool nativeMonthWrite, bool ownsVisibleSnapshot})>
+  _pendingLocalPocketMutations(
+    String userId,
+    DateTime month,
+    String currency,
+  ) async {
+    const empty = (
+      any: false,
+      nativeMonthWrite: false,
+      ownsVisibleSnapshot: false,
+    );
+    if (userId.trim().isEmpty) return empty;
     try {
       final database = await ref.read(localDatabaseProvider.future);
       final mutations = await database.getOutboxMutations();
-      return mutations.any((mutation) {
+      var any = false;
+      var nativeMonthWrite = false;
+      var ownsVisibleSnapshot = false;
+      final budgetMonth = _formatBudgetMonth(month);
+      for (final mutation in mutations) {
         if (mutation.status == localMutationStatusSynced ||
             mutation.status == localMutationStatusCancelled) {
-          return false;
+          continue;
         }
-        return mutation.entityType == 'transaction' ||
+        any =
+            any ||
+            mutation.entityType == 'transaction' ||
             mutation.entityType == 'pockets_month' ||
             mutation.entityType == 'pocket_category';
-      });
+        if (params.normalizedSelectedCurrencies != null ||
+            mutation.operation != 'save_pockets_month' ||
+            !const {
+              localMutationStatusQueued,
+              localMutationStatusFailed,
+              localMutationStatusSyncing,
+            }.contains(mutation.status)) {
+          continue;
+        }
+        final Object? payload;
+        try {
+          payload = jsonDecode(mutation.payloadJson);
+        } on FormatException {
+          continue;
+        }
+        if (payload is Map &&
+            payload['userId'] == userId &&
+            payload['scope'] == params.scope.name &&
+            payload['householdId'] == params.householdId &&
+            payload['periodMonth'] == budgetMonth &&
+            payload['currency'] == currency &&
+            payload['carryOverridesOnly'] != true) {
+          nativeMonthWrite = true;
+          ownsVisibleSnapshot =
+              ownsVisibleSnapshot ||
+              (_envelopeSnapshotRevision != null &&
+                  payload['mutationRevision'] == _envelopeSnapshotRevision);
+        }
+      }
+      return (
+        any: any,
+        nativeMonthWrite: nativeMonthWrite,
+        ownsVisibleSnapshot: ownsVisibleSnapshot,
+      );
     } catch (_) {
-      return false;
+      return empty;
     }
   }
 
@@ -5554,6 +5622,9 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     Map<String, List<String>>? envelopeCategories,
   }) {
     if (!mounted) return;
+    // Fence reads started before this snapshot has a durable outbox owner.
+    _stagedEnvelopeSnapshot = Object();
+    _prepareFreshMutationReload();
     final selectedCurrency = _resolveWriteCurrency();
     final optimisticSaved = _normalizePocketBudgetAmountsForCurrency(
       pockets,
@@ -5570,17 +5641,6 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       savedEnvelopeCategories: envelopeCategories,
       clearError: true,
     );
-    final authUser = ref.read(authProvider);
-    if (!authUser.isEmpty) {
-      unawaited(_persistCurrentStateSnapshot(
-        userId: authUser.uid,
-        scopeType: params.scope,
-        householdId: params.householdId,
-        periodMonth: _formatDate(state.periodMonth),
-        currency: selectedCurrency,
-      ));
-    }
-    ref.read(pocketsRefreshSignalProvider.notifier).state++;
   }
 
   Future<PocketsMutationHandle> rebindOptimisticPocketId({
@@ -5614,6 +5674,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     bool replaceCategories = true,
     List<Map>? carryOverrides,
   }) async {
+    final staged = _stagedEnvelopeSnapshot;
     final authUser = ref.read(authProvider);
     if (authUser.isEmpty) {
       throw StateError('Not authenticated');
@@ -5657,6 +5718,13 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       periodMonth: financialPeriodMonth,
       currency: selectedCurrency,
     );
+    if (staged != null && identical(_stagedEnvelopeSnapshot, staged)) {
+      _stagedEnvelopeSnapshot = null;
+      _envelopeSnapshotRevision = mutation.revision;
+      if (mounted && ref.read(authProvider).uid == authUser.uid) {
+        ref.read(pocketsRefreshSignalProvider.notifier).state++;
+      }
+    }
     return mutation;
   }
 
@@ -5741,9 +5809,12 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         ? (jsonDecode(currentMutation.payloadJson) as Map)['rollbackState']
         : null;
     final restored = durableRollback is Map
-        ? PocketsState.fromCacheJson(Map<String, dynamic>.from(durableRollback))
-            .copyWith(error: previousState.error)
+        ? PocketsState.fromCacheJson(
+            Map<String, dynamic>.from(durableRollback),
+          ).copyWith(error: previousState.error)
         : previousState;
+    _stagedEnvelopeSnapshot = null;
+    _prepareFreshMutationReload();
     state = restored;
     final authUser = ref.read(authProvider);
     if (!authUser.isEmpty) {
@@ -6530,6 +6601,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     PocketsMutationHandle mutation,
   ) async {
     if (!mounted) throw const PocketMonthWriteDeferred();
+    final isEnvelopeWrite = _envelopeSnapshotRevision == mutation.revision;
     final database = await _readMutationDatabase();
     final queued = await _currentQueuedPocketsMutation(mutation);
     if (queued == null) {
@@ -6598,18 +6670,39 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         ref.read(authProvider).uid == userId &&
         _latestPocketsMutationRevision == mutation.revision &&
         currentQueued?.payloadJson == queued.payloadJson) {
+      _prepareFreshMutationReload();
       var reconciled = state;
       for (final entry in result.canonicalPocketIds.entries) {
-        reconciled = rebindOptimisticPocketIdInState(reconciled,
-            optimisticId: entry.key, canonicalId: entry.value);
+        reconciled = rebindOptimisticPocketIdInState(
+          reconciled,
+          optimisticId: entry.key,
+          canonicalId: entry.value,
+        );
       }
       state = reconciled.copyWith(
+        isLoading: false,
         budgetId: result.budgetId ?? state.budgetId,
         serverRevision: result.revision,
       );
+      if (isEnvelopeWrite) {
+        try {
+          await _persistCurrentStateSnapshot(
+            userId: userId,
+            scopeType: params.scope,
+            householdId: params.householdId,
+            periodMonth: _formatDate(state.periodMonth),
+            currency: currency,
+          );
+        } catch (_) {
+          // A cache write failure cannot roll back a confirmed server save.
+        }
+      }
     } else {
       final advanced = await reconcilePocketsMonthWriteResult(
-          database: database, completed: queued, result: result);
+        database: database,
+        completed: queued,
+        result: result,
+      );
       if (advanced &&
           mounted &&
           ref.read(authProvider).uid == userId &&
@@ -6627,6 +6720,9 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       clientMutationId: queued.clientMutationId,
       expectedPayloadJson: queued.payloadJson,
     );
+    if (isEnvelopeWrite && mounted && ref.read(authProvider).uid == userId) {
+      ref.read(pocketsRefreshSignalProvider.notifier).state++;
+    }
     return result;
   }
 

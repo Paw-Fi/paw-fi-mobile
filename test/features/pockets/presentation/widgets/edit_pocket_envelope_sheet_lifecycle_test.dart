@@ -24,7 +24,10 @@ class _TestAuth extends Auth {
 
 class _PendingPockets extends StateNotifier<PocketsState>
     implements PocketsNotifier {
-  _PendingPockets() : super(PocketsState.initial());
+  _PendingPockets(PocketEnvelope existing)
+    : super(
+        PocketsState.initial().copyWith(saved: [existing], editing: [existing]),
+      );
 
   final pending = Completer<PocketMonthWriteResult>();
   bool dispatched = false;
@@ -49,20 +52,23 @@ class _PendingPockets extends StateNotifier<PocketsState>
     PocketsState? rollbackState,
     bool replaceCategories = true,
     List<Map>? carryOverrides,
-  }) async =>
-      const PocketsMutationHandle(
-          clientMutationId: 'mutation', revision: 'revision');
+  }) async => const PocketsMutationHandle(
+    clientMutationId: 'mutation',
+    revision: 'revision',
+  );
 
   @override
   Future<PocketMonthWriteResult> persistQueuedPocketsSnapshotNow(
-      PocketsMutationHandle mutation) {
+    PocketsMutationHandle mutation,
+  ) {
     dispatched = true;
     return pending.future;
   }
 
   @override
   Future<void> markQueuedPocketsSnapshotSynced(
-      PocketsMutationHandle mutation) async {
+    PocketsMutationHandle mutation,
+  ) async {
     synced = true;
   }
 
@@ -73,14 +79,18 @@ class _PendingPockets extends StateNotifier<PocketsState>
 
   @override
   Future<void> cancelQueuedPocketsSnapshot(
-      PocketsMutationHandle mutation, Object error) async {
+    PocketsMutationHandle mutation,
+    Object error,
+  ) async {
     cancelled = true;
   }
 
   @override
-  Future<void> restoreOptimisticPockets(PocketsState previousState,
-      {PocketsMutationHandle? mutation,
-      bool useDurableRollback = false}) async {
+  Future<void> restoreOptimisticPockets(
+    PocketsState previousState, {
+    PocketsMutationHandle? mutation,
+    bool useDurableRollback = false,
+  }) async {
     restored = true;
     state = previousState;
   }
@@ -90,13 +100,6 @@ class _PendingPockets extends StateNotifier<PocketsState>
 }
 
 void main() {
-  for (final outcome in ['success', 'terminal failure', 'offline']) {
-    testWidgets('Pocket $outcome reconciles after the sheet is disposed',
-        (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final scope = PocketsScopeParams(
-        scope: PocketsScopeType.household,
   testWidgets('The budget amount pencil opens the calculator', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -139,61 +142,108 @@ void main() {
     expect(find.byType(CalculatorKeypad), findsOneWidget);
   });
 
+  for (final outcome in ['success', 'terminal failure', 'offline']) {
+    testWidgets('Pocket $outcome reconciles after the sheet is disposed', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final scope = PocketsScopeParams(
+        scope: PocketsScopeType.household,
         householdId: 'household',
         currency: 'USD',
         periodMonth: DateTime(2026, 10),
       );
-      final notifier = _PendingPockets();
-      final container = ProviderContainer(overrides: [
-        authProvider.overrideWith(_TestAuth.new),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        userCategoryListsProvider.overrideWith((ref) async =>
-            const UserCategoryLists(
-                expenseCategories: ['groceries'], incomeCategories: [])),
-        pocketsProvider(scope).overrideWith((ref) => notifier),
-      ]);
+      final existing = PocketEnvelope(
+        id: 'existing',
+        name: 'Existing Pocket',
+        budgetAmountCents: 80000,
+        spent: 0,
+        currency: 'USD',
+        lastUpdated: DateTime(2026, 10),
+      );
+      final notifier = _PendingPockets(existing);
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          userCategoryListsProvider.overrideWith(
+            (ref) async => const UserCategoryLists(
+              expenseCategories: ['groceries'],
+              incomeCategories: [],
+            ),
+          ),
+          pocketsProvider(scope).overrideWith((ref) => notifier),
+        ],
+      );
       addTearDown(container.dispose);
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: EditPocketEnvelopeSheet(
-              scopeParams: scope,
-              totalBudget: 100,
-              unallocatedBudget: 100,
-              budgetId: 'budget',
-              initialCategories: const ['groceries'],
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: EditPocketEnvelopeSheet(
+                scopeParams: scope,
+                totalBudget: 1500,
+                unallocatedBudget: 700,
+                budgetId: 'budget',
+                initialCategories: const ['groceries'],
+                allPockets: [existing],
+              ),
             ),
           ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), 'Groceries');
-      await tester.ensureVisible(find.byType(Slider));
-      await tester.tap(find.byType(Slider));
-      await tester.pump();
+      final pencil = find.byIcon(Icons.edit_outlined);
+      await tester.ensureVisible(pencil);
+      await tester.tap(pencil);
+      await tester.pumpAndSettle();
+      final keypad = find.byType(CalculatorKeypad);
+      for (final digit in ['1', '0', '0']) {
+        await tester.tap(
+          find.descendant(of: keypad, matching: find.text(digit)).last,
+        );
+        await tester.pump();
+      }
+      await tester.tap(
+        find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
+      );
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(MonekoSheetConfirmButton));
       await tester.tap(find.byType(MonekoSheetConfirmButton));
       await tester.pump();
       expect(notifier.dispatched, isTrue);
-      expect(notifier.state.saved, hasLength(1));
+      expect(notifier.state.saved.map((pocket) => pocket.budgetAmountCents), [
+        80000,
+        10000,
+      ]);
 
       // Keep the app's provider container alive while removing the route.
-      await tester.pumpWidget(UncontrolledProviderScope(
-          container: container, child: const SizedBox.shrink()));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const SizedBox.shrink(),
+        ),
+      );
       if (outcome == 'success') {
-        notifier.pending.complete(PocketMonthWriteResult(
-          budgetId: 'budget',
-          revision: 1,
-          canonicalPocketIds: {notifier.state.saved.single.id: 'saved-pocket'},
-        ));
+        notifier.pending.complete(
+          PocketMonthWriteResult(
+            budgetId: 'budget',
+            revision: 1,
+            canonicalPocketIds: {notifier.state.saved.last.id: 'saved-pocket'},
+          ),
+        );
       } else {
-        notifier.pending.completeError(outcome == 'offline'
-            ? TimeoutException('offline')
-            : const PostgrestException(message: 'duplicate', code: '23505'));
+        notifier.pending.completeError(
+          outcome == 'offline'
+              ? TimeoutException('offline')
+              : const PostgrestException(message: 'duplicate', code: '23505'),
+        );
       }
       await tester.pump();
       await tester.pump();
@@ -202,8 +252,10 @@ void main() {
       expect(notifier.reloaded, outcome == 'success');
       expect(notifier.cancelled, outcome == 'terminal failure');
       expect(notifier.restored, outcome == 'terminal failure');
-      expect(notifier.state.saved,
-          outcome == 'terminal failure' ? isEmpty : hasLength(1));
+      expect(
+        notifier.state.saved,
+        hasLength(outcome == 'terminal failure' ? 1 : 2),
+      );
     });
   }
 }
