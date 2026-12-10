@@ -13,6 +13,8 @@ import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_rollover_breakdown.dart';
+import 'package:moneko/features/pockets/domain/pocket_detail_membership.dart';
+import 'package:moneko/features/pockets/presentation/state/pocket_details_v2_loader.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -63,6 +65,9 @@ class PocketDetailsData {
   final List<PocketRolloverHistoryMonth> rolloverHistory;
   final PocketRolloverBreakdown? rolloverBreakdown;
 
+  /// Pockets V2 membership of the listed rows; null on the legacy path.
+  final PocketDetailMembership? membership;
+
   PocketDetailsData({
     required this.transactions,
     required this.aggregateTransactions,
@@ -74,6 +79,7 @@ class PocketDetailsData {
     required this.dailyAverage,
     required this.rolloverHistory,
     required this.rolloverBreakdown,
+    this.membership,
   });
 }
 
@@ -182,6 +188,35 @@ final pocketDetailsProvider =
           fallbackCategories: cachedCategories,
           canUseFallback: !pocketsState.isLoading,
         );
+
+  final v2Pocket =
+      pocket != null && isPocketDetailV2(pocket, pocketsState.assignmentIndex)
+          ? pocket
+          : null;
+  if (v2Pocket != null) {
+    // Pockets V2: membership follows explicit decisions and the currency
+    // policy, so the list is not a category query. The header keeps the
+    // Pocket's spent value from pocketsProvider.
+    final v2Rows = await loadPocketDetailsV2Rows(
+      ref,
+      scopeParams: params.scopeParams,
+      pocket: v2Pocket,
+      categories: categories,
+      assignments: pocketsState.assignmentIndex,
+      monthStart: monthStart,
+      monthEnd: monthEnd,
+    );
+    return pocketDetailsDataFromV2Rows(
+      v2Rows,
+      linkedCategories: categories,
+      monthStart: monthStart,
+      monthEnd: monthEnd,
+      userNow: userNow,
+      financialMonthStartDay: financialMonthStartDay,
+      rolloverHistory: rolloverHistory,
+      rolloverBreakdown: rolloverBreakdown,
+    );
+  }
 
   if (categories.isEmpty) {
     return PocketDetailsData(
@@ -437,6 +472,68 @@ final pocketDetailsProvider =
     rolloverBreakdown: rolloverBreakdown,
   );
 });
+
+/// Detail data of a V2 Pocket: rows are the resolved members and every
+/// insight uses their Pocket-currency contribution.
+@foundation.visibleForTesting
+PocketDetailsData pocketDetailsDataFromV2Rows(
+  PocketDetailsV2Rows rows, {
+  required List<String> linkedCategories,
+  required DateTime monthStart,
+  required DateTime monthEnd,
+  required DateTime userNow,
+  required int financialMonthStartDay,
+  required List<PocketRolloverHistoryMonth> rolloverHistory,
+  required PocketRolloverBreakdown? rolloverBreakdown,
+}) {
+  final spending = calculatePocketDetailSpending(rows.aggregateTransactions);
+  final categorySpending = spending.categories.entries
+      .map(
+        (entry) => CategorySpend(
+          category: entry.key,
+          amount: entry.value,
+          share: spending.total > 0 ? entry.value / spending.total : 0,
+        ),
+      )
+      .toList()
+    ..sort((a, b) => b.amount.compareTo(a.amount));
+  final dailySpending = spending.days.entries
+      .map((entry) => DailySpend(day: entry.key, amount: entry.value))
+      .toList()
+    ..sort((a, b) => a.day.compareTo(b.day));
+  final daysInMonth = monthEnd.difference(monthStart).inDays;
+  final isCurrentMonth = financialCycleStartForDate(
+        userNow,
+        startDay: financialMonthStartDay,
+      ) ==
+      monthStart;
+  final daysPassed = isCurrentMonth
+      ? DateTime(userNow.year, userNow.month, userNow.day)
+              .difference(monthStart)
+              .inDays +
+          1
+      : daysInMonth;
+  final actualSpent =
+      calculatePocketDetailSpending(rows.aggregateActualTransactions).total;
+  final dailyAverage = daysPassed > 0 ? actualSpent / daysPassed : 0.0;
+  return PocketDetailsData(
+    transactions:
+        rows.transactions.map((expense) => expense.toJson()).toList(),
+    aggregateTransactions:
+        rows.aggregateTransactions.map((expense) => expense.toJson()).toList(),
+    linkedCategories:
+        linkedCategories.map((category) => category.toLowerCase()).toList(),
+    categorySpending: categorySpending,
+    dailySpending: dailySpending,
+    // Not shown by the detail page; the V2 path skips the extra read.
+    totalSpentLastMonth: 0,
+    projectedSpend: dailyAverage * daysInMonth,
+    dailyAverage: dailyAverage,
+    rolloverHistory: rolloverHistory,
+    rolloverBreakdown: rolloverBreakdown,
+    membership: rows.membership,
+  );
+}
 
 PocketEnvelope? _findPocketEnvelope(PocketsState state, String pocketId) {
   for (final pocket in [...state.editing, ...state.saved]) {
