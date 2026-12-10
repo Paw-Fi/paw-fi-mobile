@@ -44,6 +44,7 @@ import 'package:moneko/core/preview/preview_data.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/services/interactive_ai_analysis.dart';
+import 'package:moneko/features/home/presentation/services/ai_image_preparation.dart';
 import 'package:moneko/features/home/presentation/services/ai_background_execution.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_cancellation_provider.dart';
 import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
@@ -2560,18 +2561,18 @@ Future<void> _processExpense(
         body['text'] = text;
       }
       if (imagePath != null) {
-        // Read image bytes and convert to base64
-        final imageFile = File(imagePath);
-        final bytes = await imageFile.readAsBytes();
-        final base64Image =
-            await foundation.compute<List<int>, String>(base64Encode, bytes);
-
-        // Determine content type from file extension
-        final contentType = _imageContentTypeForPath(imagePath);
+        // Large gallery/shared photos are reduced before upload; small camera
+        // captures are sent unchanged.
+        final prepared = await prepareAiAnalysisImage(
+          File(imagePath),
+          originalContentType: _imageContentTypeForPath(imagePath),
+        );
+        final base64Image = await foundation.compute<List<int>, String>(
+            base64Encode, prepared.bytes);
 
         body['image'] = {
           'data': base64Image,
-          'contentType': contentType,
+          'contentType': prepared.contentType,
         };
       }
 

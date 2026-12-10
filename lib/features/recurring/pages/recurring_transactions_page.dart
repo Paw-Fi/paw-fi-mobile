@@ -72,6 +72,16 @@ class _RecurringTransactionsPageState
     await ref.read(recurringSeriesPageProvider(query).notifier).refresh();
   }
 
+  void _selectRecurringTab(int index) {
+    if (index == ref.read(selectedRecurringTabProvider)) return;
+    ref.read(selectedRecurringTabProvider.notifier).state = index;
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeInOut,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -194,16 +204,6 @@ class _RecurringTransactionsPageState
       _startRecurringTourIfNeeded(currentTabIndex);
     });
 
-    void selectRecurringTab(int index) {
-      if (index == selectedRecurringTab) return;
-      ref.read(selectedRecurringTabProvider.notifier).state = index;
-      _pageController.animateToPage(
-        index,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeInOut,
-      );
-    }
-
     return StatusBarOverlayRegion(
       child: AdaptiveScaffold(
         body: Stack(
@@ -228,7 +228,7 @@ class _RecurringTransactionsPageState
                         _classificationLabel(classification),
                     ],
                     selectedIndex: selectedRecurringTab,
-                    onSelected: selectRecurringTab,
+                    onSelected: _selectRecurringTab,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     semanticLabel: context.l10n.recurringItemType,
                   ),
@@ -914,21 +914,13 @@ class _RecurringTransactionsPageState
       );
     }
 
+    // The reminder row's 44pt tap target takes the usual bottom spacing.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 16, 8, 20),
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 4),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            context.l10n.recurringMonthlyOverview,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: colorScheme.mutedForeground,
-            ),
-          ),
-          const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) {
               // Large text or a narrow screen stacks the two figures.
@@ -961,22 +953,38 @@ class _RecurringTransactionsPageState
           ),
           const SizedBox(height: 14),
           Divider(height: 1, thickness: 1, color: dividerColor),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Icon(
-                Icons.notifications_outlined,
-                size: 16,
-                color: colorScheme.mutedForeground,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  context.l10n.activeReminderCount(activeReminderCount),
-                  style: mutedStyle,
+          // Opens the Reminders tab.
+          Semantics(
+            button: true,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () =>
+                  _selectRecurringTab(RecurringClassification.reminders.index),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.notifications_outlined,
+                      size: 16,
+                      color: colorScheme.mutedForeground,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        context.l10n.activeReminderCount(activeReminderCount),
+                        style: mutedStyle,
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: colorScheme.mutedForeground,
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ],
       ),

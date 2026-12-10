@@ -9,6 +9,8 @@ class MonekoDisclosureRow extends StatelessWidget {
   final bool isLast;
   final bool multiline;
   final bool isValuePlaceholder;
+  final IconData? trailingIcon;
+  final Widget? valueContent;
 
   const MonekoDisclosureRow({
     super.key,
@@ -19,6 +21,8 @@ class MonekoDisclosureRow extends StatelessWidget {
     this.isLast = false,
     this.multiline = false,
     this.isValuePlaceholder = false,
+    this.trailingIcon = Icons.chevron_right,
+    this.valueContent,
   });
 
   @override
@@ -54,23 +58,29 @@ class MonekoDisclosureRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(
-                          value,
-                          maxLines: 6,
-                          overflow: TextOverflow.visible,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w400,
-                            color: isValuePlaceholder || !isEnabled
-                                ? colorScheme.onSurface.withValues(alpha: 0.4)
-                                : colorScheme.onSurface.withValues(alpha: 0.6),
-                          ),
-                        ),
+                        child:
+                            valueContent ??
+                            Text(
+                              value,
+                              maxLines: 6,
+                              overflow: TextOverflow.visible,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w400,
+                                color: isValuePlaceholder || !isEnabled
+                                    ? colorScheme.onSurface.withValues(
+                                        alpha: 0.4,
+                                      )
+                                    : colorScheme.onSurface.withValues(
+                                        alpha: 0.6,
+                                      ),
+                              ),
+                            ),
                       ),
-                      if (isEnabled) ...[
+                      if (isEnabled && trailingIcon != null) ...[
                         const SizedBox(width: 8),
                         Icon(
-                          Icons.chevron_right,
+                          trailingIcon,
                           size: 20,
                           color: colorScheme.onSurface.withValues(alpha: 0.2),
                         ),
@@ -96,24 +106,26 @@ class MonekoDisclosureRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 16),
                   Expanded(
-                    child: Text(
-                      value,
-                      textAlign: TextAlign.end,
-                      maxLines: multiline ? 3 : 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w400,
-                        color: isValuePlaceholder || !isEnabled
-                            ? colorScheme.onSurface.withValues(alpha: 0.4)
-                            : colorScheme.onSurface.withValues(alpha: 0.6),
-                      ),
-                    ),
+                    child:
+                        valueContent ??
+                        Text(
+                          value,
+                          textAlign: TextAlign.end,
+                          maxLines: multiline ? 3 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w400,
+                            color: isValuePlaceholder || !isEnabled
+                                ? colorScheme.onSurface.withValues(alpha: 0.4)
+                                : colorScheme.onSurface.withValues(alpha: 0.6),
+                          ),
+                        ),
                   ),
-                  if (isEnabled) ...[
+                  if (isEnabled && trailingIcon != null) ...[
                     const SizedBox(width: 8),
                     Icon(
-                      Icons.chevron_right,
+                      trailingIcon,
                       size: 20,
                       color: colorScheme.onSurface.withValues(alpha: 0.2),
                     ),

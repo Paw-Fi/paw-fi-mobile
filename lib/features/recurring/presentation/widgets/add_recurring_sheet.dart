@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -7,8 +6,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 
 import 'package:moneko/core/core.dart';
-import 'package:moneko/shared/widgets/moneko_tab_bar_view.dart';
-import 'package:moneko/shared/widgets/moneko_pill_tabs.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/home/presentation/widgets/remember_category_prompt.dart';
@@ -84,6 +81,8 @@ String _canonicalDueTime(TimeOfDay value) =>
 
 String _formatDueTime(BuildContext context, String value) =>
     _timeOfDayFromDueTime(value).format(context);
+
+enum _RecurringEnd { never, onDate, afterCount }
 
 class _RecurringAccountOption {
   final ActiveWalletType type;
@@ -274,6 +273,7 @@ class AddRecurringSheet extends HookConsumerWidget {
       text: '${savedCount ?? 12}',
     );
     useListenable(countController);
+    final countFocus = useFocusNode();
     final endDate = useState<DateTime?>(() {
       final existingEndDate = existingTransaction?.recurrenceRule?.endDate;
       if (existingEndDate == null) return null;
@@ -2051,6 +2051,29 @@ class AddRecurringSheet extends HookConsumerWidget {
         ) !=
         null;
     final isIncomeMode = !isExpense;
+    final l10n = context.l10n;
+    final endMode = useCount.value
+        ? _RecurringEnd.afterCount
+        : hasEndDate.value
+        ? _RecurringEnd.onDate
+        : _RecurringEnd.never;
+    final occurrenceCount = int.tryParse(countController.text.trim());
+    final endSummary = switch (endMode) {
+      _RecurringEnd.never => l10n.recurringEndsNever,
+      _RecurringEnd.onDate =>
+        endDate.value == null
+            ? l10n.recurringEndsOnDate
+            : formatLocalizedDate(context, endDate.value!, includeYear: true),
+      _RecurringEnd.afterCount =>
+        occurrenceCount != null &&
+                occurrenceCount >= 1 &&
+                occurrenceCount <= 10000
+            ? l10n.recurringEndsAfterTimes(
+                occurrenceCount,
+                formatLocalizedNumber(context, occurrenceCount.toDouble()),
+              )
+            : l10n.recurringEndsAfterOccurrences,
+    };
 
     return Container(
       constraints: BoxConstraints(
@@ -2093,63 +2116,76 @@ class AddRecurringSheet extends HookConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          MonekoPillTabs(
-                            scrollable: false,
-                            labels: [
-                              for (final kind in kindOptions)
-                                recurringItemKindLabel(context, kind),
-                            ],
-                            keys: [
-                              for (final kind in kindOptions)
-                                ValueKey('recurring-kind-${kind.name}'),
-                            ],
-                            selectedIndex: max(
-                              0,
-                              kindOptions.indexOf(currentKind),
-                            ),
-                            onSelected: (index) =>
-                                selectKind(kindOptions[index]),
-                            semanticLabel: context.l10n.recurringItemType,
-                          ),
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 200),
-                            child: kindHint == null
-                                ? const SizedBox(
-                                    key: ValueKey('kind-hint-none'),
-                                    width: double.infinity,
-                                  )
-                                : Padding(
-                                    key: ValueKey(kindHint),
-                                    padding: const EdgeInsets.only(top: 8),
-                                    child: Text(
-                                      kindHint,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: colorScheme.mutedForeground,
-                                      ),
-                                    ),
-                                  ),
-                          ),
-                          const SizedBox(height: 20),
-                          if (isEditing && existingTransaction != null) ...[
-                            _PaymentHistorySection(tx: existingTransaction!),
-                            const SizedBox(height: 20),
-                          ],
-                          // Detail cards grouped in single section
                           MonekoInput(
                             child: Column(
                               children: [
+                                _RecurringPickerRow<RecurringItemKind>(
+                                  key: const ValueKey('recurring-type'),
+                                  label: l10n.type,
+                                  value: recurringItemKindLabel(
+                                    context,
+                                    currentKind,
+                                  ),
+                                  selected: currentKind,
+                                  isFirst: true,
+                                  enabled: kindOptions.length > 1,
+                                  onSelected: selectKind,
+                                  options: [
+                                    for (final kind in kindOptions)
+                                      (
+                                        value: kind,
+                                        label: recurringItemKindLabel(
+                                          context,
+                                          kind,
+                                        ),
+                                        icon: switch (kind) {
+                                          RecurringItemKind.bills =>
+                                            Icons.receipt_long_outlined,
+                                          RecurringItemKind.income =>
+                                            Icons.call_received_rounded,
+                                          RecurringItemKind.reminder =>
+                                            Icons.notifications_none_rounded,
+                                        },
+                                      ),
+                                  ],
+                                ),
+                                _buildDivider(colorScheme),
                                 _buildDetailCard(
                                   colorScheme: colorScheme,
                                   label: context.l10n.amount,
                                   value: amountController.text.trim().isEmpty
                                       ? '0.00'
                                       : amountController.text.trim(),
-                                  isFirst: true,
                                   onTap: isRecurringReminder.value
                                       ? null
                                       : handleEditAmount,
                                 ),
+                                AnimatedSize(
+                                  alignment: AlignmentDirectional.topStart,
+                                  duration:
+                                      MediaQuery.disableAnimationsOf(context)
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 180),
+                                  child: kindHint == null
+                                      ? const SizedBox.shrink()
+                                      : Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            16,
+                                            0,
+                                            16,
+                                            8,
+                                          ),
+                                          child: Text(
+                                            kindHint,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color:
+                                                  colorScheme.mutedForeground,
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                                const SizedBox(height: 8),
                                 _buildDivider(colorScheme),
                                 _buildDetailCard(
                                   colorScheme: colorScheme,
@@ -2278,7 +2314,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                             ),
                           ),
 
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 12),
 
                           // Frequency and date settings grouped in single section
                           MonekoInput(
@@ -2385,128 +2421,160 @@ class AddRecurringSheet extends HookConsumerWidget {
                                         },
                                 ),
                                 _buildDivider(colorScheme),
-                                // How the schedule ends: never, on a date, or
-                                // after a number of scheduled times.
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 12,
-                                  ),
+                                _RecurringPickerRow<_RecurringEnd>(
+                                  key: const ValueKey('recurring-termination'),
+                                  label: l10n.recurringEnds,
+                                  value: endSummary,
+                                  selected: endMode,
+                                  enabled: !isStopped,
+                                  isLast: endMode == _RecurringEnd.never,
+                                  onSelected: (mode) {
+                                    useCount.value =
+                                        mode == _RecurringEnd.afterCount;
+                                    hasEndDate.value =
+                                        mode == _RecurringEnd.onDate;
+                                    if (mode != _RecurringEnd.onDate) {
+                                      endDate.value = null;
+                                    }
+                                  },
+                                  options: [
+                                    (
+                                      value: _RecurringEnd.never,
+                                      label: l10n.recurringEndsNever,
+                                      icon: Icons.all_inclusive,
+                                    ),
+                                    (
+                                      value: _RecurringEnd.onDate,
+                                      label: l10n.recurringEndsOnDate,
+                                      icon: Icons.event_outlined,
+                                    ),
+                                    if (useCount.value ||
+                                        RecurrenceRule.lifecycleFrequencies
+                                            .contains(selectedFrequency.value))
+                                      (
+                                        value: _RecurringEnd.afterCount,
+                                        label:
+                                            l10n.recurringEndsAfterOccurrences,
+                                        icon: Icons.numbers_rounded,
+                                      ),
+                                  ],
+                                ),
+                                AnimatedSize(
+                                  alignment: AlignmentDirectional.topStart,
+                                  duration:
+                                      MediaQuery.disableAnimationsOf(context)
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 180),
                                   child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text(
-                                        context.l10n.recurringEnds,
-                                        style: TextStyle(
-                                          color: colorScheme.onSurface,
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w500,
+                                      if (useCount.value) ...[
+                                        _buildDivider(colorScheme),
+                                        MonekoDisclosureRow(
+                                          label: l10n.recurringOccurrences,
+                                          value: countController.text,
+                                          isLast: true,
+                                          onTap: isStopped
+                                              ? null
+                                              : countFocus.requestFocus,
+                                          trailingIcon: null,
+                                          valueContent: TextField(
+                                            key: const ValueKey(
+                                              'recurring-occurrence-count',
+                                            ),
+                                            controller: countController,
+                                            focusNode: countFocus,
+                                            readOnly: isStopped,
+                                            keyboardType: TextInputType.number,
+                                            textAlign: TextAlign.end,
+                                            style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w400,
+                                              color: colorScheme.onSurface
+                                                  .withValues(
+                                                    alpha: isStopped
+                                                        ? 0.4
+                                                        : 0.6,
+                                                  ),
+                                            ),
+                                            decoration: InputDecoration(
+                                              isCollapsed: true,
+                                              border: InputBorder.none,
+                                              hintText:
+                                                  l10n.recurringOccurrences,
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      MonekoSegmentedControl(
-                                        key: const ValueKey(
-                                          'recurring-termination',
+                                        if (occurrenceProgressLabel()
+                                            case final progress?)
+                                          Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                              16,
+                                              0,
+                                              16,
+                                              8,
+                                            ),
+                                            child: Text(
+                                              progress,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color:
+                                                    colorScheme.mutedForeground,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                      // End date picker (if enabled)
+                                      if (hasEndDate.value &&
+                                          !useCount.value) ...[
+                                        _buildDivider(colorScheme),
+                                        _buildDetailCard(
+                                          colorScheme: colorScheme,
+                                          label: context.l10n.endDate,
+                                          value: endDate.value != null
+                                              ? formatLocalizedDate(
+                                                  context,
+                                                  endDate.value!,
+                                                  includeYear: true,
+                                                )
+                                              : context.l10n.selectEndDate,
+                                          isValuePlaceholder:
+                                              endDate.value == null,
+                                          isLast: true,
+                                          onTap: isStopped
+                                              ? null
+                                              : () async {
+                                                  final result =
+                                                      await showTransactionDatePicker(
+                                                        context: context,
+                                                        currentDate:
+                                                            endDate.value ??
+                                                            startDate.value.add(
+                                                              const Duration(
+                                                                days: 365,
+                                                              ),
+                                                            ),
+                                                        firstDate:
+                                                            startDate.value,
+                                                        lastDate: DateTime(
+                                                          2100,
+                                                          12,
+                                                          31,
+                                                        ),
+                                                      );
+                                                  if (result != null) {
+                                                    endDate.value = DateTime(
+                                                      result.year,
+                                                      result.month,
+                                                      result.day,
+                                                    );
+                                                  }
+                                                },
                                         ),
-                                        labels: [
-                                          context.l10n.recurringEndsNever,
-                                          context.l10n.recurringEndsOnDate,
-                                          if (useCount.value ||
-                                              RecurrenceRule
-                                                  .lifecycleFrequencies
-                                                  .contains(
-                                                    selectedFrequency.value,
-                                                  ))
-                                            context
-                                                .l10n
-                                                .recurringEndsAfterCount,
-                                        ],
-                                        selectedIndex: useCount.value
-                                            ? 2
-                                            : hasEndDate.value
-                                            ? 1
-                                            : 0,
-                                        height: 40,
-                                        onValueChanged: (index) {
-                                          if (isStopped) return;
-                                          useCount.value = index == 2;
-                                          hasEndDate.value = index == 1;
-                                          if (index != 1) endDate.value = null;
-                                        },
-                                      ),
+                                      ],
                                     ],
                                   ),
                                 ),
-                                if (useCount.value) ...[
-                                  _buildDivider(colorScheme),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 8,
-                                    ),
-                                    child: TextField(
-                                      key: const ValueKey(
-                                        'recurring-occurrence-count',
-                                      ),
-                                      controller: countController,
-                                      readOnly: isStopped,
-                                      keyboardType: TextInputType.number,
-                                      decoration: InputDecoration(
-                                        labelText: context
-                                            .l10n
-                                            .recurringOccurrenceCount,
-                                        helperText: occurrenceProgressLabel(),
-                                        helperMaxLines: 2,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                // End date picker (if enabled)
-                                if (hasEndDate.value && !useCount.value) ...[
-                                  _buildDivider(colorScheme),
-                                  _buildDetailCard(
-                                    colorScheme: colorScheme,
-                                    label: context.l10n.endDate,
-                                    value: endDate.value != null
-                                        ? formatLocalizedDate(
-                                            context,
-                                            endDate.value!,
-                                            includeYear: true,
-                                          )
-                                        : context.l10n.selectEndDate,
-                                    isValuePlaceholder: endDate.value == null,
-                                    isLast: true,
-                                    onTap: isStopped
-                                        ? null
-                                        : () async {
-                                            final result =
-                                                await showTransactionDatePicker(
-                                                  context: context,
-                                                  currentDate:
-                                                      endDate.value ??
-                                                      startDate.value.add(
-                                                        const Duration(
-                                                          days: 365,
-                                                        ),
-                                                      ),
-                                                  firstDate: startDate.value,
-                                                  lastDate: DateTime(
-                                                    2100,
-                                                    12,
-                                                    31,
-                                                  ),
-                                                );
-                                            if (result != null) {
-                                              endDate.value = DateTime(
-                                                result.year,
-                                                result.month,
-                                                result.day,
-                                              );
-                                            }
-                                          },
-                                  ),
-                                ],
                               ],
                             ),
                           ),
@@ -2840,6 +2908,8 @@ class AddRecurringSheet extends HookConsumerWidget {
 
                           if (isEditing) ...[
                             const SizedBox(height: 24),
+                            _PaymentHistorySection(tx: existingTransaction!),
+                            const SizedBox(height: 12),
                             AnimatedSize(
                               duration: const Duration(milliseconds: 200),
                               curve: Curves.easeInOut,
@@ -3113,6 +3183,69 @@ class _ReplacementChoice {
 
   /// Null keeps the unused scheduled times (or the existing end date).
   final int? count;
+}
+
+class _RecurringPickerRow<T> extends StatelessWidget {
+  const _RecurringPickerRow({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.selected,
+    required this.enabled,
+    required this.options,
+    required this.onSelected,
+    this.isFirst = false,
+    this.isLast = false,
+  });
+
+  final String label;
+  final String value;
+  final T selected;
+  final bool enabled;
+  final List<({T value, String label, IconData icon})> options;
+  final ValueChanged<T> onSelected;
+  final bool isFirst;
+  final bool isLast;
+
+  Future<void> _pick(BuildContext context) async {
+    final selection = await MonekoBottomSheet.show<T>(
+      context: context,
+      title: label,
+      onCloseWithContext: (sheetContext) => Navigator.of(sheetContext).pop(),
+      builder: (sheetContext) => ListView(
+        key: const ValueKey('recurring-options'),
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: 8),
+        children: [
+          for (final option in options)
+            ListTile(
+              leading: Icon(option.icon),
+              title: Text(option.label),
+              selected: option.value == selected,
+              trailing: option.value == selected
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () {
+                if (ModalRoute.isCurrentOf(sheetContext) == true) {
+                  Navigator.of(sheetContext).pop(option.value);
+                }
+              },
+            ),
+        ],
+      ),
+    );
+    if (context.mounted && selection != null) onSelected(selection);
+  }
+
+  @override
+  Widget build(BuildContext context) => MonekoDisclosureRow(
+    label: label,
+    value: value,
+    isFirst: isFirst,
+    isLast: isLast,
+    trailingIcon: Icons.expand_more,
+    onTap: enabled ? () => _pick(context) : null,
+  );
 }
 
 class _ReplaceScheduleConfirmation extends HookWidget {

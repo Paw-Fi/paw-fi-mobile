@@ -26,13 +26,12 @@ void main() {
     } catch (_) {}
   });
 
-  testWidgets('opens on All with an overview and switches classification', (
-    tester,
-  ) async {
-    Finder tab(String label) => find.descendant(
-      of: find.byType(MonekoPillTabs),
-      matching: find.text(label),
-    );
+  Finder tab(String label) => find.descendant(
+    of: find.byType(MonekoPillTabs),
+    matching: find.text(label),
+  );
+
+  Future<void> pumpRecurringPage(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -65,6 +64,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('opens on All with an overview and switches classification', (
+    tester,
+  ) async {
+    await pumpRecurringPage(tester);
 
     for (final label in ['All', 'Bills & subscriptions', 'Income']) {
       expect(tab(label), findsOneWidget);
@@ -73,8 +78,9 @@ void main() {
       tester.getSemantics(tab('All')),
       containsSemantics(isSelected: true, isButton: true),
     );
-    // All combines both financial totals and the reminder count in one card.
-    expect(find.text('Monthly overview'), findsOneWidget);
+    // All combines both financial totals and the reminder count in one
+    // card, without a heading.
+    expect(find.text('Monthly overview'), findsNothing);
     expect(find.text('Monthly Commitment'), findsOneWidget);
     expect(find.text('Monthly Income'), findsOneWidget);
     expect(find.text('0 active reminders'), findsOneWidget);
@@ -82,7 +88,6 @@ void main() {
     await tester.ensureVisible(tab('Income'));
     await tester.tap(tab('Income'));
     await tester.pumpAndSettle();
-    expect(find.text('Monthly overview'), findsNothing);
     expect(find.text('Monthly Income'), findsOneWidget);
     expect(find.text('Monthly Commitment'), findsNothing);
     expect(find.textContaining('active income source'), findsOneWidget);
@@ -93,5 +98,21 @@ void main() {
     // The preview has no reminders, so the tab offers to add one.
     expect(find.text('No reminders'), findsOneWidget);
     expect(find.text('Add reminder'), findsOneWidget);
+  });
+
+  testWidgets('the overview reminder count opens the Reminders tab', (
+    tester,
+  ) async {
+    await pumpRecurringPage(tester);
+
+    await tester.tap(find.text('0 active reminders'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getSemantics(tab('Reminders')),
+      containsSemantics(isSelected: true, isButton: true),
+    );
+    expect(find.text('No reminders'), findsOneWidget);
+    expect(find.text('Monthly Commitment'), findsNothing);
   });
 }

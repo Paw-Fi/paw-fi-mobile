@@ -1286,6 +1286,71 @@ void main() {
     return () => saveNotifier!;
   }
 
+  final typeRow = find.byKey(const ValueKey('recurring-type'));
+  final endsRow = find.byKey(const ValueKey('recurring-termination'));
+
+  Finder menuOption(String label, {bool? selected}) => find.descendant(
+    of: find.descendant(
+      of: find.byKey(const ValueKey('recurring-options')),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is ListTile &&
+            (selected == null || widget.selected == selected),
+      ),
+    ),
+    matching: find.text(label),
+  );
+
+  Future<void> openDropdown(WidgetTester tester, Finder row) async {
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('dismissing the picker leaves the recurring form editable', (
+    tester,
+  ) async {
+    await pumpPersonalEditor(tester, null);
+    await openDropdown(tester, typeRow);
+    expect(menuOption('Bills & subscriptions', selected: true), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('recurring-options')), findsNothing);
+    expect(
+      find.descendant(
+        of: typeRow,
+        matching: find.text('Bills & subscriptions'),
+      ),
+      findsOneWidget,
+    );
+
+    await openDropdown(tester, endsRow);
+    expect(menuOption('Never', selected: true), findsOneWidget);
+  });
+
+  testWidgets('Type and Ends remain selectable at large text sizes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpPersonalEditor(tester, null);
+
+    await openDropdown(tester, typeRow);
+    await tester.tap(menuOption('Reminder', selected: false));
+    await tester.pumpAndSettle();
+    await openDropdown(tester, endsRow);
+    await tester.tap(menuOption('After occurrences', selected: false));
+    await tester.pumpAndSettle();
+
+    expect(find.text('After 12 times'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('converting to a reminder saves through the normal update', (
     tester,
   ) async {
@@ -1293,8 +1358,8 @@ void main() {
       tester,
       _recurringExpense(id: 'exp_reminder', accountId: 'wallet_usd'),
     );
-    final reminder = find.byKey(const ValueKey('recurring-kind-reminder'));
-    await tester.ensureVisible(reminder);
+    final reminder = menuOption('Reminder', selected: false);
+    await openDropdown(tester, typeRow);
     await tester.tap(reminder);
     await tester.pumpAndSettle();
     // A reminder has no wallet or category to choose.
@@ -1310,14 +1375,22 @@ void main() {
   });
 
   group('recurring item kind', () {
-    Finder kind(String name) => find.byKey(ValueKey('recurring-kind-$name'));
+    Finder kind(String name) => menuOption(switch (name) {
+      'bills' => 'Bills & subscriptions',
+      'income' => 'Income',
+      _ => 'Reminder',
+    });
 
     testWidgets('a new item offers bills, income and reminder', (tester) async {
       await pumpPersonalEditor(tester, null);
-      expect(kind('bills'), findsOneWidget);
+      expect(find.text('Wallet'), findsOneWidget);
+      await openDropdown(tester, typeRow);
+      expect(
+        menuOption('Bills & subscriptions', selected: true),
+        findsOneWidget,
+      );
       expect(kind('income'), findsOneWidget);
       expect(kind('reminder'), findsOneWidget);
-      expect(find.text('Wallet'), findsOneWidget);
 
       await tester.tap(kind('reminder'));
       await tester.pumpAndSettle();
@@ -1330,6 +1403,7 @@ void main() {
         findsOneWidget,
       );
 
+      await openDropdown(tester, typeRow);
       await tester.tap(kind('bills'));
       await tester.pumpAndSettle();
       expect(find.text('Wallet'), findsOneWidget);
@@ -1340,15 +1414,17 @@ void main() {
     ) async {
       await pumpPersonalEditor(tester, null, type: 'reminder');
       expect(find.text('Wallet'), findsNothing);
-      expect(
-        tester.getSemantics(kind('reminder')),
-        containsSemantics(isSelected: true, isButton: true),
-      );
+      await openDropdown(tester, typeRow);
+      expect(menuOption('Reminder', selected: true), findsOneWidget);
     });
 
     testWidgets('an existing expense cannot become income', (tester) async {
       await pumpPersonalEditor(tester, _recurringExpense(id: 'exp_kind'));
-      expect(kind('bills'), findsOneWidget);
+      await openDropdown(tester, typeRow);
+      expect(
+        menuOption('Bills & subscriptions', selected: true),
+        findsOneWidget,
+      );
       expect(kind('income'), findsNothing);
       expect(kind('reminder'), findsOneWidget);
     });
@@ -1359,8 +1435,9 @@ void main() {
         _recurringExpense(id: 'inc_kind', type: 'income', category: 'salary'),
         type: 'income',
       );
+      await openDropdown(tester, typeRow);
       expect(kind('bills'), findsNothing);
-      expect(kind('income'), findsOneWidget);
+      expect(menuOption('Income', selected: true), findsOneWidget);
       expect(kind('reminder'), findsOneWidget);
     });
 
@@ -1381,6 +1458,7 @@ void main() {
         ),
         type: 'income',
       );
+      await openDropdown(tester, typeRow);
       expect(kind('bills'), findsNothing);
       expect(kind('income'), findsOneWidget);
       expect(find.text('Wallet'), findsNothing);
@@ -1407,8 +1485,13 @@ void main() {
           ),
         ),
       );
+      await openDropdown(tester, typeRow);
       expect(kind('bills'), findsNothing);
-      expect(kind('reminder'), findsOneWidget);
+      expect(menuOption('Reminder', selected: true), findsNothing);
+      expect(
+        find.descendant(of: typeRow, matching: find.text('Reminder')),
+        findsOneWidget,
+      );
       expect(
         find.text(
           "Split, bank-detected and stopped schedules can't switch between reminder and transaction.",
@@ -1425,14 +1508,15 @@ void main() {
       tester,
       _recurringExpense(id: 'exp_count'),
     );
-    final afterCount = find.text('After a number of times');
-    await tester.ensureVisible(afterCount);
+    await openDropdown(tester, endsRow);
+    final afterCount = menuOption('After occurrences', selected: false);
     await tester.tap(afterCount);
     await tester.pumpAndSettle();
     final countField = find.byKey(const ValueKey('recurring-occurrence-count'));
     await tester.enterText(countField, '6');
     await tester.pumpAndSettle();
     expect(find.textContaining('of 6 due'), findsOneWidget);
+    expect(find.text('After 6 times'), findsOneWidget);
     await _tapUpdateRecurringButton(tester);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 5));
@@ -1441,6 +1525,25 @@ void main() {
     expect(saveNotifier().lastUpdateArgs?['endDate'], DateTime(2026, 6, 1));
     // The type was not touched, so the save leaves it to the server.
     expect(saveNotifier().lastUpdateArgs?['isRecurringReminder'], isNull);
+  });
+
+  testWidgets('Ends swaps the date and count fields and hides both on Never', (
+    tester,
+  ) async {
+    await pumpPersonalEditor(tester, null);
+    final count = find.byKey(const ValueKey('recurring-occurrence-count'));
+    final date = find.text('End Date');
+    for (final (option, hasCount, hasDate) in [
+      ('After occurrences', true, false),
+      ('On a date', false, true),
+      ('Never', false, false),
+    ]) {
+      await openDropdown(tester, endsRow);
+      await tester.tap(menuOption(option, selected: false));
+      await tester.pumpAndSettle();
+      expect(count, hasCount ? findsOneWidget : findsNothing);
+      expect(date, hasDate ? findsOneWidget : findsNothing);
+    }
   });
 
   testWidgets('Delete button confirms and deletes the series', (tester) async {

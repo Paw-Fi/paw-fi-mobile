@@ -20,13 +20,14 @@ import 'package:moneko/features/households/presentation/widgets/create_household
 import 'package:moneko/features/households/presentation/pages/invite_members_page.dart';
 import 'package:moneko/features/households/presentation/utils/household_creation_utils.dart';
 import 'package:moneko/features/households/presentation/widgets/space_visibility_selector_card.dart';
-import 'package:moneko/features/households/presentation/widgets/spaces_explanation_modal.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
+import 'package:moneko/features/subscription/presentation/providers/shared_subscription_seats_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/features/utils/currency.dart';
+import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
 Future<void> activateCreatedSpaceBeforeClosing({
@@ -41,7 +42,6 @@ Future<void> activateCreatedSpaceBeforeClosing({
 }
 
 /// Single unified page to create either a Private Space or a Group Space (Household).
-/// Refactored for a premium, Apple iOS 26-like feel with card-based layout.
 class CreateSpacePage extends ConsumerStatefulWidget {
   const CreateSpacePage({
     super.key,
@@ -130,15 +130,6 @@ class _CreateSpacePageState extends ConsumerState<CreateSpacePage> {
     super.dispose();
   }
 
-  void _showSpacesInfo() {
-    final colorScheme = Theme.of(context).colorScheme;
-    showDialog(
-      context: context,
-      barrierColor: colorScheme.scrim.withValues(alpha: 0.5),
-      builder: (context) => const SpacesExplanationModal(),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -177,7 +168,6 @@ class _CreateSpacePageState extends ConsumerState<CreateSpacePage> {
                       key: _formKey,
                       child: Column(
                         children: [
-                          // Form Card
                           CreateHouseholdFormContent(
                             nameController: _nameController,
                             selectedImageUrl: _selectedImageUrl,
@@ -194,8 +184,18 @@ class _CreateSpacePageState extends ConsumerState<CreateSpacePage> {
 
                           const SizedBox(height: 36),
 
-                          // Shared/Members Card
-                          _buildMembersCard(isLoading),
+                          SpaceVisibilitySelectorCard(
+                            isSharedSpace: _isSharedSpace,
+                            enabled: !isLoading,
+                            showDescriptions: true,
+                            onChanged: _handleSpaceVisibilityChanged,
+                            sharedDetails: _SharedSpaceDisclosure(
+                              visible: _isSharedSpace,
+                              child: _SharedSubscriptionDetails(
+                                userId: currentUserId,
+                              ),
+                            ),
+                          ),
 
                           if (_isSharedSpace) ...[
                             const SizedBox(height: 20),
@@ -213,15 +213,6 @@ class _CreateSpacePageState extends ConsumerState<CreateSpacePage> {
         ),
       ),
     ));
-  }
-
-  Widget _buildMembersCard(bool isLoading) {
-    return SpaceVisibilitySelectorCard(
-      isSharedSpace: _isSharedSpace,
-      enabled: !isLoading,
-      onChanged: _handleSpaceVisibilityChanged,
-      onInfoTap: _showSpacesInfo,
-    );
   }
 
   Widget _buildAutoSplitCard(bool isLoading) {
@@ -494,5 +485,148 @@ class _CreateSpacePageState extends ConsumerState<CreateSpacePage> {
         Navigator.of(context).pop();
       }
     }
+  }
+}
+
+class _SharedSpaceDisclosure extends StatelessWidget {
+  const _SharedSpaceDisclosure({required this.visible, required this.child});
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = visible ? child : const SizedBox.shrink();
+    if (MediaQuery.disableAnimationsOf(context)) return content;
+
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: content,
+    );
+  }
+}
+
+class _SharedSubscriptionDetails extends ConsumerStatefulWidget {
+  const _SharedSubscriptionDetails({required this.userId});
+
+  final String? userId;
+
+  @override
+  ConsumerState<_SharedSubscriptionDetails> createState() =>
+      _SharedSubscriptionDetailsState();
+}
+
+class _SharedSubscriptionDetailsState
+    extends ConsumerState<_SharedSubscriptionDetails> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        final userId = widget.userId;
+        if (userId != null) {
+          ref.invalidate(sharedSubscriptionSeatsProvider(userId));
+        }
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    final formatCount = MaterialLocalizations.of(context).formatDecimal;
+    final userId = widget.userId;
+    final seatRead = userId == null
+        ? null
+        : ref.watch(sharedSubscriptionSeatsProvider(userId));
+    final seats = seatRead?.valueOrNull;
+    final isLoading = seats == null && seatRead?.isLoading == true;
+    final remaining = seats?.remaining;
+    final String status;
+    if (remaining != null) {
+      final count = formatCount(remaining);
+      final label = remaining == 1
+          ? l10n.createSpaceSeatRemaining(count)
+          : l10n.createSpaceSeatsRemaining(count);
+      status = seatRead?.hasError == true
+          ? l10n.createSpaceSeatCountLastKnown(label)
+          : label;
+    } else {
+      status = seats == null
+          ? l10n.createSpaceSeatCountUnavailable
+          : l10n.createSpaceSeatSharingRequiresPlus;
+    }
+    final captionStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colors.mutedForeground,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Divider(height: 1, color: colors.border),
+          const SizedBox(height: 9),
+          Text(
+            l10n.createSpaceOneSubscription,
+            style: captionStyle?.copyWith(
+              color: colors.foreground,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            l10n.createSpaceSharingAllowance(formatCount(seats?.limit ?? 5)),
+            style: captionStyle,
+          ),
+          const SizedBox(height: 5),
+          Semantics(
+            liveRegion: true,
+            child: isLoading
+                ? Semantics(
+                    label: l10n.loading,
+                    child: SizedBox(
+                      height: MediaQuery.textScalerOf(context).scale(16),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Container(
+                          width: 94,
+                          height: MediaQuery.textScalerOf(context).scale(10),
+                          decoration: BoxDecoration(
+                            color: colors.skeletonBase,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : Text(
+                    status,
+                    style: remaining == null
+                        ? captionStyle
+                        : captionStyle?.copyWith(
+                            color: colors.foreground,
+                            fontWeight: FontWeight.w700,
+                          ),
+                  ),
+          ),
+          AsyncRefreshStrip(
+            isRefreshing: seats != null && seatRead?.isRefreshing == true,
+          ),
+        ],
+      ),
+    );
   }
 }

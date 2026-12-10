@@ -1,109 +1,189 @@
-import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
-import 'package:moneko/shared/widgets/moneko_selector_button.dart';
 
 class SpaceVisibilitySelectorCard extends StatelessWidget {
   const SpaceVisibilitySelectorCard({
     super.key,
     required this.isSharedSpace,
     required this.onChanged,
-    this.onInfoTap,
+    this.forCreation = false,
+    this.sharedSettings,
     this.enabled = true,
   });
 
   final bool isSharedSpace;
   final ValueChanged<bool>? onChanged;
-  final VoidCallback? onInfoTap;
+  final bool forCreation;
+  final Widget? sharedSettings;
   final bool enabled;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    final canChange = enabled && onChanged != null;
 
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: AbsorbPointer(
-        absorbing: !enabled,
-        child: Opacity(
-          opacity: enabled ? 1 : 0.7,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.l10n.whoCanSeeAndAddExpense,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: colorScheme.foreground,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const SizedBox(height: 20),
-              AdaptivePopupMenuButton.widget<bool>(
-                items: [
-                  AdaptivePopupMenuItem(
-                    label: context.l10n.allGroupMembers,
-                    value: true,
-                    icon: PlatformInfo.isIOS26OrHigher()
-                        ? 'person.2'
-                        : Icons.group_outlined,
-                  ),
-                  AdaptivePopupMenuItem(
-                    label: context.l10n.justMyself,
-                    value: false,
-                    icon: PlatformInfo.isIOS26OrHigher()
-                        ? 'person'
-                        : Icons.person_outline,
-                  ),
-                ],
-                onSelected: (_, item) {
-                  final value = item.value;
-                  if (value != null) onChanged?.call(value);
-                },
-                child: IgnorePointer(
-                  child: MonekoSelectorButton(
-                    label: isSharedSpace
-                        ? context.l10n.allGroupMembers
-                        : context.l10n.justMyself,
-                    onPressed: () {},
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text.rich(
-                TextSpan(
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: colorScheme.mutedForeground,
-                    height: 1.5,
-                  ),
-                  children: [
-                    TextSpan(
-                      text: isSharedSpace
-                          ? context
-                              .l10n.everyoneInSpaceCanViewAndAddTransactions
-                          : context
-                              .l10n.onlyYouCanSeeAndAddTransactionsInThisSpace,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            forCreation ? l10n.chooseYourSpace : l10n.whoCanSeeAndAddExpense,
+            style:
+                (forCreation
+                        ? theme.textTheme.headlineMedium
+                        : theme.textTheme.titleMedium)
+                    ?.copyWith(
+                      color: theme.colorScheme.foreground,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.75,
                     ),
-                    if (onInfoTap != null)
-                      TextSpan(
-                        text: context.l10n.howItWorksTitle,
-                        style: TextStyle(
-                          color: colorScheme.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        recognizer: TapGestureRecognizer()..onTap = onInfoTap,
-                      ),
-                  ],
-                ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        RadioGroup<bool>(
+          groupValue: isSharedSpace,
+          onChanged: (value) {
+            if (canChange && value != null) onChanged?.call(value);
+          },
+          child: Column(
+            children: [
+              _SpaceOption(
+                isShared: false,
+                selected: !isSharedSpace,
+                enabled: canChange,
+                icon: Icons.lock_outline_rounded,
+                title: l10n.privateSpace,
+                description: forCreation
+                    ? l10n.createSpacePrivateSubtitle
+                    : l10n.justMyself,
+                outline: forCreation,
+              ),
+              SizedBox(height: forCreation ? 8 : 4),
+              _SpaceOption(
+                isShared: true,
+                selected: isSharedSpace,
+                enabled: canChange,
+                icon: Icons.group_outlined,
+                title: l10n.sharedSpace,
+                description: forCreation
+                    ? l10n.createSpaceSharedSubtitle
+                    : l10n.allGroupMembers,
+                outline: forCreation,
+                settings: sharedSettings,
               ),
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _SpaceOption extends StatelessWidget {
+  const _SpaceOption({
+    required this.isShared,
+    required this.selected,
+    required this.enabled,
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.outline,
+    this.settings,
+  });
+
+  final bool isShared;
+  final bool selected;
+  final bool enabled;
+  final IconData icon;
+  final String title;
+  final String description;
+  final bool outline;
+  final Widget? settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+    );
+
+    const startPadding = 16.0;
+    const leadingWidth = 28.0;
+    const titleGap = 14.0;
+    final tile = Material(
+      type: MaterialType.transparency,
+      child: RadioListTile<bool>.adaptive(
+        value: isShared,
+        enabled: enabled,
+        shape: shape,
+        controlAffinity: ListTileControlAffinity.trailing,
+        contentPadding: const EdgeInsetsDirectional.fromSTEB(
+          startPadding,
+          5,
+          6,
+          5,
+        ),
+        horizontalTitleGap: titleGap,
+        minLeadingWidth: leadingWidth,
+        minTileHeight: 68,
+        activeColor: colors.primary,
+        secondary: Icon(
+          icon,
+          size: 27,
+          color: selected ? colors.primary : colors.foreground,
+        ),
+        title: Text(
+          title,
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: colors.foreground,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: Text(
+          description,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.mutedForeground,
+          ),
+        ),
+      ),
+    );
+
+    return AnimatedContainer(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      decoration: ShapeDecoration(
+        shape: outline
+            ? shape.copyWith(
+                side: BorderSide(
+                  color: selected
+                      ? colors.primary.withValues(alpha: 0.48)
+                      : colors.controlBorder,
+                ),
+              )
+            : shape,
+        color: selected
+            ? colors.selectedStateBackground
+            : colors.surface.withValues(alpha: 0),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          tile,
+          if (settings case final content?)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: startPadding + leadingWidth + titleGap,
+                end: startPadding,
+              ),
+              child: content,
+            ),
+        ],
       ),
     );
   }

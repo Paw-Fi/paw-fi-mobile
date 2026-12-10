@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection_provider.dart';
@@ -22,6 +24,7 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
+import 'package:moneko/features/subscription/presentation/providers/shared_subscription_seats_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 
 class _Repository extends Mock implements HouseholdRepository {}
@@ -48,6 +51,240 @@ Household _space(String id, {bool private = false}) => Household(
 
 void main() {
   setUpAll(() => registerFallbackValue(HouseholdRole.admin));
+  for (final dark in [false, true]) {
+    testWidgets(
+      dark
+          ? 'Space picker works in dark mode with large RTL text'
+          : 'Space picker works in light mode',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 680);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final repository = _Repository();
+        when(
+          () => repository.getUserHouseholds('u1'),
+        ).thenAnswer((_) async => []);
+        var seatRead = Completer<SharedSubscriptionSeats>();
+        var requests = 0;
+        final container = ProviderContainer(
+          overrides: [
+            authProvider.overrideWith(_Auth.new),
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            householdRepositoryProvider.overrideWithValue(repository),
+            preloadedUserHouseholdsProvider('u1').overrideWith((_) => []),
+            subscriptionNotifierProvider.overrideWith(_Subscription.new),
+            coverImagesProvider.overrideWith((_) async => []),
+            sharedSubscriptionSeatsProvider('u1').overrideWith((_) {
+              requests++;
+              return seatRead.future;
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.read(homeFilterProvider.notifier).setSelectedCurrency('USD');
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: dark
+                  ? AppTheme.darkTheme().copyWith(platform: TargetPlatform.iOS)
+                  : AppTheme.lightTheme(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: TextScaler.linear(dark ? 2 : 1),
+                  disableAnimations: dark,
+                ),
+                child: Directionality(
+                  textDirection: dark ? TextDirection.rtl : TextDirection.ltr,
+                  child: child!,
+                ),
+              ),
+              home: const CreateSpacePage(initialIsSharedSpace: false),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final privateOption = find.widgetWithText(
+          RadioListTile<bool>,
+          'Private Space',
+        );
+        final sharedOption = find.widgetWithText(
+          RadioListTile<bool>,
+          'Shared Space',
+        );
+        final unavailable = find.text('Live seat count unavailable');
+        final available = find.text(dark ? '0/5' : '2/5');
+        final sharing = find.text('Share your Plus');
+        final autoSplit = find.text('Auto split');
+        final toggle = find.byType(AdaptiveSwitch);
+        const sharingHelp =
+            'Eligible members who join automatically share your active Plus subscription. '
+            'When all shared seats are occupied, additional members can still join using their own plan.';
+        final nameField = find.byType(EditableText);
+        final cover = find.bySemanticsLabel('Household cover image');
+        expect(tester.getCenter(cover).dx, closeTo(160, 1));
+        expect(
+          tester.getBottomLeft(cover).dy,
+          lessThan(tester.getTopLeft(nameField).dy),
+        );
+        expect(
+          tester.getBottomLeft(nameField).dy,
+          lessThan(tester.getTopLeft(privateOption).dy),
+        );
+        expect(find.text('Manage money on your own'), findsOneWidget);
+        expect(find.text('Manage money together'), findsOneWidget);
+        expect(sharing, findsNothing);
+        await tester.ensureVisible(privateOption);
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.getSemantics(privateOption),
+          isSemantics(isChecked: true, isInMutuallyExclusiveGroup: true),
+        );
+        expect(requests, 0);
+        expect(available, findsNothing);
+        expect(unavailable, findsNothing);
+        expect(find.text('Auto split'), findsNothing);
+        await tester.ensureVisible(nameField);
+        await tester.enterText(nameField, 'Weekend trip');
+
+        await tester.ensureVisible(sharedOption);
+        await tester.tap(sharedOption);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSemantics(sharedOption),
+          isSemantics(isChecked: true, isInMutuallyExclusiveGroup: true),
+        );
+        final sharedSurface = tester
+            .element(sharedOption)
+            .findAncestorWidgetOfExactType<AnimatedContainer>();
+        expect(sharedSurface, isNotNull);
+        final sharedContents = find.byWidget(sharedSurface!);
+        expect(
+          find.descendant(of: sharedContents, matching: autoSplit),
+          findsOneWidget,
+        );
+        expect(sharing, findsOneWidget);
+        expect(
+          find.descendant(of: sharedContents, matching: sharing),
+          findsNothing,
+        );
+        expect(
+          tester.getBottomLeft(autoSplit).dy,
+          lessThan(tester.getTopLeft(sharing).dy),
+        );
+        expect(find.text('Automatically split new expenses'), findsOneWidget);
+        expect(tester.widget<AdaptiveSwitch>(toggle).value, isTrue);
+        await tester.ensureVisible(sharing);
+        await tester.pumpAndSettle();
+        expect(requests, 1);
+        expect(find.bySemanticsLabel('Loading...'), findsOneWidget);
+        expect(available, findsNothing);
+        expect(unavailable, findsNothing);
+
+        seatRead.complete(
+          SharedSubscriptionSeats(limit: 5, remaining: dark ? 0 : 2),
+        );
+        await tester.pumpAndSettle();
+        expect(available, findsOneWidget);
+        expect(find.text('Auto split'), findsOneWidget);
+        expect(find.text('Continue'), findsOneWidget);
+        expect(
+          tester.widget<EditableText>(nameField).controller.text,
+          'Weekend trip',
+        );
+
+        expect(
+          find.text(dark ? 'All seats filled' : 'Seats available'),
+          findsOneWidget,
+        );
+        expect(find.text('One subscription, up to 5 others'), findsOneWidget);
+        expect(find.text(sharingHelp, findRichText: true), findsNothing);
+
+        final helpButton = find.byTooltip(sharingHelp);
+        await tester.ensureVisible(helpButton);
+        await tester.tap(helpButton);
+        await tester.pumpAndSettle();
+        expect(find.text(sharingHelp, findRichText: true), findsOneWidget);
+        Tooltip.dismissAllToolTips();
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(autoSplit);
+        await tester.tap(autoSplit);
+        await tester.pumpAndSettle();
+        expect(tester.widget<AdaptiveSwitch>(toggle).value, isFalse);
+
+        if (!dark) {
+          seatRead = Completer<SharedSubscriptionSeats>();
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 220));
+          expect(requests, 2);
+          expect(available, findsOneWidget);
+          expect(unavailable, findsNothing);
+          seatRead.complete(
+            const SharedSubscriptionSeats(limit: 5, remaining: 1),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('1/5'), findsOneWidget);
+
+          seatRead = Completer<SharedSubscriptionSeats>();
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 220));
+          expect(requests, 3);
+          seatRead.completeError(StateError('Offline'));
+          await tester.pumpAndSettle();
+          expect(find.text('Seats available (last known)'), findsOneWidget);
+        }
+
+        await tester.ensureVisible(privateOption);
+        await tester.tap(privateOption);
+        await tester.pumpAndSettle();
+        expect(available, findsNothing);
+        expect(find.text('1/5'), findsNothing);
+        expect(autoSplit, findsNothing);
+        expect(sharing, findsNothing);
+        expect(find.text('Create Private Space'), findsOneWidget);
+
+        seatRead = Completer<SharedSubscriptionSeats>();
+        await tester.ensureVisible(sharedOption);
+        await tester.tap(sharedOption);
+        await tester.pumpAndSettle();
+        expect(tester.widget<AdaptiveSwitch>(toggle).value, isFalse);
+        if (dark) {
+          seatRead.completeError(StateError('RPC unavailable'));
+          await tester.pumpAndSettle();
+          expect(unavailable, findsOneWidget);
+        } else {
+          seatRead.complete(
+            const SharedSubscriptionSeats(limit: 5, remaining: null),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Plus required to share seats'), findsOneWidget);
+        }
+        expect(find.text('Continue'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final scenario in const [
     (private: false, closeDuringSave: false),
     (private: true, closeDuringSave: false),
@@ -96,6 +333,9 @@ void main() {
         preloadedUserHouseholdsProvider('u1').overrideWith((ref) => [original]),
         userProfileProvider('u1').overrideWith((ref) async => null),
         subscriptionNotifierProvider.overrideWith(_Subscription.new),
+        sharedSubscriptionSeatsProvider('u1').overrideWith(
+          (_) async => const SharedSubscriptionSeats(limit: 5, remaining: null),
+        ),
         coverImagesProvider.overrideWith((ref) async => []),
         networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
         selectedHomeCurrencyCodeProvider.overrideWithValue('USD'),
