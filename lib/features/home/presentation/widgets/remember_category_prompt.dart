@@ -8,6 +8,11 @@ import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 
 const int _maxPromptLabelLength = 96;
 
+/// The description the server stores for a wallet capture that arrived with
+/// neither a merchant nor a note. It is a machine sentinel, not text about the
+/// transaction, and the server never anchors a preference to it.
+const String walletCapturePlaceholderDescription = 'Wallet auto capture';
+
 /// The text a learned preference is anchored to: the merchant, or the
 /// description when the transaction has no merchant.
 String? rememberCategoryLabel({
@@ -17,6 +22,7 @@ String? rememberCategoryLabel({
   final merchantText = merchant?.trim() ?? '';
   if (merchantText.isNotEmpty) return merchantText;
   final descriptionText = description?.trim() ?? '';
+  if (descriptionText == walletCapturePlaceholderDescription) return null;
   return descriptionText.isEmpty ? null : descriptionText;
 }
 

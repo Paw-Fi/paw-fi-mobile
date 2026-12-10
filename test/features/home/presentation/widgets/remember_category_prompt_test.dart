@@ -42,5 +42,30 @@ void main() {
       'बिग बाज़ार',
     );
     expect(rememberCategoryLabel(merchant: null, description: null), isNull);
+    // A capture with only the server's placeholder has nothing to remember.
+    expect(
+      rememberCategoryLabel(
+        merchant: null,
+        description: walletCapturePlaceholderDescription,
+      ),
+      isNull,
+    );
+    expect(
+      shouldOfferToRememberCategory(
+        merchant: '',
+        description: walletCapturePlaceholderDescription,
+        previousCategory: 'other',
+        category: 'groceries',
+      ),
+      isFalse,
+    );
+    // A merchant still anchors the preference even with the placeholder.
+    expect(
+      rememberCategoryLabel(
+        merchant: 'Blue Bottle',
+        description: walletCapturePlaceholderDescription,
+      ),
+      'Blue Bottle',
+    );
   });
 }
