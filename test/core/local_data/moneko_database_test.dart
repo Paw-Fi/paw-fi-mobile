@@ -1599,9 +1599,11 @@ void main() {
         ))!;
         await database.writeOptimisticTransactionUpdate(
           originalEntry: pendingFirst,
-          updatedEntry: pendingFirst.copyWith(category: 'entertainment'),
+          updatedEntry: pendingFirst.copyWith(amountCents: 500),
           clientMutationId: secondId,
-          payload: const {},
+          payload: const {
+            'updates': {'amount_cents': 500},
+          },
         );
 
         Future<void> reject(String id) async {
@@ -1624,13 +1626,13 @@ void main() {
         } else {
           await reject(firstId);
         }
+        final pendingSecond = (await database
+            .getTransactionByIdOrClientRecordId(original.id))!;
         expect(
-          (await database.getTransactionByIdOrClientRecordId(
-            original.id,
-          ))
-              ?.category,
-          'entertainment',
+          pendingSecond.category,
+          firstEditCommits ? 'government fees' : 'savings',
         );
+        expect(pendingSecond.amountCents, 500);
 
         await reject(secondId);
         expect(

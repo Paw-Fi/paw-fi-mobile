@@ -1,0 +1,120 @@
+import 'package:moneko/core/utils/calendar_date.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+
+/// Projects the same transaction patch when first queued and when rebased.
+ExpenseEntry applyTransactionUpdate(
+  ExpenseEntry expense,
+  Map<String, dynamic> updates, {
+  String? optimisticMerchantDomain,
+}) {
+  final dateValue = updates['date']?.toString();
+  final parsedDate = dateValue == null
+      ? null
+      : tryParseDateOnlyYmd(dateValue) ?? DateTime.tryParse(dateValue);
+  final createdAtValue = updates['created_at']?.toString();
+  final recurrenceRule = updates['recurrence_rule'];
+  final updatesCategory = updates.containsKey('category');
+  final analyticsClass = updatesCategory
+      ? _analyticsClassForCategory(expense, updates['category'])
+      : expense.analyticsClass;
+
+  return ExpenseEntry(
+    id: expense.id,
+    contactId: expense.contactId,
+    userId: expense.userId,
+    userName: expense.userName,
+    userAvatarUrl: expense.userAvatarUrl,
+    householdId: updates.containsKey('household_id')
+        ? updates['household_id'] as String?
+        : expense.householdId,
+    date: parsedDate == null
+        ? expense.date
+        : DateTime(parsedDate.year, parsedDate.month, parsedDate.day),
+    transferTime: expense.transferTime,
+    amountCents: updates['amount_cents'] as int? ?? expense.amountCents,
+    currency: updates['currency'] as String? ?? expense.currency,
+    category: updatesCategory
+        ? updates['category'] as String?
+        : expense.category,
+    categoryIconKey: updates.containsKey('category_icon_key')
+        ? updates['category_icon_key'] as String?
+        : updatesCategory && updates['category'] != expense.category
+        ? null
+        : expense.categoryIconKey,
+    createdAt: createdAtValue == null
+        ? expense.createdAt
+        : DateTime.tryParse(createdAtValue) ?? expense.createdAt,
+    updatedAt: expense.updatedAt,
+    rawText: updates.containsKey('raw_text')
+        ? updates['raw_text'] as String?
+        : expense.rawText,
+    merchant: updates.containsKey('merchant')
+        ? updates['merchant'] as String?
+        : expense.merchant,
+    merchantId: updates.containsKey('merchant_id')
+        ? updates['merchant_id'] as String?
+        : expense.merchantId,
+    merchantDomain: updates.containsKey('merchant_id')
+        ? optimisticMerchantDomain
+        : expense.merchantDomain,
+    merchantLogoUrl: updates.containsKey('merchant_id')
+        ? null
+        : expense.merchantLogoUrl,
+    merchantStructuredName: updates.containsKey('merchant_structured_name')
+        ? updates['merchant_structured_name'] as String?
+        : expense.merchantStructuredName,
+    breakdown: expense.breakdown,
+    receiptImageUrl: updates.containsKey('receipt_image_url')
+        ? updates['receipt_image_url'] as String?
+        : expense.receiptImageUrl,
+    localReceiptImagePath: expense.localReceiptImagePath,
+    sharedMemberIds: expense.sharedMemberIds,
+    splitGroupId: updates.containsKey('split_group_id')
+        ? updates['split_group_id'] as String?
+        : expense.splitGroupId,
+    parentRecurringId: expense.parentRecurringId,
+    scheduledOccurrenceDate: expense.scheduledOccurrenceDate,
+    recurringConfirmedAt: expense.recurringConfirmedAt,
+    recurringConfirmationSource: expense.recurringConfirmationSource,
+    bankAccountId: expense.bankAccountId,
+    walletId: updates.containsKey('account_id')
+        ? updates['account_id'] as String?
+        : expense.walletId,
+    accountName: expense.accountName,
+    accountIcon: expense.accountIcon,
+    accountColor: expense.accountColor,
+    type: expense.type,
+    providerPending: expense.providerPending,
+    providerRecurring: expense.providerRecurring,
+    analyticsClass: analyticsClass,
+    analyticsIsFinal: expense.analyticsIsFinal,
+    analyticsSpendingMultiplier: updatesCategory
+        ? (analyticsClass == 'consumer_spend' ? 1 : 0)
+        : expense.analyticsSpendingMultiplier,
+    analyticsCountsTowardIncome: updatesCategory
+        ? analyticsClass == 'income'
+        : expense.analyticsCountsTowardIncome,
+    isRecurring: updates['is_recurring'] as bool? ?? expense.isRecurring,
+    recurrenceRuleJson: updates.containsKey('recurrence_rule')
+        ? (recurrenceRule is Map
+              ? Map<String, dynamic>.from(recurrenceRule)
+              : null)
+        : expense.recurrenceRuleJson,
+    clientRecordId: expense.clientRecordId,
+    clientMutationId: expense.clientMutationId,
+    idempotencyKey: expense.idempotencyKey,
+  );
+}
+
+String _analyticsClassForCategory(ExpenseEntry expense, Object? category) {
+  final normalizedCategory = category?.toString().trim().toLowerCase() ?? '';
+  final isIncome = (expense.type ?? 'expense').toLowerCase() == 'income';
+  // Only provider-sourced transfers use the bank classification contract.
+  if (normalizedCategory == 'transfers' &&
+      expense.bankAccountId?.trim().isNotEmpty == true) {
+    return isIncome ? 'transfer_in' : 'transfer_out';
+  }
+  if (normalizedCategory == 'debt payments') return 'debt_payment';
+  if (normalizedCategory == 'bank fees') return 'bank_fee';
+  return isIncome ? 'income' : 'consumer_spend';
+}

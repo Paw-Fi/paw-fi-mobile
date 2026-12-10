@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 typedef LocalMutationDispatcher =
     Future<void> Function(LocalMutationOutboxData mutation);
@@ -152,11 +153,27 @@ class SyncCoordinator {
         final nextAttempt = mutation.attemptCount + 1;
         // Offline and transient failures of these writes stay queued instead
         // of being cancelled after a fixed number of attempts.
-        final retryableWrite = ((mutation.entityType == 'transaction' &&
-                    (mutation.operation == 'create' ||
-                        mutation.operation == 'update_transaction')) ||
-                _isCategoryLearningMutation(mutation)) &&
-            ErrorHandler.isRetryable(error);
+        final retryableWrite = switch (mutation) {
+          LocalMutationOutboxData(
+            entityType: 'transaction',
+            operation: 'update_transaction',
+          ) =>
+            // Handler failures have bounded retries so they cannot permanently
+            // block later edits. Authentication can recover with a new session.
+            switch (error) {
+              FunctionException(status: 401) => true,
+              FunctionException(status: 500) => false,
+              _ => ErrorHandler.isRetryable(error),
+            },
+          LocalMutationOutboxData(
+            entityType: 'transaction',
+            operation: 'create',
+          ) =>
+            ErrorHandler.isRetryable(error),
+          _ =>
+            _isCategoryLearningMutation(mutation) &&
+                ErrorHandler.isRetryable(error),
+        };
         if (error is NonRetryableLocalMutationException ||
             (!isDurableHouseholdSettlementMutation(mutation) &&
                 !_isDurableRecurringOccurrenceMutation(mutation) &&

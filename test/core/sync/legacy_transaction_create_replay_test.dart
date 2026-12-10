@@ -51,7 +51,9 @@ void main() {
                 {
                   'success': true,
                   'data': {
-                    'id': body['expenseId'],
+                    'id': category == 'mismatched'
+                        ? 'other-expense'
+                        : body['expenseId'],
                     'user_id': 'owner',
                     'currency': 'PHP',
                     'amount_cents': 800000,
@@ -105,8 +107,9 @@ void main() {
     ('taxes', localMutationStatusSynced, 'taxes'),
     ('rejected', localMutationStatusCancelled, 'savings'),
     ('retry', localMutationStatusFailed, 'retry'),
+    ('mismatched', localMutationStatusFailed, 'mismatched'),
   ]) {
-    test('reconciles an ordinary category edit: $expectedStatus', () async {
+    test('reconciles an ordinary category edit ($category): $expectedStatus', () async {
       final db = MonekoDatabase.inMemory();
       addTearDown(db.close);
       final original = ExpenseEntry(

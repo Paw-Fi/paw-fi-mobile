@@ -6,6 +6,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 String _settlementSnapshotToken(String character) =>
     'v1:${List<String>.filled(64, character).join()}';
@@ -151,6 +152,32 @@ void main() {
       expect(edit.retryAfter, isNotNull);
     },
   );
+
+  for (final status in [401, 500, 503]) {
+    test('edit HTTP $status applies the appropriate retry limit', () async {
+      await database.enqueueMutation(
+        clientMutationId: 'edit',
+        entityType: 'transaction',
+        entityId: 'expense',
+        operation: 'update_transaction',
+        payload: {'expenseId': 'expense'},
+      );
+      final coordinator = SyncCoordinator(
+        database: database,
+        maxAttempts: 1,
+        dispatchMutation: (_) async => throw FunctionException(status: status),
+      );
+
+      await coordinator.drainOutbox();
+      final edit = (await database.getOutboxMutations()).single;
+      expect(
+        edit.status,
+        status == 500
+            ? localMutationStatusCancelled
+            : localMutationStatusFailed,
+      );
+    });
+  }
 
   test(
     'a reminder command survives retry exhaustion and SQLite reopen',

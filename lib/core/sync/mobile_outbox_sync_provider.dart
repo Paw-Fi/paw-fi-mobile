@@ -19,7 +19,6 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_cancellation_provider.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
-import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
     show widgetSyncVersionProvider;
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -593,13 +592,11 @@ Future<void> _dispatchMobileMutation(
       return;
     case 'update_transaction':
       final expenseId = payload['expenseId'] ?? mutation.entityId;
-      final updates =
-          _mapValue(payload['updates']) ?? const <String, dynamic>{};
       final responseBody = await _invokeMutationFunction('update-expense', {
         ..._metadataFromPayload(payload),
         'userId': payload['userId'],
         'expenseId': expenseId,
-        'updates': updates,
+        'updates': _mapValue(payload['updates']) ?? const <String, dynamic>{},
         'clientTimezoneOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
         ...?_mapValue(payload['extraBody']),
       });
@@ -609,24 +606,10 @@ Future<void> _dispatchMobileMutation(
           'Transaction update response did not identify the edited transaction',
         );
       }
-      final savedEntry = ExpenseEntry.fromJson(savedPayload);
       await database.markOptimisticTransactionUpdateSynced(
-        entry: savedEntry,
+        entry: ExpenseEntry.fromJson(savedPayload),
         clientMutationId: mutation.clientMutationId,
       );
-      final previousReceipt = _mapValue(
-        payload['originalEntry'],
-      )?['receipt_image_url'];
-      if (previousReceipt is String &&
-          updates['receipt_image_url'] is String &&
-          updates['receipt_image_url'] == savedEntry.receiptImageUrl &&
-          previousReceipt != savedEntry.receiptImageUrl) {
-        unawaited(
-          ref
-              .read(expenseSaveNotifierProvider.notifier)
-              .deleteReceiptImage(previousReceipt),
-        );
-      }
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
       return;
     case 'batch_update_transaction':

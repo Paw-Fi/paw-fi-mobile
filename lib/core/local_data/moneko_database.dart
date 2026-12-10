@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:moneko/core/monitoring/performance_trace.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -1943,35 +1944,78 @@ class MonekoDatabase {
     String settledMutationId,
     ExpenseEntry confirmedEntry,
   ) {
-    // The next edit may have captured the previous edit's unconfirmed row.
-    // Replace its rollback baseline without changing its requested update.
-    _db.execute(
+    final pendingEdits = _db.select(
       '''
-      UPDATE local_mutation_outbox
-      SET payload_json = json_set(payload_json, '\$.originalEntry', json(?))
-      WHERE id = (
-        SELECT next.id
+        SELECT next.id, next.client_mutation_id, next.payload_json
         FROM local_mutation_outbox AS settled
         JOIN local_mutation_outbox AS next
           ON next.entity_type = settled.entity_type
           AND next.entity_id = settled.entity_id
           AND next.operation = settled.operation
           AND next.id > settled.id
+          AND json_extract(next.payload_json, '\$.userId')
+            IS json_extract(settled.payload_json, '\$.userId')
         WHERE settled.client_mutation_id = ?
           AND settled.entity_type = 'transaction'
           AND settled.operation = 'update_transaction'
+          AND settled.entity_id = ?
           AND next.status IN (?, ?)
         ORDER BY next.id
-        LIMIT 1
-      )
     ''',
       [
-        jsonEncode(confirmedEntry.toJson()),
         settledMutationId,
+        confirmedEntry.id,
         localMutationStatusQueued,
         localMutationStatusFailed,
       ],
     );
+    if (pendingEdits.isEmpty) return;
+
+    // The next edit may have captured the previous edit's unconfirmed row.
+    // Its rollback baseline is now the last confirmed row.
+    _db.execute(
+      '''
+      UPDATE local_mutation_outbox
+      SET payload_json = json_set(payload_json, '\$.originalEntry', json(?))
+      WHERE id = ?
+      ''',
+      [jsonEncode(confirmedEntry.toJson()), pendingEdits.first['id']],
+    );
+
+    final latestMutationId = pendingEdits.last['client_mutation_id'] as String;
+    if (!_transactionMutationStillOwnsEntry(
+          confirmedEntry.id,
+          latestMutationId,
+        ) ||
+        _hasActiveTransactionTombstone(confirmedEntry.id)) {
+      return;
+    }
+
+    // Keep every later edit visible without inheriting the settled edit's
+    // unconfirmed fields. Legacy payloads without a patch can still dispatch.
+    var projected = confirmedEntry;
+    for (final row in pendingEdits) {
+      final payload = jsonDecode(row['payload_json'] as String) as Map;
+      final updates = payload['updates'];
+      if (updates is! Map<String, dynamic>) return;
+      projected = applyTransactionUpdate(
+        projected,
+        updates,
+        optimisticMerchantDomain:
+            payload['optimisticMerchantDomain'] as String?,
+      );
+    }
+    final previousSummary = _summaryKeyForTransactionId(confirmedEntry.id);
+    _upsertTransaction(
+      projected.copyWith(clientMutationId: latestMutationId),
+      syncStatus: localSyncStatusLocal,
+    );
+    for (final key in {
+      if (previousSummary != null) previousSummary,
+      _SummaryKey.fromEntry(projected),
+    }) {
+      _rebuildSummary(key);
+    }
   }
 
   Future<bool> transactionMutationStillOwnsEntry({
@@ -3143,20 +3187,25 @@ class MonekoDatabase {
     return rows.map(_entryFromTransactionRow).toList(growable: false);
   }
 
-  Future<Set<String>> getPendingOrdinaryTransactionEditIds(String userId) async {
-    final rows = _db.select('''
+  Future<Set<String>> getPendingOrdinaryTransactionEditIds(
+    String userId,
+  ) async {
+    final rows = _db.select(
+      '''
       SELECT entity_id
       FROM local_mutation_outbox
       WHERE entity_type = 'transaction'
         AND operation = 'update_transaction'
         AND status IN (?, ?, ?)
         AND json_extract(payload_json, '\$.userId') = ?
-    ''', [
-      localMutationStatusQueued,
-      localMutationStatusSyncing,
-      localMutationStatusFailed,
-      userId,
-    ]);
+    ''',
+      [
+        localMutationStatusQueued,
+        localMutationStatusSyncing,
+        localMutationStatusFailed,
+        userId,
+      ],
+    );
     return {for (final row in rows) row['entity_id'] as String};
   }
 
@@ -4746,7 +4795,8 @@ class MonekoDatabase {
 
   // `set_preference` reads the category stored on the transaction, so it must
   // follow that transaction's own queued create or edit instead of racing it.
-  static const _hasSettledPreferenceTransaction = '''
+  static const _hasSettledPreferenceTransaction =
+      '''
     (q.entity_type != '$localCategoryPreferenceEntityType'
      OR q.operation != 'set_preference'
      OR NOT EXISTS (
@@ -4758,7 +4808,8 @@ class MonekoDatabase {
      ))
   ''';
 
-  static const _hasSettledEarlierTransactionUpdate = '''
+  static const _hasSettledEarlierTransactionUpdate =
+      '''
     (q.entity_type != 'transaction' OR q.operation != 'update_transaction'
      OR NOT EXISTS (
        SELECT 1 FROM local_mutation_outbox AS earlier
@@ -4766,6 +4817,8 @@ class MonekoDatabase {
          AND earlier.entity_id = q.entity_id
          AND earlier.operation = q.operation
          AND earlier.id < q.id
+         AND json_extract(earlier.payload_json, '\$.userId')
+           IS json_extract(q.payload_json, '\$.userId')
          AND earlier.status IN ('$localMutationStatusQueued', '$localMutationStatusFailed',
                                 '$localMutationStatusSyncing')
      ))

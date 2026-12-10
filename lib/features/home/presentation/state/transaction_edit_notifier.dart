@@ -6,9 +6,9 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/utils/error_handler.dart';
-import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
@@ -44,20 +44,6 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
 
   String _normalizeCategoryValue(dynamic value) {
     return value?.toString().trim().toLowerCase() ?? '';
-  }
-
-  String _analyticsClassForCategory(ExpenseEntry expense, dynamic category) {
-    final normalizedCategory = _normalizeCategoryValue(category);
-    final isIncome = (expense.type ?? 'expense').toLowerCase() == 'income';
-    // Bank category overrides retain their provider classification contract.
-    // An ordinary external payment remains income/spending in this category.
-    if (normalizedCategory == 'transfers' &&
-        expense.bankAccountId?.trim().isNotEmpty == true) {
-      return isIncome ? 'transfer_in' : 'transfer_out';
-    }
-    if (normalizedCategory == 'debt payments') return 'debt_payment';
-    if (normalizedCategory == 'bank fees') return 'bank_fee';
-    return isIncome ? 'income' : 'consumer_spend';
   }
 
   /// Update an expense field with optimistic UI update
@@ -125,7 +111,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         // 2. Create optimistic update (what the UI will show immediately)
         final storageOriginal =
             durableOriginalExpense ?? providerOriginalExpense;
-        optimisticExpense = _applyUpdates(
+        optimisticExpense = applyTransactionUpdate(
           storageOriginal,
           updates,
           optimisticMerchantDomain: optimisticMerchantDomain,
@@ -157,6 +143,8 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
               'userId': user.uid,
               'expenseId': effectiveExpenseId,
               'updates': updates,
+              if (optimisticMerchantDomain != null)
+                'optimisticMerchantDomain': optimisticMerchantDomain,
               if (extraBody != null && extraBody.isNotEmpty)
                 'extraBody': extraBody,
             },
@@ -172,6 +160,8 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
               'userId': user.uid,
               'expenseId': effectiveExpenseId,
               'updates': updates,
+              if (optimisticMerchantDomain != null)
+                'optimisticMerchantDomain': optimisticMerchantDomain,
               if (extraBody != null && extraBody.isNotEmpty)
                 'extraBody': extraBody,
             },
@@ -284,8 +274,8 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       final confirmedExpense = responseExpense == null
           ? optimisticExpense
           : responsePreservingUpdates.isEmpty
-              ? responseExpense
-              : _applyUpdates(responseExpense, responsePreservingUpdates);
+          ? responseExpense
+          : applyTransactionUpdate(responseExpense, responsePreservingUpdates);
       final affectedHouseholdIds = <String>{
         if (originalExpense?.householdId?.trim().isNotEmpty == true)
           originalExpense!.householdId!.trim(),
@@ -653,7 +643,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     ExpenseEntry fallbackWith(Map<String, dynamic> updates) {
       return fallback == null
           ? ExpenseEntry.fromJson(updates)
-          : _applyUpdates(fallback, updates);
+          : applyTransactionUpdate(fallback, updates);
     }
 
     if (data is Map<String, dynamic>) {
@@ -823,11 +813,13 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       operation: 'batch_update_transaction',
     );
     final updatedEntries = entries
-        .map((entry) => _applyUpdates(
-              entry,
-              updates,
-              optimisticMerchantDomain: optimisticMerchantDomain,
-            ))
+        .map(
+          (entry) => applyTransactionUpdate(
+            entry,
+            updates,
+            optimisticMerchantDomain: optimisticMerchantDomain,
+          ),
+        )
         .toList(growable: false);
     try {
       final database = await ref.read(localDatabaseProvider.future);
@@ -858,117 +850,6 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       state = state.copyWith(error: error.toString());
       return false;
     }
-  }
-
-  /// Apply field updates to an expense, creating a new instance
-  ExpenseEntry _applyUpdates(
-    ExpenseEntry expense,
-    Map<String, dynamic> updates, {
-    String? optimisticMerchantDomain,
-  }) {
-    final updatedDate = updates['date'] != null
-        ? (() {
-            final value = updates['date']?.toString();
-            final dateOnly = tryParseDateOnlyYmd(value);
-            if (dateOnly != null) {
-              return DateTime(dateOnly.year, dateOnly.month, dateOnly.day);
-            }
-            final parsed = DateTime.tryParse(value ?? '');
-            if (parsed != null) {
-              return DateTime(parsed.year, parsed.month, parsed.day);
-            }
-            return expense.date;
-          })()
-        : expense.date;
-    final updatedCreatedAt = updates['created_at'] != null
-        ? DateTime.tryParse(updates['created_at'].toString()) ??
-            expense.createdAt
-        : expense.createdAt;
-    final updatedRecurrenceRuleJson = updates.containsKey('recurrence_rule')
-        ? updates['recurrence_rule'] is Map<String, dynamic>
-            ? updates['recurrence_rule'] as Map<String, dynamic>?
-            : updates['recurrence_rule'] is Map
-                ? Map<String, dynamic>.from(updates['recurrence_rule'] as Map)
-                : null
-        : expense.recurrenceRuleJson;
-    final analyticsClass = updates.containsKey('category')
-        ? _analyticsClassForCategory(expense, updates['category'])
-        : expense.analyticsClass;
-    final analyticsSpendingMultiplier = updates.containsKey('category')
-        ? analyticsClass == 'consumer_spend'
-            ? 1
-            : 0
-        : expense.analyticsSpendingMultiplier;
-    final analyticsCountsTowardIncome = updates.containsKey('category')
-        ? analyticsClass == 'income'
-        : expense.analyticsCountsTowardIncome;
-
-    return ExpenseEntry(
-      id: expense.id,
-      contactId: expense.contactId,
-      userId: expense.userId,
-      userName: expense.userName,
-      userAvatarUrl: expense.userAvatarUrl,
-      householdId: updates.containsKey('household_id')
-          ? updates['household_id'] as String?
-          : expense.householdId,
-      date: updatedDate,
-      amountCents: updates['amount_cents'] as int? ?? expense.amountCents,
-      currency: updates['currency'] as String? ?? expense.currency,
-      category: updates.containsKey('category')
-          ? updates['category'] as String?
-          : expense.category,
-      categoryIconKey: updates.containsKey('category_icon_key')
-          ? updates['category_icon_key'] as String?
-          : updates.containsKey('category') &&
-                  updates['category'] != expense.category
-              ? null
-              : expense.categoryIconKey,
-      createdAt: updatedCreatedAt,
-      updatedAt: expense.updatedAt,
-      rawText: updates.containsKey('raw_text')
-          ? updates['raw_text'] as String?
-          : expense.rawText,
-      merchant: updates.containsKey('merchant')
-          ? updates['merchant'] as String?
-          : expense.merchant,
-      merchantId: updates.containsKey('merchant_id')
-          ? updates['merchant_id'] as String?
-          : expense.merchantId,
-      merchantDomain: updates.containsKey('merchant_id')
-          ? optimisticMerchantDomain
-          : expense.merchantDomain,
-      merchantLogoUrl:
-          updates.containsKey('merchant_id') ? null : expense.merchantLogoUrl,
-      merchantStructuredName: updates.containsKey('merchant_structured_name')
-          ? updates['merchant_structured_name'] as String?
-          : expense.merchantStructuredName,
-      breakdown: expense.breakdown,
-      receiptImageUrl: updates.containsKey('receipt_image_url')
-          ? updates['receipt_image_url'] as String?
-          : expense.receiptImageUrl,
-      sharedMemberIds: expense.sharedMemberIds,
-      splitGroupId: updates.containsKey('split_group_id')
-          ? updates['split_group_id'] as String?
-          : expense.splitGroupId,
-      bankAccountId: expense.bankAccountId,
-      walletId: updates.containsKey('account_id')
-          ? updates['account_id'] as String?
-          : expense.walletId,
-      accountName: expense.accountName,
-      accountIcon: expense.accountIcon,
-      accountColor: expense.accountColor,
-      type: expense.type,
-      analyticsClass: analyticsClass,
-      analyticsIsFinal: expense.analyticsIsFinal,
-      analyticsSpendingMultiplier: analyticsSpendingMultiplier,
-      analyticsCountsTowardIncome: analyticsCountsTowardIncome,
-      isRecurring: updates['is_recurring'] as bool? ?? expense.isRecurring,
-      recurrenceRuleJson: updatedRecurrenceRuleJson,
-      clientRecordId: expense.clientRecordId,
-      clientMutationId: expense.clientMutationId,
-      idempotencyKey: expense.idempotencyKey,
-    );
   }
 
   /// Apply optimistic update to the analytics provider state
