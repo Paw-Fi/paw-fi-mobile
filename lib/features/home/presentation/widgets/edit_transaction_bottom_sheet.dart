@@ -206,14 +206,18 @@ class _EditTransactionBottomSheetState
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 5),
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
                             decoration: BoxDecoration(
-                              color:
-                                  colorScheme.onSurface.withValues(alpha: 0.04),
+                              color: colorScheme.onSurface.withValues(
+                                alpha: 0.04,
+                              ),
                               borderRadius: BorderRadius.circular(100),
                               border: Border.all(
-                                color:
-                                    colorScheme.outline.withValues(alpha: 0.08),
+                                color: colorScheme.outline.withValues(
+                                  alpha: 0.08,
+                                ),
                                 width: 1,
                               ),
                             ),
@@ -272,14 +276,16 @@ class _EditTransactionBottomSheetState
             absorbing: isAmount,
             child: TextField(
               controller: _controller,
-              autofocus: widget.field != EditField.date &&
+              autofocus:
+                  widget.field != EditField.date &&
                   widget.field != EditField.time &&
                   widget.field != EditField.currency,
               maxLines: widget.field == EditField.description ? 3 : 1,
               inputFormatters: widget.field == EditField.amount
                   ? [
                       FilteringTextInputFormatter.allow(
-                          RegExp(r'^\d+\.?\d{0,2}'))
+                        RegExp(r'^\d+\.?\d{0,2}'),
+                      ),
                     ]
                   : null,
               style: TextStyle(
@@ -309,10 +315,9 @@ class _EditTransactionBottomSheetState
   Widget _buildCategoryPicker(ColorScheme colorScheme) {
     final isIncome =
         (widget.expense.type ?? 'expense').toLowerCase() == 'income';
-    final lists = ref.watch(userCategoryListsProvider).maybeWhen(
-          data: (value) => value,
-          orElse: () => null,
-        );
+    final lists = ref
+        .watch(userCategoryListsProvider)
+        .maybeWhen(data: (value) => value, orElse: () => null);
 
     final baseCategories = isIncome
         ? (lists?.incomeCategories ?? getIncomeCategories())
@@ -330,8 +335,9 @@ class _EditTransactionBottomSheetState
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        backgroundColor:
-            Theme.of(context).colorScheme.surface.withValues(alpha: 0.0),
+        backgroundColor: Theme.of(
+          context,
+        ).colorScheme.surface.withValues(alpha: 0.0),
         builder: (sheetContext) {
           return CategoryPickerBottomSheet(
             allCategories: categories,
@@ -448,16 +454,17 @@ class _EditTransactionBottomSheetState
             ),
             child: Row(
               children: [
-                Icon(Icons.calendar_today,
-                    color: colorScheme.foreground, size: 20),
+                Icon(
+                  Icons.calendar_today,
+                  color: colorScheme.foreground,
+                  size: 20,
+                ),
                 const SizedBox(width: 12),
                 Text(
-                  DateFormat('EEEE, MMMM d, yyyy')
-                      .format(_selectedDate ?? DateTime.now()),
-                  style: TextStyle(
-                    color: colorScheme.foreground,
-                    fontSize: 16,
-                  ),
+                  DateFormat(
+                    'EEEE, MMMM d, yyyy',
+                  ).format(_selectedDate ?? DateTime.now()),
+                  style: TextStyle(color: colorScheme.foreground, fontSize: 16),
                 ),
               ],
             ),
@@ -507,16 +514,16 @@ class _EditTransactionBottomSheetState
             ),
             child: Row(
               children: [
-                Icon(Icons.access_time,
-                    color: colorScheme.foreground, size: 20),
+                Icon(
+                  Icons.access_time,
+                  color: colorScheme.foreground,
+                  size: 20,
+                ),
                 const SizedBox(width: 12),
                 Text(
                   _selectedTime?.format(context) ??
                       TimeOfDay.now().format(context),
-                  style: TextStyle(
-                    color: colorScheme.foreground,
-                    fontSize: 16,
-                  ),
+                  style: TextStyle(color: colorScheme.foreground, fontSize: 16),
                 ),
               ],
             ),
@@ -565,8 +572,11 @@ class _EditTransactionBottomSheetState
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: _selectedCurrency,
-              icon: Icon(Icons.keyboard_arrow_down,
-                  size: 20, color: colorScheme.mutedForeground),
+              icon: Icon(
+                Icons.keyboard_arrow_down,
+                size: 20,
+                color: colorScheme.mutedForeground,
+              ),
               isExpanded: true,
               dropdownColor: colorScheme.card,
               style: TextStyle(color: colorScheme.foreground, fontSize: 15),
@@ -593,8 +603,10 @@ class _EditTransactionBottomSheetState
                               flagPath,
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => Center(
-                                child: Text(symbol,
-                                    style: const TextStyle(fontSize: 11)),
+                                child: Text(
+                                  symbol,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
                               ),
                             ),
                           ),
@@ -633,8 +645,10 @@ class _EditTransactionBottomSheetState
                               flagPath,
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => Center(
-                                child: Text(symbol,
-                                    style: const TextStyle(fontSize: 12)),
+                                child: Text(
+                                  symbol,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
                               ),
                             ),
                           ),
@@ -649,8 +663,10 @@ class _EditTransactionBottomSheetState
                             color: colorScheme.muted.withValues(alpha: 0.3),
                           ),
                           child: Center(
-                            child: Text(symbol,
-                                style: const TextStyle(fontSize: 12)),
+                            child: Text(
+                              symbol,
+                              style: const TextStyle(fontSize: 12),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -713,12 +729,13 @@ class _EditTransactionBottomSheetState
         widget.field == EditField.currency && updates.containsKey('currency');
     final newCurrency = updates['currency'] as String?;
 
-    final result =
-        await ref.read(transactionEditProvider.notifier).updateExpense(
-              widget.expenseId,
-              updates,
-              originalExpense: widget.expense,
-            );
+    final result = await ref
+        .read(transactionEditProvider.notifier)
+        .updateExpense(
+          widget.expenseId,
+          updates,
+          originalExpense: widget.expense,
+        );
     if (!mounted || !toastContext.mounted) return;
 
     if (result == TransactionEditResult.failed) {
@@ -736,9 +753,9 @@ class _EditTransactionBottomSheetState
       AppToast.info(toastContext, toastContext.l10n.pending);
     } else {
       AppToast.success(toastContext, '${_getLabel()} updated successfully');
-      if (shouldShowCurrencyNotification && newCurrency != null) {
-        await _showCurrencyChangeNotification(newCurrency);
-      }
+    }
+    if (shouldShowCurrencyNotification && newCurrency != null) {
+      await _showCurrencyChangeNotification(newCurrency);
     }
   }
 
@@ -934,10 +951,12 @@ class _EditTransactionBottomSheetState
         break;
 
       case EditField.date:
-        final newDateStr =
-            DateFormat('yyyy-MM-dd').format(toLocalTime(_selectedDate!));
-        final oldDateStr =
-            DateFormat('yyyy-MM-dd').format(toLocalTime(widget.expense.date));
+        final newDateStr = DateFormat(
+          'yyyy-MM-dd',
+        ).format(toLocalTime(_selectedDate!));
+        final oldDateStr = DateFormat(
+          'yyyy-MM-dd',
+        ).format(toLocalTime(widget.expense.date));
         if (newDateStr != oldDateStr) {
           updates['date'] = newDateStr;
         }
@@ -956,8 +975,9 @@ class _EditTransactionBottomSheetState
             newTime.hour,
             newTime.minute,
           );
-          updates['created_at'] =
-              updatedLocalDateTime.toUtc().toIso8601String();
+          updates['created_at'] = updatedLocalDateTime
+              .toUtc()
+              .toIso8601String();
         }
         break;
 

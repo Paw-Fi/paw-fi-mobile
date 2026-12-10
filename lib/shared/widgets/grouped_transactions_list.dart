@@ -18,18 +18,15 @@ import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 typedef OnTransactionTap = void Function(ExpenseEntry expense);
 
 /// Callback signature for building a custom transaction row
-typedef TransactionItemBuilder = Widget Function(
-  BuildContext context,
-  ExpenseEntry expense,
-  bool isFirst,
-  bool isLast,
-);
+typedef TransactionItemBuilder =
+    Widget Function(
+      BuildContext context,
+      ExpenseEntry expense,
+      bool isFirst,
+      bool isLast,
+    );
 
-enum GroupedTransactionRenderItemType {
-  monthHeader,
-  dayHeader,
-  entry,
-}
+enum GroupedTransactionRenderItemType { monthHeader, dayHeader, entry }
 
 class GroupedTransactionRenderItem {
   final GroupedTransactionRenderItemType type;
@@ -51,30 +48,30 @@ class GroupedTransactionRenderItem {
   });
 
   GroupedTransactionRenderItem.monthHeader(MonthTransactionGroup group)
-      : this._(
-          type: GroupedTransactionRenderItemType.monthHeader,
-          key: 'month:${group.monthStart.year}-${group.monthStart.month}',
-          monthGroup: group,
-        );
+    : this._(
+        type: GroupedTransactionRenderItemType.monthHeader,
+        key: 'month:${group.monthStart.year}-${group.monthStart.month}',
+        monthGroup: group,
+      );
 
   GroupedTransactionRenderItem.dayHeader(DayTransactionGroup group)
-      : this._(
-          type: GroupedTransactionRenderItemType.dayHeader,
-          key: 'day:${group.date.year}-${group.date.month}-${group.date.day}',
-          dayGroup: group,
-        );
+    : this._(
+        type: GroupedTransactionRenderItemType.dayHeader,
+        key: 'day:${group.date.year}-${group.date.month}-${group.date.day}',
+        dayGroup: group,
+      );
 
   GroupedTransactionRenderItem.entry({
     required ExpenseEntry expense,
     required bool isFirst,
     required bool isLast,
   }) : this._(
-          type: GroupedTransactionRenderItemType.entry,
-          key: 'entry:${expense.id}',
-          expense: expense,
-          isFirst: isFirst,
-          isLast: isLast,
-        );
+         type: GroupedTransactionRenderItemType.entry,
+         key: 'entry:${expense.id}',
+         expense: expense,
+         isFirst: isFirst,
+         isLast: isLast,
+       );
 
   bool get isMonthHeader =>
       type == GroupedTransactionRenderItemType.monthHeader;
@@ -82,8 +79,9 @@ class GroupedTransactionRenderItem {
 }
 
 List<GroupedTransactionRenderItem> buildGroupedTransactionRenderItems(
-    List<ExpenseEntry> transactions,
-    {int financialMonthStartDay = 1}) {
+  List<ExpenseEntry> transactions, {
+  int financialMonthStartDay = 1,
+}) {
   if (transactions.isEmpty) {
     return const <GroupedTransactionRenderItem>[];
   }
@@ -269,18 +267,10 @@ class GroupedTransactionsList extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: listItems.map((item) {
           if (item.isMonthHeader) {
-            return _buildMonthHeader(
-              context,
-              item.monthGroup!,
-              colorScheme,
-            );
+            return _buildMonthHeader(context, item.monthGroup!, colorScheme);
           }
           if (item.isDayHeader) {
-            return _buildDayHeader(
-              context,
-              item.dayGroup!,
-              colorScheme,
-            );
+            return _buildDayHeader(context, item.dayGroup!, colorScheme);
           }
           final rowExpense = rowDisplayTransactionsById == null
               ? item.expense!
@@ -425,7 +415,11 @@ class GroupedTransactionsList extends StatelessWidget {
       final horizontalPadding = useHorizontalPadding ? 16.0 : 0.0;
       return Container(
         margin: EdgeInsets.fromLTRB(
-            horizontalPadding, 0, horizontalPadding, isLast ? 16 : 0),
+          horizontalPadding,
+          0,
+          horizontalPadding,
+          isLast ? 16 : 0,
+        ),
         clipBehavior: Clip.hardEdge,
         decoration: BoxDecoration(
           color: cardColor,
@@ -438,7 +432,7 @@ class GroupedTransactionsList extends StatelessWidget {
                     blurRadius: 32,
                     offset: const Offset(0, 8),
                     spreadRadius: -4,
-                  )
+                  ),
                 ],
         ),
         child: itemBuilder!(context, expense, isFirst, isLast),
@@ -461,7 +455,7 @@ class GroupedTransactionsList extends StatelessWidget {
                   blurRadius: 32,
                   offset: const Offset(0, 8),
                   spreadRadius: -4,
-                )
+                ),
               ],
       ),
       child: Material(
@@ -477,12 +471,17 @@ class GroupedTransactionsList extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 0,
+                ),
                 child: TransactionListTile(
+                  transactionId: expense.id,
                   category: expense.category ?? 'uncategorized',
                   title: getCategoryTranslation(
-                      context, expense.category ?? 'uncategorized'),
+                    context,
+                    expense.category ?? 'uncategorized',
+                  ),
                   description: expense.rawText,
                   date: expense.date,
                   amount: expense.amount,
@@ -516,7 +515,8 @@ class GroupedTransactionsList extends StatelessWidget {
         ),
       ),
     );
-    final canDelete = onTransactionDelete != null &&
+    final canDelete =
+        onTransactionDelete != null &&
         (canDeleteTransaction?.call(expense) ?? true);
     if (!canDelete) return card;
 
@@ -664,10 +664,7 @@ class SliverGroupedTransactionsList extends StatelessWidget {
       return list;
     }
 
-    return SliverPadding(
-      padding: padding,
-      sliver: list,
-    );
+    return SliverPadding(padding: padding, sliver: list);
   }
 
   Widget _withBackground(Widget child) {
@@ -824,7 +821,7 @@ class SliverGroupedTransactionsList extends StatelessWidget {
                     blurRadius: 32,
                     offset: const Offset(0, 8),
                     spreadRadius: -4,
-                  )
+                  ),
                 ],
         ),
         child: itemBuilder!(context, expense, isFirst, isLast),
@@ -853,7 +850,7 @@ class SliverGroupedTransactionsList extends StatelessWidget {
                   blurRadius: 32,
                   offset: const Offset(0, 8),
                   spreadRadius: -4,
-                )
+                ),
               ],
       ),
       child: Material(
@@ -869,12 +866,17 @@ class SliverGroupedTransactionsList extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 0,
+                ),
                 child: TransactionListTile(
+                  transactionId: expense.id,
                   category: expense.category ?? 'uncategorized',
                   title: getCategoryTranslation(
-                      context, expense.category ?? 'uncategorized'),
+                    context,
+                    expense.category ?? 'uncategorized',
+                  ),
                   description: expense.rawText,
                   date: expense.date,
                   amount: expense.amount,
@@ -907,7 +909,8 @@ class SliverGroupedTransactionsList extends StatelessWidget {
         ),
       ),
     );
-    final canDelete = onTransactionDelete != null &&
+    final canDelete =
+        onTransactionDelete != null &&
         (canDeleteTransaction?.call(expense) ?? true);
     if (!canDelete) return card;
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
@@ -42,6 +43,7 @@ class TransactionListTile extends StatelessWidget {
   final String? merchantStructuredName;
   final String? merchantName;
   final bool useCustomCategoryStyleOverrides;
+  final String? transactionId;
 
   const TransactionListTile({
     super.key,
@@ -70,6 +72,7 @@ class TransactionListTile extends StatelessWidget {
     this.merchantName,
     this.useCustomCategoryStyleOverrides = true,
     this.useLocalizedAmount = false,
+    this.transactionId,
   });
 
   String? _formatDate(BuildContext context, DateTime date) {
@@ -95,35 +98,57 @@ class TransactionListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final explicitCurrencyFlag = showCurrencyFlag;
-    if (explicitCurrencyFlag != null) {
-      return _buildContent(context, explicitCurrencyFlag);
+    final id = transactionId;
+    if (explicitCurrencyFlag != null && id == null) {
+      return _buildContent(context, explicitCurrencyFlag, false);
     }
 
     return Consumer(
       builder: (context, ref, _) {
-        final shouldShowCurrencyFlag = ref.watch(
-          homeFilterProvider.select(
-            (state) => (state.normalizedSelectedCurrencies?.length ?? 0) > 1,
-          ),
-        );
-        return _buildContent(context, shouldShowCurrencyFlag);
+        final shouldShowCurrencyFlag =
+            explicitCurrencyFlag ??
+            ref.watch<bool>(
+              homeFilterProvider.select(
+                (state) =>
+                    (state.normalizedSelectedCurrencies?.length ?? 0) > 1,
+              ),
+            );
+        final hasPendingEdit =
+            id != null &&
+            ref.watch(
+              pendingOrdinaryTransactionEditIdsProvider.select(
+                (ids) => ids.valueOrNull?.contains(id) ?? false,
+              ),
+            );
+        return _buildContent(context, shouldShowCurrencyFlag, hasPendingEdit);
       },
     );
   }
 
-  Widget _buildContent(BuildContext context, bool shouldShowCurrencyFlag) {
+  Widget _buildContent(
+    BuildContext context,
+    bool shouldShowCurrencyFlag,
+    bool hasPendingEdit,
+  ) {
     if (!useCustomCategoryStyleOverrides) {
-      return _buildStyledContent(context, shouldShowCurrencyFlag);
+      return _buildStyledContent(
+        context,
+        shouldShowCurrencyFlag,
+        hasPendingEdit,
+      );
     }
     return ValueListenableBuilder<Map<String, CustomCategoryStyle>>(
       valueListenable: customCategoryStyleOverridesNotifier,
       builder: (context, _, __) =>
-          _buildStyledContent(context, shouldShowCurrencyFlag),
+          _buildStyledContent(context, shouldShowCurrencyFlag, hasPendingEdit),
     );
   }
 
   Widget _buildStyledContent(
-      BuildContext context, bool shouldShowCurrencyFlag) {
+    BuildContext context,
+    bool shouldShowCurrencyFlag,
+    bool hasPendingEdit,
+  ) {
     final colorScheme = Theme.of(context).colorScheme;
     final sign = isIncome ? '+' : '-';
     final normalizedAmount = double.parse(formatAmount(amount.abs()));
@@ -178,7 +203,7 @@ class TransactionListTile extends StatelessWidget {
         ),
       );
     }
-    if (showPendingChip) {
+    if (showPendingChip || hasPendingEdit) {
       chips.add(
         Semantics(
           label: context.l10n.pending,
@@ -189,14 +214,27 @@ class TransactionListTile extends StatelessWidget {
               color: colorScheme.warningSurface,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Text(
-              context.l10n.pending,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.warning,
-                letterSpacing: 0.2,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hasPendingEdit) ...[
+                  Icon(
+                    Icons.sync_rounded,
+                    size: 10,
+                    color: colorScheme.warning,
+                  ),
+                  const SizedBox(width: 3),
+                ],
+                Text(
+                  context.l10n.pending,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.warning,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -251,12 +289,10 @@ class TransactionListTile extends StatelessWidget {
           subtitleNode = Text(
             base,
             maxLines: isLargeText ? 3 : 1,
-            overflow:
-                isLargeText ? TextOverflow.visible : TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
-              color: colorScheme.mutedForeground,
-            ),
+            overflow: isLargeText
+                ? TextOverflow.visible
+                : TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: colorScheme.mutedForeground),
           );
         }
       }
@@ -265,10 +301,7 @@ class TransactionListTile extends StatelessWidget {
         subtitle!,
         maxLines: isLargeText ? 3 : 1,
         overflow: isLargeText ? TextOverflow.visible : TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 13,
-          color: colorScheme.mutedForeground,
-        ),
+        style: TextStyle(fontSize: 13, color: colorScheme.mutedForeground),
       );
     }
 
@@ -289,8 +322,12 @@ class TransactionListTile extends StatelessWidget {
         Text(
           formattedAmount,
           semanticsLabel: useLocalizedAmount
-              ? formatTransactionsAmount(context, nativeAmount, currency,
-                  useCurrencyCode: true)
+              ? formatTransactionsAmount(
+                  context,
+                  nativeAmount,
+                  currency,
+                  useCurrencyCode: true,
+                )
               : null,
           style: TextStyle(
             fontSize: 15,
@@ -353,8 +390,9 @@ class TransactionListTile extends StatelessWidget {
                   if (useLocalizedAmount) ...[
                     const SizedBox(height: 4),
                     Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: amountNode),
+                      alignment: AlignmentDirectional.centerStart,
+                      child: amountNode,
+                    ),
                   ],
                 ],
               ),
@@ -379,16 +417,17 @@ class TransactionListTile extends StatelessWidget {
     if (useLocalizedAmount) {
       final amountWidth = TextPainter.computeMaxIntrinsicWidth(
         text: TextSpan(
-            text: formattedAmount,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+          text: formattedAmount,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+        ),
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
       );
       tile = LayoutBuilder(
         builder: (context, constraints) =>
             isLargeText || amountWidth > constraints.maxWidth * .35
-                ? largeTile
-                : defaultTile,
+            ? largeTile
+            : defaultTile,
       );
     } else {
       tile = MonekoTextScale(
@@ -401,10 +440,7 @@ class TransactionListTile extends StatelessWidget {
 }
 
 class TransactionCurrencyFlagBadge extends StatelessWidget {
-  const TransactionCurrencyFlagBadge({
-    super.key,
-    required this.currencyCode,
-  });
+  const TransactionCurrencyFlagBadge({super.key, required this.currencyCode});
 
   final String currencyCode;
 
@@ -460,6 +496,7 @@ Widget buildExpenseTransactionTile({
   return Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16.0),
     child: TransactionListTile(
+      transactionId: expense?.id,
       onTap: onTap,
       category: effectiveCategory,
       categoryIconKey: expense?.categoryIconKey,
@@ -472,7 +509,8 @@ Widget buildExpenseTransactionTile({
       trailingWidget: trailingWidget,
       dense: dense,
       showYouLabel: showYouLabel,
-      showRecurringChip: showRecurringChip ??
+      showRecurringChip:
+          showRecurringChip ??
           (expense != null && shouldShowRecurringChipForExpense(expense)),
       showPendingChip: showPendingChip ?? expense?.isProviderPending ?? false,
       merchantId: expense?.merchantId,

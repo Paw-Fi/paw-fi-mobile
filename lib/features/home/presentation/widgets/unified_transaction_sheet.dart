@@ -83,10 +83,7 @@ import 'package:moneko/features/home/presentation/pages/merchant_bulk_update_pag
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 
 /// Format date with relative terms
-String _formatRelativeDate(
-  DateTime date,
-  BuildContext context,
-) {
+String _formatRelativeDate(DateTime date, BuildContext context) {
   final now = DateTime.now().toLocal();
   final today = DateTime(now.year, now.month, now.day);
   final yesterday = today.subtract(const Duration(days: 1));
@@ -149,8 +146,10 @@ Future<bool?> showUnifiedTransactionSheet(
   UserContact? contact,
   String? localImagePath,
 }) {
-  assert(existingExpense != null || newExpense != null,
-      'Must provide either existingExpense or newExpense');
+  assert(
+    existingExpense != null || newExpense != null,
+    'Must provide either existingExpense or newExpense',
+  );
 
   return showModalBottomSheet<bool>(
     context: context,
@@ -284,8 +283,9 @@ class _UnifiedTransactionSheetV2State
       return;
     }
     final lists = ref.read(userCategoryListsProvider).valueOrNull;
-    final allowed =
-        current.isIncome ? lists?.incomeCategories : lists?.expenseCategories;
+    final allowed = current.isIncome
+        ? lists?.incomeCategories
+        : lists?.expenseCategories;
     if (allowed != null && !allowed.contains(remembered)) return;
     _prefilledCategory = remembered;
     ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
@@ -303,7 +303,8 @@ class _UnifiedTransactionSheetV2State
   DateTime _toTransactionWallTime(DateTime utcOrLocalInstant) =>
       toEffectiveWallTime(
         utcOrLocalInstant: utcOrLocalInstant,
-        preferredTimezone: widget.contact?.preferredTimezone ??
+        preferredTimezone:
+            widget.contact?.preferredTimezone ??
             ref.read(analyticsProvider).contact?.preferredTimezone,
       );
 
@@ -326,8 +327,9 @@ class _UnifiedTransactionSheetV2State
 
     // Initialize time from existing expense or now
     if (widget.existingExpense != null) {
-      final dateTime =
-          _toTransactionWallTime(widget.existingExpense!.createdAt);
+      final dateTime = _toTransactionWallTime(
+        widget.existingExpense!.createdAt,
+      );
       _selectedTime = TimeOfDay(hour: dateTime.hour, minute: dateTime.minute);
       _selectedTimeSecond = dateTime.second;
 
@@ -700,7 +702,9 @@ class _UnifiedTransactionSheetV2State
     return context.l10n.iSpentAmountOnCategory(
       currencySymbol,
       formatLocalizedNumber(
-          context, double.parse(displayAmount.toStringAsFixed(2))),
+        context,
+        double.parse(displayAmount.toStringAsFixed(2)),
+      ),
       displayCategory,
     );
   }
@@ -766,12 +770,16 @@ class _UnifiedTransactionSheetV2State
       case ActiveWalletType.personal:
         return context.l10n.personalScope;
       case ActiveWalletType.portfolio:
-        final household =
-            _findHousehold(households, _selectedAccountHouseholdId);
+        final household = _findHousehold(
+          households,
+          _selectedAccountHouseholdId,
+        );
         return household?.name ?? context.l10n.privateSpace;
       case ActiveWalletType.household:
-        final household =
-            _findHousehold(households, _selectedAccountHouseholdId);
+        final household = _findHousehold(
+          households,
+          _selectedAccountHouseholdId,
+        );
         return household?.name ?? context.l10n.tapToSet;
     }
   }
@@ -803,7 +811,8 @@ class _UnifiedTransactionSheetV2State
       case ActiveWalletType.personal:
         return const _AccountTarget(householdId: null, isPortfolio: false);
       case ActiveWalletType.portfolio:
-        final fallbackPortfolioId = _selectedAccountHouseholdId ??
+        final fallbackPortfolioId =
+            _selectedAccountHouseholdId ??
             existingHouseholdId ??
             householdScope.activeAccountHouseholdId;
         if (fallbackPortfolioId == null ||
@@ -811,9 +820,12 @@ class _UnifiedTransactionSheetV2State
           return const _AccountTarget(householdId: null, isPortfolio: false);
         }
         return _AccountTarget(
-            householdId: fallbackPortfolioId, isPortfolio: true);
+          householdId: fallbackPortfolioId,
+          isPortfolio: true,
+        );
       case ActiveWalletType.household:
-        final fallbackHouseholdId = _selectedAccountHouseholdId ??
+        final fallbackHouseholdId =
+            _selectedAccountHouseholdId ??
             selectedSharingId ??
             existingHouseholdId;
         if (fallbackHouseholdId == null ||
@@ -1009,9 +1021,8 @@ class _UnifiedTransactionSheetV2State
           localImagePath: localImagePath,
           imageUrl: receiptImageUrl,
           onReplacePhoto: isExistingExpense
-              ? (pickerContext) => _selectReceiptPhoto(
-                    pickerContext: pickerContext,
-                  )
+              ? (pickerContext) =>
+                    _selectReceiptPhoto(pickerContext: pickerContext)
               : null,
         ),
       ),
@@ -1045,40 +1056,46 @@ class _UnifiedTransactionSheetV2State
     final selectedHouseholdState = ref.watch(selectedHouseholdProvider);
     final accountTarget = _resolveAccountTarget();
     final transactionCurrency = currency.trim().toUpperCase();
-    final scopedAccountsAsync =
-        ref.watch(walletsByCurrencyStateProvider(WalletsCurrencyQuery(
-      householdId: accountTarget.householdId,
-      currency: transactionCurrency,
-    )));
+    final scopedAccountsAsync = ref.watch(
+      walletsByCurrencyStateProvider(
+        WalletsCurrencyQuery(
+          householdId: accountTarget.householdId,
+          currency: transactionCurrency,
+        ),
+      ),
+    );
     final scopedAccounts =
-        (scopedAccountsAsync.valueOrNull ?? const <WalletEntity>[])
-            .toList(growable: false);
+        (scopedAccountsAsync.valueOrNull ?? const <WalletEntity>[]).toList(
+          growable: false,
+        );
     _syncSelectedFinancialAccountWithScope(scopedAccounts);
 
     // For new expenses, use pending expense provider
-    final pendingExpense =
-        isNewExpense ? ref.watch(pendingExpenseProvider) : null;
+    final pendingExpense = isNewExpense
+        ? ref.watch(pendingExpenseProvider)
+        : null;
 
-    final userCategoryLists = ref.watch(userCategoryListsProvider).maybeWhen(
-          data: (value) => value,
-          orElse: () => null,
-        );
+    final userCategoryLists = ref
+        .watch(userCategoryListsProvider)
+        .maybeWhen(data: (value) => value, orElse: () => null);
 
     // Use pending expense if available (for new expenses only), otherwise use local/initial
-    final displayAmount =
-        isNewExpense && pendingExpense != null ? pendingExpense.amount : amount;
+    final displayAmount = isNewExpense && pendingExpense != null
+        ? pendingExpense.amount
+        : amount;
     final displayCategory = isNewExpense && pendingExpense != null
         ? pendingExpense.category
         : category;
-    final displayDate =
-        isNewExpense && pendingExpense != null ? pendingExpense.date : date;
+    final displayDate = isNewExpense && pendingExpense != null
+        ? pendingExpense.date
+        : date;
     final displayDescription = isNewExpense && pendingExpense != null
         ? pendingExpense.description
         : description;
     final displayMerchant = isNewExpense && pendingExpense != null
         ? (pendingExpense.merchant?.trim().isNotEmpty == true
-            ? pendingExpense.merchant
-            : pendingExpense.merchantStructuredName)
+              ? pendingExpense.merchant
+              : pendingExpense.merchantStructuredName)
         : merchantDisplayName;
     final displayBreakdown = isNewExpense
         ? (pendingExpense?.breakdown ?? widget.newExpense?.breakdown)
@@ -1132,13 +1149,17 @@ class _UnifiedTransactionSheetV2State
     );
 
     final categoryColor = getCategoryColor(displayCategory, context);
-    final gradientColors =
-        AppTheme.pocketDetailsGradient(categoryColor, colorScheme);
+    final gradientColors = AppTheme.pocketDetailsGradient(
+      categoryColor,
+      colorScheme,
+    );
     final isBackgroundLight = gradientColors.first.computeLuminance() > 0.5;
-    final textColor =
-        isBackgroundLight ? AppTheme.lightForeground : AppTheme.darkForeground;
+    final textColor = isBackgroundLight
+        ? AppTheme.lightForeground
+        : AppTheme.darkForeground;
     final secondaryTextColor = textColor.withValues(alpha: 0.7);
-    final hasResolvableMerchantLogo = buildMerchantLogoUrl(
+    final hasResolvableMerchantLogo =
+        buildMerchantLogoUrl(
           logoUrl: merchantLogoUrl,
           merchantId: merchantId,
           domain: merchantDomain,
@@ -1159,7 +1180,8 @@ class _UnifiedTransactionSheetV2State
       child: Scaffold(
         backgroundColor: colorScheme.surface.withValues(alpha: 0.0),
         body: PopScope(
-          canPop: !_isSaving &&
+          canPop:
+              !_isSaving &&
               !_isDeleting &&
               (!_hasUnsavedChanges || _allowCloseWithUnsavedChanges),
           onPopInvokedWithResult: (didPop, _) {
@@ -1183,12 +1205,14 @@ class _UnifiedTransactionSheetV2State
               ),
               CustomScrollView(
                 physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics()),
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
                 slivers: [
                   MonekoSheetSliverAppBar(
                     expandedHeight: 280,
-                    onClose:
-                        _isSaving || _isDeleting ? null : _requestCloseSheet,
+                    onClose: _isSaving || _isDeleting
+                        ? null
+                        : _requestCloseSheet,
                     onConfirm: _handleSave,
                     isConfirmLoading: _isSaving,
                     flexibleSpace: FlexibleSpaceBar(
@@ -1228,10 +1252,12 @@ class _UnifiedTransactionSheetV2State
                                       behavior: HitTestBehavior.opaque,
                                       onTap: () {
                                         if (hasResolvableMerchantLogo) {
-                                          unawaited(_handleEditMerchant(
-                                            displayMerchant,
-                                            isIncomeMode,
-                                          ));
+                                          unawaited(
+                                            _handleEditMerchant(
+                                              displayMerchant,
+                                              isIncomeMode,
+                                            ),
+                                          );
                                         } else {
                                           _handleEditCategory(
                                             displayCategory,
@@ -1298,23 +1324,25 @@ class _UnifiedTransactionSheetV2State
                               ),
                               AnimatedSwitcher(
                                 duration: const Duration(milliseconds: 200),
-                                child: widget.existingExpense
-                                            ?.isProviderPending ==
+                                child:
+                                    widget.existingExpense?.isProviderPending ==
                                         true
                                     ? Semantics(
                                         label: context.l10n.pending,
                                         child: Container(
                                           key: const ValueKey('pending'),
-                                          margin:
-                                              const EdgeInsets.only(top: 10),
+                                          margin: const EdgeInsets.only(
+                                            top: 10,
+                                          ),
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 10,
                                             vertical: 4,
                                           ),
                                           decoration: BoxDecoration(
                                             color: colorScheme.warningSurface,
-                                            borderRadius:
-                                                BorderRadius.circular(999),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
                                             border: Border.all(
                                               color: colorScheme.warningBorder,
                                             ),
@@ -1360,7 +1388,9 @@ class _UnifiedTransactionSheetV2State
                                   label: context.l10n.category,
                                   value: _getLocalizedCategory(displayCategory),
                                   onTap: () => _handleEditCategory(
-                                      displayCategory, userCategoryLists),
+                                    displayCategory,
+                                    userCategoryLists,
+                                  ),
                                   isFirst: true,
                                 ),
                                 _buildDivider(colorScheme),
@@ -1370,13 +1400,15 @@ class _UnifiedTransactionSheetV2State
                                       : context.l10n.merchant,
                                   value:
                                       displayMerchant?.trim().isNotEmpty == true
-                                          ? displayMerchant!.trim()
-                                          : context.l10n.tapToSet,
+                                      ? displayMerchant!.trim()
+                                      : context.l10n.tapToSet,
                                   onTap: () => _handleEditMerchant(
-                                      displayMerchant, isIncomeMode),
+                                    displayMerchant,
+                                    isIncomeMode,
+                                  ),
                                   isValuePlaceholder:
                                       displayMerchant?.trim().isNotEmpty !=
-                                          true,
+                                      true,
                                 ),
                                 _buildDivider(colorScheme),
                                 MonekoDisclosureRow(
@@ -1387,14 +1419,18 @@ class _UnifiedTransactionSheetV2State
                                 _buildDivider(colorScheme),
                                 MonekoDisclosureRow(
                                   label: context.l10n.date,
-                                  value: DateFormat.yMMMMd(
-                                    intlSafeLocaleName(
-                                        Localizations.localeOf(context)),
-                                  ).format(DateTime(
-                                    displayDate.year,
-                                    displayDate.month,
-                                    displayDate.day,
-                                  )),
+                                  value:
+                                      DateFormat.yMMMMd(
+                                        intlSafeLocaleName(
+                                          Localizations.localeOf(context),
+                                        ),
+                                      ).format(
+                                        DateTime(
+                                          displayDate.year,
+                                          displayDate.month,
+                                          displayDate.day,
+                                        ),
+                                      ),
                                   onTap: () => _handleEditDate(displayDate),
                                 ),
                                 _buildDivider(colorScheme),
@@ -1418,7 +1454,9 @@ class _UnifiedTransactionSheetV2State
                               borderRadius: BorderRadius.circular(12),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 16.0, vertical: 12.0),
+                                  horizontal: 16.0,
+                                  vertical: 12.0,
+                                ),
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -1445,10 +1483,11 @@ class _UnifiedTransactionSheetV2State
                                         style: TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w400,
-                                          color: (displayDescription?.isEmpty ??
+                                          color:
+                                              (displayDescription?.isEmpty ??
                                                   true)
                                               ? colorScheme.onSurface
-                                                  .withValues(alpha: 0.3)
+                                                    .withValues(alpha: 0.3)
                                               : colorScheme.onSurface,
                                         ),
                                       ),
@@ -1476,10 +1515,12 @@ class _UnifiedTransactionSheetV2State
                             localImagePath: isNewExpense
                                 ? effectiveImagePath
                                 : _localImagePath ??
-                                    widget
-                                        .existingExpense?.localReceiptImagePath,
-                            receiptImageUrl:
-                                isNewExpense ? null : receiptImageUrl,
+                                      widget
+                                          .existingExpense
+                                          ?.localReceiptImagePath,
+                            receiptImageUrl: isNewExpense
+                                ? null
+                                : receiptImageUrl,
                             onAddPhoto: effectiveImagePath == null
                                 ? _handleAddPhoto
                                 : null,
@@ -1492,15 +1533,17 @@ class _UnifiedTransactionSheetV2State
                             DestructiveAdaptiveButton(
                               onPressed: _isDeleting ? null : _handleDelete,
                               isLoading: _isDeleting,
-                              child: Text(isIncomeMode
-                                  ? context.l10n.deleteIncome
-                                  : context.l10n.deleteExpense),
+                              child: Text(
+                                isIncomeMode
+                                    ? context.l10n.deleteIncome
+                                    : context.l10n.deleteExpense,
+                              ),
                             ),
 
                           // Bottom spacer for scroll
                           SizedBox(
-                              height:
-                                  MediaQuery.of(context).padding.bottom + 20),
+                            height: MediaQuery.of(context).padding.bottom + 20,
+                          ),
                         ],
                       ),
                     ),
@@ -1656,10 +1699,7 @@ class _UnifiedTransactionSheetV2State
             value: scopedAccountsAsync.when(
               data: (_) => scopedAccounts.isEmpty
                   ? context.l10n.noWallet
-                  : _selectedFinancialAccountLabel(
-                      context,
-                      scopedAccounts,
-                    ),
+                  : _selectedFinancialAccountLabel(context, scopedAccounts),
               loading: () => context.l10n.loading,
               error: (_, __) => context.l10n.tapToSet,
             ),
@@ -1707,7 +1747,8 @@ class _UnifiedTransactionSheetV2State
   Future<void> _handleEditFinancialAccount(List<WalletEntity> accounts) async {
     if (accounts.isEmpty) return;
 
-    final initialId = _selectedFinancialAccountId ??
+    final initialId =
+        _selectedFinancialAccountId ??
         _resolveDefaultFinancialAccountId(accounts);
     final initial = accounts.firstWhere(
       (account) => account.id == initialId,
@@ -1734,7 +1775,8 @@ class _UnifiedTransactionSheetV2State
       if (accounts.isEmpty) return null;
 
       final currentId = _selectedFinancialAccountId;
-      final currentExists = currentId != null &&
+      final currentExists =
+          currentId != null &&
           accounts.any((account) => account.id == currentId);
 
       if (isExistingExpense) {
@@ -1774,8 +1816,9 @@ class _UnifiedTransactionSheetV2State
     SelectedHouseholdState selectedHouseholdState,
     bool isIncomeMode,
   ) {
-    final householdList =
-        households.where((h) => !h.isPortfolio).toList(growable: false);
+    final householdList = households
+        .where((h) => !h.isPortfolio)
+        .toList(growable: false);
 
     if (householdList.isEmpty) {
       if (_selectedAccountType == ActiveWalletType.household) {
@@ -1795,7 +1838,8 @@ class _UnifiedTransactionSheetV2State
       return const SizedBox();
     }
     // Auto-select household only if no valid selection exists.
-    final hasValidSelection = selectedHousehold != null &&
+    final hasValidSelection =
+        selectedHousehold != null &&
         householdList.any((h) => h.id == selectedHousehold);
 
     if (_isSharedWithHousehold &&
@@ -1804,14 +1848,13 @@ class _UnifiedTransactionSheetV2State
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         final currentSelection = ref.read(selectedHouseholdForSharingProvider);
-        final isCurrentValid = currentSelection != null &&
+        final isCurrentValid =
+            currentSelection != null &&
             currentSelection.isNotEmpty &&
             householdList.any((h) => h.id == currentSelection);
         if (isCurrentValid) return;
-        final preferredId = _resolveDefaultHouseholdId(
-              householdList,
-              selectedHouseholdState,
-            ) ??
+        final preferredId =
+            _resolveDefaultHouseholdId(householdList, selectedHouseholdState) ??
             householdList.first.id;
         ref.read(selectedHouseholdForSharingProvider.notifier).state =
             preferredId;
@@ -1845,14 +1888,15 @@ class _UnifiedTransactionSheetV2State
                   value: _selectedAccountType == ActiveWalletType.household,
                   onChanged: (value) {
                     if (!value) {
-                      final fallbackType = _lastNonHouseholdAccountType ==
+                      final fallbackType =
+                          _lastNonHouseholdAccountType ==
                               ActiveWalletType.household
                           ? ActiveWalletType.personal
                           : _lastNonHouseholdAccountType;
                       final fallbackId =
                           fallbackType == ActiveWalletType.personal
-                              ? null
-                              : _lastNonHouseholdHouseholdId;
+                          ? null
+                          : _lastNonHouseholdHouseholdId;
                       _applyAccountSelection(
                         _AccountOption(
                           type: fallbackType,
@@ -1866,7 +1910,8 @@ class _UnifiedTransactionSheetV2State
                       return;
                     }
 
-                    final preferredId = _selectedAccountHouseholdId ??
+                    final preferredId =
+                        _selectedAccountHouseholdId ??
                         ref.read(selectedHouseholdForSharingProvider) ??
                         _resolveDefaultHouseholdId(
                           householdList,
@@ -1908,8 +1953,11 @@ class _UnifiedTransactionSheetV2State
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.error_outline,
-                            color: colorScheme.destructive, size: 18),
+                        Icon(
+                          Icons.error_outline,
+                          color: colorScheme.destructive,
+                          size: 18,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -1923,12 +1971,14 @@ class _UnifiedTransactionSheetV2State
                 }
                 final activeHouseholdId =
                     selectedHousehold ?? widget.existingExpense?.householdId;
-                final isPortfolioSelection =
-                    _isPortfolioHousehold(households, activeHouseholdId);
+                final isPortfolioSelection = _isPortfolioHousehold(
+                  households,
+                  activeHouseholdId,
+                );
                 final isSharedSpace =
                     _selectedAccountType == ActiveWalletType.household &&
-                        activeHouseholdId != null &&
-                        !isPortfolioSelection;
+                    activeHouseholdId != null &&
+                    !isPortfolioSelection;
 
                 if (!isSharedSpace) {
                   return const SizedBox();
@@ -1971,10 +2021,12 @@ class _UnifiedTransactionSheetV2State
                   );
                 }
 
-                final pendingExpense =
-                    isNewExpense ? ref.read(pendingExpenseProvider) : null;
+                final pendingExpense = isNewExpense
+                    ? ref.read(pendingExpenseProvider)
+                    : null;
                 final currentAmount = pendingExpense?.amount ?? amount;
-                final isConfirmedUnsplitExistingExpense = isExistingExpense &&
+                final isConfirmedUnsplitExistingExpense =
+                    isExistingExpense &&
                     _hasCheckedSplitGroup &&
                     !_isResolvingExistingSplit &&
                     _effectiveSplitGroupId == null;
@@ -2000,12 +2052,13 @@ class _UnifiedTransactionSheetV2State
                   notYetSplitMessage: isConfirmedUnsplitExistingExpense
                       ? context.l10n.notYetSplitBanner
                       : null,
-                  showSplitEditor: !isConfirmedUnsplitExistingExpense ||
+                  showSplitEditor:
+                      !isConfirmedUnsplitExistingExpense ||
                       _isCreatingSplitForUnsplitExpense,
                   onCreateSplit: isConfirmedUnsplitExistingExpense
                       ? () => setState(
-                            () => _isCreatingSplitForUnsplitExpense = true,
-                          )
+                          () => _isCreatingSplitForUnsplitExpense = true,
+                        )
                       : null,
                   onSplitChanged: (splitType, splits) {
                     setState(() {
@@ -2047,8 +2100,9 @@ class _UnifiedTransactionSheetV2State
 
   // Edit handlers - update local state for both new and existing
   void _handleEditAmount(double currentAmount) async {
-    final pendingExpense =
-        isNewExpense ? ref.read(pendingExpenseProvider) : null;
+    final pendingExpense = isNewExpense
+        ? ref.read(pendingExpenseProvider)
+        : null;
     final isIncomeMode = isNewExpense
         ? (pendingExpense?.isIncome ?? widget.newExpense!.isIncome)
         : ((widget.existingExpense?.type?.toLowerCase() == 'income'));
@@ -2059,24 +2113,27 @@ class _UnifiedTransactionSheetV2State
 
     final displayMerchant = isNewExpense && pendingExpense != null
         ? (pendingExpense.merchant?.trim().isNotEmpty == true
-            ? pendingExpense.merchant
-            : pendingExpense.merchantStructuredName)
+              ? pendingExpense.merchant
+              : pendingExpense.merchantStructuredName)
         : merchantDisplayName;
     final displayDescription = isNewExpense && pendingExpense != null
         ? pendingExpense.description
         : description;
 
-    final effectiveTitle = displayMerchant != null &&
-            displayMerchant.trim().isNotEmpty
+    final effectiveTitle =
+        displayMerchant != null && displayMerchant.trim().isNotEmpty
         ? displayMerchant
         : (displayDescription != null && displayDescription.trim().isNotEmpty
-            ? displayDescription
-            : null);
+              ? displayDescription
+              : null);
 
     final colorScheme = Theme.of(context).colorScheme;
     final categoryColor = getCategoryColor(displayCategory, context);
-    final categoryIcon = buildCategoryIcon(displayCategory,
-        size: 12, savedIconKey: _displayCategoryIconKey);
+    final categoryIcon = buildCategoryIcon(
+      displayCategory,
+      size: 12,
+      savedIconKey: _displayCategoryIconKey,
+    );
     final localizedCategory = _getLocalizedCategory(displayCategory);
 
     final header = Column(
@@ -2190,8 +2247,9 @@ class _UnifiedTransactionSheetV2State
     if (isNewExpense) {
       final current = ref.read(pendingExpenseProvider);
       if (current != null) {
-        ref.read(pendingExpenseProvider.notifier).state =
-            current.copyWith(amount: parsed);
+        ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
+          amount: parsed,
+        );
       }
     } else {
       setState(() {
@@ -2203,14 +2261,16 @@ class _UnifiedTransactionSheetV2State
   String? get _displayCategoryIconKey => isNewExpense
       ? ref.read(pendingExpenseProvider)?.categoryIconKey
       : _editedCategory == null
-          ? widget.existingExpense?.categoryIconKey
-          : _editedCategoryIconKey;
+      ? widget.existingExpense?.categoryIconKey
+      : _editedCategoryIconKey;
 
   void _handleEditCategory(
-      String currentCategory, UserCategoryLists? lists) async {
+    String currentCategory,
+    UserCategoryLists? lists,
+  ) async {
     final isIncomeMode = isNewExpense
         ? (ref.read(pendingExpenseProvider)?.isIncome ??
-            widget.newExpense!.isIncome)
+              widget.newExpense!.isIncome)
         : ((widget.existingExpense?.type?.toLowerCase() == 'income'));
 
     final baseCategories = isIncomeMode
@@ -2238,7 +2298,10 @@ class _UnifiedTransactionSheetV2State
       final current = ref.read(pendingExpenseProvider);
       if (current != null) {
         ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
-            category: next, categoryIconKey: iconKey, clearCategoryIcon: true);
+          category: next,
+          categoryIconKey: iconKey,
+          clearCategoryIcon: true,
+        );
       }
       return;
     }
@@ -2266,8 +2329,10 @@ class _UnifiedTransactionSheetV2State
               children: [
                 // Header with Done button
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     border: Border(
                       bottom: BorderSide(
@@ -2323,8 +2388,9 @@ class _UnifiedTransactionSheetV2State
       if (isNewExpense) {
         final current = ref.read(pendingExpenseProvider);
         if (current != null) {
-          ref.read(pendingExpenseProvider.notifier).state =
-              current.copyWith(date: result);
+          ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
+            date: result,
+          );
         }
       } else {
         setState(() {
@@ -2367,8 +2433,10 @@ class _UnifiedTransactionSheetV2State
               children: [
                 // Header with Done button
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     border: Border(
                       bottom: BorderSide(
@@ -2465,8 +2533,9 @@ class _UnifiedTransactionSheetV2State
               Container(
                 height: 140,
                 decoration: BoxDecoration(
-                  color:
-                      colorScheme.sheetElementBackground.withValues(alpha: 0.5),
+                  color: colorScheme.sheetElementBackground.withValues(
+                    alpha: 0.5,
+                  ),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: colorScheme.outlineVariant.withValues(alpha: 0.3),
@@ -2488,8 +2557,9 @@ class _UnifiedTransactionSheetV2State
                   decoration: InputDecoration(
                     hintText: context.l10n.addANote,
                     hintStyle: TextStyle(
-                      color:
-                          colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                      color: colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.4,
+                      ),
                     ),
                     contentPadding: const EdgeInsets.all(16),
                     border: InputBorder.none,
@@ -2509,8 +2579,9 @@ class _UnifiedTransactionSheetV2State
       if (isNewExpense) {
         final current = ref.read(pendingExpenseProvider);
         if (current != null) {
-          ref.read(pendingExpenseProvider.notifier).state =
-              current.copyWith(description: result);
+          ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
+            description: result,
+          );
           unawaited(_prefillRememberedCategory());
         }
       } else {
@@ -2527,14 +2598,16 @@ class _UnifiedTransactionSheetV2State
   ) async {
     final initialCandidates = isNewExpense
         ? (ref.read(pendingExpenseProvider)?.merchantCandidates ??
-                widget.newExpense?.merchantCandidates ??
-                const <ParsedMerchantCandidate>[])
-            .map((candidate) => MerchantSearchCandidate(
+                  widget.newExpense?.merchantCandidates ??
+                  const <ParsedMerchantCandidate>[])
+              .map(
+                (candidate) => MerchantSearchCandidate(
                   name: candidate.name,
                   domain: candidate.domain,
                   source: 'logo_dev',
-                ))
-            .toList(growable: false)
+                ),
+              )
+              .toList(growable: false)
         : const <MerchantSearchCandidate>[];
     final result = await showMerchantSelectionPage(
       context: context,
@@ -2556,12 +2629,14 @@ class _UnifiedTransactionSheetV2State
           merchantLogoUrl: null,
           merchantStructuredName: result.merchantName,
           merchantAutoResolutionBlocked: result.isCleared,
-          merchantEvidenceDescriptor:
-              result.isCustomText ? null : result.descriptor,
+          merchantEvidenceDescriptor: result.isCustomText
+              ? null
+              : result.descriptor,
           merchantEvidenceAllowsStructuredLearning:
               result.allowsStructuredLearning,
-          merchantCandidates:
-              result.isCleared ? const [] : current.merchantCandidates,
+          merchantCandidates: result.isCleared
+              ? const []
+              : current.merchantCandidates,
         );
         unawaited(_prefillRememberedCategory());
       }
@@ -2574,8 +2649,9 @@ class _UnifiedTransactionSheetV2State
       _editedMerchantId = result.merchantId;
       _editedMerchantDomain = result.merchantDomain;
       _editedMerchantStructuredName = result.merchantName;
-      _editedMerchantEvidenceDescriptor =
-          result.isCustomText ? null : result.descriptor;
+      _editedMerchantEvidenceDescriptor = result.isCustomText
+          ? null
+          : result.descriptor;
       _editedMerchantEvidenceAllowsStructuredLearning =
           result.allowsStructuredLearning;
       _hasEditedMerchantIdentity = true;
@@ -2602,8 +2678,8 @@ class _UnifiedTransactionSheetV2State
         userId: ref.read(authProvider).uid,
         householdId:
             householdScope.activeAccountType == ActiveWalletType.personal
-                ? null
-                : householdScope.activeAccountHouseholdId,
+            ? null
+            : householdScope.activeAccountHouseholdId,
         selectedCurrency: filters.selectedCurrency,
         selectedCurrencies: filters.normalizedSelectedCurrencies,
       ),
@@ -2663,13 +2739,23 @@ class _UnifiedTransactionSheetV2State
               }
               candidates = rawCandidates
                   .whereType<Map>()
-                  .map((item) => Map<String, String>.fromEntries(item.entries
-                      .where((entry) => entry.value is String)
-                      .map((entry) => MapEntry(
-                          entry.key.toString(), entry.value as String))))
-                  .where((item) =>
-                      item['name']?.isNotEmpty == true &&
-                      item['domain']?.isNotEmpty == true)
+                  .map(
+                    (item) => Map<String, String>.fromEntries(
+                      item.entries
+                          .where((entry) => entry.value is String)
+                          .map(
+                            (entry) => MapEntry(
+                              entry.key.toString(),
+                              entry.value as String,
+                            ),
+                          ),
+                    ),
+                  )
+                  .where(
+                    (item) =>
+                        item['name']?.isNotEmpty == true &&
+                        item['domain']?.isNotEmpty == true,
+                  )
                   .toList();
               lastCompletedQuery = query;
               hasSearched = true;
@@ -2694,8 +2780,9 @@ class _UnifiedTransactionSheetV2State
               final response = await Supabase.instance.client.functions.invoke(
                 'merchant-user-search',
                 body: {
-                  'action':
-                      candidate['source'] == 'manual' ? 'manual' : 'select',
+                  'action': candidate['source'] == 'manual'
+                      ? 'manual'
+                      : 'select',
                   'query': query,
                   'transactionId': expense.id,
                   'selectedName': candidate['name'],
@@ -2734,10 +2821,7 @@ class _UnifiedTransactionSheetV2State
             try {
               final response = await Supabase.instance.client.functions.invoke(
                 'merchant-user-search',
-                body: {
-                  'action': 'clear',
-                  'transactionId': expense.id,
-                },
+                body: {'action': 'clear', 'transactionId': expense.id},
               );
               final data = response.data is Map
                   ? Map<String, dynamic>.from(response.data as Map)
@@ -2827,7 +2911,8 @@ class _UnifiedTransactionSheetV2State
                     child: TextButton(
                       onPressed: isSearching ? null : clearMerchant,
                       child: Text(
-                          '${context.l10n.reset} ${context.l10n.merchant}'),
+                        '${context.l10n.reset} ${context.l10n.merchant}',
+                      ),
                     ),
                   ),
                 Align(
@@ -2926,8 +3011,9 @@ class _UnifiedTransactionSheetV2State
 
         final validPayerId = resolveHouseholdPayerAfterMemberLoad(
           currentPayerUserId: currentPayerId,
-          currentMemberUserIds:
-              members.map((member) => member.userId).toList(growable: false),
+          currentMemberUserIds: members
+              .map((member) => member.userId)
+              .toList(growable: false),
           isNewExpense: isNewExpense,
           hasExistingSplitGroup: _effectiveSplitGroupId != null,
         );
@@ -2966,7 +3052,8 @@ class _UnifiedTransactionSheetV2State
   /// providers (user households list first, then the per-id provider).
   Household? _resolveHouseholdById(String householdId) {
     final userId = ref.read(authProvider).uid;
-    final cachedList = ref.read(userHouseholdsProvider(userId)).asData?.value ??
+    final cachedList =
+        ref.read(userHouseholdsProvider(userId)).asData?.value ??
         const <Household>[];
     for (final household in cachedList) {
       if (household.id == householdId) return household;
@@ -3052,7 +3139,8 @@ class _UnifiedTransactionSheetV2State
       // one fresh read before treating the transaction as genuinely unsplit.
       // Newly-created local rows retain a few short retries while their split
       // write is still being persisted.
-      final isRecentlyCreated = DateTime.now()
+      final isRecentlyCreated =
+          DateTime.now()
               .toUtc()
               .difference(expense.createdAt.toUtc())
               .inSeconds <
@@ -3083,7 +3171,7 @@ class _UnifiedTransactionSheetV2State
             ref.invalidate(householdSplitsProvider(params));
             final optimisticSplits =
                 ref.read(householdOptimisticSplitsProvider)[householdId] ??
-                    const <household_split.ExpenseSplitGroup>[];
+                const <household_split.ExpenseSplitGroup>[];
             splits = mergeHouseholdSplits(remoteSplits, optimisticSplits);
           } else {
             splits = await ref.read(householdSplitsProvider(params).future);
@@ -3128,13 +3216,13 @@ class _UnifiedTransactionSheetV2State
 
   Widget _buildSplitLoadingSkeleton(ColorScheme colorScheme) {
     Widget placeholder({required double width}) => Container(
-          width: width,
-          height: 14,
-          decoration: BoxDecoration(
-            color: colorScheme.skeletonBase,
-            borderRadius: BorderRadius.circular(7),
-          ),
-        );
+      width: width,
+      height: 14,
+      decoration: BoxDecoration(
+        color: colorScheme.skeletonBase,
+        borderRadius: BorderRadius.circular(7),
+      ),
+    );
 
     return Semantics(
       label: context.l10n.loadingSavedSplit,
@@ -3191,8 +3279,8 @@ class _UnifiedTransactionSheetV2State
           final cents = ((split.amount ?? 0) * 100).round();
           return MapEntry(userId, cents.toString());
         case SplitType.percentage:
-          final basisPoints =
-              ((split.percentage ?? 0) * 100).round(); // 100.00% = 10000
+          final basisPoints = ((split.percentage ?? 0) * 100)
+              .round(); // 100.00% = 10000
           return MapEntry(userId, basisPoints.toString());
         case SplitType.shares:
           final shares = (split.shares ?? 0) > 0 ? split.shares : null;
@@ -3202,8 +3290,7 @@ class _UnifiedTransactionSheetV2State
           final cents = ((split.amount ?? 0) * 100).round();
           return MapEntry(userId, cents.toString());
       }
-    }).toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
+    }).toList()..sort((a, b) => a.key.compareTo(b.key));
 
     return '${effectiveType.name}|${entries.map((e) => '${e.key}:${e.value}').join(',')}';
   }
@@ -3219,11 +3306,12 @@ class _UnifiedTransactionSheetV2State
 
       final optimisticSplits =
           ref.read(householdOptimisticSplitsProvider)[householdId] ??
-              const <household_split.ExpenseSplitGroup>[];
+          const <household_split.ExpenseSplitGroup>[];
 
       final params = HouseholdSplitsParams(householdId: householdId);
-      final cachedSplits =
-          await ref.read(householdSplitsProvider(params).future);
+      final cachedSplits = await ref.read(
+        householdSplitsProvider(params).future,
+      );
       if (!ownsRead()) return;
       List<household_split.ExpenseSplitGroup> splitsAsync =
           mergeHouseholdSplits(cachedSplits, optimisticSplits);
@@ -3239,11 +3327,13 @@ class _UnifiedTransactionSheetV2State
               .read(householdRepositoryProvider)
               .getHouseholdSplits(householdId: householdId);
           if (!ownsRead()) return;
-          unawaited(cacheHouseholdSplitsSnapshot(
-            userId: cacheOwnerId,
-            params: params,
-            splits: remoteSplits,
-          ));
+          unawaited(
+            cacheHouseholdSplitsSnapshot(
+              userId: cacheOwnerId,
+              params: params,
+              splits: remoteSplits,
+            ),
+          );
           splitsAsync = mergeHouseholdSplits(remoteSplits, optimisticSplits);
         } catch (_) {
           if (!ownsRead()) return;
@@ -3420,8 +3510,9 @@ class _UnifiedTransactionSheetV2State
     container.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
     container.read(dashboardRefreshSignalProvider.notifier).state += 1;
     container
-        .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)
-        .state += 1;
+            .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)
+            .state +=
+        1;
     // Keep the already-written household snapshot mounted. Invalidation here
     // races the independent expense and split reads and was the remaining
     // post-save source of a temporary payer-full state.
@@ -3435,8 +3526,9 @@ class _UnifiedTransactionSheetV2State
     final id = transactionId.trim();
     if (id.isEmpty) return;
 
-    final notifier =
-        container.read(activeTransactionCreateSyncIdsProvider.notifier);
+    final notifier = container.read(
+      activeTransactionCreateSyncIdsProvider.notifier,
+    );
     final next = Set<String>.from(notifier.state);
     if (isActive) {
       next.add(id);
@@ -3468,8 +3560,9 @@ class _UnifiedTransactionSheetV2State
         ...mutationMetadata.toRequestJson(),
         'userId': user.uid,
         'amount': expense.amount,
-        'category':
-            expense.category.isNotEmpty ? expense.category : 'uncategorized',
+        'category': expense.category.isNotEmpty
+            ? expense.category
+            : 'uncategorized',
         'categoryAlreadyResolved': true,
         'categorySource': categorySource,
         if (expense.categoryIconKey != null)
@@ -3500,10 +3593,7 @@ class _UnifiedTransactionSheetV2State
         if (canUseHouseholdSplits &&
             customSplitType != null &&
             customSplits != null)
-          'customSplits': _customSplitsPayload(
-            customSplitType,
-            customSplits,
-          ),
+          'customSplits': _customSplitsPayload(customSplitType, customSplits),
       };
       await database.writeOptimisticTransaction(
         entry: optimisticEntry,
@@ -3529,8 +3619,7 @@ class _UnifiedTransactionSheetV2State
   Map<String, dynamic> _customSplitsPayload(
     SplitType splitType,
     List<MemberSplit> splits,
-  ) =>
-      buildCustomSplitsPayload(splitType: splitType, splits: splits)!;
+  ) => buildCustomSplitsPayload(splitType: splitType, splits: splits)!;
 
   household_split.ExpenseSplitGroup? _buildOptimisticSplitGroupForSheet({
     required String expenseId,
@@ -3546,7 +3635,8 @@ class _UnifiedTransactionSheetV2State
       return null;
     }
     final payerUserId = _selectedPayerUserId ?? ref.read(authProvider).uid;
-    final rawCustomSplits = _customSplitType != null &&
+    final rawCustomSplits =
+        _customSplitType != null &&
             _customSplits != null &&
             _customSplits!.isNotEmpty
         ? _customSplitsPayload(_customSplitType!, _customSplits!)
@@ -3603,8 +3693,9 @@ class _UnifiedTransactionSheetV2State
             .saveIncome(
               userId: user.uid,
               amount: expense.amount,
-              category:
-                  expense.category.isNotEmpty ? expense.category : 'income',
+              category: expense.category.isNotEmpty
+                  ? expense.category
+                  : 'income',
               categoryIconKey: expense.categoryIconKey,
               currency: expense.currency,
               date: expense.date,
@@ -3638,16 +3729,16 @@ class _UnifiedTransactionSheetV2State
 
         final savedIncomeEntry =
             _expenseEntryFromIncome(saved, userId: user.uid).copyWith(
-          clientRecordId: mutationMetadata.clientRecordId,
-          clientMutationId: mutationMetadata.clientMutationId,
-          idempotencyKey: mutationMetadata.idempotencyKey,
-        );
-        final reconciledEntry =
-            await localDatabase.replaceOptimisticTransaction(
-          optimisticId: optimisticId,
-          savedEntry: savedIncomeEntry,
-          clientMutationId: mutationMetadata.clientMutationId,
-        );
+              clientRecordId: mutationMetadata.clientRecordId,
+              clientMutationId: mutationMetadata.clientMutationId,
+              idempotencyKey: mutationMetadata.idempotencyKey,
+            );
+        final reconciledEntry = await localDatabase
+            .replaceOptimisticTransaction(
+              optimisticId: optimisticId,
+              savedEntry: savedIncomeEntry,
+              clientMutationId: mutationMetadata.clientMutationId,
+            );
         if (reconciledEntry == null) {
           removeOptimisticTransactionWithContainer(
             container: container,
@@ -3694,14 +3785,14 @@ class _UnifiedTransactionSheetV2State
         // without a resolvable split and fall back to payer-full attribution.
         final durableSavedEntry =
             isCanonicalHouseholdSplitGroupId(saved.splitGroupId)
-                ? saved
-                : saved.copyWith(clearSplitGroupId: true);
-        final reconciledEntry =
-            await localDatabase.replaceOptimisticTransaction(
-          optimisticId: optimisticId,
-          savedEntry: durableSavedEntry,
-          clientMutationId: mutationMetadata.clientMutationId,
-        );
+            ? saved
+            : saved.copyWith(clearSplitGroupId: true);
+        final reconciledEntry = await localDatabase
+            .replaceOptimisticTransaction(
+              optimisticId: optimisticId,
+              savedEntry: durableSavedEntry,
+              clientMutationId: mutationMetadata.clientMutationId,
+            );
         if (reconciledEntry == null) {
           removeOptimisticTransactionWithContainer(
             container: container,
@@ -3783,13 +3874,14 @@ class _UnifiedTransactionSheetV2State
     final isEffectivePortfolio = accountTarget.isPortfolio;
     final isSharedHousehold =
         _selectedAccountType == ActiveWalletType.household &&
-            effectiveHouseholdId != null;
+        effectiveHouseholdId != null;
     final activeHousehold = effectiveHouseholdId == null
         ? null
         : _resolveHouseholdById(effectiveHouseholdId);
     final hasEditableSplitConfig =
         _customSplitType != null && _customSplits?.isNotEmpty == true;
-    final canUseHouseholdSplits = isSharedHousehold &&
+    final canUseHouseholdSplits =
+        isSharedHousehold &&
         !isEffectivePortfolio &&
         (activeHousehold?.autoSplitEnabled != false || hasEditableSplitConfig);
 
@@ -3806,29 +3898,33 @@ class _UnifiedTransactionSheetV2State
     }
 
     if (expense.amount <= 0) {
-      AppToast.error(
-        context,
-        context.l10n.pleaseEnterAValidAmountGreaterThan0,
-      );
+      AppToast.error(context, context.l10n.pleaseEnterAValidAmountGreaterThan0);
       return;
     }
 
-    final availableAccounts = ref
-            .read(walletsByCurrencyProvider(WalletsCurrencyQuery(
-              householdId: effectiveHouseholdId,
-              currency: expense.currency,
-            )))
+    final availableAccounts =
+        ref
+            .read(
+              walletsByCurrencyProvider(
+                WalletsCurrencyQuery(
+                  householdId: effectiveHouseholdId,
+                  currency: expense.currency,
+                ),
+              ),
+            )
             .valueOrNull ??
         const <WalletEntity>[];
     var selectedFinancialAccountId =
         _selectedFinancialAccountId ?? widget.existingExpense?.walletId;
-    final hasSelectedFinancialAccount = selectedFinancialAccountId != null &&
+    final hasSelectedFinancialAccount =
+        selectedFinancialAccountId != null &&
         availableAccounts.any(
           (account) => account.id == selectedFinancialAccountId,
         );
     if (!hasSelectedFinancialAccount) {
-      selectedFinancialAccountId =
-          _resolveDefaultFinancialAccountId(availableAccounts);
+      selectedFinancialAccountId = _resolveDefaultFinancialAccountId(
+        availableAccounts,
+      );
     }
 
     final expenseLocalDate = DateTime(
@@ -3848,8 +3944,8 @@ class _UnifiedTransactionSheetV2State
       date: expenseDateTime,
       transactionTime: _hasExplicitTransactionTime
           ? '${_selectedTime.hour.toString().padLeft(2, '0')}:'
-              '${_selectedTime.minute.toString().padLeft(2, '0')}:'
-              '${_selectedTimeSecond.toString().padLeft(2, '0')}'
+                '${_selectedTime.minute.toString().padLeft(2, '0')}:'
+                '${_selectedTimeSecond.toString().padLeft(2, '0')}'
           : null,
     );
     // The category is saved exactly as shown. The backend is told whether the
@@ -3857,9 +3953,9 @@ class _UnifiedTransactionSheetV2State
     final categorySource = _hasPickedCategory
         ? 'user'
         : _prefilledCategory != null &&
-                expenseWithTime.category == _prefilledCategory
-            ? 'suggested'
-            : 'default';
+              expenseWithTime.category == _prefilledCategory
+        ? 'suggested'
+        : 'default';
     if (!mounted) {
       return;
     }
@@ -3868,8 +3964,10 @@ class _UnifiedTransactionSheetV2State
     }
     final optimisticId = makeOptimisticTransactionId();
     final mutationMetadata = buildTransactionMutationMetadata(optimisticId);
-    final preferredTimezone =
-        ref.read(analyticsProvider).contact?.preferredTimezone;
+    final preferredTimezone = ref
+        .read(analyticsProvider)
+        .contact
+        ?.preferredTimezone;
     final explicitCreatedAt = _hasExplicitTransactionTime
         ? utcInstantFromEffectiveLocalDateTime(
             localDateTimeWall: expenseDateTime,
@@ -3892,7 +3990,8 @@ class _UnifiedTransactionSheetV2State
       householdId: effectiveHouseholdId,
       accountId: selectedFinancialAccountId,
       type: expenseWithTime.isIncome ? 'income' : 'expense',
-      localReceiptImagePath: expenseWithTime.localImagePath ??
+      localReceiptImagePath:
+          expenseWithTime.localImagePath ??
           _localImagePath ??
           widget.localImagePath,
       splitGroupId: optimisticSplitGroup?.id,
@@ -3906,8 +4005,8 @@ class _UnifiedTransactionSheetV2State
     }
     final successMessage = expenseWithTime.isIncome
         ? (isSharedHousehold
-            ? context.l10n.incomeSavedAndShared
-            : context.l10n.incomeSaved)
+              ? context.l10n.incomeSavedAndShared
+              : context.l10n.incomeSaved)
         : context.l10n.expenseSaved;
     final localWrite = _writeOptimisticTransactionToLocalStore(
       container: container,
@@ -3922,7 +4021,8 @@ class _UnifiedTransactionSheetV2State
       customSplitType: _customSplitType,
       customSplits: _customSplits,
       payerUserId: _selectedPayerUserId,
-      localImagePath: expenseWithTime.localImagePath ??
+      localImagePath:
+          expenseWithTime.localImagePath ??
           _localImagePath ??
           widget.localImagePath,
       categorySource: categorySource,
@@ -3964,26 +4064,29 @@ class _UnifiedTransactionSheetV2State
       duration: const Duration(seconds: 3),
     );
 
-    unawaited(_persistOptimisticNewTransaction(
-      container: container,
-      toastContext: toastContext,
-      user: user,
-      expense: expenseWithTime,
-      optimisticId: optimisticId,
-      mutationMetadata: mutationMetadata,
-      localDatabase: localDatabase,
-      householdId: effectiveHouseholdId,
-      accountId: selectedFinancialAccountId,
-      canUseHouseholdSplits: canUseHouseholdSplits,
-      customSplitType: _customSplitType,
-      customSplits: _customSplits,
-      payerUserId: _selectedPayerUserId,
-      localImagePath: expenseWithTime.localImagePath ??
-          _localImagePath ??
-          widget.localImagePath,
-      clientCreatedAt: optimisticEntry.createdAt,
-      categorySource: categorySource,
-    ));
+    unawaited(
+      _persistOptimisticNewTransaction(
+        container: container,
+        toastContext: toastContext,
+        user: user,
+        expense: expenseWithTime,
+        optimisticId: optimisticId,
+        mutationMetadata: mutationMetadata,
+        localDatabase: localDatabase,
+        householdId: effectiveHouseholdId,
+        accountId: selectedFinancialAccountId,
+        canUseHouseholdSplits: canUseHouseholdSplits,
+        customSplitType: _customSplitType,
+        customSplits: _customSplits,
+        payerUserId: _selectedPayerUserId,
+        localImagePath:
+            expenseWithTime.localImagePath ??
+            _localImagePath ??
+            widget.localImagePath,
+        clientCreatedAt: optimisticEntry.createdAt,
+        categorySource: categorySource,
+      ),
+    );
   }
 
   Future<void> _handleSave() async {
@@ -4082,24 +4185,33 @@ class _UnifiedTransactionSheetV2State
 
       final householdScope = ref.read(householdScopeProvider);
       final accountTarget = _resolveAccountTarget();
-      final preferredTimezone =
-          ref.read(analyticsProvider).contact?.preferredTimezone;
-      final availableAccounts = ref
-              .read(walletsByCurrencyProvider(WalletsCurrencyQuery(
-                householdId: accountTarget.householdId,
-                currency: currency,
-              )))
+      final preferredTimezone = ref
+          .read(analyticsProvider)
+          .contact
+          ?.preferredTimezone;
+      final availableAccounts =
+          ref
+              .read(
+                walletsByCurrencyProvider(
+                  WalletsCurrencyQuery(
+                    householdId: accountTarget.householdId,
+                    currency: currency,
+                  ),
+                ),
+              )
               .valueOrNull ??
           const <WalletEntity>[];
       var selectedFinancialAccountId =
           _selectedFinancialAccountId ?? widget.existingExpense?.walletId;
-      final hasSelectedFinancialAccount = selectedFinancialAccountId != null &&
+      final hasSelectedFinancialAccount =
+          selectedFinancialAccountId != null &&
           availableAccounts.any(
             (account) => account.id == selectedFinancialAccountId,
           );
       if (!hasSelectedFinancialAccount) {
-        selectedFinancialAccountId =
-            _resolveDefaultFinancialAccountId(availableAccounts);
+        selectedFinancialAccountId = _resolveDefaultFinancialAccountId(
+          availableAccounts,
+        );
       }
 
       if (isNewExpense) {
@@ -4110,13 +4222,14 @@ class _UnifiedTransactionSheetV2State
         final isEffectivePortfolio = accountTarget.isPortfolio;
         final isSharedHousehold =
             _selectedAccountType == ActiveWalletType.household &&
-                effectiveHouseholdId != null;
+            effectiveHouseholdId != null;
         final activeHousehold = effectiveHouseholdId == null
             ? null
             : _resolveHouseholdById(effectiveHouseholdId);
         final hasEditableSplitConfig =
             _customSplitType != null && _customSplits?.isNotEmpty == true;
-        final canUseHouseholdSplits = isSharedHousehold &&
+        final canUseHouseholdSplits =
+            isSharedHousehold &&
             !isEffectivePortfolio &&
             (activeHousehold?.autoSplitEnabled != false ||
                 hasEditableSplitConfig);
@@ -4156,11 +4269,14 @@ class _UnifiedTransactionSheetV2State
 
         if (expense.isIncome) {
           // Save INCOME
-          final saved = await ref.read(incomeSaveProvider.notifier).saveIncome(
+          final saved = await ref
+              .read(incomeSaveProvider.notifier)
+              .saveIncome(
                 userId: user.uid,
                 amount: expense.amount,
-                category:
-                    expense.category.isNotEmpty ? expense.category : 'income',
+                category: expense.category.isNotEmpty
+                    ? expense.category
+                    : 'income',
                 categoryIconKey: expense.categoryIconKey,
                 currency: expense.currency,
                 date: expenseDateTime,
@@ -4176,11 +4292,13 @@ class _UnifiedTransactionSheetV2State
                     expense.merchantEvidenceAllowsStructuredLearning,
                 householdId: effectiveHouseholdId,
                 accountId: selectedFinancialAccountId,
-                customSplitType:
-                    canUseHouseholdSplits ? _customSplitType : null,
+                customSplitType: canUseHouseholdSplits
+                    ? _customSplitType
+                    : null,
                 customSplits: canUseHouseholdSplits ? _customSplits : null,
-                payerUserId:
-                    canUseHouseholdSplits ? _selectedPayerUserId : null,
+                payerUserId: canUseHouseholdSplits
+                    ? _selectedPayerUserId
+                    : null,
               );
 
           if (saved == null) {
@@ -4271,16 +4389,20 @@ class _UnifiedTransactionSheetV2State
           //
           // Save expense with time and custom splits (if configured)
 
-          await ref.read(expenseSaveNotifierProvider.notifier).saveExpense(
+          await ref
+              .read(expenseSaveNotifierProvider.notifier)
+              .saveExpense(
                 expense: expenseWithTime,
                 householdId: effectiveHouseholdId,
                 accountId: selectedFinancialAccountId,
                 receiptImageUrl: receiptUrl,
-                customSplitType:
-                    canUseHouseholdSplits ? _customSplitType : null,
+                customSplitType: canUseHouseholdSplits
+                    ? _customSplitType
+                    : null,
                 customSplits: canUseHouseholdSplits ? _customSplits : null,
-                payerUserId:
-                    canUseHouseholdSplits ? _selectedPayerUserId : null,
+                payerUserId: canUseHouseholdSplits
+                    ? _selectedPayerUserId
+                    : null,
               );
 
           if (!mounted || !toastContext.mounted) {
@@ -4338,16 +4460,17 @@ class _UnifiedTransactionSheetV2State
         final Map<String, dynamic> updates = {};
         final accountTarget = _resolveAccountTarget();
         final originalHouseholdId = widget.existingExpense!.householdId;
-        final originalIsPortfolio = originalHouseholdId != null &&
+        final originalIsPortfolio =
+            originalHouseholdId != null &&
             householdScope.isPortfolioId(originalHouseholdId);
-        final originalSplitGroupId =
-            widget.existingExpense!.splitGroupId?.trim();
+        final originalSplitGroupId = widget.existingExpense!.splitGroupId
+            ?.trim();
         final shouldPreserveUnsplitHouseholdScope =
             !_hasManuallyChangedAccountSelection &&
-                originalHouseholdId != null &&
-                originalHouseholdId.isNotEmpty &&
-                !originalIsPortfolio &&
-                (originalSplitGroupId == null || originalSplitGroupId.isEmpty);
+            originalHouseholdId != null &&
+            originalHouseholdId.isNotEmpty &&
+            !originalIsPortfolio &&
+            (originalSplitGroupId == null || originalSplitGroupId.isEmpty);
         final targetHouseholdId = shouldPreserveUnsplitHouseholdScope
             ? originalHouseholdId
             : accountTarget.householdId;
@@ -4371,14 +4494,16 @@ class _UnifiedTransactionSheetV2State
 
         if (_editedDescription != null) {
           final trimmedDescription = _editedDescription!.trim();
-          updates['raw_text'] =
-              trimmedDescription.isEmpty ? null : trimmedDescription;
+          updates['raw_text'] = trimmedDescription.isEmpty
+              ? null
+              : trimmedDescription;
         }
 
         if (_hasEditedMerchant) {
           final trimmedMerchant = _editedMerchant?.trim() ?? '';
-          updates['merchant'] =
-              trimmedMerchant.isEmpty ? null : trimmedMerchant;
+          updates['merchant'] = trimmedMerchant.isEmpty
+              ? null
+              : trimmedMerchant;
         }
 
         if (_hasEditedMerchantIdentity) {
@@ -4430,7 +4555,8 @@ class _UnifiedTransactionSheetV2State
         // For expenses that already have a split group, we may instead send an
         // update payload to adjust the existing split configuration.
         final existingSplitGroupId = _effectiveSplitGroupId;
-        final sameSharedHousehold = isSharedSpace &&
+        final sameSharedHousehold =
+            isSharedSpace &&
             originalHouseholdId != null &&
             targetHouseholdId == originalHouseholdId &&
             !originalIsPortfolio;
@@ -4450,9 +4576,11 @@ class _UnifiedTransactionSheetV2State
           updates['payerUserId'] = payer; // compatibility with edge fn
         }
 
-        final canCreateSplitGroupForTarget = !sameSharedHousehold ||
+        final canCreateSplitGroupForTarget =
+            !sameSharedHousehold ||
             (existingSplitGroupId == null && _hasCheckedSplitGroup);
-        final shouldCreateSplitGroupForExisting = isSharedSpace &&
+        final shouldCreateSplitGroupForExisting =
+            isSharedSpace &&
             canCreateSplitGroupForTarget &&
             _customSplitType != null &&
             _customSplits != null &&
@@ -4462,13 +4590,12 @@ class _UnifiedTransactionSheetV2State
             sameSharedHousehold && existingSplitGroupId != null;
 
         final householdChanged = originalHouseholdId != targetHouseholdId;
-        final portfolioChanged = targetHouseholdId != null &&
+        final portfolioChanged =
+            targetHouseholdId != null &&
             targetIsPortfolio != originalIsPortfolio;
         if (householdChanged || portfolioChanged) {
           updates['household_id'] = targetHouseholdId;
         }
-
-        String? replacedReceiptImageUrl;
 
         // Handle receipt image upload for existing expenses
         if (_localImagePath != null) {
@@ -4480,7 +4607,6 @@ class _UnifiedTransactionSheetV2State
           if (receiptUrl != null) {
             updates['receipt_image_url'] = receiptUrl;
             uploadedReplacementReceiptImageUrl = receiptUrl;
-            replacedReceiptImageUrl = widget.existingExpense!.receiptImageUrl;
           }
         }
 
@@ -4508,9 +4634,7 @@ class _UnifiedTransactionSheetV2State
               'splitType': splitTypeStr,
               'memberSplits': _customSplits!.map((split) {
                 final memberUserId = split.member.userId;
-                final member = <String, dynamic>{
-                  'userId': memberUserId,
-                };
+                final member = <String, dynamic>{'userId': memberUserId};
                 switch (_customSplitType!) {
                   case SplitType.amount:
                     member['amount'] = split.amount;
@@ -4533,18 +4657,21 @@ class _UnifiedTransactionSheetV2State
           final amountCentsChanged = updates.containsKey('amount_cents');
 
           final hasLoadedSplitConfig = _initialSplitSignature != null;
-          final hasCurrentSplitConfig = _customSplitType != null &&
+          final hasCurrentSplitConfig =
+              _customSplitType != null &&
               _customSplits != null &&
               _customSplits!.isNotEmpty;
 
           final currentSignature = hasCurrentSplitConfig
               ? _buildSplitSignature(_customSplitType!, _customSplits!)
               : null;
-          final splitChanged = hasLoadedSplitConfig &&
+          final splitChanged =
+              hasLoadedSplitConfig &&
               currentSignature != null &&
               currentSignature != _initialSplitSignature;
 
-          final shouldSendSplitUpdate = hasLoadedSplitConfig &&
+          final shouldSendSplitUpdate =
+              hasLoadedSplitConfig &&
               hasCurrentSplitConfig &&
               (amountCentsChanged || splitChanged || _hasManuallyChangedPayer);
 
@@ -4568,7 +4695,8 @@ class _UnifiedTransactionSheetV2State
 
           if (shouldSendSplitUpdate) {
             final currentType = _customSplitType!;
-            final preserveEqualSplitType = _loadedSplitGroupType == 'equal' &&
+            final preserveEqualSplitType =
+                _loadedSplitGroupType == 'equal' &&
                 currentType == SplitType.amount &&
                 amountCentsChanged &&
                 !splitChanged;
@@ -4590,8 +4718,8 @@ class _UnifiedTransactionSheetV2State
                 'splitType': splitTypeStr,
                 'memberSplits': preserveEqualSplitType
                     ? _customSplits!
-                        .map((split) => {'userId': split.member.userId})
-                        .toList()
+                          .map((split) => {'userId': split.member.userId})
+                          .toList()
                     : _customSplits!.map((split) {
                         final memberUserId = split.member.userId;
                         final member = <String, dynamic>{
@@ -4624,13 +4752,15 @@ class _UnifiedTransactionSheetV2State
           originalDate.month,
           originalDate.day,
         );
-        final originalCreatedAtLocal =
-            _toTransactionWallTime(widget.existingExpense!.createdAt);
+        final originalCreatedAtLocal = _toTransactionWallTime(
+          widget.existingExpense!.createdAt,
+        );
         final originalTime = TimeOfDay(
           hour: originalCreatedAtLocal.hour,
           minute: originalCreatedAtLocal.minute,
         );
-        final hasDateEdit = _editedDate != null ||
+        final hasDateEdit =
+            _editedDate != null ||
             originalLocalDate.year != finalDateOnly.year ||
             originalLocalDate.month != finalDateOnly.month ||
             originalLocalDate.day != finalDateOnly.day ||
@@ -4692,13 +4822,14 @@ class _UnifiedTransactionSheetV2State
         final result = await ref
             .read(transactionEditProvider.notifier)
             .updateExpense(
-                  widget.existingExpense!.id,
-                  updates,
-                  extraBody: extraBody,
-                  originalExpense: widget.existingExpense,
-                  optimisticMerchantDomain:
-                      _hasEditedMerchantIdentity ? _editedMerchantDomain : null,
-                );
+              widget.existingExpense!.id,
+              updates,
+              extraBody: extraBody,
+              originalExpense: widget.existingExpense,
+              optimisticMerchantDomain: _hasEditedMerchantIdentity
+                  ? _editedMerchantDomain
+                  : null,
+            );
 
         if (!mounted || !toastContext.mounted) {
           closeDialog();
@@ -4706,16 +4837,6 @@ class _UnifiedTransactionSheetV2State
         }
 
         if (result != TransactionEditResult.failed) {
-          if (result == TransactionEditResult.saved &&
-              replacedReceiptImageUrl != null) {
-            // Receipt cleanup is maintenance after the new URL is committed. A
-            // slow storage request must not keep the successful edit blocked.
-            unawaited(ref
-                .read(expenseSaveNotifierProvider.notifier)
-                .deleteReceiptImage(replacedReceiptImageUrl)
-                .catchError((Object error) {}));
-          }
-
           // The edit is already visible locally. Sync may still be pending.
           closeDialog();
 
@@ -4765,9 +4886,11 @@ class _UnifiedTransactionSheetV2State
         } else {
           rollbackOptimisticSplitMutation();
           if (uploadedReplacementReceiptImageUrl != null) {
-            unawaited(expenseSaveNotifier
-                .deleteReceiptImage(uploadedReplacementReceiptImageUrl)
-                .catchError((Object error) {}));
+            unawaited(
+              expenseSaveNotifier
+                  .deleteReceiptImage(uploadedReplacementReceiptImageUrl)
+                  .catchError((Object error) {}),
+            );
           }
           // Surface the raw error from the edit provider (which contains the
           // backend/FunctionException message) instead of a generic exception.
@@ -4794,9 +4917,11 @@ class _UnifiedTransactionSheetV2State
     } catch (error) {
       rollbackOptimisticSplitMutation();
       if (uploadedReplacementReceiptImageUrl != null) {
-        unawaited(expenseSaveNotifier
-            .deleteReceiptImage(uploadedReplacementReceiptImageUrl)
-            .catchError((Object cleanupError) {}));
+        unawaited(
+          expenseSaveNotifier
+              .deleteReceiptImage(uploadedReplacementReceiptImageUrl)
+              .catchError((Object cleanupError) {}),
+        );
       }
       if (!mounted || !toastContext.mounted) {
         closeDialog();
@@ -4828,10 +4953,7 @@ class _UnifiedTransactionSheetV2State
     if (ref.read(previewModeProvider).isActive) {
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
-        AppToast.info(
-          context,
-          context.l10n.previewDeletionSkipped,
-        );
+        AppToast.info(context, context.l10n.previewDeletionSkipped);
       }
       return;
     }
@@ -4856,9 +4978,7 @@ class _UnifiedTransactionSheetV2State
 
       final deleted = await ref
           .read(transactionEditProvider.notifier)
-          .deleteExpensesOptimistically(
-        [widget.existingExpense!],
-      );
+          .deleteExpensesOptimistically([widget.existingExpense!]);
 
       if (!deleted) {
         if (!toastContext.mounted) return;

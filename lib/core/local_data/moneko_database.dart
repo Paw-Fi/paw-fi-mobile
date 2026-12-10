@@ -3143,6 +3143,23 @@ class MonekoDatabase {
     return rows.map(_entryFromTransactionRow).toList(growable: false);
   }
 
+  Future<Set<String>> getPendingOrdinaryTransactionEditIds(String userId) async {
+    final rows = _db.select('''
+      SELECT entity_id
+      FROM local_mutation_outbox
+      WHERE entity_type = 'transaction'
+        AND operation = 'update_transaction'
+        AND status IN (?, ?, ?)
+        AND json_extract(payload_json, '\$.userId') = ?
+    ''', [
+      localMutationStatusQueued,
+      localMutationStatusSyncing,
+      localMutationStatusFailed,
+      userId,
+    ]);
+    return {for (final row in rows) row['entity_id'] as String};
+  }
+
   Future<Set<String>> getPendingTransactionUpdateIds() async {
     final rows = _db.select(
       '''

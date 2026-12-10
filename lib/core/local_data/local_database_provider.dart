@@ -1,5 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/features/auth/auth.dart';
 
 final localDatabaseProvider = FutureProvider<MonekoDatabase>((ref) async {
   final database = await MonekoDatabase.openDefault();
@@ -21,3 +22,12 @@ final localTransactionRevisionProvider = StreamProvider<int>((ref) async* {
     yield ++revision;
   }
 });
+
+final pendingOrdinaryTransactionEditIdsProvider =
+    FutureProvider.autoDispose<Set<String>>((ref) async {
+      final userId = ref.watch(authProvider.select((user) => user.uid));
+      if (userId.isEmpty) return const {};
+      ref.watch(localTransactionRevisionProvider);
+      final database = await ref.watch(localDatabaseProvider.future);
+      return database.getPendingOrdinaryTransactionEditIds(userId);
+    });
