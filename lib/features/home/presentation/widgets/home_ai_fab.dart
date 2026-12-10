@@ -499,6 +499,7 @@ Future<void> _persistAiTransactions(
   required bool isPortfolio,
   required List<_AiParsedItem> transactions,
   required String? accountId,
+  required List<String> receiptIdempotencyKeys,
   String? accountCurrency,
   _AutoSplitContext? autoSplitContext,
   String? localImagePath,
@@ -903,6 +904,11 @@ Future<void> _persistAiTransactions(
     final resolvedAccountIdForTransaction = resolveAccountIdForCurrency(
       tx.currency,
     );
+    final actorNotification = buildAiActorNotificationRequest(
+      isRecurring: isRecurring,
+      idempotencyKey: mutationMetadata.idempotencyKey,
+      receiptIdempotencyKeys: receiptIdempotencyKeys,
+    );
 
     final commonRequestBody = <String, dynamic>{
       'amount': tx.amount,
@@ -951,6 +957,7 @@ Future<void> _persistAiTransactions(
           'householdId': householdId,
         if (householdId != null && householdId.isNotEmpty)
           'isPortfolio': isPortfolio,
+        if (actorNotification != null) 'actorNotification': actorNotification,
       },
       batchRequestBody: <String, dynamic>{
         'type': isIncome ? 'income' : 'expense',
@@ -1506,6 +1513,25 @@ List<List<T>> chunkList<T>(List<T> items, int maxSize) {
     chunks.add(items.sublist(i, end));
   }
   return chunks;
+}
+
+/// Push confirmation requested for the person saving an AI transaction.
+///
+/// A receipt with several ordinary items lists every item's save key so the
+/// server sends one summary once all of them are stored. Recurring templates
+/// never request a push.
+Map<String, dynamic>? buildAiActorNotificationRequest({
+  required bool isRecurring,
+  required String idempotencyKey,
+  required List<String> receiptIdempotencyKeys,
+}) {
+  if (isRecurring) return null;
+  return {
+    'version': 1,
+    if (receiptIdempotencyKeys.length > 1 &&
+        receiptIdempotencyKeys.contains(idempotencyKey))
+      'groupIdempotencyKeys': List<String>.unmodifiable(receiptIdempotencyKeys),
+  };
 }
 
 bool resolveAiIsRecurring(Map<String, dynamic> raw) {
@@ -2906,6 +2932,7 @@ Future<void> _processExpense(
 
           // Validate the whole response before changing mounted optimistic state.
           final optimisticUpdates = <void Function()>[];
+          final receiptIdempotencyKeys = <String>[];
           final parsed = items
               .asMap()
               .entries
@@ -3000,6 +3027,13 @@ Future<void> _processExpense(
                     ? AiAnalysisDestination.fromJson(
                         item['destination'], transaction.currency)
                     : null;
+                // Destinations handed off before a restart still belong to this
+                // receipt's single confirmation, so their keys are kept too.
+                if (capture != null && !resolveAiIsRecurring(item)) {
+                  receiptIdempotencyKeys.add(buildTransactionMutationMetadata(
+                    capture!.transactionId(indexedItem.key),
+                  ).idempotencyKey);
+                }
                 if (capture?.completedDestinations
                         .contains(destination?.key ?? 'default') ==
                     true) {
@@ -3139,6 +3173,7 @@ Future<void> _processExpense(
                 accountId: destination == null
                     ? scopedDefaultAccountId
                     : destination.accountId,
+                receiptIdempotencyKeys: receiptIdempotencyKeys,
                 accountCurrency: destination == null
                     ? inputTarget.accountCurrency
                     : destination.accountCurrency,

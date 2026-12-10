@@ -268,6 +268,17 @@ void main() {
     },
   );
 
+  testWidgets('a new entry asks the server to confirm it to the saver only', (
+    tester,
+  ) async {
+    final database = await openEntry(tester);
+
+    final (queued, direct) = await saveAndReadBodies(tester, database);
+    for (final body in [queued, direct]) {
+      expect(body['actorNotification'], {'version': 1});
+    }
+  });
+
   testWidgets('a deliberate "Other" is kept and sent as "user"', (
     tester,
   ) async {
@@ -354,6 +365,7 @@ void main() {
     expect(payload['functionName'], 'save-income');
     expect(payload['requestBody']['category'], 'income');
     expect(payload['requestBody']['categorySource'], 'default');
+    expect(payload['requestBody']['actorNotification'], {'version': 1});
     // The outbox sends that body; a retryable answer leaves it queued.
     saveResponse.complete(http.Response('{}', 503));
     await tester.runAsync(

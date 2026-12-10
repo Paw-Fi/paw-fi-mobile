@@ -3578,6 +3578,8 @@ class _UnifiedTransactionSheetV2State
             customSplitType != null &&
             customSplits != null)
           'customSplits': _customSplitsPayload(customSplitType, customSplits),
+        // Push confirmation to the saving user only once the server stores it.
+        'actorNotification': const {'version': 1},
       };
       await database.writeOptimisticTransaction(
         entry: localEntry,
