@@ -457,6 +457,156 @@ class LocalRecurringMutationOverlay {
   final Set<String> deletedIds;
 }
 
+/// Columns written by a transaction upsert, in bind order.
+const List<String> _transactionUpsertColumns = <String>[
+  'id',
+  'user_id',
+  'contact_id',
+  'household_id',
+  'scope_key',
+  'date',
+  'amount_cents',
+  'currency',
+  'category',
+  'created_at',
+  'updated_at',
+  'local_updated_at',
+  'raw_text',
+  'merchant',
+  'breakdown_json',
+  'receipt_image_url',
+  'local_receipt_image_path',
+  'shared_member_ids_json',
+  'split_group_id',
+  'parent_recurring_id',
+  'scheduled_occurrence_date',
+  'recurring_confirmed_at',
+  'recurring_confirmation_source',
+  'bank_account_id',
+  'wallet_id',
+  'account_name',
+  'account_icon',
+  'account_color',
+  'type',
+  'analytics_class',
+  'analytics_is_final',
+  'analytics_spending_multiplier',
+  'analytics_counts_toward_income',
+  'is_recurring',
+  'provider_recurring',
+  'recurrence_rule_json',
+  'client_record_id',
+  'client_mutation_id',
+  'idempotency_key',
+  'sync_status',
+  'merchant_id',
+  'merchant_domain',
+  'merchant_logo_url',
+  'merchant_structured_name',
+  'transfer_time',
+  'category_icon_key',
+];
+
+/// Columns whose stored value is not simply the incoming one.
+const Map<String, String> _transactionUpsertExpressions = <String, String>{
+  'merchant_domain':
+      'CASE WHEN excluded.merchant_id IS NOT NULL AND excluded.merchant_id = local_transactions.merchant_id AND excluded.merchant_domain IS NULL THEN local_transactions.merchant_domain ELSE excluded.merchant_domain END',
+  'merchant_logo_url':
+      'CASE WHEN excluded.merchant_id IS NOT NULL AND excluded.merchant_id = local_transactions.merchant_id AND excluded.merchant_logo_url IS NULL THEN local_transactions.merchant_logo_url ELSE excluded.merchant_logo_url END',
+  'merchant_structured_name':
+      'CASE WHEN excluded.merchant_id IS NOT NULL AND excluded.merchant_id = local_transactions.merchant_id AND excluded.merchant_structured_name IS NULL THEN local_transactions.merchant_structured_name ELSE excluded.merchant_structured_name END',
+  'parent_recurring_id':
+      'COALESCE( excluded.parent_recurring_id, local_transactions.parent_recurring_id )',
+  'scheduled_occurrence_date':
+      'COALESCE( excluded.scheduled_occurrence_date, local_transactions.scheduled_occurrence_date )',
+  'recurring_confirmed_at':
+      'COALESCE( excluded.recurring_confirmed_at, local_transactions.recurring_confirmed_at )',
+  'recurring_confirmation_source':
+      'COALESCE( excluded.recurring_confirmation_source, local_transactions.recurring_confirmation_source )',
+  'recurrence_rule_json':
+      'CASE WHEN excluded.recurrence_rule_json IS NOT NULL THEN excluded.recurrence_rule_json WHEN excluded.is_recurring = 1 THEN local_transactions.recurrence_rule_json ELSE NULL END',
+  'client_record_id':
+      'COALESCE( excluded.client_record_id, local_transactions.client_record_id )',
+  'client_mutation_id':
+      'COALESCE( excluded.client_mutation_id, local_transactions.client_mutation_id )',
+  'idempotency_key':
+      'COALESCE( excluded.idempotency_key, local_transactions.idempotency_key )',
+};
+
+String _transactionUpsertExpression(String column) =>
+    _transactionUpsertExpressions[column] ?? 'excluded.$column';
+
+final String _transactionUpsertAssignments = _transactionUpsertColumns
+    .where((column) => column != 'id')
+    .map((column) => '$column = ${_transactionUpsertExpression(column)}')
+    .join(',\n        ');
+
+/// True when the incoming row would change a stored value. `local_updated_at`
+/// records the write itself and is not part of the comparison.
+final String _transactionUpsertChangesRow = _transactionUpsertColumns
+    .where((column) => column != 'id' && column != 'local_updated_at')
+    .map(
+      (column) =>
+          'local_transactions.$column IS NOT '
+          '(${_transactionUpsertExpression(column)})',
+    )
+    .join('\n          OR ');
+
+/// A local write, applied unconditionally.
+final String _localTransactionUpsertSql =
+    '''
+      INSERT INTO local_transactions (
+        ${_transactionUpsertColumns.join(', ')}
+      ) VALUES (${List.filled(_transactionUpsertColumns.length, '?').join(', ')})
+      ON CONFLICT(id) DO UPDATE SET
+        $_transactionUpsertAssignments
+      ''';
+
+/// A confirmed server row. It never replaces a row with a pending local change
+/// or a pending local delete, never moves a row back to an older server
+/// version, and leaves an identical row untouched.
+final String _remoteTransactionUpsertSql =
+    '''
+      INSERT INTO local_transactions (
+        ${_transactionUpsertColumns.join(', ')}
+      )
+      SELECT ${List.generate(_transactionUpsertColumns.length, (index) => '?${index + 1}').join(', ')}
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM local_transaction_tombstones
+        WHERE transaction_id = ?1
+          AND status IN (
+            '$localMutationStatusQueued', '$localMutationStatusFailed',
+            '$localMutationStatusSyncing', '$localMutationStatusSynced'
+          )
+      )
+      ON CONFLICT(id) DO UPDATE SET
+        $_transactionUpsertAssignments
+      WHERE local_transactions.sync_status != '$localSyncStatusLocal'
+        AND (
+          excluded.updated_at IS NULL OR local_transactions.updated_at IS NULL
+          OR rtrim(excluded.updated_at, 'Z') >= rtrim(local_transactions.updated_at, 'Z')
+        )
+        AND (
+          $_transactionUpsertChangesRow
+        )
+      ''';
+
+/// A queued create whose server reply has not been reconciled yet.
+class _PendingCreateReceipt {
+  const _PendingCreateReceipt({
+    required this.entityId,
+    required this.clientMutationId,
+    required this.userId,
+    required this.idempotencyKey,
+  });
+
+  final String entityId;
+  final String clientMutationId;
+  final String? userId;
+  final String? idempotencyKey;
+}
+
 class MonekoDatabase {
   MonekoDatabase._(this._db) {
     _createSchema();
@@ -534,6 +684,12 @@ class MonekoDatabase {
   }
 
   final Database _db;
+  final Map<String, PreparedStatement> _statements = {};
+
+  /// Hot statements are compiled once and reused for the life of the database.
+  PreparedStatement _statement(String sql) =>
+      _statements[sql] ??= _db.prepare(sql, persistent: true);
+
   int _transactionRevision = 0;
 
   /// Synchronous revision of committed writes, including canonical hydration.
@@ -563,6 +719,10 @@ class MonekoDatabase {
     await _transactionChanges.close();
     await _aiInputChanges.close();
     await _outboxAttemptChanges.close();
+    for (final statement in _statements.values) {
+      statement.dispose();
+    }
+    _statements.clear();
     _db.dispose();
   }
 
@@ -976,11 +1136,16 @@ class MonekoDatabase {
 
     final touched = <_SummaryKey>{};
     _runInTransaction(() {
+      final pendingCreates =
+          preserveLocalPending && syncStatus == localSyncStatusSynced
+          ? _pendingCreateReceipts()
+          : null;
       for (final entry in entries) {
         final didUpsert = _upsertTransaction(
           entry,
           syncStatus: syncStatus,
           preserveLocalPending: preserveLocalPending,
+          pendingCreates: pendingCreates,
         );
         if (didUpsert) {
           touched.add(_SummaryKey.fromEntry(entry));
@@ -992,7 +1157,8 @@ class MonekoDatabase {
       }
     });
 
-    _notifyChanged();
+    // Server rows identical to the stored ones change nothing a reader can see.
+    if (touched.isNotEmpty) _notifyChanged();
   }
 
   Future<ExpenseEntry?> getTransactionByIdOrClientRecordId(
@@ -6187,11 +6353,51 @@ class MonekoDatabase {
     }
   }
 
+  /// Queued creates, read once for a batch of server rows.
+  List<_PendingCreateReceipt> _pendingCreateReceipts() {
+    return _statement('''
+      SELECT entity_id, client_mutation_id,
+        json_extract(payload_json, '\$.requestBody.userId') AS user_id,
+        json_extract(payload_json, '\$.requestBody.idempotencyKey')
+          AS idempotency_key
+      FROM local_mutation_outbox
+      WHERE entity_type = 'transaction' AND operation = 'create'
+        AND status IN (?, ?, ?)
+        AND json_valid(payload_json)
+      ''')
+        .select([
+          localMutationStatusQueued,
+          localMutationStatusSyncing,
+          localMutationStatusFailed,
+        ])
+        .map(
+          (row) => _PendingCreateReceipt(
+            entityId: row['entity_id'] as String,
+            clientMutationId: row['client_mutation_id'] as String,
+            userId: row['user_id']?.toString(),
+            idempotencyKey: row['idempotency_key']?.toString(),
+          ),
+        )
+        .toList(growable: false);
+  }
+
   /// A canonical copy of a create whose reply was never reconciled would sit
   /// beside its local alias and count twice; the replay reconciles them.
-  bool _hasUnreconciledCreateFor(ExpenseEntry entry, String userId) {
+  bool _hasUnreconciledCreateFor(
+    ExpenseEntry entry,
+    String userId, {
+    List<_PendingCreateReceipt>? pendingCreates,
+  }) {
     final key = entry.idempotencyKey?.trim();
     if (key == null || key.isEmpty) return false;
+    if (pendingCreates != null) {
+      return pendingCreates.any(
+        (receipt) =>
+            receipt.entityId != entry.id &&
+            receipt.userId == userId &&
+            (receipt.clientMutationId == key || receipt.idempotencyKey == key),
+      );
+    }
     return _db
         .select(
           '''
@@ -6221,6 +6427,7 @@ class MonekoDatabase {
     ExpenseEntry entry, {
     required String syncStatus,
     bool preserveLocalPending = true,
+    List<_PendingCreateReceipt>? pendingCreates,
   }) {
     final userId = entry.userId?.trim();
     if (userId == null || userId.isEmpty) {
@@ -6233,193 +6440,78 @@ class MonekoDatabase {
                 : 'USD')
             .toUpperCase();
 
-    if (preserveLocalPending &&
-        syncStatus == localSyncStatusSynced &&
-        (_isLocalPendingTransaction(entry.id) ||
-            _hasActiveTransactionTombstone(entry.id) ||
-            _hasUnreconciledCreateFor(entry, userId))) {
-      return false;
-    }
-
-    // The UTC suffix follows variable-width fractional seconds in Dart.
-    // Strip it so equal-millisecond timestamps compare at microsecond precision.
+    // The UTC suffix follows variable-width fractional seconds in Dart. The
+    // statement strips it so equal-millisecond timestamps compare at
+    // microsecond precision.
     final remoteWrite =
         preserveLocalPending && syncStatus == localSyncStatusSynced;
-    final remoteVersionGuard = remoteWrite
-        ? '''
-          WHERE excluded.updated_at IS NULL OR local_transactions.updated_at IS NULL
-            OR rtrim(excluded.updated_at, 'Z') >= rtrim(local_transactions.updated_at, 'Z')
-          '''
-        : '';
-    _db.execute(
-      '''
-      INSERT INTO local_transactions (
-        id, user_id, contact_id, household_id, scope_key, date, amount_cents,
-        currency, category, created_at, updated_at, local_updated_at, raw_text, merchant,
-        breakdown_json, receipt_image_url, local_receipt_image_path,
-        shared_member_ids_json, split_group_id, parent_recurring_id,
-        scheduled_occurrence_date, recurring_confirmed_at,
-        recurring_confirmation_source,
-        bank_account_id, wallet_id,
-        account_name, account_icon, account_color, type, analytics_class,
-        analytics_is_final, analytics_spending_multiplier,
-        analytics_counts_toward_income, is_recurring, provider_recurring,
-        recurrence_rule_json, client_record_id, client_mutation_id,
-        idempotency_key, sync_status, merchant_id, merchant_domain,
-         merchant_logo_url, merchant_structured_name, transfer_time, category_icon_key
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        user_id = excluded.user_id,
-        contact_id = excluded.contact_id,
-        household_id = excluded.household_id,
-        scope_key = excluded.scope_key,
-        date = excluded.date,
-        transfer_time = excluded.transfer_time,
-        amount_cents = excluded.amount_cents,
-        currency = excluded.currency,
-        category = excluded.category,
-        category_icon_key = excluded.category_icon_key,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        local_updated_at = excluded.local_updated_at,
-        raw_text = excluded.raw_text,
-        merchant = excluded.merchant,
-        merchant_id = excluded.merchant_id,
-        merchant_domain = CASE
-          WHEN excluded.merchant_id IS NOT NULL
-            AND excluded.merchant_id = local_transactions.merchant_id
-            AND excluded.merchant_domain IS NULL
-          THEN local_transactions.merchant_domain
-          ELSE excluded.merchant_domain
-        END,
-        merchant_logo_url = CASE
-          WHEN excluded.merchant_id IS NOT NULL
-            AND excluded.merchant_id = local_transactions.merchant_id
-            AND excluded.merchant_logo_url IS NULL
-          THEN local_transactions.merchant_logo_url
-          ELSE excluded.merchant_logo_url
-        END,
-        merchant_structured_name = CASE
-          WHEN excluded.merchant_id IS NOT NULL
-            AND excluded.merchant_id = local_transactions.merchant_id
-            AND excluded.merchant_structured_name IS NULL
-          THEN local_transactions.merchant_structured_name
-          ELSE excluded.merchant_structured_name
-        END,
-        breakdown_json = excluded.breakdown_json,
-        receipt_image_url = excluded.receipt_image_url,
-        local_receipt_image_path = excluded.local_receipt_image_path,
-        shared_member_ids_json = excluded.shared_member_ids_json,
-        split_group_id = excluded.split_group_id,
-        parent_recurring_id = COALESCE(
-          excluded.parent_recurring_id,
-          local_transactions.parent_recurring_id
-        ),
-        scheduled_occurrence_date = COALESCE(
-          excluded.scheduled_occurrence_date,
-          local_transactions.scheduled_occurrence_date
-        ),
-        recurring_confirmed_at = COALESCE(
-          excluded.recurring_confirmed_at,
-          local_transactions.recurring_confirmed_at
-        ),
-        recurring_confirmation_source = COALESCE(
-          excluded.recurring_confirmation_source,
-          local_transactions.recurring_confirmation_source
-        ),
-        bank_account_id = excluded.bank_account_id,
-        wallet_id = excluded.wallet_id,
-        account_name = excluded.account_name,
-        account_icon = excluded.account_icon,
-        account_color = excluded.account_color,
-        type = excluded.type,
-        analytics_class = excluded.analytics_class,
-        analytics_is_final = excluded.analytics_is_final,
-        analytics_spending_multiplier = excluded.analytics_spending_multiplier,
-        analytics_counts_toward_income = excluded.analytics_counts_toward_income,
-        is_recurring = excluded.is_recurring,
-        provider_recurring = excluded.provider_recurring,
-        recurrence_rule_json = CASE
-          WHEN excluded.recurrence_rule_json IS NOT NULL
-            THEN excluded.recurrence_rule_json
-          WHEN excluded.is_recurring = 1
-            THEN local_transactions.recurrence_rule_json
-          ELSE NULL
-        END,
-        client_record_id = COALESCE(
-          excluded.client_record_id,
-          local_transactions.client_record_id
-        ),
-        client_mutation_id = COALESCE(
-          excluded.client_mutation_id,
-          local_transactions.client_mutation_id
-        ),
-        idempotency_key = COALESCE(
-          excluded.idempotency_key,
-          local_transactions.idempotency_key
-        ),
-        sync_status = excluded.sync_status
-      $remoteVersionGuard
-      ''',
-      [
-        entry.id,
-        userId,
-        entry.contactId,
-        entry.householdId,
-        localScopeKey(userId: userId, householdId: entry.householdId),
-        _dateOnly(entry.date),
-        entry.amountCents,
-        currency,
-        entry.category,
-        _instant(entry.createdAt),
-        entry.updatedAt == null ? null : _instant(entry.updatedAt!),
-        _instant(DateTime.now().toUtc()),
-        entry.rawText,
-        entry.merchant,
-        _encodeStringList(entry.breakdown),
-        entry.receiptImageUrl,
-        entry.localReceiptImagePath,
-        _encodeStringList(entry.sharedMemberIds),
-        entry.splitGroupId,
-        entry.parentRecurringId,
-        entry.scheduledOccurrenceDate == null
-            ? null
-            : _dateOnly(entry.scheduledOccurrenceDate!),
-        entry.recurringConfirmedAt == null
-            ? null
-            : _instant(entry.recurringConfirmedAt!),
-        entry.recurringConfirmationSource,
-        entry.bankAccountId,
-        entry.walletId,
-        entry.accountName,
-        entry.accountIcon,
-        entry.accountColor,
-        entry.type ?? 'expense',
-        entry.analyticsClass,
-        entry.analyticsIsFinal ? 1 : 0,
-        entry.analyticsSpendingMultiplier,
-        entry.analyticsCountsTowardIncome == null
-            ? null
-            : entry.analyticsCountsTowardIncome!
-            ? 1
-            : 0,
-        entry.isRecurring ? 1 : 0,
-        entry.providerRecurring ? 1 : 0,
-        _encodeJsonMap(entry.recurrenceRuleJson),
-        entry.clientRecordId,
-        entry.clientMutationId,
-        entry.idempotencyKey,
-        syncStatus,
-        entry.merchantId,
-        entry.merchantDomain,
-        entry.merchantLogoUrl,
-        entry.merchantStructuredName,
-        entry.transferTime,
-        entry.categoryIconKey,
-      ],
-    );
     if (remoteWrite &&
-        _db.select('SELECT changes() AS count').first['count'] == 0) {
+        _hasUnreconciledCreateFor(
+          entry,
+          userId,
+          pendingCreates: pendingCreates,
+        )) {
+      return false;
+    }
+    _statement(
+      remoteWrite ? _remoteTransactionUpsertSql : _localTransactionUpsertSql,
+    ).execute([
+      entry.id,
+      userId,
+      entry.contactId,
+      entry.householdId,
+      localScopeKey(userId: userId, householdId: entry.householdId),
+      _dateOnly(entry.date),
+      entry.amountCents,
+      currency,
+      entry.category,
+      _instant(entry.createdAt),
+      entry.updatedAt == null ? null : _instant(entry.updatedAt!),
+      _instant(DateTime.now().toUtc()),
+      entry.rawText,
+      entry.merchant,
+      _encodeStringList(entry.breakdown),
+      entry.receiptImageUrl,
+      entry.localReceiptImagePath,
+      _encodeStringList(entry.sharedMemberIds),
+      entry.splitGroupId,
+      entry.parentRecurringId,
+      entry.scheduledOccurrenceDate == null
+          ? null
+          : _dateOnly(entry.scheduledOccurrenceDate!),
+      entry.recurringConfirmedAt == null
+          ? null
+          : _instant(entry.recurringConfirmedAt!),
+      entry.recurringConfirmationSource,
+      entry.bankAccountId,
+      entry.walletId,
+      entry.accountName,
+      entry.accountIcon,
+      entry.accountColor,
+      entry.type ?? 'expense',
+      entry.analyticsClass,
+      entry.analyticsIsFinal ? 1 : 0,
+      entry.analyticsSpendingMultiplier,
+      entry.analyticsCountsTowardIncome == null
+          ? null
+          : entry.analyticsCountsTowardIncome!
+          ? 1
+          : 0,
+      entry.isRecurring ? 1 : 0,
+      entry.providerRecurring ? 1 : 0,
+      _encodeJsonMap(entry.recurrenceRuleJson),
+      entry.clientRecordId,
+      entry.clientMutationId,
+      entry.idempotencyKey,
+      syncStatus,
+      entry.merchantId,
+      entry.merchantDomain,
+      entry.merchantLogoUrl,
+      entry.merchantStructuredName,
+      entry.transferTime,
+      entry.categoryIconKey,
+    ]);
+    if (remoteWrite && _db.updatedRows == 0) {
       return false;
     }
     // A confirmed receipt resolves the missing-attachment notice for good.
@@ -6446,6 +6538,7 @@ class MonekoDatabase {
         SET date = ?, transfer_time = ?, updated_at = ?, local_updated_at = ?
         WHERE id = ? AND sync_status = ?
           AND (? IS NULL OR updated_at IS NULL OR rtrim(?, 'Z') >= rtrim(updated_at, 'Z'))
+          AND (date IS NOT ? OR transfer_time IS NOT ? OR updated_at IS NOT ?)
       ''',
         [
           _dateOnly(entry.date),
@@ -6455,6 +6548,9 @@ class MonekoDatabase {
           pairedId,
           localSyncStatusSynced,
           updatedAt,
+          updatedAt,
+          _dateOnly(entry.date),
+          entry.transferTime,
           updatedAt,
         ],
       );
