@@ -3817,16 +3817,6 @@
   "openSettingsAction": "Einstellungen öffnen",
   "microphoneReadyHoldToRecord": "Mikrofon bereit. Zum Aufnehmen gedrückt halten.",
   "rememberCategoryTitle": "Diese Kategorie merken?",
-  "rememberCategoryBody": "Immer „{category}“ für „{label}“ verwenden?",
-  "rememberCategoryJustThisOne": "Nur diesmal",
-  "rememberCategoryAlways": "Immer",
-  "rememberedCategoriesTitle": "Gemerkte Kategorien",
-  "rememberedCategoriesEmpty": "Noch nichts gemerkt. Wähle „Immer“, nachdem du die Kategorie einer Transaktion geändert hast – dann erscheint sie hier.",
-  "rememberedCategoryChange": "Kategorie ändern",
-  "rememberedDescriptionsTitle": "In einer älteren Version gemerkt",
-  "categoryRulesExplanation": "Wenn die KI die erste Kategorie wählt, speichert Moneko die Transaktion unter der zweiten. Gilt in allen deinen Spaces.",
-  "categoryRulesAllSpaces": "Alle Spaces",
-  "categoryRuleHeld": "In einer älteren Version erstellt",
-  "categoryRuleActivate": "Aktivieren",
-  "categoryLearningSaveFailed": "Deine Kategorieänderung konnte nicht gespeichert werden. Deine vorherige Einstellung wurde wiederhergestellt."
+  "rememberCategoryBody": "„{label}“ wird ab jetzt als „{category}“ gespeichert.",
+  "rememberedCategoriesTitle": "Gemerkte Kategorien"
 }

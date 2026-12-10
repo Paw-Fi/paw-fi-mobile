@@ -16,19 +16,12 @@ const Map<String, Set<String>> _sameAsEnglish = {};
 /// The two labels share one row of the alert dialog on a narrow phone.
 const int _maxButtonLabelLength = 14;
 
+/// The strings added for category learning. Everything else the prompt and
+/// settings show (Yes, No, Edit, Delete, Pending, the failure message) reuses
+/// existing app strings.
 Map<String, String> _plainMessages(AppLocalizations l10n) => {
   'rememberCategoryTitle': l10n.rememberCategoryTitle,
-  'rememberCategoryJustThisOne': l10n.rememberCategoryJustThisOne,
-  'rememberCategoryAlways': l10n.rememberCategoryAlways,
   'rememberedCategoriesTitle': l10n.rememberedCategoriesTitle,
-  'rememberedCategoriesEmpty': l10n.rememberedCategoriesEmpty,
-  'rememberedCategoryChange': l10n.rememberedCategoryChange,
-  'rememberedDescriptionsTitle': l10n.rememberedDescriptionsTitle,
-  'categoryRulesExplanation': l10n.categoryRulesExplanation,
-  'categoryRulesAllSpaces': l10n.categoryRulesAllSpaces,
-  'categoryRuleHeld': l10n.categoryRuleHeld,
-  'categoryRuleActivate': l10n.categoryRuleActivate,
-  'categoryLearningSaveFailed': l10n.categoryLearningSaveFailed,
 };
 
 double _glyphLeft(TextPainter painter, int index) => painter
@@ -114,29 +107,15 @@ void main() {
     test('the prompt buttons fit side by side in $locale', () {
       final l10n = lookupAppLocalizations(locale);
 
-      for (final label in [
-        l10n.rememberCategoryAlways,
-        l10n.rememberCategoryJustThisOne,
-      ]) {
+      for (final label in [l10n.yes, l10n.no]) {
+        expect(label.trim(), isNotEmpty, reason: 'button in $locale');
         expect(
           label.characters.length,
           lessThanOrEqualTo(_maxButtonLabelLength),
           reason: '"$label" in $locale',
         );
       }
-      expect(
-        l10n.rememberCategoryAlways,
-        isNot(l10n.rememberCategoryJustThisOne),
-      );
-    });
-
-    test('the empty state names the Always button as shown in $locale', () {
-      final l10n = lookupAppLocalizations(locale);
-
-      expect(
-        l10n.rememberedCategoriesEmpty,
-        contains(l10n.rememberCategoryAlways),
-      );
+      expect(l10n.yes, isNot(l10n.no));
     });
   }
 

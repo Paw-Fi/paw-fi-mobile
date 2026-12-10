@@ -383,21 +383,12 @@ void main() {
   );
 
   test(
-    'rules are written through save_rule, delete_rule and activate_rule',
+    'rules are written through save_rule and delete_rule',
     () async {
       final lastUsed = DateTime.utc(2026, 11, 1);
       await database.replaceCategoryRemapsFromRemote(
         userId: _user,
         remaps: [
-          LocalCategoryRemapPreference(
-            userId: _user,
-            transactionType: 'expense',
-            fromCategory: 'restaurants',
-            toCategory: 'groceries',
-            useCount: 1,
-            lastUsedAt: lastUsed,
-            held: true,
-          ),
           LocalCategoryRemapPreference(
             userId: _user,
             transactionType: 'income',
@@ -407,12 +398,6 @@ void main() {
             lastUsedAt: lastUsed,
           ),
         ],
-      );
-      await database.activateCategoryRemapPreference(
-        userId: _user,
-        fromCategory: 'restaurants',
-        transactionType: 'expense',
-        clientMutationId: 'rule-a',
       );
       await database.deleteCategoryRemapPreference(
         userId: _user,
@@ -428,13 +413,8 @@ void main() {
         clientMutationId: 'rule-c',
       );
 
-      expect(await drain(), 3);
+      expect(await drain(), 2);
       expect(requests, [
-        {
-          'action': 'activate_rule',
-          'transactionType': 'expense',
-          'fromCategory': 'restaurants',
-        },
         {
           'action': 'delete_rule',
           'transactionType': 'income',

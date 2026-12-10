@@ -414,6 +414,9 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
                         const <UserCategoryRemapPreference>[])
                     .where((remap) {
                   if (remap.transactionType != type) return false;
+                  // A rule saved by an older app version is kept but never
+                  // applied, so it is not shown.
+                  if (remap.held) return false;
                   if (query.isEmpty) return true;
                   final fromLabel =
                       getCategoryTranslation(context, remap.fromCategory)
@@ -460,35 +463,7 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: _SectionLabel(context.l10n.aiMappings),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(right: 4, bottom: 8),
-                            child: Text(
-                              context.l10n.categoryRulesAllSpaces,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: colorScheme.mutedForeground,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4, bottom: 8),
-                        child: Text(
-                          context.l10n.categoryRulesExplanation,
-                          style: TextStyle(
-                            color: colorScheme.mutedForeground,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
+                      _SectionLabel(context.l10n.aiMappings),
                       _SectionCard(
                         children: [
                           for (int i = 0; i < remaps.length; i++)
@@ -533,48 +508,30 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
                                         fontSize: 15,
                                       ),
                                     ),
-                                    subtitle: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
+                                    subtitle: Row(
                                       children: [
-                                        Row(
-                                          children: [
-                                            Icon(
-                                              PlatformInfo.isIOS
-                                                  ? CupertinoIcons
-                                                      .arrow_turn_down_right
-                                                  : Icons
-                                                      .subdirectory_arrow_right_rounded,
-                                              size: 12,
-                                              color:
-                                                  colorScheme.mutedForeground,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Flexible(
-                                              child: Text(
-                                                toLabel,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: colorScheme
-                                                      .mutedForeground,
-                                                  fontWeight: FontWeight.w500,
-                                                  fontSize: 13,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
+                                        Icon(
+                                          PlatformInfo.isIOS
+                                              ? CupertinoIcons
+                                                  .arrow_turn_down_right
+                                              : Icons
+                                                  .subdirectory_arrow_right_rounded,
+                                          size: 12,
+                                          color: colorScheme.mutedForeground,
                                         ),
-                                        // A held rule is stored but not applied.
-                                        if (remap.held)
-                                          Text(
-                                            context.l10n.categoryRuleHeld,
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            toLabel,
+                                            overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               color:
                                                   colorScheme.mutedForeground,
-                                              fontSize: 12,
+                                              fontWeight: FontWeight.w500,
+                                              fontSize: 13,
                                             ),
                                           ),
+                                        ),
                                       ],
                                     ),
                                     trailing: GestureDetector(
@@ -586,21 +543,12 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
                                           title: context.l10n
                                               .remapTitle(fromLabel, toLabel),
                                           actions: [
-                                            if (remap.held)
-                                              MonekoActionSheetAction(
-                                                label:
-                                                    l10n.categoryRuleActivate,
-                                                value: 'activate',
-                                              )
-                                            else
-                                              MonekoActionSheetAction(
-                                                label: l10n.edit,
-                                                value: 'edit',
-                                              ),
                                             MonekoActionSheetAction(
-                                              label: remap.held
-                                                  ? l10n.remove
-                                                  : l10n.delete,
+                                              label: l10n.edit,
+                                              value: 'edit',
+                                            ),
+                                            MonekoActionSheetAction(
+                                              label: l10n.delete,
                                               value: 'delete',
                                               isDestructive: true,
                                             ),
@@ -611,14 +559,7 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
                                           ),
                                         );
 
-                                        if (action == 'activate') {
-                                          await activateUserCategoryRemapPreference(
-                                            ref: ref,
-                                            fromCategory: remap.fromCategory,
-                                            transactionType:
-                                                remap.transactionType,
-                                          );
-                                        } else if (action == 'edit') {
+                                        if (action == 'edit') {
                                           await showRemapSheet(
                                             title: context.l10n.editMapping,
                                             initialFromCategory:

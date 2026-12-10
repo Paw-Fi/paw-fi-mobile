@@ -248,9 +248,7 @@ void main() {
     );
   });
 
-  testWidgets('rules explain themselves and are labelled All Spaces', (
-    tester,
-  ) async {
+  testWidgets('rules keep their original simple list', (tester) async {
     await pumpSheet(
       tester,
       cached: const [],
@@ -267,27 +265,20 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('AI MAPPINGS'), findsOneWidget);
-    expect(find.text('All Spaces'), findsOneWidget);
-    expect(
-      find.text(
-        'When the AI picks the first category, Moneko saves it under the '
-        'second. Applies in all your spaces.',
-      ),
-      findsOneWidget,
-    );
     expect(find.text('Restaurants'), findsWidgets);
     expect(find.text('Groceries'), findsWidgets);
-    expect(find.text('Created in an older version'), findsNothing);
+    expect(find.text('All Spaces'), findsNothing);
+    expect(find.textContaining('Moneko saves it under'), findsNothing);
   });
 
-  testWidgets('a held rule offers Activate and Remove, through the outbox', (
+  testWidgets('a rule held from an older app version is not shown', (
     tester,
   ) async {
-    final (database, _, _) = await pumpSheet(
+    await pumpSheet(
       tester,
       cached: const [],
-      rules: [
-        const UserCategoryRemapPreference(
+      rules: const [
+        UserCategoryRemapPreference(
           transactionType: 'expense',
           fromCategory: 'restaurants',
           toCategory: 'groceries',
@@ -295,40 +286,34 @@ void main() {
           lastUsedAt: null,
           held: true,
         ),
-      ],
-    );
-    await database.replaceCategoryRemapsFromRemote(
-      userId: 'category-owner',
-      remaps: [
-        LocalCategoryRemapPreference(
-          userId: 'category-owner',
+        UserCategoryRemapPreference(
           transactionType: 'expense',
-          fromCategory: 'restaurants',
-          toCategory: 'groceries',
+          fromCategory: 'snacks',
+          toCategory: 'coffee & tea',
           useCount: 1,
-          lastUsedAt: DateTime.utc(2026, 11, 1),
-          held: true,
+          lastUsedAt: null,
         ),
       ],
     );
     await tester.pumpAndSettle();
-    expect(find.text('Created in an older version'), findsOneWidget);
 
-    await openMenu(tester, 'Created in an older version');
-    expect(find.text('Activate'), findsOneWidget);
-    expect(find.text('Remove'), findsOneWidget);
-    expect(find.text('Edit'), findsNothing);
-    await tester.tap(find.text('Activate'));
-    await tester.pumpAndSettle();
-
-    final mutation = (await database.getOutboxMutations()).single;
-    expect(mutation.operation, 'activate_category_remap');
-    expect(
-      (await database.getCategoryRemapPreferences(
-        userId: 'category-owner',
-      )).single.held,
-      isFalse,
-    );
+    // A rule row shows its source with the target beneath it.
+    bool ruleShown(String from, String to) => find
+        .ancestor(of: find.text(from), matching: find.byType(ListTile))
+        .evaluate()
+        .any(
+          (tile) => find
+              .descendant(
+                of: find.byWidget(tile.widget),
+                matching: find.text(to),
+              )
+              .evaluate()
+              .isNotEmpty,
+        );
+    // It is never applied, so showing it would only add a choice to make.
+    expect(ruleShown('Restaurants', 'Groceries'), isFalse);
+    expect(ruleShown('Snacks', 'Coffee & Tea'), isTrue);
+    expect(find.text('Activate'), findsNothing);
   });
 
   testWidgets('nothing cached shows a skeleton, never an empty list', (
@@ -337,9 +322,7 @@ void main() {
     final response = Completer<FunctionResponse>();
     await pumpSheet(tester, listResponse: () => response.future);
 
-    expect(find.text('REMEMBERED CATEGORIES'), findsOneWidget);
     expect(find.byKey(const ValueKey('remembered-skeleton')), findsOneWidget);
-    expect(find.textContaining('Nothing remembered yet'), findsNothing);
 
     response.complete(
       listed([
@@ -351,17 +334,33 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('remembered-skeleton')), findsNothing);
+    expect(find.text('REMEMBERED CATEGORIES'), findsOneWidget);
     for (final label in ['セブンイレブン', 'كارفور', 'बिग बाज़ार']) {
       expect(find.text(label), findsOneWidget);
     }
-    expect(find.textContaining('Nothing remembered yet'), findsNothing);
   });
 
-  testWidgets('a resolved empty Space shows the empty state', (tester) async {
+  testWidgets('with nothing remembered the section does not appear', (
+    tester,
+  ) async {
     await pumpSheet(tester, listResponse: () async => listed(const []));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Nothing remembered yet'), findsOneWidget);
+    expect(find.text('REMEMBERED CATEGORIES'), findsNothing);
+    expect(find.byKey(const ValueKey('remembered-skeleton')), findsNothing);
+    expect(find.text('AI MAPPINGS'), findsOneWidget);
+  });
+
+  testWidgets('a failed first read hides the section instead of an error', (
+    tester,
+  ) async {
+    await pumpSheet(
+      tester,
+      listResponse: () async => throw Exception('offline'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('REMEMBERED CATEGORIES'), findsNothing);
     expect(find.byKey(const ValueKey('remembered-skeleton')), findsNothing);
   });
 
@@ -383,7 +382,6 @@ void main() {
     expect(requests.single['householdId'], isNull);
     expect(find.text('Blue Bottle'), findsOneWidget);
     expect(find.byKey(const ValueKey('remembered-skeleton')), findsNothing);
-    expect(find.textContaining('Nothing remembered yet'), findsNothing);
 
     response.complete(listed([serverPreference('Corner Shop', 'groceries')]));
     await tester.pumpAndSettle();
@@ -409,7 +407,7 @@ void main() {
     expect(find.text('Personal Cafe'), findsNothing);
   });
 
-  testWidgets('change and remove are immediate, pending, and queued', (
+  testWidgets('edit and delete are immediate, pending, and queued', (
     tester,
   ) async {
     final (database, _, _) = await pumpSheet(
@@ -434,7 +432,10 @@ void main() {
     expect(pendingOpacity('Blue Bottle'), 0);
 
     await openMenu(tester, 'Blue Bottle');
-    await tester.tap(find.text('Change category'));
+    // The same Edit and Delete as the rules list above.
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('DELETE'), findsOneWidget);
+    await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Groceries').last);
     await tester.pumpAndSettle();
@@ -454,7 +455,7 @@ void main() {
     );
 
     await openMenu(tester, 'Corner Shop');
-    await tester.tap(find.text('Remove'));
+    await tester.tap(find.text('DELETE'));
     await tester.pumpAndSettle();
 
     expect(find.text('Corner Shop'), findsNothing);
@@ -465,7 +466,7 @@ void main() {
     );
   });
 
-  testWidgets('older remembered descriptions are listed and removable', (
+  testWidgets('older remembered descriptions join the same list', (
     tester,
   ) async {
     final (database, _, _) = await pumpSheet(
@@ -481,13 +482,12 @@ void main() {
       ],
     );
     await tester.pumpAndSettle();
-    expect(
-      find.text('Remembered in an older version · All Spaces'),
-      findsOneWidget,
-    );
+    expect(find.text('REMEMBERED CATEGORIES'), findsOneWidget);
+    expect(find.textContaining('older version'), findsNothing);
 
     await openMenu(tester, 'weekly shop');
-    await tester.tap(find.text('Remove'));
+    expect(find.text('Edit'), findsNothing);
+    await tester.tap(find.text('DELETE'));
     await tester.pumpAndSettle();
 
     expect(find.text('weekly shop'), findsNothing);

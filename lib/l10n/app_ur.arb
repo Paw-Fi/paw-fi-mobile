@@ -3763,16 +3763,6 @@
   "openSettingsAction": "سیٹنگز کھولیں",
   "microphoneReadyHoldToRecord": "مائیکروفون تیار ہے۔ ریکارڈ کرنے کے لیے دبا کر رکھیں۔",
   "rememberCategoryTitle": "یہ کیٹیگری یاد رکھیں؟",
-  "rememberCategoryBody": "کیا \"⁨{label}⁩\" کے لیے ہمیشہ \"⁨{category}⁩\" استعمال کریں؟",
-  "rememberCategoryJustThisOne": "صرف اس بار",
-  "rememberCategoryAlways": "ہمیشہ",
-  "rememberedCategoriesTitle": "یاد رکھی گئی کیٹیگریز",
-  "rememberedCategoriesEmpty": "ابھی تک کچھ یاد نہیں رکھا گیا۔ کسی لین دین کی کیٹیگری تبدیل کرنے کے بعد \"ہمیشہ\" منتخب کریں تو وہ یہاں دکھائی دے گی۔",
-  "rememberedCategoryChange": "کیٹیگری تبدیل کریں",
-  "rememberedDescriptionsTitle": "پرانے ورژن میں یاد رکھی گئیں",
-  "categoryRulesExplanation": "جب AI پہلی کیٹیگری منتخب کرتا ہے تو Moneko لین دین کو دوسری کیٹیگری میں محفوظ کرتا ہے۔ یہ آپ کی تمام جگہوں پر لاگو ہوتا ہے۔",
-  "categoryRulesAllSpaces": "تمام جگہیں",
-  "categoryRuleHeld": "پرانے ورژن میں بنائی گئی",
-  "categoryRuleActivate": "فعال کریں",
-  "categoryLearningSaveFailed": "آپ کی کیٹیگری کی تبدیلی محفوظ نہیں ہو سکی۔ آپ کی پچھلی سیٹنگ بحال کر دی گئی ہے۔"
+  "rememberCategoryBody": "آئندہ \"⁨{label}⁩\" کو \"⁨{category}⁩\" میں محفوظ کیا جائے گا۔",
+  "rememberedCategoriesTitle": "یاد رکھی گئی کیٹیگریز"
 }

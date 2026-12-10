@@ -3816,16 +3816,6 @@
   "openSettingsAction": "Mở Cài đặt",
   "microphoneReadyHoldToRecord": "Micrô đã sẵn sàng. Nhấn giữ để ghi âm.",
   "rememberCategoryTitle": "Ghi nhớ danh mục này?",
-  "rememberCategoryBody": "Luôn dùng \"{category}\" cho \"{label}\"?",
-  "rememberCategoryJustThisOne": "Chỉ lần này",
-  "rememberCategoryAlways": "Luôn dùng",
-  "rememberedCategoriesTitle": "Danh mục đã ghi nhớ",
-  "rememberedCategoriesEmpty": "Chưa ghi nhớ danh mục nào. Hãy chọn \"Luôn dùng\" sau khi đổi danh mục của một giao dịch, danh mục đó sẽ xuất hiện ở đây.",
-  "rememberedCategoryChange": "Đổi danh mục",
-  "rememberedDescriptionsTitle": "Đã ghi nhớ ở phiên bản cũ",
-  "categoryRulesExplanation": "Khi AI chọn danh mục thứ nhất, Moneko sẽ lưu giao dịch vào danh mục thứ hai. Áp dụng cho mọi không gian của bạn.",
-  "categoryRulesAllSpaces": "Tất cả không gian",
-  "categoryRuleHeld": "Được tạo ở phiên bản cũ",
-  "categoryRuleActivate": "Kích hoạt",
-  "categoryLearningSaveFailed": "Không thể lưu thay đổi danh mục. Cài đặt trước đó của bạn đã được khôi phục."
+  "rememberCategoryBody": "Từ giờ, \"{label}\" sẽ được lưu vào \"{category}\".",
+  "rememberedCategoriesTitle": "Danh mục đã ghi nhớ"
 }

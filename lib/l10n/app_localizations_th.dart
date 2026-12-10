@@ -10909,39 +10909,9 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String rememberCategoryBody(String category, String label) {
-    return 'ใช้หมวดหมู่ \"$category\" กับ \"$label\" ทุกครั้งหรือไม่?';
+    return 'ต่อไป \"$label\" จะถูกบันทึกในหมวดหมู่ \"$category\"';
   }
 
   @override
-  String get rememberCategoryJustThisOne => 'เฉพาะครั้งนี้';
-
-  @override
-  String get rememberCategoryAlways => 'ทุกครั้ง';
-
-  @override
   String get rememberedCategoriesTitle => 'หมวดหมู่ที่จำไว้';
-
-  @override
-  String get rememberedCategoriesEmpty => 'ยังไม่มีหมวดหมู่ที่จำไว้ เมื่อเปลี่ยนหมวดหมู่ของรายการแล้วเลือก \"ทุกครั้ง\" หมวดหมู่นั้นจะแสดงที่นี่';
-
-  @override
-  String get rememberedCategoryChange => 'เปลี่ยนหมวดหมู่';
-
-  @override
-  String get rememberedDescriptionsTitle => 'จำไว้ในเวอร์ชันเก่า';
-
-  @override
-  String get categoryRulesExplanation => 'เมื่อ AI เลือกหมวดหมู่แรก Moneko จะบันทึกรายการไว้ในหมวดหมู่ที่สอง ใช้กับทุกสเปซของคุณ';
-
-  @override
-  String get categoryRulesAllSpaces => 'ทุกสเปซ';
-
-  @override
-  String get categoryRuleHeld => 'สร้างในเวอร์ชันเก่า';
-
-  @override
-  String get categoryRuleActivate => 'เปิดใช้งาน';
-
-  @override
-  String get categoryLearningSaveFailed => 'บันทึกการเปลี่ยนหมวดหมู่ไม่สำเร็จ การตั้งค่าเดิมของคุณถูกกู้คืนแล้ว';
 }

@@ -3817,16 +3817,6 @@
   "openSettingsAction": "設定を開く",
   "microphoneReadyHoldToRecord": "マイクの準備ができました。長押しすると録音できます。",
   "rememberCategoryTitle": "このカテゴリーを記憶しますか？",
-  "rememberCategoryBody": "「{label}」には常に「{category}」を使いますか？",
-  "rememberCategoryJustThisOne": "今回のみ",
-  "rememberCategoryAlways": "常に使う",
-  "rememberedCategoriesTitle": "記憶したカテゴリー",
-  "rememberedCategoriesEmpty": "まだ何も記憶されていません。取引のカテゴリーを変更したあとに「常に使う」を選ぶと、ここに表示されます。",
-  "rememberedCategoryChange": "カテゴリーを変更",
-  "rememberedDescriptionsTitle": "以前のバージョンで記憶",
-  "categoryRulesExplanation": "AIが1つ目のカテゴリーを選んだ場合、Monekoは2つ目のカテゴリーで取引を保存します。すべてのスペースに適用されます。",
-  "categoryRulesAllSpaces": "すべてのスペース",
-  "categoryRuleHeld": "以前のバージョンで作成",
-  "categoryRuleActivate": "有効にする",
-  "categoryLearningSaveFailed": "カテゴリーの変更を保存できませんでした。以前の設定に戻しました。"
+  "rememberCategoryBody": "今後、「{label}」は「{category}」として保存されます。",
+  "rememberedCategoriesTitle": "記憶したカテゴリー"
 }

@@ -288,19 +288,22 @@ void main() {
   ];
 
   for (final (name, edited, label) in promptCases) {
-    for (final always in [false, true]) {
+    for (final remember in [false, true]) {
       testWidgets(
           'category edit asks to remember it for the $name; '
-          'Always: $always', (tester) async {
+          'Yes: $remember', (tester) async {
         final database = MonekoDatabase.inMemory();
         addTearDown(database.close);
         await openSheet(tester, database: database, edited: edited);
         await changeCategoryAndSave(tester);
 
         expect(find.text('Remember this category?'), findsOneWidget);
-        expect(find.text('Always use Groceries for $label?'), findsOneWidget);
+        expect(
+          find.text('$label will be saved as Groceries from now on.'),
+          findsOneWidget,
+        );
         expect(await database.getOutboxMutations(), isEmpty);
-        await tester.tap(find.text(always ? 'Always' : 'Just this one'));
+        await tester.tap(find.text(remember ? 'Yes' : 'No'));
         await tester.pumpAndSettle();
 
         final mutations = await database.getOutboxMutations();
@@ -308,7 +311,7 @@ void main() {
           userId: 'owner',
           householdId: null,
         );
-        if (always) {
+        if (remember) {
           expect(mutations.single.operation, 'set_preference');
           expect(
             (jsonDecode(mutations.single.payloadJson) as Map)['requestBody'],

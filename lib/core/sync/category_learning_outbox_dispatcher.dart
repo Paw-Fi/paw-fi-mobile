@@ -38,7 +38,6 @@ Future<void> dispatchCategoryLearningMutation(
       'toCategory': payload['toCategory'],
     },
     'delete_category_remap' => {'action': 'delete_rule', ...rule},
-    'activate_category_remap' => {'action': 'activate_rule', ...rule},
     _ => _mapValue(payload['requestBody']) ?? <String, dynamic>{},
   };
   if (body['action'] is! String) {

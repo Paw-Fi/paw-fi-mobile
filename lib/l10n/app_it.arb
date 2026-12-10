@@ -3764,16 +3764,6 @@
   "openSettingsAction": "Apri Impostazioni",
   "microphoneReadyHoldToRecord": "Microfono pronto. Tieni premuto per registrare.",
   "rememberCategoryTitle": "Memorizzare questa categoria?",
-  "rememberCategoryBody": "Usare sempre \"{category}\" per \"{label}\"?",
-  "rememberCategoryJustThisOne": "Solo stavolta",
-  "rememberCategoryAlways": "Sempre",
-  "rememberedCategoriesTitle": "Categorie memorizzate",
-  "rememberedCategoriesEmpty": "Ancora nulla di memorizzato. Scegli \"Sempre\" dopo aver cambiato la categoria di una transazione e apparirà qui.",
-  "rememberedCategoryChange": "Cambia categoria",
-  "rememberedDescriptionsTitle": "Memorizzate in una versione precedente",
-  "categoryRulesExplanation": "Quando l'IA sceglie la prima categoria, Moneko salva la transazione nella seconda. Vale in tutti i tuoi spazi.",
-  "categoryRulesAllSpaces": "Tutti gli spazi",
-  "categoryRuleHeld": "Creata in una versione precedente",
-  "categoryRuleActivate": "Attiva",
-  "categoryLearningSaveFailed": "Impossibile salvare la modifica della categoria. L'impostazione precedente è stata ripristinata."
+  "rememberCategoryBody": "D'ora in poi \"{label}\" verrà salvato in \"{category}\".",
+  "rememberedCategoriesTitle": "Categorie memorizzate"
 }

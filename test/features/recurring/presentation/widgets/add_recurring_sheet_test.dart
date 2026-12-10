@@ -1774,9 +1774,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Weekly'), findsOneWidget);
   });
-  for (final always in [false, true]) {
+  for (final remember in [false, true]) {
     testWidgets(
-        'editing a series category asks to remember it; Always: $always',
+        'editing a series category asks to remember it; Yes: $remember',
         (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
@@ -1868,13 +1868,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Remember this category?'), findsOneWidget);
-      expect(find.text('Always use Groceries for ジムの会費?'), findsOneWidget);
+      expect(
+        find.text('ジムの会費 will be saved as Groceries from now on.'),
+        findsOneWidget,
+      );
       expect(await database.getOutboxMutations(), isEmpty);
-      await tester.tap(find.text(always ? 'Always' : 'Just this one'));
+      await tester.tap(find.text(remember ? 'Yes' : 'No'));
       await tester.pumpAndSettle();
 
       final mutations = await database.getOutboxMutations();
-      if (always) {
+      if (remember) {
         expect(mutations.single.operation, 'set_preference');
         expect(
           (jsonDecode(mutations.single.payloadJson) as Map)['requestBody'],

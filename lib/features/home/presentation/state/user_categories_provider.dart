@@ -751,28 +751,6 @@ Future<bool> deleteUserCategoryRemapPreference({
   );
 }
 
-/// Activates a held rule locally and queues `activate_rule`.
-Future<bool> activateUserCategoryRemapPreference({
-  required WidgetRef ref,
-  required String fromCategory,
-  required String transactionType,
-}) {
-  final fromNormalized = _normalizeCategoryName(fromCategory);
-  final typeNormalized = _normalizeCategoryName(transactionType);
-  return _queueCategoryRuleWrite(
-    ref: ref,
-    fromCategory: fromNormalized,
-    transactionType: typeNormalized,
-    write: (database, userId, clientMutationId) =>
-        database.activateCategoryRemapPreference(
-      userId: userId,
-      fromCategory: fromNormalized,
-      transactionType: typeNormalized,
-      clientMutationId: clientMutationId,
-    ),
-  );
-}
-
 Future<bool> _queueCategoryRuleWrite({
   required WidgetRef ref,
   required String fromCategory,

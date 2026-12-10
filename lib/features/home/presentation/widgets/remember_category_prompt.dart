@@ -47,8 +47,8 @@ bool shouldOfferToRememberCategory({
 
 /// The one post-edit prompt shared by the transaction and recurring sheets.
 ///
-/// "Always" queues `set_preference` for [expenseId] through the local-first
-/// outbox. "Just this one", or dismissing the dialog, does nothing.
+/// Yes queues `set_preference` for [expenseId] through the local-first
+/// outbox. No, or dismissing the dialog, creates and changes nothing.
 Future<void> promptToRememberCategory({
   required BuildContext context,
   required ProviderContainer container,
@@ -78,8 +78,8 @@ Future<void> promptToRememberCategory({
       getCategoryTranslation(context, category),
       shownLabel,
     ),
-    confirmLabel: l10n.rememberCategoryAlways,
-    cancelLabel: l10n.rememberCategoryJustThisOne,
+    confirmLabel: l10n.yes,
+    cancelLabel: l10n.no,
     barrierDismissible: true,
   );
   if (result?.confirmed != true) return;

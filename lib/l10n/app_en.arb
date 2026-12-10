@@ -3861,7 +3861,7 @@
   "openSettingsAction": "Open Settings",
   "microphoneReadyHoldToRecord": "Microphone is ready. Press and hold to record.",
   "rememberCategoryTitle": "Remember this category?",
-  "rememberCategoryBody": "Always use {category} for {label}?",
+  "rememberCategoryBody": "{label} will be saved as {category} from now on.",
   "@rememberCategoryBody": {
     "placeholders": {
       "category": {
@@ -3872,15 +3872,5 @@
       }
     }
   },
-  "rememberCategoryJustThisOne": "Just this one",
-  "rememberCategoryAlways": "Always",
-  "rememberedCategoriesTitle": "Remembered categories",
-  "rememberedCategoriesEmpty": "Nothing remembered yet. Choose Always after changing a transaction's category and it will appear here.",
-  "rememberedCategoryChange": "Change category",
-  "rememberedDescriptionsTitle": "Remembered in an older version",
-  "categoryRulesExplanation": "When the AI picks the first category, Moneko saves it under the second. Applies in all your spaces.",
-  "categoryRulesAllSpaces": "All Spaces",
-  "categoryRuleHeld": "Created in an older version",
-  "categoryRuleActivate": "Activate",
-  "categoryLearningSaveFailed": "Could not save your category change. Your previous setting was restored."
+  "rememberedCategoriesTitle": "Remembered categories"
 }

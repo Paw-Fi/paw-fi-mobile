@@ -700,7 +700,7 @@ void main() {
     Future<LocalCategoryRemapPreference?> stored() async =>
         (await database.getCategoryRemapPreferences(userId: _user)).firstOrNull;
 
-    test('a held rule is listed but never applied until activated', () async {
+    test('a held rule is stored but never applied', () async {
       await database.replaceCategoryRemapsFromRemote(
         userId: _user,
         remaps: [rule(held: true)],
@@ -714,25 +714,6 @@ void main() {
         ),
         isNull,
       );
-
-      expect(
-        await database.activateCategoryRemapPreference(
-          userId: _user,
-          fromCategory: 'restaurants',
-          transactionType: 'expense',
-          clientMutationId: 'rule-slot',
-        ),
-        isTrue,
-      );
-      expect((await stored())!.held, isFalse);
-      final mutation = await _onlyMutation(database);
-      expect(mutation.operation, 'activate_category_remap');
-
-      expect(
-        await _reject(database, mutation),
-        CategoryLearningRollback.restored,
-      );
-      expect((await stored())!.held, isTrue);
     });
 
     test('a cancelled save or delete no longer hides server state', () async {

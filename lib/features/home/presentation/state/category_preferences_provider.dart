@@ -168,7 +168,7 @@ Future<void> refreshCategoryPreferences(
   container.read(categoryLearningRefreshSignalProvider.notifier).state++;
 }
 
-/// "Always": remembers [category] for the transaction's merchant, or for its
+/// Yes on "Remember this category?": remembers [category] for the transaction's merchant, or for its
 /// description when it has no merchant. Local first, then the outbox.
 Future<bool> rememberCategoryForTransaction(
   ProviderContainer container, {

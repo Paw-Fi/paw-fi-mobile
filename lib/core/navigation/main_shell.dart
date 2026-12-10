@@ -646,7 +646,7 @@ class MainShell extends HookConsumerWidget {
               : next.feature == 'pockets'
               ? context.l10n.failedToUpdateBudget
               : next.feature == categoryLearningErrorFeature
-              ? context.l10n.categoryLearningSaveFailed
+              ? context.l10n.preferenceUpdateFailed
               : context.l10n.errorLoadingData,
         );
         ref.read(appMutationErrorProvider.notifier).state = null;

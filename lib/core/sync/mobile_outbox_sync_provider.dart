@@ -499,7 +499,6 @@ Future<void> _dispatchMobileMutation(
       return;
     case 'save_category_remap' ||
           'delete_category_remap' ||
-          'activate_category_remap' ||
           'set_preference' ||
           'update_preference' ||
           'delete_preference' ||

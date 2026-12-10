@@ -354,51 +354,6 @@ extension CategoryLearningDatabase on MonekoDatabase {
     return changed;
   }
 
-  /// Queues activation of a rule the server is holding.
-  Future<bool> activateCategoryRemapPreference({
-    required String userId,
-    required String fromCategory,
-    required String transactionType,
-    required String clientMutationId,
-  }) async {
-    final user = userId.trim();
-    final from = _normalizeCategoryRemapValue(fromCategory);
-    final type = _normalizeCategoryRemapValue(transactionType);
-    if (user.isEmpty || from.isEmpty || !_isTransactionType(type)) return false;
-
-    var changed = false;
-    _runInTransaction(() {
-      if (_categoryRuleSnapshot(user, type, from) == null) return;
-      final rollback = _categoryRuleRollbackFields(
-        clientMutationId: clientMutationId,
-        userId: user,
-        transactionType: type,
-        fromCategory: from,
-      );
-      _db.execute(
-        '''
-        UPDATE local_category_remaps SET held = 0, updated_at = ?
-        WHERE user_id = ? AND transaction_type = ? AND from_category_name = ?
-        ''',
-        [_instant(DateTime.now()), user, type, from],
-      );
-      _enqueueMutationRow(
-        clientMutationId: clientMutationId,
-        entityType: localCategoryRuleEntityType,
-        entityId: _categoryRemapEntityId(user, type, from),
-        operation: 'activate_category_remap',
-        payload: {
-          'userId': user,
-          'fromCategory': from,
-          'transactionType': type,
-          ...rollback,
-        },
-      );
-      changed = true;
-    });
-    return changed;
-  }
-
   /// Replaces one Space's cache with the server's list. An entity with a
   /// queued edit keeps its optimistic value; nothing else can hide the server.
   Future<void> replaceCategoryPreferencesFromRemote({

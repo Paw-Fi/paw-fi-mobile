@@ -2,12 +2,14 @@ part of 'category_customization_sheet.dart';
 
 const Duration _rememberedTransition = Duration(milliseconds: 200);
 
-/// "Remembered categories" for the current Space: label → category, with
-/// change and remove, plus descriptions remembered by an older version.
+/// "Remembered categories" for the current Space: one list of what Moneko was
+/// asked to remember (label → category), each with Edit and Delete, the same
+/// pattern as the rules above. Descriptions remembered by an older version
+/// appear in the same list and can be deleted.
 ///
-/// Local first: rows come from SQLite, edits appear immediately and reach the
-/// server through the outbox. A rejected edit is rolled back by the outbox and
-/// reported through the app-level error notification.
+/// The section only appears when it has something to show. Local first: rows
+/// come from SQLite, edits appear immediately and reach the server through the
+/// outbox; a rejected edit is rolled back and reported by the app.
 class RememberedCategoriesSection extends HookConsumerWidget {
   const RememberedCategoriesSection({
     super.key,
@@ -61,121 +63,87 @@ class RememberedCategoriesSection extends HookConsumerWidget {
                   _matchesQuery(context, item.matchKey, item.category),
             )
             .toList(growable: false);
-    if (query.isNotEmpty && preferences.isEmpty && descriptions.isEmpty) {
-      return const SizedBox.shrink();
-    }
 
     final Widget body;
-    if (data != null) {
-      body = _RememberedRows(
-        key: ValueKey<String>(
-          preferences
-              .map((item) => '${item.id}:${item.category}:${item.isPending}')
-              .join('|'),
-        ),
-        preferences: preferences,
-        targetCategories: targetCategories,
-        householdId: householdId,
-        container: container,
-      );
-    } else if (state.hasError) {
-      body = KeyedSubtree(
-        key: const ValueKey<String>('remembered-error'),
-        child: _SectionCard(
-          children: [
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-              title: Text(
-                context.l10n.errorLoadingData,
-                style: TextStyle(color: colorScheme.mutedForeground),
-              ),
-              trailing: Text(
-                context.l10n.retry,
-                style: TextStyle(
-                  color: colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              onTap: () => ref.invalidate(provider),
-            ),
-          ],
-        ),
-      );
-    } else {
+    if (data == null && state.isLoading && query.isEmpty) {
+      // Nothing cached yet: hold the shape of the list until the first read.
       body = const _RememberedSkeleton(
         key: ValueKey<String>('remembered-skeleton'),
       );
+    } else if (preferences.isEmpty && descriptions.isEmpty) {
+      // Nothing remembered (or not readable right now): no section at all.
+      body = const SizedBox(
+        key: ValueKey<String>('remembered-none'),
+        width: double.infinity,
+      );
+    } else {
+      body = Column(
+        key: const ValueKey<String>('remembered-list'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _SectionLabel(context.l10n.rememberedCategoriesTitle),
+          // Reserved so a background refresh never moves the list.
+          SizedBox(
+            height: 2,
+            child: AnimatedSwitcher(
+              duration: _rememberedTransition,
+              child: state.isLoading
+                  ? LinearProgressIndicator(
+                      key: const ValueKey<String>('remembered-refreshing'),
+                      minHeight: 2,
+                      color: colorScheme.primary,
+                      backgroundColor: colorScheme.surface.withValues(alpha: 0),
+                    )
+                  : const SizedBox.expand(),
+            ),
+          ),
+          _RememberedRows(
+            preferences: preferences,
+            descriptions: descriptions,
+            targetCategories: targetCategories,
+            householdId: householdId,
+            container: container,
+          ),
+        ],
+      );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _SectionLabel(context.l10n.rememberedCategoriesTitle),
-        // Reserved so a background refresh never moves the list.
-        SizedBox(
-          height: 2,
-          child: AnimatedSwitcher(
-            duration: _rememberedTransition,
-            child: state.isLoading && data != null
-                ? LinearProgressIndicator(
-                    key: const ValueKey<String>('remembered-refreshing'),
-                    minHeight: 2,
-                    color: colorScheme.primary,
-                    backgroundColor: colorScheme.surface.withValues(alpha: 0),
-                  )
-                : const SizedBox.expand(),
-          ),
+    // The section and its rows fade while the height animates, so appearing,
+    // disappearing and row changes are never abrupt.
+    return AnimatedSize(
+      duration: _rememberedTransition,
+      curve: Curves.easeInOut,
+      alignment: Alignment.topCenter,
+      child: AnimatedSwitcher(
+        duration: _rememberedTransition,
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeIn,
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.topCenter,
+          children: [...previous, if (current != null) current],
         ),
-        _animated(body),
-        _animated(
-          descriptions.isEmpty
-              ? const SizedBox(width: double.infinity)
-              : _RememberedDescriptionRows(
-                  key: ValueKey<String>(
-                    descriptions.map((item) => item.matchKey).join('|'),
-                  ),
-                  descriptions: descriptions,
-                  container: container,
-                ),
-        ),
-      ],
+        child: body,
+      ),
     );
   }
-
-  /// Rows fade while the card height animates, so insert and remove are
-  /// never abrupt.
-  Widget _animated(Widget child) => AnimatedSize(
-    duration: _rememberedTransition,
-    curve: Curves.easeInOut,
-    alignment: Alignment.topCenter,
-    child: AnimatedSwitcher(
-      duration: _rememberedTransition,
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeIn,
-      layoutBuilder: (current, previous) => Stack(
-        alignment: Alignment.topCenter,
-        children: [...previous, if (current != null) current],
-      ),
-      child: child,
-    ),
-  );
 }
 
 class _RememberedRows extends StatelessWidget {
   const _RememberedRows({
-    super.key,
     required this.preferences,
+    required this.descriptions,
     required this.targetCategories,
     required this.householdId,
     required this.container,
   });
 
   final List<LocalCategoryPreference> preferences;
+  final List<LocalRememberedDescription> descriptions;
   final List<String> targetCategories;
   final String? householdId;
   final ProviderContainer container;
 
-  Future<void> _showActions(
+  Future<void> _showPreferenceActions(
     BuildContext context,
     LocalCategoryPreference preference,
   ) async {
@@ -184,13 +152,10 @@ class _RememberedRows extends StatelessWidget {
       context: context,
       title: preference.label,
       actions: [
+        MonekoActionSheetAction(label: l10n.edit, value: 'edit'),
         MonekoActionSheetAction(
-          label: l10n.rememberedCategoryChange,
-          value: 'change',
-        ),
-        MonekoActionSheetAction(
-          label: l10n.remove,
-          value: 'remove',
+          label: l10n.delete,
+          value: 'delete',
           isDestructive: true,
         ),
       ],
@@ -200,13 +165,13 @@ class _RememberedRows extends StatelessWidget {
       ),
     );
     if (!context.mounted) return;
-    if (action == 'remove') {
+    if (action == 'delete') {
       await removeRememberedCategory(
         container,
         householdId: householdId,
         preferenceId: preference.id,
       );
-    } else if (action == 'change') {
+    } else if (action == 'edit') {
       final next = await showCategoryPicker(
         context: context,
         currentCategory: preference.category,
@@ -225,57 +190,7 @@ class _RememberedRows extends StatelessWidget {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    if (preferences.isEmpty) {
-      return _SectionCard(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Text(
-              context.l10n.rememberedCategoriesEmpty,
-              style: TextStyle(
-                color: colorScheme.mutedForeground,
-                fontSize: 13,
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-    return _SectionCard(
-      children: [
-        for (int i = 0; i < preferences.length; i++) ...[
-          _RememberedTile(
-            key: ValueKey<String>('remembered-${preferences[i].id}'),
-            title: preferences[i].label,
-            category: preferences[i].category,
-            isPending: preferences[i].isPending,
-            // The server has not issued an id yet, so there is nothing to
-            // change or remove until the queued save is confirmed.
-            onActions: preferences[i].isAwaitingCreation
-                ? null
-                : () => _showActions(context, preferences[i]),
-          ),
-          if (i < preferences.length - 1) _indentedDivider(context),
-        ],
-      ],
-    );
-  }
-}
-
-class _RememberedDescriptionRows extends StatelessWidget {
-  const _RememberedDescriptionRows({
-    super.key,
-    required this.descriptions,
-    required this.container,
-  });
-
-  final List<LocalRememberedDescription> descriptions;
-  final ProviderContainer container;
-
-  Future<void> _showActions(
+  Future<void> _showDescriptionActions(
     BuildContext context,
     LocalRememberedDescription description,
   ) async {
@@ -285,8 +200,8 @@ class _RememberedDescriptionRows extends StatelessWidget {
       title: description.matchKey,
       actions: [
         MonekoActionSheetAction(
-          label: l10n.remove,
-          value: 'remove',
+          label: l10n.delete,
+          value: 'delete',
           isDestructive: true,
         ),
       ],
@@ -295,7 +210,7 @@ class _RememberedDescriptionRows extends StatelessWidget {
         value: 'cancel',
       ),
     );
-    if (action != 'remove') return;
+    if (action != 'delete') return;
     await removeRememberedDescription(
       container,
       transactionType: description.transactionType,
@@ -305,34 +220,36 @@ class _RememberedDescriptionRows extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, top: 12, bottom: 8),
-          child: Text(
-            '${context.l10n.rememberedDescriptionsTitle} · '
-            '${context.l10n.categoryRulesAllSpaces}',
-            style: TextStyle(color: colorScheme.mutedForeground, fontSize: 13),
+    final rows = <Widget>[
+      for (final preference in preferences)
+        _RememberedTile(
+          key: ValueKey<String>('remembered-${preference.id}'),
+          title: preference.label,
+          category: preference.category,
+          isPending: preference.isPending,
+          // The server has not issued an id yet, so there is nothing to edit
+          // or delete until the queued save is confirmed.
+          onActions: preference.isAwaitingCreation
+              ? null
+              : () => _showPreferenceActions(context, preference),
+        ),
+      for (final description in descriptions)
+        _RememberedTile(
+          key: ValueKey<String>(
+            'remembered-description-${description.matchKey}',
           ),
+          title: description.matchKey,
+          category: description.category,
+          isPending: false,
+          onActions: () => _showDescriptionActions(context, description),
         ),
-        _SectionCard(
-          children: [
-            for (int i = 0; i < descriptions.length; i++) ...[
-              _RememberedTile(
-                key: ValueKey<String>(
-                  'remembered-description-${descriptions[i].matchKey}',
-                ),
-                title: descriptions[i].matchKey,
-                category: descriptions[i].category,
-                isPending: false,
-                onActions: () => _showActions(context, descriptions[i]),
-              ),
-              if (i < descriptions.length - 1) _indentedDivider(context),
-            ],
-          ],
-        ),
+    ];
+    return _SectionCard(
+      children: [
+        for (int i = 0; i < rows.length; i++) ...[
+          rows[i],
+          if (i < rows.length - 1) _indentedDivider(context),
+        ],
       ],
     );
   }
@@ -432,7 +349,7 @@ class _RememberedTile extends StatelessWidget {
   }
 }
 
-/// Two rows shaped like the final list, shown only while nothing is cached.
+/// The section's shape, shown only on a first open before anything is cached.
 class _RememberedSkeleton extends StatelessWidget {
   const _RememberedSkeleton({super.key});
 
@@ -445,17 +362,27 @@ class _RememberedSkeleton extends StatelessWidget {
         baseColor: colorScheme.skeletonBase,
         highlightColor: colorScheme.skeletonHighlight,
       ),
-      child: _SectionCard(
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (int i = 0; i < 2; i++) ...[
-            const ListTile(
-              contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              leading: Bone.square(size: 36),
-              title: Bone.text(words: 2, fontSize: 15),
-              subtitle: Bone.text(words: 1, fontSize: 13),
-            ),
-            if (i == 0) _indentedDivider(context),
-          ],
+          // Same geometry as _SectionLabel.
+          Padding(
+            padding: EdgeInsets.only(left: 4, top: 24, bottom: 8),
+            child: Bone.text(words: 2, fontSize: 12),
+          ),
+          _SectionCard(
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                leading: Bone.square(size: 36),
+                title: Bone.text(words: 2, fontSize: 15),
+                subtitle: Bone.text(words: 1, fontSize: 13),
+              ),
+            ],
+          ),
         ],
       ),
     );
