@@ -1,3 +1,4 @@
+import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -610,6 +611,7 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
               loadedPocketsState.aggregateSpentByEnvelopeId,
           transactions: reportCurrentTransactions,
           envelopeCategories: loadedPocketsState.envelopeCategories,
+          assignments: loadedPocketsState.assignmentIndex,
         ),
         futureTransactions: futureTransactions
             .map(
@@ -1936,6 +1938,7 @@ List<MonthlyReportBudgetInput> _budgetInputs(
   required Map<String, double> aggregateSpentByEnvelopeId,
   List<ExpenseEntry> transactions = const <ExpenseEntry>[],
   Map<String, List<String>> envelopeCategories = const <String, List<String>>{},
+  PocketAssignmentIndex? assignments,
 }) {
   if (sourceError?.trim().isNotEmpty == true) {
     return const <MonthlyReportBudgetInput>[];
@@ -1975,12 +1978,41 @@ List<MonthlyReportBudgetInput> _budgetInputs(
       if (linkedCategories.isEmpty && pocket.name.trim().isNotEmpty) {
         linkedCategories.add(pocket.name.trim().toLowerCase());
       }
+      // Pockets V2: drill-down rows follow the same membership as the
+      // Pocket's spending (explicit decisions, currency policy). Legacy
+      // Pockets keep the existing category/name matching.
+      final isV2Pocket = pocket.usesV2Calculation ||
+          pocket.tracksAllCurrencies ||
+          (pocket.rolloverGroupId != null &&
+              (assignments?.pocketIdsWithDecisions
+                      .contains(pocket.rolloverGroupId) ??
+                  false));
       final sourceTransactionIds = transactions
           .where((transaction) =>
               (transaction.type ?? 'expense').toLowerCase() != 'income')
-          .where((transaction) => linkedCategories.contains(
-                (transaction.category ?? 'uncategorized').trim().toLowerCase(),
-              ))
+          .where((transaction) => isV2Pocket
+              ? resolvePocketMembership(
+                    expenseId: transaction.id,
+                    isProjected: transaction.isRecurring,
+                    category: transaction.category,
+                    expenseCurrency: transaction.currency ?? pocket.currency,
+                    pocketId: pocket.rolloverGroupId,
+                    pocketCurrency: pocket.currency,
+                    tracksAllCurrencies: pocket.tracksAllCurrencies,
+                    // The server never falls back to the Pocket name.
+                    pocketCategories: {
+                      for (final category
+                          in envelopeCategories[pocket.id] ?? const <String>[])
+                        if (category.trim().isNotEmpty)
+                          category.trim().toLowerCase(),
+                    },
+                    assignments: assignments ?? PocketAssignmentIndex.empty,
+                    nullCategoryKey: 'uncategorized',
+                  ) !=
+                  null
+              : linkedCategories.contains(
+                  (transaction.category ?? 'uncategorized').trim().toLowerCase(),
+                ))
           .map((transaction) => transaction.id)
           .where((id) => id.isNotEmpty)
           .toList(growable: false);
@@ -2004,9 +2036,11 @@ List<MonthlyReportBudgetInput> buildMonthlyReportBudgetInputsForTesting(
   required Map<String, double> aggregateSpentByEnvelopeId,
   List<ExpenseEntry> transactions = const <ExpenseEntry>[],
   Map<String, List<String>> envelopeCategories = const <String, List<String>>{},
+  PocketAssignmentIndex? assignments,
 }) {
   return _budgetInputs(
     pockets,
+    assignments: assignments,
     sourceError: sourceError,
     currencyCode: currencyCode,
     selectedCurrencies: selectedCurrencies,
