@@ -14,6 +14,7 @@ import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/presentation/widgets/edit_pocket_envelope_sheet.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/shared/widgets/calculator_keypad.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 
 class _TestAuth extends Auth {
@@ -96,6 +97,48 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       final scope = PocketsScopeParams(
         scope: PocketsScopeType.household,
+  testWidgets('The budget amount pencil opens the calculator', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          userCategoryListsProvider.overrideWith(
+            (ref) async => const UserCategoryLists(
+              expenseCategories: [],
+              incomeCategories: [],
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: EditPocketEnvelopeSheet(
+              scopeParams: PocketsScopeParams(
+                scope: PocketsScopeType.personal,
+                currency: 'USD',
+                periodMonth: DateTime(2026, 10),
+              ),
+              totalBudget: 100,
+              unallocatedBudget: 100,
+              budgetId: 'budget',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final pencil = find.byIcon(Icons.edit_outlined);
+    expect(pencil, findsOneWidget);
+    await tester.ensureVisible(pencil);
+    await tester.tap(pencil);
+    await tester.pumpAndSettle();
+    expect(find.byType(CalculatorKeypad), findsOneWidget);
+  });
+
         householdId: 'household',
         currency: 'USD',
         periodMonth: DateTime(2026, 10),

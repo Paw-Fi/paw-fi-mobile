@@ -264,6 +264,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
     final previewExceededBudgetCents =
         math.max(0, previewAllocatedCents - totalBudgetCents);
     final l10n = context.l10n;
+    final hasAmount = amountController.text.isNotEmpty;
     final autoAdjustTitle =
         autoAdjustOtherPockets.value ? l10n.balancedMode : l10n.manualMode;
     final autoAdjustSubtitle = autoAdjustOtherPockets.value
@@ -1239,20 +1240,34 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                                 child: Row(
                                   children: [
                                     Expanded(
-                                      child: Text(
-                                        amountController.text.isNotEmpty
-                                            ? '${resolveCurrencySymbol(currency)}${amountController.text}'
-                                            : context.l10n.tapToSet,
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          color:
-                                              amountController.text.isNotEmpty
-                                                  ? colorScheme.onSurface
-                                                  : colorScheme.onSurface
-                                                      .withValues(alpha: 0.3),
-                                        ),
+                                      child: Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              hasAmount
+                                                  ? '${resolveCurrencySymbol(currency)}${amountController.text}'
+                                                  : l10n.tapToSet,
+                                              style: TextStyle(
+                                                fontSize: 16,
+                                                color: hasAmount
+                                                    ? colorScheme.onSurface
+                                                    : colorScheme.onSurface
+                                                        .withValues(
+                                                        alpha: 0.3,
+                                                      ),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Icon(
+                                            Icons.edit_outlined,
+                                            size: 16,
+                                            color: colorScheme.mutedForeground,
+                                          ),
+                                        ],
                                       ),
                                     ),
+                                    const SizedBox(width: 8),
                                     Text(
                                       '${previewShare.toStringAsFixed(2)}%',
                                       style: TextStyle(
