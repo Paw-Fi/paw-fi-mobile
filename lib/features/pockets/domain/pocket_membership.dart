@@ -1,0 +1,268 @@
+/// Pockets V2 membership rules shared by every mobile Pocket calculation.
+///
+/// Mirrors the authoritative SQL definition (`pocket_envelope_members_v1`):
+///   1. eligibility (scope, cycle, final spending effect) is decided by the
+///      caller's row source; this layer applies the currency policy;
+///   2. an explicit exclusion removes the row;
+///   3. an automatic category match includes it (counted once);
+///   4. an explicit inclusion includes it (projected rows never use it);
+///   5. otherwise the row is not a member.
+library;
+
+enum PocketAssignmentState { include, exclude, automatic }
+
+PocketAssignmentState? parsePocketAssignmentState(Object? raw) {
+  switch (raw?.toString().trim().toLowerCase()) {
+    case 'include':
+      return PocketAssignmentState.include;
+    case 'exclude':
+      return PocketAssignmentState.exclude;
+    case 'automatic':
+      return PocketAssignmentState.automatic;
+  }
+  return null;
+}
+
+/// An explicit user decision for one transaction and one stable Pocket
+/// identity (`pocket_id` = `rollover_group_id`).
+class PocketAssignment {
+  const PocketAssignment({
+    required this.expenseId,
+    required this.pocketId,
+    required this.state,
+    this.revision = 0,
+    this.isPending = false,
+  });
+
+  final String expenseId;
+  final String pocketId;
+  final PocketAssignmentState state;
+  final int revision;
+
+  /// True while the decision is queued locally and not yet confirmed.
+  final bool isPending;
+
+  String get key => pocketAssignmentKey(expenseId, pocketId);
+
+  static PocketAssignment? fromJson(Map<String, dynamic> json) {
+    final expenseId = (json['expense_id'] ?? json['expenseId'])?.toString();
+    final pocketId = (json['pocket_id'] ?? json['pocketId'])?.toString();
+    final state = parsePocketAssignmentState(json['state']);
+    if (expenseId == null ||
+        expenseId.isEmpty ||
+        pocketId == null ||
+        pocketId.isEmpty ||
+        state == null) {
+      return null;
+    }
+    return PocketAssignment(
+      expenseId: expenseId,
+      pocketId: pocketId,
+      state: state,
+      revision: (json['revision'] as num?)?.toInt() ?? 0,
+      isPending: json['is_pending'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'expense_id': expenseId,
+    'pocket_id': pocketId,
+    'state': state.name,
+    'revision': revision,
+    if (isPending) 'is_pending': true,
+  };
+}
+
+String pocketAssignmentKey(String expenseId, String pocketId) =>
+    '$expenseId|$pocketId';
+
+/// Effective decisions. Later entries win, so pass confirmed server rows
+/// first and pending local decisions last.
+class PocketAssignmentIndex {
+  PocketAssignmentIndex._(this._states, this._pending);
+
+  factory PocketAssignmentIndex.from(Iterable<PocketAssignment> assignments) {
+    final states = <String, PocketAssignmentState>{};
+    final pending = <String>{};
+    for (final assignment in assignments) {
+      states[assignment.key] = assignment.state;
+      if (assignment.isPending) {
+        pending.add(assignment.key);
+      } else {
+        pending.remove(assignment.key);
+      }
+    }
+    return PocketAssignmentIndex._(states, pending);
+  }
+
+  static final PocketAssignmentIndex empty = PocketAssignmentIndex._(
+    const {},
+    const {},
+  );
+
+  final Map<String, PocketAssignmentState> _states;
+  final Set<String> _pending;
+
+  bool get isEmpty =>
+      !_states.values.any((state) => state != PocketAssignmentState.automatic);
+
+  PocketAssignmentState stateFor(String? expenseId, String? pocketId) {
+    if (expenseId == null || pocketId == null) {
+      return PocketAssignmentState.automatic;
+    }
+    return _states[pocketAssignmentKey(expenseId, pocketId)] ??
+        PocketAssignmentState.automatic;
+  }
+
+  bool isPending(String expenseId, String pocketId) =>
+      _pending.contains(pocketAssignmentKey(expenseId, pocketId));
+
+  /// Pocket identities with at least one explicit (non-automatic) decision.
+  Set<String> get pocketIdsWithDecisions => {
+    for (final entry in _states.entries)
+      if (entry.value != PocketAssignmentState.automatic)
+        entry.key.split('|').last,
+  };
+}
+
+enum PocketMembership { category, manual }
+
+String normalizePocketCategory(String? category, {String nullKey = ''}) {
+  final normalized = (category ?? '').trim().toLowerCase();
+  return normalized.isEmpty && category == null ? nullKey : normalized;
+}
+
+/// Currency policy: base Pockets only take their own currency; Pockets that
+/// track all currencies take every currency (converted for spending).
+bool pocketAcceptsCurrency({
+  required String? expenseCurrency,
+  required String pocketCurrency,
+  required bool tracksAllCurrencies,
+}) {
+  if (tracksAllCurrencies) return true;
+  final normalized = (expenseCurrency ?? '').trim().toUpperCase();
+  return normalized == pocketCurrency.trim().toUpperCase();
+}
+
+/// Membership of one eligible row in one Pocket instance.
+///
+/// [nullCategoryKey] reproduces each path's existing rule for a missing
+/// category: legacy mobile matching used `''`, the server uses
+/// `'uncategorized'`. Legacy Pockets keep `''`; V2 Pockets follow the server.
+PocketMembership? resolvePocketMembership({
+  required String? expenseId,
+  required bool isProjected,
+  required String? category,
+  required String? expenseCurrency,
+  required String? pocketId,
+  required String pocketCurrency,
+  required bool tracksAllCurrencies,
+  required Set<String> pocketCategories,
+  required PocketAssignmentIndex assignments,
+  String nullCategoryKey = '',
+}) {
+  if (!pocketAcceptsCurrency(
+    expenseCurrency: expenseCurrency,
+    pocketCurrency: pocketCurrency,
+    tracksAllCurrencies: tracksAllCurrencies,
+  )) {
+    return null;
+  }
+  final state = isProjected
+      ? PocketAssignmentState.automatic
+      : assignments.stateFor(expenseId, pocketId);
+  if (state == PocketAssignmentState.exclude) return null;
+  final key = normalizePocketCategory(category, nullKey: nullCategoryKey);
+  if (key.isNotEmpty && pocketCategories.contains(key)) {
+    return PocketMembership.category;
+  }
+  if (state == PocketAssignmentState.include) return PocketMembership.manual;
+  return null;
+}
+
+/// Decision that removes a member from a Pocket.
+PocketAssignmentState removalStateFor(PocketMembership membership) =>
+    membership == PocketMembership.category
+    ? PocketAssignmentState.exclude
+    : PocketAssignmentState.automatic;
+
+/// Decision that adds a non-member to a Pocket. Clearing an exclusion is
+/// enough when the category already matches.
+PocketAssignmentState additionStateFor({
+  required bool categoryMatches,
+  required PocketAssignmentState current,
+}) => current == PocketAssignmentState.exclude && categoryMatches
+    ? PocketAssignmentState.automatic
+    : PocketAssignmentState.include;
+
+/// Local estimate of a foreign contribution using the latest cached USD-based
+/// rates (`rates[code]` units per USD). Returns null when a rate is missing:
+/// never 1:1, never zero. Server values (transaction-date rates) replace
+/// estimates on the next read.
+int? estimatePocketContributionCents({
+  required int amountCents,
+  required String fromCurrency,
+  required String toCurrency,
+  required Map<String, double> rates,
+}) {
+  final from = fromCurrency.trim().toUpperCase();
+  final to = toCurrency.trim().toUpperCase();
+  if (from == to) return amountCents;
+  final fromRate = rates[from];
+  final toRate = rates[to];
+  if (fromRate == null || toRate == null || fromRate <= 0 || toRate <= 0) {
+    return null;
+  }
+  // double.round() is half away from zero, symmetric for refunds.
+  return (amountCents * toRate / fromRate).round();
+}
+
+/// Server rollout state for a scope (`pocket_features` in the month read).
+class PocketFeatures {
+  const PocketFeatures({
+    this.persistentPockets = false,
+    this.transactionAssignments = false,
+    this.multiCurrencyPockets = false,
+    this.membersCapable = false,
+    this.requiredClientCapability = 1,
+  });
+
+  static const PocketFeatures none = PocketFeatures();
+
+  /// Capability this client implements.
+  static const int clientCapability = 1;
+
+  final bool persistentPockets;
+  final bool transactionAssignments;
+  final bool multiCurrencyPockets;
+  final bool membersCapable;
+  final int requiredClientCapability;
+
+  bool get isClientSupported => clientCapability >= requiredClientCapability;
+
+  bool get canAssignTransactions =>
+      transactionAssignments && membersCapable && isClientSupported;
+
+  bool get canTrackAllCurrencies =>
+      multiCurrencyPockets && membersCapable && isClientSupported;
+
+  factory PocketFeatures.fromJson(Object? raw) {
+    if (raw is! Map) return none;
+    return PocketFeatures(
+      persistentPockets: raw['persistent_pockets'] == true,
+      transactionAssignments: raw['transaction_assignments'] == true,
+      multiCurrencyPockets: raw['multi_currency_pockets'] == true,
+      membersCapable: raw['members_capable'] == true,
+      requiredClientCapability:
+          (raw['required_client_capability'] as num?)?.toInt() ?? 1,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'persistent_pockets': persistentPockets,
+    'transaction_assignments': transactionAssignments,
+    'multi_currency_pockets': multiCurrencyPockets,
+    'members_capable': membersCapable,
+    'required_client_capability': requiredClientCapability,
+  };
+}

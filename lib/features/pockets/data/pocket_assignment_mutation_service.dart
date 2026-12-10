@@ -1,0 +1,171 @@
+import 'dart:convert';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+
+/// Outbox contract for explicit Pocket membership decisions (Pockets V2).
+///
+/// One durable slot per (user, transaction, Pocket): a newer decision for the
+/// same pair replaces a queued one, so retries and overlapping taps converge
+/// on the latest choice. Each decision carries a unique request mutation id,
+/// which the server uses as its idempotency receipt.
+const String pocketAssignmentEntityType = 'pocket_assignment';
+const String pocketAssignmentOperation = 'set_pocket_assignments';
+
+const Set<String> _pendingStatuses = {
+  localMutationStatusQueued,
+  localMutationStatusSyncing,
+  localMutationStatusFailed,
+};
+
+String pocketAssignmentOutboxId({
+  required String userId,
+  required String expenseRef,
+  required String pocketId,
+}) => 'pocket-assignment:$userId:$expenseRef:$pocketId';
+
+/// Builds the queued payload. [clientSaveKey] identifies a transaction that
+/// was created offline and has no server id yet; the server resolves it
+/// through its transaction save receipts.
+Map<String, dynamic> buildPocketAssignmentPayload({
+  required String userId,
+  required String expenseId,
+  String? clientSaveKey,
+  required String pocketId,
+  required PocketAssignmentState state,
+  required PocketAssignmentState previousState,
+  required int localRevision,
+}) {
+  final slot = pocketAssignmentOutboxId(
+    userId: userId,
+    expenseRef: expenseId,
+    pocketId: pocketId,
+  );
+  return {
+    'userId': userId,
+    'expenseId': expenseId,
+    if (clientSaveKey != null && clientSaveKey.trim().isNotEmpty)
+      'clientSaveKey': clientSaveKey.trim(),
+    'pocketId': pocketId,
+    'state': state.name,
+    'previousState': previousState.name,
+    'localRevision': localRevision,
+    'requestMutationId': '$slot:$localRevision',
+  };
+}
+
+/// Pending local decisions for [userId], oldest first, as assignments that
+/// override confirmed server rows.
+List<PocketAssignment> pendingPocketAssignmentsFromOutbox(
+  Iterable<LocalMutationOutboxData> mutations, {
+  required String userId,
+}) {
+  final result = <PocketAssignment>[];
+  for (final mutation in mutations) {
+    if (mutation.operation != pocketAssignmentOperation ||
+        !_pendingStatuses.contains(mutation.status)) {
+      continue;
+    }
+    final payload = _decode(mutation.payloadJson);
+    if (payload['userId'] != userId) continue;
+    final state = parsePocketAssignmentState(payload['state']);
+    final expenseId = payload['expenseId']?.toString();
+    final pocketId = payload['pocketId']?.toString();
+    if (state == null || expenseId == null || pocketId == null) continue;
+    result.add(
+      PocketAssignment(
+        expenseId: expenseId,
+        pocketId: pocketId,
+        state: state,
+        revision: (payload['localRevision'] as num?)?.toInt() ?? 0,
+        isPending: true,
+      ),
+    );
+  }
+  return result;
+}
+
+/// Sends one queued decision. Throws:
+/// - [DeferredLocalMutationException] while the referenced offline
+///   transaction has not reached the server (no attempt consumed);
+/// - [NonRetryableLocalMutationException] for terminal rejections, which
+///   cancels the row so the optimistic decision disappears on the next read;
+/// - the original error for transport/server failures (retried).
+Future<void> dispatchPocketAssignmentMutation(
+  SupabaseClient client,
+  Map<String, dynamic> payload,
+) =>
+    dispatchPocketAssignmentRequest(
+      (params) => client.rpc(
+        'set_pocket_transaction_assignments_v1',
+        params: params,
+      ),
+      payload,
+    );
+
+/// Transport-independent dispatch used by [dispatchPocketAssignmentMutation]
+/// and tests.
+Future<void> dispatchPocketAssignmentRequest(
+  Future<Object?> Function(Map<String, dynamic> params) callRpc,
+  Map<String, dynamic> payload,
+) async {
+  final userId = payload['userId']?.toString();
+  final requestMutationId = payload['requestMutationId']?.toString();
+  final pocketId = payload['pocketId']?.toString();
+  final state = parsePocketAssignmentState(payload['state']);
+  if (userId == null ||
+      requestMutationId == null ||
+      pocketId == null ||
+      state == null) {
+    throw const NonRetryableLocalMutationException(
+      'POCKET_ASSIGNMENT_INVALID_PAYLOAD',
+    );
+  }
+  final expenseId = payload['expenseId']?.toString();
+  final clientSaveKey = payload['clientSaveKey']?.toString();
+  final change = <String, dynamic>{
+    if (clientSaveKey != null && clientSaveKey.isNotEmpty)
+      'clientSaveKey': clientSaveKey
+    else
+      'expenseId': expenseId,
+    'pocketId': pocketId,
+    'state': state.name,
+  };
+  final Object? response;
+  try {
+    response = await callRpc({
+      'p_user_id': userId,
+      'p_mutation_id': requestMutationId,
+      'p_changes': [change],
+    });
+  } on PostgrestException catch (error) {
+    // 22023: malformed or reused request; 42501: not the caller's decision.
+    if (error.code == '22023' || error.code == '42501') {
+      throw NonRetryableLocalMutationException(
+        'POCKET_ASSIGNMENT_${error.code}',
+      );
+    }
+    rethrow;
+  }
+  final result = response is Map
+      ? Map<String, dynamic>.from(response)
+      : const <String, dynamic>{};
+  if (result['success'] == true) return;
+  final code = result['code']?.toString() ?? 'UNKNOWN';
+  if (code == 'TRANSACTION_PENDING' || result['retryable'] == true) {
+    throw const DeferredLocalMutationException();
+  }
+  throw NonRetryableLocalMutationException('POCKET_ASSIGNMENT_$code');
+}
+
+Map<String, dynamic> _decode(String payloadJson) {
+  try {
+    final decoded = jsonDecode(payloadJson);
+    return decoded is Map ? Map<String, dynamic>.from(decoded) : const {};
+  } catch (_) {
+    return const {};
+  }
+}

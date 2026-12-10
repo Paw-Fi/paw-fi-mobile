@@ -27,6 +27,12 @@ class PocketEnvelope {
     int? availableBudgetCents,
     int? remainingCents,
     required this.lastUpdated,
+    this.currencyTracking,
+    this.calculationMode = 'legacy',
+    this.manualMemberCount = 0,
+    this.fxMissingCount = 0,
+    this.fxEstimatedCount = 0,
+    this.fxProvisionalCount = 0,
   })  : hasCarryOverrideFields = hasCarryOverrideFields ||
             automaticIncomingCents != null ||
             carryOverrideCents != null,
@@ -73,6 +79,14 @@ class PocketEnvelope {
       lastUpdated: json['last_updated'] != null
           ? DateTime.parse(json['last_updated'] as String)
           : DateTime.now(),
+      currencyTracking: _parseCurrencyTracking(json['currency_tracking']),
+      calculationMode:
+          json['calculation_mode'] == 'v2' ? 'v2' : 'legacy',
+      manualMemberCount: (json['manual_member_count'] as num?)?.toInt() ?? 0,
+      fxMissingCount: (json['fx_missing_count'] as num?)?.toInt() ?? 0,
+      fxEstimatedCount: (json['fx_estimated_count'] as num?)?.toInt() ?? 0,
+      fxProvisionalCount:
+          (json['fx_provisional_count'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -95,6 +109,26 @@ class PocketEnvelope {
   final int? automaticIncomingCents;
   final int? carryOverrideCents;
   final bool hasCarryOverrideFields;
+
+  /// Pockets V2 currency policy: null (unknown/legacy) or 'base' counts only
+  /// the Pocket currency; 'all' converts every currency into it.
+  final String? currencyTracking;
+
+  /// 'v2' when the server applied explicit assignments or currency
+  /// conversion to this Pocket's spending; 'legacy' otherwise.
+  final String calculationMode;
+  final int manualMemberCount;
+  final int fxMissingCount;
+  final int fxEstimatedCount;
+  final int fxProvisionalCount;
+
+  bool get tracksAllCurrencies => currencyTracking == 'all';
+
+  bool get usesV2Calculation => calculationMode == 'v2';
+
+  /// True when the spending total excludes or estimates a converted amount.
+  bool get hasIncompleteConversion =>
+      fxMissingCount > 0 || fxEstimatedCount > 0 || fxProvisionalCount > 0;
 
   int get inheritedCarryCents =>
       automaticIncomingCents ?? rolloverFromPreviousCents;
@@ -192,6 +226,12 @@ class PocketEnvelope {
       'available_budget_cents': availableBudgetCents,
       'remaining_cents': remainingCents,
       'last_updated': lastUpdated.toIso8601String(),
+      if (currencyTracking != null) 'currency_tracking': currencyTracking,
+      if (usesV2Calculation) 'calculation_mode': calculationMode,
+      if (manualMemberCount != 0) 'manual_member_count': manualMemberCount,
+      if (fxMissingCount != 0) 'fx_missing_count': fxMissingCount,
+      if (fxEstimatedCount != 0) 'fx_estimated_count': fxEstimatedCount,
+      if (fxProvisionalCount != 0) 'fx_provisional_count': fxProvisionalCount,
     };
   }
 
@@ -218,6 +258,7 @@ class PocketEnvelope {
     bool? hasRolloverFields,
     int? availableBudgetCents,
     int? remainingCents,
+    String? currencyTracking,
   }) {
     final nextBudgetAmountCents = budgetAmountCents ?? this.budgetAmountCents;
     final nextRolloverEnabled = rolloverEnabled ?? this.rolloverEnabled;
@@ -272,8 +313,19 @@ class PocketEnvelope {
               ? nextAvailableBudgetCents - ((spent ?? this.spent) * 100).round()
               : this.remainingCents),
       lastUpdated: lastUpdated,
+      currencyTracking: currencyTracking ?? this.currencyTracking,
+      calculationMode: calculationMode,
+      manualMemberCount: manualMemberCount,
+      fxMissingCount: fxMissingCount,
+      fxEstimatedCount: fxEstimatedCount,
+      fxProvisionalCount: fxProvisionalCount,
     );
   }
+}
+
+String? _parseCurrencyTracking(Object? raw) {
+  final value = raw?.toString().trim().toLowerCase();
+  return value == 'all' || value == 'base' ? value : null;
 }
 
 String? _nullableTrimmedString(dynamic value) {

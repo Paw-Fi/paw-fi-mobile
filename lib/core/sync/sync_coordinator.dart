@@ -277,6 +277,7 @@ class SyncCoordinator {
                 !retryableWrite &&
                 mutation.operation != 'save_pockets_month' &&
                 mutation.operation != 'assign_pocket_category' &&
+                mutation.operation != 'set_pocket_assignments' &&
                 nextAttempt >= maxAttempts)) {
           final didCancel = await database
               .markMutationCancelledIfPayloadMatches(
