@@ -6,8 +6,9 @@ import 'package:moneko/features/recurring/domain/models/recurring_transaction.da
 
 DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
-final RegExp _projectedRecurringExpenseIdPattern =
-    RegExp(r'^recurring_(.+)_([0-9]{8})$');
+final RegExp _projectedRecurringExpenseIdPattern = RegExp(
+  r'^recurring_(.+)_([0-9]{8})$',
+);
 
 String _dateKey(DateTime d) {
   final y = d.year.toString().padLeft(4, '0');
@@ -46,8 +47,11 @@ DateTime recurringOccurrenceReportingDate(ExpenseEntry expense) {
   return expense.date;
 }
 
-int _clampDayOfMonth(
-    {required int year, required int month, required int day}) {
+int _clampDayOfMonth({
+  required int year,
+  required int month,
+  required int day,
+}) {
   final lastDay = DateTime(year, month + 1, 0).day;
   return day <= lastDay ? day : lastDay;
 }
@@ -118,10 +122,10 @@ DateTime _firstOnOrAfterDayStep({
 
   final anchorDate = _dateOnly(anchor);
   final startDate = _dateOnly(rangeStart);
-  final diffDays = startDate.difference(anchorDate).inDays;
+  final diffDays = calendarDaysBetween(anchorDate, startDate);
   final offsetDays = diffDays % stepDays;
   final k = offsetDays == 0 ? diffDays : diffDays + (stepDays - offsetDays);
-  return anchor.add(Duration(days: k));
+  return addCalendarDays(anchor, k);
 }
 
 /// Expands recurring transactions into synthetic [ExpenseEntry] occurrences
@@ -141,7 +145,8 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
   if (!includeUnconfirmedOccurrences) return const <ExpenseEntry>[];
   if (rangeEnd.isBefore(rangeStart)) return const <ExpenseEntry>[];
 
-  final currencyFilters = _normalizeCurrencySet(selectedCurrencies) ??
+  final currencyFilters =
+      _normalizeCurrencySet(selectedCurrencies) ??
       _normalizeCurrencySet(
         selectedCurrency == null ? null : <String>[selectedCurrency],
       );
@@ -151,19 +156,25 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
   final result = <ExpenseEntry>[];
   final now = DateTime.now();
 
-  for (final r in recurringTransactions) {
+  void projectSegment(
+    RecurringTransaction r,
+    RecurrenceRule? rule,
+    DateTime startDay,
+    DateTime endDay, {
+    RecurringEffectiveTerms? terms,
+  }) {
+    final currency = terms?.currency ?? r.currency;
     if (currencyFilters != null && currencyFilters.isNotEmpty) {
-      if (!currencyFilters.contains(r.currency.trim().toUpperCase())) continue;
+      if (!currencyFilters.contains(currency.trim().toUpperCase())) return;
     }
 
-    final rule = r.recurrenceRule;
-    if (rule?.projectionEnabled == false) continue;
+    if (rule?.projectionEnabled == false || rule?.isReminder == true) return;
     final anchor = (rule?.anchorDate ?? r.date).toLocal();
     final endLocal = rule?.endDate?.toLocal();
-    if (endLocal != null && endLocal.isBefore(startDay)) continue;
+    if (endLocal != null && endLocal.isBefore(startDay)) return;
 
     final effectiveEnd = _dateOnly(_minDate(endDay, endLocal));
-    if (_dateOnly(anchor).isAfter(effectiveEnd)) continue;
+    if (_dateOnly(anchor).isAfter(effectiveEnd)) return;
 
     Iterable<DateTime> occurrences() sync* {
       if (rule == null) {
@@ -187,7 +198,7 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
           );
           while (!_dateOnly(current).isAfter(effectiveEnd)) {
             yield _dateOnly(current);
-            current = current.add(Duration(days: stepDays));
+            current = addCalendarDays(current, stepDays);
           }
           return;
 
@@ -200,7 +211,7 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
           );
           while (!_dateOnly(current).isAfter(effectiveEnd)) {
             yield _dateOnly(current);
-            current = current.add(Duration(days: stepDays));
+            current = addCalendarDays(current, stepDays);
           }
           return;
 
@@ -213,13 +224,14 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
           );
           while (!_dateOnly(current).isAfter(effectiveEnd)) {
             yield _dateOnly(current);
-            current = current.add(const Duration(days: stepDays));
+            current = addCalendarDays(current, stepDays);
           }
           return;
 
         case 'monthly':
           final stepMonths = max(1, interval);
-          final monthsBetween = (startDay.year - anchor.year) * 12 +
+          final monthsBetween =
+              (startDay.year - anchor.year) * 12 +
               (startDay.month - anchor.month);
           var n = monthsBetween <= 0 ? 0 : (monthsBetween ~/ stepMonths);
           var current = _addMonthsFromAnchor(anchor, n * stepMonths);
@@ -259,19 +271,21 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
       }
     }
 
-    final amountCents = (r.amount * 100).round();
-    if (amountCents == 0) continue;
+    final amountCents = terms?.amountCents ?? (r.amount * 100).round();
+    if (amountCents == 0) return;
 
     // Build excluded date keys set for fast lookup
-    final excludedKeys = rule != null
-        ? rule.excludedDates.map((d) => _dateKey(_dateOnly(d))).toSet()
-        : <String>{};
+    final excludedKeys = {
+      ...?rule?.excludedDates.map(_dateKey),
+      ...?r.recurrenceRule?.excludedDates.map(_dateKey),
+    };
 
     for (final day in occurrences()) {
       // Skip excluded dates
       if (excludedKeys.contains(_dateKey(day))) continue;
-      final ownerUserId =
-          (r.userId != null && r.userId!.isNotEmpty) ? r.userId : r.payerUserId;
+      final ownerUserId = (r.userId != null && r.userId!.isNotEmpty)
+          ? r.userId
+          : r.payerUserId;
 
       result.add(
         ExpenseEntry(
@@ -280,22 +294,66 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
           userId: ownerUserId,
           date: day,
           amountCents: amountCents,
-          currency: r.currency,
-          category: r.category,
+          currency: currency,
+          category: terms == null ? r.category : terms.category,
           createdAt: now,
-          rawText: r.description,
+          rawText: terms == null ? r.description : terms.description,
           type: r.type,
           splitGroupId: r.splitGroupId,
-          walletId: r.accountId,
-          analyticsClass: r.analyticsClass,
-          analyticsIsFinal: r.analyticsIsFinal,
-          analyticsSpendingMultiplier: r.analyticsSpendingMultiplier,
-          analyticsCountsTowardIncome: r.analyticsCountsTowardIncome,
+          walletId: terms == null ? r.accountId : terms.accountId,
+          analyticsClass: terms == null
+              ? r.analyticsClass
+              : terms.analyticsClass,
+          analyticsIsFinal: terms == null
+              ? r.analyticsIsFinal
+              : terms.analyticsIsFinal != false,
+          analyticsSpendingMultiplier: terms == null
+              ? r.analyticsSpendingMultiplier
+              : terms.analyticsSpendingMultiplier,
+          analyticsCountsTowardIncome: terms == null
+              ? r.analyticsCountsTowardIncome
+              : terms.analyticsCountsTowardIncome,
           parentRecurringId: r.id,
           scheduledOccurrenceDate: day,
           isRecurring: false,
         ),
       );
+    }
+  }
+
+  final today = _dateOnly(now);
+  for (final series in recurringTransactions) {
+    final currentRule = series.recurrenceRule;
+    var segmentStart = startDay;
+    // Historical terms not loaded yet (cached or optimistic row): forecast
+    // only slots that cannot predate a conversion boundary.
+    if (currentRule?.hasDatedTerms == true &&
+        currentRule!.effectiveTerms.isEmpty &&
+        !today.isBefore(segmentStart)) {
+      segmentStart = DateTime(today.year, today.month, today.day + 1);
+    }
+    for (final terms
+        in currentRule?.effectiveTerms ?? const <RecurringEffectiveTerms>[]) {
+      final segmentEnd = _minDate(
+        _minDate(endDay, currentRule?.endDate),
+        terms.throughDate,
+      );
+      if (!segmentEnd.isBefore(segmentStart)) {
+        projectSegment(
+          series,
+          terms.rule,
+          segmentStart,
+          segmentEnd,
+          terms: terms,
+        );
+      }
+      if (!terms.throughDate.isBefore(segmentStart)) {
+        final through = terms.throughDate;
+        segmentStart = DateTime(through.year, through.month, through.day + 1);
+      }
+    }
+    if (!endDay.isBefore(segmentStart)) {
+      projectSegment(series, currentRule, segmentStart, endDay);
     }
   }
 
@@ -310,8 +368,9 @@ List<ExpenseEntry> projectUpcomingRecurringTransactionsAsExpenseEntries({
   String? selectedCurrency,
   List<String>? selectedCurrencies,
 }) {
-  final normalizedStartDay =
-      normalizeFinancialMonthStartDay(financialMonthStartDay);
+  final normalizedStartDay = normalizeFinancialMonthStartDay(
+    financialMonthStartDay,
+  );
   final currentCycleStart = financialCycleStartForDate(
     now,
     startDay: normalizedStartDay,
@@ -360,32 +419,35 @@ List<ExpenseEntry> dedupeProjectedRecurringExpenseEntries({
       .map(_linkedActualOccurrenceKey)
       .toSet();
 
-  return projectedExpenses.where((expense) {
-    final occurrenceKey = _projectedOccurrenceKey(expense);
-    if (occurrenceKey != null &&
-        linkedActualOccurrences.contains(occurrenceKey)) {
-      return false;
-    }
-    return !legacyActualKeys.contains(_projectedExpenseComparisonKey(expense));
-  }).toList(growable: false);
+  return projectedExpenses
+      .where((expense) {
+        final occurrenceKey = _projectedOccurrenceKey(expense);
+        if (occurrenceKey != null &&
+            linkedActualOccurrences.contains(occurrenceKey)) {
+          return false;
+        }
+        return !legacyActualKeys.contains(
+          _projectedExpenseComparisonKey(expense),
+        );
+      })
+      .toList(growable: false);
 }
 
 List<ExpenseEntry> buildConfirmedOccurrenceSuppressionEntries({
   required String recurringId,
   required Iterable<DateTime> confirmedScheduledDates,
-}) =>
-    confirmedScheduledDates
-        .map(
-          (scheduledDate) => ExpenseEntry(
-            id: 'occurrence-suppression:$recurringId:${_dateKey(scheduledDate)}',
-            date: scheduledDate,
-            createdAt: scheduledDate,
-            amountCents: 0,
-            parentRecurringId: recurringId,
-            scheduledOccurrenceDate: scheduledDate,
-          ),
-        )
-        .toList(growable: false);
+}) => confirmedScheduledDates
+    .map(
+      (scheduledDate) => ExpenseEntry(
+        id: 'occurrence-suppression:$recurringId:${_dateKey(scheduledDate)}',
+        date: scheduledDate,
+        createdAt: scheduledDate,
+        amountCents: 0,
+        parentRecurringId: recurringId,
+        scheduledOccurrenceDate: scheduledDate,
+      ),
+    )
+    .toList(growable: false);
 
 List<ExpenseEntry> mergeActualExpensesWithProjectedRecurring({
   required List<ExpenseEntry> actualExpenses,
@@ -403,24 +465,31 @@ List<ExpenseEntry> mergeActualExpensesWithProjectedRecurring({
   final normalizedStart = _dateOnly(rangeStart);
   final normalizedEnd = _dateOnly(rangeEnd);
   final today = _dateOnly(now ?? DateTime.now());
-  final projectionEnd =
-      includeFutureOccurrences ? normalizedEnd : _minDate(normalizedEnd, today);
-  final currencyFilters = _normalizeCurrencySet(selectedCurrencies) ??
+  final projectionEnd = includeFutureOccurrences
+      ? normalizedEnd
+      : _minDate(normalizedEnd, today);
+  final currencyFilters =
+      _normalizeCurrencySet(selectedCurrencies) ??
       _normalizeCurrencySet(
         selectedCurrency == null ? null : <String>[selectedCurrency],
       );
-  final scopedActualExpenses = actualExpenses.where((expense) {
-    if (currencyFilters == null || currencyFilters.isEmpty) {
-      return true;
-    }
-    final expenseCurrency = expense.currency?.trim().toUpperCase() ?? '';
-    return expenseCurrency.isEmpty || currencyFilters.contains(expenseCurrency);
-  }).toList(growable: false);
-  final filteredActualExpenses = scopedActualExpenses.where((expense) {
-    final expenseDay = _dateOnly(recurringOccurrenceReportingDate(expense));
-    return !expenseDay.isBefore(normalizedStart) &&
-        !expenseDay.isAfter(projectionEnd);
-  }).toList(growable: false);
+  final scopedActualExpenses = actualExpenses
+      .where((expense) {
+        if (currencyFilters == null || currencyFilters.isEmpty) {
+          return true;
+        }
+        final expenseCurrency = expense.currency?.trim().toUpperCase() ?? '';
+        return expenseCurrency.isEmpty ||
+            currencyFilters.contains(expenseCurrency);
+      })
+      .toList(growable: false);
+  final filteredActualExpenses = scopedActualExpenses
+      .where((expense) {
+        final expenseDay = _dateOnly(recurringOccurrenceReportingDate(expense));
+        return !expenseDay.isBefore(normalizedStart) &&
+            !expenseDay.isAfter(projectionEnd);
+      })
+      .toList(growable: false);
 
   if (recurringTransactions.isEmpty) {
     return filteredActualExpenses;
@@ -449,10 +518,7 @@ List<ExpenseEntry> mergeActualExpensesWithProjectedRecurring({
     return filteredActualExpenses;
   }
 
-  return <ExpenseEntry>[
-    ...filteredActualExpenses,
-    ...dedupedProjectedExpenses,
-  ];
+  return <ExpenseEntry>[...filteredActualExpenses, ...dedupedProjectedExpenses];
 }
 
 Set<String>? _normalizeCurrencySet(Iterable<String>? currencies) {

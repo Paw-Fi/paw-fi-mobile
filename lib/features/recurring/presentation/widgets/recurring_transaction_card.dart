@@ -16,7 +16,9 @@ import 'package:moneko/shared/widgets/transaction_category_avatar.dart';
 
 /// Get localized frequency text for a recurring transaction
 String getLocalizedFrequencyText(
-    BuildContext context, RecurringTransaction transaction) {
+  BuildContext context,
+  RecurringTransaction transaction,
+) {
   final l10n = context.l10n;
 
   if (transaction.recurrenceRule == null) return l10n.oneTime;
@@ -59,6 +61,7 @@ class RecurringTransactionCard extends StatelessWidget {
   final VoidCallback? onDelete;
   final bool showCurrencyFlag;
   final bool grouped;
+  final bool isPending;
 
   const RecurringTransactionCard({
     super.key,
@@ -69,6 +72,7 @@ class RecurringTransactionCard extends StatelessWidget {
     this.onDelete,
     this.showCurrencyFlag = false,
     this.grouped = false,
+    this.isPending = false,
   });
 
   @override
@@ -77,11 +81,14 @@ class RecurringTransactionCard extends StatelessWidget {
     final isIncome = transaction.type == 'income';
     final description = transaction.description?.trim();
     final hasDescription = description != null && description.isNotEmpty;
-    final localizedCategory =
-        getCategoryTranslation(context, transaction.category);
+    final localizedCategory = getCategoryTranslation(
+      context,
+      transaction.category,
+    );
 
-    final nextOccurrence =
-        nextOccurrenceDate ?? transaction.getNextOccurrence(DateTime.now());
+    final nextOccurrence = transaction.isActive
+        ? nextOccurrenceDate ?? transaction.getNextSkippableOccurrence()
+        : null;
 
     // Format amount
     final sign = isIncome ? '+' : '-';
@@ -89,9 +96,13 @@ class RecurringTransactionCard extends StatelessWidget {
     final normalizedAmount = double.parse(formatAmount(transaction.amount));
     final localizedNumber = formatLocalizedNumber(context, normalizedAmount);
     final currencySymbol = resolveCurrencySymbol(transaction.currency);
-    final amountText = '$sign$currencySymbol$localizedNumber';
+    final amountText = transaction.recurrenceRule?.isReminder == true
+        ? context.l10n.reminder
+        : '$sign$currencySymbol$localizedNumber';
 
-    final canConfirm = transaction.isManuallyConfirmable &&
+    final canConfirm =
+        !isPending &&
+        transaction.isManuallyConfirmable &&
         latestActionableOccurrenceDate != null;
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
 
@@ -112,10 +123,7 @@ class RecurringTransactionCard extends StatelessWidget {
         Row(
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 6,
-                vertical: 2,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 color: colorScheme.muted.withValues(alpha: 0.8),
                 borderRadius: BorderRadius.circular(10),
@@ -144,7 +152,13 @@ class RecurringTransactionCard extends StatelessWidget {
             const SizedBox(width: 4),
             Flexible(
               child: Text(
-                formatLocalizedDate(context, nextOccurrence),
+                isPending
+                    ? context.l10n.pending
+                    : nextOccurrence == null
+                    ? transaction.recurrenceRule?.stoppedAt == null
+                          ? context.l10n.ended
+                          : context.l10n.recurringStoppedSchedule
+                    : formatLocalizedDate(context, nextOccurrence),
                 style: TextStyle(
                   color: colorScheme.mutedForeground,
                   fontSize: 11,
@@ -155,9 +169,7 @@ class RecurringTransactionCard extends StatelessWidget {
             ),
             if (showCurrencyFlag) ...[
               const SizedBox(width: 6),
-              TransactionCurrencyFlagBadge(
-                currencyCode: transaction.currency,
-              ),
+              TransactionCurrencyFlagBadge(currencyCode: transaction.currency),
             ],
           ],
         ),
@@ -170,23 +182,25 @@ class RecurringTransactionCard extends StatelessWidget {
         margin: grouped ? EdgeInsets.zero : const EdgeInsets.only(bottom: 8),
         child: Slidable(
           key: ValueKey(transaction.id),
-          endActionPane: ActionPane(
-            motion: const ScrollMotion(),
-            extentRatio: 0.22,
-            children: [
-              SlidableAction(
-                onPressed: (_) async {
-                  if (onDelete != null) {
-                    onDelete!();
-                  }
-                },
-                backgroundColor: colorScheme.destructive,
-                foregroundColor: colorScheme.onError,
-                icon: Icons.delete,
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ],
-          ),
+          endActionPane: onDelete == null || isPending
+              ? null
+              : ActionPane(
+                  motion: const ScrollMotion(),
+                  extentRatio: 0.22,
+                  children: [
+                    SlidableAction(
+                      onPressed: (_) async {
+                        if (onDelete != null) {
+                          onDelete!();
+                        }
+                      },
+                      backgroundColor: colorScheme.destructive,
+                      foregroundColor: colorScheme.onError,
+                      icon: Icons.delete,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ],
+                ),
           child: Container(
             decoration: grouped
                 ? null
@@ -230,13 +244,9 @@ class RecurringTransactionCard extends StatelessWidget {
                         useCustomCategoryStyleOverrides:
                             transaction.householdId == null,
                       ),
-                      const SizedBox(
-                        width: 16,
-                      ),
+                      const SizedBox(width: 16),
                       Expanded(child: details),
-                      const SizedBox(
-                        width: 12,
-                      ),
+                      const SizedBox(width: 12),
                       // Amount and Action/Status
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
@@ -256,17 +266,17 @@ class RecurringTransactionCard extends StatelessWidget {
                                 ? InkWell(
                                     onTap: () =>
                                         showConfirmRecurringOccurrenceSheet(
-                                      context: context,
-                                      recurringTransaction: transaction,
-                                      scheduledOccurrenceDate:
-                                          latestActionableOccurrenceDate!,
-                                      allowNextPreconfirmation:
-                                          isServerNextRecurringOccurrence(
-                                        transaction: transaction,
-                                        scheduledOccurrenceDate:
-                                            latestActionableOccurrenceDate!,
-                                      ),
-                                    ),
+                                          context: context,
+                                          recurringTransaction: transaction,
+                                          scheduledOccurrenceDate:
+                                              latestActionableOccurrenceDate!,
+                                          allowNextPreconfirmation:
+                                              isServerNextRecurringOccurrence(
+                                                transaction: transaction,
+                                                scheduledOccurrenceDate:
+                                                    latestActionableOccurrenceDate!,
+                                              ),
+                                        ),
                                     borderRadius: BorderRadius.circular(100),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
@@ -274,13 +284,16 @@ class RecurringTransactionCard extends StatelessWidget {
                                         vertical: 3.5,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: colorScheme.primary
-                                            .withValues(alpha: 0.12),
-                                        borderRadius:
-                                            BorderRadius.circular(100),
+                                        color: colorScheme.primary.withValues(
+                                          alpha: 0.12,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          100,
+                                        ),
                                         border: Border.all(
-                                          color: colorScheme.primary
-                                              .withValues(alpha: 0.3),
+                                          color: colorScheme.primary.withValues(
+                                            alpha: 0.3,
+                                          ),
                                           width: 1,
                                         ),
                                       ),
@@ -317,7 +330,10 @@ class RecurringTransactionCard extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                context.l10n.ended.toUpperCase(),
+                                (transaction.recurrenceRule?.stoppedAt == null
+                                        ? context.l10n.ended
+                                        : context.l10n.recurringStoppedSchedule)
+                                    .toUpperCase(),
                                 style: TextStyle(
                                   color: colorScheme.mutedForeground,
                                   fontSize: 9,
@@ -345,11 +361,7 @@ class EmptyRecurringState extends StatelessWidget {
   final String type; // 'expense' or 'income'
   final VoidCallback? onAddPressed;
 
-  const EmptyRecurringState({
-    super.key,
-    required this.type,
-    this.onAddPressed,
-  });
+  const EmptyRecurringState({super.key, required this.type, this.onAddPressed});
 
   @override
   Widget build(BuildContext context) {
@@ -383,8 +395,8 @@ class EmptyRecurringState extends StatelessWidget {
               isExpense
                   ? context.l10n.noRecurringExpenses
                   : isIncome
-                      ? context.l10n.noRecurringIncome
-                      : context.l10n.noRecurringExpenses,
+                  ? context.l10n.noRecurringIncome
+                  : context.l10n.noRecurringExpenses,
               style: TextStyle(
                 color: colorScheme.foreground,
                 fontSize: 18,
@@ -400,8 +412,8 @@ class EmptyRecurringState extends StatelessWidget {
               isExpense
                   ? context.l10n.setupAutomaticExpenseTracking
                   : isIncome
-                      ? context.l10n.setupAutomaticIncomeTracking
-                      : context.l10n.setupAutomaticExpenseTracking,
+                  ? context.l10n.setupAutomaticIncomeTracking
+                  : context.l10n.setupAutomaticExpenseTracking,
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: colorScheme.mutedForeground,
@@ -419,7 +431,7 @@ class EmptyRecurringState extends StatelessWidget {
                     ? context.l10n.addRecurringExpense
                     : context.l10n.addRecurringIncome,
               ),
-            ]
+            ],
           ],
         ),
       ),

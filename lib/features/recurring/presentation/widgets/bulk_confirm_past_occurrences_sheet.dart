@@ -23,6 +23,9 @@ Future<bool?> showBulkConfirmPastOccurrencesSheet({
   required List<DateTime> occurrences,
   String? initialAccountId,
 }) {
+  if (!recurringTransaction.supportsBatchConfirmation || occurrences.isEmpty) {
+    return Future.value(false);
+  }
   return MonekoBottomSheet.show<bool>(
     context: context,
     title: context.l10n.confirmRemainingCycles,
@@ -71,17 +74,21 @@ class _BulkConfirmPastOccurrencesFormState
       setState(() => _error = context.l10n.signInToConfirmPayments);
       return;
     }
-    final walletsAsync = ref.read(walletsByCurrencyStateProvider(
-      WalletsCurrencyQuery(
-        householdId: widget.recurringTransaction.householdId,
-        currency: widget.recurringTransaction.currency,
+    final walletsAsync = ref.read(
+      walletsByCurrencyStateProvider(
+        WalletsCurrencyQuery(
+          householdId: widget.recurringTransaction.householdId,
+          currency: widget.recurringTransaction.currency,
+        ),
       ),
-    ));
+    );
     final loadedWallets = walletsAsync.valueOrNull;
     if (loadedWallets == null) {
-      setState(() => _error = walletsAsync.hasError
-          ? context.l10n.recurringOccurrenceUnableToLoadWallets
-          : context.l10n.recurringOccurrenceWalletsLoading);
+      setState(
+        () => _error = walletsAsync.hasError
+            ? context.l10n.recurringOccurrenceUnableToLoadWallets
+            : context.l10n.recurringOccurrenceWalletsLoading,
+      );
       return;
     }
     final activeWallets = loadedWallets
@@ -151,28 +158,32 @@ class _BulkConfirmPastOccurrencesFormState
     final transaction = widget.recurringTransaction;
     final occurrences = widget.occurrences;
 
-    final walletsAsync = ref.watch(walletsByCurrencyStateProvider(
-      WalletsCurrencyQuery(
-        householdId: transaction.householdId,
-        currency: transaction.currency,
+    final walletsAsync = ref.watch(
+      walletsByCurrencyStateProvider(
+        WalletsCurrencyQuery(
+          householdId: transaction.householdId,
+          currency: transaction.currency,
+        ),
       ),
-    ));
+    );
     final loadedWallets = walletsAsync.valueOrNull;
     final wallets = (loadedWallets ?? const <WalletEntity>[])
         .where((wallet) => !wallet.isArchived)
         .toList(growable: false);
 
     if (!wallets.any((wallet) => wallet.id == _accountId)) {
-      _accountId = wallets.isEmpty ? null : wallets.first.id;
+      if (loadedWallets != null) {
+        _accountId = wallets.isEmpty ? null : wallets.first.id;
+      }
     }
 
     var walletName = loadedWallets == null
         ? (walletsAsync.hasError
-            ? context.l10n.recurringOccurrenceWalletsUnavailable
-            : context.l10n.recurringOccurrenceLoadingWallets)
+              ? context.l10n.recurringOccurrenceWalletsUnavailable
+              : context.l10n.recurringOccurrenceLoadingWallets)
         : wallets.isEmpty
-            ? context.l10n.noWallet
-            : context.l10n.recurringOccurrenceChooseWallet;
+        ? context.l10n.noWallet
+        : context.l10n.recurringOccurrenceChooseWallet;
     for (final wallet in wallets) {
       if (wallet.id == _accountId) {
         walletName = wallet.name;
@@ -235,10 +246,7 @@ class _BulkConfirmPastOccurrencesFormState
             decoration: BoxDecoration(
               color: colorScheme.sheetElementBackground,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: colorScheme.surfaceBorder,
-                width: 1,
-              ),
+              border: Border.all(color: colorScheme.surfaceBorder, width: 1),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -361,8 +369,9 @@ class _BulkConfirmPastOccurrencesFormState
                     height: 20,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      valueColor:
-                          AlwaysStoppedAnimation<Color>(colorScheme.onPrimary),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        colorScheme.onPrimary,
+                      ),
                     ),
                   )
                 : Text(
@@ -377,11 +386,10 @@ class _BulkConfirmPastOccurrencesFormState
 
           // Secondary CTA: Skip
           TextButton(
-            onPressed:
-                _isSubmitting ? null : () => Navigator.of(context).pop(false),
-            style: TextButton.styleFrom(
-              minimumSize: const Size.fromHeight(44),
-            ),
+            onPressed: _isSubmitting
+                ? null
+                : () => Navigator.of(context).pop(false),
+            style: TextButton.styleFrom(minimumSize: const Size.fromHeight(44)),
             child: Text(
               context.l10n.skipForNow,
               style: TextStyle(

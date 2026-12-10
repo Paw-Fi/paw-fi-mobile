@@ -13,6 +13,7 @@ import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -51,187 +52,202 @@ void main() {
     );
   });
 
-  test('household recurring expense persists native split request and outbox',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    Map<String, dynamic>? capturedBody;
-    requestHandler = (request) async {
-      capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
-      return _successResponse(request, capturedBody!);
-    };
-    final container = _container(database);
-    addTearDown(container.dispose);
+  test(
+    'household recurring expense persists native split request and outbox',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      Map<String, dynamic>? capturedBody;
+      requestHandler = (request) async {
+        capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return _successResponse(request, capturedBody!);
+      };
+      final container = _container(database);
+      addTearDown(container.dispose);
 
-    final saved = await container
-        .read(recurringTransactionSaveProvider.notifier)
-        .saveRecurringExpense(
-          userId: 'user_1',
-          amount: 120,
-          category: 'groceries',
-          currency: 'USD',
-          startDate: DateTime(2026, 2, 1),
-          frequency: 'monthly',
-          dueTime: '09:00:00',
-          description: 'Household groceries',
-          merchant: 'Fresh Market',
-          householdId: 'household_1',
-          customSplitType: SplitType.amount,
-          customSplits: _amountSplits(),
-          payerUserId: 'user_2',
-          accountId: 'wallet_usd',
-        );
+      final saved = await container
+          .read(recurringTransactionSaveProvider.notifier)
+          .saveRecurringExpense(
+            userId: 'user_1',
+            amount: 120,
+            category: 'groceries',
+            currency: 'USD',
+            startDate: DateTime(2026, 2, 1),
+            frequency: 'monthly',
+            dueTime: '09:00:00',
+            description: 'Household groceries',
+            merchant: 'Fresh Market',
+            householdId: 'household_1',
+            customSplitType: SplitType.amount,
+            customSplits: _amountSplits(),
+            payerUserId: 'user_2',
+            accountId: 'wallet_usd',
+          );
 
-    final mutation = (await database.getOutboxMutations()).single;
-    final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
-    final requestBody = payload['requestBody'] as Map<String, dynamic>;
-    final localRows = await database.getRecurringTransactions(
-      userId: 'user_1',
-      householdId: 'household_1',
-    );
-
-    expect(saved?.currency, 'USD');
-    expect(saved?.householdId, 'household_1');
-    expect(localRows.single.currency, 'USD');
-    expect(localRows.single.amountCents, 12000);
-    expect(localRows.single.merchant, 'Fresh Market');
-    expect(localRows.single.walletId, 'wallet_usd');
-    expect(mutation.operation, 'create');
-    expect(mutation.status, localMutationStatusSynced);
-    expect(requestBody['payerUserId'], 'user_2');
-    expect(requestBody['merchant'], 'Fresh Market');
-    expect(requestBody['customSplits'], _amountSplitPayload);
-    expect((requestBody['recurrence_rule'] as Map)['due_time'], '09:00:00');
-    expect(localRows.single.recurrenceRuleJson?['due_time'], '09:00:00');
-    expect(capturedBody?['customSplits'], _amountSplitPayload);
-    expect(capturedBody?['merchant'], 'Fresh Market');
-  });
-
-  test('single income occurrence queues the atomic override before replay',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    requestHandler = (_) => throw const SocketException('offline');
-    final container = _container(database);
-    addTearDown(container.dispose);
-    final recurring = _recurring(
-      householdId: 'household_1',
-      type: 'income',
-      category: 'income:salary',
-    );
-
-    final saved = await container
-        .read(recurringTransactionSaveProvider.notifier)
-        .updateSingleIncomeOccurrence(
-          userId: 'user_1',
-          recurringSeries: recurring,
-          occurrenceDateToSkip: DateTime(2026, 2, 1),
-          amount: 120,
-          category: 'income:salary',
-          currency: 'USD',
-          date: DateTime(2026, 2, 2),
-          description: 'February salary',
-          merchant: 'Employer',
-          source: 'Payroll',
-          householdId: 'household_1',
-          accountId: 'wallet_usd',
-        );
-
-    final mutation = (await database.getOutboxMutations()).single;
-    final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
-    final requestBody = payload['requestBody'] as Map<String, dynamic>;
-
-    expect(saved?.amount, 120);
-    expect(mutation.operation,
-        localRecurringOccurrenceConfirmationMutationOperation);
-    expect(payload['functionName'], 'save-recurring-occurrence-override');
-    expect(requestBody['source'], 'Payroll');
-    expect(requestBody['category'], 'income:salary');
-    expect(requestBody['currency'], 'USD');
-    expect(requestBody['accountId'], 'wallet_usd');
-
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(
-      (await database.getOutboxMutations()).single.status,
-      localMutationStatusFailed,
-    );
-  });
-
-  test('bank-generated occurrence can queue a manual confirmation offline',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    final container = _container(database);
-    addTearDown(container.dispose);
-    requestHandler = (_) => throw const SocketException('offline');
-    final recurring = RecurringTransaction.fromJson({
-      ..._recurring(householdId: null).toJson(),
-      'provider': null,
-      'provider_fields': {'source': 'plaid_recurring_template'},
-    });
-    final result = await container
-        .read(recurringOccurrenceConfirmationProvider)
-        .confirm(RecurringOccurrenceConfirmationCommand(
-          userId: 'user_1',
-          recurringTransaction: recurring,
-          scheduledOccurrenceDate: recurring.date,
-          paidDate: recurring.date,
-          amountCents: 11760,
-          accountId: 'wallet_usd',
-        ));
-    expect(result.isQueued, isTrue);
-    await container.read(mobileOutboxDrainerProvider).drain();
-    expect((await database.getOutboxMutations()).single.status,
-        localMutationStatusFailed);
-  });
-
-  test('confirmed local occurrence cannot queue a second confirmation',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    final container = _container(database);
-    addTearDown(container.dispose);
-    final today = DateTime.now();
-    final recurring = _recurring(householdId: null, date: today);
-    await database.upsertTransactions([
-      ExpenseEntry(
-        id: 'confirmed-occurrence',
+      final mutation = (await database.getOutboxMutations()).single;
+      final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
+      final requestBody = payload['requestBody'] as Map<String, dynamic>;
+      final localRows = await database.getRecurringTransactions(
         userId: 'user_1',
-        date: today,
-        amountCents: 10000,
-        currency: 'USD',
-        category: 'housing',
-        createdAt: today,
-        type: 'expense',
-        parentRecurringId: recurring.id,
-        scheduledOccurrenceDate: today,
-        recurringConfirmedAt: today,
-        recurringConfirmationSource: 'user',
-      ),
-    ]);
+        householdId: 'household_1',
+      );
 
-    final result = await container
-        .read(recurringOccurrenceConfirmationProvider)
-        .confirm(RecurringOccurrenceConfirmationCommand(
+      expect(saved?.currency, 'USD');
+      expect(saved?.householdId, 'household_1');
+      expect(localRows.single.currency, 'USD');
+      expect(localRows.single.amountCents, 12000);
+      expect(localRows.single.merchant, 'Fresh Market');
+      expect(localRows.single.walletId, 'wallet_usd');
+      expect(mutation.operation, 'create');
+      expect(mutation.status, localMutationStatusSynced);
+      expect(requestBody['payerUserId'], 'user_2');
+      expect(requestBody['merchant'], 'Fresh Market');
+      expect(requestBody['customSplits'], _amountSplitPayload);
+      expect((requestBody['recurrence_rule'] as Map)['due_time'], '09:00:00');
+      expect(localRows.single.recurrenceRuleJson?['due_time'], '09:00:00');
+      expect(capturedBody?['customSplits'], _amountSplitPayload);
+      expect(capturedBody?['merchant'], 'Fresh Market');
+    },
+  );
+
+  test(
+    'single income occurrence queues the atomic override before replay',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      requestHandler = (_) => throw const SocketException('offline');
+      final container = _container(database);
+      addTearDown(container.dispose);
+      final recurring = _recurring(
+        householdId: 'household_1',
+        type: 'income',
+        category: 'income:salary',
+      );
+
+      final saved = await container
+          .read(recurringTransactionSaveProvider.notifier)
+          .updateSingleIncomeOccurrence(
+            userId: 'user_1',
+            recurringSeries: recurring,
+            occurrenceDateToSkip: DateTime(2026, 2, 1),
+            amount: 120,
+            category: 'income:salary',
+            currency: 'USD',
+            date: DateTime(2026, 2, 2),
+            description: 'February salary',
+            merchant: 'Employer',
+            source: 'Payroll',
+            householdId: 'household_1',
+            accountId: 'wallet_usd',
+          );
+
+      final mutation = (await database.getOutboxMutations()).single;
+      final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
+      final requestBody = payload['requestBody'] as Map<String, dynamic>;
+
+      expect(saved?.amount, 120);
+      expect(
+        mutation.operation,
+        localRecurringOccurrenceConfirmationMutationOperation,
+      );
+      expect(payload['functionName'], 'save-recurring-occurrence-override');
+      expect(requestBody['source'], 'Payroll');
+      expect(requestBody['category'], 'income:salary');
+      expect(requestBody['currency'], 'USD');
+      expect(requestBody['accountId'], 'wallet_usd');
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusFailed,
+      );
+    },
+  );
+
+  test(
+    'bank-generated occurrence can queue a manual confirmation offline',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final container = _container(database);
+      addTearDown(container.dispose);
+      requestHandler = (_) => throw const SocketException('offline');
+      final recurring = RecurringTransaction.fromJson({
+        ..._recurring(householdId: null).toJson(),
+        'provider': null,
+        'provider_fields': {'source': 'plaid_recurring_template'},
+      });
+      final result = await container
+          .read(recurringOccurrenceConfirmationProvider)
+          .confirm(
+            RecurringOccurrenceConfirmationCommand(
+              userId: 'user_1',
+              recurringTransaction: recurring,
+              scheduledOccurrenceDate: recurring.date,
+              paidDate: recurring.date,
+              amountCents: 11760,
+              accountId: 'wallet_usd',
+            ),
+          );
+      expect(result.isQueued, isTrue);
+      await container.read(mobileOutboxDrainerProvider).drain();
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusFailed,
+      );
+    },
+  );
+
+  test(
+    'confirmed local occurrence cannot queue a second confirmation',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final container = _container(database);
+      addTearDown(container.dispose);
+      final today = DateTime.now();
+      final recurring = _recurring(householdId: null, date: today);
+      await database.upsertTransactions([
+        ExpenseEntry(
+          id: 'confirmed-occurrence',
           userId: 'user_1',
-          recurringTransaction: recurring,
+          date: today,
+          amountCents: 10000,
+          currency: 'USD',
+          category: 'housing',
+          createdAt: today,
+          type: 'expense',
+          parentRecurringId: recurring.id,
           scheduledOccurrenceDate: today,
-          paidDate: today,
-          amountCents: 11000,
-          accountId: 'wallet_usd',
-        ));
+          recurringConfirmedAt: today,
+          recurringConfirmationSource: 'user',
+        ),
+      ]);
 
-    expect(result.isQueued, isTrue);
-    expect(result.optimisticId, 'confirmed-occurrence');
-    expect(await database.getOutboxMutations(), isEmpty);
-    expect(
-      (await database.getTransactionByIdOrClientRecordId(
-        'confirmed-occurrence',
-      ))
-          ?.amountCents,
-      10000,
-    );
-  });
+      final result = await container
+          .read(recurringOccurrenceConfirmationProvider)
+          .confirm(
+            RecurringOccurrenceConfirmationCommand(
+              userId: 'user_1',
+              recurringTransaction: recurring,
+              scheduledOccurrenceDate: today,
+              paidDate: today,
+              amountCents: 11000,
+              accountId: 'wallet_usd',
+            ),
+          );
+
+      expect(result.isQueued, isTrue);
+      expect(result.optimisticId, 'confirmed-occurrence');
+      expect(await database.getOutboxMutations(), isEmpty);
+      expect(
+        (await database.getTransactionByIdOrClientRecordId(
+          'confirmed-occurrence',
+        ))?.amountCents,
+        10000,
+      );
+    },
+  );
 
   test('next future occurrence preconfirmation stays local-first', () async {
     final database = MonekoDatabase.inMemory();
@@ -243,9 +259,10 @@ void main() {
     final today = DateTime(now.year, now.month, now.day);
     final scheduledDate = today.add(const Duration(days: 30));
     final paidDate = scheduledDate.add(const Duration(days: 10));
-    final recurring = _recurring(householdId: null, date: today).copyWith(
-      serverNextOccurrenceDate: scheduledDate,
-    );
+    final recurring = _recurring(
+      householdId: null,
+      date: today,
+    ).copyWith(serverNextOccurrenceDate: scheduledDate);
 
     final command = RecurringOccurrenceConfirmationCommand(
       userId: 'user_1',
@@ -272,17 +289,19 @@ void main() {
     final laterScheduledDate = scheduledDate.add(const Duration(days: 30));
     final secondResult = await container
         .read(recurringOccurrenceConfirmationProvider)
-        .confirm(RecurringOccurrenceConfirmationCommand(
-          userId: 'user_1',
-          recurringTransaction: recurring.copyWith(
-            serverNextOccurrenceDate: laterScheduledDate,
+        .confirm(
+          RecurringOccurrenceConfirmationCommand(
+            userId: 'user_1',
+            recurringTransaction: recurring.copyWith(
+              serverNextOccurrenceDate: laterScheduledDate,
+            ),
+            scheduledOccurrenceDate: laterScheduledDate,
+            paidDate: laterScheduledDate,
+            amountCents: 10000,
+            accountId: 'wallet_usd',
+            allowNextPreconfirmation: true,
           ),
-          scheduledOccurrenceDate: laterScheduledDate,
-          paidDate: laterScheduledDate,
-          amountCents: 10000,
-          accountId: 'wallet_usd',
-          allowNextPreconfirmation: true,
-        ));
+        );
     expect(secondResult.isQueued, isFalse);
     await _waitForAsync(() async {
       final mutations = await database.getOutboxMutations();
@@ -291,156 +310,166 @@ void main() {
     });
   });
 
-  test('stale reconfirmation preserves the original queued occurrence',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    requestHandler = (_) => throw const SocketException('offline');
-    final container = _container(database);
-    addTearDown(container.dispose);
-    final today = DateTime.now();
-    final recurring = _recurring(householdId: null, date: today);
-    final firstCommand = RecurringOccurrenceConfirmationCommand(
-      userId: 'user_1',
-      recurringTransaction: recurring,
-      scheduledOccurrenceDate: today,
-      paidDate: today,
-      amountCents: 10000,
-      accountId: 'wallet_usd',
-    );
+  test(
+    'stale reconfirmation preserves the original queued occurrence',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      requestHandler = (_) => throw const SocketException('offline');
+      final container = _container(database);
+      addTearDown(container.dispose);
+      final today = DateTime.now();
+      final recurring = _recurring(householdId: null, date: today);
+      final firstCommand = RecurringOccurrenceConfirmationCommand(
+        userId: 'user_1',
+        recurringTransaction: recurring,
+        scheduledOccurrenceDate: today,
+        paidDate: today,
+        amountCents: 10000,
+        accountId: 'wallet_usd',
+      );
 
-    final firstResult = await container
-        .read(recurringOccurrenceConfirmationProvider)
-        .confirm(firstCommand);
-    expect(firstResult.isQueued, isTrue);
-    await _waitForAsync(() async {
-      final mutations = await database.getOutboxMutations();
-      return mutations.length == 1 &&
-          mutations.single.status == localMutationStatusFailed;
-    });
-    final originalMutation = (await database.getOutboxMutations()).single;
-    final originalPayload =
-        jsonDecode(originalMutation.payloadJson) as Map<String, dynamic>;
-
-    final staleResult = await container
-        .read(recurringOccurrenceConfirmationProvider)
-        .confirm(RecurringOccurrenceConfirmationCommand(
-          userId: 'user_1',
-          recurringTransaction: recurring,
-          scheduledOccurrenceDate: today,
-          paidDate: today,
-          amountCents: 12500,
-          accountId: 'wallet_usd',
-        ));
-
-    expect(staleResult.isQueued, isTrue);
-    expect(staleResult.optimisticId, firstCommand.optimisticId);
-    await container.read(mobileOutboxDrainerProvider).drain();
-    final preservedEntry = await database.getTransactionByIdOrClientRecordId(
-      firstCommand.optimisticId,
-    );
-    expect(preservedEntry, isNotNull);
-    final preserved = preservedEntry!;
-    expect(preserved.amountCents, 10000);
-    expect(preserved.parentRecurringId, recurring.id);
-    expect(
-      formatDateOnlyYmd(preserved.scheduledOccurrenceDate!),
-      formatDateOnlyYmd(today),
-    );
-    expect(preserved.clientMutationId, firstCommand.idempotencyKey);
-    final preservedMutations = await database.getOutboxMutations();
-    expect(preservedMutations, hasLength(1));
-    expect(preservedMutations.single.clientMutationId,
-        originalMutation.clientMutationId);
-    expect(preservedMutations.single.entityId, originalMutation.entityId);
-    expect(preservedMutations.single.operation, originalMutation.operation);
-    expect(preservedMutations.single.payloadJson, originalMutation.payloadJson);
-    expect(
-      (originalPayload['requestBody'] as Map<String, dynamic>)['amount'],
-      100.0,
-    );
-
-    final canonicalEntry = preserved.copyWith(
-      id: 'canonical-occurrence',
-      clientRecordId: firstCommand.optimisticId,
-      clientMutationId: null,
-    );
-    await database.upsertTransactions([canonicalEntry]);
-    await database.markTransactionMutationExhausted(
-      mutation: originalMutation,
-    );
-
-    final remainingOccurrences =
-        await database.getTransactionsByScheduledOccurrenceRange(
-      userId: 'user_1',
-      householdId: null,
-      parentRecurringId: recurring.id,
-      startDate: today,
-      endDate: today,
-    );
-    expect(
-      remainingOccurrences.map((entry) => entry.id),
-      isNot(contains(firstCommand.optimisticId)),
-    );
-    final retainedCanonical = await database.getTransactionByIdOrClientRecordId(
-      canonicalEntry.id,
-    );
-    expect(retainedCanonical?.amountCents, 10000);
-    expect(retainedCanonical?.parentRecurringId, recurring.id);
-  });
-
-  test('simultaneous confirmations preserve the first occurrence mutation',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    requestHandler = (_) => throw const SocketException('offline');
-    final container = _container(database);
-    addTearDown(container.dispose);
-    final today = DateTime.now();
-    final recurring = _recurring(householdId: null, date: today);
-    final firstCommand = RecurringOccurrenceConfirmationCommand(
-      userId: 'user_1',
-      recurringTransaction: recurring,
-      scheduledOccurrenceDate: today,
-      paidDate: today,
-      amountCents: 10000,
-      accountId: 'wallet_usd',
-    );
-    final secondCommand = RecurringOccurrenceConfirmationCommand(
-      userId: 'user_1',
-      recurringTransaction: recurring,
-      scheduledOccurrenceDate: today,
-      paidDate: today,
-      amountCents: 12500,
-      accountId: 'wallet_usd',
-    );
-
-    final results = await Future.wait([
-      container
+      final firstResult = await container
           .read(recurringOccurrenceConfirmationProvider)
-          .confirm(firstCommand),
-      container
-          .read(recurringOccurrenceConfirmationProvider)
-          .confirm(secondCommand),
-    ]);
+          .confirm(firstCommand);
+      expect(firstResult.isQueued, isTrue);
+      await _waitForAsync(() async {
+        final mutations = await database.getOutboxMutations();
+        return mutations.length == 1 &&
+            mutations.single.status == localMutationStatusFailed;
+      });
+      final originalMutation = (await database.getOutboxMutations()).single;
+      final originalPayload =
+          jsonDecode(originalMutation.payloadJson) as Map<String, dynamic>;
 
-    expect(results.map((result) => result.optimisticId).toSet(), hasLength(1));
-    await _waitForAsync(() async {
-      final mutations = await database.getOutboxMutations();
-      return mutations.length == 1 &&
-          mutations.single.status == localMutationStatusFailed;
-    });
-    final retainedEntry = await database.getTransactionByIdOrClientRecordId(
-      firstCommand.optimisticId,
-    );
-    expect(retainedEntry?.amountCents, 10000);
-    final mutation = (await database.getOutboxMutations()).single;
-    final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
-    expect(
-      (payload['requestBody'] as Map<String, dynamic>)['amount'],
-      100.0,
-    );
-  });
+      final staleResult = await container
+          .read(recurringOccurrenceConfirmationProvider)
+          .confirm(
+            RecurringOccurrenceConfirmationCommand(
+              userId: 'user_1',
+              recurringTransaction: recurring,
+              scheduledOccurrenceDate: today,
+              paidDate: today,
+              amountCents: 12500,
+              accountId: 'wallet_usd',
+            ),
+          );
+
+      expect(staleResult.isQueued, isTrue);
+      expect(staleResult.optimisticId, firstCommand.optimisticId);
+      await container.read(mobileOutboxDrainerProvider).drain();
+      final preservedEntry = await database.getTransactionByIdOrClientRecordId(
+        firstCommand.optimisticId,
+      );
+      expect(preservedEntry, isNotNull);
+      final preserved = preservedEntry!;
+      expect(preserved.amountCents, 10000);
+      expect(preserved.parentRecurringId, recurring.id);
+      expect(
+        formatDateOnlyYmd(preserved.scheduledOccurrenceDate!),
+        formatDateOnlyYmd(today),
+      );
+      expect(preserved.clientMutationId, firstCommand.idempotencyKey);
+      final preservedMutations = await database.getOutboxMutations();
+      expect(preservedMutations, hasLength(1));
+      expect(
+        preservedMutations.single.clientMutationId,
+        originalMutation.clientMutationId,
+      );
+      expect(preservedMutations.single.entityId, originalMutation.entityId);
+      expect(preservedMutations.single.operation, originalMutation.operation);
+      expect(
+        preservedMutations.single.payloadJson,
+        originalMutation.payloadJson,
+      );
+      expect(
+        (originalPayload['requestBody'] as Map<String, dynamic>)['amount'],
+        100.0,
+      );
+
+      final canonicalEntry = preserved.copyWith(
+        id: 'canonical-occurrence',
+        clientRecordId: firstCommand.optimisticId,
+        clientMutationId: null,
+      );
+      await database.upsertTransactions([canonicalEntry]);
+      await database.markTransactionMutationExhausted(
+        mutation: originalMutation,
+      );
+
+      final remainingOccurrences = await database
+          .getTransactionsByScheduledOccurrenceRange(
+            userId: 'user_1',
+            householdId: null,
+            parentRecurringId: recurring.id,
+            startDate: today,
+            endDate: today,
+          );
+      expect(
+        remainingOccurrences.map((entry) => entry.id),
+        isNot(contains(firstCommand.optimisticId)),
+      );
+      final retainedCanonical = await database
+          .getTransactionByIdOrClientRecordId(canonicalEntry.id);
+      expect(retainedCanonical?.amountCents, 10000);
+      expect(retainedCanonical?.parentRecurringId, recurring.id);
+    },
+  );
+
+  test(
+    'simultaneous confirmations preserve the first occurrence mutation',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      requestHandler = (_) => throw const SocketException('offline');
+      final container = _container(database);
+      addTearDown(container.dispose);
+      final today = DateTime.now();
+      final recurring = _recurring(householdId: null, date: today);
+      final firstCommand = RecurringOccurrenceConfirmationCommand(
+        userId: 'user_1',
+        recurringTransaction: recurring,
+        scheduledOccurrenceDate: today,
+        paidDate: today,
+        amountCents: 10000,
+        accountId: 'wallet_usd',
+      );
+      final secondCommand = RecurringOccurrenceConfirmationCommand(
+        userId: 'user_1',
+        recurringTransaction: recurring,
+        scheduledOccurrenceDate: today,
+        paidDate: today,
+        amountCents: 12500,
+        accountId: 'wallet_usd',
+      );
+
+      final results = await Future.wait([
+        container
+            .read(recurringOccurrenceConfirmationProvider)
+            .confirm(firstCommand),
+        container
+            .read(recurringOccurrenceConfirmationProvider)
+            .confirm(secondCommand),
+      ]);
+
+      expect(
+        results.map((result) => result.optimisticId).toSet(),
+        hasLength(1),
+      );
+      await _waitForAsync(() async {
+        final mutations = await database.getOutboxMutations();
+        return mutations.length == 1 &&
+            mutations.single.status == localMutationStatusFailed;
+      });
+      final retainedEntry = await database.getTransactionByIdOrClientRecordId(
+        firstCommand.optimisticId,
+      );
+      expect(retainedEntry?.amountCents, 10000);
+      final mutation = (await database.getOutboxMutations()).single;
+      final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
+      expect((payload['requestBody'] as Map<String, dynamic>)['amount'], 100.0);
+    },
+  );
 
   test('materialized occurrence suppresses its stale recurring CTA', () async {
     final database = MonekoDatabase.inMemory();
@@ -480,265 +509,291 @@ void main() {
   });
 
   test(
-      'deleting a recurring series removes its materialized occurrences locally',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    requestHandler = (request) async => http.Response(
-          jsonEncode({'success': true}),
-          200,
-          headers: {'content-type': 'application/json'},
-          request: request,
-        );
-    final container = _container(database);
-    addTearDown(container.dispose);
-    final recurring = _recurring(householdId: 'household_1');
-    final actual = _entry(recurring).copyWith(
-      id: 'actual-occurrence-1',
-      isRecurring: false,
-      parentRecurringId: recurring.id,
-      scheduledOccurrenceDate: DateTime(2026, 2, 1),
-    );
-    await database.upsertTransactions([actual]);
-    final notifier =
-        container.read(recurringTransactionsProvider('household_1').notifier);
-    notifier.addRecurring(recurring);
-    final initialFeedRefresh =
-        container.read(transactionsFeedRefreshSignalProvider);
-    final initialDashboardRefresh =
-        container.read(dashboardRefreshSignalProvider);
-
-    final result = await notifier.deleteRecurring(
-      'user_1',
-      recurring.id,
-      transaction: recurring,
-    );
-
-    expect(result.success, isTrue);
-    expect(
-      await database.getTransactionsByParentRecurringId(
-        userId: 'user_1',
-        householdId: 'household_1',
+    'deleting a recurring series removes its materialized occurrences locally',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      requestHandler = (request) async => http.Response(
+        jsonEncode({'success': true}),
+        200,
+        headers: {'content-type': 'application/json'},
+        request: request,
+      );
+      final container = _container(database);
+      addTearDown(container.dispose);
+      final recurring = _recurring(householdId: 'household_1');
+      final actual = _entry(recurring).copyWith(
+        id: 'actual-occurrence-1',
+        isRecurring: false,
         parentRecurringId: recurring.id,
-      ),
-      isEmpty,
-    );
-    expect(
-      container.read(transactionsFeedRefreshSignalProvider),
-      initialFeedRefresh + 1,
-    );
-    expect(
-      container.read(dashboardRefreshSignalProvider),
-      initialDashboardRefresh + 1,
-    );
-  });
+        scheduledOccurrenceDate: DateTime(2026, 2, 1),
+      );
+      await database.upsertTransactions([actual]);
+      final notifier = container.read(
+        recurringTransactionsProvider('household_1').notifier,
+      );
+      notifier.addRecurring(recurring);
+      final initialFeedRefresh = container.read(
+        transactionsFeedRefreshSignalProvider,
+      );
+      final initialDashboardRefresh = container.read(
+        dashboardRefreshSignalProvider,
+      );
 
-  test('terminal recurring deletion restores materialized occurrences locally',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    requestHandler = (request) async => _terminalResponse(request);
-    final container = _container(database);
-    addTearDown(container.dispose);
-    final recurring = _recurring(householdId: 'household_1');
-    final actual = _entry(recurring).copyWith(
-      id: 'actual-occurrence-1',
-      isRecurring: false,
-      parentRecurringId: recurring.id,
-      scheduledOccurrenceDate: DateTime(2026, 2, 1),
-    );
-    await database.upsertTransactions([actual]);
-    final notifier =
-        container.read(recurringTransactionsProvider('household_1').notifier);
-    notifier.addRecurring(recurring);
+      final result = await notifier.deleteRecurring(
+        'user_1',
+        recurring.id,
+        transaction: recurring,
+      );
 
-    final result = await notifier.deleteRecurring(
-      'user_1',
-      recurring.id,
-      transaction: recurring,
-    );
-
-    expect(result.success, isFalse);
-    final restoredOccurrences =
+      expect(result.success, isTrue);
+      expect(
         await database.getTransactionsByParentRecurringId(
-      userId: 'user_1',
-      householdId: 'household_1',
-      parentRecurringId: recurring.id,
-    );
-    expect(restoredOccurrences.single.id, actual.id);
-    expect(restoredOccurrences.single.parentRecurringId, recurring.id);
-    expect(
-      (await database.getOutboxMutations()).single.status,
-      localMutationStatusCancelled,
-    );
-  });
+          userId: 'user_1',
+          householdId: 'household_1',
+          parentRecurringId: recurring.id,
+        ),
+        isEmpty,
+      );
+      expect(
+        container.read(transactionsFeedRefreshSignalProvider),
+        initialFeedRefresh + 1,
+      );
+      expect(
+        container.read(dashboardRefreshSignalProvider),
+        initialDashboardRefresh + 1,
+      );
+    },
+  );
 
   test(
-      'current-month occurrence edit adjusts the recurring header before replay',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    requestHandler = (_) => throw const SocketException('offline');
-    final container = _container(database);
-    addTearDown(container.dispose);
-    final now = effectiveNow(preferredTimezone: null);
-    final currentMonth = DateTime(now.year, now.month, 1);
-    final recurring = _recurring(
-      householdId: 'household_1',
-      date: currentMonth,
-    );
-    final actual = _entry(recurring).copyWith(
-      id: 'actual-occurrence-1',
-      isRecurring: false,
-      parentRecurringId: recurring.id,
-      scheduledOccurrenceDate: currentMonth,
-      amountCents: 8000,
-    );
-
-    final result = await container
-        .read(recurringOccurrenceUpdateProvider)
-        .update(RecurringOccurrenceUpdateCommand(
-          userId: 'user_1',
-          recurringTransaction: recurring,
-          occurrence: RecurringOccurrenceTimelineItem(
-            occurrenceId: 'occurrence-1',
-            scheduledOccurrenceDate: currentMonth,
-            status: 'confirmed',
-            actualTransaction: actual,
-            amountCents: 8000,
-            currency: 'USD',
-          ),
-          paidDate: currentMonth,
-          amountCents: 9000,
-          accountId: 'wallet_usd',
-        ));
-
-    final headerSummary =
-        container.read(recurringSeriesOptimisticProvider.notifier).apply(
-      const RecurringReadScope(
-        userId: 'user_1',
-        householdId: 'household_1',
-        currencies: ['USD'],
-      ),
-      [
-        RecurringSeriesSummary(
-          transaction: recurring,
-          nextOccurrenceDate: DateTime(now.year, now.month + 1, 1),
-          latestActionableOccurrenceDate: null,
-          currentMonthConfirmedAmountDeltaCents: -2000,
-        ),
-      ],
-    ).single;
-
-    expect(result.isQueued, isTrue);
-    expect(headerSummary.currentMonthConfirmedAmountDeltaCents, -1000);
-
-    // Let the intentionally offline background drain finish before disposing
-    // the in-memory database.
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(
-      (await database.getOutboxMutations()).single.status,
-      localMutationStatusFailed,
-    );
-  });
-
-  test('HTTP terminal confirmation rolls back once across database restart',
-      () async {
-    final directory =
-        await Directory.systemTemp.createTemp('recurring-restart-');
-    final path = '${directory.path}/local.sqlite';
-    var database = MonekoDatabase.fromExistingDatabaseForTesting(
-      sqlite.sqlite3.open(path),
-    );
-    var container = _container(database);
-    addTearDown(() async {
-      container.dispose();
-      await database.close();
-      await directory.delete(recursive: true);
-    });
-    var requests = 0;
-    requestHandler = (request) async {
-      requests += 1;
-      return http.Response(
-        jsonEncode({
-          'success': false,
-          'code': 'OCCURRENCE_NOT_MANUALLY_CONFIRMABLE',
-          'error': 'OCCURRENCE_NOT_MANUALLY_CONFIRMABLE',
-        }),
-        400,
-        headers: {'content-type': 'application/json'},
+    'terminal recurring deletion restores materialized occurrences locally',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      requestHandler = (request) async => _terminalResponse(request);
+      final container = _container(database);
+      addTearDown(container.dispose);
+      final recurring = _recurring(householdId: 'household_1');
+      final actual = _entry(recurring).copyWith(
+        id: 'actual-occurrence-1',
+        isRecurring: false,
+        parentRecurringId: recurring.id,
+        scheduledOccurrenceDate: DateTime(2026, 2, 1),
       );
-    };
-    final recurring = _recurring(householdId: null);
-    final command = RecurringOccurrenceConfirmationCommand(
-      userId: 'user_1',
-      recurringTransaction: recurring,
-      scheduledOccurrenceDate: recurring.date,
-      paidDate: recurring.date,
-      amountCents: 11760,
-      accountId: 'wallet_usd',
-    );
-    final result = await container
-        .read(recurringOccurrenceConfirmationProvider)
-        .confirm(command);
-    expect(result.isQueued, isTrue);
-    await container.read(mobileOutboxDrainerProvider).drain();
-    expect((await database.getOutboxMutations()).single.status,
-        localMutationStatusCancelled);
-    expect(
-        await database.getTransactionByIdOrClientRecordId(command.optimisticId),
-        isNull);
-    expect(container.read(appMutationErrorProvider)?.feature, 'recurring');
+      await database.upsertTransactions([actual]);
+      final notifier = container.read(
+        recurringTransactionsProvider('household_1').notifier,
+      );
+      notifier.addRecurring(recurring);
 
-    container.dispose();
-    await database.close();
-    database = MonekoDatabase.fromExistingDatabaseForTesting(
-      sqlite.sqlite3.open(path),
-    );
-    container = _container(database);
-    await container.read(mobileOutboxDrainerProvider).drain();
-    expect(requests, 1);
-    expect(container.read(appMutationErrorProvider), isNull);
-    expect((await database.getOutboxMutations()).single.status,
-        localMutationStatusCancelled);
-    expect(
-        await database.getTransactionByIdOrClientRecordId(command.optimisticId),
-        isNull);
-  });
+      final result = await notifier.deleteRecurring(
+        'user_1',
+        recurring.id,
+        transaction: recurring,
+      );
 
-  for (final providerBacked in [false, true]) {
-    test(
-        'recurring wallet accounting providerBacked=$providerBacked survives reconciliation and restart',
-        () async {
-      final directory =
-          await Directory.systemTemp.createTemp('recurring-wallet-');
+      expect(result.success, isFalse);
+      final restoredOccurrences = await database
+          .getTransactionsByParentRecurringId(
+            userId: 'user_1',
+            householdId: 'household_1',
+            parentRecurringId: recurring.id,
+          );
+      expect(restoredOccurrences.single.id, actual.id);
+      expect(restoredOccurrences.single.parentRecurringId, recurring.id);
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusCancelled,
+      );
+    },
+  );
+
+  test(
+    'current-month occurrence edit adjusts the recurring header before replay',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      requestHandler = (_) => throw const SocketException('offline');
+      final container = _container(database);
+      addTearDown(container.dispose);
+      final now = effectiveNow(preferredTimezone: null);
+      final currentMonth = DateTime(now.year, now.month, 1);
+      final recurring = _recurring(
+        householdId: 'household_1',
+        date: currentMonth,
+      );
+      final actual = _entry(recurring).copyWith(
+        id: 'actual-occurrence-1',
+        isRecurring: false,
+        parentRecurringId: recurring.id,
+        scheduledOccurrenceDate: currentMonth,
+        amountCents: 8000,
+      );
+
+      final result = await container
+          .read(recurringOccurrenceUpdateProvider)
+          .update(
+            RecurringOccurrenceUpdateCommand(
+              userId: 'user_1',
+              recurringTransaction: recurring,
+              occurrence: RecurringOccurrenceTimelineItem(
+                occurrenceId: 'occurrence-1',
+                scheduledOccurrenceDate: currentMonth,
+                status: 'confirmed',
+                actualTransaction: actual,
+                amountCents: 8000,
+                currency: 'USD',
+              ),
+              paidDate: currentMonth,
+              amountCents: 9000,
+              accountId: 'wallet_usd',
+            ),
+          );
+
+      final headerSummary =
+          container.read(recurringSeriesOptimisticProvider.notifier).apply(
+            const RecurringReadScope(
+              userId: 'user_1',
+              householdId: 'household_1',
+              currencies: ['USD'],
+            ),
+            [
+              RecurringSeriesSummary(
+                transaction: recurring,
+                nextOccurrenceDate: DateTime(now.year, now.month + 1, 1),
+                latestActionableOccurrenceDate: null,
+                currentMonthConfirmedAmountDeltaCents: -2000,
+              ),
+            ],
+          ).single;
+
+      expect(result.isQueued, isTrue);
+      expect(headerSummary.currentMonthConfirmedAmountDeltaCents, -1000);
+
+      // Let the intentionally offline background drain finish before disposing
+      // the in-memory database.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusFailed,
+      );
+    },
+  );
+
+  test(
+    'HTTP terminal confirmation rolls back once across database restart',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'recurring-restart-',
+      );
       final path = '${directory.path}/local.sqlite';
       var database = MonekoDatabase.fromExistingDatabaseForTesting(
-          sqlite.sqlite3.open(path));
-      var container = _container(database, personalWalletTest: true);
+        sqlite.sqlite3.open(path),
+      );
+      var container = _container(database);
       addTearDown(() async {
         container.dispose();
         await database.close();
         await directory.delete(recursive: true);
       });
-      final now = effectiveNow(preferredTimezone: null);
-      final date = DateTime(now.year, now.month, 1);
-      final recurring = _recurring(householdId: null, date: date).copyWith(
-          currency: 'CAD', accountId: 'wallet_cad', providerRecurring: true);
+      var requests = 0;
+      requestHandler = (request) async {
+        requests += 1;
+        return http.Response(
+          jsonEncode({
+            'success': false,
+            'code': 'OCCURRENCE_NOT_MANUALLY_CONFIRMABLE',
+            'error': 'OCCURRENCE_NOT_MANUALLY_CONFIRMABLE',
+          }),
+          400,
+          headers: {'content-type': 'application/json'},
+        );
+      };
+      final recurring = _recurring(householdId: null);
       final command = RecurringOccurrenceConfirmationCommand(
+        userId: 'user_1',
+        recurringTransaction: recurring,
+        scheduledOccurrenceDate: recurring.date,
+        paidDate: recurring.date,
+        amountCents: 11760,
+        accountId: 'wallet_usd',
+      );
+      final result = await container
+          .read(recurringOccurrenceConfirmationProvider)
+          .confirm(command);
+      expect(result.isQueued, isTrue);
+      await container.read(mobileOutboxDrainerProvider).drain();
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusCancelled,
+      );
+      expect(
+        await database.getTransactionByIdOrClientRecordId(command.optimisticId),
+        isNull,
+      );
+      expect(container.read(appMutationErrorProvider)?.feature, 'recurring');
+
+      container.dispose();
+      await database.close();
+      database = MonekoDatabase.fromExistingDatabaseForTesting(
+        sqlite.sqlite3.open(path),
+      );
+      container = _container(database);
+      await container.read(mobileOutboxDrainerProvider).drain();
+      expect(requests, 1);
+      expect(container.read(appMutationErrorProvider), isNull);
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusCancelled,
+      );
+      expect(
+        await database.getTransactionByIdOrClientRecordId(command.optimisticId),
+        isNull,
+      );
+    },
+  );
+
+  for (final providerBacked in [false, true]) {
+    test(
+      'recurring wallet accounting providerBacked=$providerBacked survives reconciliation and restart',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'recurring-wallet-',
+        );
+        final path = '${directory.path}/local.sqlite';
+        var database = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite.sqlite3.open(path),
+        );
+        var container = _container(database, personalWalletTest: true);
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        final now = effectiveNow(preferredTimezone: null);
+        final date = DateTime(now.year, now.month, 1);
+        final recurring = _recurring(householdId: null, date: date).copyWith(
+          currency: 'CAD',
+          accountId: 'wallet_cad',
+          providerRecurring: true,
+        );
+        final command = RecurringOccurrenceConfirmationCommand(
           userId: 'user_1',
           recurringTransaction: recurring,
           scheduledOccurrenceDate: date,
           paidDate: date,
           amountCents: 11760,
-          accountId: 'wallet_cad');
-      final query = WalletsScopeQuery(
+          accountId: 'wallet_cad',
+        );
+        final query = WalletsScopeQuery(
           userId: 'user_1',
           householdId: null,
           selectedCurrency: 'CAD',
           selectedCurrencies: const ['CAD'],
-          currentMonthStart: date);
-      final wallet = WalletEntity(
+          currentMonthStart: date,
+        );
+        final wallet = WalletEntity(
           id: 'wallet_cad',
           userId: 'user_1',
           householdId: null,
@@ -753,102 +808,357 @@ void main() {
           isSystem: false,
           isArchived: false,
           hasProviderBalance: providerBacked,
-          linkedBankAccountId: providerBacked ? 'bank-cad' : null);
-      final cacheKey = walletsListCacheKey(
+          linkedBankAccountId: providerBacked ? 'bank-cad' : null,
+        );
+        final cacheKey = walletsListCacheKey(
           userId: query.userId,
           householdId: null,
           selectedCurrency: 'CAD',
           selectedCurrencies: const ['CAD'],
-          currentMonthStart: date);
-      Future<void> expectBalances(int balance, int spent) async {
-        await container.read(networkReachabilityProvider.future);
-        container.read(walletsListSessionCacheProvider.notifier).state = {
-          cacheKey: [wallet]
-        };
-        await _waitForAsync(() async {
-          final state =
-              await container.read(walletsPageStateProvider(query).future);
-          final snapshot = state.cachedSnapshotsByMonth[date];
-          return snapshot?.walletBalances[wallet.id] == balance &&
-              snapshot?.spentTotalCents == spent;
-        });
-        final state =
-            await container.read(walletsPageStateProvider(query).future);
-        final snapshot = state.cachedSnapshotsByMonth[date]!;
-        final entries =
-            await database.getTransactionsByScheduledOccurrenceRange(
+          currentMonthStart: date,
+        );
+        Future<void> expectBalances(int balance, int spent) async {
+          await container.read(networkReachabilityProvider.future);
+          container.read(walletsListSessionCacheProvider.notifier).state = {
+            cacheKey: [wallet],
+          };
+          await _waitForAsync(() async {
+            final state = await container.read(
+              walletsPageStateProvider(query).future,
+            );
+            final snapshot = state.cachedSnapshotsByMonth[date];
+            return snapshot?.walletBalances[wallet.id] == balance &&
+                snapshot?.spentTotalCents == spent;
+          });
+          final state = await container.read(
+            walletsPageStateProvider(query).future,
+          );
+          final snapshot = state.cachedSnapshotsByMonth[date]!;
+          final entries = await database
+              .getTransactionsByScheduledOccurrenceRange(
                 userId: 'user_1',
                 householdId: null,
                 parentRecurringId: recurring.id,
                 startDate: date,
-                endDate: date);
-        // These are the production sources used by the overview/stack and detail.
-        final detailBalance = providerBacked
-            ? snapshot.walletBalances[wallet.id]
-            : buildWalletSnapshot(
-                    wallets: [wallet],
-                    transactions: entries,
-                    endExclusive: DateTime(now.year, now.month, now.day + 1))
-                .walletBalances[wallet.id];
-        expect(detailBalance, balance);
-      }
+                endDate: date,
+              );
+          // These are the production sources used by the overview/stack and detail.
+          final detailBalance = providerBacked
+              ? snapshot.walletBalances[wallet.id]
+              : buildWalletSnapshot(
+                  wallets: [wallet],
+                  transactions: entries,
+                  endExclusive: DateTime(now.year, now.month, now.day + 1),
+                ).walletBalances[wallet.id];
+          expect(detailBalance, balance);
+        }
 
-      requestHandler = (_) => throw const SocketException('offline');
-      await expectBalances(providerBacked ? 0 : 20000, 0);
-      expect(
+        requestHandler = (_) => throw const SocketException('offline');
+        await expectBalances(providerBacked ? 0 : 20000, 0);
+        expect(
           (await container
                   .read(recurringOccurrenceConfirmationProvider)
                   .confirm(command))
               .isQueued,
-          isTrue);
-      await container.read(mobileOutboxDrainerProvider).drain();
-      await expectBalances(providerBacked ? -11760 : 8240, 11760);
-      container.dispose();
-      await database.close();
-      database = MonekoDatabase.fromExistingDatabaseForTesting(
-          sqlite.sqlite3.open(path));
-      container = _container(database, personalWalletTest: true);
-      await expectBalances(providerBacked ? -11760 : 8240, 11760);
-      final local = await database
-          .getTransactionByIdOrClientRecordId(command.optimisticId);
-      requestHandler = (request) async => http.Response(
+          isTrue,
+        );
+        await container.read(mobileOutboxDrainerProvider).drain();
+        await expectBalances(providerBacked ? -11760 : 8240, 11760);
+        container.dispose();
+        await database.close();
+        database = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite.sqlite3.open(path),
+        );
+        container = _container(database, personalWalletTest: true);
+        await expectBalances(providerBacked ? -11760 : 8240, 11760);
+        final local = await database.getTransactionByIdOrClientRecordId(
+          command.optimisticId,
+        );
+        requestHandler = (request) async => http.Response(
           jsonEncode({
             'success': true,
             'data': {
-              'transaction':
-                  local!.copyWith(id: 'canonical-wallet-actual').toJson()
-            }
+              'transaction': local!
+                  .copyWith(id: 'canonical-wallet-actual')
+                  .toJson(),
+            },
           }),
           200,
-          headers: {'content-type': 'application/json'});
-      await database.markMutationFailed(
+          headers: {'content-type': 'application/json'},
+        );
+        await database.markMutationFailed(
           clientMutationId: command.idempotencyKey,
           error: 'retry now',
-          retryAfter: DateTime.now().subtract(const Duration(seconds: 1)));
-      await container.read(mobileOutboxDrainerProvider).drain();
-      await expectBalances(providerBacked ? 0 : 8240, 11760);
-      container.dispose();
-      await database.close();
-      database = MonekoDatabase.fromExistingDatabaseForTesting(
-          sqlite.sqlite3.open(path));
-      container = _container(database, personalWalletTest: true);
-      await expectBalances(providerBacked ? 0 : 8240, 11760);
-      final result = await container
-          .read(recurringOccurrenceConfirmationProvider)
-          .confirm(command);
-      expect(result.optimisticId, 'canonical-wallet-actual');
-      await container.read(mobileOutboxDrainerProvider).drain();
-      expect((await database.getOutboxMutations()).single.status,
-          localMutationStatusSynced);
-    });
+          retryAfter: DateTime.now().subtract(const Duration(seconds: 1)),
+        );
+        await container.read(mobileOutboxDrainerProvider).drain();
+        await expectBalances(providerBacked ? 0 : 8240, 11760);
+        container.dispose();
+        await database.close();
+        database = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite.sqlite3.open(path),
+        );
+        container = _container(database, personalWalletTest: true);
+        await expectBalances(providerBacked ? 0 : 8240, 11760);
+        final result = await container
+            .read(recurringOccurrenceConfirmationProvider)
+            .confirm(command);
+        expect(result.optimisticId, 'canonical-wallet-actual');
+        await container.read(mobileOutboxDrainerProvider).drain();
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusSynced,
+        );
+      },
+    );
   }
 
   for (final status in [0, 400, 401, 403, 429, 503]) {
     test(
-        'HTTP $status retryable confirmation survives restart and reconciles only once',
-        () async {
-      final directory =
-          await Directory.systemTemp.createTemp('recurring-retry-');
+      'HTTP $status retryable confirmation survives restart and reconciles only once',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'recurring-retry-',
+        );
+        final path = '${directory.path}/local.sqlite';
+        var database = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite.sqlite3.open(path),
+        );
+        var container = _container(database);
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        final recurring = _recurring(householdId: null);
+        final command = RecurringOccurrenceConfirmationCommand(
+          userId: 'user_1',
+          recurringTransaction: recurring,
+          scheduledOccurrenceDate: recurring.date,
+          paidDate: recurring.date,
+          amountCents: 11760,
+          accountId: 'wallet_usd',
+        );
+        // Even a domain-looking body cannot make a gateway/server failure terminal.
+        requestHandler = (request) async {
+          if (status == 0) throw const SocketException('offline');
+          return http.Response(
+            jsonEncode({
+              'success': false,
+              'code': status == 400 || status == 403
+                  ? 'UNKNOWN_ERROR'
+                  : 'OCCURRENCE_FAILED',
+            }),
+            status,
+            headers: {'content-type': 'application/json'},
+          );
+        };
+        await container
+            .read(recurringOccurrenceConfirmationProvider)
+            .confirm(command);
+        await container.read(mobileOutboxDrainerProvider).drain();
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusFailed,
+        );
+        expect(container.read(appMutationErrorProvider), isNull);
+        expect(
+          (await database.getTransactionByIdOrClientRecordId(
+            command.optimisticId,
+          ))?.recurringConfirmedAt,
+          isNotNull,
+        );
+
+        container.dispose();
+        await database.close();
+        database = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite.sqlite3.open(path),
+        );
+        container = _container(database);
+        final restored = await database.getTransactionByIdOrClientRecordId(
+          command.optimisticId,
+        );
+        expect(restored?.recurringConfirmedAt, isNotNull);
+        var successes = 0;
+        requestHandler = (request) async {
+          successes += 1;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'transaction': restored!
+                    .copyWith(id: 'canonical-actual')
+                    .toJson(),
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        };
+        await database.markMutationFailed(
+          clientMutationId: command.idempotencyKey,
+          error: 'retry now',
+          retryAfter: DateTime.now().subtract(const Duration(seconds: 1)),
+        );
+        await container.read(mobileOutboxDrainerProvider).drain();
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusSynced,
+        );
+        container.dispose();
+        await database.close();
+        database = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite.sqlite3.open(path),
+        );
+        container = _container(database);
+        final reconfirmation = await container
+            .read(recurringOccurrenceConfirmationProvider)
+            .confirm(command);
+        expect(reconfirmation.optimisticId, 'canonical-actual');
+        await container.read(mobileOutboxDrainerProvider).drain();
+        final actuals = await database
+            .getTransactionsByScheduledOccurrenceRange(
+              userId: 'user_1',
+              householdId: null,
+              parentRecurringId: recurring.id,
+              startDate: recurring.date,
+              endDate: recurring.date,
+            );
+        expect(actuals.single.id, 'canonical-actual');
+        expect(actuals.single.recurringConfirmedAt, isNotNull);
+        expect(successes, 1);
+        expect(container.read(appMutationErrorProvider), isNull);
+      },
+    );
+  }
+
+  for (final crashStage in ['queued', 'syncing', 'reconciled']) {
+    test(
+      'SQLite reopen recovers confirmation interrupted at $crashStage',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'recurring-kill-',
+        );
+        final path = '${directory.path}/local.sqlite';
+        var database = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite.sqlite3.open(path),
+        );
+        var container = _container(database);
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        final recurring = _recurring(householdId: null);
+        final command = RecurringOccurrenceConfirmationCommand(
+          userId: 'user_1',
+          recurringTransaction: recurring,
+          scheduledOccurrenceDate: recurring.date,
+          paidDate: recurring.date.subtract(const Duration(days: 1)),
+          amountCents: 11760,
+          accountId: 'wallet_usd',
+        );
+        final local = _entry(recurring).copyWith(
+          id: command.optimisticId,
+          isRecurring: false,
+          date: command.paidDate,
+          amountCents: command.amountCents,
+          parentRecurringId: recurring.id,
+          scheduledOccurrenceDate: command.scheduledOccurrenceDate,
+          recurringConfirmedAt: DateTime.now(),
+          recurringConfirmationSource: 'user',
+          clientRecordId: command.optimisticId,
+          clientMutationId: command.idempotencyKey,
+        );
+        // Stop at the same durable boundary the controller commits before HTTP.
+        await database.writeOptimisticTransaction(
+          entry: local,
+          clientMutationId: command.idempotencyKey,
+          operation: localRecurringOccurrenceConfirmationMutationOperation,
+          payload: {
+            'idempotencyKey': command.idempotencyKey,
+            'clientMutationId': command.idempotencyKey,
+            'requestBody': command.toRequestBody(),
+          },
+        );
+        if (crashStage != 'queued') {
+          await database.markMutationSyncing(command.idempotencyKey);
+        }
+        if (crashStage == 'reconciled') {
+          await database.replaceOptimisticTransaction(
+            optimisticId: command.optimisticId,
+            savedEntry: local.copyWith(id: 'canonical-kill-actual'),
+            clientMutationId: command.idempotencyKey,
+          );
+          // The coordinator's later mark-synced call has not happened.
+        }
+        container.dispose();
+        await database.close();
+        database = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite.sqlite3.open(path),
+        );
+        container = _container(database);
+        var requests = 0;
+        requestHandler = (_) async {
+          requests += 1;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'transaction': local
+                    .copyWith(id: 'canonical-kill-actual')
+                    .toJson(),
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        };
+        if (crashStage == 'syncing') {
+          final mutation = (await database.getOutboxMutations()).single;
+          final beforeExpiry = mutation.updatedAt.add(
+            const Duration(minutes: 9),
+          );
+          expect(await database.nextRetryableMutation(beforeExpiry), isNull);
+          expect(
+            resolveNextMobileOutboxRetryDelay([mutation], now: beforeExpiry),
+            const Duration(minutes: 1),
+          );
+          expect(
+            await database.nextRetryableMutation(
+              mutation.updatedAt.add(localMutationSyncLease),
+            ),
+            isNotNull,
+          );
+        }
+        await container.read(mobileOutboxDrainerProvider).drain();
+        expect(requests, crashStage == 'reconciled' ? 0 : 1);
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusSynced,
+        );
+        final actuals = await database
+            .getTransactionsByScheduledOccurrenceRange(
+              userId: command.userId,
+              householdId: null,
+              parentRecurringId: recurring.id,
+              startDate: command.scheduledOccurrenceDate,
+              endDate: command.scheduledOccurrenceDate,
+            );
+        expect(actuals.single.id, 'canonical-kill-actual');
+        expect(actuals.single.date, command.paidDate);
+        expect(actuals.single.recurringConfirmedAt, isNotNull);
+        expect(container.read(appMutationErrorProvider), isNull);
+      },
+    );
+  }
+
+  test(
+    'lost server response replays the same confirmation after SQLite reopen',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'recurring-timeout-',
+      );
       final path = '${directory.path}/local.sqlite';
       var database = MonekoDatabase.fromExistingDatabaseForTesting(
         sqlite.sqlite3.open(path),
@@ -868,97 +1178,85 @@ void main() {
         amountCents: 11760,
         accountId: 'wallet_usd',
       );
-      // Even a domain-looking body cannot make a gateway/server failure terminal.
+      String? firstBody;
+      http.Response? committedResponse;
+      var requests = 0;
       requestHandler = (request) async {
-        if (status == 0) throw const SocketException('offline');
-        return http.Response(
-          jsonEncode({
-            'success': false,
-            'code': status == 400 || status == 403
-                ? 'UNKNOWN_ERROR'
-                : 'OCCURRENCE_FAILED',
-          }),
-          status,
-          headers: {'content-type': 'application/json'},
+        requests += 1;
+        firstBody = request.body;
+        final local = await database.getTransactionByIdOrClientRecordId(
+          command.optimisticId,
         );
-      };
-      await container
-          .read(recurringOccurrenceConfirmationProvider)
-          .confirm(command);
-      await container.read(mobileOutboxDrainerProvider).drain();
-      expect((await database.getOutboxMutations()).single.status,
-          localMutationStatusFailed);
-      expect(container.read(appMutationErrorProvider), isNull);
-      expect(
-          (await database
-                  .getTransactionByIdOrClientRecordId(command.optimisticId))
-              ?.recurringConfirmedAt,
-          isNotNull);
-
-      container.dispose();
-      await database.close();
-      database = MonekoDatabase.fromExistingDatabaseForTesting(
-        sqlite.sqlite3.open(path),
-      );
-      container = _container(database);
-      final restored = await database
-          .getTransactionByIdOrClientRecordId(command.optimisticId);
-      expect(restored?.recurringConfirmedAt, isNotNull);
-      var successes = 0;
-      requestHandler = (request) async {
-        successes += 1;
-        return http.Response(
+        committedResponse = http.Response(
           jsonEncode({
             'success': true,
             'data': {
-              'transaction': restored!.copyWith(id: 'canonical-actual').toJson()
+              'transaction': local!
+                  .copyWith(id: 'canonical-timeout-actual')
+                  .toJson(),
             },
           }),
           200,
           headers: {'content-type': 'application/json'},
         );
+        throw const SocketException('response lost after server commit');
       };
-      await database.markMutationFailed(
-        clientMutationId: command.idempotencyKey,
-        error: 'retry now',
-        retryAfter: DateTime.now().subtract(const Duration(seconds: 1)),
-      );
+      await container
+          .read(recurringOccurrenceConfirmationProvider)
+          .confirm(command);
       await container.read(mobileOutboxDrainerProvider).drain();
-      expect((await database.getOutboxMutations()).single.status,
-          localMutationStatusSynced);
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusFailed,
+      );
       container.dispose();
       await database.close();
       database = MonekoDatabase.fromExistingDatabaseForTesting(
         sqlite.sqlite3.open(path),
       );
       container = _container(database);
-      final reconfirmation = await container
+      requestHandler = (request) async {
+        requests += 1;
+        expect(jsonDecode(request.body), jsonDecode(firstBody!));
+        return committedResponse!;
+      };
+      await database.deferMutation(command.idempotencyKey);
+      await container.read(mobileOutboxDrainerProvider).drain();
+      container.dispose();
+      await database.close();
+      database = MonekoDatabase.fromExistingDatabaseForTesting(
+        sqlite.sqlite3.open(path),
+      );
+      container = _container(database);
+      await container
           .read(recurringOccurrenceConfirmationProvider)
           .confirm(command);
-      expect(reconfirmation.optimisticId, 'canonical-actual');
       await container.read(mobileOutboxDrainerProvider).drain();
-      final actuals = await database.getTransactionsByScheduledOccurrenceRange(
-        userId: 'user_1',
-        householdId: null,
-        parentRecurringId: recurring.id,
-        startDate: recurring.date,
-        endDate: recurring.date,
+      expect(requests, 2);
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusSynced,
       );
-      expect(actuals.single.id, 'canonical-actual');
-      expect(actuals.single.recurringConfirmedAt, isNotNull);
-      expect(successes, 1);
+      expect(
+        (await database.getTransactionByIdOrClientRecordId(
+          command.optimisticId,
+        ))?.id,
+        'canonical-timeout-actual',
+      );
       expect(container.read(appMutationErrorProvider), isNull);
-    });
-  }
+    },
+  );
 
-  for (final crashStage in ['queued', 'syncing', 'reconciled']) {
-    test('SQLite reopen recovers confirmation interrupted at $crashStage',
-        () async {
-      final directory =
-          await Directory.systemTemp.createTemp('recurring-kill-');
+  test(
+    'legacy generic failure survives ten retries and SQLite reopens',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'recurring-outage-',
+      );
       final path = '${directory.path}/local.sqlite';
       var database = MonekoDatabase.fromExistingDatabaseForTesting(
-          sqlite.sqlite3.open(path));
+        sqlite.sqlite3.open(path),
+      );
       var container = _container(database);
       addTearDown(() async {
         container.dispose();
@@ -974,45 +1272,39 @@ void main() {
         amountCents: 11760,
         accountId: 'wallet_usd',
       );
-      final local = _entry(recurring).copyWith(
-        id: command.optimisticId,
-        isRecurring: false,
-        date: command.paidDate,
-        amountCents: command.amountCents,
-        parentRecurringId: recurring.id,
-        scheduledOccurrenceDate: command.scheduledOccurrenceDate,
-        recurringConfirmedAt: DateTime.now(),
-        recurringConfirmationSource: 'user',
-        clientRecordId: command.optimisticId,
-        clientMutationId: command.idempotencyKey,
+      requestHandler = (_) async => http.Response(
+        jsonEncode({'success': false, 'code': 'OCCURRENCE_FAILED'}),
+        400,
+        headers: {'content-type': 'application/json'},
       );
-      // Stop at the same durable boundary the controller commits before HTTP.
-      await database.writeOptimisticTransaction(
-        entry: local,
-        clientMutationId: command.idempotencyKey,
-        operation: localRecurringOccurrenceConfirmationMutationOperation,
-        payload: {
-          'idempotencyKey': command.idempotencyKey,
-          'clientMutationId': command.idempotencyKey,
-          'requestBody': command.toRequestBody(),
-        },
-      );
-      if (crashStage != 'queued') {
-        await database.markMutationSyncing(command.idempotencyKey);
-      }
-      if (crashStage == 'reconciled') {
-        await database.replaceOptimisticTransaction(
-          optimisticId: command.optimisticId,
-          savedEntry: local.copyWith(id: 'canonical-kill-actual'),
-          clientMutationId: command.idempotencyKey,
+      await container
+          .read(recurringOccurrenceConfirmationProvider)
+          .confirm(command);
+      for (var attempt = 1; attempt <= 10; attempt++) {
+        await container.read(mobileOutboxDrainerProvider).drain();
+        final mutation = (await database.getOutboxMutations()).single;
+        expect(mutation.status, localMutationStatusFailed);
+        expect(mutation.attemptCount, attempt);
+        expect(container.read(appMutationErrorProvider), isNull);
+        container.dispose();
+        await database.close();
+        database = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite.sqlite3.open(path),
         );
-        // The coordinator's later mark-synced call has not happened.
+        container = _container(database);
+        final restored = await database.getTransactionByIdOrClientRecordId(
+          command.optimisticId,
+        );
+        expect(
+          restored?.scheduledOccurrenceDate,
+          command.scheduledOccurrenceDate,
+        );
+        expect(restored?.date, command.paidDate);
+        await database.deferMutation(command.idempotencyKey);
       }
-      container.dispose();
-      await database.close();
-      database = MonekoDatabase.fromExistingDatabaseForTesting(
-          sqlite.sqlite3.open(path));
-      container = _container(database);
+      final restored = await database.getTransactionByIdOrClientRecordId(
+        command.optimisticId,
+      );
       var requests = 0;
       requestHandler = (_) async {
         requests += 1;
@@ -1020,302 +1312,142 @@ void main() {
           jsonEncode({
             'success': true,
             'data': {
-              'transaction':
-                  local.copyWith(id: 'canonical-kill-actual').toJson()
-            }
+              'transaction': restored!
+                  .copyWith(id: 'canonical-outage-actual')
+                  .toJson(),
+            },
           }),
           200,
           headers: {'content-type': 'application/json'},
         );
       };
-      if (crashStage == 'syncing') {
-        final mutation = (await database.getOutboxMutations()).single;
-        final beforeExpiry = mutation.updatedAt.add(const Duration(minutes: 9));
-        expect(await database.nextRetryableMutation(beforeExpiry), isNull);
-        expect(resolveNextMobileOutboxRetryDelay([mutation], now: beforeExpiry),
-            const Duration(minutes: 1));
-        expect(
-            await database.nextRetryableMutation(
-                mutation.updatedAt.add(localMutationSyncLease)),
-            isNotNull);
-      }
       await container.read(mobileOutboxDrainerProvider).drain();
-      expect(requests, crashStage == 'reconciled' ? 0 : 1);
-      expect((await database.getOutboxMutations()).single.status,
-          localMutationStatusSynced);
-      final actuals = await database.getTransactionsByScheduledOccurrenceRange(
-        userId: command.userId,
-        householdId: null,
-        parentRecurringId: recurring.id,
-        startDate: command.scheduledOccurrenceDate,
-        endDate: command.scheduledOccurrenceDate,
-      );
-      expect(actuals.single.id, 'canonical-kill-actual');
-      expect(actuals.single.date, command.paidDate);
-      expect(actuals.single.recurringConfirmedAt, isNotNull);
-      expect(container.read(appMutationErrorProvider), isNull);
-    });
-  }
-
-  test('lost server response replays the same confirmation after SQLite reopen',
-      () async {
-    final directory =
-        await Directory.systemTemp.createTemp('recurring-timeout-');
-    final path = '${directory.path}/local.sqlite';
-    var database = MonekoDatabase.fromExistingDatabaseForTesting(
-        sqlite.sqlite3.open(path));
-    var container = _container(database);
-    addTearDown(() async {
-      container.dispose();
-      await database.close();
-      await directory.delete(recursive: true);
-    });
-    final recurring = _recurring(householdId: null);
-    final command = RecurringOccurrenceConfirmationCommand(
-      userId: 'user_1',
-      recurringTransaction: recurring,
-      scheduledOccurrenceDate: recurring.date,
-      paidDate: recurring.date,
-      amountCents: 11760,
-      accountId: 'wallet_usd',
-    );
-    String? firstBody;
-    http.Response? committedResponse;
-    var requests = 0;
-    requestHandler = (request) async {
-      requests += 1;
-      firstBody = request.body;
-      final local = await database
-          .getTransactionByIdOrClientRecordId(command.optimisticId);
-      committedResponse = http.Response(
-          jsonEncode({
-            'success': true,
-            'data': {
-              'transaction':
-                  local!.copyWith(id: 'canonical-timeout-actual').toJson()
-            }
-          }),
-          200,
-          headers: {'content-type': 'application/json'});
-      throw const SocketException('response lost after server commit');
-    };
-    await container
-        .read(recurringOccurrenceConfirmationProvider)
-        .confirm(command);
-    await container.read(mobileOutboxDrainerProvider).drain();
-    expect((await database.getOutboxMutations()).single.status,
-        localMutationStatusFailed);
-    container.dispose();
-    await database.close();
-    database = MonekoDatabase.fromExistingDatabaseForTesting(
-        sqlite.sqlite3.open(path));
-    container = _container(database);
-    requestHandler = (request) async {
-      requests += 1;
-      expect(jsonDecode(request.body), jsonDecode(firstBody!));
-      return committedResponse!;
-    };
-    await database.deferMutation(command.idempotencyKey);
-    await container.read(mobileOutboxDrainerProvider).drain();
-    container.dispose();
-    await database.close();
-    database = MonekoDatabase.fromExistingDatabaseForTesting(
-        sqlite.sqlite3.open(path));
-    container = _container(database);
-    await container
-        .read(recurringOccurrenceConfirmationProvider)
-        .confirm(command);
-    await container.read(mobileOutboxDrainerProvider).drain();
-    expect(requests, 2);
-    expect((await database.getOutboxMutations()).single.status,
-        localMutationStatusSynced);
-    expect(
-        (await database
-                .getTransactionByIdOrClientRecordId(command.optimisticId))
-            ?.id,
-        'canonical-timeout-actual');
-    expect(container.read(appMutationErrorProvider), isNull);
-  });
-
-  test('legacy generic failure survives ten retries and SQLite reopens',
-      () async {
-    final directory =
-        await Directory.systemTemp.createTemp('recurring-outage-');
-    final path = '${directory.path}/local.sqlite';
-    var database = MonekoDatabase.fromExistingDatabaseForTesting(
-        sqlite.sqlite3.open(path));
-    var container = _container(database);
-    addTearDown(() async {
-      container.dispose();
-      await database.close();
-      await directory.delete(recursive: true);
-    });
-    final recurring = _recurring(householdId: null);
-    final command = RecurringOccurrenceConfirmationCommand(
-      userId: 'user_1',
-      recurringTransaction: recurring,
-      scheduledOccurrenceDate: recurring.date,
-      paidDate: recurring.date.subtract(const Duration(days: 1)),
-      amountCents: 11760,
-      accountId: 'wallet_usd',
-    );
-    requestHandler = (_) async => http.Response(
-          jsonEncode({'success': false, 'code': 'OCCURRENCE_FAILED'}),
-          400,
-          headers: {'content-type': 'application/json'},
-        );
-    await container
-        .read(recurringOccurrenceConfirmationProvider)
-        .confirm(command);
-    for (var attempt = 1; attempt <= 10; attempt++) {
-      await container.read(mobileOutboxDrainerProvider).drain();
-      final mutation = (await database.getOutboxMutations()).single;
-      expect(mutation.status, localMutationStatusFailed);
-      expect(mutation.attemptCount, attempt);
-      expect(container.read(appMutationErrorProvider), isNull);
       container.dispose();
       await database.close();
       database = MonekoDatabase.fromExistingDatabaseForTesting(
-          sqlite.sqlite3.open(path));
-      container = _container(database);
-      final restored = await database
-          .getTransactionByIdOrClientRecordId(command.optimisticId);
-      expect(
-          restored?.scheduledOccurrenceDate, command.scheduledOccurrenceDate);
-      expect(restored?.date, command.paidDate);
-      await database.deferMutation(command.idempotencyKey);
-    }
-    final restored =
-        await database.getTransactionByIdOrClientRecordId(command.optimisticId);
-    var requests = 0;
-    requestHandler = (_) async {
-      requests += 1;
-      return http.Response(
-        jsonEncode({
-          'success': true,
-          'data': {
-            'transaction':
-                restored!.copyWith(id: 'canonical-outage-actual').toJson(),
-          }
-        }),
-        200,
-        headers: {'content-type': 'application/json'},
+        sqlite.sqlite3.open(path),
       );
-    };
-    await container.read(mobileOutboxDrainerProvider).drain();
-    container.dispose();
-    await database.close();
-    database = MonekoDatabase.fromExistingDatabaseForTesting(
-        sqlite.sqlite3.open(path));
-    container = _container(database);
-    await container.read(mobileOutboxDrainerProvider).drain();
-    expect(requests, 1);
-    expect((await database.getOutboxMutations()).single.status,
-        localMutationStatusSynced);
-    expect(
-        (await database
-                .getTransactionByIdOrClientRecordId(command.optimisticId))
-            ?.id,
-        'canonical-outage-actual');
-    expect(container.read(appMutationErrorProvider), isNull);
-  });
+      container = _container(database);
+      await container.read(mobileOutboxDrainerProvider).drain();
+      expect(requests, 1);
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusSynced,
+      );
+      expect(
+        (await database.getTransactionByIdOrClientRecordId(
+          command.optimisticId,
+        ))?.id,
+        'canonical-outage-actual',
+      );
+      expect(container.read(appMutationErrorProvider), isNull);
+    },
+  );
 
   for (final status in [200, 403]) {
     test(
-        'HTTP $status terminal occurrence update rolls back instead of remaining queued',
-        () async {
-      final database = MonekoDatabase.inMemory();
-      addTearDown(database.close);
-      requestHandler = (request) async => http.Response(
-            _terminalResponse(request).body,
-            status,
-            headers: {'content-type': 'application/json'},
-          );
-      final container = _container(database);
-      addTearDown(container.dispose);
-      final recurring = _recurring(householdId: 'household_1');
-      final actual = _entry(recurring).copyWith(
-        id: 'actual-occurrence-1',
-        isRecurring: false,
-        parentRecurringId: recurring.id,
-        scheduledOccurrenceDate: DateTime(2026, 2, 1),
-        amountCents: 8000,
-      );
-      await database.upsertTransactions([actual]);
+      'HTTP $status terminal occurrence update rolls back instead of remaining queued',
+      () async {
+        final database = MonekoDatabase.inMemory();
+        addTearDown(database.close);
+        requestHandler = (request) async => http.Response(
+          _terminalResponse(request).body,
+          status,
+          headers: {'content-type': 'application/json'},
+        );
+        final container = _container(database);
+        addTearDown(container.dispose);
+        final recurring = _recurring(householdId: 'household_1');
+        final actual = _entry(recurring).copyWith(
+          id: 'actual-occurrence-1',
+          isRecurring: false,
+          parentRecurringId: recurring.id,
+          scheduledOccurrenceDate: DateTime(2026, 2, 1),
+          amountCents: 8000,
+        );
+        await database.upsertTransactions([actual]);
 
-      final result = await container
-          .read(recurringOccurrenceUpdateProvider)
-          .update(RecurringOccurrenceUpdateCommand(
-            userId: 'user_1',
-            recurringTransaction: recurring,
-            occurrence: RecurringOccurrenceTimelineItem(
-              occurrenceId: 'occurrence-1',
-              scheduledOccurrenceDate: DateTime(2026, 2, 1),
-              status: 'confirmed',
-              actualTransaction: actual,
-              amountCents: 8000,
-              currency: 'USD',
-            ),
-            paidDate: DateTime(2026, 2, 2),
-            amountCents: 9000,
-            accountId: 'wallet_usd',
-          ));
+        final result = await container
+            .read(recurringOccurrenceUpdateProvider)
+            .update(
+              RecurringOccurrenceUpdateCommand(
+                userId: 'user_1',
+                recurringTransaction: recurring,
+                occurrence: RecurringOccurrenceTimelineItem(
+                  occurrenceId: 'occurrence-1',
+                  scheduledOccurrenceDate: DateTime(2026, 2, 1),
+                  status: 'confirmed',
+                  actualTransaction: actual,
+                  amountCents: 8000,
+                  currency: 'USD',
+                ),
+                paidDate: DateTime(2026, 2, 2),
+                amountCents: 9000,
+                accountId: 'wallet_usd',
+              ),
+            );
 
-      expect(result.isQueued, isTrue);
-      await _waitForAsync(() async {
-        final mutation = (await database.getOutboxMutations()).single;
-        return mutation.status == localMutationStatusCancelled;
-      });
+        expect(result.isQueued, isTrue);
+        await _waitForAsync(() async {
+          final mutation = (await database.getOutboxMutations()).single;
+          return mutation.status == localMutationStatusCancelled;
+        });
 
-      final restored =
-          await database.getTransactionByIdOrClientRecordId(actual.id);
-      expect(restored?.amountCents, 8000);
-      expect((await database.getOutboxMutations()).single.status,
-          localMutationStatusCancelled);
-    });
+        final restored = await database.getTransactionByIdOrClientRecordId(
+          actual.id,
+        );
+        expect(restored?.amountCents, 8000);
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusCancelled,
+        );
+      },
+    );
   }
 
-  test('retryable recurring split failure remains queued and visible',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    requestHandler = (_) => throw const SocketException('offline');
-    final container = _container(database);
-    addTearDown(container.dispose);
+  test(
+    'retryable recurring split failure remains queued and visible',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      requestHandler = (_) => throw const SocketException('offline');
+      final container = _container(database);
+      addTearDown(container.dispose);
 
-    final saved = await container
-        .read(recurringTransactionSaveProvider.notifier)
-        .saveRecurringExpense(
-          userId: 'user_1',
-          amount: 120,
-          category: 'groceries',
-          currency: 'USD',
-          startDate: DateTime(2026, 2, 1),
-          frequency: 'monthly',
-          dueTime: '09:00:00',
-          householdId: 'household_1',
-          customSplitType: SplitType.amount,
-          customSplits: _amountSplits(),
-          payerUserId: 'user_1',
-          accountId: 'wallet_usd',
-        );
+      final saved = await container
+          .read(recurringTransactionSaveProvider.notifier)
+          .saveRecurringExpense(
+            userId: 'user_1',
+            amount: 120,
+            category: 'groceries',
+            currency: 'USD',
+            startDate: DateTime(2026, 2, 1),
+            frequency: 'monthly',
+            dueTime: '09:00:00',
+            householdId: 'household_1',
+            customSplitType: SplitType.amount,
+            customSplits: _amountSplits(),
+            payerUserId: 'user_1',
+            accountId: 'wallet_usd',
+          );
 
-    final mutation = (await database.getOutboxMutations()).single;
-    final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
-    final visible = container
-        .read(recurringTransactionsProvider('household_1'))
-        .data
-        .requireValue;
+      final mutation = (await database.getOutboxMutations()).single;
+      final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
+      final visible = container
+          .read(recurringTransactionsProvider('household_1'))
+          .data
+          .requireValue;
 
-    expect(saved, isNotNull);
-    expect(saved?.currency, 'USD');
-    expect(visible.single.id, saved?.id);
-    expect(mutation.status, localMutationStatusQueued);
-    expect(
-      (payload['requestBody'] as Map<String, dynamic>)['customSplits'],
-      _amountSplitPayload,
-    );
-  });
+      expect(saved, isNotNull);
+      expect(saved?.currency, 'USD');
+      expect(visible.single.id, saved?.id);
+      expect(mutation.status, localMutationStatusQueued);
+      expect(
+        (payload['requestBody'] as Map<String, dynamic>)['customSplits'],
+        _amountSplitPayload,
+      );
+    },
+  );
 
   test('household recurring income persists custom splits and payer', () async {
     final database = MonekoDatabase.inMemory();
@@ -1410,6 +1542,12 @@ void main() {
     expect(
       ((payload['updates'] as Map)['recurrence_rule'] as Map)['due_time'],
       '09:00:00',
+    );
+    // An edit that does not change the type leaves it to the server, so a
+    // queued or stale edit cannot undo a conversion made on another device.
+    expect(
+      (payload['updates'] as Map)['recurrence_rule'] as Map,
+      isNot(contains('is_reminder')),
     );
     expect(saved?.recurrenceRule?.dueTime, '09:00:00');
     expect(mutation.status, localMutationStatusSynced);
@@ -1509,318 +1647,347 @@ void main() {
     expect(capturedBody?['reSplitRequested'], isTrue);
   });
 
-  test('personal recurring edit moves to household and queues customSplits',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    final original = _recurring();
-    await database.upsertTransactions([_entry(original)]);
-    requestHandler = (request) async {
-      final body = jsonDecode(request.body) as Map<String, dynamic>;
-      return _successResponse(request, body);
-    };
-    final container = _container(database);
-    addTearDown(container.dispose);
-    container
-        .read(recurringTransactionsProvider(null).notifier)
-        .addRecurring(original);
+  test(
+    'personal recurring edit moves to household and queues customSplits',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final original = _recurring();
+      await database.upsertTransactions([_entry(original)]);
+      requestHandler = (request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        return _successResponse(request, body);
+      };
+      final container = _container(database);
+      addTearDown(container.dispose);
+      container
+          .read(recurringTransactionsProvider(null).notifier)
+          .addRecurring(original);
 
-    final saved = await container
-        .read(recurringTransactionSaveProvider.notifier)
-        .updateRecurringExpense(
-          userId: 'user_1',
-          expenseId: original.id,
-          amount: 120,
-          category: 'groceries',
-          currency: 'USD',
-          startDate: DateTime(2026, 2, 1),
-          frequency: 'monthly',
-          householdId: 'household_1',
-          previousHouseholdId: null,
-          customSplitType: SplitType.amount,
-          customSplits: _amountSplits(),
-          payerUserId: 'user_1',
-          accountId: 'wallet_usd',
-        );
+      final saved = await container
+          .read(recurringTransactionSaveProvider.notifier)
+          .updateRecurringExpense(
+            userId: 'user_1',
+            expenseId: original.id,
+            amount: 120,
+            category: 'groceries',
+            currency: 'USD',
+            startDate: DateTime(2026, 2, 1),
+            frequency: 'monthly',
+            householdId: 'household_1',
+            previousHouseholdId: null,
+            customSplitType: SplitType.amount,
+            customSplits: _amountSplits(),
+            payerUserId: 'user_1',
+            accountId: 'wallet_usd',
+          );
 
-    final personal =
-        container.read(recurringTransactionsProvider(null)).data.requireValue;
-    final household = container
-        .read(recurringTransactionsProvider('household_1'))
-        .data
-        .requireValue;
-    final mutation = (await database.getOutboxMutations()).single;
-    final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
-    final extraBody = payload['extraBody'] as Map<String, dynamic>;
+      final personal = container
+          .read(recurringTransactionsProvider(null))
+          .data
+          .requireValue;
+      final household = container
+          .read(recurringTransactionsProvider('household_1'))
+          .data
+          .requireValue;
+      final mutation = (await database.getOutboxMutations()).single;
+      final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
+      final extraBody = payload['extraBody'] as Map<String, dynamic>;
 
-    expect(saved?.householdId, 'household_1');
-    expect(personal.where((item) => item.id == original.id), isEmpty);
-    expect(household.single.id, original.id);
-    expect(extraBody['customSplits'], _amountSplitPayload);
-    expect(extraBody, isNot(contains('splitUpdate')));
-  });
+      expect(saved?.householdId, 'household_1');
+      expect(personal.where((item) => item.id == original.id), isEmpty);
+      expect(household.single.id, original.id);
+      expect(extraBody['customSplits'], _amountSplitPayload);
+      expect(extraBody, isNot(contains('splitUpdate')));
+    },
+  );
 
-  test('household recurring edit moves to personal scope without split data',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    final original = _recurring(householdId: 'household_1');
-    await database.upsertTransactions([_entry(original)]);
-    requestHandler = (request) async {
-      final body = jsonDecode(request.body) as Map<String, dynamic>;
-      return _successResponse(request, body);
-    };
-    final container = _container(database);
-    addTearDown(container.dispose);
-    container
-        .read(recurringTransactionsProvider('household_1').notifier)
-        .addRecurring(original);
+  test(
+    'household recurring edit moves to personal scope without split data',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final original = _recurring(householdId: 'household_1');
+      await database.upsertTransactions([_entry(original)]);
+      requestHandler = (request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        return _successResponse(request, body);
+      };
+      final container = _container(database);
+      addTearDown(container.dispose);
+      container
+          .read(recurringTransactionsProvider('household_1').notifier)
+          .addRecurring(original);
 
-    final saved = await container
-        .read(recurringTransactionSaveProvider.notifier)
-        .updateRecurringExpense(
-          userId: 'user_1',
-          expenseId: original.id,
-          amount: 80,
-          category: 'subscriptions',
-          currency: 'USD',
-          startDate: DateTime(2026, 4, 1),
-          frequency: 'monthly',
-          householdId: null,
-          previousHouseholdId: 'household_1',
-          accountId: 'wallet_usd',
-        );
+      final saved = await container
+          .read(recurringTransactionSaveProvider.notifier)
+          .updateRecurringExpense(
+            userId: 'user_1',
+            expenseId: original.id,
+            amount: 80,
+            category: 'subscriptions',
+            currency: 'USD',
+            startDate: DateTime(2026, 4, 1),
+            frequency: 'monthly',
+            householdId: null,
+            previousHouseholdId: 'household_1',
+            accountId: 'wallet_usd',
+          );
 
-    final household = container
-        .read(recurringTransactionsProvider('household_1'))
-        .data
-        .requireValue;
-    final personal =
-        container.read(recurringTransactionsProvider(null)).data.requireValue;
-    final mutation = (await database.getOutboxMutations()).single;
-    final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
-    final extraBody = payload['extraBody'] as Map<String, dynamic>;
+      final household = container
+          .read(recurringTransactionsProvider('household_1'))
+          .data
+          .requireValue;
+      final personal = container
+          .read(recurringTransactionsProvider(null))
+          .data
+          .requireValue;
+      final mutation = (await database.getOutboxMutations()).single;
+      final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
+      final extraBody = payload['extraBody'] as Map<String, dynamic>;
 
-    expect(saved?.householdId, isNull);
-    expect(household, isEmpty);
-    expect(personal.single.id, original.id);
-    expect(extraBody, isNot(contains('customSplits')));
-    expect(extraBody, isNot(contains('splitUpdate')));
-  });
+      expect(saved?.householdId, isNull);
+      expect(household, isEmpty);
+      expect(personal.single.id, original.id);
+      expect(extraBody, isNot(contains('customSplits')));
+      expect(extraBody, isNot(contains('splitUpdate')));
+    },
+  );
 
-  test('terminal recurring split rejection restores SQLite and cancels outbox',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    final original = _recurring(householdId: 'household_1');
-    await database.upsertTransactions([_entry(original)]);
-    requestHandler = (request) async => http.Response(
-          jsonEncode({
-            'success': false,
-            'error': 'Split total does not match amount',
-            'code': 'VALIDATION_ERROR',
-            'status': 400,
-          }),
-          200,
-          headers: {'content-type': 'application/json'},
-          request: request,
-        );
-    final container = _container(database);
-    addTearDown(container.dispose);
-    container
-        .read(recurringTransactionsProvider('household_1').notifier)
-        .addRecurring(original);
+  test(
+    'terminal recurring split rejection restores SQLite and cancels outbox',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final original = _recurring(householdId: 'household_1');
+      await database.upsertTransactions([_entry(original)]);
+      requestHandler = (request) async => http.Response(
+        jsonEncode({
+          'success': false,
+          'error': 'Split total does not match amount',
+          'code': 'VALIDATION_ERROR',
+          'status': 400,
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+        request: request,
+      );
+      final container = _container(database);
+      addTearDown(container.dispose);
+      container
+          .read(recurringTransactionsProvider('household_1').notifier)
+          .addRecurring(original);
 
-    final saved = await container
-        .read(recurringTransactionSaveProvider.notifier)
-        .updateRecurringExpense(
-          userId: 'user_1',
-          expenseId: original.id,
-          amount: 150,
-          category: 'utilities',
-          currency: 'USD',
-          startDate: DateTime(2026, 3, 1),
-          frequency: 'monthly',
-          householdId: 'household_1',
-          previousHouseholdId: 'household_1',
-          customSplitType: SplitType.percentage,
-          customSplits: _percentageSplits(),
-          payerUserId: 'user_2',
-          accountId: 'wallet_usd',
-        );
+      final saved = await container
+          .read(recurringTransactionSaveProvider.notifier)
+          .updateRecurringExpense(
+            userId: 'user_1',
+            expenseId: original.id,
+            amount: 150,
+            category: 'utilities',
+            currency: 'USD',
+            startDate: DateTime(2026, 3, 1),
+            frequency: 'monthly',
+            householdId: 'household_1',
+            previousHouseholdId: 'household_1',
+            customSplitType: SplitType.percentage,
+            customSplits: _percentageSplits(),
+            payerUserId: 'user_2',
+            accountId: 'wallet_usd',
+          );
 
-    final mutation = (await database.getOutboxMutations()).single;
-    final localRows = await database.getRecurringTransactions(
-      userId: 'user_1',
-      householdId: 'household_1',
-    );
-    final visible = container
-        .read(recurringTransactionsProvider('household_1'))
-        .data
-        .requireValue
-        .single;
+      final mutation = (await database.getOutboxMutations()).single;
+      final localRows = await database.getRecurringTransactions(
+        userId: 'user_1',
+        householdId: 'household_1',
+      );
+      final visible = container
+          .read(recurringTransactionsProvider('household_1'))
+          .data
+          .requireValue
+          .single;
 
-    expect(saved, isNull);
-    expect(visible.amount, original.amount);
-    expect(visible.category, original.category);
-    expect(localRows.single.amountCents, 10000);
-    expect(localRows.single.category, 'housing');
-    expect(mutation.status, localMutationStatusCancelled);
-  });
+      expect(saved, isNull);
+      expect(visible.amount, original.amount);
+      expect(visible.category, original.category);
+      expect(localRows.single.amountCents, 10000);
+      expect(localRows.single.category, 'housing');
+      expect(mutation.status, localMutationStatusCancelled);
+    },
+  );
 
-  test('terminal recurring income split rejection restores local state',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    final original = _recurring(
-      householdId: 'household_1',
-      type: 'income',
-      category: 'income:salary',
-    );
-    await database.upsertTransactions([_entry(original)]);
-    requestHandler = (request) async => _terminalResponse(request);
-    final container = _container(database);
-    addTearDown(container.dispose);
-    container
-        .read(recurringTransactionsProvider('household_1').notifier)
-        .addRecurring(original);
+  test(
+    'terminal recurring income split rejection restores local state',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final original = _recurring(
+        householdId: 'household_1',
+        type: 'income',
+        category: 'income:salary',
+      );
+      await database.upsertTransactions([_entry(original)]);
+      requestHandler = (request) async => _terminalResponse(request);
+      final container = _container(database);
+      addTearDown(container.dispose);
+      container
+          .read(recurringTransactionsProvider('household_1').notifier)
+          .addRecurring(original);
 
-    final saved = await container
-        .read(recurringTransactionSaveProvider.notifier)
-        .updateRecurringIncome(
-          userId: 'user_1',
-          expenseId: original.id,
-          amount: 150,
-          category: 'income:salary',
-          currency: 'USD',
-          startDate: DateTime(2026, 3, 1),
-          frequency: 'monthly',
-          householdId: 'household_1',
-          previousHouseholdId: 'household_1',
-          customSplitType: SplitType.percentage,
-          customSplits: _percentageSplits(),
-          payerUserId: 'user_2',
-          accountId: 'wallet_usd',
-        );
+      final saved = await container
+          .read(recurringTransactionSaveProvider.notifier)
+          .updateRecurringIncome(
+            userId: 'user_1',
+            expenseId: original.id,
+            amount: 150,
+            category: 'income:salary',
+            currency: 'USD',
+            startDate: DateTime(2026, 3, 1),
+            frequency: 'monthly',
+            householdId: 'household_1',
+            previousHouseholdId: 'household_1',
+            customSplitType: SplitType.percentage,
+            customSplits: _percentageSplits(),
+            payerUserId: 'user_2',
+            accountId: 'wallet_usd',
+          );
 
-    final mutation = (await database.getOutboxMutations()).single;
-    final localRows = await database.getRecurringTransactions(
-      userId: 'user_1',
-      householdId: 'household_1',
-    );
-    final visible = container
-        .read(recurringTransactionsProvider('household_1'))
-        .data
-        .requireValue
-        .single;
+      final mutation = (await database.getOutboxMutations()).single;
+      final localRows = await database.getRecurringTransactions(
+        userId: 'user_1',
+        householdId: 'household_1',
+      );
+      final visible = container
+          .read(recurringTransactionsProvider('household_1'))
+          .data
+          .requireValue
+          .single;
 
-    expect(saved, isNull);
-    expect(visible.amount, original.amount);
-    expect(localRows.single.amountCents, 10000);
-    expect(localRows.single.type, 'income');
-    expect(mutation.status, localMutationStatusCancelled);
-  });
+      expect(saved, isNull);
+      expect(visible.amount, original.amount);
+      expect(localRows.single.amountCents, 10000);
+      expect(localRows.single.type, 'income');
+      expect(mutation.status, localMutationStatusCancelled);
+    },
+  );
 
-  test('older rejected recurring edit cannot overwrite a newer pending edit',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    final original = _recurring(householdId: 'household_1');
-    await database.upsertTransactions([_entry(original)]);
-    final requests = <http.Request>[];
-    final responses = <Completer<http.Response>>[];
-    requestHandler = (request) {
-      requests.add(request);
-      final response = Completer<http.Response>();
-      responses.add(response);
-      return response.future;
-    };
-    final container = _container(database);
-    addTearDown(container.dispose);
-    container
-        .read(recurringTransactionsProvider('household_1').notifier)
-        .addRecurring(original);
-    final notifier = container.read(recurringTransactionSaveProvider.notifier);
+  test(
+    'older rejected recurring edit cannot overwrite a newer pending edit',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final original = _recurring(householdId: 'household_1');
+      await database.upsertTransactions([_entry(original)]);
+      final requests = <http.Request>[];
+      final responses = <Completer<http.Response>>[];
+      requestHandler = (request) {
+        requests.add(request);
+        final response = Completer<http.Response>();
+        responses.add(response);
+        return response.future;
+      };
+      final container = _container(database);
+      addTearDown(container.dispose);
+      container
+          .read(recurringTransactionsProvider('household_1').notifier)
+          .addRecurring(original);
+      final notifier = container.read(
+        recurringTransactionSaveProvider.notifier,
+      );
 
-    final olderUpdate = notifier.updateRecurringExpense(
-      userId: 'user_1',
-      expenseId: original.id,
-      amount: 120,
-      category: 'utilities',
-      currency: 'USD',
-      startDate: DateTime(2026, 3, 1),
-      frequency: 'monthly',
-      householdId: 'household_1',
-      previousHouseholdId: 'household_1',
-      customSplitType: SplitType.percentage,
-      customSplits: _percentageSplits(),
-      payerUserId: 'user_1',
-      accountId: 'wallet_usd',
-    );
-    await _waitFor(() => responses.length == 1);
+      final olderUpdate = notifier.updateRecurringExpense(
+        userId: 'user_1',
+        expenseId: original.id,
+        amount: 120,
+        category: 'utilities',
+        currency: 'USD',
+        startDate: DateTime(2026, 3, 1),
+        frequency: 'monthly',
+        householdId: 'household_1',
+        previousHouseholdId: 'household_1',
+        customSplitType: SplitType.percentage,
+        customSplits: _percentageSplits(),
+        payerUserId: 'user_1',
+        accountId: 'wallet_usd',
+      );
+      await _waitFor(() => responses.length == 1);
 
-    final newerUpdate = notifier.updateRecurringExpense(
-      userId: 'user_1',
-      expenseId: original.id,
-      amount: 180,
-      category: 'utilities',
-      currency: 'USD',
-      startDate: DateTime(2026, 3, 1),
-      frequency: 'monthly',
-      householdId: 'household_1',
-      previousHouseholdId: 'household_1',
-      customSplitType: SplitType.percentage,
-      customSplits: _percentageSplits(),
-      payerUserId: 'user_1',
-      accountId: 'wallet_usd',
-    );
-    await _waitFor(() => responses.length == 2);
+      final newerUpdate = notifier.updateRecurringExpense(
+        userId: 'user_1',
+        expenseId: original.id,
+        amount: 180,
+        category: 'utilities',
+        currency: 'USD',
+        startDate: DateTime(2026, 3, 1),
+        frequency: 'monthly',
+        householdId: 'household_1',
+        previousHouseholdId: 'household_1',
+        customSplitType: SplitType.percentage,
+        customSplits: _percentageSplits(),
+        payerUserId: 'user_1',
+        accountId: 'wallet_usd',
+      );
+      await _waitFor(() => responses.length == 2);
 
-    responses[0].complete(_terminalResponse(requests[0]));
-    expect(await olderUpdate, isNull);
+      responses[0].complete(_terminalResponse(requests[0]));
+      expect(await olderUpdate, isNull);
 
-    final visibleAfterOlderFailure = container
-        .read(recurringTransactionsProvider('household_1'))
-        .data
-        .requireValue
-        .single;
-    final localAfterOlderFailure = await database.getRecurringTransactions(
-      userId: 'user_1',
-      householdId: 'household_1',
-    );
-    expect(visibleAfterOlderFailure.amount, 180);
-    expect(localAfterOlderFailure.single.amountCents, 18000);
+      final visibleAfterOlderFailure = container
+          .read(recurringTransactionsProvider('household_1'))
+          .data
+          .requireValue
+          .single;
+      final localAfterOlderFailure = await database.getRecurringTransactions(
+        userId: 'user_1',
+        householdId: 'household_1',
+      );
+      expect(visibleAfterOlderFailure.amount, 180);
+      expect(localAfterOlderFailure.single.amountCents, 18000);
 
-    final newerBody = jsonDecode(requests[1].body) as Map<String, dynamic>;
-    responses[1].complete(_successResponse(requests[1], newerBody));
-    expect((await newerUpdate)?.amount, 180);
-  });
+      final newerBody = jsonDecode(requests[1].body) as Map<String, dynamic>;
+      responses[1].complete(_successResponse(requests[1], newerBody));
+      expect((await newerUpdate)?.amount, 180);
+    },
+  );
 }
 
-ProviderContainer _container(MonekoDatabase database,
-    {bool personalWalletTest = false}) {
+ProviderContainer _container(
+  MonekoDatabase database, {
+  bool personalWalletTest = false,
+}) {
   return ProviderContainer(
     overrides: [
+      authProvider.overrideWith(_TestAuth.new),
       localDatabaseProvider.overrideWith((ref) async => database),
       householdScopeProvider.overrideWithValue(
         HouseholdScope(
           viewMode: personalWalletTest ? ViewMode.personal : ViewMode.household,
           selected: SelectedHouseholdState(
-              householdId: personalWalletTest ? null : 'household_1'),
+            householdId: personalWalletTest ? null : 'household_1',
+          ),
           portfolioHouseholdIds: const {},
         ),
       ),
       if (personalWalletTest) ...[
         networkReachabilityProvider.overrideWith((ref) => Stream.value(false)),
-        currencyRateTableProvider.overrideWith((ref) async => CurrencyRateTable(
+        currencyRateTableProvider.overrideWith(
+          (ref) async => CurrencyRateTable(
             baseCurrency: 'CAD',
             rates: const {'CAD': 1},
-            fetchedAt: DateTime.now())),
-        transactionsFeedServiceProvider
-            .overrideWithValue(_RecurringDatabaseFeed(database)),
+            fetchedAt: DateTime.now(),
+          ),
+        ),
+        transactionsFeedServiceProvider.overrideWithValue(
+          _RecurringDatabaseFeed(database),
+        ),
       ],
     ],
   );
+}
+
+class _TestAuth extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: 'user_1', email: 'user@example.com');
 }
 
 class _RecurringDatabaseFeed extends EmptyTransactionsFeedService {
@@ -1829,22 +1996,23 @@ class _RecurringDatabaseFeed extends EmptyTransactionsFeedService {
   @override
   Future<List<ExpenseEntry>> fetchAllPages(TransactionsFeedQuery query) =>
       database.getTransactionsByScheduledOccurrenceRange(
-          userId: query.userId,
-          householdId: query.householdId,
-          parentRecurringId: 'recurring_1',
-          startDate: DateTime(2000),
-          endDate: DateTime(9999));
+        userId: query.userId,
+        householdId: query.householdId,
+        parentRecurringId: 'recurring_1',
+        startDate: DateTime(2000),
+        endDate: DateTime(9999),
+      );
 }
 
 List<MemberSplit> _amountSplits() => [
-      MemberSplit(member: _member('user_1'), amount: 70),
-      MemberSplit(member: _member('user_2'), amount: 50),
-    ];
+  MemberSplit(member: _member('user_1'), amount: 70),
+  MemberSplit(member: _member('user_2'), amount: 50),
+];
 
 List<MemberSplit> _percentageSplits() => [
-      MemberSplit(member: _member('user_1'), percentage: 60),
-      MemberSplit(member: _member('user_2'), percentage: 40),
-    ];
+  MemberSplit(member: _member('user_1'), percentage: 60),
+  MemberSplit(member: _member('user_2'), percentage: 40),
+];
 
 HouseholdMember _member(String userId) {
   final now = DateTime(2026, 1, 1);
@@ -1953,16 +2121,16 @@ http.Response _successResponse(
 }
 
 http.Response _terminalResponse(http.Request request) => http.Response(
-      jsonEncode({
-        'success': false,
-        'error': 'Split total does not match amount',
-        'code': 'VALIDATION_ERROR',
-        'status': 400,
-      }),
-      200,
-      headers: {'content-type': 'application/json'},
-      request: request,
-    );
+  jsonEncode({
+    'success': false,
+    'error': 'Split total does not match amount',
+    'code': 'VALIDATION_ERROR',
+    'status': 400,
+  }),
+  200,
+  headers: {'content-type': 'application/json'},
+  request: request,
+);
 
 Future<void> _waitFor(bool Function() condition) async {
   for (var attempt = 0; attempt < 100 && !condition(); attempt++) {

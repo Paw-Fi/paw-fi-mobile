@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
+import 'package:moneko/features/recurring/presentation/providers/pending_reminder_history_provider.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/widgets/recurring_transaction_card.dart';
 
@@ -95,29 +97,43 @@ class _RecurringSeriesRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final transaction = summary.transaction;
+    final actor = ref.watch(authProvider.select((user) => user.uid));
+    final pending =
+        ref
+            .watch(pendingRecurringSeriesLifecycleProvider(actor))
+            .valueOrNull
+            ?.contains(transaction.id) ??
+        false;
     final actionableDate = summary.latestActionableOccurrenceDate;
-    final materialized = actionableDate == null
+    final materialized = actionableDate == null || actor.isEmpty || pending
         ? null
-        : ref.watch(recurringOccurrenceMaterializedProvider(
-            RecurringOccurrenceMaterializationQuery(
-              userId: transaction.userId ?? '',
-              householdId: transaction.householdId,
-              recurringId: transaction.id,
-              scheduledOccurrenceDate: actionableDate,
+        : ref.watch(
+            recurringOccurrenceMaterializedProvider(
+              RecurringOccurrenceMaterializationQuery(
+                userId: actor,
+                householdId: transaction.householdId,
+                recurringId: transaction.id,
+                scheduledOccurrenceDate: actionableDate,
+              ),
             ),
-          ));
+          );
     return RecurringTransactionCard(
       transaction: transaction,
+      isPending: pending,
       nextOccurrenceDate: summary.nextOccurrenceDate,
       // Unknown materialization must not briefly expose a stale confirm CTA.
-      latestActionableOccurrenceDate:
-          materialized?.valueOrNull == false ? actionableDate : null,
+      latestActionableOccurrenceDate: materialized?.valueOrNull == false
+          ? actionableDate
+          : null,
       showCurrencyFlag: showCurrencyFlag,
       grouped: true,
       onTap: onTransactionTap == null
           ? null
           : () => onTransactionTap!(transaction),
-      onDelete: onTransactionDelete == null
+      onDelete:
+          onTransactionDelete == null ||
+              transaction.hasHistory == true ||
+              pending
           ? null
           : () => onTransactionDelete!(transaction),
     );

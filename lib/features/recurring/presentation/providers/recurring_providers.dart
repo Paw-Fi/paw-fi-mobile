@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:moneko/features/auth/presentation/states/auth.dart';
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/core.dart';
@@ -167,6 +169,8 @@ RecurringTransaction _buildOptimisticRecurringTransaction({
   int? reminderValue,
   String? reminderUnit,
   bool projectionEnabled = true,
+  bool isReminder = false,
+  RecurrenceRule? effectiveRule,
   String ownerType = 'me',
   String privacyScope = 'full',
   String? householdId,
@@ -192,19 +196,22 @@ RecurringTransaction _buildOptimisticRecurringTransaction({
     householdId: householdId,
     payerUserId: payerUserId,
     accountId: accountId,
-    recurrenceRule: RecurrenceRule(
-      frequency: frequency,
-      anchorDate: DateTime(startDate.year, startDate.month, startDate.day),
-      endDate: endDate == null
-          ? null
-          : DateTime(endDate.year, endDate.month, endDate.day),
-      dueTime: dueTime,
-      interval: interval,
-      reminderEnabled: hasReminder,
-      reminderValue: hasReminder == true ? reminderValue : null,
-      reminderUnit: hasReminder == true ? reminderUnit : null,
-      projectionEnabled: projectionEnabled,
-    ),
+    recurrenceRule:
+        effectiveRule ??
+        RecurrenceRule(
+          frequency: frequency,
+          anchorDate: DateTime(startDate.year, startDate.month, startDate.day),
+          endDate: endDate == null
+              ? null
+              : DateTime(endDate.year, endDate.month, endDate.day),
+          dueTime: dueTime,
+          interval: interval,
+          reminderEnabled: hasReminder,
+          reminderValue: hasReminder == true ? reminderValue : null,
+          reminderUnit: hasReminder == true ? reminderUnit : null,
+          projectionEnabled: projectionEnabled && !isReminder,
+          isReminder: isReminder,
+        ),
     type: type,
     attachments: const [],
     createdAt: now,
@@ -222,10 +229,7 @@ class RecurringTransactionsState {
   final AsyncValue<List<RecurringTransaction>> data;
   final bool hasLoadedOnce;
 
-  RecurringTransactionsState({
-    required this.data,
-    this.hasLoadedOnce = false,
-  });
+  RecurringTransactionsState({required this.data, this.hasLoadedOnce = false});
 
   RecurringTransactionsState copyWith({
     AsyncValue<List<RecurringTransaction>>? data,
@@ -243,15 +247,12 @@ class DeleteRecurringResult {
   final bool success;
   final String? error;
 
-  const DeleteRecurringResult._({
-    required this.success,
-    this.error,
-  });
+  const DeleteRecurringResult._({required this.success, this.error});
 
   const DeleteRecurringResult.success() : this._(success: true);
 
   const DeleteRecurringResult.failure([String? error])
-      : this._(success: false, error: error);
+    : this._(success: false, error: error);
 }
 
 const String recurringOccurrenceConfirmationOperation =
@@ -307,10 +308,10 @@ class RecurringOccurrenceConfirmationCommand {
   final String? source;
 
   String get idempotencyKey => recurringOccurrenceIdempotencyKey(
-        userId: userId,
-        recurringId: recurringTransaction.id,
-        scheduledOccurrenceDate: scheduledOccurrenceDate,
-      );
+    userId: userId,
+    recurringId: recurringTransaction.id,
+    scheduledOccurrenceDate: scheduledOccurrenceDate,
+  );
 
   String get optimisticId =>
       'optimistic-recurring-occurrence-${recurringTransaction.id}-${formatDateOnlyYmd(scheduledOccurrenceDate)}';
@@ -318,29 +319,35 @@ class RecurringOccurrenceConfirmationCommand {
   Map<String, dynamic> toRequestBody({
     Map<String, dynamic>? resolvedCustomSplits,
     String? resolvedPayerUserId,
-  }) =>
-      <String, dynamic>{
-        'userId': userId,
-        'recurringId': recurringTransaction.id,
-        'scheduledOccurrenceDate': formatDateOnlyYmd(scheduledOccurrenceDate),
-        'paidDate': formatDateOnlyYmd(paidDate),
-        'amount': amountCents / 100,
-        if (accountId?.trim().isNotEmpty == true)
-          'accountId': accountId!.trim(),
-        if (merchant?.trim().isNotEmpty == true) 'merchant': merchant!.trim(),
-        if (description?.trim().isNotEmpty == true)
-          'description': description!.trim(),
-        if (resolvedCustomSplits != null || customSplits != null)
-          'customSplits': resolvedCustomSplits ?? customSplits,
-        if ((resolvedPayerUserId ?? payerUserId)?.trim().isNotEmpty == true)
-          'payerUserId': resolvedPayerUserId ?? payerUserId,
-        if (category?.trim().isNotEmpty == true) 'category': category!.trim(),
-        if (currency?.trim().isNotEmpty == true) 'currency': currency!.trim(),
-        if (source?.trim().isNotEmpty == true) 'source': source!.trim(),
-        'updateFutureAmount': updateFutureAmount,
-        'clientMutationId': idempotencyKey,
-        'idempotencyKey': idempotencyKey,
-      };
+  }) => <String, dynamic>{
+    'userId': userId,
+    'recurringId': recurringTransaction.id,
+    'scheduledOccurrenceDate': formatDateOnlyYmd(scheduledOccurrenceDate),
+    'paidDate': formatDateOnlyYmd(paidDate),
+    'amount': amountCents / 100,
+    if (accountId?.trim().isNotEmpty == true) 'accountId': accountId!.trim(),
+    if (merchant?.trim().isNotEmpty == true) 'merchant': merchant!.trim(),
+    if (description?.trim().isNotEmpty == true)
+      'description': description!.trim(),
+    if (resolvedCustomSplits != null || customSplits != null)
+      'customSplits': resolvedCustomSplits ?? customSplits,
+    if ((resolvedPayerUserId ?? payerUserId)?.trim().isNotEmpty == true)
+      'payerUserId': resolvedPayerUserId ?? payerUserId,
+    if (category?.trim().isNotEmpty == true) 'category': category!.trim(),
+    if (currency?.trim().isNotEmpty == true) 'currency': currency!.trim(),
+    if (source?.trim().isNotEmpty == true) 'source': source!.trim(),
+    'updateFutureAmount': updateFutureAmount,
+    if (recurringTransaction.recurrenceRule?.hasDatedTerms == true &&
+        functionName == 'confirm-recurring-occurrence')
+      'expectedTerms': {
+        'amount_cents': (recurringTransaction.amount * 100).round(),
+        'currency': recurringTransaction.currency.toUpperCase(),
+        'account_id': recurringTransaction.accountId,
+        'category': recurringTransaction.category,
+      },
+    'clientMutationId': idempotencyKey,
+    'idempotencyKey': idempotencyKey,
+  };
 }
 
 @immutable
@@ -368,20 +375,20 @@ class RecurringOccurrenceUpdateCommand {
   final bool updateFutureAmount;
 
   Map<String, dynamic> toRequestBody() => <String, dynamic>{
-        'userId': userId,
-        'recurringId': recurringTransaction.id,
-        'scheduledOccurrenceDate':
-            formatDateOnlyYmd(occurrence.scheduledOccurrenceDate),
-        if (!occurrence.isSettlementLocked) 'merchant': merchant?.trim(),
-        if (!occurrence.isSettlementLocked) ...{
-          'paidDate': formatDateOnlyYmd(paidDate),
-          'amount': amountCents! / 100,
-          if (accountId?.trim().isNotEmpty == true)
-            'accountId': accountId!.trim(),
-          'updateFutureAmount': updateFutureAmount,
-        },
-        'description': description?.trim() ?? '',
-      };
+    'userId': userId,
+    'recurringId': recurringTransaction.id,
+    'scheduledOccurrenceDate': formatDateOnlyYmd(
+      occurrence.scheduledOccurrenceDate,
+    ),
+    if (!occurrence.isSettlementLocked) 'merchant': merchant?.trim(),
+    if (!occurrence.isSettlementLocked) ...{
+      'paidDate': formatDateOnlyYmd(paidDate),
+      'amount': amountCents! / 100,
+      if (accountId?.trim().isNotEmpty == true) 'accountId': accountId!.trim(),
+      'updateFutureAmount': updateFutureAmount,
+    },
+    'description': description?.trim() ?? '',
+  };
 }
 
 @immutable
@@ -397,11 +404,12 @@ class RecurringOccurrenceUnconfirmCommand {
   final RecurringOccurrenceTimelineItem occurrence;
 
   Map<String, dynamic> toRequestBody() => <String, dynamic>{
-        'userId': userId,
-        'recurringId': recurringTransaction.id,
-        'scheduledOccurrenceDate':
-            formatDateOnlyYmd(occurrence.scheduledOccurrenceDate),
-      };
+    'userId': userId,
+    'recurringId': recurringTransaction.id,
+    'scheduledOccurrenceDate': formatDateOnlyYmd(
+      occurrence.scheduledOccurrenceDate,
+    ),
+  };
 }
 
 @immutable
@@ -409,13 +417,13 @@ class RecurringOccurrenceConfirmationResult {
   const RecurringOccurrenceConfirmationResult.queued({
     required this.optimisticId,
     required this.idempotencyKey,
-  })  : isQueued = true,
-        error = null;
+  }) : isQueued = true,
+       error = null;
 
   const RecurringOccurrenceConfirmationResult.failure(this.error)
-      : optimisticId = null,
-        idempotencyKey = null,
-        isQueued = false;
+    : optimisticId = null,
+      idempotencyKey = null,
+      isQueued = false;
 
   final String? optimisticId;
   final String? idempotencyKey;
@@ -450,12 +458,12 @@ class RecurringOccurrenceTimelineQuery {
 
   @override
   int get hashCode => Object.hash(
-        userId,
-        householdId,
-        recurringId,
-        formatDateOnlyYmd(startDate),
-        formatDateOnlyYmd(endDate),
-      );
+    userId,
+    householdId,
+    recurringId,
+    formatDateOnlyYmd(startDate),
+    formatDateOnlyYmd(endDate),
+  );
 }
 
 /// One occurrence-ledger view for every projected-recurring consumer in a
@@ -486,11 +494,11 @@ class RecurringOccurrenceProjectionResolutionQuery {
 
   @override
   int get hashCode => Object.hash(
-        userId,
-        householdId,
-        formatDateOnlyYmd(startDate),
-        formatDateOnlyYmd(endDate),
-      );
+    userId,
+    householdId,
+    formatDateOnlyYmd(startDate),
+    formatDateOnlyYmd(endDate),
+  );
 }
 
 @immutable
@@ -504,7 +512,7 @@ class RecurringOccurrenceProjectionResolution {
 
   final List<ExpenseEntry> suppressionEntries;
   final Map<String, RecurringOccurrenceTimelineItem>
-      occurrencesByActualTransactionId;
+  occurrencesByActualTransactionId;
   final Map<String, String> recurringIdsByActualTransactionId;
 }
 
@@ -523,6 +531,9 @@ class RecurringOccurrenceTimelineItem {
     this.confirmationSource,
     this.isSettlementLocked = false,
     this.wasSkippedBeforeConfirmation = false,
+    this.completionDate,
+    this.completionNotes,
+    this.updatedAt,
   });
 
   final String? occurrenceId;
@@ -537,6 +548,10 @@ class RecurringOccurrenceTimelineItem {
   final String? confirmationSource;
   final bool isSettlementLocked;
   final bool wasSkippedBeforeConfirmation;
+  final DateTime? completionDate;
+  final String? completionNotes;
+  final DateTime? updatedAt;
+  bool get isReminderCompleted => status == 'completed_no_transaction';
 
   bool get isConfirmed => status == 'confirmed';
   bool get isSkipped => status == 'skipped';
@@ -587,13 +602,17 @@ class RecurringOccurrenceTimelineItem {
       actualTransaction: actualTransaction?.copyWith(
         parentRecurringId: recurringId,
         scheduledOccurrenceDate: scheduledOccurrenceDate,
-        recurringConfirmedAt: actualTransaction.recurringConfirmedAt ??
+        recurringConfirmedAt:
+            actualTransaction.recurringConfirmedAt ??
             _nullableOccurrenceDate(summary['confirmed_at']),
         recurringConfirmationSource:
             actualTransaction.recurringConfirmationSource ??
-                summary['confirmation_source']?.toString(),
+            summary['confirmation_source']?.toString(),
       ),
       paidDate: _nullableOccurrenceDate(summary['paid_date']),
+      completionDate: _nullableOccurrenceDate(summary['completion_date']),
+      completionNotes: summary['completion_notes'] as String?,
+      updatedAt: _nullableOccurrenceDate(summary['updated_at']),
       amountCents: (summary['amount_cents'] as num?)?.round(),
       currency: summary['currency']?.toString(),
       confirmedAt: _nullableOccurrenceDate(summary['confirmed_at']),
@@ -623,137 +642,147 @@ DateTime? _nullableOccurrenceDate(Object? value) {
   return text == null || text.isEmpty ? null : DateTime.tryParse(text);
 }
 
-final recurringOccurrenceTimelineProvider = FutureProvider.family<
-    List<RecurringOccurrenceTimelineItem>, RecurringOccurrenceTimelineQuery>(
-  (ref, query) async {
-    ref.watch(transactionsFeedRefreshSignalProvider);
-    final database = await ref.watch(localDatabaseProvider.future);
-    final entries = await database.getTransactionsByScheduledOccurrenceRange(
-      userId: query.userId,
-      householdId: query.householdId,
-      parentRecurringId: query.recurringId,
-      startDate: query.startDate,
-      endDate: query.endDate,
-    );
-    final localItems = entries
-        .where((entry) => entry.scheduledOccurrenceDate != null)
-        .map(RecurringOccurrenceTimelineItem.fromLocalEntry)
-        .toList(growable: false);
-
-    try {
-      final response = await supabase.functions.invoke(
-        'list-recurring-occurrences',
-        body: {
-          'userId': query.userId,
-          'recurringId': query.recurringId,
-          'limit': 100,
-        },
+final recurringOccurrenceTimelineProvider =
+    FutureProvider.family<
+      List<RecurringOccurrenceTimelineItem>,
+      RecurringOccurrenceTimelineQuery
+    >((ref, query) async {
+      ref.watch(transactionsFeedRefreshSignalProvider);
+      final database = await ref.watch(localDatabaseProvider.future);
+      final entries = await database.getTransactionsByScheduledOccurrenceRange(
+        userId: query.userId,
+        householdId: query.householdId,
+        parentRecurringId: query.recurringId,
+        startDate: query.startDate,
+        endDate: query.endDate,
       );
-      final payload = response.data;
-      if (payload is! Map || payload['success'] != true) return localItems;
-      final occurrencePage = Map<String, dynamic>.from(
-        payload['data'] as Map,
-      );
-      final persistedItems = <RecurringOccurrenceTimelineItem>[];
-      for (final rawItem
-          in (occurrencePage['items'] as List? ?? const <dynamic>[])
-              .whereType<Map>()) {
-        final summary = Map<String, dynamic>.from(rawItem);
-        final actualTransactionId =
-            summary['actual_transaction_id']?.toString().trim();
-        final actualTransaction =
-            actualTransactionId == null || actualTransactionId.isEmpty
-                ? null
-                : await database.getTransactionByIdOrClientRecordId(
-                    actualTransactionId,
-                  );
-        final item = RecurringOccurrenceTimelineItem.fromOccurrenceSummaryJson(
-          summary,
-          actualTransaction: actualTransaction,
-        );
-        if (!item.scheduledOccurrenceDate.isBefore(query.startDate) &&
-            !item.scheduledOccurrenceDate.isAfter(query.endDate)) {
-          persistedItems.add(item);
-        }
-      }
-
-      // The occurrence ledger is the authoritative identity source for a
-      // materialized occurrence. Hydrate an older cached feed row that missed
-      // these columns so every later local-first consumer (not just the
-      // current occurrence screen) can dedupe and route it correctly.
-      final materializedActuals = persistedItems
-          .map((item) => item.actualTransaction)
-          .whereType<ExpenseEntry>()
+      final localItems = entries
+          .where((entry) => entry.scheduledOccurrenceDate != null)
+          .map(RecurringOccurrenceTimelineItem.fromLocalEntry)
           .toList(growable: false);
-      if (materializedActuals.isNotEmpty) {
-        await database.upsertTransactions(materializedActuals);
+
+      try {
+        final response = await supabase.functions.invoke(
+          'list-recurring-occurrences',
+          body: {
+            'userId': query.userId,
+            'recurringId': query.recurringId,
+            'reminderHistoryVersion': 1,
+            'limit': 100,
+          },
+        );
+        final payload = response.data;
+        if (payload is! Map || payload['success'] != true) return localItems;
+        final occurrencePage = Map<String, dynamic>.from(
+          payload['data'] as Map,
+        );
+        final persistedItems = <RecurringOccurrenceTimelineItem>[];
+        for (final rawItem
+            in (occurrencePage['items'] as List? ?? const <dynamic>[])
+                .whereType<Map>()) {
+          final summary = Map<String, dynamic>.from(rawItem);
+          final actualTransactionId = summary['actual_transaction_id']
+              ?.toString()
+              .trim();
+          final actualTransaction =
+              actualTransactionId == null || actualTransactionId.isEmpty
+              ? null
+              : await database.getTransactionByIdOrClientRecordId(
+                  actualTransactionId,
+                );
+          final item =
+              RecurringOccurrenceTimelineItem.fromOccurrenceSummaryJson(
+                summary,
+                actualTransaction: actualTransaction,
+              );
+          if (!item.scheduledOccurrenceDate.isBefore(query.startDate) &&
+              !item.scheduledOccurrenceDate.isAfter(query.endDate)) {
+            persistedItems.add(item);
+          }
+        }
+
+        // The occurrence ledger is the authoritative identity source for a
+        // materialized occurrence. Hydrate an older cached feed row that missed
+        // these columns so every later local-first consumer (not just the
+        // current occurrence screen) can dedupe and route it correctly.
+        final materializedActuals = persistedItems
+            .map((item) => item.actualTransaction)
+            .whereType<ExpenseEntry>()
+            .toList(growable: false);
+        if (materializedActuals.isNotEmpty) {
+          await database.upsertTransactions(materializedActuals);
+        }
+        final itemsByScheduledDate = <String, RecurringOccurrenceTimelineItem>{
+          for (final item in persistedItems)
+            formatDateOnlyYmd(item.scheduledOccurrenceDate): item,
+          // Pending local confirmations must take precedence until reconciliation.
+          for (final item in localItems)
+            formatDateOnlyYmd(item.scheduledOccurrenceDate): item,
+        };
+        final merged = itemsByScheduledDate.values.toList(growable: false)
+          ..sort(
+            (a, b) =>
+                b.scheduledOccurrenceDate.compareTo(a.scheduledOccurrenceDate),
+          );
+        return merged;
+      } catch (error) {
+        return localItems;
       }
-      final itemsByScheduledDate = <String, RecurringOccurrenceTimelineItem>{
-        for (final item in persistedItems)
-          formatDateOnlyYmd(item.scheduledOccurrenceDate): item,
-        // Pending local confirmations must take precedence until reconciliation.
-        for (final item in localItems)
-          formatDateOnlyYmd(item.scheduledOccurrenceDate): item,
-      };
-      final merged = itemsByScheduledDate.values.toList(growable: false)
-        ..sort((a, b) => b.scheduledOccurrenceDate.compareTo(
-              a.scheduledOccurrenceDate,
-            ));
-      return merged;
-    } catch (error) {
-      return localItems;
-    }
-  },
-);
+    });
 
-final recurringOccurrenceProjectionResolutionProvider = Provider.family<
-    RecurringOccurrenceProjectionResolution,
-    RecurringOccurrenceProjectionResolutionQuery>((ref, query) {
-  if (query.userId.isEmpty || query.endDate.isBefore(query.startDate)) {
-    return const RecurringOccurrenceProjectionResolution();
-  }
+final recurringOccurrenceProjectionResolutionProvider =
+    Provider.family<
+      RecurringOccurrenceProjectionResolution,
+      RecurringOccurrenceProjectionResolutionQuery
+    >((ref, query) {
+      if (query.userId.isEmpty || query.endDate.isBefore(query.startDate)) {
+        return const RecurringOccurrenceProjectionResolution();
+      }
 
-  final recurringTransactions = ref
-          .watch(recurringTransactionsProvider(query.householdId))
-          .data
-          .valueOrNull ??
-      const <RecurringTransaction>[];
-  final occurrencesByRecurringId =
-      <String, List<RecurringOccurrenceTimelineItem>>{};
+      final recurringTransactions =
+          ref
+              .watch(recurringTransactionsProvider(query.householdId))
+              .data
+              .valueOrNull ??
+          const <RecurringTransaction>[];
+      final occurrencesByRecurringId =
+          <String, List<RecurringOccurrenceTimelineItem>>{};
 
-  for (final transaction in recurringTransactions) {
-    final occurrencesAsync = ref.watch(
-      recurringOccurrenceTimelineProvider(
-        RecurringOccurrenceTimelineQuery(
-          userId: query.userId,
-          householdId: transaction.householdId,
-          recurringId: transaction.id,
-          startDate: query.startDate,
-          endDate: query.endDate,
-        ),
-      ),
-    );
-    occurrencesByRecurringId[transaction.id] = occurrencesAsync.valueOrNull ??
-        const <RecurringOccurrenceTimelineItem>[];
-  }
+      for (final transaction in recurringTransactions) {
+        final occurrencesAsync = ref.watch(
+          recurringOccurrenceTimelineProvider(
+            RecurringOccurrenceTimelineQuery(
+              userId: query.userId,
+              householdId: transaction.householdId,
+              recurringId: transaction.id,
+              startDate: query.startDate,
+              endDate: query.endDate,
+            ),
+          ),
+        );
+        occurrencesByRecurringId[transaction.id] =
+            occurrencesAsync.valueOrNull ??
+            const <RecurringOccurrenceTimelineItem>[];
+      }
 
-  return buildRecurringOccurrenceProjectionResolution(
-    recurringTransactions: recurringTransactions,
-    occurrencesByRecurringId: occurrencesByRecurringId,
-  );
-});
+      return buildRecurringOccurrenceProjectionResolution(
+        recurringTransactions: recurringTransactions,
+        occurrencesByRecurringId: occurrencesByRecurringId,
+      );
+    });
 
 /// Resolves the same occurrence-ledger identity for non-reactive consumers
 /// that already have their recurring templates. Keeping this beside the
 /// reactive provider prevents wallet snapshots and background aggregates from
 /// inventing a second deduplication rule.
 Future<RecurringOccurrenceProjectionResolution>
-    loadRecurringOccurrenceProjectionResolution({
+loadRecurringOccurrenceProjectionResolution({
   required RecurringOccurrenceProjectionResolutionQuery query,
   required Iterable<RecurringTransaction> recurringTransactions,
   required Future<List<RecurringOccurrenceTimelineItem>> Function(
     RecurringOccurrenceTimelineQuery query,
-  ) loadOccurrences,
+  )
+  loadOccurrences,
 }) async {
   if (query.userId.isEmpty || query.endDate.isBefore(query.startDate)) {
     return const RecurringOccurrenceProjectionResolution();
@@ -780,10 +809,10 @@ Future<RecurringOccurrenceProjectionResolution>
 }
 
 RecurringOccurrenceProjectionResolution
-    buildRecurringOccurrenceProjectionResolution({
+buildRecurringOccurrenceProjectionResolution({
   required Iterable<RecurringTransaction> recurringTransactions,
   required Map<String, List<RecurringOccurrenceTimelineItem>>
-      occurrencesByRecurringId,
+  occurrencesByRecurringId,
 }) {
   final suppressionEntries = <ExpenseEntry>[];
   final occurrencesByActualTransactionId =
@@ -791,21 +820,31 @@ RecurringOccurrenceProjectionResolution
   final recurringIdsByActualTransactionId = <String, String>{};
 
   for (final transaction in recurringTransactions) {
-    // A ledger confirmation alone cannot replace the scheduled occurrence.
-    // Suppress it only after the materialized actual is locally available for
-    // the dashboard to render, otherwise the amount would disappear entirely.
-    final confirmed = (occurrencesByRecurringId[transaction.id] ??
-            const <RecurringOccurrenceTimelineItem>[])
-        .where((item) => item.isConfirmed && item.actualTransaction != null);
+    final occurrences =
+        occurrencesByRecurringId[transaction.id] ??
+        const <RecurringOccurrenceTimelineItem>[];
+    final confirmed = occurrences.where(
+      (item) => item.isConfirmed && item.actualTransaction != null,
+    );
     suppressionEntries.addAll(
       buildConfirmedOccurrenceSuppressionEntries(
         recurringId: transaction.id,
-        confirmedScheduledDates:
-            confirmed.map((item) => item.scheduledOccurrenceDate),
+        // A ledger confirmation alone cannot replace the scheduled amount:
+        // suppress it only once the actual is locally available. Skipped and
+        // completed-reminder slots carry no amount to render.
+        confirmedScheduledDates: occurrences
+            .where(
+              (item) =>
+                  confirmed.contains(item) ||
+                  item.isSkipped ||
+                  item.isReminderCompleted,
+            )
+            .map((item) => item.scheduledOccurrenceDate),
       ),
     );
     for (final occurrence in confirmed) {
-      final actualTransactionId = occurrence.actualTransaction?.id.trim() ??
+      final actualTransactionId =
+          occurrence.actualTransaction?.id.trim() ??
           occurrence.actualTransactionId?.trim();
       if (actualTransactionId == null || actualTransactionId.isEmpty) continue;
       occurrencesByActualTransactionId[actualTransactionId] = occurrence;
@@ -822,18 +861,18 @@ RecurringOccurrenceProjectionResolution
 
 final recurringOccurrenceConfirmationProvider =
     Provider<RecurringOccurrenceConfirmationController>(
-  (ref) => RecurringOccurrenceConfirmationController(ref),
-);
+      (ref) => RecurringOccurrenceConfirmationController(ref),
+    );
 
 final recurringOccurrenceUpdateProvider =
     Provider<RecurringOccurrenceUpdateController>(
-  (ref) => RecurringOccurrenceUpdateController(ref),
-);
+      (ref) => RecurringOccurrenceUpdateController(ref),
+    );
 
 final recurringOccurrenceUnconfirmProvider =
     Provider<RecurringOccurrenceUnconfirmController>(
-  (ref) => RecurringOccurrenceUnconfirmController(ref),
-);
+      (ref) => RecurringOccurrenceUnconfirmController(ref),
+    );
 
 class RecurringOccurrenceUpdateController {
   const RecurringOccurrenceUpdateController(this._ref);
@@ -881,7 +920,8 @@ class RecurringOccurrenceUpdateController {
             amountCents: command.occurrence.isSettlementLocked
                 ? command.occurrence.amountCents
                 : command.amountCents,
-            currency: command.occurrence.currency ??
+            currency:
+                command.occurrence.currency ??
                 command.recurringTransaction.currency,
             confirmedAt: command.occurrence.confirmedAt,
             confirmedByUserId: command.userId,
@@ -898,10 +938,13 @@ class RecurringOccurrenceUpdateController {
       }
       final scheduledDate = command.occurrence.scheduledOccurrenceDate;
       final userNow = effectiveNow(
-        preferredTimezone:
-            _ref.read(analyticsProvider).contact?.preferredTimezone,
+        preferredTimezone: _ref
+            .read(analyticsProvider)
+            .contact
+            ?.preferredTimezone,
       );
-      final isCurrentMonth = scheduledDate.year == userNow.year &&
+      final isCurrentMonth =
+          scheduledDate.year == userNow.year &&
           scheduledDate.month == userNow.month;
       final originalTemplateAmountCents =
           (command.recurringTransaction.amount * 100).round();
@@ -913,20 +956,21 @@ class RecurringOccurrenceUpdateController {
       // confirmed amount to the edited one without double counting it.
       final currentMonthDeltaAdjustmentCents = isCurrentMonth
           ? (command.amountCents! - updatedTemplateAmountCents) -
-              (original.amountCents - originalTemplateAmountCents)
+                (original.amountCents - originalTemplateAmountCents)
           : null;
       final optimisticSeries = command.recurringTransaction.copyWith(
         amount: updatedTemplateAmountCents / 100,
       );
       if (command.updateFutureAmount ||
           currentMonthDeltaAdjustmentCents != null) {
-        seriesHandle =
-            _ref.read(recurringSeriesOptimisticProvider.notifier).upsert(
-                  mutationId: mutationId,
-                  transaction: optimisticSeries,
-                  currentMonthConfirmedAmountDeltaCents:
-                      currentMonthDeltaAdjustmentCents,
-                );
+        seriesHandle = _ref
+            .read(recurringSeriesOptimisticProvider.notifier)
+            .upsert(
+              mutationId: mutationId,
+              transaction: optimisticSeries,
+              currentMonthConfirmedAmountDeltaCents:
+                  currentMonthDeltaAdjustmentCents,
+            );
       }
       final updated = original.copyWith(
         date: command.occurrence.isSettlementLocked
@@ -963,18 +1007,19 @@ class RecurringOccurrenceUpdateController {
             : null,
         relatedUpdatedEntry:
             command.updateFutureAmount && command.amountCents != null
-                ? _expenseEntryFromRecurringTransaction(
-                    command.recurringTransaction.copyWith(
-                      amount: command.amountCents! / 100,
-                    ),
-                    command.userId,
-                  )
-                : null,
+            ? _expenseEntryFromRecurringTransaction(
+                command.recurringTransaction.copyWith(
+                  amount: command.amountCents! / 100,
+                ),
+                command.userId,
+              )
+            : null,
       );
       // Keep mounted paginated feeds (including Wallet Details' visible tile)
       // in sync with the SQLite write using the ordinary edit path.
-      _ref.read(transactionsFeedEditedEntryProvider.notifier).state =
-          TransactionsFeedEditedEntry(
+      _ref
+          .read(transactionsFeedEditedEntryProvider.notifier)
+          .state = TransactionsFeedEditedEntry(
         entry: updated,
         replacingIds: {original.id},
       );
@@ -983,9 +1028,9 @@ class RecurringOccurrenceUpdateController {
       _ref.read(walletsRecurringMutationSignalProvider.notifier).state += 1;
       _ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
       _ref.read(widgetSyncVersionProvider.notifier).state += 1;
-      _ref.invalidate(recurringTransactionsProvider(
-        command.recurringTransaction.householdId,
-      ));
+      _ref.invalidate(
+        recurringTransactionsProvider(command.recurringTransaction.householdId),
+      );
       _ref.invalidate(pocketsProvider);
       _ref.invalidate(currencyTransactionCountsProvider);
       unawaited(drainMobileOutbox(_ref));
@@ -1048,27 +1093,30 @@ class RecurringOccurrenceUnconfirmController {
     final existingRule = command.recurringTransaction.recurrenceRule;
     final restoredRule =
         existingRule == null || command.occurrence.wasSkippedBeforeConfirmation
-            ? existingRule
-            : existingRule.copyWith(
-                excludedDates: existingRule.excludedDates
-                    .where((date) =>
-                        formatDateOnlyYmd(date) !=
-                        formatDateOnlyYmd(
-                          command.occurrence.scheduledOccurrenceDate,
-                        ))
-                    .toList(growable: false),
-              );
+        ? existingRule
+        : existingRule.copyWith(
+            excludedDates: existingRule.excludedDates
+                .where(
+                  (date) =>
+                      formatDateOnlyYmd(date) !=
+                      formatDateOnlyYmd(
+                        command.occurrence.scheduledOccurrenceDate,
+                      ),
+                )
+                .toList(growable: false),
+          );
     final restoredRecurringTransaction = command.recurringTransaction.copyWith(
       recurrenceRule: restoredRule,
       serverNextOccurrenceDate: command.occurrence.scheduledOccurrenceDate,
       serverLatestActionableOccurrenceDate:
           command.occurrence.scheduledOccurrenceDate,
     );
-    final seriesHandle =
-        _ref.read(recurringSeriesOptimisticProvider.notifier).upsert(
-              mutationId: mutationId,
-              transaction: restoredRecurringTransaction,
-            );
+    final seriesHandle = _ref
+        .read(recurringSeriesOptimisticProvider.notifier)
+        .upsert(
+          mutationId: mutationId,
+          transaction: restoredRecurringTransaction,
+        );
 
     try {
       final original = command.occurrence.actualTransaction;
@@ -1100,9 +1148,9 @@ class RecurringOccurrenceUnconfirmController {
       _ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
       _ref.read(widgetSyncVersionProvider.notifier).state += 1;
       _ref.invalidate(recurringOccurrenceTimelineProvider);
-      _ref.invalidate(recurringTransactionsProvider(
-        command.recurringTransaction.householdId,
-      ));
+      _ref.invalidate(
+        recurringTransactionsProvider(command.recurringTransaction.householdId),
+      );
       _ref.invalidate(pocketsProvider);
       _ref.invalidate(currencyTransactionCountsProvider);
       unawaited(drainMobileOutbox(_ref));
@@ -1129,7 +1177,7 @@ class RecurringOccurrenceConfirmationController {
 
   final Ref _ref;
   final Map<String, Future<RecurringOccurrenceConfirmationResult>>
-      _inFlightConfirmations = {};
+  _inFlightConfirmations = {};
 
   Future<RecurringOccurrenceConfirmationResult> confirm(
     RecurringOccurrenceConfirmationCommand command,
@@ -1151,6 +1199,70 @@ class RecurringOccurrenceConfirmationController {
   Future<RecurringOccurrenceConfirmationResult> _confirm(
     RecurringOccurrenceConfirmationCommand command,
   ) async {
+    if (command.recurringTransaction.recurrenceRule?.isReminder == true &&
+        !_ref.read(previewModeProvider).isActive) {
+      try {
+        final db = await _ref.read(localDatabaseProvider.future);
+        if (command.userId.isEmpty ||
+            command.amountCents != 0 ||
+            _ref.read(authProvider).uid != command.userId) {
+          return const RecurringOccurrenceConfirmationResult.failure(
+            'Unable to queue reminder completion.',
+          );
+        }
+        final queued = await db.enqueueReminderCompletion(
+          actorId: command.userId,
+          seriesId: command.recurringTransaction.id,
+          scheduledDate: formatDateOnlyYmd(command.scheduledOccurrenceDate),
+          completionDate: formatDateOnlyYmd(command.paidDate),
+          notes: command.description ?? '',
+          requestId:
+              'reminder:${command.idempotencyKey}:${DateTime.now().microsecondsSinceEpoch}',
+        );
+        if (_ref.read(authProvider).uid != command.userId) {
+          return const RecurringOccurrenceConfirmationResult.failure(
+            'The active account changed.',
+          );
+        }
+        final payload = jsonDecode(queued.payloadJson) as Map<String, dynamic>;
+        final body = payload['requestBody'] as Map<String, dynamic>;
+        _ref
+            .read(recurringOccurrenceOptimisticProvider.notifier)
+            .upsert(
+              mutationId: queued.clientMutationId,
+              occurrence: RecurringOccurrenceSummary(
+                id: command.optimisticId,
+                recurringId: command.recurringTransaction.id,
+                scheduledOccurrenceDate: command.scheduledOccurrenceDate,
+                status: 'completed_no_transaction',
+                confirmationSource: 'user',
+                actualTransactionId: null,
+                paidDate: null,
+                amountCents: null,
+                currency: null,
+                confirmedAt: null,
+                confirmedByUserId: command.userId,
+                createdAt: null,
+                updatedAt: null,
+                completionDate: DateTime.parse(
+                  body['completionDate'] as String,
+                ),
+                completionNotes: body['notes'] as String,
+                effectiveReminder: true,
+              ),
+            );
+        _ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
+        unawaited(drainMobileOutbox(_ref));
+        return RecurringOccurrenceConfirmationResult.queued(
+          optimisticId: command.optimisticId,
+          idempotencyKey: queued.clientMutationId,
+        );
+      } catch (_) {
+        return const RecurringOccurrenceConfirmationResult.failure(
+          'Unable to queue reminder completion.',
+        );
+      }
+    }
     if (!command.recurringTransaction.isManuallyConfirmable) {
       return const RecurringOccurrenceConfirmationResult.failure(
         'This occurrence is not available for confirmation yet.',
@@ -1184,8 +1296,10 @@ class RecurringOccurrenceConfirmationController {
     );
     final now = DateTime.now();
     final userNow = effectiveNow(
-      preferredTimezone:
-          _ref.read(analyticsProvider).contact?.preferredTimezone,
+      preferredTimezone: _ref
+          .read(analyticsProvider)
+          .contact
+          ?.preferredTimezone,
     );
     if (!canSubmitRecurringOccurrenceConfirmationAt(
       transaction: command.recurringTransaction,
@@ -1200,14 +1314,14 @@ class RecurringOccurrenceConfirmationController {
     }
 
     final database = await _ref.read(localDatabaseProvider.future);
-    final materializedOccurrences =
-        await database.getTransactionsByScheduledOccurrenceRange(
-      userId: command.userId,
-      householdId: command.recurringTransaction.householdId,
-      parentRecurringId: command.recurringTransaction.id,
-      startDate: scheduledDate,
-      endDate: scheduledDate,
-    );
+    final materializedOccurrences = await database
+        .getTransactionsByScheduledOccurrenceRange(
+          userId: command.userId,
+          householdId: command.recurringTransaction.householdId,
+          parentRecurringId: command.recurringTransaction.id,
+          startDate: scheduledDate,
+          endDate: scheduledDate,
+        );
     if (materializedOccurrences.isNotEmpty) {
       // A stale recurring cache must never turn an already materialized
       // occurrence into a second confirmation mutation.
@@ -1218,15 +1332,18 @@ class RecurringOccurrenceConfirmationController {
       );
     }
     if (command.allowNextPreconfirmation) {
-      final otherFutureOccurrences =
-          await database.getTransactionsByScheduledOccurrenceRange(
-        userId: command.userId,
-        householdId: command.recurringTransaction.householdId,
-        parentRecurringId: command.recurringTransaction.id,
-        startDate: DateTime(userNow.year, userNow.month, userNow.day)
-            .add(const Duration(days: 1)),
-        endDate: DateTime(9999, 12, 31),
-      );
+      final otherFutureOccurrences = await database
+          .getTransactionsByScheduledOccurrenceRange(
+            userId: command.userId,
+            householdId: command.recurringTransaction.householdId,
+            parentRecurringId: command.recurringTransaction.id,
+            startDate: DateTime(
+              userNow.year,
+              userNow.month,
+              userNow.day,
+            ).add(const Duration(days: 1)),
+            endDate: DateTime(9999, 12, 31),
+          );
       if (otherFutureOccurrences.isNotEmpty) {
         return const RecurringOccurrenceConfirmationResult.failure(
           'Only one future occurrence can be confirmed at a time.',
@@ -1283,8 +1400,8 @@ class RecurringOccurrenceConfirmationController {
         amount: command.updateFutureAmount
             ? command.amountCents / 100
             : command.recurringTransaction.amount,
-        serverNextOccurrenceDate:
-            command.recurringTransaction.getNextOccurrence(scheduledDate),
+        serverNextOccurrenceDate: command.recurringTransaction
+            .getNextOccurrence(scheduledDate),
         clearServerLatestActionableOccurrenceDate: true,
       );
       await database.writeOptimisticTransaction(
@@ -1314,17 +1431,21 @@ class RecurringOccurrenceConfirmationController {
               )
             : null,
       );
-      _ref.read(recurringSeriesOptimisticProvider.notifier).upsert(
+      _ref
+          .read(recurringSeriesOptimisticProvider.notifier)
+          .upsert(
             mutationId: command.idempotencyKey,
             transaction: optimisticSeries,
             currentMonthConfirmedAmountDeltaCents:
                 scheduledDate.year == userNow.year &&
-                        scheduledDate.month == userNow.month
-                    ? command.amountCents -
-                        (command.recurringTransaction.amount * 100).round()
-                    : null,
+                    scheduledDate.month == userNow.month
+                ? command.amountCents -
+                      (command.recurringTransaction.amount * 100).round()
+                : null,
           );
-      _ref.read(recurringOccurrenceOptimisticProvider.notifier).upsert(
+      _ref
+          .read(recurringOccurrenceOptimisticProvider.notifier)
+          .upsert(
             mutationId: command.idempotencyKey,
             occurrence: RecurringOccurrenceSummary(
               id: command.optimisticId,
@@ -1355,9 +1476,9 @@ class RecurringOccurrenceConfirmationController {
       _ref.read(walletsRecurringMutationSignalProvider.notifier).state += 1;
       _ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
       _ref.read(widgetSyncVersionProvider.notifier).state += 1;
-      _ref.invalidate(recurringTransactionsProvider(
-        command.recurringTransaction.householdId,
-      ));
+      _ref.invalidate(
+        recurringTransactionsProvider(command.recurringTransaction.householdId),
+      );
       _ref.invalidate(pocketsProvider);
       _ref.invalidate(currencyTransactionCountsProvider);
       unawaited(drainMobileOutbox(_ref));
@@ -1430,8 +1551,8 @@ class RecurringOccurrenceConfirmationController {
       return null;
     }
     final householdId = command.recurringTransaction.householdId?.trim();
-    final templateSplitGroupId =
-        command.recurringTransaction.splitGroupId?.trim();
+    final templateSplitGroupId = command.recurringTransaction.splitGroupId
+        ?.trim();
     if (householdId == null ||
         householdId.isEmpty ||
         templateSplitGroupId == null ||
@@ -1503,7 +1624,8 @@ RecurringOccurrenceSplitPlan? buildRecurringOccurrenceSplitPlan({
   required int occurrenceAmountCents,
   String? description,
 }) {
-  final sourceLines = templateGroup.splitLines
+  final sourceLines =
+      templateGroup.splitLines
           ?.where((line) => line.userId.trim().isNotEmpty)
           .toList(growable: false) ??
       const <split_entities.ExpenseSplitLine>[];
@@ -1531,15 +1653,17 @@ RecurringOccurrenceSplitPlan? buildRecurringOccurrenceSplitPlan({
     final source = sourceLines[index];
     final amountCents = allocatedCents[index];
     if (amountCents <= 0) continue;
-    lines.add(split_entities.ExpenseSplitLine(
-      id: '${optimisticGroupId}_$index',
-      splitGroupId: optimisticGroupId,
-      userId: source.userId,
-      amountCents: amountCents,
-      isSettled: false,
-      createdAt: now,
-      updatedAt: now,
-    ));
+    lines.add(
+      split_entities.ExpenseSplitLine(
+        id: '${optimisticGroupId}_$index',
+        splitGroupId: optimisticGroupId,
+        userId: source.userId,
+        amountCents: amountCents,
+        isSettled: false,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
     members.add(<String, dynamic>{
       'userId': source.userId,
       if (splitType == split_entities.SplitType.amount)
@@ -1598,12 +1722,14 @@ List<int>? _allocateRecurringOccurrenceSplitCents({
 
 /// Unified recurring transactions provider - fetches recurring transactions for a specific scope (Personal or Household)
 /// householdId: null for Personal, non-null for Household
-final recurringTransactionsProvider = StateNotifierProvider.family<
-    RecurringTransactionsNotifier, RecurringTransactionsState, String?>(
-  (ref, householdId) {
-    return RecurringTransactionsNotifier(ref, householdId);
-  },
-);
+final recurringTransactionsProvider =
+    StateNotifierProvider.family<
+      RecurringTransactionsNotifier,
+      RecurringTransactionsState,
+      String?
+    >((ref, householdId) {
+      return RecurringTransactionsNotifier(ref, householdId);
+    });
 
 class RecurringTransactionsNotifier
     extends StateNotifier<RecurringTransactionsState> {
@@ -1612,13 +1738,15 @@ class RecurringTransactionsNotifier
   bool _loadInProgress = false;
 
   RecurringTransactionsNotifier(this.ref, this.householdId)
-      : super(RecurringTransactionsState(
+    : super(
+        RecurringTransactionsState(
           // Loading means "unknown", not "there are zero recurring rows".
           // Rendering empty data before local hydration causes dashboard totals
           // to flash actual-only amounts before recurring projections arrive.
           data: const AsyncValue<List<RecurringTransaction>>.loading(),
           hasLoadedOnce: false,
-        ));
+        ),
+      );
 
   bool get _isPreview => ref.read(previewModeProvider).isActive;
 
@@ -1664,11 +1792,13 @@ class RecurringTransactionsNotifier
         );
         if (hydrated) {
           if (!isOffline) {
-            unawaited(_refreshRecurringTransactionsFromNetwork(
-              userId,
-              limit,
-              preserveCachedDataOnError: true,
-            ));
+            unawaited(
+              _refreshRecurringTransactionsFromNetwork(
+                userId,
+                limit,
+                preserveCachedDataOnError: true,
+              ),
+            );
           }
           return;
         }
@@ -1686,7 +1816,8 @@ class RecurringTransactionsNotifier
       }
 
       // Skip loading if already loaded successfully (unless forced refresh)
-      final currentHasIncompleteRules = state.data.valueOrNull?.any(
+      final currentHasIncompleteRules =
+          state.data.valueOrNull?.any(
             (transaction) => transaction.recurrenceRule == null,
           ) ??
           false;
@@ -1750,8 +1881,9 @@ class RecurringTransactionsNotifier
               ? baseQuery.eq('user_id', userId).eq('household_id', householdId!)
               : baseQuery.eq('household_id', householdId!);
         } else {
-          scopedQuery =
-              baseQuery.eq('user_id', userId).isFilter('household_id', null);
+          scopedQuery = baseQuery
+              .eq('user_id', userId)
+              .isFilter('household_id', null);
         }
 
         final rows = await scopedQuery
@@ -1760,9 +1892,43 @@ class RecurringTransactionsNotifier
             .range(offset, offset + pageSize - 1)
             .timeout(timeout);
         final typedRows = (rows as List).cast<Map<String, dynamic>>();
+        // Deletion eligibility, limit progress and historical terms.
+        final seriesIds = typedRows
+            .map((row) => row['id'])
+            .whereType<String>()
+            .toList(growable: false);
+        final lifecycleContext = <String, dynamic>{};
+        for (var start = 0; start < seriesIds.length; start += 100) {
+          final data = await supabase
+              .rpc(
+                'list_recurring_series_lifecycle_context_v1',
+                params: {
+                  'p_actor_user_id': userId,
+                  'p_series_ids': seriesIds
+                      .skip(start)
+                      .take(100)
+                      .toList(growable: false),
+                },
+              )
+              .timeout(timeout);
+          if (data is Map<String, dynamic>) lifecycleContext.addAll(data);
+        }
         for (final item in typedRows) {
           try {
-            allTransactions.add(RecurringTransaction.fromJson(item));
+            final extra = lifecycleContext[item['id']];
+            final terms = extra is Map ? extra['effective_terms'] : null;
+            final rule = item['recurrence_rule'];
+            allTransactions.add(
+              RecurringTransaction.fromJson({
+                ...item,
+                if (extra is Map) ...{
+                  'has_history': extra['has_history'],
+                  'scheduled_elapsed': extra['scheduled_elapsed'],
+                },
+                if (terms is List && rule is Map<String, dynamic>)
+                  'recurrence_rule': {...rule, 'effective_terms': terms},
+              }),
+            );
           } catch (parseError) {}
         }
         if (typedRows.length < pageSize) break;
@@ -1774,11 +1940,13 @@ class RecurringTransactionsNotifier
       final currentTransactions =
           state.data.valueOrNull ?? const <RecurringTransaction>[];
       final pendingOptimistic = currentTransactions
-          .where((transaction) =>
-              transaction.id.startsWith('optimistic-recurring-'))
+          .where(
+            (transaction) => transaction.id.startsWith('optimistic-recurring-'),
+          )
           .toList(growable: false);
-      final serverIds =
-          allTransactions.map((transaction) => transaction.id).toSet();
+      final serverIds = allTransactions
+          .map((transaction) => transaction.id)
+          .toSet();
       final mergedTransactions = <RecurringTransaction>[
         ...pendingOptimistic.where(
           (transaction) => !serverIds.contains(transaction.id),
@@ -1852,8 +2020,12 @@ class RecurringTransactionsNotifier
         userId: fallbackUserId,
         householdId: householdId,
         entries: transactions
-            .map((transaction) => _expenseEntryFromRecurringTransaction(
-                transaction, fallbackUserId))
+            .map(
+              (transaction) => _expenseEntryFromRecurringTransaction(
+                transaction,
+                fallbackUserId,
+              ),
+            )
             .where((entry) => entry.userId?.trim().isNotEmpty == true)
             .toList(growable: false),
       );
@@ -1864,10 +2036,7 @@ class RecurringTransactionsNotifier
   Future<void> refresh(String userId) async {
     if (!mounted) return;
 
-    await loadRecurringTransactions(
-      userId,
-      forceRefresh: true,
-    );
+    await loadRecurringTransactions(userId, forceRefresh: true);
   }
 
   /// Add transaction (optimistic update)
@@ -1966,29 +2135,31 @@ class RecurringTransactionsNotifier
         return const DeleteRecurringResult.failure('Provider unmounted');
       }
       final currentTransactions = state.data.valueOrNull ?? const [];
-      final target = transaction ??
+      final target =
+          transaction ??
           currentTransactions
               .where((entry) => entry.id == transactionId)
               .firstOrNull;
       if (target != null) {
         final database = await ref.read(localDatabaseProvider.future);
         localDatabase = database;
-        final materializedOccurrences =
-            await database.getTransactionsByParentRecurringId(
-          userId: userId,
-          householdId: target.householdId,
-          parentRecurringId: transactionId,
-        );
+        final materializedOccurrences = await database
+            .getTransactionsByParentRecurringId(
+              userId: userId,
+              householdId: target.householdId,
+              parentRecurringId: transactionId,
+            );
         deletedEntries = [
           _expenseEntryFromRecurringTransaction(target, userId),
           ...materializedOccurrences,
         ];
-        lazyOptimisticHandle =
-            ref.read(recurringSeriesOptimisticProvider.notifier).remove(
-                  mutationId: mutationMetadata.clientMutationId,
-                  recurringId: transactionId,
-                  householdId: target.householdId,
-                );
+        lazyOptimisticHandle = ref
+            .read(recurringSeriesOptimisticProvider.notifier)
+            .remove(
+              mutationId: mutationMetadata.clientMutationId,
+              recurringId: transactionId,
+              householdId: target.householdId,
+            );
       }
       state.data.whenData((transactions) {
         state = state.copyWith(
@@ -2047,7 +2218,8 @@ class RecurringTransactionsNotifier
       }
 
       final payload = response.data;
-      final errorMessage = _extractFunctionError(payload) ??
+      final errorMessage =
+          _extractFunctionError(payload) ??
           (response.status >= 400
               ? 'Request failed (${response.status})'
               : null);
@@ -2090,7 +2262,8 @@ class RecurringTransactionsNotifier
       _publishRecurringMutation(ref);
       await refresh(userId);
       return DeleteRecurringResult.failure(
-          ErrorHandler.getUserFriendlyMessage(e));
+        ErrorHandler.getUserFriendlyMessage(e),
+      );
     }
   }
 
@@ -2122,7 +2295,8 @@ class RecurringTransactionsNotifier
       // Prefer the provider's current state so consecutive skips retain every
       // local exclusion; the route's transaction is only a fallback.
       state.data.whenData((transactions) {
-        target = transactions.where((t) => t.id == transactionId).firstOrNull ??
+        target =
+            transactions.where((t) => t.id == transactionId).firstOrNull ??
             target;
       });
 
@@ -2149,30 +2323,32 @@ class RecurringTransactionsNotifier
         clearServerLatestActionableOccurrenceDate: true,
       );
       updateRecurring(updatedTransaction);
-      lazyOptimisticHandle =
-          ref.read(recurringSeriesOptimisticProvider.notifier).upsert(
-                mutationId: mutationMetadata.clientMutationId,
-                transaction: updatedTransaction,
-              );
-      occurrenceOptimisticHandle =
-          ref.read(recurringOccurrenceOptimisticProvider.notifier).upsert(
-                mutationId: mutationMetadata.clientMutationId,
-                occurrence: RecurringOccurrenceSummary(
-                  id: 'optimistic-skip-${mutationMetadata.clientMutationId}',
-                  recurringId: transactionId,
-                  scheduledOccurrenceDate: dateToSkip,
-                  status: 'skipped',
-                  confirmationSource: 'user',
-                  actualTransactionId: null,
-                  paidDate: null,
-                  amountCents: null,
-                  currency: target!.currency,
-                  confirmedAt: null,
-                  confirmedByUserId: userId,
-                  createdAt: DateTime.now(),
-                  updatedAt: DateTime.now(),
-                ),
-              );
+      lazyOptimisticHandle = ref
+          .read(recurringSeriesOptimisticProvider.notifier)
+          .upsert(
+            mutationId: mutationMetadata.clientMutationId,
+            transaction: updatedTransaction,
+          );
+      occurrenceOptimisticHandle = ref
+          .read(recurringOccurrenceOptimisticProvider.notifier)
+          .upsert(
+            mutationId: mutationMetadata.clientMutationId,
+            occurrence: RecurringOccurrenceSummary(
+              id: 'optimistic-skip-${mutationMetadata.clientMutationId}',
+              recurringId: transactionId,
+              scheduledOccurrenceDate: dateToSkip,
+              status: 'skipped',
+              confirmationSource: 'user',
+              actualTransactionId: null,
+              paidDate: null,
+              amountCents: null,
+              currency: target!.currency,
+              confirmedAt: null,
+              confirmedByUserId: userId,
+              createdAt: DateTime.now(),
+              updatedAt: DateTime.now(),
+            ),
+          );
       originalEntry = _expenseEntryFromRecurringTransaction(target!, userId);
       updatedEntry = _expenseEntryFromRecurringTransaction(
         updatedTransaction,
@@ -2228,7 +2404,8 @@ class RecurringTransactionsNotifier
       _publishRecurringMutation(ref);
       await refresh(userId);
       return DeleteRecurringResult.failure(
-          ErrorHandler.getUserFriendlyMessage(e));
+        ErrorHandler.getUserFriendlyMessage(e),
+      );
     }
   }
 
@@ -2249,35 +2426,47 @@ class RecurringTransactionsNotifier
 
 /// Recurring expenses (filtered from unified provider by scope)
 final recurringExpensesProvider =
-    Provider.family<AsyncValue<List<RecurringTransaction>>, String?>(
-        (ref, householdId) {
-  final allTransactions = ref.watch(recurringTransactionsProvider(householdId));
+    Provider.family<AsyncValue<List<RecurringTransaction>>, String?>((
+      ref,
+      householdId,
+    ) {
+      final allTransactions = ref.watch(
+        recurringTransactionsProvider(householdId),
+      );
 
-  return allTransactions.data.when(
-    data: (transactions) {
-      final expenses = transactions.where((t) => t.type == 'expense').toList();
-      return AsyncValue.data(expenses);
-    },
-    loading: () => const AsyncValue.loading(),
-    error: (error, stack) => AsyncValue.error(error, stack),
-  );
-});
+      return allTransactions.data.when(
+        data: (transactions) {
+          final expenses = transactions
+              .where((t) => t.type == 'expense')
+              .toList();
+          return AsyncValue.data(expenses);
+        },
+        loading: () => const AsyncValue.loading(),
+        error: (error, stack) => AsyncValue.error(error, stack),
+      );
+    });
 
 /// Recurring incomes (filtered from unified provider by scope)
 final recurringIncomesProvider =
-    Provider.family<AsyncValue<List<RecurringTransaction>>, String?>(
-        (ref, householdId) {
-  final allTransactions = ref.watch(recurringTransactionsProvider(householdId));
+    Provider.family<AsyncValue<List<RecurringTransaction>>, String?>((
+      ref,
+      householdId,
+    ) {
+      final allTransactions = ref.watch(
+        recurringTransactionsProvider(householdId),
+      );
 
-  return allTransactions.data.when(
-    data: (transactions) {
-      final incomes = transactions.where((t) => t.type == 'income').toList();
-      return AsyncValue.data(incomes);
-    },
-    loading: () => const AsyncValue.loading(),
-    error: (error, stack) => AsyncValue.error(error, stack),
-  );
-});
+      return allTransactions.data.when(
+        data: (transactions) {
+          final incomes = transactions
+              .where((t) => t.type == 'income')
+              .toList();
+          return AsyncValue.data(incomes);
+        },
+        loading: () => const AsyncValue.loading(),
+        error: (error, stack) => AsyncValue.error(error, stack),
+      );
+    });
 
 class UpcomingRecurringScope {
   final String? householdId;
@@ -2315,10 +2504,10 @@ class UpcomingRecurringScope {
 
   @override
   int get hashCode => Object.hash(
-        householdId,
-        currency,
-        Object.hashAll(normalizedSelectedCurrencies ?? const <String>[]),
-      );
+    householdId,
+    currency,
+    Object.hashAll(normalizedSelectedCurrencies ?? const <String>[]),
+  );
 }
 
 bool _sameStringList(List<String>? left, List<String>? right) {
@@ -2338,29 +2527,33 @@ bool _sameStringList(List<String>? left, List<String>? right) {
 /// [RecurringTransactionCard] so navigation badges match the visible CTA.
 final hasUnconfirmedRecurringOccurrencesProvider =
     Provider.family<bool, UpcomingRecurringScope>((ref, scope) {
-  String? userId;
-  try {
-    userId = supabase.auth.currentUser?.id;
-  } catch (_) {
-    return false;
-  }
-  if (userId == null || userId.isEmpty) return false;
-  final selectedCurrencies = scope.normalizedSelectedCurrencies;
-  final currencies = selectedCurrencies?.isNotEmpty == true
-      ? selectedCurrencies!
-      : <String>[scope.currency?.trim().toUpperCase() ?? 'USD'];
-  final summaries = ref
-      .watch(recurringSeriesPageProvider(RecurringSeriesPageQuery(
-        scope: RecurringReadScope(
-          userId: userId,
-          householdId: scope.householdId,
-          currencies: currencies,
-        ),
-      )))
-      .valueOrNull
-      ?.items;
-  return summaries?.any((item) => item.hasActionableOccurrence) == true;
-});
+      String? userId;
+      try {
+        userId = supabase.auth.currentUser?.id;
+      } catch (_) {
+        return false;
+      }
+      if (userId == null || userId.isEmpty) return false;
+      final selectedCurrencies = scope.normalizedSelectedCurrencies;
+      final currencies = selectedCurrencies?.isNotEmpty == true
+          ? selectedCurrencies!
+          : <String>[scope.currency?.trim().toUpperCase() ?? 'USD'];
+      final summaries = ref
+          .watch(
+            recurringSeriesPageProvider(
+              RecurringSeriesPageQuery(
+                scope: RecurringReadScope(
+                  userId: userId,
+                  householdId: scope.householdId,
+                  currencies: currencies,
+                ),
+              ),
+            ),
+          )
+          .valueOrNull
+          ?.items;
+      return summaries?.any((item) => item.hasActionableOccurrence) == true;
+    });
 
 class UpcomingRecurringTransaction {
   final RecurringTransaction transaction;
@@ -2377,100 +2570,132 @@ class UpcomingRecurringTransaction {
 /// Next recurring transaction due within 3 days for the current scope.
 final upcomingRecurringTransactionsProvider =
     Provider.family<List<UpcomingRecurringTransaction>, UpcomingRecurringScope>(
-        (ref, scope) {
-  final currency = scope.currency?.trim().toUpperCase();
-  final currencies = scope.normalizedSelectedCurrencies;
-  final preferredTimezone =
-      ref.watch(analyticsProvider.select((s) => s.contact?.preferredTimezone));
-  final userNow = effectiveNow(preferredTimezone: preferredTimezone);
-  final today = DateTime(userNow.year, userNow.month, userNow.day);
-  String? userId;
-  try {
-    userId = supabase.auth.currentUser?.id;
-  } catch (_) {}
-  final List<RecurringSeriesSummary> summaries;
-  if (userId == null || userId.isEmpty) {
-    final transactions = ref
-        .watch(recurringTransactionsProvider(scope.householdId))
-        .data
-        .valueOrNull;
-    if (transactions == null) return const [];
-    summaries = transactions
-        .map((transaction) => RecurringSeriesSummary(
-              transaction: transaction,
-              nextOccurrenceDate: transaction.getNextOccurrence(userNow),
-              latestActionableOccurrenceDate: null,
-            ))
-        .toList(growable: false);
-  } else {
-    final selected = currencies?.isNotEmpty == true
-        ? currencies!
-        : <String>[currency ?? 'USD'];
-    summaries = ref
-            .watch(recurringSeriesPageProvider(RecurringSeriesPageQuery(
-              scope: RecurringReadScope(
-                userId: userId,
-                householdId: scope.householdId,
-                currencies: selected,
-              ),
-            )))
-            .valueOrNull
-            ?.items ??
-        const [];
-  }
+      (ref, scope) {
+        final currency = scope.currency?.trim().toUpperCase();
+        final currencies = scope.normalizedSelectedCurrencies;
+        final preferredTimezone = ref.watch(
+          analyticsProvider.select((s) => s.contact?.preferredTimezone),
+        );
+        final userNow = effectiveNow(preferredTimezone: preferredTimezone);
+        final today = DateTime(userNow.year, userNow.month, userNow.day);
+        String? userId;
+        try {
+          userId = supabase.auth.currentUser?.id;
+        } catch (_) {}
+        final List<RecurringSeriesSummary> summaries;
+        if (userId == null || userId.isEmpty) {
+          final transactions = ref
+              .watch(recurringTransactionsProvider(scope.householdId))
+              .data
+              .valueOrNull;
+          if (transactions == null) return const [];
+          summaries = transactions
+              .map(
+                (transaction) => RecurringSeriesSummary(
+                  transaction: transaction,
+                  nextOccurrenceDate: null,
+                  latestActionableOccurrenceDate: null,
+                ),
+              )
+              .toList(growable: false);
+        } else {
+          final selected = currencies?.isNotEmpty == true
+              ? currencies!
+              : <String>[currency ?? 'USD'];
+          summaries =
+              ref
+                  .watch(
+                    recurringSeriesPageProvider(
+                      RecurringSeriesPageQuery(
+                        scope: RecurringReadScope(
+                          userId: userId,
+                          householdId: scope.householdId,
+                          currencies: selected,
+                        ),
+                      ),
+                    ),
+                  )
+                  .valueOrNull
+                  ?.items ??
+              const [];
+        }
 
-  final upcoming = <UpcomingRecurringTransaction>[];
-  for (final summary in summaries) {
-    final transaction = summary.transaction;
-    if (!transaction.isActive) continue;
-    final transactionCurrency = transaction.currency.toUpperCase();
-    if (currencies != null && !currencies.contains(transactionCurrency))
-      continue;
-    if (currencies == null &&
-        currency != null &&
-        currency.isNotEmpty &&
-        transactionCurrency != currency) continue;
-    final nextDate =
-        summary.nextOccurrenceDate ?? transaction.getNextOccurrence(userNow);
-    final daysUntil = nextDate.difference(today).inDays;
-    if (daysUntil < 0 || daysUntil > 3) continue;
-    upcoming.add(UpcomingRecurringTransaction(
-      transaction: transaction,
-      nextOccurrence: nextDate,
-      daysUntil: daysUntil,
-    ));
-  }
-  upcoming.sort((left, right) {
-    final byDate = left.nextOccurrence.compareTo(right.nextOccurrence);
-    return byDate != 0
-        ? byDate
-        : left.transaction.id.compareTo(right.transaction.id);
-  });
-  return upcoming.take(5).toList(growable: false);
-});
+        final upcoming = <UpcomingRecurringTransaction>[];
+        for (final summary in summaries) {
+          final transaction = summary.transaction;
+          if (!transaction.isActiveOn(today)) continue;
+          final transactionCurrency = transaction.currency.toUpperCase();
+          if (currencies != null && !currencies.contains(transactionCurrency)) {
+            continue;
+          }
+          if (currencies == null &&
+              currency != null &&
+              currency.isNotEmpty &&
+              transactionCurrency != currency) {
+            continue;
+          }
+          final nextDate =
+              summary.nextOccurrenceDate ??
+              transaction.getNextSkippableOccurrence(
+                DateTime(
+                  today.year,
+                  today.month,
+                  today.day - 1,
+                  23,
+                  59,
+                  59,
+                  999,
+                  999,
+                ),
+              );
+          if (nextDate == null || !transaction.isActiveOn(nextDate)) continue;
+          final daysUntil = nextDate.difference(today).inDays;
+          if (daysUntil < 0 || daysUntil > 3) continue;
+          upcoming.add(
+            UpcomingRecurringTransaction(
+              transaction: transaction,
+              nextOccurrence: nextDate,
+              daysUntil: daysUntil,
+            ),
+          );
+        }
+        upcoming.sort((left, right) {
+          final byDate = left.nextOccurrence.compareTo(right.nextOccurrence);
+          return byDate != 0
+              ? byDate
+              : left.transaction.id.compareTo(right.transaction.id);
+        });
+        return upcoming.take(5).toList(growable: false);
+      },
+    );
 
 final upcomingRecurringTransactionProvider =
-    Provider.family<UpcomingRecurringTransaction?, UpcomingRecurringScope>(
-        (ref, scope) {
-  final upcoming = ref.watch(upcomingRecurringTransactionsProvider(scope));
-  return upcoming.isEmpty ? null : upcoming.first;
-});
+    Provider.family<UpcomingRecurringTransaction?, UpcomingRecurringScope>((
+      ref,
+      scope,
+    ) {
+      final upcoming = ref.watch(upcomingRecurringTransactionsProvider(scope));
+      return upcoming.isEmpty ? null : upcoming.first;
+    });
 
 // ============================================================================
 // SAVE PROVIDER
 // ============================================================================
 
-final recurringTransactionSaveProvider = StateNotifierProvider<
-    RecurringTransactionSaveNotifier, AsyncValue<RecurringTransaction?>>((ref) {
-  return RecurringTransactionSaveNotifier(ref);
-});
+final recurringTransactionSaveProvider =
+    StateNotifierProvider<
+      RecurringTransactionSaveNotifier,
+      AsyncValue<RecurringTransaction?>
+    >((ref) {
+      return RecurringTransactionSaveNotifier(ref);
+    });
 
 class RecurringTransactionSaveNotifier
     extends StateNotifier<AsyncValue<RecurringTransaction?>> {
   final Ref ref;
 
   RecurringTransactionSaveNotifier(this.ref)
-      : super(const AsyncValue.data(null));
+    : super(const AsyncValue.data(null));
 
   bool get _isPreview => ref.read(previewModeProvider).isActive;
 
@@ -2484,6 +2709,8 @@ class RecurringTransactionSaveNotifier
 
   /// Save recurring expense
   Future<RecurringTransaction?> saveRecurringExpense({
+    bool isRecurringReminder = false,
+    int? occurrenceCount,
     required String userId,
     required double amount,
     required String category,
@@ -2531,6 +2758,11 @@ class RecurringTransactionSaveNotifier
         'frequency': frequency,
         'anchor_date': anchorDateYmd,
         if (endDateYmd != null) 'end_date': endDateYmd,
+        if (occurrenceCount != null) 'occurrence_count': occurrenceCount,
+        if (isRecurringReminder) ...{
+          'is_reminder': true,
+          'projection_enabled': false,
+        },
         if (dueTime != null) 'due_time': dueTime,
         if (interval != null) 'interval': interval,
         if (hasReminder == true &&
@@ -2565,8 +2797,9 @@ class RecurringTransactionSaveNotifier
       };
 
       if (householdId != null) {
-        final isPortfolio =
-            ref.read(householdScopeProvider).isPortfolioId(householdId);
+        final isPortfolio = ref
+            .read(householdScopeProvider)
+            .isPortfolioId(householdId);
         requestBody['householdId'] = householdId;
         requestBody['isPortfolio'] = isPortfolio;
 
@@ -2607,6 +2840,8 @@ class RecurringTransactionSaveNotifier
       }
 
       optimisticTransaction = _buildOptimisticRecurringTransaction(
+        isReminder: isRecurringReminder,
+        effectiveRule: RecurrenceRule.fromJson(recurrenceRule),
         userId: userId,
         type: 'expense',
         amount: amount,
@@ -2638,11 +2873,12 @@ class RecurringTransactionSaveNotifier
       ref
           .read(recurringTransactionsProvider(householdId).notifier)
           .addRecurring(optimisticTransaction);
-      lazyOptimisticHandle =
-          ref.read(recurringSeriesOptimisticProvider.notifier).upsert(
-                mutationId: mutationMetadata.clientMutationId,
-                transaction: optimisticTransaction,
-              );
+      lazyOptimisticHandle = ref
+          .read(recurringSeriesOptimisticProvider.notifier)
+          .upsert(
+            mutationId: mutationMetadata.clientMutationId,
+            transaction: optimisticTransaction,
+          );
       localDatabase = await _queueRecurringCreate(
         optimisticTransaction: optimisticTransaction,
         mutationMetadata: mutationMetadata,
@@ -2659,17 +2895,17 @@ class RecurringTransactionSaveNotifier
 
       if (response.data['success'] == true) {
         final expense = RecurringTransaction.fromJson(
-            response.data['data'] as Map<String, dynamic>);
+          response.data['data'] as Map<String, dynamic>,
+        );
         committedTransaction = expense;
         backendCommitted = true;
         ref
             .read(recurringTransactionsProvider(householdId).notifier)
             .replaceRecurring(optimisticTransaction.id, expense);
         final lazyHandle = lazyOptimisticHandle;
-        ref.read(recurringSeriesOptimisticProvider.notifier).commit(
-              lazyHandle,
-              canonicalTransaction: expense,
-            );
+        ref
+            .read(recurringSeriesOptimisticProvider.notifier)
+            .commit(lazyHandle, canonicalTransaction: expense);
         ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
         await localDatabase?.replaceOptimisticTransaction(
           optimisticId: optimisticTransaction.id,
@@ -2700,10 +2936,7 @@ class RecurringTransactionSaveNotifier
           response.data,
           fallback: 'Failed to save recurring expense',
         );
-        state = AsyncValue.error(
-          errorPayload,
-          StackTrace.current,
-        );
+        state = AsyncValue.error(errorPayload, StackTrace.current);
         return null;
       }
     } catch (e, st) {
@@ -2759,6 +2992,8 @@ class RecurringTransactionSaveNotifier
 
   /// Save recurring income
   Future<RecurringTransaction?> saveRecurringIncome({
+    bool isRecurringReminder = false,
+    int? occurrenceCount,
     required String userId,
     required double amount,
     required String category,
@@ -2807,6 +3042,11 @@ class RecurringTransactionSaveNotifier
         'frequency': frequency,
         'anchor_date': anchorDateYmd,
         if (endDateYmd != null) 'end_date': endDateYmd,
+        if (occurrenceCount != null) 'occurrence_count': occurrenceCount,
+        if (isRecurringReminder) ...{
+          'is_reminder': true,
+          'projection_enabled': false,
+        },
         if (dueTime != null) 'due_time': dueTime,
         if (interval != null) 'interval': interval,
         if (hasReminder == true &&
@@ -2820,6 +3060,8 @@ class RecurringTransactionSaveNotifier
       };
 
       optimisticTransaction = _buildOptimisticRecurringTransaction(
+        isReminder: isRecurringReminder,
+        effectiveRule: RecurrenceRule.fromJson(recurrenceRule),
         userId: userId,
         type: 'income',
         amount: amount,
@@ -2851,11 +3093,12 @@ class RecurringTransactionSaveNotifier
       ref
           .read(recurringTransactionsProvider(householdId).notifier)
           .addRecurring(optimisticTransaction);
-      lazyOptimisticHandle =
-          ref.read(recurringSeriesOptimisticProvider.notifier).upsert(
-                mutationId: mutationMetadata.clientMutationId,
-                transaction: optimisticTransaction,
-              );
+      lazyOptimisticHandle = ref
+          .read(recurringSeriesOptimisticProvider.notifier)
+          .upsert(
+            mutationId: mutationMetadata.clientMutationId,
+            transaction: optimisticTransaction,
+          );
 
       final requestBody = <String, dynamic>{
         ...mutationMetadata.toRequestJson(),
@@ -2877,15 +3120,17 @@ class RecurringTransactionSaveNotifier
         'privacyScope': privacyScope,
         if (householdId != null) 'householdId': householdId,
         if (householdId != null)
-          'isPortfolio':
-              ref.read(householdScopeProvider).isPortfolioId(householdId),
+          'isPortfolio': ref
+              .read(householdScopeProvider)
+              .isPortfolioId(householdId),
         'isRecurring': true,
         'recurrence_rule': recurrenceRule,
         'accountId': accountId,
       };
       if (householdId != null) {
-        final isPortfolio =
-            ref.read(householdScopeProvider).isPortfolioId(householdId);
+        final isPortfolio = ref
+            .read(householdScopeProvider)
+            .isPortfolioId(householdId);
         if (!isPortfolio &&
             customSplitType != null &&
             customSplits != null &&
@@ -2933,17 +3178,17 @@ class RecurringTransactionSaveNotifier
 
       if (response.data['success'] == true) {
         final income = RecurringTransaction.fromJson(
-            response.data['data'] as Map<String, dynamic>);
+          response.data['data'] as Map<String, dynamic>,
+        );
         committedTransaction = income;
         backendCommitted = true;
         ref
             .read(recurringTransactionsProvider(householdId).notifier)
             .replaceRecurring(optimisticTransaction.id, income);
         final lazyHandle = lazyOptimisticHandle;
-        ref.read(recurringSeriesOptimisticProvider.notifier).commit(
-              lazyHandle,
-              canonicalTransaction: income,
-            );
+        ref
+            .read(recurringSeriesOptimisticProvider.notifier)
+            .commit(lazyHandle, canonicalTransaction: income);
         ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
         await localDatabase?.replaceOptimisticTransaction(
           optimisticId: optimisticTransaction.id,
@@ -2973,10 +3218,7 @@ class RecurringTransactionSaveNotifier
           response.data,
           fallback: 'Failed to save recurring income',
         );
-        state = AsyncValue.error(
-          errorPayload,
-          StackTrace.current,
-        );
+        state = AsyncValue.error(errorPayload, StackTrace.current);
         return null;
       }
     } catch (e, st) {
@@ -3116,26 +3358,27 @@ class RecurringTransactionSaveNotifier
   }) async {
     if (_guardPreviewWrites()) return null;
 
-    final result =
-        await ref.read(recurringOccurrenceConfirmationProvider).confirm(
-              RecurringOccurrenceConfirmationCommand(
-                userId: userId,
-                recurringTransaction: recurringSeries,
-                scheduledOccurrenceDate: occurrenceDate,
-                paidDate: date,
-                amountCents: (amount * 100).round(),
-                accountId: accountId,
-                merchant: merchant,
-                description: description,
-                customSplits: customSplits,
-                payerUserId: payerUserId,
-                functionName: 'save-recurring-occurrence-override',
-                allowUnassignedAccount: true,
-                category: category,
-                currency: currency,
-                source: source,
-              ),
-            );
+    final result = await ref
+        .read(recurringOccurrenceConfirmationProvider)
+        .confirm(
+          RecurringOccurrenceConfirmationCommand(
+            userId: userId,
+            recurringTransaction: recurringSeries,
+            scheduledOccurrenceDate: occurrenceDate,
+            paidDate: date,
+            amountCents: (amount * 100).round(),
+            accountId: accountId,
+            merchant: merchant,
+            description: description,
+            customSplits: customSplits,
+            payerUserId: payerUserId,
+            functionName: 'save-recurring-occurrence-override',
+            allowUnassignedAccount: true,
+            category: category,
+            currency: currency,
+            source: source,
+          ),
+        );
     if (!result.isQueued) return null;
 
     return recurringSeries.copyWith(
@@ -3188,6 +3431,10 @@ class RecurringTransactionSaveNotifier
 
   /// Update recurring expense
   Future<RecurringTransaction?> updateRecurringExpense({
+    int? occurrenceCount,
+    // Null keeps the series type; a value different from it converts.
+    bool? isRecurringReminder,
+    RecurringTransaction? originalTransaction,
     required String userId,
     required String expenseId,
     required double amount,
@@ -3223,12 +3470,14 @@ class RecurringTransactionSaveNotifier
     state = const AsyncValue.loading();
 
     final originalScopeKey = previousHouseholdId;
-    final originalExpense = ref
-        .read(recurringTransactionsProvider(originalScopeKey))
-        .data
-        .valueOrNull
-        ?.where((transaction) => transaction.id == expenseId)
-        .firstOrNull;
+    final originalExpense =
+        ref
+            .read(recurringTransactionsProvider(originalScopeKey))
+            .data
+            .valueOrNull
+            ?.where((transaction) => transaction.id == expenseId)
+            .firstOrNull ??
+        originalTransaction;
     MonekoDatabase? localDatabase;
     TransactionMutationMetadata? mutationMetadata;
     RecurringTransaction? committedTransaction;
@@ -3267,12 +3516,31 @@ class RecurringTransactionSaveNotifier
       final anchorDateYmd = _buildAnchorDateYmd(startDate);
       final endDateYmd = _buildEndDateYmd(endDate);
 
+      // Server-owned keys (stopped_at, has_dated_terms, replaces_series_id)
+      // are preserved by the server when omitted. is_reminder is sent only
+      // when the user changed the type: an explicit value converts the series
+      // from the server's due cutoff onward, and an omitted one keeps the
+      // server's current type, so a stale editor cannot undo a conversion
+      // made elsewhere.
+      final isReminder =
+          isRecurringReminder ??
+          originalExpense?.recurrenceRule?.isReminder == true;
       final recurrenceRule = <String, dynamic>{
         'frequency': frequency,
         'anchor_date': anchorDateYmd,
-        'projection_enabled':
-            originalExpense?.recurrenceRule?.projectionEnabled ?? true,
+        'projection_enabled': isReminder
+            ? false
+            : originalExpense?.recurrenceRule?.isReminder == true ||
+                  (originalExpense?.recurrenceRule?.projectionEnabled ?? true),
+        if (isRecurringReminder != null) 'is_reminder': isRecurringReminder,
+        if (originalExpense?.recurrenceRule?.excludedDates case final dates?)
+          if (dates.isNotEmpty)
+            'excluded_dates': dates.map(formatDateOnlyYmd).toList(),
         if (endDateYmd != null) 'end_date': endDateYmd,
+        // An explicit null removes a stored occurrence limit.
+        if (occurrenceCount != null ||
+            originalExpense?.recurrenceRule?.occurrenceCount != null)
+          'occurrence_count': occurrenceCount,
         if (dueTime ?? originalExpense?.recurrenceRule?.dueTime
             case final value?)
           'due_time': value,
@@ -3381,42 +3649,49 @@ class RecurringTransactionSaveNotifier
       if (requestBody.containsKey('customSplits')) {}
       if (requestBody.containsKey('splitUpdate')) {}
 
-      final optimisticExpense = _buildOptimisticRecurringTransaction(
-        userId: userId,
-        type: 'expense',
-        amount: amount,
-        category: category,
-        currency: currency,
-        startDate: startDate,
-        frequency: frequency,
-        endDate: endDate,
-        dueTime: dueTime ?? originalExpense?.recurrenceRule?.dueTime,
-        interval: interval,
-        description: description,
-        merchant: merchant,
-        merchantId: merchantId,
-        merchantDomain: merchantDomain,
-        merchantStructuredName: merchantStructuredName,
-        hasReminder: hasReminder,
-        reminderValue: reminderValue,
-        reminderUnit: reminderUnit,
-        projectionEnabled:
-            originalExpense?.recurrenceRule?.projectionEnabled ?? true,
-        ownerType: ownerType,
-        privacyScope: privacyScope,
-        householdId: householdId,
-        payerUserId: payerUserId,
-        accountId: accountId,
-      ).copyWith(
-        id: expenseId,
-        providerRecurring: originalExpense?.providerRecurring ?? false,
-      );
-      lazyOptimisticHandle =
-          ref.read(recurringSeriesOptimisticProvider.notifier).upsert(
-                mutationId: mutationMetadata.clientMutationId,
-                transaction: optimisticExpense,
-                sourceHouseholdId: originalScopeKey,
-              );
+      final optimisticExpense =
+          _buildOptimisticRecurringTransaction(
+            effectiveRule: optimisticRecurringSeriesRule(
+              original: originalExpense,
+              rule: recurrenceRule,
+              now: DateTime.now(),
+            ),
+            userId: userId,
+            type: 'expense',
+            amount: amount,
+            category: category,
+            currency: currency,
+            startDate: startDate,
+            frequency: frequency,
+            endDate: endDate,
+            dueTime: dueTime ?? originalExpense?.recurrenceRule?.dueTime,
+            interval: interval,
+            description: description,
+            merchant: merchant,
+            merchantId: merchantId,
+            merchantDomain: merchantDomain,
+            merchantStructuredName: merchantStructuredName,
+            hasReminder: hasReminder,
+            reminderValue: reminderValue,
+            reminderUnit: reminderUnit,
+            projectionEnabled:
+                originalExpense?.recurrenceRule?.projectionEnabled ?? true,
+            ownerType: ownerType,
+            privacyScope: privacyScope,
+            householdId: householdId,
+            payerUserId: payerUserId,
+            accountId: accountId,
+          ).copyWith(
+            id: expenseId,
+            providerRecurring: originalExpense?.providerRecurring ?? false,
+          );
+      lazyOptimisticHandle = ref
+          .read(recurringSeriesOptimisticProvider.notifier)
+          .upsert(
+            mutationId: mutationMetadata.clientMutationId,
+            transaction: optimisticExpense,
+            sourceHouseholdId: originalScopeKey,
+          );
       try {
         if (originalScopeKey != householdId) {
           ref
@@ -3430,10 +3705,14 @@ class RecurringTransactionSaveNotifier
           final database = await ref.read(localDatabaseProvider.future);
           localDatabase = database;
           await database.writeOptimisticTransactionUpdate(
-            originalEntry:
-                _expenseEntryFromRecurringTransaction(originalExpense, userId),
+            originalEntry: _expenseEntryFromRecurringTransaction(
+              originalExpense,
+              userId,
+            ),
             updatedEntry: _expenseEntryFromRecurringTransaction(
-                optimisticExpense, userId),
+              optimisticExpense,
+              userId,
+            ),
             clientMutationId: mutationMetadata.clientMutationId,
             payload: {
               ...mutationMetadata.toRequestJson(),
@@ -3464,14 +3743,14 @@ class RecurringTransactionSaveNotifier
 
       if (response.data['success'] == true) {
         final updatedExpense = RecurringTransaction.fromJson(
-            response.data['data'] as Map<String, dynamic>);
+          response.data['data'] as Map<String, dynamic>,
+        );
         committedTransaction = updatedExpense;
         backendCommitted = true;
         final lazyHandle = lazyOptimisticHandle;
-        ref.read(recurringSeriesOptimisticProvider.notifier).commit(
-              lazyHandle,
-              canonicalTransaction: updatedExpense,
-            );
+        ref
+            .read(recurringSeriesOptimisticProvider.notifier)
+            .commit(lazyHandle, canonicalTransaction: updatedExpense);
         ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
         await localDatabase?.markOptimisticTransactionUpdateSynced(
           entry: _expenseEntryFromRecurringTransaction(updatedExpense, userId),
@@ -3497,8 +3776,10 @@ class RecurringTransactionSaveNotifier
       } else {
         if (localDatabase != null && originalExpense != null) {
           await localDatabase.rollbackOptimisticTransactionUpdate(
-            originalEntry:
-                _expenseEntryFromRecurringTransaction(originalExpense, userId),
+            originalEntry: _expenseEntryFromRecurringTransaction(
+              originalExpense,
+              userId,
+            ),
             clientMutationId: mutationMetadata.clientMutationId,
             error: response.data,
           );
@@ -3508,19 +3789,18 @@ class RecurringTransactionSaveNotifier
           response.data,
           fallback: 'Failed to update recurring expense',
         );
-        state = AsyncValue.error(
-          errorPayload,
-          StackTrace.current,
-        );
+        state = AsyncValue.error(errorPayload, StackTrace.current);
         return null;
       }
     } catch (e, st) {
       if (backendCommitted && committedTransaction != null) {
         try {
           ref
-              .read(recurringTransactionsProvider(
-                      committedTransaction.householdId)
-                  .notifier)
+              .read(
+                recurringTransactionsProvider(
+                  committedTransaction.householdId,
+                ).notifier,
+              )
               .updateRecurring(committedTransaction);
           ref.invalidate(pocketsProvider);
           ref.invalidate(currencyTransactionCountsProvider);
@@ -3546,8 +3826,10 @@ class RecurringTransactionSaveNotifier
           originalExpense != null &&
           mutationMetadata != null) {
         await localDatabase.rollbackOptimisticTransactionUpdate(
-          originalEntry:
-              _expenseEntryFromRecurringTransaction(originalExpense, userId),
+          originalEntry: _expenseEntryFromRecurringTransaction(
+            originalExpense,
+            userId,
+          ),
           clientMutationId: mutationMetadata.clientMutationId,
           error: e,
         );
@@ -3560,6 +3842,10 @@ class RecurringTransactionSaveNotifier
 
   /// Update recurring income
   Future<RecurringTransaction?> updateRecurringIncome({
+    int? occurrenceCount,
+    // Null keeps the series type; a value different from it converts.
+    bool? isRecurringReminder,
+    RecurringTransaction? originalTransaction,
     required String userId,
     required String expenseId,
     required double amount,
@@ -3596,12 +3882,14 @@ class RecurringTransactionSaveNotifier
     state = const AsyncValue.loading();
 
     final originalScopeKey = previousHouseholdId;
-    final originalIncome = ref
-        .read(recurringTransactionsProvider(originalScopeKey))
-        .data
-        .valueOrNull
-        ?.where((transaction) => transaction.id == expenseId)
-        .firstOrNull;
+    final originalIncome =
+        ref
+            .read(recurringTransactionsProvider(originalScopeKey))
+            .data
+            .valueOrNull
+            ?.where((transaction) => transaction.id == expenseId)
+            .firstOrNull ??
+        originalTransaction;
     MonekoDatabase? localDatabase;
     TransactionMutationMetadata? mutationMetadata;
     RecurringTransaction? committedTransaction;
@@ -3639,12 +3927,31 @@ class RecurringTransactionSaveNotifier
       final anchorDateYmd = _buildAnchorDateYmd(startDate);
       final endDateYmd = _buildEndDateYmd(endDate);
 
+      // Server-owned keys (stopped_at, has_dated_terms, replaces_series_id)
+      // are preserved by the server when omitted. is_reminder is sent only
+      // when the user changed the type: an explicit value converts the series
+      // from the server's due cutoff onward, and an omitted one keeps the
+      // server's current type, so a stale editor cannot undo a conversion
+      // made elsewhere.
+      final isReminder =
+          isRecurringReminder ??
+          originalIncome?.recurrenceRule?.isReminder == true;
       final recurrenceRule = <String, dynamic>{
         'frequency': frequency,
         'anchor_date': anchorDateYmd,
-        'projection_enabled':
-            originalIncome?.recurrenceRule?.projectionEnabled ?? true,
+        'projection_enabled': isReminder
+            ? false
+            : originalIncome?.recurrenceRule?.isReminder == true ||
+                  (originalIncome?.recurrenceRule?.projectionEnabled ?? true),
+        if (isRecurringReminder != null) 'is_reminder': isRecurringReminder,
+        if (originalIncome?.recurrenceRule?.excludedDates case final dates?)
+          if (dates.isNotEmpty)
+            'excluded_dates': dates.map(formatDateOnlyYmd).toList(),
         if (endDateYmd != null) 'end_date': endDateYmd,
+        // An explicit null removes a stored occurrence limit.
+        if (occurrenceCount != null ||
+            originalIncome?.recurrenceRule?.occurrenceCount != null)
+          'occurrence_count': occurrenceCount,
         if (dueTime ?? originalIncome?.recurrenceRule?.dueTime
             case final value?)
           'due_time': value,
@@ -3671,60 +3978,68 @@ class RecurringTransactionSaveNotifier
       };
       updatesIncome['raw_text'] =
           description != null && description.trim().isNotEmpty
-              ? description.trim()
-              : null;
+          ? description.trim()
+          : null;
       updatesIncome['merchant'] = merchant != null && merchant.trim().isNotEmpty
           ? merchant.trim()
           : null;
       updatesIncome['merchant_id'] = merchantId;
       updatesIncome['merchant_structured_name'] = merchantStructuredName;
-      updatesIncome['source'] =
-          source != null && source.trim().isNotEmpty ? source.trim() : null;
+      updatesIncome['source'] = source != null && source.trim().isNotEmpty
+          ? source.trim()
+          : null;
       if (householdId != null && payerUserId?.isNotEmpty == true) {
         updatesIncome['payer_user_id'] = payerUserId;
       }
 
-      final optimisticIncome = _buildOptimisticRecurringTransaction(
-        userId: userId,
-        type: 'income',
-        amount: amount,
-        category: category,
-        currency: currency,
-        startDate: startDate,
-        frequency: frequency,
-        endDate: endDate,
-        dueTime: dueTime ?? originalIncome?.recurrenceRule?.dueTime,
-        interval: interval,
-        description: description,
-        merchant: merchant,
-        merchantId: merchantId,
-        merchantDomain: merchantDomain,
-        merchantStructuredName: merchantStructuredName,
-        source: source,
-        hasReminder: hasReminder,
-        reminderValue: reminderValue,
-        reminderUnit: reminderUnit,
-        projectionEnabled:
-            originalIncome?.recurrenceRule?.projectionEnabled ?? true,
-        ownerType: ownerType,
-        privacyScope: privacyScope,
-        householdId: householdId,
-        payerUserId: payerUserId,
-        accountId: accountId,
-      ).copyWith(
-        id: expenseId,
-        providerRecurring: originalIncome?.providerRecurring ?? false,
-      );
+      final optimisticIncome =
+          _buildOptimisticRecurringTransaction(
+            effectiveRule: optimisticRecurringSeriesRule(
+              original: originalIncome,
+              rule: recurrenceRule,
+              now: DateTime.now(),
+            ),
+            userId: userId,
+            type: 'income',
+            amount: amount,
+            category: category,
+            currency: currency,
+            startDate: startDate,
+            frequency: frequency,
+            endDate: endDate,
+            dueTime: dueTime ?? originalIncome?.recurrenceRule?.dueTime,
+            interval: interval,
+            description: description,
+            merchant: merchant,
+            merchantId: merchantId,
+            merchantDomain: merchantDomain,
+            merchantStructuredName: merchantStructuredName,
+            source: source,
+            hasReminder: hasReminder,
+            reminderValue: reminderValue,
+            reminderUnit: reminderUnit,
+            projectionEnabled:
+                originalIncome?.recurrenceRule?.projectionEnabled ?? true,
+            ownerType: ownerType,
+            privacyScope: privacyScope,
+            householdId: householdId,
+            payerUserId: payerUserId,
+            accountId: accountId,
+          ).copyWith(
+            id: expenseId,
+            providerRecurring: originalIncome?.providerRecurring ?? false,
+          );
       mutationMetadata = buildTransactionMutationMetadataForRecord(
         clientRecordId: expenseId,
         operation: 'update_recurring_income',
       );
-      lazyOptimisticHandle =
-          ref.read(recurringSeriesOptimisticProvider.notifier).upsert(
-                mutationId: mutationMetadata.clientMutationId,
-                transaction: optimisticIncome,
-                sourceHouseholdId: originalScopeKey,
-              );
+      lazyOptimisticHandle = ref
+          .read(recurringSeriesOptimisticProvider.notifier)
+          .upsert(
+            mutationId: mutationMetadata.clientMutationId,
+            transaction: optimisticIncome,
+            sourceHouseholdId: originalScopeKey,
+          );
       final requestBody = <String, dynamic>{
         ...mutationMetadata.toRequestJson(),
         'userId': userId,
@@ -3740,9 +4055,7 @@ class RecurringTransactionSaveNotifier
         final splitsPayload = {
           'splitType': customSplitType.name,
           'memberSplits': customSplits.map((split) {
-            final memberData = <String, dynamic>{
-              'userId': split.member.userId,
-            };
+            final memberData = <String, dynamic>{'userId': split.member.userId};
             switch (customSplitType) {
               case SplitType.amount:
                 memberData['amount'] = split.amount;
@@ -3784,10 +4097,14 @@ class RecurringTransactionSaveNotifier
           final database = await ref.read(localDatabaseProvider.future);
           localDatabase = database;
           await database.writeOptimisticTransactionUpdate(
-            originalEntry:
-                _expenseEntryFromRecurringTransaction(originalIncome, userId),
-            updatedEntry:
-                _expenseEntryFromRecurringTransaction(optimisticIncome, userId),
+            originalEntry: _expenseEntryFromRecurringTransaction(
+              originalIncome,
+              userId,
+            ),
+            updatedEntry: _expenseEntryFromRecurringTransaction(
+              optimisticIncome,
+              userId,
+            ),
             clientMutationId: mutationMetadata.clientMutationId,
             payload: {
               ...mutationMetadata.toRequestJson(),
@@ -3818,14 +4135,14 @@ class RecurringTransactionSaveNotifier
 
       if (response.data['success'] == true) {
         final updatedIncome = RecurringTransaction.fromJson(
-            response.data['data'] as Map<String, dynamic>);
+          response.data['data'] as Map<String, dynamic>,
+        );
         committedTransaction = updatedIncome;
         backendCommitted = true;
         final lazyHandle = lazyOptimisticHandle;
-        ref.read(recurringSeriesOptimisticProvider.notifier).commit(
-              lazyHandle,
-              canonicalTransaction: updatedIncome,
-            );
+        ref
+            .read(recurringSeriesOptimisticProvider.notifier)
+            .commit(lazyHandle, canonicalTransaction: updatedIncome);
         ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
         await localDatabase?.markOptimisticTransactionUpdateSynced(
           entry: _expenseEntryFromRecurringTransaction(updatedIncome, userId),
@@ -3833,8 +4150,9 @@ class RecurringTransactionSaveNotifier
         );
         state = AsyncValue.data(updatedIncome);
         ref
-            .read(recurringTransactionsProvider(updatedIncome.householdId)
-                .notifier)
+            .read(
+              recurringTransactionsProvider(updatedIncome.householdId).notifier,
+            )
             .updateRecurring(updatedIncome);
 
         // Force refresh the list provider to show the updated transaction
@@ -3844,8 +4162,10 @@ class RecurringTransactionSaveNotifier
       } else {
         if (localDatabase != null && originalIncome != null) {
           await localDatabase.rollbackOptimisticTransactionUpdate(
-            originalEntry:
-                _expenseEntryFromRecurringTransaction(originalIncome, userId),
+            originalEntry: _expenseEntryFromRecurringTransaction(
+              originalIncome,
+              userId,
+            ),
             clientMutationId: mutationMetadata.clientMutationId,
             error: response.data,
           );
@@ -3855,10 +4175,7 @@ class RecurringTransactionSaveNotifier
           response.data,
           fallback: 'Failed to update recurring income',
         );
-        state = AsyncValue.error(
-          errorPayload,
-          StackTrace.current,
-        );
+        state = AsyncValue.error(errorPayload, StackTrace.current);
         return null;
       }
     } catch (e, st) {
@@ -3891,8 +4208,10 @@ class RecurringTransactionSaveNotifier
           originalIncome != null &&
           mutationMetadata != null) {
         await localDatabase.rollbackOptimisticTransactionUpdate(
-          originalEntry:
-              _expenseEntryFromRecurringTransaction(originalIncome, userId),
+          originalEntry: _expenseEntryFromRecurringTransaction(
+            originalIncome,
+            userId,
+          ),
           clientMutationId: mutationMetadata.clientMutationId,
           error: e,
         );
@@ -3923,10 +4242,7 @@ class RecurringTransactionSaveNotifier
       };
     }
 
-    return {
-      'error': fallback,
-      'code': 'SERVER_ERROR',
-    };
+    return {'error': fallback, 'code': 'SERVER_ERROR'};
   }
 
   Future<MonekoDatabase?> _queueRecurringCreate({
@@ -3979,4 +4295,70 @@ void _showPreviewToast() {
     ctx,
     'Preview mode is read-only. Create an account to save recurring changes.',
   );
+}
+
+/// Local projection of an edited series until the server reconciles it. A
+/// conversion keeps the slots already due on the previous terms, mirroring the
+/// boundary the server records at the owner's due cutoff.
+@visibleForTesting
+RecurrenceRule optimisticRecurringSeriesRule({
+  required RecurringTransaction? original,
+  required Map<String, dynamic> rule,
+  required DateTime now,
+}) {
+  final previous = original?.recurrenceRule;
+  final terms = [...?previous?.effectiveTerms];
+  // An omitted is_reminder keeps the current type.
+  if (original != null &&
+      previous != null &&
+      rule.containsKey('is_reminder') &&
+      previous.isReminder != (rule['is_reminder'] == true)) {
+    final dueTime = previous.dueTime?.split(':');
+    final dueMinutes = dueTime == null || dueTime.length < 2
+        ? 0
+        : (int.tryParse(dueTime[0]) ?? 0) * 60 +
+              (int.tryParse(dueTime[1]) ?? 0);
+    final cutoff = DateTime(
+      now.year,
+      now.month,
+      now.day - (now.hour * 60 + now.minute < dueMinutes ? 1 : 0),
+    );
+    final through = previous.latestSlotOnOrBefore(cutoff);
+    final lastBoundary = terms.isEmpty ? null : terms.last.throughDate;
+    if (through != null &&
+        (lastBoundary == null || through.isAfter(lastBoundary))) {
+      terms.add(
+        RecurringEffectiveTerms(
+          throughDate: through,
+          amountCents: (original.amount * 100).round(),
+          currency: original.currency,
+          category: original.category,
+          accountId: original.accountId,
+          description: original.description,
+          analyticsClass: original.analyticsClass,
+          analyticsIsFinal: original.analyticsIsFinal,
+          analyticsSpendingMultiplier: original.analyticsSpendingMultiplier,
+          analyticsCountsTowardIncome: original.analyticsCountsTowardIncome,
+          rule: RecurrenceRule.fromJson(
+            previous.toJson()
+              ..remove('effective_terms')
+              ..remove('has_dated_terms'),
+          ),
+        ),
+      );
+    }
+  }
+  return RecurrenceRule.fromJson({
+    ...rule,
+    if (previous?.isReminder == true && !rule.containsKey('is_reminder'))
+      'is_reminder': true,
+    if (previous?.stoppedAt case final stopped?)
+      'stopped_at': stopped.toUtc().toIso8601String(),
+    if (previous?.occurrenceCount != null &&
+        !rule.containsKey('occurrence_count'))
+      'occurrence_count': previous!.occurrenceCount,
+    if (terms.isNotEmpty) 'has_dated_terms': true,
+    if (terms.isNotEmpty)
+      'effective_terms': terms.map((term) => term.toJson()).toList(),
+  });
 }

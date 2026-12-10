@@ -31,42 +31,23 @@ List<DateTime> getOccurrencesList(
   final interval = rule.interval ?? 1;
   final effectiveInterval = interval <= 0 ? 1 : interval;
   final dates = <DateTime>[];
-  var current = DateTime(
-    rule.anchorDate.year,
-    rule.anchorDate.month,
-    rule.anchorDate.day,
-  );
-  final endLimit = userNow.add(const Duration(days: 90));
-
-  for (var i = 0; i < 50; i++) {
-    if (rule.endDate != null && current.isAfter(rule.endDate!)) break;
-
-    final isExcluded = rule.excludedDates.any((date) =>
-        date.year == current.year &&
-        date.month == current.month &&
-        date.day == current.day);
-    if (!isExcluded) dates.add(current);
-
-    current = switch (rule.frequency) {
-      'daily' => current.add(Duration(days: effectiveInterval)),
-      'weekly' => current.add(Duration(days: 7 * effectiveInterval)),
-      'biweekly' => current.add(Duration(days: 14 * effectiveInterval)),
-      'monthly' => DateTime(
-          current.year,
-          current.month + effectiveInterval,
-          current.day,
-        ),
-      'yearly' => DateTime(
-          current.year + effectiveInterval,
-          current.month,
-          current.day,
-        ),
-      _ => current.add(const Duration(days: 30)),
-    };
-    if (current.isAfter(endLimit)) break;
+  final endLimit = DateTime(userNow.year, userNow.month, userNow.day + 90);
+  final excluded = rule.excludedDates.map(formatDateOnlyYmd).toSet();
+  for (var ordinal = 1; ordinal <= 50; ordinal++) {
+    if (rule.occurrenceCount != null && ordinal > rule.occurrenceCount!) break;
+    final date = RecurrenceRule.finalSlotDate(
+      rule.anchorDate,
+      rule.frequency,
+      effectiveInterval,
+      ordinal,
+    );
+    if (date == null ||
+        date.isAfter(endLimit) ||
+        (rule.endDate != null && date.isAfter(rule.endDate!))) {
+      break;
+    }
+    if (!excluded.contains(formatDateOnlyYmd(date))) dates.add(date);
   }
-
-  dates.sort();
   return dates;
 }
 
@@ -145,9 +126,13 @@ bool canSubmitRecurringOccurrenceConfirmationAt({
 }) {
   if (!transaction.isManuallyConfirmable) return false;
   final userToday = DateTime(userNow.year, userNow.month, userNow.day);
-  final normalizedPaidDate =
-      DateTime(paidDate.year, paidDate.month, paidDate.day);
-  final isNextFutureOccurrence = allowNextPreconfirmation &&
+  final normalizedPaidDate = DateTime(
+    paidDate.year,
+    paidDate.month,
+    paidDate.day,
+  );
+  final isNextFutureOccurrence =
+      allowNextPreconfirmation &&
       isNextFutureRecurringOccurrence(
         transaction: transaction,
         scheduledOccurrenceDate: scheduledOccurrenceDate,
@@ -156,5 +141,8 @@ bool canSubmitRecurringOccurrenceConfirmationAt({
   return (isNextFutureOccurrence || !normalizedPaidDate.isAfter(userToday)) &&
       (isNextFutureOccurrence ||
           canConfirmOccurrenceAt(
-              transaction, scheduledOccurrenceDate, userNow));
+            transaction,
+            scheduledOccurrenceDate,
+            userNow,
+          ));
 }

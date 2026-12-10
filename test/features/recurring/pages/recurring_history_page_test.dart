@@ -1,6 +1,14 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/core/utils/currency_rate_provider.dart';
+import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/analytics_data.dart';
 import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
@@ -30,14 +38,16 @@ class _TestHistoryNotifier extends RecurringOccurrenceHistoryNotifier {
   @override
   Future<RecurringOccurrenceHistoryState> build(
     RecurringOccurrenceHistoryQuery arg,
-  ) async =>
-      historyState;
+  ) async => historyState;
 }
 
 RecurringOccurrenceSummary _occurrence({
   required String id,
   required DateTime date,
   required String status,
+  String currency = 'USD',
+  int amountCents = 10000,
+  String? completionNotes,
 }) {
   final isConfirmed = status == 'confirmed';
   return RecurringOccurrenceSummary(
@@ -48,95 +58,153 @@ RecurringOccurrenceSummary _occurrence({
     confirmationSource: isConfirmed ? 'user' : null,
     actualTransactionId: isConfirmed ? 'transaction-$id' : null,
     paidDate: isConfirmed ? date : null,
-    amountCents: isConfirmed ? 10000 : null,
-    currency: isConfirmed ? 'USD' : null,
+    amountCents: isConfirmed ? amountCents : null,
+    currency: isConfirmed ? currency : null,
     confirmedAt: isConfirmed ? date : null,
     confirmedByUserId: isConfirmed ? 'user-1' : null,
     createdAt: date,
     updatedAt: date,
+    completionNotes: completionNotes,
+    completionDate: completionNotes == null ? null : date,
   );
 }
 
 void main() {
   for (final providerGenerated in [false, true]) {
     testWidgets(
-        'history providerGenerated=$providerGenerated preserves history and confirmation eligibility',
-        (tester) async {
-      tester.view.physicalSize = const Size(430, 1000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final nextOccurrence = today.add(const Duration(days: 30));
-      final historyState = RecurringOccurrenceHistoryState(
-        items: [
-          _occurrence(
-            id: 'skipped-1',
-            date: today.subtract(const Duration(days: 30)),
-            status: 'skipped',
+      'history preserves native rows and converts the total (providerGenerated=$providerGenerated)',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final database = MonekoDatabase.inMemory();
+        addTearDown(database.close);
+        final drainer = MobileOutboxDrainer(
+          () async => SyncCoordinator(
+            database: database,
+            maxAttempts: 1,
+            dispatchMutation: (_) async => throw Exception('offline'),
           ),
-          _occurrence(
-            id: 'confirmed-1',
-            date: today.subtract(const Duration(days: 60)),
-            status: 'confirmed',
-          ),
-        ],
-        hasMore: false,
-        nextCursor: null,
-      );
-      final transaction = RecurringTransaction(
-        id: 'recurring-1',
-        userId: 'user-1',
-        date: today.subtract(const Duration(days: 60)),
-        category: 'housing',
-        description: 'Rent',
-        amount: 100,
-        currency: 'USD',
-        ownerType: 'me',
-        privacyScope: 'full',
-        recurrenceRule: RecurrenceRule(
-          frequency: 'monthly',
-          anchorDate: today.subtract(const Duration(days: 60)),
-          projectionEnabled: false,
-        ),
-        type: 'expense',
-        attachments: const [],
-        createdAt: today.subtract(const Duration(days: 90)),
-        serverNextOccurrenceDate: nextOccurrence,
-        serverLatestActionableOccurrenceDate: nextOccurrence,
-      );
+        );
+        addTearDown(drainer.dispose);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            authProvider.overrideWith(_TestAuth.new),
-            analyticsProvider.overrideWith(_TestAnalyticsNotifier.new),
-            recurringOccurrenceHistoryProvider.overrideWith(
-              () => _TestHistoryNotifier(historyState),
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+        final nextOccurrence = today.add(const Duration(days: 30));
+        final historyState = RecurringOccurrenceHistoryState(
+          items: [
+            _occurrence(
+              id: 'skipped-1',
+              date: today.subtract(const Duration(days: 30)),
+              status: 'skipped',
+            ),
+            _occurrence(
+              id: 'confirmed-1',
+              date: today.subtract(const Duration(days: 60)),
+              status: 'confirmed',
+              currency: 'EUR',
+              amountCents: 7500,
+            ),
+            _occurrence(
+              id: 'reminder-1',
+              date: today.subtract(const Duration(days: 45)),
+              status: 'completed_no_transaction',
+              completionNotes: 'Meter reading sent',
             ),
           ],
-          child: MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: RecurringHistoryPage(
-                transaction: RecurringTransaction.fromJson({
-              ...transaction.toJson(),
-              if (providerGenerated)
-                'provider_fields': {'source': 'plaid_recurring_template'},
-            })),
+          hasMore: false,
+          nextCursor: null,
+        );
+        final transaction = RecurringTransaction(
+          id: 'recurring-1',
+          userId: 'user-1',
+          date: today.subtract(const Duration(days: 60)),
+          category: 'housing',
+          description: 'Rent',
+          amount: 100,
+          currency: 'USD',
+          ownerType: 'me',
+          privacyScope: 'full',
+          recurrenceRule: RecurrenceRule(
+            frequency: 'monthly',
+            anchorDate: today.subtract(const Duration(days: 60)),
+            projectionEnabled: false,
           ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+          type: 'expense',
+          attachments: const [],
+          createdAt: today.subtract(const Duration(days: 90)),
+          serverNextOccurrenceDate: nextOccurrence,
+          serverLatestActionableOccurrenceDate: nextOccurrence,
+        );
 
-      expect(find.text('Paid (1)'), findsOneWidget);
-      expect(find.text('Pending (1)'), findsOneWidget);
-      expect(find.text('Confirm'), findsOneWidget);
-      expect(find.text('Skip'), findsOneWidget);
-    });
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authProvider.overrideWith(_TestAuth.new),
+              localDatabaseProvider.overrideWith((ref) async => database),
+              mobileOutboxDrainerProvider.overrideWithValue(drainer),
+              analyticsProvider.overrideWith(_TestAnalyticsNotifier.new),
+              currencyRateTableProvider.overrideWith(
+                (ref) async => const CurrencyRateTable(
+                  baseCurrency: 'USD',
+                  rates: {'USD': 1, 'EUR': 0.75},
+                ),
+              ),
+              recurringOccurrenceHistoryProvider.overrideWith(
+                () => _TestHistoryNotifier(historyState),
+              ),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: RecurringHistoryPage(
+                transaction: RecurringTransaction.fromJson({
+                  ...transaction.toJson(),
+                  if (providerGenerated)
+                    'provider_fields': {'source': 'plaid_recurring_template'},
+                }),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text('Paid (1)'), findsOneWidget);
+        expect(find.text('Pending (1)'), findsOneWidget);
+        expect(find.text('Confirm'), findsOneWidget);
+        expect(find.text('Skip'), findsOneWidget);
+        expect(find.text('-€75'), findsOneWidget);
+        expect(find.text(r'-$75'), findsNothing);
+        expect(find.text(r'-$100'), findsWidgets);
+        expect(find.textContaining('Meter reading sent'), findsOneWidget);
+
+        final reminder = find.textContaining('Meter reading sent');
+        await tester.ensureVisible(reminder);
+        await tester.tap(reminder);
+        await tester.pumpAndSettle();
+        // The reminder editor shows its notes and has no wallet or amount.
+        expect(find.text('Meter reading sent'), findsNWidgets(2));
+        expect(find.text('Wallet'), findsNothing);
+        final undo = find.widgetWithText(OutlinedButton, 'Mark as not done');
+        await tester.ensureVisible(undo);
+        await tester.tap(undo);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Mark as not done').last);
+        await tester.pumpAndSettle();
+        final payload =
+            jsonDecode((await database.getOutboxMutations()).single.payloadJson)
+                as Map;
+        expect(payload['userId'], 'user-1');
+        expect(payload['requestBody']['operation'], 'undoReminder');
+        expect(
+          payload['requestBody']['expectedUpdatedAt'],
+          historyState.items.last.updatedAt!.toUtc().toIso8601String(),
+        );
+        expect(find.textContaining('Meter reading sent'), findsNothing);
+      },
+    );
   }
 
   testWidgets('shows Ended instead of a stale next due date', (tester) async {
@@ -146,15 +214,13 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final now = DateTime.now();
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
     final today = DateTime(now.year, now.month, now.day);
     final endedDate = today.subtract(const Duration(days: 30));
     final historyState = RecurringOccurrenceHistoryState(
       items: [
-        _occurrence(
-          id: 'skipped-ended',
-          date: endedDate,
-          status: 'skipped',
-        ),
+        _occurrence(id: 'skipped-ended', date: endedDate, status: 'skipped'),
       ],
       hasMore: false,
       nextCursor: null,
@@ -185,6 +251,7 @@ void main() {
       ProviderScope(
         overrides: [
           authProvider.overrideWith(_TestAuth.new),
+          localDatabaseProvider.overrideWith((ref) async => database),
           analyticsProvider.overrideWith(_TestAnalyticsNotifier.new),
           recurringOccurrenceHistoryProvider.overrideWith(
             () => _TestHistoryNotifier(historyState),

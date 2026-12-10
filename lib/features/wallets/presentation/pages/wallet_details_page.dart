@@ -49,10 +49,7 @@ import 'package:moneko/shared/widgets/moneko_overflow_menu_button.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 
 class WalletDetailsPage extends HookConsumerWidget {
-  const WalletDetailsPage({
-    super.key,
-    required this.wallet,
-  });
+  const WalletDetailsPage({super.key, required this.wallet});
 
   final WalletEntity wallet;
 
@@ -63,8 +60,9 @@ class WalletDetailsPage extends HookConsumerWidget {
     final scrollController = useScrollController();
     final actions = ref.watch(walletActionsProvider);
     final currentUserId = ref.watch(authProvider.select((state) => state.uid));
-    final preferredTimezone = ref
-        .watch(analyticsProvider.select((s) => s.contact?.preferredTimezone));
+    final preferredTimezone = ref.watch(
+      analyticsProvider.select((s) => s.contact?.preferredTimezone),
+    );
     final userNow = effectiveNow(preferredTimezone: preferredTimezone);
     final providerAccount = ref.watch(walletByIdProvider(wallet.id));
     final serverAccount = ref.watch(serverWalletByIdProvider(wallet.id));
@@ -74,8 +72,9 @@ class WalletDetailsPage extends HookConsumerWidget {
       if (providerAccount != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!context.mounted) return;
-          final latestServerAccount =
-              ref.read(serverWalletByIdProvider(wallet.id));
+          final latestServerAccount = ref.read(
+            serverWalletByIdProvider(wallet.id),
+          );
           if (latestServerAccount == null) {
             return;
           }
@@ -128,46 +127,48 @@ class WalletDetailsPage extends HookConsumerWidget {
     final linkedBankConnectionId = linkedBankAccount?.bankConnectionId?.trim();
     final walletPlaidConnections =
         linkedBankConnectionId == null || linkedBankConnectionId.isEmpty
-            ? const <BankConnection>[]
-            : scopedPlaidConnections
-                .where((connection) => connection.id == linkedBankConnectionId)
-                .toList(growable: false);
+        ? const <BankConnection>[]
+        : scopedPlaidConnections
+              .where((connection) => connection.id == linkedBankConnectionId)
+              .toList(growable: false);
     final hasPlaidConnections = walletPlaidConnections.isNotEmpty;
     final hasPendingPlaidRemoval = walletPlaidConnections.any(
       (connection) => connection.isPendingRemoval,
     );
     final scopedPlaidActionConnections = walletPlaidConnections
-        .where(
-          (connection) => connection.requiresUserAction,
-        )
+        .where((connection) => connection.requiresUserAction)
         .toList(growable: false);
     final manualSyncCandidates = walletPlaidConnections
-        .where(
-          (connection) => connection.canRequestManualRefresh,
-        )
+        .where((connection) => connection.canRequestManualRefresh)
         .toList(growable: false);
     final nowUtc = DateTime.now().toUtc();
-    final latestSuccessfulSyncAt =
-        _latestSuccessfulSyncAt(walletPlaidConnections);
+    final latestSuccessfulSyncAt = _latestSuccessfulSyncAt(
+      walletPlaidConnections,
+    );
     final bankSyncStatusLabel = switch (bankDataState) {
       WalletBankDataState.notLinked => null,
       WalletBankDataState.loading => context.l10n.checkingBankSync,
       WalletBankDataState.unavailable => context.l10n.bankSyncStatusUnavailable,
       WalletBankDataState.ready => _bankSyncStatusLabel(
-          context: context,
-          nowUtc: nowUtc,
-          bankConnectionsAsync: bankConnectionsAsync,
-          hasScopedPlaidConnections: hasPlaidConnections,
-          hasPendingRemoval: hasPendingPlaidRemoval,
-          actionConnections: scopedPlaidActionConnections,
-          latestSuccessfulSyncAt: latestSuccessfulSyncAt,
-        ),
+        context: context,
+        nowUtc: nowUtc,
+        bankConnectionsAsync: bankConnectionsAsync,
+        hasScopedPlaidConnections: hasPlaidConnections,
+        hasPendingRemoval: hasPendingPlaidRemoval,
+        actionConnections: scopedPlaidActionConnections,
+        latestSuccessfulSyncAt: latestSuccessfulSyncAt,
+      ),
     };
-    final currencyScopedAccounts = ref
-            .watch(walletsByCurrencyStateProvider(WalletsCurrencyQuery(
-              householdId: effectiveHouseholdId,
-              currency: walletCurrencyCode,
-            )))
+    final currencyScopedAccounts =
+        ref
+            .watch(
+              walletsByCurrencyStateProvider(
+                WalletsCurrencyQuery(
+                  householdId: effectiveHouseholdId,
+                  currency: walletCurrencyCode,
+                ),
+              ),
+            )
             .valueOrNull ??
         const <WalletEntity>[];
     final currentMonthStart = financialCycleStartForDate(
@@ -200,8 +201,9 @@ class WalletDetailsPage extends HookConsumerWidget {
       endDate: null,
       pageSize: 200,
     );
-    final walletFeedState =
-        ref.watch(transactionsFeedProvider(walletFeedQuery));
+    final walletFeedState = ref.watch(
+      transactionsFeedProvider(walletFeedQuery),
+    );
     final walletBalanceTransactionsAsync = ref.watch(
       transactionsFeedAllItemsProvider(walletFeedQuery),
     );
@@ -216,40 +218,50 @@ class WalletDetailsPage extends HookConsumerWidget {
       endDate: monthEnd,
     );
     final monthFeedState = ref.watch(transactionsFeedProvider(monthFeedQuery));
-    final recurringTransactionsState =
-        ref.watch(recurringTransactionsProvider(effectiveHouseholdId));
-    final recurringTransactions = recurringTransactionsState.data.valueOrNull ??
+    final recurringTransactionsState = ref.watch(
+      recurringTransactionsProvider(effectiveHouseholdId),
+    );
+    final recurringTransactions =
+        recurringTransactionsState.data.valueOrNull ??
         const <RecurringTransaction>[];
 
-    useEffect(() {
-      if (recurringTransactionsState.hasLoadedOnce) {
+    useEffect(
+      () {
+        if (recurringTransactionsState.hasLoadedOnce) {
+          return null;
+        }
+
+        Future.microtask(() {
+          ref
+              .read(
+                recurringTransactionsProvider(effectiveHouseholdId).notifier,
+              )
+              .loadRecurringTransactions(currentUserId);
+        });
         return null;
-      }
+      },
+      [
+        recurringTransactionsState.hasLoadedOnce,
+        effectiveHouseholdId,
+        currentUserId,
+      ],
+    );
 
-      Future.microtask(() {
-        ref
-            .read(recurringTransactionsProvider(effectiveHouseholdId).notifier)
-            .loadRecurringTransactions(currentUserId);
-      });
-      return null;
-    }, [
-      recurringTransactionsState.hasLoadedOnce,
-      effectiveHouseholdId,
-      currentUserId,
-    ]);
-
-    useEffect(() {
-      return null;
-    }, [
-      walletFeedState.error,
-      monthFeedState.error,
-      latestWallet.id,
-      currentUserId,
-      effectiveHouseholdId,
-      walletCurrencyCode,
-      monthStart,
-      monthEnd,
-    ]);
+    useEffect(
+      () {
+        return null;
+      },
+      [
+        walletFeedState.error,
+        monthFeedState.error,
+        latestWallet.id,
+        currentUserId,
+        effectiveHouseholdId,
+        walletCurrencyCode,
+        monthStart,
+        monthEnd,
+      ],
+    );
 
     final scopedExpenses = walletFeedState.items;
     final recurringTransactionsById = {
@@ -258,13 +270,15 @@ class WalletDetailsPage extends HookConsumerWidget {
     };
     // Wallet details are strict row-level views: only rows explicitly bound to
     // this wallet may appear here.
-    final walletRecurringTransactions =
-        recurringTransactions.where((transaction) {
-      final accountId = transaction.accountId?.trim();
-      return accountId != null &&
-          accountId.isNotEmpty &&
-          accountId == latestWallet.id;
-    }).toList(growable: false);
+    final walletRecurringTransactions = recurringTransactions
+        .where((transaction) {
+          return transaction.accountId?.trim() == latestWallet.id ||
+              transaction.recurrenceRule?.effectiveTerms.any(
+                    (terms) => terms.accountId == latestWallet.id,
+                  ) ==
+                  true;
+        })
+        .toList(growable: false);
     final projectedRecurringRangeStart = _resolveWalletProjectedRangeStart(
       feedTransactions: scopedExpenses,
       recurringTransactions: walletRecurringTransactions,
@@ -295,32 +309,34 @@ class WalletDetailsPage extends HookConsumerWidget {
             selectedCurrencies: <String>[walletCurrencyCode],
             wallet: latestWallet,
           );
-    final walletBalanceActualTransactions =
-        walletBalanceTransactionsAsync.valueOrNull?.where((transaction) {
-      return !transaction.isRecurring &&
-          transaction.walletId?.trim() == latestWallet.id;
-    }).toList(growable: false);
+    final walletBalanceActualTransactions = walletBalanceTransactionsAsync
+        .valueOrNull
+        ?.where((transaction) {
+          return !transaction.isRecurring &&
+              transaction.walletId?.trim() == latestWallet.id;
+        })
+        .toList(growable: false);
     final walletBalanceProjectedRecurringExpenses =
         walletBalanceActualTransactions == null ||
-                walletRecurringTransactions.isEmpty
-            ? const <ExpenseEntry>[]
-            : _projectWalletRecurringExpenses(
-                recurringTransactions: walletRecurringTransactions,
-                actualExpenses: <ExpenseEntry>[
-                  ...walletBalanceActualTransactions,
-                  ...occurrenceResolution.suppressionEntries,
-                ],
-                rangeStart: _resolveWalletProjectedRangeStart(
-                  feedTransactions: walletBalanceActualTransactions,
-                  recurringTransactions: walletRecurringTransactions,
-                  fallbackMonthStart: currentMonthStart,
-                  financialMonthStartDay: financialMonthStartDay,
-                ),
-                rangeEnd: userNow,
-                selectedCurrency: walletCurrencyCode,
-                selectedCurrencies: <String>[walletCurrencyCode],
-                wallet: latestWallet,
-              );
+            walletRecurringTransactions.isEmpty
+        ? const <ExpenseEntry>[]
+        : _projectWalletRecurringExpenses(
+            recurringTransactions: walletRecurringTransactions,
+            actualExpenses: <ExpenseEntry>[
+              ...walletBalanceActualTransactions,
+              ...occurrenceResolution.suppressionEntries,
+            ],
+            rangeStart: _resolveWalletProjectedRangeStart(
+              feedTransactions: walletBalanceActualTransactions,
+              recurringTransactions: walletRecurringTransactions,
+              fallbackMonthStart: currentMonthStart,
+              financialMonthStartDay: financialMonthStartDay,
+            ),
+            rangeEnd: userNow,
+            selectedCurrency: walletCurrencyCode,
+            selectedCurrencies: <String>[walletCurrencyCode],
+            wallet: latestWallet,
+          );
     // CRITICAL: keep the wallet detail list aligned with the recurring-aware
     // wallet balances.
     // STRICT REQUIREMENT: do not render only the raw feed rows here, or the
@@ -331,8 +347,9 @@ class WalletDetailsPage extends HookConsumerWidget {
       projectedTransactions: projectedRecurringExpenses,
     );
     final displayVisibleTransactions = visibleTransactions;
-    final visibleTransactionsSignature =
-        groupedTransactionEntriesSignature(displayVisibleTransactions);
+    final visibleTransactionsSignature = groupedTransactionEntriesSignature(
+      displayVisibleTransactions,
+    );
     final visibleTransactionsById = useMemoized(
       () => {
         for (final transaction in visibleTransactions)
@@ -365,49 +382,56 @@ class WalletDetailsPage extends HookConsumerWidget {
             selectedCurrencies: <String>[walletCurrencyCode],
             wallet: latestWallet,
           );
-    final walletColor =
-        parseWalletColor(latestWallet.color, colorScheme.primary);
-    final gradientColors =
-        AppTheme.pocketDetailsGradient(walletColor, colorScheme);
+    final walletColor = parseWalletColor(
+      latestWallet.color,
+      colorScheme.primary,
+    );
+    final gradientColors = AppTheme.pocketDetailsGradient(
+      walletColor,
+      colorScheme,
+    );
 
     // Determine text color based on background luminance
     final isBackgroundLight = gradientColors.first.computeLuminance() > 0.5;
-    final textColor =
-        isBackgroundLight ? AppTheme.lightForeground : AppTheme.darkForeground;
+    final textColor = isBackgroundLight
+        ? AppTheme.lightForeground
+        : AppTheme.darkForeground;
     final secondaryTextColor = textColor.withValues(alpha: 0.7);
 
-    final reconstructedCurrentBalanceCents = walletBalanceActualTransactions ==
-            null
+    final reconstructedCurrentBalanceCents =
+        walletBalanceActualTransactions == null
         ? latestWallet.currentBalanceCents
         : buildWalletSnapshot(
-              wallets: <WalletEntity>[latestWallet],
-              transactions: _mergeWalletDetailTransactions(
-                feedTransactions: walletBalanceActualTransactions,
-                projectedTransactions: walletBalanceProjectedRecurringExpenses,
-              ),
-              endExclusive: DateTime(
-                userNow.year,
-                userNow.month,
-                userNow.day + 1,
-              ),
-            ).walletBalances[latestWallet.id] ??
-            latestWallet.currentBalanceCents;
+                wallets: <WalletEntity>[latestWallet],
+                transactions: _mergeWalletDetailTransactions(
+                  feedTransactions: walletBalanceActualTransactions,
+                  projectedTransactions:
+                      walletBalanceProjectedRecurringExpenses,
+                ),
+                endExclusive: DateTime(
+                  userNow.year,
+                  userNow.month,
+                  userNow.day + 1,
+                ),
+              ).walletBalances[latestWallet.id] ??
+              latestWallet.currentBalanceCents;
     final currentBalanceCents = latestWallet.hasProviderBalance
         ? currentWalletPageState
-                .valueOrNull
-                ?.cachedSnapshotsByMonth[normalizeWalletMonthStart(
-              currentMonthStart,
-              financialMonthStartDay: financialMonthStartDay,
-            )]
-                ?.walletBalances[latestWallet.id] ??
-            latestWallet.currentBalanceCents
+                  .valueOrNull
+                  ?.cachedSnapshotsByMonth[normalizeWalletMonthStart(
+                    currentMonthStart,
+                    financialMonthStartDay: financialMonthStartDay,
+                  )]
+                  ?.walletBalances[latestWallet.id] ??
+              latestWallet.currentBalanceCents
         : reconstructedCurrentBalanceCents;
     // CRITICAL: the "this month" stat cards must include the same projected
     // recurring rows shown in the transaction list and wallet balance logic.
     // STRICT REQUIREMENT: do not switch these totals back to the raw monthFeed
     // summary, or wallet totals and visible recurring tiles will disagree.
-    final monthSummary =
-        monthFeedState.summary.addingExpenses(projectedMonthRecurringExpenses);
+    final monthSummary = monthFeedState.summary.addingExpenses(
+      projectedMonthRecurringExpenses,
+    );
     final totalIncome = monthSummary.incomeTotal;
     final totalSpent = monthSummary.expenseTotal;
 
@@ -425,10 +449,7 @@ class WalletDetailsPage extends HookConsumerWidget {
       if (!context.mounted) return;
       await ref
           .read(recurringTransactionsProvider(effectiveHouseholdId).notifier)
-          .loadRecurringTransactions(
-            currentUserId,
-            forceRefresh: true,
-          );
+          .loadRecurringTransactions(currentUserId, forceRefresh: true);
       if (!context.mounted) return;
       // CRITICAL: recurring edits must refresh the recurring source list, not
       // only the generic feed.
@@ -611,17 +632,11 @@ class WalletDetailsPage extends HookConsumerWidget {
         if (!context.mounted) {
           return;
         }
-        AppToast.success(
-          context,
-          context.l10n.refreshRequestedPlaidWillNotify,
-        );
+        AppToast.success(context, context.l10n.refreshRequestedPlaidWillNotify);
       } catch (error) {
         if (context.mounted) {
           Navigator.of(context, rootNavigator: true).pop();
-          AppToast.error(
-            context,
-            ErrorHandler.getUserFriendlyMessage(error),
-          );
+          AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
         }
       } finally {
         if (context.mounted) isManualSyncingState.value = false;
@@ -734,17 +749,19 @@ class WalletDetailsPage extends HookConsumerWidget {
     }
 
     Future<void> onEdit() async {
-      final result =
-          await showCreateEditWalletSheet(context, initial: latestWallet);
+      final result = await showCreateEditWalletSheet(
+        context,
+        initial: latestWallet,
+      );
       if (result == null) return;
       if (!context.mounted) return;
 
       final retargetedCurrentBalanceCents =
           retargetWalletBalanceForOpeningChange(
-        previousOpeningBalanceCents: latestWallet.openingBalanceCents,
-        nextOpeningBalanceCents: result.openingBalanceCents,
-        currentBalanceCents: latestWallet.currentBalanceCents,
-      );
+            previousOpeningBalanceCents: latestWallet.openingBalanceCents,
+            nextOpeningBalanceCents: result.openingBalanceCents,
+            currentBalanceCents: latestWallet.currentBalanceCents,
+          );
 
       final optimisticAccount = _copyAccount(
         latestWallet,
@@ -849,10 +866,7 @@ class WalletDetailsPage extends HookConsumerWidget {
       } catch (error) {
         if (!context.mounted) return;
         Navigator.of(context, rootNavigator: true).pop();
-        AppToast.error(
-          context,
-          ErrorHandler.getUserFriendlyMessage(error),
-        );
+        AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
       }
     }
 
@@ -900,19 +914,24 @@ class WalletDetailsPage extends HookConsumerWidget {
       final completion = operation?.completion;
       if (completion == null) return;
       final optimisticIds = operation!.entries.map((entry) => entry.id).toSet();
-      unawaited(completion.then((result) {
-        if (!context.mounted) return;
-        if (result is List<ExpenseEntry>) {
-          ref
-              .read(transactionsFeedProvider(walletFeedQuery).notifier)
-              .replaceEntries(removedIds: optimisticIds, entries: result);
-          ref
-              .read(transactionsFeedProvider(monthFeedQuery).notifier)
-              .replaceEntries(removedIds: optimisticIds, entries: result);
-        } else if (result != null) {
-          AppToast.error(context, ErrorHandler.getUserFriendlyMessage(result));
-        }
-      }));
+      unawaited(
+        completion.then((result) {
+          if (!context.mounted) return;
+          if (result is List<ExpenseEntry>) {
+            ref
+                .read(transactionsFeedProvider(walletFeedQuery).notifier)
+                .replaceEntries(removedIds: optimisticIds, entries: result);
+            ref
+                .read(transactionsFeedProvider(monthFeedQuery).notifier)
+                .replaceEntries(removedIds: optimisticIds, entries: result);
+          } else if (result != null) {
+            AppToast.error(
+              context,
+              ErrorHandler.getUserFriendlyMessage(result),
+            );
+          }
+        }),
+      );
     }
 
     final walletMenuItems = <AdaptivePopupMenuEntry>[
@@ -941,9 +960,10 @@ class WalletDetailsPage extends HookConsumerWidget {
       if (bankDataState == WalletBankDataState.ready &&
           scopedPlaidActionConnections.isNotEmpty)
         AdaptivePopupMenuItem<String>(
-          label: scopedPlaidActionConnections.every(
-            (connection) => connection.hasNewAccountsAvailable,
-          )
+          label:
+              scopedPlaidActionConnections.every(
+                (connection) => connection.hasNewAccountsAvailable,
+              )
               ? context.l10n.reviewBankUpdates
               : context.l10n.reconnectBank,
           icon: PlatformInfo.isIOS26OrHigher()
@@ -962,10 +982,7 @@ class WalletDetailsPage extends HookConsumerWidget {
         ),
     ];
 
-    void handleWalletMenuSelected(
-      int _,
-      AdaptivePopupMenuItem<String> item,
-    ) {
+    void handleWalletMenuSelected(int _, AdaptivePopupMenuItem<String> item) {
       switch (item.value) {
         case 'edit':
           unawaited(onEdit());
@@ -992,10 +1009,12 @@ class WalletDetailsPage extends HookConsumerWidget {
       buttonStyle: PopupButtonStyle.plain,
     );
 
-    final hasGoal = latestWallet.goalAmountCents != null &&
+    final hasGoal =
+        latestWallet.goalAmountCents != null &&
         latestWallet.goalAmountCents! > 0;
     final hasBankSync = shouldShowBankSyncStatus && bankSyncStatusLabel != null;
-    final hasBadges = latestWallet.isDefault ||
+    final hasBadges =
+        latestWallet.isDefault ||
         latestWallet.excludeFromAnalytics ||
         latestWallet.isArchived ||
         hasLinkedBankAccount;
@@ -1063,10 +1082,7 @@ class WalletDetailsPage extends HookConsumerWidget {
                     icon: Icon(Icons.arrow_back_ios_new, color: textColor),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
-                  actions: [
-                    walletOverflowMenu,
-                    const SizedBox(width: 8),
-                  ],
+                  actions: [walletOverflowMenu, const SizedBox(width: 8)],
                   flexibleSpace: FlexibleSpaceBar(
                     stretchModes: const [
                       StretchMode.zoomBackground,
@@ -1091,9 +1107,9 @@ class WalletDetailsPage extends HookConsumerWidget {
                               latestWallet.name,
                               maxLines:
                                   MediaQuery.textScalerOf(context).scale(16) >
-                                          20
-                                      ? 2
-                                      : 1,
+                                      20
+                                  ? 2
+                                  : 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 18,
@@ -1135,7 +1151,8 @@ class WalletDetailsPage extends HookConsumerWidget {
                             if (hasBankSync)
                               _WalletBankSyncStatusPill(
                                 label: bankSyncStatusLabel,
-                                onSync: isManualSyncingState.value ||
+                                onSync:
+                                    isManualSyncingState.value ||
                                         bankDataState !=
                                             WalletBankDataState.ready
                                     ? null
@@ -1164,8 +1181,9 @@ class WalletDetailsPage extends HookConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Flex(
-                          direction:
-                              isLargeText ? Axis.vertical : Axis.horizontal,
+                          direction: isLargeText
+                              ? Axis.vertical
+                              : Axis.horizontal,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
@@ -1267,15 +1285,18 @@ class WalletDetailsPage extends HookConsumerWidget {
                       child: Center(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                              vertical: 64, horizontal: 24),
+                            vertical: 64,
+                            horizontal: 24,
+                          ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
                                 Icons.receipt_long_rounded,
                                 size: 32,
-                                color: colorScheme.mutedForeground
-                                    .withValues(alpha: 0.5),
+                                color: colorScheme.mutedForeground.withValues(
+                                  alpha: 0.5,
+                                ),
                               ),
                               const SizedBox(height: 16),
                               Text(
@@ -1302,9 +1323,11 @@ class WalletDetailsPage extends HookConsumerWidget {
                     backgroundColor: colorScheme.sheetBackground,
                     showCurrencyFlag: false,
                     onTransactionTap: (expense) {
-                      unawaited(handleTransactionTap(
-                        visibleTransactionsById[expense.id] ?? expense,
-                      ));
+                      unawaited(
+                        handleTransactionTap(
+                          visibleTransactionsById[expense.id] ?? expense,
+                        ),
+                      );
                     },
                     onTransactionDelete: (expense) => unawaited(
                       handleTransactionDelete(
@@ -1405,20 +1428,23 @@ List<ExpenseEntry> _projectWalletRecurringExpenses({
   // a matching posted transaction already exists, keep the actual row and drop
   // the synthetic one to avoid duplicate wallet spend.
   return dedupeProjectedRecurringExpenseEntries(
-    projectedExpenses: projectRecurringTransactionsAsExpenseEntries(
-      recurringTransactions: recurringTransactions,
-      rangeStart: rangeStart,
-      rangeEnd: rangeEnd,
-      selectedCurrency: selectedCurrency,
-      selectedCurrencies: selectedCurrencies,
-    ).map((expense) {
-      return expense.copyWith(
-        accountId: wallet.id,
-        accountName: wallet.name,
-        accountIcon: wallet.icon,
-        accountColor: wallet.color,
-      );
-    }).toList(growable: false),
+    projectedExpenses:
+        projectRecurringTransactionsAsExpenseEntries(
+              recurringTransactions: recurringTransactions,
+              rangeStart: rangeStart,
+              rangeEnd: rangeEnd,
+              selectedCurrency: selectedCurrency,
+              selectedCurrencies: selectedCurrencies,
+            )
+            .where((expense) => expense.walletId == wallet.id)
+            .map((expense) {
+              return expense.copyWith(
+                accountName: wallet.name,
+                accountIcon: wallet.icon,
+                accountColor: wallet.color,
+              );
+            })
+            .toList(growable: false),
     actualExpenses: actualExpenses,
   );
 }
@@ -1568,10 +1594,9 @@ Future<BankConnection?> _selectPlaidActionConnection(
                     color: colorScheme.primary,
                   ),
                   title: Text(_bankConnectionDisplayName(context, connection)),
-                  subtitle: Text(_bankConnectionActionDescription(
-                    context,
-                    connection,
-                  )),
+                  subtitle: Text(
+                    _bankConnectionActionDescription(context, connection),
+                  ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.of(context).pop(connection),
                 ),
@@ -1589,10 +1614,7 @@ Future<BankConnection?> _selectManualSyncBankConnection(
   DateTime nowUtc,
 ) async {
   if (connections.isEmpty) {
-    AppToast.info(
-      context,
-      context.l10n.noConnectedBankAvailableForManualSync,
-    );
+    AppToast.info(context, context.l10n.noConnectedBankAvailableForManualSync);
     return null;
   }
 
@@ -1658,7 +1680,8 @@ Future<BankConnection?> _selectManualSyncBankConnection(
 }
 
 Duration? _manualSyncRemaining(BankConnection connection, DateTime nowUtc) {
-  final nextEligibleAt = connection.nextManualRefreshEligibleAt?.toUtc() ??
+  final nextEligibleAt =
+      connection.nextManualRefreshEligibleAt?.toUtc() ??
       connection.lastSuccessfulSyncAt?.toUtc().add(const Duration(hours: 24));
   if (nextEligibleAt == null) {
     return null;
@@ -1737,8 +1760,9 @@ String? _bankSyncStatusLabel({
     return context.l10n.bankDisconnectPending;
   }
   if (actionConnections.isNotEmpty) {
-    if (actionConnections
-        .every((connection) => connection.hasNewAccountsAvailable)) {
+    if (actionConnections.every(
+      (connection) => connection.hasNewAccountsAvailable,
+    )) {
       return context.l10n.bankUpdatesAvailable;
     }
     return context.l10n.bankNeedsAttention;
@@ -1797,10 +1821,7 @@ String _formatDurationCompact(BuildContext context, Duration duration) {
   if (minutes == 0) {
     return context.l10n.hoursShort(hours.toString());
   }
-  return context.l10n.hoursMinutesShort(
-    hours.toString(),
-    minutes.toString(),
-  );
+  return context.l10n.hoursMinutesShort(hours.toString(), minutes.toString());
 }
 
 class _WalletMetadataBadges extends StatelessWidget {
@@ -1881,9 +1902,7 @@ class _BadgeChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: textColor.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(100),
-        border: Border.all(
-          color: textColor.withValues(alpha: 0.18),
-        ),
+        border: Border.all(color: textColor.withValues(alpha: 0.18)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1924,8 +1943,9 @@ class _GoalProgressHeader extends StatelessWidget {
     final goalAmount = goalAmountCents / 100.0;
     final currentAmount =
         (currentBalanceCents < 0 ? 0 : currentBalanceCents) / 100.0;
-    final progress =
-        goalAmount > 0 ? (currentAmount / goalAmount).clamp(0.0, 1.0) : 1.0;
+    final progress = goalAmount > 0
+        ? (currentAmount / goalAmount).clamp(0.0, 1.0)
+        : 1.0;
     final percentage = (progress * 100).toInt();
 
     return Container(
@@ -1935,9 +1955,7 @@ class _GoalProgressHeader extends StatelessWidget {
       decoration: BoxDecoration(
         color: textColor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: textColor.withValues(alpha: 0.15),
-        ),
+        border: Border.all(color: textColor.withValues(alpha: 0.15)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1952,11 +1970,7 @@ class _GoalProgressHeader extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.emoji_events_rounded,
-                    size: 15,
-                    color: textColor,
-                  ),
+                  Icon(Icons.emoji_events_rounded, size: 15, color: textColor),
                   const SizedBox(width: 6),
                   Text(
                     context.l10n.target,
@@ -2041,9 +2055,7 @@ class _WalletBankSyncStatusPill extends StatelessWidget {
           decoration: BoxDecoration(
             color: textColor.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(100),
-            border: Border.all(
-              color: textColor.withValues(alpha: 0.15),
-            ),
+            border: Border.all(color: textColor.withValues(alpha: 0.15)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -2058,11 +2070,7 @@ class _WalletBankSyncStatusPill extends StatelessWidget {
                   ),
                 )
               else
-                Icon(
-                  Icons.sync_rounded,
-                  size: 14,
-                  color: secondaryTextColor,
-                ),
+                Icon(Icons.sync_rounded, size: 14, color: secondaryTextColor),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
@@ -2105,8 +2113,8 @@ class _StatCard extends StatelessWidget {
     final isNegative = amount < 0;
     final valueColor = isNet
         ? (isNegative
-            ? colorScheme.destructive
-            : (amount > 0 ? colorScheme.success : colorScheme.foreground))
+              ? colorScheme.destructive
+              : (amount > 0 ? colorScheme.success : colorScheme.foreground))
         : colorScheme.foreground;
 
     return Container(
@@ -2114,9 +2122,7 @@ class _StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: colorScheme.cardSurface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: colorScheme.border.withValues(alpha: 0.5),
-        ),
+        border: Border.all(color: colorScheme.border.withValues(alpha: 0.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

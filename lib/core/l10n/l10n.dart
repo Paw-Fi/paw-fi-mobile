@@ -74,6 +74,49 @@ extension RecurrencePickerL10nX on AppLocalizations {
   String recurrenceYearsUnit(int count) => count == 1 ? 'year' : 'years';
 }
 
+/// English fallback until the recurring lifecycle strings in
+/// translations.json are exported to the localization catalogs.
+extension RecurringLifecycleL10n on AppLocalizations {
+  String get recurringReminderToggle => 'Set as recurring reminder';
+  String get recurringReminderCreateHint =>
+      "Reminders don't create transactions or affect balances, budgets or reports.";
+  String get recurringReminderConversionHint =>
+      'Applies to occurrences that are not due yet. Occurrences already due keep their current type.';
+  String get recurringReminderConversionUnavailable =>
+      "Split, bank-detected and stopped schedules can't switch between reminder and transaction.";
+  String get recurringReminderLabel => 'Reminder';
+  String get recurringEnds => 'Ends';
+  String get recurringEndsNever => 'Never';
+  String get recurringEndsOnDate => 'On a date';
+  String get recurringEndsAfterCount => 'After a number of times';
+  String get recurringOccurrenceCount => 'Number of times';
+  String get recurringOccurrenceCountInvalid =>
+      'Enter a whole number from 1 to 10,000.';
+  String recurringOccurrenceProgress(int elapsed, int total, String date) =>
+      '$elapsed of $total due · last on $date';
+  String get recurringStopSchedule => 'Stop schedule';
+  String get recurringStopScheduleDescription =>
+      'No new occurrences will be scheduled. Your history and any occurrences already due are kept.';
+  String get recurringStoppedSchedule => 'Stopped';
+  String get recurringCompletedSchedule => 'Completed';
+  String get recurringChangeSchedule => 'Change schedule';
+  String get recurringScheduleLockedHint =>
+      'This schedule already has due or recorded occurrences. Use Change schedule to repeat it differently from a future date.';
+  String recurringReplaceScheduleDescription(String date) =>
+      'The current schedule keeps its due and recorded occurrences and then stops. A new schedule starts on $date.';
+  String get recurringReplacementCount => 'Times in the new schedule';
+  String get recurringReplacementCountRequired =>
+      'No scheduled times remain. Enter how many times the new schedule repeats.';
+  String recurringReplacementEndsOn(String date) =>
+      'The new schedule keeps the end date $date.';
+  String get recurringHasHistoryCannotDelete =>
+      "This schedule has history, so it can't be deleted. Stop it instead.";
+  String get recurringMarkDone => 'Mark as done';
+  String recurringCompletedOn(String date) => 'Done on $date';
+  String get recurringUndoCompletion => 'Mark as not done';
+  String get recurringScheduleChangePending => 'Schedule change pending sync';
+}
+
 /// English fallback until these translation-catalog entries are exported.
 extension WalletDebtL10nX on AppLocalizations {
   String get walletRemainingDebt => 'Remaining debt';

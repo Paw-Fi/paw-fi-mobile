@@ -24,7 +24,19 @@ class SupabaseRecurringReadRemoteDataSource
     String functionName, {
     required Map<String, dynamic> body,
   }) async {
-    final response = await _client.functions.invoke(functionName, body: body);
+    final actor = body['userId'];
+    final session = _client.auth.currentSession;
+    if (actor is! String || session == null || session.user.id != actor) {
+      throw const RecurringReadException('The active account changed');
+    }
+    final response = await _client.functions.invoke(
+      functionName,
+      body: body,
+      headers: {'Authorization': 'Bearer ${session.accessToken}'},
+    );
+    if (_client.auth.currentSession?.user.id != actor) {
+      throw const RecurringReadException('The active account changed');
+    }
     return response.data;
   }
 }
@@ -42,8 +54,8 @@ class RecurringReadRepository {
   const RecurringReadRepository({
     required MonekoDatabase database,
     required RecurringReadRemoteDataSource remote,
-  })  : _database = database,
-        _remote = remote;
+  }) : _database = database,
+       _remote = remote;
 
   static const _badgeNamespace = 'recurring_badge_v1';
   static const _seriesPageNamespace = 'recurring_series_page_v1';
@@ -66,10 +78,7 @@ class RecurringReadRepository {
   Future<bool> fetchBadge(RecurringReadScope scope) async {
     final data = await _invokeData(
       'recurring-read',
-      body: {
-        'operation': 'badge',
-        ..._scopeBody(scope),
-      },
+      body: {'operation': 'badge', ..._scopeBody(scope)},
     );
     if (data is! bool) {
       throw const RecurringReadException('Invalid recurring badge response');
@@ -104,18 +113,21 @@ class RecurringReadRepository {
     RecurringSeriesCursor? cursor,
     int limit = 50,
   }) async {
-    final data = _requireMap(await _invokeData(
-      'recurring-read',
-      body: {
-        'operation': 'listSeries',
-        ..._scopeBody(scope),
-        if (cursor != null)
-          'afterNextOccurrenceDate':
-              formatDateOnlyYmd(cursor.nextOccurrenceDate),
-        if (cursor != null) 'afterId': cursor.id,
-        'limit': limit,
-      },
-    ));
+    final data = _requireMap(
+      await _invokeData(
+        'recurring-read',
+        body: {
+          'operation': 'listSeries',
+          ..._scopeBody(scope),
+          if (cursor != null)
+            'afterNextOccurrenceDate': formatDateOnlyYmd(
+              cursor.nextOccurrenceDate,
+            ),
+          if (cursor != null) 'afterId': cursor.id,
+          'limit': limit,
+        },
+      ),
+    );
     await _database.upsertJsonCache(
       namespace: _seriesPageNamespace,
       cacheKey: _seriesPageKey(scope, cursor, limit),
@@ -141,20 +153,47 @@ class RecurringReadRepository {
     required String userId,
     required String recurringId,
   }) async {
-    final data = _requireMap(await _invokeData(
-      'recurring-read',
-      body: {
-        'operation': 'getSeries',
-        'userId': userId,
-        'recurringId': recurringId,
-      },
-    ));
+    final data = _requireMap(
+      await _invokeData(
+        'recurring-read',
+        body: {
+          'operation': 'getSeries',
+          'userId': userId,
+          'recurringId': recurringId,
+        },
+      ),
+    );
     await _database.upsertJsonCache(
       namespace: _seriesDetailNamespace,
       cacheKey: '$userId|$recurringId',
       payload: data,
     );
     return RecurringTransaction.fromJson(data);
+  }
+
+  Future<({int? remainingCount, DateTime firstStartDate})>
+  fetchReplacementBudget({
+    required String userId,
+    required String recurringId,
+  }) async {
+    final data = _requireMap(
+      await _invokeData(
+        'recurring-read',
+        body: {
+          'operation': 'getReplacementBudget',
+          'userId': userId,
+          'recurringId': recurringId,
+        },
+      ).timeout(const Duration(seconds: 5)),
+    );
+    final date = DateTime.tryParse(data['first_start_date']?.toString() ?? '');
+    final count = data['remaining_count'];
+    if (date == null || (count != null && (count is! int || count < 0))) {
+      throw const RecurringReadException(
+        'Invalid recurring replacement budget',
+      );
+    }
+    return (remainingCount: count as int?, firstStartDate: date);
   }
 
   Future<RecurringOccurrencePage?> readCachedOccurrencePage({
@@ -183,16 +222,19 @@ class RecurringReadRepository {
     DateTime? beforeScheduledDate,
     int limit = 50,
   }) async {
-    final data = _requireMap(await _invokeData(
-      'list-recurring-occurrences',
-      body: {
-        'userId': userId,
-        'recurringId': recurringId,
-        if (beforeScheduledDate != null)
-          'beforeScheduledDate': formatDateOnlyYmd(beforeScheduledDate),
-        'limit': limit,
-      },
-    ));
+    final data = _requireMap(
+      await _invokeData(
+        'list-recurring-occurrences',
+        body: {
+          'userId': userId,
+          'recurringId': recurringId,
+          if (beforeScheduledDate != null)
+            'beforeScheduledDate': formatDateOnlyYmd(beforeScheduledDate),
+          'reminderHistoryVersion': 1,
+          'limit': limit,
+        },
+      ),
+    );
     await _database.upsertJsonCache(
       namespace: _occurrencePageNamespace,
       cacheKey: _occurrencePageKey(
@@ -223,14 +265,16 @@ class RecurringReadRepository {
     required String userId,
     required String occurrenceId,
   }) async {
-    final data = _requireMap(await _invokeData(
-      'recurring-read',
-      body: {
-        'operation': 'getOccurrence',
-        'userId': userId,
-        'occurrenceId': occurrenceId,
-      },
-    ));
+    final data = _requireMap(
+      await _invokeData(
+        'recurring-read',
+        body: {
+          'operation': 'getOccurrence',
+          'userId': userId,
+          'occurrenceId': occurrenceId,
+        },
+      ),
+    );
     await _database.upsertJsonCache(
       namespace: _occurrenceDetailNamespace,
       cacheKey: '$userId|$occurrenceId',
@@ -255,7 +299,12 @@ class RecurringReadRepository {
     String functionName, {
     required Map<String, dynamic> body,
   }) async {
-    final response = await _remote.invoke(functionName, body: body);
+    // This app understands recurring reminders; without the version the
+    // server shows them as released apps expect.
+    final response = await _remote.invoke(
+      functionName,
+      body: {...body, 'reminderHistoryVersion': 1},
+    );
     if (response is! Map || response['success'] != true) {
       final message = response is Map ? response['error']?.toString() : null;
       throw RecurringReadException(
@@ -298,8 +347,9 @@ class RecurringReadRepository {
         nextOccurrenceDate: sameRule
             ? previous?.nextOccurrenceDate
             : transaction.getNextOccurrence(DateTime.now()),
-        latestActionableOccurrenceDate:
-            sameRule ? previous?.latestActionableOccurrenceDate : null,
+        latestActionableOccurrenceDate: sameRule
+            ? previous?.latestActionableOccurrenceDate
+            : null,
         actionableCount: sameRule ? previous?.actionableCount ?? 0 : 0,
       );
     }
@@ -358,16 +408,16 @@ class RecurringReadRepository {
   }
 
   Map<String, dynamic> _scopeBody(RecurringReadScope scope) => {
-        'userId': scope.userId,
-        if (scope.householdId != null) 'householdId': scope.householdId,
-        'currencies': scope.normalizedCurrencies,
-      };
+    'userId': scope.userId,
+    if (scope.householdId != null) 'householdId': scope.householdId,
+    'currencies': scope.normalizedCurrencies,
+  };
 
   String _scopeKey(RecurringReadScope scope) => [
-        scope.userId,
-        scope.householdId ?? 'personal',
-        scope.normalizedCurrencies.join(','),
-      ].join('|');
+    scope.userId,
+    scope.householdId ?? 'personal',
+    scope.normalizedCurrencies.join(','),
+  ].join('|');
 
   String _seriesPageKey(
     RecurringReadScope scope,

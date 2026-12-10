@@ -5,6 +5,59 @@ import 'package:moneko/features/recurring/domain/models/recurring_transaction.da
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 
 void main() {
+  test('projects historical cadence and native terms, then current terms', () {
+    final rule = RecurrenceRule.fromJson({
+      'frequency': 'monthly',
+      'anchor_date': '2026-01-20',
+      'effective_terms': [
+        {
+          'through_date': '2026-02-28',
+          'amount_cents': 1250,
+          'currency': 'EUR',
+          'category': 'housing',
+          'account_id': null,
+          'recurrence_rule': {
+            'frequency': 'monthly',
+            'anchor_date': '2026-01-31',
+          },
+        },
+      ],
+    });
+    final transaction = RecurringTransaction(
+      id: 'changed-terms',
+      date: DateTime(2026, 1, 20),
+      category: 'utilities',
+      accountId: 'usd-wallet',
+      amount: 25,
+      currency: 'USD',
+      ownerType: 'me',
+      privacyScope: 'full',
+      recurrenceRule: RecurrenceRule.fromJson(rule.copyWith().toJson()),
+      type: 'expense',
+      attachments: const [],
+      createdAt: DateTime(2026, 1, 1),
+    );
+
+    List<ExpenseEntry> project(List<String> currencies) =>
+        projectRecurringTransactionsAsExpenseEntries(
+          recurringTransactions: [transaction],
+          rangeStart: DateTime(2026, 2, 1),
+          rangeEnd: DateTime(2026, 3, 31),
+          selectedCurrencies: currencies,
+          includeUnconfirmedOccurrences: true,
+        );
+    final rows = project(['EUR', 'USD']);
+    expect(rows.map((row) => row.date), [
+      DateTime(2026, 2, 28),
+      DateTime(2026, 3, 20),
+    ]);
+    expect(rows.map((row) => row.amountCents), [1250, 2500]);
+    expect(rows.map((row) => row.currency), ['EUR', 'USD']);
+    expect(rows.map((row) => row.category), ['housing', 'utilities']);
+    expect(rows.map((row) => row.walletId), [null, 'usd-wallet']);
+    expect(project(['EUR']).single.date, DateTime(2026, 2, 28));
+  });
+
   test('marks a materialized recurring occurrence as recurring', () {
     final occurrence = ExpenseEntry(
       id: 'actual-occurrence',
@@ -18,37 +71,39 @@ void main() {
     expect(shouldShowRecurringChipForExpense(occurrence), isTrue);
   });
 
-  test('projects occurrences for a series that ended after the selected period',
-      () {
-    final transaction = RecurringTransaction(
-      id: 'ended-rent',
-      date: DateTime(2026, 1, 10),
-      category: 'housing',
-      description: 'Ended rent',
-      amount: 900,
-      currency: 'USD',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 1, 10),
-        endDate: DateTime(2026, 6, 30),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 1, 1),
-    );
+  test(
+    'projects occurrences for a series that ended after the selected period',
+    () {
+      final transaction = RecurringTransaction(
+        id: 'ended-rent',
+        date: DateTime(2026, 1, 10),
+        category: 'housing',
+        description: 'Ended rent',
+        amount: 900,
+        currency: 'USD',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 1, 10),
+          endDate: DateTime(2026, 6, 30),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 1, 1),
+      );
 
-    final projected = projectRecurringTransactionsAsExpenseEntries(
-      recurringTransactions: [transaction],
-      rangeStart: DateTime(2026, 6, 1),
-      rangeEnd: DateTime(2026, 6, 30),
-      selectedCurrency: 'USD',
-      includeUnconfirmedOccurrences: true,
-    );
+      final projected = projectRecurringTransactionsAsExpenseEntries(
+        recurringTransactions: [transaction],
+        rangeStart: DateTime(2026, 6, 1),
+        rangeEnd: DateTime(2026, 6, 30),
+        selectedCurrency: 'USD',
+        includeUnconfirmedOccurrences: true,
+      );
 
-    expect(projected.map((entry) => entry.date), [DateTime(2026, 6, 10)]);
-  });
+      expect(projected.map((entry) => entry.date), [DateTime(2026, 6, 10)]);
+    },
+  );
 
   test('projects biweekly occurrences every 14 days', () {
     final transaction = RecurringTransaction(
@@ -76,10 +131,10 @@ void main() {
       includeUnconfirmedOccurrences: true,
     );
 
-    expect(
-      projected.map((entry) => entry.date),
-      [DateTime(2026, 6, 12), DateTime(2026, 6, 26)],
-    );
+    expect(projected.map((entry) => entry.date), [
+      DateTime(2026, 6, 12),
+      DateTime(2026, 6, 26),
+    ]);
   });
 
   test('projected occurrences preserve analytics classification', () {
@@ -116,143 +171,154 @@ void main() {
     expect(projected.single.countsTowardIncome, isFalse);
   });
 
-  test('projects every 6 month recurring transactions and preserves source id',
-      () {
-    final transaction = RecurringTransaction(
-      id: 'rec_source',
-      date: DateTime(2026, 1, 10),
-      category: 'insurance',
-      description: 'Insurance renewal',
-      amount: 120.0,
-      currency: 'USD',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 1, 10),
-        interval: 6,
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 1, 1),
-    );
+  test(
+    'projects every 6 month recurring transactions and preserves source id',
+    () {
+      final transaction = RecurringTransaction(
+        id: 'rec_source',
+        date: DateTime(2026, 1, 10),
+        category: 'insurance',
+        description: 'Insurance renewal',
+        amount: 120.0,
+        currency: 'USD',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 1, 10),
+          interval: 6,
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 1, 1),
+      );
 
-    final projected = projectRecurringTransactionsAsExpenseEntries(
-      recurringTransactions: [transaction],
-      rangeStart: DateTime(2026, 7, 1),
-      rangeEnd: DateTime(2026, 7, 31),
-      selectedCurrency: 'USD',
-      includeUnconfirmedOccurrences: true,
-    );
+      final projected = projectRecurringTransactionsAsExpenseEntries(
+        recurringTransactions: [transaction],
+        rangeStart: DateTime(2026, 7, 1),
+        rangeEnd: DateTime(2026, 7, 31),
+        selectedCurrency: 'USD',
+        includeUnconfirmedOccurrences: true,
+      );
 
-    expect(projected, hasLength(1));
-    expect(projected.single.date, DateTime(2026, 7, 10));
-    expect(
-      extractRecurringTransactionIdFromProjectedExpenseId(projected.single.id),
-      'rec_source',
-    );
-  });
-
-  test('projects only upcoming recurring expense occurrences for current month',
-      () {
-    final recurringExpense = RecurringTransaction(
-      id: 'rent',
-      date: DateTime(2026, 3, 28),
-      category: 'housing',
-      description: 'Flat rent',
-      amount: 950.0,
-      currency: 'GBP',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 1, 28),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 1, 1),
-    );
-    final recurringIncome = RecurringTransaction(
-      id: 'salary',
-      date: DateTime(2026, 3, 25),
-      category: 'income',
-      description: 'Salary',
-      amount: 2500.0,
-      currency: 'GBP',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 1, 25),
-      ),
-      type: 'income',
-      attachments: const [],
-      createdAt: DateTime(2026, 1, 1),
-    );
-
-    final projected = projectUpcomingRecurringTransactionsAsExpenseEntries(
-      recurringTransactions: [recurringExpense, recurringIncome],
-      monthStart: DateTime(2026, 3, 1),
-      now: DateTime(2026, 3, 20),
-      selectedCurrency: 'GBP',
-    );
-
-    expect(projected, hasLength(1));
-    expect(projected.single.id,
-        buildProjectedRecurringExpenseId('rent', DateTime(2026, 3, 28)));
-    expect(projected.single.amountCents, 95000);
-  });
+      expect(projected, hasLength(1));
+      expect(projected.single.date, DateTime(2026, 7, 10));
+      expect(
+        extractRecurringTransactionIdFromProjectedExpenseId(
+          projected.single.id,
+        ),
+        'rec_source',
+      );
+    },
+  );
 
   test(
-      'projects upcoming recurring expenses inside the current financial cycle',
-      () {
-    final inCycleExpense = RecurringTransaction(
-      id: 'rent',
-      date: DateTime(2026, 8, 10),
-      category: 'housing',
-      description: 'Flat rent',
-      amount: 950.0,
-      currency: 'GBP',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 8, 10),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 1, 1),
-    );
-    final nextCycleExpense = RecurringTransaction(
-      id: 'loan',
-      date: DateTime(2026, 8, 25),
-      category: 'debt',
-      description: 'Loan payment',
-      amount: 200.0,
-      currency: 'GBP',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 8, 25),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 1, 1),
-    );
+    'projects only upcoming recurring expense occurrences for current month',
+    () {
+      final recurringExpense = RecurringTransaction(
+        id: 'rent',
+        date: DateTime(2026, 3, 28),
+        category: 'housing',
+        description: 'Flat rent',
+        amount: 950.0,
+        currency: 'GBP',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 1, 28),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 1, 1),
+      );
+      final recurringIncome = RecurringTransaction(
+        id: 'salary',
+        date: DateTime(2026, 3, 25),
+        category: 'income',
+        description: 'Salary',
+        amount: 2500.0,
+        currency: 'GBP',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 1, 25),
+        ),
+        type: 'income',
+        attachments: const [],
+        createdAt: DateTime(2026, 1, 1),
+      );
 
-    final projected = projectUpcomingRecurringTransactionsAsExpenseEntries(
-      recurringTransactions: [inCycleExpense, nextCycleExpense],
-      monthStart: DateTime(2026, 7, 1),
-      now: DateTime(2026, 8, 10),
-      financialMonthStartDay: 25,
-      selectedCurrency: 'GBP',
-    );
+      final projected = projectUpcomingRecurringTransactionsAsExpenseEntries(
+        recurringTransactions: [recurringExpense, recurringIncome],
+        monthStart: DateTime(2026, 3, 1),
+        now: DateTime(2026, 3, 20),
+        selectedCurrency: 'GBP',
+      );
 
-    expect(projected, hasLength(1));
-    expect(projected.single.id,
-        buildProjectedRecurringExpenseId('rent', DateTime(2026, 8, 10)));
-  });
+      expect(projected, hasLength(1));
+      expect(
+        projected.single.id,
+        buildProjectedRecurringExpenseId('rent', DateTime(2026, 3, 28)),
+      );
+      expect(projected.single.amountCents, 95000);
+    },
+  );
+
+  test(
+    'projects upcoming recurring expenses inside the current financial cycle',
+    () {
+      final inCycleExpense = RecurringTransaction(
+        id: 'rent',
+        date: DateTime(2026, 8, 10),
+        category: 'housing',
+        description: 'Flat rent',
+        amount: 950.0,
+        currency: 'GBP',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 8, 10),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 1, 1),
+      );
+      final nextCycleExpense = RecurringTransaction(
+        id: 'loan',
+        date: DateTime(2026, 8, 25),
+        category: 'debt',
+        description: 'Loan payment',
+        amount: 200.0,
+        currency: 'GBP',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 8, 25),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 1, 1),
+      );
+
+      final projected = projectUpcomingRecurringTransactionsAsExpenseEntries(
+        recurringTransactions: [inCycleExpense, nextCycleExpense],
+        monthStart: DateTime(2026, 7, 1),
+        now: DateTime(2026, 8, 10),
+        financialMonthStartDay: 25,
+        selectedCurrency: 'GBP',
+      );
+
+      expect(projected, hasLength(1));
+      expect(
+        projected.single.id,
+        buildProjectedRecurringExpenseId('rent', DateTime(2026, 8, 10)),
+      );
+    },
+  );
 
   test('does not project future recurring spending for past months', () {
     final transaction = RecurringTransaction(
@@ -284,372 +350,388 @@ void main() {
   });
 
   test(
-      'projects overdue current-month recurring occurrence when anchor day already passed',
-      () {
-    final transaction = RecurringTransaction(
-      id: 'utilities',
-      date: DateTime(2026, 4, 1),
-      category: 'utilities',
-      description: 'Monthly utilities',
-      amount: 120.0,
-      currency: 'USD',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 4, 1),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 4, 3),
-    );
+    'projects overdue current-month recurring occurrence when anchor day already passed',
+    () {
+      final transaction = RecurringTransaction(
+        id: 'utilities',
+        date: DateTime(2026, 4, 1),
+        category: 'utilities',
+        description: 'Monthly utilities',
+        amount: 120.0,
+        currency: 'USD',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 4, 1),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 4, 3),
+      );
 
-    final projected = projectUpcomingRecurringTransactionsAsExpenseEntries(
-      recurringTransactions: [transaction],
-      monthStart: DateTime(2026, 4, 1),
-      now: DateTime(2026, 4, 3),
-      selectedCurrency: 'USD',
-    );
+      final projected = projectUpcomingRecurringTransactionsAsExpenseEntries(
+        recurringTransactions: [transaction],
+        monthStart: DateTime(2026, 4, 1),
+        now: DateTime(2026, 4, 3),
+        selectedCurrency: 'USD',
+      );
 
-    expect(projected, hasLength(1));
-    expect(projected.single.id,
-        buildProjectedRecurringExpenseId('utilities', DateTime(2026, 4, 1)));
-    expect(projected.single.amountCents, 12000);
-  });
-
-  test('dedupes projected recurring entries when actual expense already exists',
-      () {
-    final projected = ExpenseEntry(
-      id: buildProjectedRecurringExpenseId('rent', DateTime(2026, 3, 28)),
-      userId: 'user_1',
-      date: DateTime(2026, 3, 28),
-      amountCents: 95000,
-      currency: 'GBP',
-      category: 'housing',
-      createdAt: DateTime(2026, 3, 20),
-      rawText: 'Flat rent',
-      type: 'expense',
-    );
-    final actual = ExpenseEntry(
-      id: 'actual_rent_payment',
-      userId: 'user_1',
-      date: DateTime(2026, 3, 28),
-      amountCents: 95000,
-      currency: 'GBP',
-      category: 'housing',
-      createdAt: DateTime(2026, 3, 28),
-      rawText: 'Flat rent',
-      type: 'expense',
-    );
-
-    final deduped = dedupeProjectedRecurringExpenseEntries(
-      projectedExpenses: [projected],
-      actualExpenses: [actual],
-    );
-
-    expect(deduped, isEmpty);
-  });
+      expect(projected, hasLength(1));
+      expect(
+        projected.single.id,
+        buildProjectedRecurringExpenseId('utilities', DateTime(2026, 4, 1)),
+      );
+      expect(projected.single.amountCents, 12000);
+    },
+  );
 
   test(
-      'mergeActualExpensesWithProjectedRecurring counts only overdue occurrences when future entries are disabled',
-      () {
-    final overdue = RecurringTransaction(
-      id: 'rent',
-      date: DateTime(2026, 4, 10),
-      category: 'housing',
-      description: 'Rent',
-      amount: 950.0,
-      currency: 'USD',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 4, 10),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 4, 1),
-    );
-    final upcoming = RecurringTransaction(
-      id: 'internet',
-      date: DateTime(2026, 4, 25),
-      category: 'bills',
-      description: 'Internet',
-      amount: 50.0,
-      currency: 'USD',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 4, 25),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 4, 1),
-    );
+    'dedupes projected recurring entries when actual expense already exists',
+    () {
+      final projected = ExpenseEntry(
+        id: buildProjectedRecurringExpenseId('rent', DateTime(2026, 3, 28)),
+        userId: 'user_1',
+        date: DateTime(2026, 3, 28),
+        amountCents: 95000,
+        currency: 'GBP',
+        category: 'housing',
+        createdAt: DateTime(2026, 3, 20),
+        rawText: 'Flat rent',
+        type: 'expense',
+      );
+      final actual = ExpenseEntry(
+        id: 'actual_rent_payment',
+        userId: 'user_1',
+        date: DateTime(2026, 3, 28),
+        amountCents: 95000,
+        currency: 'GBP',
+        category: 'housing',
+        createdAt: DateTime(2026, 3, 28),
+        rawText: 'Flat rent',
+        type: 'expense',
+      );
 
-    final merged = mergeActualExpensesWithProjectedRecurring(
-      actualExpenses: const [],
-      recurringTransactions: [overdue, upcoming],
-      rangeStart: DateTime(2026, 4, 1),
-      rangeEnd: DateTime(2026, 4, 30),
-      selectedCurrency: 'USD',
-      includeFutureOccurrences: false,
-      includeUnconfirmedOccurrences: true,
-      now: DateTime(2026, 4, 15),
-    );
+      final deduped = dedupeProjectedRecurringExpenseEntries(
+        projectedExpenses: [projected],
+        actualExpenses: [actual],
+      );
 
-    expect(merged, hasLength(1));
-    expect(merged.single.id,
-        buildProjectedRecurringExpenseId('rent', DateTime(2026, 4, 10)));
-  });
+      expect(deduped, isEmpty);
+    },
+  );
 
   test(
-      'mergeActualExpensesWithProjectedRecurring keeps actual recurring rows and dedupes matching projections',
-      () {
-    final recurring = RecurringTransaction(
-      id: 'rent',
-      userId: 'user_1',
-      date: DateTime(2026, 4, 10),
-      category: 'housing',
-      description: 'Rent',
-      amount: 950.0,
-      currency: 'USD',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 4, 10),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 4, 1),
-    );
-    final actualRecurringExpense = ExpenseEntry(
-      id: 'expense_1',
-      userId: 'user_1',
-      date: DateTime(2026, 4, 10),
-      amountCents: 95000,
-      currency: 'USD',
-      category: 'housing',
-      createdAt: DateTime(2026, 4, 10),
-      rawText: 'Rent',
-      type: 'expense',
-      isRecurring: true,
-    );
+    'mergeActualExpensesWithProjectedRecurring counts only overdue occurrences when future entries are disabled',
+    () {
+      final overdue = RecurringTransaction(
+        id: 'rent',
+        date: DateTime(2026, 4, 10),
+        category: 'housing',
+        description: 'Rent',
+        amount: 950.0,
+        currency: 'USD',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 4, 10),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 4, 1),
+      );
+      final upcoming = RecurringTransaction(
+        id: 'internet',
+        date: DateTime(2026, 4, 25),
+        category: 'bills',
+        description: 'Internet',
+        amount: 50.0,
+        currency: 'USD',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 4, 25),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 4, 1),
+      );
 
-    final merged = mergeActualExpensesWithProjectedRecurring(
-      actualExpenses: [actualRecurringExpense],
-      recurringTransactions: [recurring],
-      rangeStart: DateTime(2026, 4, 1),
-      rangeEnd: DateTime(2026, 4, 30),
-      selectedCurrency: 'USD',
-      includeFutureOccurrences: false,
-      now: DateTime(2026, 4, 15),
-    );
+      final merged = mergeActualExpensesWithProjectedRecurring(
+        actualExpenses: const [],
+        recurringTransactions: [overdue, upcoming],
+        rangeStart: DateTime(2026, 4, 1),
+        rangeEnd: DateTime(2026, 4, 30),
+        selectedCurrency: 'USD',
+        includeFutureOccurrences: false,
+        includeUnconfirmedOccurrences: true,
+        now: DateTime(2026, 4, 15),
+      );
 
-    expect(merged, hasLength(1));
-    expect(merged.single.id, actualRecurringExpense.id);
-    expect(merged.single.isRecurring, isTrue);
-  });
-
-  test(
-      'mergeActualExpensesWithProjectedRecurring does not count future-dated actual recurring rows before they are due',
-      () {
-    final actualFutureRecurringExpense = ExpenseEntry(
-      id: 'expense_future',
-      userId: 'user_1',
-      date: DateTime(2026, 4, 25),
-      amountCents: 95000,
-      currency: 'USD',
-      category: 'housing',
-      createdAt: DateTime(2026, 4, 1),
-      rawText: 'Rent',
-      type: 'expense',
-      isRecurring: true,
-    );
-
-    final merged = mergeActualExpensesWithProjectedRecurring(
-      actualExpenses: [actualFutureRecurringExpense],
-      recurringTransactions: const [],
-      rangeStart: DateTime(2026, 4, 1),
-      rangeEnd: DateTime(2026, 4, 30),
-      selectedCurrency: 'USD',
-      includeFutureOccurrences: false,
-      now: DateTime(2026, 4, 15),
-    );
-
-    expect(merged, isEmpty);
-  });
+      expect(merged, hasLength(1));
+      expect(
+        merged.single.id,
+        buildProjectedRecurringExpenseId('rent', DateTime(2026, 4, 10)),
+      );
+    },
+  );
 
   test(
-      'dedupes projected recurring income entries when actual income already exists',
-      () {
-    final projectedIncome = ExpenseEntry(
-      id: buildProjectedRecurringExpenseId('salary', DateTime(2026, 4, 10)),
-      userId: 'user_1',
-      date: DateTime(2026, 4, 10),
-      amountCents: 250000,
-      currency: 'USD',
-      category: 'income',
-      createdAt: DateTime(2026, 4, 1),
-      rawText: 'Salary',
-      type: 'income',
-    );
-    final actualIncome = ExpenseEntry(
-      id: 'income_1',
-      userId: 'user_1',
-      date: DateTime(2026, 4, 10),
-      amountCents: 250000,
-      currency: 'USD',
-      category: 'income',
-      createdAt: DateTime(2026, 4, 10),
-      rawText: 'Salary',
-      type: 'income',
-      isRecurring: true,
-    );
+    'mergeActualExpensesWithProjectedRecurring keeps actual recurring rows and dedupes matching projections',
+    () {
+      final recurring = RecurringTransaction(
+        id: 'rent',
+        userId: 'user_1',
+        date: DateTime(2026, 4, 10),
+        category: 'housing',
+        description: 'Rent',
+        amount: 950.0,
+        currency: 'USD',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 4, 10),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 4, 1),
+      );
+      final actualRecurringExpense = ExpenseEntry(
+        id: 'expense_1',
+        userId: 'user_1',
+        date: DateTime(2026, 4, 10),
+        amountCents: 95000,
+        currency: 'USD',
+        category: 'housing',
+        createdAt: DateTime(2026, 4, 10),
+        rawText: 'Rent',
+        type: 'expense',
+        isRecurring: true,
+      );
 
-    final deduped = dedupeProjectedRecurringExpenseEntries(
-      projectedExpenses: [projectedIncome],
-      actualExpenses: [actualIncome],
-    );
+      final merged = mergeActualExpensesWithProjectedRecurring(
+        actualExpenses: [actualRecurringExpense],
+        recurringTransactions: [recurring],
+        rangeStart: DateTime(2026, 4, 1),
+        rangeEnd: DateTime(2026, 4, 30),
+        selectedCurrency: 'USD',
+        includeFutureOccurrences: false,
+        now: DateTime(2026, 4, 15),
+      );
 
-    expect(deduped, isEmpty);
-  });
-
-  test(
-      'mergeActualExpensesWithProjectedRecurring includes personal monthly anchor-day occurrence through today',
-      () {
-    final recurring = RecurringTransaction(
-      id: 'personal-rent',
-      userId: 'user_1',
-      date: DateTime(2026, 1, 12),
-      category: 'rent',
-      description: '',
-      amount: 12000.0,
-      currency: 'INR',
-      ownerType: 'me',
-      privacyScope: 'full',
-      householdId: null,
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 1, 12),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 1, 12),
-    );
-
-    final merged = mergeActualExpensesWithProjectedRecurring(
-      actualExpenses: const [],
-      recurringTransactions: [recurring],
-      rangeStart: DateTime(2026, 4, 1),
-      rangeEnd: DateTime(2026, 4, 30),
-      selectedCurrency: 'INR',
-      includeFutureOccurrences: false,
-      includeUnconfirmedOccurrences: true,
-      now: DateTime(2026, 4, 15),
-    );
-
-    expect(merged, hasLength(1));
-    expect(merged.single.date, DateTime(2026, 4, 12));
-    expect(
-      extractRecurringTransactionIdFromProjectedExpenseId(merged.single.id),
-      'personal-rent',
-    );
-  });
+      expect(merged, hasLength(1));
+      expect(merged.single.id, actualRecurringExpense.id);
+      expect(merged.single.isRecurring, isTrue);
+    },
+  );
 
   test(
-      'mergeActualExpensesWithProjectedRecurring dedupes household monthly anchor-day projection when actual exists',
-      () {
-    final recurring = RecurringTransaction(
-      id: 'household-rent',
-      userId: 'user_1',
-      date: DateTime(2026, 3, 10),
-      category: 'rent',
-      description: '',
-      amount: 12000.0,
-      currency: 'INR',
-      ownerType: 'me',
-      privacyScope: 'full',
-      householdId: 'house-1',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 3, 10),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 3, 10),
-    );
-    final actual = ExpenseEntry(
-      id: 'actual-house-rent',
-      userId: 'user_1',
-      householdId: 'house-1',
-      date: DateTime(2026, 4, 10),
-      amountCents: 1200000,
-      currency: 'INR',
-      category: 'rent',
-      rawText: '',
-      type: 'expense',
-      createdAt: DateTime(2026, 4, 10),
-      isRecurring: true,
-    );
+    'mergeActualExpensesWithProjectedRecurring does not count future-dated actual recurring rows before they are due',
+    () {
+      final actualFutureRecurringExpense = ExpenseEntry(
+        id: 'expense_future',
+        userId: 'user_1',
+        date: DateTime(2026, 4, 25),
+        amountCents: 95000,
+        currency: 'USD',
+        category: 'housing',
+        createdAt: DateTime(2026, 4, 1),
+        rawText: 'Rent',
+        type: 'expense',
+        isRecurring: true,
+      );
 
-    final merged = mergeActualExpensesWithProjectedRecurring(
-      actualExpenses: [actual],
-      recurringTransactions: [recurring],
-      rangeStart: DateTime(2026, 4, 1),
-      rangeEnd: DateTime(2026, 4, 30),
-      selectedCurrency: 'INR',
-      includeFutureOccurrences: false,
-      now: DateTime(2026, 4, 15),
-    );
+      final merged = mergeActualExpensesWithProjectedRecurring(
+        actualExpenses: [actualFutureRecurringExpense],
+        recurringTransactions: const [],
+        rangeStart: DateTime(2026, 4, 1),
+        rangeEnd: DateTime(2026, 4, 30),
+        selectedCurrency: 'USD',
+        includeFutureOccurrences: false,
+        now: DateTime(2026, 4, 15),
+      );
 
-    expect(merged, hasLength(1));
-    expect(merged.single.id, 'actual-house-rent');
-  });
+      expect(merged, isEmpty);
+    },
+  );
 
   test(
-      'does not collapse distinct recurring expenses that share date and amount',
-      () {
-    final projected = ExpenseEntry(
-      id: buildProjectedRecurringExpenseId('internet', DateTime(2026, 3, 28)),
-      userId: 'user_1',
-      householdId: 'household_1',
-      date: DateTime(2026, 3, 28),
-      amountCents: 5000,
-      currency: 'GBP',
-      category: 'bills',
-      createdAt: DateTime(2026, 3, 20),
-      rawText: 'Internet',
-      type: 'expense',
-    );
-    final actual = ExpenseEntry(
-      id: 'actual_phone_bill',
-      userId: 'user_1',
-      householdId: 'household_1',
-      date: DateTime(2026, 3, 28),
-      amountCents: 5000,
-      currency: 'GBP',
-      category: 'bills',
-      createdAt: DateTime(2026, 3, 28),
-      rawText: 'Phone',
-      type: 'expense',
-    );
+    'dedupes projected recurring income entries when actual income already exists',
+    () {
+      final projectedIncome = ExpenseEntry(
+        id: buildProjectedRecurringExpenseId('salary', DateTime(2026, 4, 10)),
+        userId: 'user_1',
+        date: DateTime(2026, 4, 10),
+        amountCents: 250000,
+        currency: 'USD',
+        category: 'income',
+        createdAt: DateTime(2026, 4, 1),
+        rawText: 'Salary',
+        type: 'income',
+      );
+      final actualIncome = ExpenseEntry(
+        id: 'income_1',
+        userId: 'user_1',
+        date: DateTime(2026, 4, 10),
+        amountCents: 250000,
+        currency: 'USD',
+        category: 'income',
+        createdAt: DateTime(2026, 4, 10),
+        rawText: 'Salary',
+        type: 'income',
+        isRecurring: true,
+      );
 
-    final deduped = dedupeProjectedRecurringExpenseEntries(
-      projectedExpenses: [projected],
-      actualExpenses: [actual],
-    );
+      final deduped = dedupeProjectedRecurringExpenseEntries(
+        projectedExpenses: [projectedIncome],
+        actualExpenses: [actualIncome],
+      );
 
-    expect(deduped, hasLength(1));
-    expect(deduped.single.id, projected.id);
-  });
+      expect(deduped, isEmpty);
+    },
+  );
+
+  test(
+    'mergeActualExpensesWithProjectedRecurring includes personal monthly anchor-day occurrence through today',
+    () {
+      final recurring = RecurringTransaction(
+        id: 'personal-rent',
+        userId: 'user_1',
+        date: DateTime(2026, 1, 12),
+        category: 'rent',
+        description: '',
+        amount: 12000.0,
+        currency: 'INR',
+        ownerType: 'me',
+        privacyScope: 'full',
+        householdId: null,
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 1, 12),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 1, 12),
+      );
+
+      final merged = mergeActualExpensesWithProjectedRecurring(
+        actualExpenses: const [],
+        recurringTransactions: [recurring],
+        rangeStart: DateTime(2026, 4, 1),
+        rangeEnd: DateTime(2026, 4, 30),
+        selectedCurrency: 'INR',
+        includeFutureOccurrences: false,
+        includeUnconfirmedOccurrences: true,
+        now: DateTime(2026, 4, 15),
+      );
+
+      expect(merged, hasLength(1));
+      expect(merged.single.date, DateTime(2026, 4, 12));
+      expect(
+        extractRecurringTransactionIdFromProjectedExpenseId(merged.single.id),
+        'personal-rent',
+      );
+    },
+  );
+
+  test(
+    'mergeActualExpensesWithProjectedRecurring dedupes household monthly anchor-day projection when actual exists',
+    () {
+      final recurring = RecurringTransaction(
+        id: 'household-rent',
+        userId: 'user_1',
+        date: DateTime(2026, 3, 10),
+        category: 'rent',
+        description: '',
+        amount: 12000.0,
+        currency: 'INR',
+        ownerType: 'me',
+        privacyScope: 'full',
+        householdId: 'house-1',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 3, 10),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 3, 10),
+      );
+      final actual = ExpenseEntry(
+        id: 'actual-house-rent',
+        userId: 'user_1',
+        householdId: 'house-1',
+        date: DateTime(2026, 4, 10),
+        amountCents: 1200000,
+        currency: 'INR',
+        category: 'rent',
+        rawText: '',
+        type: 'expense',
+        createdAt: DateTime(2026, 4, 10),
+        isRecurring: true,
+      );
+
+      final merged = mergeActualExpensesWithProjectedRecurring(
+        actualExpenses: [actual],
+        recurringTransactions: [recurring],
+        rangeStart: DateTime(2026, 4, 1),
+        rangeEnd: DateTime(2026, 4, 30),
+        selectedCurrency: 'INR',
+        includeFutureOccurrences: false,
+        now: DateTime(2026, 4, 15),
+      );
+
+      expect(merged, hasLength(1));
+      expect(merged.single.id, 'actual-house-rent');
+    },
+  );
+
+  test(
+    'does not collapse distinct recurring expenses that share date and amount',
+    () {
+      final projected = ExpenseEntry(
+        id: buildProjectedRecurringExpenseId('internet', DateTime(2026, 3, 28)),
+        userId: 'user_1',
+        householdId: 'household_1',
+        date: DateTime(2026, 3, 28),
+        amountCents: 5000,
+        currency: 'GBP',
+        category: 'bills',
+        createdAt: DateTime(2026, 3, 20),
+        rawText: 'Internet',
+        type: 'expense',
+      );
+      final actual = ExpenseEntry(
+        id: 'actual_phone_bill',
+        userId: 'user_1',
+        householdId: 'household_1',
+        date: DateTime(2026, 3, 28),
+        amountCents: 5000,
+        currency: 'GBP',
+        category: 'bills',
+        createdAt: DateTime(2026, 3, 28),
+        rawText: 'Phone',
+        type: 'expense',
+      );
+
+      final deduped = dedupeProjectedRecurringExpenseEntries(
+        projectedExpenses: [projected],
+        actualExpenses: [actual],
+      );
+
+      expect(deduped, hasLength(1));
+      expect(deduped.single.id, projected.id);
+    },
+  );
 
   test('parent recurring link replaces projection despite edited metadata', () {
     final projected = ExpenseEntry(
       id: buildProjectedRecurringExpenseId(
-          'rent-series', DateTime(2026, 6, 10)),
+        'rent-series',
+        DateTime(2026, 6, 10),
+      ),
       userId: 'user_1',
       date: DateTime(2026, 6, 10),
       amountCents: 95000,
@@ -725,39 +807,41 @@ void main() {
     expect(deduped, [laterProjection]);
   });
 
-  test('linked actual replaces its scheduled projection when paid date moves',
-      () {
-    final scheduledDate = DateTime(2026, 8, 10);
-    final projection = ExpenseEntry(
-      id: buildProjectedRecurringExpenseId('rent-series', scheduledDate),
-      userId: 'user_1',
-      date: scheduledDate,
-      amountCents: 95000,
-      currency: 'USD',
-      category: 'housing',
-      createdAt: DateTime(2026, 8, 1),
-      type: 'expense',
-    );
-    final movedActual = ExpenseEntry(
-      id: 'actual-rent-paid-late',
-      parentRecurringId: 'rent-series',
-      scheduledOccurrenceDate: scheduledDate,
-      userId: 'user_1',
-      date: DateTime(2026, 8, 13),
-      amountCents: 95000,
-      currency: 'USD',
-      category: 'housing',
-      createdAt: DateTime(2026, 8, 13),
-      type: 'expense',
-    );
+  test(
+    'linked actual replaces its scheduled projection when paid date moves',
+    () {
+      final scheduledDate = DateTime(2026, 8, 10);
+      final projection = ExpenseEntry(
+        id: buildProjectedRecurringExpenseId('rent-series', scheduledDate),
+        userId: 'user_1',
+        date: scheduledDate,
+        amountCents: 95000,
+        currency: 'USD',
+        category: 'housing',
+        createdAt: DateTime(2026, 8, 1),
+        type: 'expense',
+      );
+      final movedActual = ExpenseEntry(
+        id: 'actual-rent-paid-late',
+        parentRecurringId: 'rent-series',
+        scheduledOccurrenceDate: scheduledDate,
+        userId: 'user_1',
+        date: DateTime(2026, 8, 13),
+        amountCents: 95000,
+        currency: 'USD',
+        category: 'housing',
+        createdAt: DateTime(2026, 8, 13),
+        type: 'expense',
+      );
 
-    final deduped = dedupeProjectedRecurringExpenseEntries(
-      projectedExpenses: [projection],
-      actualExpenses: [movedActual],
-    );
+      final deduped = dedupeProjectedRecurringExpenseEntries(
+        projectedExpenses: [projection],
+        actualExpenses: [movedActual],
+      );
 
-    expect(deduped, isEmpty);
-  });
+      expect(deduped, isEmpty);
+    },
+  );
 
   test('linked actual does not fuzzy-match a different occurrence', () {
     final augustProjection = ExpenseEntry(
@@ -796,128 +880,134 @@ void main() {
     expect(deduped, [augustProjection]);
   });
 
-  test('keeps a confirmed occurrence in its scheduled period when paid later',
-      () {
-    final recurring = RecurringTransaction(
-      id: 'rent-series',
-      userId: 'user_1',
-      date: DateTime(2026, 8, 10),
-      category: 'housing',
-      description: 'Rent',
-      amount: 950,
-      currency: 'USD',
-      ownerType: 'me',
-      privacyScope: 'full',
-      recurrenceRule: RecurrenceRule(
-        frequency: 'monthly',
-        anchorDate: DateTime(2026, 8, 10),
-      ),
-      type: 'expense',
-      attachments: const [],
-      createdAt: DateTime(2026, 8, 1),
-    );
-    final movedActual = ExpenseEntry(
-      id: 'actual-rent-paid-late',
-      parentRecurringId: 'rent-series',
-      scheduledOccurrenceDate: DateTime(2026, 8, 10),
-      userId: 'user_1',
-      date: DateTime(2026, 9, 2),
-      amountCents: 95000,
-      currency: 'USD',
-      category: 'housing',
-      createdAt: DateTime(2026, 9, 2),
-      type: 'expense',
-    );
-
-    final merged = mergeActualExpensesWithProjectedRecurring(
-      actualExpenses: [movedActual],
-      recurringTransactions: [recurring],
-      rangeStart: DateTime(2026, 8, 1),
-      rangeEnd: DateTime(2026, 8, 31),
-      selectedCurrency: 'USD',
-    );
-
-    expect(merged, hasLength(1));
-    expect(merged.single.id, 'actual-rent-paid-late');
-    expect(merged.single.amountCents, 95000);
-  });
-
-  test('linked actual replacement ignores changed amount, merchant, and wallet',
-      () {
-    final scheduledDate = DateTime(2026, 8, 10);
-    final projection = ExpenseEntry(
-      id: buildProjectedRecurringExpenseId('rent-series', scheduledDate),
-      userId: 'user_1',
-      date: scheduledDate,
-      amountCents: 95000,
-      currency: 'USD',
-      category: 'housing',
-      merchant: 'Original landlord',
-      walletId: 'wallet-original',
-      createdAt: DateTime(2026, 8, 1),
-      type: 'expense',
-    );
-    final actual = ExpenseEntry(
-      id: 'actual-rent-with-fee',
-      parentRecurringId: 'rent-series',
-      userId: 'user_1',
-      date: scheduledDate,
-      amountCents: 97500,
-      currency: 'USD',
-      category: 'housing',
-      merchant: 'Replacement landlord',
-      walletId: 'wallet-replacement',
-      createdAt: scheduledDate,
-      type: 'expense',
-    );
-
-    final deduped = dedupeProjectedRecurringExpenseEntries(
-      projectedExpenses: [projection],
-      actualExpenses: [actual],
-    );
-
-    expect(deduped, isEmpty);
-  });
-
-  test('confirmed occurrence suppression replaces a legacy feed row projection',
-      () {
-    final scheduledDate = DateTime(2026, 8, 10);
-    final projection = ExpenseEntry(
-      id: buildProjectedRecurringExpenseId('income-series', scheduledDate),
-      userId: 'user_1',
-      date: scheduledDate,
-      amountCents: 500000,
-      currency: 'USD',
-      category: 'income',
-      createdAt: scheduledDate,
-      type: 'income',
-    );
-    // Older cached feed rows can lack recurrence columns even though the
-    // occurrence ledger already identifies the materialized transaction.
-    final legacyFeedRow = ExpenseEntry(
-      id: 'actual-income',
-      userId: 'user_1',
-      date: scheduledDate,
-      amountCents: 485000,
-      currency: 'USD',
-      category: 'income',
-      createdAt: scheduledDate,
-      type: 'income',
-    );
-
-    final deduped = dedupeProjectedRecurringExpenseEntries(
-      projectedExpenses: [projection],
-      actualExpenses: [
-        legacyFeedRow,
-        ...buildConfirmedOccurrenceSuppressionEntries(
-          recurringId: 'income-series',
-          confirmedScheduledDates: [scheduledDate],
+  test(
+    'keeps a confirmed occurrence in its scheduled period when paid later',
+    () {
+      final recurring = RecurringTransaction(
+        id: 'rent-series',
+        userId: 'user_1',
+        date: DateTime(2026, 8, 10),
+        category: 'housing',
+        description: 'Rent',
+        amount: 950,
+        currency: 'USD',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 8, 10),
         ),
-      ],
-    );
+        type: 'expense',
+        attachments: const [],
+        createdAt: DateTime(2026, 8, 1),
+      );
+      final movedActual = ExpenseEntry(
+        id: 'actual-rent-paid-late',
+        parentRecurringId: 'rent-series',
+        scheduledOccurrenceDate: DateTime(2026, 8, 10),
+        userId: 'user_1',
+        date: DateTime(2026, 9, 2),
+        amountCents: 95000,
+        currency: 'USD',
+        category: 'housing',
+        createdAt: DateTime(2026, 9, 2),
+        type: 'expense',
+      );
 
-    expect(deduped, isEmpty);
-  });
+      final merged = mergeActualExpensesWithProjectedRecurring(
+        actualExpenses: [movedActual],
+        recurringTransactions: [recurring],
+        rangeStart: DateTime(2026, 8, 1),
+        rangeEnd: DateTime(2026, 8, 31),
+        selectedCurrency: 'USD',
+      );
+
+      expect(merged, hasLength(1));
+      expect(merged.single.id, 'actual-rent-paid-late');
+      expect(merged.single.amountCents, 95000);
+    },
+  );
+
+  test(
+    'linked actual replacement ignores changed amount, merchant, and wallet',
+    () {
+      final scheduledDate = DateTime(2026, 8, 10);
+      final projection = ExpenseEntry(
+        id: buildProjectedRecurringExpenseId('rent-series', scheduledDate),
+        userId: 'user_1',
+        date: scheduledDate,
+        amountCents: 95000,
+        currency: 'USD',
+        category: 'housing',
+        merchant: 'Original landlord',
+        walletId: 'wallet-original',
+        createdAt: DateTime(2026, 8, 1),
+        type: 'expense',
+      );
+      final actual = ExpenseEntry(
+        id: 'actual-rent-with-fee',
+        parentRecurringId: 'rent-series',
+        userId: 'user_1',
+        date: scheduledDate,
+        amountCents: 97500,
+        currency: 'USD',
+        category: 'housing',
+        merchant: 'Replacement landlord',
+        walletId: 'wallet-replacement',
+        createdAt: scheduledDate,
+        type: 'expense',
+      );
+
+      final deduped = dedupeProjectedRecurringExpenseEntries(
+        projectedExpenses: [projection],
+        actualExpenses: [actual],
+      );
+
+      expect(deduped, isEmpty);
+    },
+  );
+
+  test(
+    'confirmed occurrence suppression replaces a legacy feed row projection',
+    () {
+      final scheduledDate = DateTime(2026, 8, 10);
+      final projection = ExpenseEntry(
+        id: buildProjectedRecurringExpenseId('income-series', scheduledDate),
+        userId: 'user_1',
+        date: scheduledDate,
+        amountCents: 500000,
+        currency: 'USD',
+        category: 'income',
+        createdAt: scheduledDate,
+        type: 'income',
+      );
+      // Older cached feed rows can lack recurrence columns even though the
+      // occurrence ledger already identifies the materialized transaction.
+      final legacyFeedRow = ExpenseEntry(
+        id: 'actual-income',
+        userId: 'user_1',
+        date: scheduledDate,
+        amountCents: 485000,
+        currency: 'USD',
+        category: 'income',
+        createdAt: scheduledDate,
+        type: 'income',
+      );
+
+      final deduped = dedupeProjectedRecurringExpenseEntries(
+        projectedExpenses: [projection],
+        actualExpenses: [
+          legacyFeedRow,
+          ...buildConfirmedOccurrenceSuppressionEntries(
+            recurringId: 'income-series',
+            confirmedScheduledDates: [scheduledDate],
+          ),
+        ],
+      );
+
+      expect(deduped, isEmpty);
+    },
+  );
 
   test('shared merge suppresses a legacy confirmed occurrence projection', () {
     final scheduledDate = DateTime(2026, 8, 10);
@@ -957,9 +1047,9 @@ void main() {
       selectedCurrency: 'USD',
       confirmedOccurrenceSuppressionEntries:
           buildConfirmedOccurrenceSuppressionEntries(
-        recurringId: recurring.id,
-        confirmedScheduledDates: [scheduledDate],
-      ),
+            recurringId: recurring.id,
+            confirmedScheduledDates: [scheduledDate],
+          ),
     );
 
     expect(merged, [legacyActual]);

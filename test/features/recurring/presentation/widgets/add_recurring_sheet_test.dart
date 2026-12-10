@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,6 +44,9 @@ class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
 
   @override
   Future<RecurringTransaction?> updateRecurringExpense({
+    RecurringTransaction? originalTransaction,
+    int? occurrenceCount,
+    bool? isRecurringReminder,
     required String userId,
     required String expenseId,
     required double amount,
@@ -76,6 +78,8 @@ class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
   }) async {
     updateCalled = true;
     lastUpdateArgs = {
+      'isRecurringReminder': isRecurringReminder,
+      'occurrenceCount': occurrenceCount,
       'userId': userId,
       'expenseId': expenseId,
       'amount': amount,
@@ -208,15 +212,15 @@ class _FakeHouseholdRepository implements HouseholdRepository {
 
   @override
   Future<List<Household>> getUserHouseholds(String userId) async => [
-        Household(
-          id: 'h1',
-          name: 'Test Household',
-          ownerId: userId,
-          currency: 'USD',
-          createdAt: DateTime(2026, 1, 1),
-          updatedAt: DateTime(2026, 1, 1),
-        ),
-      ];
+    Household(
+      id: 'h1',
+      name: 'Test Household',
+      ownerId: userId,
+      currency: 'USD',
+      createdAt: DateTime(2026, 1, 1),
+      updatedAt: DateTime(2026, 1, 1),
+    ),
+  ];
 
   @override
   Future<Household?> getHousehold(String householdId) async => null;
@@ -229,8 +233,7 @@ class _FakeHouseholdRepository implements HouseholdRepository {
     String? themeColor,
     bool isPortfolio = false,
     bool? autoSplitEnabled,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Future<Household> updateHousehold({
@@ -242,8 +245,7 @@ class _FakeHouseholdRepository implements HouseholdRepository {
     bool? autoSplitEnabled,
     Map<String, dynamic>? autoSplitConfig,
     bool updateAutoSplitConfig = false,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Future<void> deleteHousehold(String householdId) =>
@@ -273,8 +275,7 @@ class _FakeHouseholdRepository implements HouseholdRepository {
     int expiresInDays = 7,
     bool isReusable = false,
     HouseholdRole invitedRole = HouseholdRole.admin,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Future<Map<String, dynamic>> validateInvite(String token) =>
@@ -290,8 +291,8 @@ class _FakeHouseholdRepository implements HouseholdRepository {
 
   @override
   Future<Map<String, dynamic>> computeSplit(
-          household_split.SplitRequest request) =>
-      throw UnimplementedError();
+    household_split.SplitRequest request,
+  ) => throw UnimplementedError();
 
   @override
   Future<List<SharedBudget>> getHouseholdBudgets(String householdId) async =>
@@ -308,8 +309,7 @@ class _FakeHouseholdRepository implements HouseholdRepository {
     double? alertThreshold,
     String? budgetType,
     bool? countSplitPortionOnly,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Future<SharedBudget> updateBudget({
@@ -319,8 +319,7 @@ class _FakeHouseholdRepository implements HouseholdRepository {
     double? warnThreshold,
     double? alertThreshold,
     bool? isActive,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Future<void> deleteBudget(String budgetId) => throw UnimplementedError();
@@ -329,8 +328,7 @@ class _FakeHouseholdRepository implements HouseholdRepository {
   Future<SharingPreferences?> getSharingPreferences({
     required String userId,
     required String householdId,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Future<SharingPreferences> updateSharingPreferences({
@@ -342,8 +340,7 @@ class _FakeHouseholdRepository implements HouseholdRepository {
     bool? enableNudges,
     String? nudgeQuietHoursStart,
     String? nudgeQuietHoursEnd,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Future<HouseholdSummary> getHouseholdSummary({
@@ -351,8 +348,7 @@ class _FakeHouseholdRepository implements HouseholdRepository {
     required String currency,
     String? startDate,
     String? endDate,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Stream<List<HouseholdMember>>? watchHouseholdMembers(String householdId) =>
@@ -407,44 +403,44 @@ WalletEntity _wallet({
 }
 
 List<Override> _defaultWalletOverrides() => [
-      walletAuthHeadersProvider.overrideWith(
-        (ref) => const {'Authorization': 'Bearer test'},
+  walletAuthHeadersProvider.overrideWith(
+    (ref) => const {'Authorization': 'Bearer test'},
+  ),
+  walletsByHouseholdIdProvider(null).overrideWith(
+    (ref) async => [
+      _wallet(id: 'w_personal', name: 'Personal Wallet', isDefault: true),
+    ],
+  ),
+  walletsByHouseholdIdProvider('h1').overrideWith(
+    (ref) async => [
+      _wallet(
+        id: 'w_household',
+        name: 'Household Wallet',
+        householdId: 'h1',
+        isDefault: true,
       ),
-      walletsByHouseholdIdProvider(null).overrideWith(
-        (ref) async => [
-          _wallet(id: 'w_personal', name: 'Personal Wallet', isDefault: true),
-        ],
+    ],
+  ),
+  walletsByCurrencyProvider(
+    const WalletsCurrencyQuery(householdId: null, currency: 'USD'),
+  ).overrideWith(
+    (ref) async => [
+      _wallet(id: 'w_personal', name: 'Personal Wallet', isDefault: true),
+    ],
+  ),
+  walletsByCurrencyProvider(
+    const WalletsCurrencyQuery(householdId: 'h1', currency: 'USD'),
+  ).overrideWith(
+    (ref) async => [
+      _wallet(
+        id: 'w_household',
+        name: 'Household Wallet',
+        householdId: 'h1',
+        isDefault: true,
       ),
-      walletsByHouseholdIdProvider('h1').overrideWith(
-        (ref) async => [
-          _wallet(
-            id: 'w_household',
-            name: 'Household Wallet',
-            householdId: 'h1',
-            isDefault: true,
-          ),
-        ],
-      ),
-      walletsByCurrencyProvider(
-        const WalletsCurrencyQuery(householdId: null, currency: 'USD'),
-      ).overrideWith(
-        (ref) async => [
-          _wallet(id: 'w_personal', name: 'Personal Wallet', isDefault: true),
-        ],
-      ),
-      walletsByCurrencyProvider(
-        const WalletsCurrencyQuery(householdId: 'h1', currency: 'USD'),
-      ).overrideWith(
-        (ref) async => [
-          _wallet(
-            id: 'w_household',
-            name: 'Household Wallet',
-            householdId: 'h1',
-            isDefault: true,
-          ),
-        ],
-      ),
-    ];
+    ],
+  ),
+];
 
 RecurringTransaction _recurringExpense({
   required String id,
@@ -469,11 +465,9 @@ RecurringTransaction _recurringExpense({
     householdId: householdId,
     payerUserId: 'user_1',
     accountId: accountId,
-    recurrenceRule: recurrenceRule ??
-        RecurrenceRule(
-          frequency: 'monthly',
-          anchorDate: DateTime(2026, 1, 1),
-        ),
+    recurrenceRule:
+        recurrenceRule ??
+        RecurrenceRule(frequency: 'monthly', anchorDate: DateTime(2026, 1, 1)),
     type: 'expense',
     attachments: const [],
     createdAt: DateTime(2026, 1, 1),
@@ -499,215 +493,215 @@ void main() {
   for (final type in ['expense', 'income']) {
     for (final isEditing in [false, true]) {
       testWidgets(
-          '${isEditing ? 'Edit' : 'Add'} $type accepts and reopens a ten-year end date',
-          (tester) async {
-        tester.view.physicalSize = const Size(1000, 2600);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        '${isEditing ? 'Edit' : 'Add'} $type accepts and reopens a ten-year end date',
+        (tester) async {
+          tester.view.physicalSize = const Size(1000, 2600);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
 
-        final prefs = await SharedPreferences.getInstance();
-        final repository = _FakeHouseholdRepository(
-          members: const [],
-          splits: const [],
-        );
-        final targetDate = DateTime(2036, 1, 1);
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              authProvider.overrideWith(() => _MockAuth()),
-              sharedPreferencesProvider.overrideWithValue(prefs),
-              householdRepositoryProvider.overrideWithValue(repository),
-              userHouseholdsProvider('user_1').overrideWith(
-                (ref) => UserHouseholdsNotifier(
-                  repository,
-                  'user_1',
-                  ref,
-                  initialHouseholds: const [],
+          final prefs = await SharedPreferences.getInstance();
+          final repository = _FakeHouseholdRepository(
+            members: const [],
+            splits: const [],
+          );
+          final targetDate = DateTime(2036, 1, 1);
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                authProvider.overrideWith(() => _MockAuth()),
+                sharedPreferencesProvider.overrideWithValue(prefs),
+                householdRepositoryProvider.overrideWithValue(repository),
+                userHouseholdsProvider('user_1').overrideWith(
+                  (ref) => UserHouseholdsNotifier(
+                    repository,
+                    'user_1',
+                    ref,
+                    initialHouseholds: const [],
+                  ),
                 ),
-              ),
-              ..._defaultWalletOverrides(),
-              householdScopeProvider.overrideWith((ref) => HouseholdScope(
+                ..._defaultWalletOverrides(),
+                householdScopeProvider.overrideWith(
+                  (ref) => HouseholdScope(
                     viewMode: ViewMode.personal,
                     selected: ref.watch(selectedHouseholdProvider),
                     portfolioHouseholdIds: const {},
-                  )),
-              selectedHouseholdProvider.overrideWith(
-                (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
-              ),
-              homeFilterProvider.overrideWith(
-                (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
-              ),
-            ],
-            child: MaterialApp(
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: Scaffold(
-                body: AddRecurringSheet(
-                  type: type,
-                  existingTransaction: isEditing
-                      ? _recurringExpense(
-                          id: 'ten-year-policy',
-                          recurrenceRule: RecurrenceRule(
-                            frequency: 'monthly',
-                            anchorDate: DateTime(2026, 1, 1),
-                            endDate: targetDate,
-                          ),
-                        ).copyWith(type: type)
-                      : null,
+                  ),
+                ),
+                selectedHouseholdProvider.overrideWith(
+                  (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+                ),
+                homeFilterProvider.overrideWith(
+                  (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
+                ),
+              ],
+              child: MaterialApp(
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: Scaffold(
+                  body: AddRecurringSheet(
+                    type: type,
+                    existingTransaction: isEditing
+                        ? _recurringExpense(
+                            id: 'ten-year-policy',
+                            recurrenceRule: RecurrenceRule(
+                              frequency: 'monthly',
+                              anchorDate: DateTime(2026, 1, 1),
+                              endDate: targetDate,
+                            ),
+                          ).copyWith(type: type)
+                        : null,
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        if (!isEditing) {
-          final toggle = find.descendant(
-            of: find.ancestor(
-              of: find.text('Set end date'),
-              matching: find.byType(Row),
-            ),
-            matching: find.byType(AdaptiveSwitch),
           );
-          await tester.ensureVisible(toggle);
-          await tester.tap(toggle);
           await tester.pumpAndSettle();
-        }
 
-        final endDateRow = find.text('End Date');
-        await tester.ensureVisible(endDateRow);
-        await tester.tap(endDateRow);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        final picker =
-            tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
-        expect(picker.lastDate, DateTime(2100, 12, 31));
-        expect(picker.lastDate.isBefore(targetDate), isFalse);
-        if (isEditing) {
-          expect(picker.initialDate, targetDate);
-          expect(picker.firstDate, DateTime(2026, 1, 1));
-        }
+          if (!isEditing) {
+            final onDate = find.text('On a date');
+            await tester.ensureVisible(onDate);
+            await tester.tap(onDate);
+            await tester.pumpAndSettle();
+          }
 
-        await tester.tap(find.byIcon(Icons.edit_outlined));
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextFormField), '01/01/2036');
-        await tester.tap(find.text('OK'));
-        await tester.pumpAndSettle();
-        expect(find.byType(DatePickerDialog), findsNothing);
+          final endDateRow = find.text('End Date');
+          await tester.ensureVisible(endDateRow);
+          await tester.tap(endDateRow);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final picker = tester.widget<DatePickerDialog>(
+            find.byType(DatePickerDialog),
+          );
+          expect(picker.lastDate, DateTime(2100, 12, 31));
+          expect(picker.lastDate.isBefore(targetDate), isFalse);
+          if (isEditing) {
+            expect(picker.initialDate, targetDate);
+            expect(picker.firstDate, DateTime(2026, 1, 1));
+          }
 
-        await tester.ensureVisible(endDateRow);
-        await tester.tap(endDateRow);
-        await tester.pumpAndSettle();
-        expect(
-          tester
-              .widget<DatePickerDialog>(find.byType(DatePickerDialog))
-              .initialDate,
-          targetDate,
-        );
-        await tester.tap(find.text('Cancel'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      });
+          await tester.tap(find.byIcon(Icons.edit_outlined));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextFormField), '01/01/2036');
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+          expect(find.byType(DatePickerDialog), findsNothing);
+
+          await tester.ensureVisible(endDateRow);
+          await tester.tap(endDateRow);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widget<DatePickerDialog>(find.byType(DatePickerDialog))
+                .initialDate,
+            targetDate,
+          );
+          await tester.tap(find.text('Cancel'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
   }
 
   testWidgets(
-      'Add mode only offers wallets matching the primary transaction currency',
-      (tester) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    'Add mode only offers wallets matching the primary transaction currency',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final prefs = await SharedPreferences.getInstance();
-    final householdRepository = _FakeHouseholdRepository(
-      members: const [],
-      splits: const [],
-    );
-    final container = ProviderContainer(
-      overrides: [
-        authProvider.overrideWith(() => _MockAuth()),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        householdRepositoryProvider.overrideWithValue(householdRepository),
-        userHouseholdsProvider('user_1').overrideWith(
-          (ref) => UserHouseholdsNotifier(
-            householdRepository,
-            'user_1',
-            ref,
-            initialHouseholds: const [],
+      final prefs = await SharedPreferences.getInstance();
+      final householdRepository = _FakeHouseholdRepository(
+        members: const [],
+        splits: const [],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(() => _MockAuth()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          householdRepositoryProvider.overrideWithValue(householdRepository),
+          userHouseholdsProvider('user_1').overrideWith(
+            (ref) => UserHouseholdsNotifier(
+              householdRepository,
+              'user_1',
+              ref,
+              initialHouseholds: const [],
+            ),
+          ),
+          walletsByHouseholdIdProvider(null).overrideWith(
+            (ref) async => [
+              _wallet(
+                id: 'eur-default',
+                name: 'EUR Spending',
+                currency: 'EUR',
+                isDefault: true,
+              ),
+              _wallet(
+                id: 'usd-default',
+                name: 'USD Spending',
+                currency: 'USD',
+                isDefault: true,
+              ),
+            ],
+          ),
+          walletsByCurrencyProvider(
+            const WalletsCurrencyQuery(householdId: null, currency: 'USD'),
+          ).overrideWith(
+            (ref) async => [
+              _wallet(
+                id: 'usd-default',
+                name: 'USD Spending',
+                currency: 'USD',
+                isDefault: true,
+              ),
+            ],
+          ),
+          householdScopeProvider.overrideWith((ref) {
+            final viewMode = ref.watch(viewModeProvider).mode;
+            final selected = ref.watch(selectedHouseholdProvider);
+            return HouseholdScope(
+              viewMode: viewMode,
+              selected: selected,
+              portfolioHouseholdIds: const {},
+            );
+          }),
+          selectedHouseholdProvider.overrideWith(
+            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+          ),
+          viewModeProvider.overrideWith(
+            (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
+          ),
+          homeFilterProvider.overrideWith(
+            (ref) => HomeFilterNotifier()
+              ..setSelectedCurrency('USD')
+              ..setSelectedCurrencies(const ['USD', 'EUR']),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: AddRecurringSheet(type: 'expense')),
           ),
         ),
-        walletsByHouseholdIdProvider(null).overrideWith(
-          (ref) async => [
-            _wallet(
-              id: 'eur-default',
-              name: 'EUR Spending',
-              currency: 'EUR',
-              isDefault: true,
-            ),
-            _wallet(
-              id: 'usd-default',
-              name: 'USD Spending',
-              currency: 'USD',
-              isDefault: true,
-            ),
-          ],
-        ),
-        walletsByCurrencyProvider(
-          const WalletsCurrencyQuery(householdId: null, currency: 'USD'),
-        ).overrideWith(
-          (ref) async => [
-            _wallet(
-              id: 'usd-default',
-              name: 'USD Spending',
-              currency: 'USD',
-              isDefault: true,
-            ),
-          ],
-        ),
-        householdScopeProvider.overrideWith((ref) {
-          final viewMode = ref.watch(viewModeProvider).mode;
-          final selected = ref.watch(selectedHouseholdProvider);
-          return HouseholdScope(
-            viewMode: viewMode,
-            selected: selected,
-            portfolioHouseholdIds: const {},
-          );
-        }),
-        selectedHouseholdProvider.overrideWith(
-          (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
-        ),
-        viewModeProvider.overrideWith(
-          (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
-        ),
-        homeFilterProvider.overrideWith(
-          (ref) => HomeFilterNotifier()
-            ..setSelectedCurrency('USD')
-            ..setSelectedCurrencies(const ['USD', 'EUR']),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+      );
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: AddRecurringSheet(type: 'expense')),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      expect(find.text('USD Spending'), findsOneWidget);
+      expect(find.text('EUR Spending'), findsNothing);
+    },
+  );
 
-    expect(find.text('USD Spending'), findsOneWidget);
-    expect(find.text('EUR Spending'), findsNothing);
-  });
-
-  testWidgets('Add mode disables the wallet row when no wallet exists',
-      (tester) async {
+  testWidgets('Add mode disables the wallet row when no wallet exists', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -771,7 +765,9 @@ void main() {
     expect(walletRow, findsOneWidget);
     expect(
       find.descendant(
-          of: walletRow, matching: find.byIcon(Icons.chevron_right)),
+        of: walletRow,
+        matching: find.byIcon(Icons.chevron_right),
+      ),
       findsNothing,
     );
     expect(
@@ -785,118 +781,120 @@ void main() {
   });
 
   testWidgets(
-      'Save keeps the wallet in the unchanged primary currency when multiple currencies are selected',
-      (tester) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    'Save keeps the wallet in the unchanged primary currency when multiple currencies are selected',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    _TestRecurringSaveNotifier? saveNotifier;
-    final prefs = await SharedPreferences.getInstance();
-    final householdRepository = _FakeHouseholdRepository(
-      members: const [],
-      splits: const [],
-    );
-    final container = ProviderContainer(
-      overrides: [
-        recurringTransactionSaveProvider.overrideWith((ref) {
-          saveNotifier = _TestRecurringSaveNotifier(ref);
-          return saveNotifier!;
-        }),
-        authProvider.overrideWith(() => _MockAuth()),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        householdRepositoryProvider.overrideWithValue(householdRepository),
-        userHouseholdsProvider('user_1').overrideWith(
-          (ref) => UserHouseholdsNotifier(
-            householdRepository,
-            'user_1',
-            ref,
-            initialHouseholds: const [],
-          ),
-        ),
-        walletsByHouseholdIdProvider(null).overrideWith(
-          (ref) async => [
-            _wallet(
-              id: 'eur-default',
-              name: 'EUR Spending',
-              currency: 'EUR',
-              isDefault: true,
-            ),
-            _wallet(
-              id: 'usd-default',
-              name: 'USD Spending',
-              currency: 'USD',
-              isDefault: true,
-            ),
-          ],
-        ),
-        walletsByCurrencyProvider(
-          const WalletsCurrencyQuery(householdId: null, currency: 'USD'),
-        ).overrideWith(
-          (ref) async => [
-            _wallet(
-              id: 'usd-default',
-              name: 'USD Spending',
-              currency: 'USD',
-              isDefault: true,
-            ),
-          ],
-        ),
-        householdScopeProvider.overrideWith((ref) {
-          final viewMode = ref.watch(viewModeProvider).mode;
-          final selected = ref.watch(selectedHouseholdProvider);
-          return HouseholdScope(
-            viewMode: viewMode,
-            selected: selected,
-            portfolioHouseholdIds: const {},
-          );
-        }),
-        selectedHouseholdProvider.overrideWith(
-          (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
-        ),
-        viewModeProvider.overrideWith(
-          (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
-        ),
-        homeFilterProvider.overrideWith(
-          (ref) => HomeFilterNotifier()
-            ..setSelectedCurrency('USD')
-            ..setSelectedCurrencies(const ['USD', 'EUR']),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: AddRecurringSheet(
-              type: 'expense',
-              existingTransaction: _recurringExpense(id: 'exp_usd'),
+      _TestRecurringSaveNotifier? saveNotifier;
+      final prefs = await SharedPreferences.getInstance();
+      final householdRepository = _FakeHouseholdRepository(
+        members: const [],
+        splits: const [],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          recurringTransactionSaveProvider.overrideWith((ref) {
+            saveNotifier = _TestRecurringSaveNotifier(ref);
+            return saveNotifier!;
+          }),
+          authProvider.overrideWith(() => _MockAuth()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          householdRepositoryProvider.overrideWithValue(householdRepository),
+          userHouseholdsProvider('user_1').overrideWith(
+            (ref) => UserHouseholdsNotifier(
+              householdRepository,
+              'user_1',
+              ref,
+              initialHouseholds: const [],
             ),
           ),
+          walletsByHouseholdIdProvider(null).overrideWith(
+            (ref) async => [
+              _wallet(
+                id: 'eur-default',
+                name: 'EUR Spending',
+                currency: 'EUR',
+                isDefault: true,
+              ),
+              _wallet(
+                id: 'usd-default',
+                name: 'USD Spending',
+                currency: 'USD',
+                isDefault: true,
+              ),
+            ],
+          ),
+          walletsByCurrencyProvider(
+            const WalletsCurrencyQuery(householdId: null, currency: 'USD'),
+          ).overrideWith(
+            (ref) async => [
+              _wallet(
+                id: 'usd-default',
+                name: 'USD Spending',
+                currency: 'USD',
+                isDefault: true,
+              ),
+            ],
+          ),
+          householdScopeProvider.overrideWith((ref) {
+            final viewMode = ref.watch(viewModeProvider).mode;
+            final selected = ref.watch(selectedHouseholdProvider);
+            return HouseholdScope(
+              viewMode: viewMode,
+              selected: selected,
+              portfolioHouseholdIds: const {},
+            );
+          }),
+          selectedHouseholdProvider.overrideWith(
+            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+          ),
+          viewModeProvider.overrideWith(
+            (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
+          ),
+          homeFilterProvider.overrideWith(
+            (ref) => HomeFilterNotifier()
+              ..setSelectedCurrency('USD')
+              ..setSelectedCurrencies(const ['USD', 'EUR']),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: AddRecurringSheet(
+                type: 'expense',
+                existingTransaction: _recurringExpense(id: 'exp_usd'),
+              ),
+            ),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    await _tapUpdateRecurringButton(tester);
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(seconds: 1));
+      await _tapUpdateRecurringButton(tester);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
 
-    expect(saveNotifier, isNotNull);
-    expect(saveNotifier!.updateCalled, isTrue);
-    expect(saveNotifier!.lastUpdateArgs?['currency'], 'USD');
-    expect(saveNotifier!.lastUpdateArgs?['accountId'], 'usd-default');
-    await tester.pump(const Duration(seconds: 5));
-  });
+      expect(saveNotifier, isNotNull);
+      expect(saveNotifier!.updateCalled, isTrue);
+      expect(saveNotifier!.lastUpdateArgs?['currency'], 'USD');
+      expect(saveNotifier!.lastUpdateArgs?['accountId'], 'usd-default');
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
 
-  testWidgets('Edit save blocks when split totals do not match amount',
-      (tester) async {
+  testWidgets('Edit save blocks when split totals do not match amount', (
+    tester,
+  ) async {
     const householdId = '00000000-0000-0000-0000-000000000001';
     final members = <HouseholdMember>[
       _member('user_1', 'Alice'),
@@ -984,12 +982,10 @@ void main() {
         ),
         householdSplitsProvider(
           const HouseholdSplitsParams(householdId: householdId),
-        ).overrideWith(
-          (ref) async* {
-            await Future<void>.delayed(const Duration(milliseconds: 150));
-            yield [splitGroup];
-          },
-        ),
+        ).overrideWith((ref) async* {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+          yield [splitGroup];
+        }),
         householdScopeProvider.overrideWith((ref) {
           final viewMode = ref.watch(viewModeProvider).mode;
           final selected = ref.watch(selectedHouseholdProvider);
@@ -1051,10 +1047,7 @@ void main() {
     expect(splitInputs, findsNWidgets(2));
 
     final firstSplitInputTapTarget = find
-        .ancestor(
-          of: splitInputs.first,
-          matching: find.byType(GestureDetector),
-        )
+        .ancestor(of: splitInputs.first, matching: find.byType(GestureDetector))
         .first;
     await tester.ensureVisible(firstSplitInputTapTarget);
     await tester.pumpAndSettle();
@@ -1080,8 +1073,9 @@ void main() {
     expect(saveNotifier!.updateCalled, isFalse);
   });
 
-  testWidgets('Edit save triggers update when splits are valid',
-      (tester) async {
+  testWidgets('Edit save triggers update when splits are valid', (
+    tester,
+  ) async {
     final members = <HouseholdMember>[
       _member('user_1', 'Alice'),
       _member('user_2', 'Bob'),
@@ -1148,30 +1142,28 @@ void main() {
         ..._defaultWalletOverrides(),
         householdRepositoryProvider.overrideWithValue(householdRepository),
         userHouseholdsProvider('user_1').overrideWith(
-          (ref) => UserHouseholdsNotifier(householdRepository, 'user_1', ref)
-            ..state = AsyncValue.data(
-              [
-                Household(
-                  id: 'h1',
-                  name: 'Test Household',
-                  ownerId: 'user_1',
-                  currency: 'USD',
-                  createdAt: DateTime(2026, 1, 1),
-                  updatedAt: DateTime(2026, 1, 1),
-                ),
-              ],
-            ),
+          (ref) =>
+              UserHouseholdsNotifier(householdRepository, 'user_1', ref)
+                ..state = AsyncValue.data([
+                  Household(
+                    id: 'h1',
+                    name: 'Test Household',
+                    ownerId: 'user_1',
+                    currency: 'USD',
+                    createdAt: DateTime(2026, 1, 1),
+                    updatedAt: DateTime(2026, 1, 1),
+                  ),
+                ]),
         ),
         householdMembersProvider('h1').overrideWith(
           (ref) => HouseholdMembersNotifier(householdRepository, 'h1'),
         ),
-        householdSplitsProvider(const HouseholdSplitsParams(householdId: 'h1'))
-            .overrideWith(
-          (ref) async* {
-            await Future<void>.delayed(const Duration(milliseconds: 150));
-            yield [splitGroup];
-          },
-        ),
+        householdSplitsProvider(
+          const HouseholdSplitsParams(householdId: 'h1'),
+        ).overrideWith((ref) async* {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+          yield [splitGroup];
+        }),
         householdScopeProvider.overrideWith((ref) {
           final viewMode = ref.watch(viewModeProvider).mode;
           final selected = ref.watch(selectedHouseholdProvider);
@@ -1232,6 +1224,117 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  // The save notifier is created on first use, when the sheet saves.
+  Future<_TestRecurringSaveNotifier Function()> pumpPersonalEditor(
+    WidgetTester tester,
+    RecurringTransaction series,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final prefs = await SharedPreferences.getInstance();
+    final repository = _FakeHouseholdRepository(
+      members: const [],
+      splits: const [],
+    );
+    _TestRecurringSaveNotifier? saveNotifier;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          recurringTransactionSaveProvider.overrideWith((ref) {
+            return saveNotifier = _TestRecurringSaveNotifier(ref);
+          }),
+          authProvider.overrideWith(() => _MockAuth()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          householdRepositoryProvider.overrideWithValue(repository),
+          userHouseholdsProvider('user_1').overrideWith(
+            (ref) => UserHouseholdsNotifier(
+              repository,
+              'user_1',
+              ref,
+              initialHouseholds: const [],
+            ),
+          ),
+          ..._defaultWalletOverrides(),
+          householdScopeProvider.overrideWith(
+            (ref) => HouseholdScope(
+              viewMode: ViewMode.personal,
+              selected: ref.watch(selectedHouseholdProvider),
+              portfolioHouseholdIds: const {},
+            ),
+          ),
+          selectedHouseholdProvider.overrideWith(
+            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+          ),
+          homeFilterProvider.overrideWith(
+            (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: AddRecurringSheet(
+              type: 'expense',
+              existingTransaction: series,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return () => saveNotifier!;
+  }
+
+  testWidgets('converting to a reminder saves through the normal update', (
+    tester,
+  ) async {
+    final saveNotifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_reminder', accountId: 'wallet_usd'),
+    );
+    final toggle = find.byKey(const ValueKey('recurring-reminder-toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    // A reminder has no wallet or category to choose.
+    expect(find.text('Wallet'), findsNothing);
+    await _tapUpdateRecurringButton(tester);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+
+    expect(saveNotifier().updateCalled, isTrue);
+    expect(saveNotifier().lastUpdateArgs?['isRecurringReminder'], isTrue);
+    expect(saveNotifier().lastUpdateArgs?['amount'], 0);
+    expect(saveNotifier().lastUpdateArgs?['accountId'], isNull);
+  });
+
+  testWidgets('an occurrence limit saves with its derived final date', (
+    tester,
+  ) async {
+    final saveNotifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_count'),
+    );
+    final afterCount = find.text('After a number of times');
+    await tester.ensureVisible(afterCount);
+    await tester.tap(afterCount);
+    await tester.pumpAndSettle();
+    final countField = find.byKey(const ValueKey('recurring-occurrence-count'));
+    await tester.enterText(countField, '6');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('of 6 due'), findsOneWidget);
+    await _tapUpdateRecurringButton(tester);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+
+    expect(saveNotifier().lastUpdateArgs?['occurrenceCount'], 6);
+    expect(saveNotifier().lastUpdateArgs?['endDate'], DateTime(2026, 6, 1));
+    // The type was not touched, so the save leaves it to the server.
+    expect(saveNotifier().lastUpdateArgs?['isRecurringReminder'], isNull);
+  });
+
   testWidgets('Delete button confirms and deletes the series', (tester) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1.0;
@@ -1254,19 +1357,18 @@ void main() {
         sharedPreferencesProvider.overrideWithValue(prefs),
         householdRepositoryProvider.overrideWithValue(householdRepository),
         userHouseholdsProvider('user_1').overrideWith(
-          (ref) => UserHouseholdsNotifier(householdRepository, 'user_1', ref)
-            ..state = AsyncValue.data(
-              [
-                Household(
-                  id: 'h1',
-                  name: 'Test Household',
-                  ownerId: 'user_1',
-                  currency: 'USD',
-                  createdAt: DateTime(2026, 1, 1),
-                  updatedAt: DateTime(2026, 1, 1),
-                ),
-              ],
-            ),
+          (ref) =>
+              UserHouseholdsNotifier(householdRepository, 'user_1', ref)
+                ..state = AsyncValue.data([
+                  Household(
+                    id: 'h1',
+                    name: 'Test Household',
+                    ownerId: 'user_1',
+                    currency: 'USD',
+                    createdAt: DateTime(2026, 1, 1),
+                    updatedAt: DateTime(2026, 1, 1),
+                  ),
+                ]),
         ),
         recurringTransactionsProvider('h1').overrideWith((ref) {
           recurringNotifier = _TestRecurringTransactionsNotifier(
@@ -1321,6 +1423,8 @@ void main() {
     final l10n = AppLocalizations.of(context)!;
     final deleteButton = find.text(l10n.deleteRecurringTransaction);
 
+    await tester.ensureVisible(deleteButton);
+    await tester.pumpAndSettle();
     await tester.tap(deleteButton);
     await tester.pumpAndSettle();
 
@@ -1338,8 +1442,9 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  testWidgets('Delete dialog cancellation leaves the series unchanged',
-      (tester) async {
+  testWidgets('Delete dialog cancellation leaves the series unchanged', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1361,19 +1466,18 @@ void main() {
         sharedPreferencesProvider.overrideWithValue(prefs),
         householdRepositoryProvider.overrideWithValue(householdRepository),
         userHouseholdsProvider('user_1').overrideWith(
-          (ref) => UserHouseholdsNotifier(householdRepository, 'user_1', ref)
-            ..state = AsyncValue.data(
-              [
-                Household(
-                  id: 'h1',
-                  name: 'Test Household',
-                  ownerId: 'user_1',
-                  currency: 'USD',
-                  createdAt: DateTime(2026, 1, 1),
-                  updatedAt: DateTime(2026, 1, 1),
-                ),
-              ],
-            ),
+          (ref) =>
+              UserHouseholdsNotifier(householdRepository, 'user_1', ref)
+                ..state = AsyncValue.data([
+                  Household(
+                    id: 'h1',
+                    name: 'Test Household',
+                    ownerId: 'user_1',
+                    currency: 'USD',
+                    createdAt: DateTime(2026, 1, 1),
+                    updatedAt: DateTime(2026, 1, 1),
+                  ),
+                ]),
         ),
         recurringTransactionsProvider('h1').overrideWith((ref) {
           recurringNotifier = _TestRecurringTransactionsNotifier(
@@ -1428,6 +1532,8 @@ void main() {
     final l10n = AppLocalizations.of(context)!;
     final deleteButton = find.text(l10n.deleteRecurringTransaction);
 
+    await tester.ensureVisible(deleteButton);
+    await tester.pumpAndSettle();
     await tester.tap(deleteButton);
     await tester.pumpAndSettle();
 
@@ -1440,234 +1546,243 @@ void main() {
   });
 
   testWidgets(
-      'Edit in personal view exposes space selection and saves moved scope with the chosen wallet',
-      (tester) async {
-    final prefs = await SharedPreferences.getInstance();
-    final householdRepository = _FakeHouseholdRepository(
-      members: <HouseholdMember>[
-        _member('user_1', 'Alice'),
-        _member('user_2', 'Bob'),
-      ],
-      splits: const [],
-    );
+    'Edit in personal view exposes space selection and saves moved scope with the chosen wallet',
+    (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      final householdRepository = _FakeHouseholdRepository(
+        members: <HouseholdMember>[
+          _member('user_1', 'Alice'),
+          _member('user_2', 'Bob'),
+        ],
+        splits: const [],
+      );
 
-    final households = <Household>[
-      Household(
-        id: 'h1',
-        name: 'Test Household',
-        ownerId: 'user_1',
-        currency: 'USD',
-        createdAt: DateTime(2026, 1, 1),
-        updatedAt: DateTime(2026, 1, 1),
-      ),
-      Household(
-        id: 'p1',
-        name: 'Private Space',
-        ownerId: 'user_1',
-        currency: 'USD',
-        isPortfolio: true,
-        createdAt: DateTime(2026, 1, 1),
-        updatedAt: DateTime(2026, 1, 1),
-      ),
-    ];
-    final personalWallets = <WalletEntity>[
-      _wallet(id: 'w_personal_default', name: 'Cash', isDefault: true),
-      _wallet(id: 'w_personal_alt', name: 'Main Card'),
-    ];
-    final householdWallets = <WalletEntity>[
-      _wallet(
-        id: 'w_household_default',
-        name: 'Shared Wallet',
-        householdId: 'h1',
-        isDefault: true,
-      ),
-      _wallet(
-        id: 'w_household_alt',
-        name: 'Family Card',
-        householdId: 'h1',
-      ),
-    ];
+      final households = <Household>[
+        Household(
+          id: 'h1',
+          name: 'Test Household',
+          ownerId: 'user_1',
+          currency: 'USD',
+          createdAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        ),
+        Household(
+          id: 'p1',
+          name: 'Private Space',
+          ownerId: 'user_1',
+          currency: 'USD',
+          isPortfolio: true,
+          createdAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        ),
+      ];
+      final personalWallets = <WalletEntity>[
+        _wallet(id: 'w_personal_default', name: 'Cash', isDefault: true),
+        _wallet(id: 'w_personal_alt', name: 'Main Card'),
+      ];
+      final householdWallets = <WalletEntity>[
+        _wallet(
+          id: 'w_household_default',
+          name: 'Shared Wallet',
+          householdId: 'h1',
+          isDefault: true,
+        ),
+        _wallet(id: 'w_household_alt', name: 'Family Card', householdId: 'h1'),
+      ];
 
-    _TestRecurringSaveNotifier? saveNotifier;
+      _TestRecurringSaveNotifier? saveNotifier;
 
-    final container = ProviderContainer(
-      overrides: [
-        recurringTransactionSaveProvider.overrideWith((ref) {
-          saveNotifier = _TestRecurringSaveNotifier(ref);
-          return saveNotifier!;
-        }),
-        authProvider.overrideWith(() => _MockAuth()),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        householdRepositoryProvider.overrideWithValue(householdRepository),
-        userHouseholdsProvider('user_1').overrideWith(
-          (ref) => UserHouseholdsNotifier(householdRepository, 'user_1', ref)
-            ..state = AsyncValue.data(households),
-        ),
-        walletsByHouseholdIdProvider(null).overrideWith(
-          (ref) async => personalWallets,
-        ),
-        walletsByHouseholdIdProvider('h1').overrideWith(
-          (ref) async => householdWallets,
-        ),
-        walletsByCurrencyProvider(
-          const WalletsCurrencyQuery(householdId: null, currency: 'USD'),
-        ).overrideWith(
-          (ref) async => personalWallets,
-        ),
-        walletsByCurrencyProvider(
-          const WalletsCurrencyQuery(householdId: 'h1', currency: 'USD'),
-        ).overrideWith(
-          (ref) async => householdWallets,
-        ),
-        householdMembersProvider('h1').overrideWith(
-          (ref) => HouseholdMembersNotifier(householdRepository, 'h1'),
-        ),
-        householdScopeProvider.overrideWith((ref) {
-          final viewMode = ref.watch(viewModeProvider).mode;
-          final selected = ref.watch(selectedHouseholdProvider);
-          return HouseholdScope(
-            viewMode: viewMode,
-            selected: selected,
-            portfolioHouseholdIds: const {'p1'},
-          );
-        }),
-        selectedHouseholdProvider.overrideWith(
-          (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
-        ),
-        viewModeProvider.overrideWith(
-          (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
-        ),
-        homeFilterProvider.overrideWith(
-          (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
-        ),
-      ],
-    );
+      final container = ProviderContainer(
+        overrides: [
+          recurringTransactionSaveProvider.overrideWith((ref) {
+            saveNotifier = _TestRecurringSaveNotifier(ref);
+            return saveNotifier!;
+          }),
+          authProvider.overrideWith(() => _MockAuth()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          householdRepositoryProvider.overrideWithValue(householdRepository),
+          userHouseholdsProvider('user_1').overrideWith(
+            (ref) =>
+                UserHouseholdsNotifier(householdRepository, 'user_1', ref)
+                  ..state = AsyncValue.data(households),
+          ),
+          walletsByHouseholdIdProvider(
+            null,
+          ).overrideWith((ref) async => personalWallets),
+          walletsByHouseholdIdProvider(
+            'h1',
+          ).overrideWith((ref) async => householdWallets),
+          walletsByCurrencyProvider(
+            const WalletsCurrencyQuery(householdId: null, currency: 'USD'),
+          ).overrideWith((ref) async => personalWallets),
+          walletsByCurrencyProvider(
+            const WalletsCurrencyQuery(householdId: 'h1', currency: 'USD'),
+          ).overrideWith((ref) async => householdWallets),
+          householdMembersProvider('h1').overrideWith(
+            (ref) => HouseholdMembersNotifier(householdRepository, 'h1'),
+          ),
+          householdScopeProvider.overrideWith((ref) {
+            final viewMode = ref.watch(viewModeProvider).mode;
+            final selected = ref.watch(selectedHouseholdProvider);
+            return HouseholdScope(
+              viewMode: viewMode,
+              selected: selected,
+              portfolioHouseholdIds: const {'p1'},
+            );
+          }),
+          selectedHouseholdProvider.overrideWith(
+            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+          ),
+          viewModeProvider.overrideWith(
+            (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
+          ),
+          homeFilterProvider.overrideWith(
+            (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
+          ),
+        ],
+      );
 
-    addTearDown(container.dispose);
+      addTearDown(container.dispose);
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: AddRecurringSheet(
-              type: 'expense',
-              existingTransaction: _recurringExpense(
-                id: 'exp_move_scope',
-                accountId: 'w_personal_default',
-                recurrenceRule: RecurrenceRule(
-                  frequency: 'monthly',
-                  anchorDate: DateTime(2026, 1, 1),
-                  endDate: DateTime(2026, 12, 31),
-                  interval: 2,
-                  reminderEnabled: true,
-                  reminderValue: 3,
-                  reminderUnit: 'days',
-                  dueTime: '09:00:00',
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: AddRecurringSheet(
+                type: 'expense',
+                existingTransaction: _recurringExpense(
+                  id: 'exp_move_scope',
+                  accountId: 'w_personal_default',
+                  recurrenceRule: RecurrenceRule(
+                    frequency: 'monthly',
+                    anchorDate: DateTime(2026, 1, 1),
+                    endDate: DateTime(2026, 12, 31),
+                    interval: 2,
+                    reminderEnabled: true,
+                    reminderValue: 3,
+                    reminderUnit: 'days',
+                    dueTime: '09:00:00',
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
 
-    final context = tester.element(find.byType(AddRecurringSheet));
-    final l10n = AppLocalizations.of(context)!;
+      final context = tester.element(find.byType(AddRecurringSheet));
+      final l10n = AppLocalizations.of(context)!;
 
-    expect(find.text(l10n.space), findsOneWidget);
+      expect(find.text(l10n.space), findsOneWidget);
 
-    await tester.tap(find.text(l10n.space));
-    await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Test Household').last);
-    await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.space));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Test Household').last);
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text(l10n.wallet));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Family Card').last);
-    await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.wallet));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Family Card').last);
+      await tester.pumpAndSettle();
 
-    await _tapUpdateRecurringButton(tester);
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(seconds: 1));
+      await _tapUpdateRecurringButton(tester);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
 
-    expect(saveNotifier, isNotNull);
-    expect(saveNotifier!.updateCalled, isTrue);
-    expect(saveNotifier!.lastUpdateArgs?['householdId'], 'h1');
-    expect(saveNotifier!.lastUpdateArgs?['previousHouseholdId'], isNull);
-    expect(saveNotifier!.lastUpdateArgs?['accountId'], 'w_household_alt');
-    expect(saveNotifier!.lastUpdateArgs?['frequency'], 'monthly');
-    expect(saveNotifier!.lastUpdateArgs?['interval'], 2);
-    expect(
-      saveNotifier!.lastUpdateArgs?['endDate'],
-      DateTime(2026, 12, 31),
-    );
-    expect(saveNotifier!.lastUpdateArgs?['hasReminder'], isTrue);
-    expect(saveNotifier!.lastUpdateArgs?['reminderValue'], 3);
-    expect(saveNotifier!.lastUpdateArgs?['reminderUnit'], 'days');
-    expect(saveNotifier!.lastUpdateArgs?['dueTime'], '09:00:00');
-    await tester.pump(const Duration(seconds: 6));
-  });
+      expect(saveNotifier, isNotNull);
+      expect(saveNotifier!.updateCalled, isTrue);
+      expect(saveNotifier!.lastUpdateArgs?['householdId'], 'h1');
+      expect(saveNotifier!.lastUpdateArgs?['previousHouseholdId'], isNull);
+      expect(saveNotifier!.lastUpdateArgs?['accountId'], 'w_household_alt');
+      expect(saveNotifier!.lastUpdateArgs?['frequency'], 'monthly');
+      expect(saveNotifier!.lastUpdateArgs?['interval'], 2);
+      expect(saveNotifier!.lastUpdateArgs?['endDate'], DateTime(2026, 12, 31));
+      expect(saveNotifier!.lastUpdateArgs?['hasReminder'], isTrue);
+      expect(saveNotifier!.lastUpdateArgs?['reminderValue'], 3);
+      expect(saveNotifier!.lastUpdateArgs?['reminderUnit'], 'days');
+      expect(saveNotifier!.lastUpdateArgs?['dueTime'], '09:00:00');
+      await tester.pump(const Duration(seconds: 6));
+    },
+  );
 
   for (final dueTime in <String?>[null, '15:30:00']) {
-    testWidgets('daily time picker preserves and saves due time $dueTime',
-        (tester) async {
+    testWidgets('daily time picker preserves and saves due time $dueTime', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final prefs = await SharedPreferences.getInstance();
-      final repository =
-          _FakeHouseholdRepository(members: const [], splits: const []);
+      final repository = _FakeHouseholdRepository(
+        members: const [],
+        splits: const [],
+      );
       late _TestRecurringSaveNotifier save;
-      final container = ProviderContainer(overrides: [
-        authProvider.overrideWith(_MockAuth.new),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        householdRepositoryProvider.overrideWithValue(repository),
-        userHouseholdsProvider('user_1').overrideWith((ref) =>
-            UserHouseholdsNotifier(repository, 'user_1', ref,
-                initialHouseholds: const [])),
-        ..._defaultWalletOverrides(),
-        selectedHouseholdProvider.overrideWith(
-            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1')),
-        viewModeProvider.overrideWith(
-            (ref) => ViewModeNotifier()..setMode(ViewMode.personal)),
-        homeFilterProvider.overrideWith(
-            (ref) => HomeFilterNotifier()..setSelectedCurrency('USD')),
-        recurringTransactionSaveProvider.overrideWith((ref) {
-          save = _TestRecurringSaveNotifier(ref);
-          return save;
-        }),
-      ]);
-      addTearDown(container.dispose);
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          theme: ThemeData(platform: TargetPlatform.android),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-            child: child!,
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_MockAuth.new),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          householdRepositoryProvider.overrideWithValue(repository),
+          userHouseholdsProvider('user_1').overrideWith(
+            (ref) => UserHouseholdsNotifier(
+              repository,
+              'user_1',
+              ref,
+              initialHouseholds: const [],
+            ),
           ),
-          home: Scaffold(
+          ..._defaultWalletOverrides(),
+          selectedHouseholdProvider.overrideWith(
+            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+          ),
+          viewModeProvider.overrideWith(
+            (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
+          ),
+          homeFilterProvider.overrideWith(
+            (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
+          ),
+          recurringTransactionSaveProvider.overrideWith((ref) {
+            save = _TestRecurringSaveNotifier(ref);
+            return save;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.android),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(alwaysUse24HourFormat: true),
+              child: child!,
+            ),
+            home: Scaffold(
               body: AddRecurringSheet(
-            type: 'expense',
-            existingTransaction: _recurringExpense(
-              id: 'daily-due-time',
-              recurrenceRule: RecurrenceRule(
-                frequency: 'daily',
-                anchorDate: DateTime(2026, 1, 1),
-                dueTime: dueTime,
+                type: 'expense',
+                existingTransaction: _recurringExpense(
+                  id: 'daily-due-time',
+                  recurrenceRule: RecurrenceRule(
+                    frequency: 'daily',
+                    anchorDate: DateTime(2026, 1, 1),
+                    dueTime: dueTime,
+                  ),
+                ),
               ),
             ),
-          )),
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
       expect(find.text(dueTime == null ? '09:00' : '15:30'), findsOneWidget);
       await tester.ensureVisible(find.text('Time'));
@@ -1682,7 +1797,9 @@ void main() {
       await tester.tap(find.byTooltip('Switch to text input mode'));
       await tester.pumpAndSettle();
       final fields = find.descendant(
-          of: find.byType(TimePickerDialog), matching: find.byType(TextField));
+        of: find.byType(TimePickerDialog),
+        matching: find.byType(TextField),
+      );
       await tester.enterText(fields.at(0), '16');
       await tester.enterText(fields.at(1), '45');
       await tester.tap(find.text('OK'));
@@ -1697,83 +1814,88 @@ void main() {
   }
 
   testWidgets(
-      'recurring editor displays category and lets you change frequency',
-      (tester) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    'recurring editor displays category and lets you change frequency',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final prefs = await SharedPreferences.getInstance();
-    final householdRepository = _FakeHouseholdRepository(
-      members: const [],
-      splits: const [],
-    );
-    final container = ProviderContainer(
-      overrides: [
-        authProvider.overrideWith(() => _MockAuth()),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        householdRepositoryProvider.overrideWithValue(householdRepository),
-        userHouseholdsProvider('user_1').overrideWith(
-          (ref) => UserHouseholdsNotifier(
-            householdRepository,
-            'user_1',
-            ref,
-            initialHouseholds: const [],
+      final prefs = await SharedPreferences.getInstance();
+      final householdRepository = _FakeHouseholdRepository(
+        members: const [],
+        splits: const [],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(() => _MockAuth()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          householdRepositoryProvider.overrideWithValue(householdRepository),
+          userHouseholdsProvider('user_1').overrideWith(
+            (ref) => UserHouseholdsNotifier(
+              householdRepository,
+              'user_1',
+              ref,
+              initialHouseholds: const [],
+            ),
+          ),
+          ..._defaultWalletOverrides(),
+          householdScopeProvider.overrideWith((ref) {
+            final viewMode = ref.watch(viewModeProvider).mode;
+            final selected = ref.watch(selectedHouseholdProvider);
+            return HouseholdScope(
+              viewMode: viewMode,
+              selected: selected,
+              portfolioHouseholdIds: const {},
+            );
+          }),
+          selectedHouseholdProvider.overrideWith(
+            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+          ),
+          viewModeProvider.overrideWith(
+            (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
+          ),
+          homeFilterProvider.overrideWith(
+            (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
+          ),
+          userCategoryListsProvider.overrideWith(
+            (ref) async => const UserCategoryLists(
+              expenseCategories: ['food', 'rent'],
+              incomeCategories: ['salary'],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: AddRecurringSheet(type: 'expense')),
           ),
         ),
-        ..._defaultWalletOverrides(),
-        householdScopeProvider.overrideWith((ref) {
-          final viewMode = ref.watch(viewModeProvider).mode;
-          final selected = ref.watch(selectedHouseholdProvider);
-          return HouseholdScope(
-            viewMode: viewMode,
-            selected: selected,
-            portfolioHouseholdIds: const {},
-          );
-        }),
-        selectedHouseholdProvider.overrideWith(
-          (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
-        ),
-        viewModeProvider.overrideWith(
-          (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
-        ),
-        homeFilterProvider.overrideWith(
-          (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
-        ),
-        userCategoryListsProvider.overrideWith(
-          (ref) async => const UserCategoryLists(
-            expenseCategories: ['food', 'rent'],
-            incomeCategories: ['salary'],
-          ),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+      );
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: AddRecurringSheet(type: 'expense')),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      expect(find.text('Category'), findsOneWidget);
+      final frequency = find.text('Frequency');
+      await tester.scrollUntilVisible(
+        frequency,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(frequency);
+      await tester.pumpAndSettle();
+      expect(find.text('Weekly'), findsOneWidget);
+      await tester.tap(find.text('Weekly'));
+      await tester.pumpAndSettle();
+      expect(find.text('Weekly'), findsOneWidget);
+    },
+  );
 
-    expect(find.text('Category'), findsOneWidget);
-    final frequency = find.text('Frequency');
-    await tester.scrollUntilVisible(frequency, 120,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(frequency);
-    await tester.pumpAndSettle();
-    expect(find.text('Weekly'), findsOneWidget);
-    await tester.tap(find.text('Weekly'));
-    await tester.pumpAndSettle();
-    expect(find.text('Weekly'), findsOneWidget);
-  });
   for (final remember in [false, true]) {
     testWidgets(
         'editing a series category asks to remember it; Yes: $remember',

@@ -43,6 +43,11 @@ class RecurringTransaction {
   final String? bankAccountId;
   final bool providerRecurring;
   bool get isManuallyConfirmable => recurrenceRule != null;
+
+  bool get supportsBatchConfirmation =>
+      isManuallyConfirmable &&
+      recurrenceRule?.isReminder != true &&
+      recurrenceRule?.hasDatedTerms != true;
   final RecurrenceRule? recurrenceRule; // Nullable - for parsing safety
   final String type; // 'income' or 'expense'
   final List<Attachment> attachments;
@@ -53,6 +58,8 @@ class RecurringTransaction {
   final int? analyticsSpendingMultiplier;
   final bool? analyticsCountsTowardIncome;
   final DateTime? serverNextOccurrenceDate;
+  final bool? hasHistory;
+  final int? scheduledElapsed;
   final DateTime? serverLatestActionableOccurrenceDate;
 
   RecurringTransaction({
@@ -87,6 +94,8 @@ class RecurringTransaction {
     this.analyticsSpendingMultiplier,
     this.analyticsCountsTowardIncome,
     this.serverNextOccurrenceDate,
+    this.hasHistory,
+    this.scheduledElapsed,
     this.serverLatestActionableOccurrenceDate,
   });
 
@@ -130,8 +139,9 @@ class RecurringTransaction {
     // Normalize amount from various possible fields
     final amountMajor = (json['amountMajor'] as num?)?.toDouble();
     final amountCentsNum = (json['amount_cents'] as num?);
-    final amountFromCents =
-        amountCentsNum != null ? amountCentsNum.toDouble() / 100 : null;
+    final amountFromCents = amountCentsNum != null
+        ? amountCentsNum.toDouble() / 100
+        : null;
     final amountLegacy = (json['amount'] as num?)?.toDouble();
 
     DateTime parseDateOnly(dynamic value) {
@@ -141,9 +151,8 @@ class RecurringTransaction {
 
     final rawCategory = json['category'] as String? ?? 'Uncategorized';
     final providerFields = _parseJsonObject(json['provider_fields']);
-    final sanitizedDescription = _sanitizeOptional(
-          json['description'] as String?,
-        ) ??
+    final sanitizedDescription =
+        _sanitizeOptional(json['description'] as String?) ??
         _sanitizeOptional(json['raw_text'] as String?);
 
     return RecurringTransaction(
@@ -162,14 +171,16 @@ class RecurringTransaction {
         json['merchant_logo_url'] as String? ??
             merchantData?['logo_identifier'] as String?,
       ),
-      merchantStructuredName:
-          _sanitizeOptional(json['merchant_structured_name'] as String?),
+      merchantStructuredName: _sanitizeOptional(
+        json['merchant_structured_name'] as String?,
+      ),
       source: _sanitizeOptional(json['source'] as String?),
       amount: amountMajor ?? amountFromCents ?? amountLegacy ?? 0.0,
       currency: json['currency'] as String? ?? 'USD',
       ownerType:
           json['ownerType'] as String? ?? json['owner_type'] as String? ?? 'me',
-      privacyScope: json['privacyScope'] as String? ??
+      privacyScope:
+          json['privacyScope'] as String? ??
           json['privacy_scope'] as String? ??
           'full',
       householdId:
@@ -179,29 +190,35 @@ class RecurringTransaction {
       splitGroupId:
           json['splitGroupId'] as String? ?? json['split_group_id'] as String?,
       accountId: json['accountId'] as String? ?? json['account_id'] as String?,
-      bankAccountId: json['bankAccountId'] as String? ??
+      bankAccountId:
+          json['bankAccountId'] as String? ??
           json['bank_account_id'] as String? ??
           providerFields?['bank_account_id'] as String?,
-      providerRecurring: json['provider_recurring'] == true ||
+      providerRecurring:
+          json['provider_recurring'] == true ||
           providerFields?['source'] == 'plaid_recurring_template',
       recurrenceRule: parsedRecurrenceRule,
       type: inferredType,
       attachments: _parseAttachments(json['attachments']),
       createdAt: DateTime.parse(
-          json['createdAt'] as String? ?? json['created_at'] as String),
+        json['createdAt'] as String? ?? json['created_at'] as String,
+      ),
       updatedAt: json['updatedAt'] != null
           ? DateTime.parse(json['updatedAt'] as String)
           : (json['updated_at'] != null
-              ? DateTime.parse(json['updated_at'] as String)
-              : null),
+                ? DateTime.parse(json['updated_at'] as String)
+                : null),
       analyticsClass: json['analytics_class'] as String?,
       analyticsIsFinal: json['analytics_is_final'] as bool? ?? true,
       analyticsSpendingMultiplier:
           (json['analytics_spending_multiplier'] as num?)?.toInt(),
       analyticsCountsTowardIncome:
           json['analytics_counts_toward_income'] as bool?,
-      serverNextOccurrenceDate:
-          _parseRecurrenceCalendarDate(json['next_occurrence_date']),
+      serverNextOccurrenceDate: _parseRecurrenceCalendarDate(
+        json['next_occurrence_date'],
+      ),
+      hasHistory: json['has_history'] as bool?,
+      scheduledElapsed: (json['scheduled_elapsed'] as num?)?.toInt(),
       serverLatestActionableOccurrenceDate: _parseRecurrenceCalendarDate(
         json['latest_actionable_occurrence_date'],
       ),
@@ -295,10 +312,12 @@ class RecurringTransaction {
       'next_occurrence_date': serverNextOccurrenceDate == null
           ? null
           : formatDateOnlyYmd(serverNextOccurrenceDate!),
+      if (hasHistory != null) 'has_history': hasHistory,
+      if (scheduledElapsed != null) 'scheduled_elapsed': scheduledElapsed,
       'latest_actionable_occurrence_date':
           serverLatestActionableOccurrenceDate == null
-              ? null
-              : formatDateOnlyYmd(serverLatestActionableOccurrenceDate!),
+          ? null
+          : formatDateOnlyYmd(serverLatestActionableOccurrenceDate!),
     };
   }
 
@@ -336,6 +355,7 @@ class RecurringTransaction {
     DateTime? serverNextOccurrenceDate,
     DateTime? serverLatestActionableOccurrenceDate,
     bool clearServerNextOccurrenceDate = false,
+    bool clearAccountId = false,
     bool clearServerLatestActionableOccurrenceDate = false,
   }) {
     return RecurringTransaction(
@@ -358,7 +378,7 @@ class RecurringTransaction {
       householdId: householdId ?? this.householdId,
       payerUserId: payerUserId ?? this.payerUserId,
       splitGroupId: splitGroupId ?? this.splitGroupId,
-      accountId: accountId ?? this.accountId,
+      accountId: clearAccountId ? null : accountId ?? this.accountId,
       bankAccountId: bankAccountId ?? this.bankAccountId,
       providerRecurring: providerRecurring ?? this.providerRecurring,
       recurrenceRule: recurrenceRule ?? this.recurrenceRule,
@@ -375,19 +395,18 @@ class RecurringTransaction {
       serverNextOccurrenceDate: clearServerNextOccurrenceDate
           ? null
           : serverNextOccurrenceDate ?? this.serverNextOccurrenceDate,
+      hasHistory: hasHistory,
+      scheduledElapsed: scheduledElapsed,
       serverLatestActionableOccurrenceDate:
           clearServerLatestActionableOccurrenceDate
-              ? null
-              : serverLatestActionableOccurrenceDate ??
-                  this.serverLatestActionableOccurrenceDate,
+          ? null
+          : serverLatestActionableOccurrenceDate ??
+                this.serverLatestActionableOccurrenceDate,
     );
   }
 
   /// Get the next occurrence date from a reference date
-  DateTime getNextOccurrence([
-    DateTime? from,
-    int skippedOccurrenceSteps = 0,
-  ]) {
+  DateTime getNextOccurrence([DateTime? from, int skippedOccurrenceSteps = 0]) {
     // If no recurrence rule, return the transaction date
     if (recurrenceRule == null) {
       return date;
@@ -397,11 +416,11 @@ class RecurringTransaction {
     final reference = from ?? DateTime.now();
 
     bool isExcluded(DateTime occurrence) => rule.excludedDates.any(
-          (excludedDate) =>
-              excludedDate.year == occurrence.year &&
-              excludedDate.month == occurrence.month &&
-              excludedDate.day == occurrence.day,
-        );
+      (excludedDate) =>
+          excludedDate.year == occurrence.year &&
+          excludedDate.month == occurrence.month &&
+          excludedDate.day == occurrence.day,
+    );
 
     DateTime nextNonExcluded(DateTime occurrence) {
       if (!isExcluded(occurrence) ||
@@ -426,8 +445,11 @@ class RecurringTransaction {
 
     DateTime dateOnly(DateTime dt) => DateTime(dt.year, dt.month, dt.day);
 
-    int clampDayOfMonth(
-        {required int year, required int month, required int day}) {
+    int clampDayOfMonth({
+      required int year,
+      required int month,
+      required int day,
+    }) {
       final lastDay = DateTime(year, month + 1, 0).day;
       return day <= lastDay ? day : lastDay;
     }
@@ -478,11 +500,11 @@ class RecurringTransaction {
         final anchorDay = dateOnly(anchor);
         final referenceDay = dateOnly(reference);
 
-        final daysBetween = referenceDay.difference(anchorDay).inDays;
+        final daysBetween = calendarDaysBetween(anchorDay, referenceDay);
         final alignedDays = (daysBetween ~/ intervalDays) * intervalDays;
-        var candidate = anchor.add(Duration(days: alignedDays));
+        var candidate = addCalendarDays(anchor, alignedDays);
         if (!candidate.isAfter(reference)) {
-          candidate = candidate.add(Duration(days: intervalDays));
+          candidate = addCalendarDays(candidate, intervalDays);
         }
         return nextNonExcluded(candidate);
 
@@ -493,11 +515,11 @@ class RecurringTransaction {
         final anchorDay = dateOnly(anchor);
         final referenceDay = dateOnly(reference);
 
-        final daysBetween = referenceDay.difference(anchorDay).inDays;
+        final daysBetween = calendarDaysBetween(anchorDay, referenceDay);
         final alignedDays = (daysBetween ~/ intervalDays) * intervalDays;
-        var candidate = anchor.add(Duration(days: alignedDays));
+        var candidate = addCalendarDays(anchor, alignedDays);
         if (!candidate.isAfter(reference)) {
-          candidate = candidate.add(Duration(days: intervalDays));
+          candidate = addCalendarDays(candidate, intervalDays);
         }
         return nextNonExcluded(candidate);
 
@@ -506,11 +528,11 @@ class RecurringTransaction {
         final anchorDay = dateOnly(anchor);
         final referenceDay = dateOnly(reference);
 
-        final daysBetween = referenceDay.difference(anchorDay).inDays;
+        final daysBetween = calendarDaysBetween(anchorDay, referenceDay);
         final alignedDays = (daysBetween ~/ intervalDays) * intervalDays;
-        var candidate = anchor.add(Duration(days: alignedDays));
+        var candidate = addCalendarDays(anchor, alignedDays);
         if (!candidate.isAfter(reference)) {
-          candidate = candidate.add(const Duration(days: intervalDays));
+          candidate = addCalendarDays(candidate, intervalDays);
         }
         return nextNonExcluded(candidate);
 
@@ -576,11 +598,17 @@ class RecurringTransaction {
   }
 
   /// Check if the recurring transaction is still active
-  bool get isActive {
-    if (recurrenceRule == null) return true;
-    final rule = recurrenceRule!; // Safe after null check
-    if (rule.endDate == null) return true;
-    return DateTime.now().isBefore(rule.endDate!);
+  bool get isActive => isActiveOn(DateTime.now());
+
+  bool isActiveOn(DateTime reference) {
+    if (recurrenceRule?.stoppedAt != null) return false;
+    final endDate = recurrenceRule?.endDate;
+    return endDate == null ||
+        !DateTime(
+          reference.year,
+          reference.month,
+          reference.day,
+        ).isAfter(DateTime(endDate.year, endDate.month, endDate.day));
   }
 
   /// Get human-readable frequency text
@@ -623,16 +651,21 @@ class RecurringTransaction {
     final endDate = rule.endDate == null
         ? null
         : DateTime(rule.endDate!.year, rule.endDate!.month, rule.endDate!.day);
-    final excludedDateKeys =
-        rule.excludedDates.map((date) => formatDateOnlyYmd(date)).toSet();
+    final excludedDateKeys = rule.excludedDates
+        .map((date) => formatDateOnlyYmd(date))
+        .toSet();
 
     var searchFrom = from ?? DateTime.now();
+    if (!isActiveOn(searchFrom)) return null;
     DateTime? previousCandidate;
 
     for (var attempt = 0; attempt < 1000; attempt++) {
       final candidate = getNextOccurrence(searchFrom);
-      final candidateDay =
-          DateTime(candidate.year, candidate.month, candidate.day);
+      final candidateDay = DateTime(
+        candidate.year,
+        candidate.month,
+        candidate.day,
+      );
 
       if (endDate != null && candidateDay.isAfter(endDate)) {
         return null;
@@ -655,11 +688,198 @@ class RecurringTransaction {
 }
 
 /// Recurrence rule for recurring transactions
+class RecurringEffectiveTerms {
+  const RecurringEffectiveTerms({
+    required this.throughDate,
+    required this.amountCents,
+    required this.currency,
+    required this.category,
+    required this.accountId,
+    required this.rule,
+    this.description,
+    this.analyticsClass,
+    this.analyticsIsFinal,
+    this.analyticsSpendingMultiplier,
+    this.analyticsCountsTowardIncome,
+  });
+
+  final DateTime throughDate;
+  final int amountCents;
+  final String currency;
+  final String? category;
+  final String? accountId;
+  final RecurrenceRule rule;
+  final String? description;
+  final String? analyticsClass;
+  final bool? analyticsIsFinal;
+  final int? analyticsSpendingMultiplier;
+  final bool? analyticsCountsTowardIncome;
+
+  static RecurringEffectiveTerms? tryParse(Object? input) {
+    if (input is! Map<String, dynamic>) return null;
+    final through = _parseRecurrenceCalendarDate(input['through_date']);
+    final cents = input['amount_cents'];
+    final currency = input['currency'];
+    final rule = input['recurrence_rule'];
+    if (through == null ||
+        cents is! int ||
+        currency is! String ||
+        currency.trim().isEmpty ||
+        rule is! Map<String, dynamic>) {
+      return null;
+    }
+    try {
+      return RecurringEffectiveTerms(
+        throughDate: through,
+        amountCents: cents,
+        currency: currency,
+        category: input['category'] as String?,
+        accountId: input['account_id'] as String?,
+        description: input['raw_text'] as String?,
+        analyticsClass: input['analytics_class'] as String?,
+        analyticsIsFinal: input['analytics_is_final'] as bool?,
+        analyticsSpendingMultiplier:
+            (input['analytics_spending_multiplier'] as num?)?.toInt(),
+        analyticsCountsTowardIncome:
+            input['analytics_counts_toward_income'] as bool?,
+        rule: RecurrenceRule.fromJson({...rule}..remove('effective_terms')),
+      );
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+    'through_date': formatDateOnlyYmd(throughDate),
+    'amount_cents': amountCents,
+    'currency': currency,
+    'category': category,
+    'account_id': accountId,
+    'raw_text': description,
+    'analytics_class': analyticsClass,
+    'analytics_is_final': analyticsIsFinal,
+    'analytics_spending_multiplier': analyticsSpendingMultiplier,
+    'analytics_counts_toward_income': analyticsCountsTowardIncome,
+    'recurrence_rule': rule.toJson(),
+  };
+}
+
 class RecurrenceRule {
+  /// Frequencies the server expands slot by slot. Only these support an
+  /// occurrence limit or a recurring reminder.
+  static const lifecycleFrequencies = {
+    'daily',
+    'weekly',
+    'biweekly',
+    'monthly',
+    'yearly',
+  };
+
+  static DateTime? finalSlotDate(
+    DateTime anchor,
+    String frequency,
+    int interval,
+    int count,
+  ) {
+    if (count < 1 ||
+        count > 2147483647 ||
+        interval < 1 ||
+        interval > 2147483647) {
+      return null;
+    }
+    final steps = count - 1;
+    final periods = steps * interval;
+    if (frequency == 'monthly' || frequency == 'yearly') {
+      if (periods > (frequency == 'yearly' ? 9998 : 119987)) return null;
+      final month = DateTime.utc(
+        anchor.year,
+        anchor.month + periods * (frequency == 'yearly' ? 12 : 1),
+      );
+      if (month.year > 9999) return null;
+      final lastDay = DateTime.utc(month.year, month.month + 1, 0).day;
+      return DateTime(
+        month.year,
+        month.month,
+        anchor.day <= lastDay ? anchor.day : lastDay,
+      );
+    }
+    final days = switch (frequency) {
+      'daily' => periods,
+      'weekly' when periods <= 521722 => periods * 7,
+      'weekly' => -1,
+      'biweekly' => steps * 14,
+      // Like the server, other frequencies only schedule their anchor.
+      _ => count == 1 ? 0 : -1,
+    };
+    final utcAnchor = DateTime.utc(anchor.year, anchor.month, anchor.day);
+    if (days < 0 ||
+        days > DateTime.utc(9999, 12, 31).difference(utcAnchor).inDays) {
+      return null;
+    }
+    final end = utcAnchor.add(Duration(days: days));
+    return DateTime(end.year, end.month, end.day);
+  }
+
+  /// Latest scheduled slot on or before [day], honoring the end date.
+  DateTime? latestSlotOnOrBefore(DateTime day) {
+    final anchor = DateTime(anchorDate.year, anchorDate.month, anchorDate.day);
+    var limit = DateTime(day.year, day.month, day.day);
+    final end = endDate;
+    if (end != null) {
+      final endDay = DateTime(end.year, end.month, end.day);
+      if (endDay.isBefore(limit)) limit = endDay;
+    }
+    if (limit.isBefore(anchor)) return null;
+    final step = (interval ?? 1) < 1 ? 1 : interval ?? 1;
+    if (frequency == 'monthly' || frequency == 'yearly') {
+      final months =
+          (limit.year - anchor.year) * 12 + limit.month - anchor.month;
+      var ordinal = months ~/ (step * (frequency == 'yearly' ? 12 : 1)) + 1;
+      var slot = finalSlotDate(anchor, frequency, step, ordinal);
+      if (slot != null && slot.isAfter(limit)) {
+        ordinal -= 1;
+        slot = ordinal < 1
+            ? null
+            : finalSlotDate(anchor, frequency, step, ordinal);
+      }
+      return slot;
+    }
+    final stepDays = switch (frequency) {
+      'daily' => step,
+      'weekly' => 7 * step,
+      'biweekly' => 14,
+      _ => null,
+    };
+    if (stepDays == null) return anchor;
+    return finalSlotDate(
+      anchor,
+      frequency,
+      step,
+      calendarDaysBetween(anchor, limit) ~/ stepDays + 1,
+    );
+  }
+
   final String
-      frequency; // 'daily', 'weekly', 'biweekly', 'monthly', 'yearly', 'custom'
+  frequency; // 'daily', 'weekly', 'biweekly', 'monthly', 'yearly', 'custom'
   final DateTime anchorDate;
   final DateTime? endDate;
+  final int? occurrenceCount;
+  final DateTime? stoppedAt;
+  final bool isReminder;
+  final bool _hasDatedTerms;
+  final List<RecurringEffectiveTerms> effectiveTerms;
+  bool get hasDatedTerms => _hasDatedTerms || effectiveTerms.isNotEmpty;
+
+  RecurringEffectiveTerms? termsOn(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    for (final terms in effectiveTerms) {
+      if (!day.isAfter(terms.throughDate)) return terms;
+    }
+    return null;
+  }
+
   final String? dueTime;
   final int? interval; // For custom frequency (e.g., every 2 weeks)
   final bool? reminderEnabled;
@@ -667,12 +887,17 @@ class RecurrenceRule {
   final String? reminderUnit;
   final bool projectionEnabled;
   final List<DateTime>
-      excludedDates; // Dates to skip (for "delete this occurrence")
+  excludedDates; // Dates to skip (for "delete this occurrence")
 
   RecurrenceRule({
     required this.frequency,
     required this.anchorDate,
     this.endDate,
+    this.occurrenceCount,
+    this.stoppedAt,
+    this.isReminder = false,
+    bool hasDatedTerms = false,
+    this.effectiveTerms = const [],
     this.dueTime,
     this.interval,
     this.reminderEnabled,
@@ -680,15 +905,32 @@ class RecurrenceRule {
     this.reminderUnit,
     this.projectionEnabled = true,
     this.excludedDates = const [],
-  });
+  }) : _hasDatedTerms = hasDatedTerms;
 
   factory RecurrenceRule.fromJson(Map<String, dynamic> json) {
     final reminder = json['reminder'] as Map<String, dynamic>?;
     final excludedRaw = json['excluded_dates'] as List<dynamic>?;
+    final rawTerms = json['effective_terms'];
+    final terms = rawTerms is List
+        ? (rawTerms
+              .map(RecurringEffectiveTerms.tryParse)
+              .whereType<RecurringEffectiveTerms>()
+              .toList()
+            ..sort((a, b) => a.throughDate.compareTo(b.throughDate)))
+        : <RecurringEffectiveTerms>[];
     return RecurrenceRule(
       frequency: json['frequency'] as String,
       anchorDate: DateTime.parse(json['anchor_date'] as String),
       endDate: _parseRecurrenceCalendarDate(json['end_date']),
+      occurrenceCount: json['occurrence_count'] as int?,
+      stoppedAt: json['stopped_at'] is String
+          ? DateTime.tryParse(json['stopped_at'] as String)
+          : null,
+      isReminder: json['is_reminder'] == true,
+      hasDatedTerms:
+          json['has_dated_terms'] == true ||
+          (rawTerms is List && rawTerms.isNotEmpty),
+      effectiveTerms: List.unmodifiable(terms),
       dueTime: json['due_time'] as String?,
       interval: json['interval'] as int?,
       reminderEnabled: reminder?['enabled'] as bool?,
@@ -697,7 +939,7 @@ class RecurrenceRule {
       projectionEnabled: json['projection_enabled'] != false,
       excludedDates:
           excludedRaw?.map((e) => DateTime.parse(e as String)).toList() ??
-              const [],
+          const [],
     );
   }
 
@@ -706,6 +948,14 @@ class RecurrenceRule {
       'frequency': frequency,
       'anchor_date': formatDateOnlyYmd(anchorDate),
       'end_date': endDate == null ? null : formatDateOnlyYmd(endDate!),
+      if (occurrenceCount != null) 'occurrence_count': occurrenceCount,
+      if (stoppedAt != null) 'stopped_at': stoppedAt!.toUtc().toIso8601String(),
+      if (isReminder) 'is_reminder': true,
+      if (hasDatedTerms) 'has_dated_terms': true,
+      if (effectiveTerms.isNotEmpty)
+        'effective_terms': effectiveTerms
+            .map((terms) => terms.toJson())
+            .toList(),
       if (dueTime != null) 'due_time': dueTime,
       'interval': interval,
       'projection_enabled': projectionEnabled,
@@ -723,6 +973,7 @@ class RecurrenceRule {
   }
 
   RecurrenceRule copyWith({
+    bool? isReminder,
     String? frequency,
     DateTime? anchorDate,
     DateTime? endDate,
@@ -738,6 +989,11 @@ class RecurrenceRule {
       frequency: frequency ?? this.frequency,
       anchorDate: anchorDate ?? this.anchorDate,
       endDate: endDate ?? this.endDate,
+      occurrenceCount: occurrenceCount,
+      stoppedAt: stoppedAt,
+      isReminder: isReminder ?? this.isReminder,
+      hasDatedTerms: hasDatedTerms,
+      effectiveTerms: effectiveTerms,
       dueTime: dueTime ?? this.dueTime,
       interval: interval ?? this.interval,
       reminderEnabled: reminderEnabled ?? this.reminderEnabled,
@@ -748,6 +1004,23 @@ class RecurrenceRule {
     );
   }
 }
+
+int calendarDaysBetween(DateTime start, DateTime end) => DateTime.utc(
+  end.year,
+  end.month,
+  end.day,
+).difference(DateTime.utc(start.year, start.month, start.day)).inDays;
+
+DateTime addCalendarDays(DateTime value, int days) => DateTime(
+  value.year,
+  value.month,
+  value.day + days,
+  value.hour,
+  value.minute,
+  value.second,
+  value.millisecond,
+  value.microsecond,
+);
 
 /// Attachment model for transaction documentation
 class Attachment {
@@ -773,11 +1046,6 @@ class Attachment {
   }
 
   Map<String, dynamic> toJson() {
-    return {
-      'url': url,
-      'type': type,
-      'name': name,
-      'size': size,
-    };
+    return {'url': url, 'type': type, 'name': name, 'size': size};
   }
 }
