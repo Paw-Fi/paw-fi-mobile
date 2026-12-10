@@ -10813,7 +10813,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get aiBackgroundErrorTitle => 'วิเคราะห์ไม่สำเร็จ';
 
   @override
-  String get aiBackgroundConfirmationTitle => 'ต้องยืนยันเพิ่มเติม';
+  String get aiBackgroundConfirmationTitle => 'ต้องยืนยัน';
 
   @override
   String get aiBackgroundError => 'วิเคราะห์ไม่สำเร็จ เปิด Moneko เพื่อลองอีกครั้งหรือยกเลิก';
@@ -10828,7 +10828,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get aiBackgroundNeedsInput => 'ต้องยืนยันเพิ่มเติม เปิด Moneko เพื่อดำเนินการต่อ';
 
   @override
-  String get aiBackgroundQueued => 'วิเคราะห์เสร็จแล้ว รายการธุรกรรมกำลังรอซิงค์';
+  String get aiBackgroundQueued => 'วิเคราะห์เสร็จแล้ว รายการธุรกรรมกำลังรอซิงก์';
 
   @override
   String get aiBackgroundPaused => 'หยุดการวิเคราะห์ชั่วคราว เปิด Moneko เพื่อดำเนินการต่อ';
@@ -10837,7 +10837,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get aiBackgroundChannel => 'การวิเคราะห์รายจ่าย';
 
   @override
-  String get aiBackgroundAttentionChannel => 'แจ้งเตือนการวิเคราะห์รายจ่าย';
+  String get aiBackgroundAttentionChannel => 'การแจ้งเตือนการวิเคราะห์รายจ่าย';
 
   @override
   String get createNewInviteLink => 'สร้างลิงก์ใหม่';
@@ -10893,7 +10893,7 @@ class AppLocalizationsTh extends AppLocalizations {
   }
 
   @override
-  String get microphoneOffTitle => 'ปิดไมโครโฟนอยู่';
+  String get microphoneOffTitle => 'ไมโครโฟนปิดอยู่';
 
   @override
   String get microphoneOffDescription => 'เปิดสิทธิ์ใช้ไมโครโฟนให้ Moneko ในการตั้งค่า เพื่อบันทึกรายจ่ายด้วยเสียง หรือจะพิมพ์เองเมื่อไรก็ได้';
@@ -10905,7 +10905,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get microphoneReadyHoldToRecord => 'ไมโครโฟนพร้อมแล้ว กดค้างไว้เพื่อบันทึกเสียง';
 
   @override
-  String get rememberCategoryTitle => 'จำหมวดหมู่นี้ไว้หรือไม่?';
+  String get rememberCategoryTitle => 'จำหมวดหมู่นี้ไว้ไหม?';
 
   @override
   String rememberCategoryBody(String category, String label) {
@@ -10914,4 +10914,355 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get rememberedCategoriesTitle => 'หมวดหมู่ที่จำไว้';
+
+  @override
+  String get transactionNotSynced => 'รอซิงก์';
+
+  @override
+  String get transactionSyncDelayed => 'บันทึกการเปลี่ยนแปลงไว้ในอุปกรณ์นี้แล้ว แต่ยังไม่ได้ซิงก์ Moneko จะพยายามซิงก์ต่อไป';
+
+  @override
+  String get pocketSetBudgetHereFirst => 'ตั้งงบประมาณที่นี่ก่อน';
+
+  @override
+  String get categoryDefaultDiningOut => 'อาหารนอกบ้าน';
+
+  @override
+  String get categoryDefaultShopping => 'ช้อปปิ้ง';
+
+  @override
+  String get categoryDefaultUtilities => 'ค่าสาธารณูปโภค';
+
+  @override
+  String get categoryDefaultHousehold => 'ของใช้ในบ้าน';
+
+  @override
+  String get categoryDefaultHomeMaintenance => 'ค่าดูแลและซ่อมบ้าน';
+
+  @override
+  String get categoryDefaultFuelGas => 'ค่าน้ำมัน';
+
+  @override
+  String get categoryDefaultCarMaintenance => 'ค่าบำรุงรักษารถ';
+
+  @override
+  String get categoryDefaultHealthcare => 'ค่ารักษาพยาบาล';
+
+  @override
+  String get categoryDefaultFitness => 'ออกกำลังกาย';
+
+  @override
+  String get categoryDefaultKids => 'ลูก';
+
+  @override
+  String get categoryDefaultPets => 'สัตว์เลี้ยง';
+
+  @override
+  String get categoryDefaultEducation => 'การศึกษา';
+
+  @override
+  String get categoryDefaultEntertainment => 'ความบันเทิง';
+
+  @override
+  String get categoryDefaultSubscriptions => 'ค่าสมัครสมาชิก';
+
+  @override
+  String get categoryDefaultGiftsAndDonations => 'ของขวัญและเงินบริจาค';
+
+  @override
+  String get categoryDefaultTaxesAndFees => 'ภาษีและค่าธรรมเนียม';
+
+  @override
+  String get categoryDefaultBonusAndTips => 'โบนัสและทิป';
+
+  @override
+  String get categoryDefaultInvestmentIncome => 'รายได้จากการลงทุน';
+
+  @override
+  String get categoryDefaultTransportation => 'ค่าเดินทาง';
+
+  @override
+  String get categoryDefaultBusinessExpenses => 'งานและธุรกิจ';
+
+  @override
+  String get categoryDefaultIncome => 'รายได้อื่น ๆ';
+
+  @override
+  String get categoryGroupFoodAndShopping => 'อาหารและช้อปปิ้ง';
+
+  @override
+  String get categoryGroupHomeAndLiving => 'บ้านและชีวิตประจำวัน';
+
+  @override
+  String get categoryGroupTransportAndTravel => 'การเดินทางและท่องเที่ยว';
+
+  @override
+  String get categoryGroupHealthAndFamily => 'สุขภาพและครอบครัว';
+
+  @override
+  String get categoryGroupWorkAndEducation => 'งานและการศึกษา';
+
+  @override
+  String get categoryGroupLifestyle => 'ไลฟ์สไตล์';
+
+  @override
+  String get categoryGroupFinanceAndOthers => 'การเงินและอื่น ๆ';
+
+  @override
+  String get resetWaiting => 'กำลังรีเซ็ต ระบบจะพักการบันทึกรายการไว้จนกว่าจะเสร็จ คุณสามารถปิดแอปแล้วกลับมาใหม่ภายหลังได้';
+
+  @override
+  String get resetOtherAccount => 'เข้าสู่ระบบอีกครั้งด้วยบัญชีที่เริ่มรีเซ็ต เพื่อดำเนินการให้เสร็จบนอุปกรณ์นี้';
+
+  @override
+  String get resetResumeCleanup => 'รีเซ็ตบนอุปกรณ์นี้ให้เสร็จสิ้น';
+
+  @override
+  String get resetCheckRetry => 'ตรวจสอบหรือล้างข้อมูลที่เกี่ยวข้องกับการรีเซ็ตไม่สำเร็จ แตะลองอีกครั้งเพื่อดำเนินการต่อ';
+
+  @override
+  String get pocketEditCurrentCarry => 'แก้ไขยอดยกมาของเดือนนี้';
+
+  @override
+  String get pocketCarryThisCycle => 'ยอดยกมาเดือนนี้';
+
+  @override
+  String get pocketCarryUseAutomatic => 'ใช้ยอดที่คำนวณอัตโนมัติ';
+
+  @override
+  String get pocketCarryInvalidAmount => 'กรอกจำนวนเงินโดยใช้ทศนิยมไม่เกิน 2 ตำแหน่ง';
+
+  @override
+  String get pocketCarrySaveFailed => 'บันทึกยอดยกมาไม่สำเร็จ เปิดงบประมาณอีกครั้งเพื่อตรวจสอบยอดล่าสุด';
+
+  @override
+  String get pocketCarryManualAdjustment => 'ปรับยอดยกมาด้วยตนเอง';
+
+  @override
+  String get pocketNextCycleCarryLimit => 'วงเงินยกไปเดือนถัดไป';
+
+  @override
+  String pocketCarryRemainingPreview(Object amount) {
+    return 'ยอดคงเหลือหลังแก้ไข: $amount';
+  }
+
+  @override
+  String get pocketCarryPendingSync => 'บันทึกยอดยกมาบนอุปกรณ์นี้แล้ว กำลังรอซิงก์';
+
+  @override
+  String get recurringReminderCreateHint => 'การเตือนจะไม่สร้างรายการธุรกรรมหรือส่งผลต่อยอดคงเหลือ งบประมาณ หรือรายงาน';
+
+  @override
+  String get recurringReminderConversionHint => 'ใช้กับรายการรอบที่ยังไม่ถึงกำหนด รายการที่ถึงกำหนดแล้วจะคงประเภทเดิมไว้';
+
+  @override
+  String get recurringReminderConversionUnavailable => 'กำหนดการที่มีการหารค่าใช้จ่าย ตรวจพบจากธนาคาร หรือหยุดแล้ว ไม่สามารถสลับระหว่างการเตือนและธุรกรรมได้';
+
+  @override
+  String get recurringReminderLabel => 'การเตือน';
+
+  @override
+  String get recurringEnds => 'สิ้นสุด';
+
+  @override
+  String get recurringEndsNever => 'ไม่สิ้นสุด';
+
+  @override
+  String get recurringEndsOnDate => 'ในวันที่กำหนด';
+
+  @override
+  String get recurringEndsAfterCount => 'หลังครบจำนวนครั้งที่กำหนด';
+
+  @override
+  String get recurringEndsAfterOccurrences => 'ตามจำนวนครั้ง';
+
+  @override
+  String recurringEndsAfterTimes(num count, Object formattedCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'หลังครบ $formattedCount ครั้ง',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get recurringOccurrences => 'รอบที่เกิดซ้ำ';
+
+  @override
+  String get recurringOccurrenceCount => 'จำนวนครั้ง';
+
+  @override
+  String get recurringOccurrenceCountInvalid => 'กรอกจำนวนเต็มตั้งแต่ 1 ถึง 10,000';
+
+  @override
+  String recurringOccurrenceProgress(Object date, Object elapsed, Object total) {
+    return 'ถึงกำหนดแล้ว $elapsed จาก $total ครั้ง · ล่าสุด $date';
+  }
+
+  @override
+  String get recurringStopSchedule => 'หยุดกำหนดการ';
+
+  @override
+  String get recurringStopScheduleDescription => 'ระบบจะไม่กำหนดรอบใหม่ ประวัติและรายการที่ถึงกำหนดแล้วจะยังคงอยู่';
+
+  @override
+  String get recurringStoppedSchedule => 'หยุดแล้ว';
+
+  @override
+  String get recurringCompletedSchedule => 'เสร็จสิ้น';
+
+  @override
+  String get recurringChangeSchedule => 'เปลี่ยนกำหนดการ';
+
+  @override
+  String get recurringScheduleLockedHint => 'กำหนดการนี้มีรายการที่ถึงกำหนดหรือบันทึกแล้ว เลือกเปลี่ยนกำหนดการเพื่อปรับการทำซ้ำตั้งแต่วันที่ในอนาคต';
+
+  @override
+  String recurringReplaceScheduleDescription(Object date) {
+    return 'กำหนดการเดิมจะเก็บรายการที่ถึงกำหนดและบันทึกแล้วไว้ จากนั้นจะหยุดลง กำหนดการใหม่จะเริ่มในวันที่ $date';
+  }
+
+  @override
+  String get recurringReplacementCount => 'จำนวนครั้งในกำหนดการใหม่';
+
+  @override
+  String get recurringReplacementCountRequired => 'ไม่มีรอบที่กำหนดไว้เหลือแล้ว ระบุจำนวนครั้งที่ต้องการให้กำหนดการใหม่ทำซ้ำ';
+
+  @override
+  String recurringReplacementEndsOn(Object date) {
+    return 'กำหนดการใหม่จะใช้วันสิ้นสุดเดิมคือ $date';
+  }
+
+  @override
+  String get recurringHasHistoryCannotDelete => 'กำหนดการนี้มีประวัติอยู่ จึงไม่สามารถลบได้ ให้หยุดกำหนดการแทน';
+
+  @override
+  String get recurringMarkDone => 'ทำเครื่องหมายว่าเสร็จแล้ว';
+
+  @override
+  String recurringCompletedOn(Object date) {
+    return 'เสร็จแล้วเมื่อ $date';
+  }
+
+  @override
+  String get recurringUndoCompletion => 'ทำเครื่องหมายว่ายังไม่เสร็จ';
+
+  @override
+  String get recurringScheduleChangePending => 'การเปลี่ยนกำหนดการกำลังรอซิงก์';
+
+  @override
+  String get recurringItemType => 'ประเภทรายการที่เกิดซ้ำ';
+
+  @override
+  String get recurringBillsAndSubscriptions => 'บิลและค่าสมัครสมาชิก';
+
+  @override
+  String get recurringReminders => 'การเตือน';
+
+  @override
+  String get recurringTourTabsDescriptionClassified => 'สลับดูรายการที่เกิดซ้ำทั้งหมด บิลและค่าสมัครสมาชิก รายได้ และการเตือน';
+
+  @override
+  String activeIncomeSourceCount(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'แหล่งรายได้ที่ใช้งานอยู่ $count แหล่ง',
+      one: 'แหล่งรายได้ที่ใช้งานอยู่ 1 แหล่ง',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String activeReminderCount(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'การเตือนที่ใช้งานอยู่ $count รายการ',
+      one: 'การเตือนที่ใช้งานอยู่ 1 รายการ',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get recurringActiveReminders => 'การเตือนที่ใช้งานอยู่';
+
+  @override
+  String recurringRemindersDueThisMonth(Object count) {
+    return 'ครบกำหนดเดือนนี้ $count รายการ';
+  }
+
+  @override
+  String get noRecurringItems => 'ยังไม่มีรายการที่เกิดซ้ำ';
+
+  @override
+  String get setupRecurringItems => 'เพิ่มบิล ค่าสมัครสมาชิก รายได้ และการเตือนที่เกิดซ้ำเป็นประจำ';
+
+  @override
+  String get addRecurringItem => 'เพิ่มรายการที่เกิดซ้ำ';
+
+  @override
+  String get noBillsOrSubscriptions => 'ยังไม่มีบิลหรือค่าสมัครสมาชิก';
+
+  @override
+  String get addBillOrSubscription => 'เพิ่มบิลหรือค่าสมัครสมาชิก';
+
+  @override
+  String get noRecurringReminders => 'ยังไม่มีการเตือน';
+
+  @override
+  String get setupRecurringReminders => 'รับการเตือนสำหรับสิ่งที่ต้องทำเป็นประจำ การเตือนจะไม่สร้างรายการธุรกรรมหรือส่งผลต่อยอดคงเหลือ';
+
+  @override
+  String get addRecurringReminder => 'เพิ่มการเตือน';
+
+  @override
+  String get createSpaceTypeHelp => 'พื้นที่ส่วนตัวมีไว้สำหรับคุณเท่านั้น ส่วนพื้นที่ที่แชร์ร่วมกันให้สมาชิกดูและเพิ่มรายการธุรกรรมได้';
+
+  @override
+  String get createSpaceSharedHelp => 'เชิญคนอื่นมาดูและเพิ่มรายการธุรกรรมร่วมกัน';
+
+  @override
+  String get createSpaceOneSubscription => 'Plus เพียงแพ็กเกจเดียว';
+
+  @override
+  String createSpaceSharingAllowance(Object count) {
+    return 'ครอบคลุมสมาชิกที่มีสิทธิ์สูงสุด $count คน';
+  }
+
+  @override
+  String get createSpaceSeatCountUnavailable => 'ไม่สามารถดูจำนวนสิทธิ์ปัจจุบันได้';
+
+  @override
+  String get createSpaceSharingHelp => 'แพ็กเกจ Plus หนึ่งแพ็กเกจครอบคลุมสมาชิกที่มีสิทธิ์ได้สูงสุด 5 คนรวมทุกพื้นที่ แม้ใช้สิทธิ์ครบแล้วก็ยังเชิญคนอื่นได้';
+
+  @override
+  String get createSpaceAutoSplitOn => 'แบ่งรายจ่ายใหม่ให้สมาชิกโดยอัตโนมัติ';
+
+  @override
+  String get createSpaceAutoSplitOff => 'แบ่งรายจ่ายด้วยตนเอง';
+
+  @override
+  String createSpaceCoverImageOption(Object number) {
+    return 'ภาพปก $number';
+  }
+
+  @override
+  String createSpaceSeatRemaining(Object count) {
+    return 'เหลืออีก $count สิทธิ์';
+  }
+
+  @override
+  String createSpaceSeatsRemaining(Object count) {
+    return 'เหลืออีก $count สิทธิ์';
+  }
+
+  @override
+  String get createSpaceSeatSharingRequiresPlus => 'ใช้ Plus เพื่อแชร์สิทธิ์ให้สมาชิก';
+
+  @override
+  String createSpaceSeatCountLastKnown(Object status) {
+    return '$status (ข้อมูลล่าสุดที่ทราบ)';
+  }
 }

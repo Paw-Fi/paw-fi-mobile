@@ -82,7 +82,6 @@ extension RecurringLifecycleL10n on AppLocalizations {
   String get recurringReminders => 'Reminders';
   String get recurringTourTabsDescriptionClassified =>
       'Switch between all recurring items, bills and subscriptions, income and reminders.';
-  String get recurringMonthlyOverview => 'Monthly overview';
   String activeIncomeSourceCount(int count) =>
       count == 1 ? '1 active income source' : '$count active income sources';
   String activeReminderCount(int count) =>
@@ -110,6 +109,10 @@ extension RecurringLifecycleL10n on AppLocalizations {
   String get recurringEndsNever => 'Never';
   String get recurringEndsOnDate => 'On a date';
   String get recurringEndsAfterCount => 'After a number of times';
+  String get recurringEndsAfterOccurrences => 'After occurrences';
+  String get recurringOccurrences => 'Occurrences';
+  String recurringEndsAfterTimes(int count, String formattedCount) =>
+      'After $formattedCount ${count == 1 ? 'time' : 'times'}';
   String get recurringOccurrenceCount => 'Number of times';
   String get recurringOccurrenceCountInvalid =>
       'Enter a whole number from 1 to 10,000.';
@@ -360,4 +363,27 @@ extension PocketCarryL10n on AppLocalizations {
   String get pocketNextCycleCarryLimit => 'Next month’s carry-over limit';
   String pocketCarryRemainingPreview(String amount) =>
       'Remaining after the edit: $amount';
+}
+
+/// English fallback until the Space creation strings are exported.
+extension CreateSpaceL10nX on AppLocalizations {
+  String get createSpaceTypeHelp =>
+      'Private Spaces are just for you. In Shared Spaces, members can view and add transactions.';
+  String get createSpaceSharedHelp =>
+      'Invite people to view and add transactions together.';
+  String get createSpaceOneSubscription => 'One Plus subscription';
+  String createSpaceSharingAllowance(String count) =>
+      'Covers up to $count eligible members';
+  String createSpaceSeatRemaining(String count) => '$count seat remaining';
+  String createSpaceSeatsRemaining(String count) => '$count seats remaining';
+  String createSpaceSeatCountLastKnown(String status) => '$status (last known)';
+  String get createSpaceSeatSharingRequiresPlus =>
+      'Plus required to share seats';
+  String get createSpaceSeatCountUnavailable => 'Live seat count unavailable';
+  String get createSpaceSharingHelp =>
+      'One Plus subscription can cover up to 5 eligible members across Spaces. Invites still work when all seats are filled.';
+  String get createSpaceAutoSplitOn =>
+      'Split new expenses among members automatically.';
+  String get createSpaceAutoSplitOff => 'Split expenses manually.';
+  String createSpaceCoverImageOption(String number) => 'Cover image $number';
 }
