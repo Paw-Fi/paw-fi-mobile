@@ -32,6 +32,10 @@ import 'package:moneko/features/home/presentation/constants/category_constants.d
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
 
 import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
+import 'package:moneko/features/pockets/presentation/state/pocket_details_v2_loader.dart';
+import 'package:moneko/features/pockets/presentation/state/pocket_membership_actions.dart';
+import 'package:moneko/features/pockets/presentation/widgets/pocket_add_expenses_sheet.dart';
+import 'package:moneko/features/pockets/presentation/widgets/pocket_detail_membership_widgets.dart';
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:moneko/features/pockets/presentation/widgets/edit_pocket_envelope_sheet.dart';
@@ -180,6 +184,19 @@ class PocketDetailsPage extends HookConsumerWidget {
         ? state
         : ref.watch(pocketsProvider(writeScope));
     final writePocket = _findPocket(writeState, pocketId);
+    // Pockets V2: explicit per-transaction decisions, offered only when the
+    // server admits them for this Space. Inactive scopes look unchanged.
+    final writePocketId = writePocket?.rolloverGroupId;
+    final membershipActions =
+        writeState.features.canAssignTransactions && writePocketId != null
+            ? PocketMembershipActions(
+                notifier: ref.read(pocketsProvider(writeScope).notifier),
+                pocketId: writePocketId,
+                categories:
+                    writeState.envelopeCategories[pocketId] ?? const <String>[],
+                assignments: writeState.assignmentIndex,
+              )
+            : null;
     final canEditCarry = state.periodMonth == activeCycleStart &&
         writeState.periodMonth == activeCycleStart &&
         writePocket?.automaticIncomingCents != null &&
@@ -852,12 +869,34 @@ class PocketDetailsPage extends HookConsumerWidget {
                       color: colorScheme.sheetBackground,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
-                        child: Text(
-                          context.l10n.recentTransactions,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: colorScheme.mutedForeground,
+                        child: PocketTransactionsHeader(
+                          onAddExpenses: membershipActions == null
+                              ? null
+                              : () => unawaited(
+                                    PocketAddExpensesSheet.show(
+                                      context,
+                                      query: PocketCandidatesQuery(
+                                        pocketId: pocketId,
+                                        scopeParams: writeScope,
+                                      ),
+                                      pocketCurrency: effectiveCurrency,
+                                      excludedIds: {
+                                        ...?detailsData
+                                            ?.membership?.membersById.keys,
+                                      },
+                                      showCurrencyFlag: shouldShowCurrencyFlag,
+                                      onAdd: (expenses) async {
+                                        await membershipActions.add(expenses);
+                                      },
+                                    ),
+                                  ),
+                          child: Text(
+                            context.l10n.recentTransactions,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: colorScheme.mutedForeground,
+                            ),
                           ),
                         ),
                       ),
@@ -918,6 +957,23 @@ class PocketDetailsPage extends HookConsumerWidget {
                             expense.id,
                           ) ==
                           null,
+                    ),
+                  if (membershipActions != null &&
+                      (detailsData?.membership?.removed.isNotEmpty ?? false))
+                    SliverToBoxAdapter(
+                      child: ColoredBox(
+                        color: colorScheme.sheetBackground,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                          child: PocketRemovedSection(
+                            rows: detailsData!.membership!.removed,
+                            pocketCurrency: effectiveCurrency,
+                            showCurrencyFlag: shouldShowCurrencyFlag,
+                            onAddBack: (row) =>
+                                unawaited(membershipActions.addBack(row)),
+                          ),
+                        ),
+                      ),
                     ),
                   SliverToBoxAdapter(
                     child: ColoredBox(

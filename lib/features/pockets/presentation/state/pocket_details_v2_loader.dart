@@ -3,6 +3,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
+import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -221,3 +222,61 @@ PocketDetailsV2Rows pocketDetailsV2RowsFor(
     aggregateActualTransactions: aggregateActual,
   );
 }
+
+/// Identity of one Pocket's "Add expenses" list.
+class PocketCandidatesQuery {
+  const PocketCandidatesQuery({
+    required this.pocketId,
+    required this.scopeParams,
+  });
+
+  /// Envelope id of the Pocket instance being viewed.
+  final String pocketId;
+  final PocketsScopeParams scopeParams;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PocketCandidatesQuery &&
+      other.pocketId == pocketId &&
+      other.scopeParams == scopeParams;
+
+  @override
+  int get hashCode => Object.hash(pocketId, scopeParams);
+}
+
+/// Eligible expenses of the viewed cycle that are not in the Pocket yet.
+final pocketCandidateExpensesProvider = FutureProvider.autoDispose
+    .family<List<ExpenseEntry>, PocketCandidatesQuery>((ref, query) async {
+      final state = ref.read(pocketsProvider(query.scopeParams));
+      PocketEnvelope? pocket;
+      for (final candidate in [...state.editing, ...state.saved]) {
+        if (candidate.id == query.pocketId) {
+          pocket = candidate;
+          break;
+        }
+      }
+      if (pocket == null) return const <ExpenseEntry>[];
+      final startDay = query.scopeParams.normalizedFinancialMonthStartDay;
+      final monthStart = financialCycleStartForDate(
+        query.scopeParams.periodMonth ?? ref.read(pocketWallClockProvider)(),
+        startDay: startDay,
+      );
+      final pocketCurrency = pocket.currency.trim().isNotEmpty
+          ? pocket.currency.trim().toUpperCase()
+          : (query.scopeParams.normalizedCurrency ?? 'USD');
+      final rows = await loadPocketCycleRows(
+        ref,
+        scopeParams: query.scopeParams,
+        monthStart: monthStart,
+        monthEnd: nextFinancialCycleStart(monthStart, startDay: startDay),
+        currency: pocket.tracksAllCurrencies ? null : pocketCurrency,
+      );
+      return selectPocketCandidateExpenses(
+        rows: rows,
+        pocketId: pocket.rolloverGroupId,
+        pocketCurrency: pocketCurrency,
+        tracksAllCurrencies: pocket.tracksAllCurrencies,
+        categories: state.envelopeCategories[pocket.id] ?? const <String>[],
+        assignments: state.assignmentIndex,
+      );
+    });

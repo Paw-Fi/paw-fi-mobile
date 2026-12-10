@@ -24,6 +24,7 @@ import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/pockets/presentation/widgets/transaction_pocket_membership_section.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/models/user_contact.dart';
@@ -1392,6 +1393,10 @@ class _UnifiedTransactionSheetV2State
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           accountAndSharingSection,
+                          if (widget.existingExpense != null && !isIncomeMode)
+                            TransactionPocketMembershipSection(
+                              expense: widget.existingExpense!,
+                            ),
 
                           // Metadata Group (Apple-style List)
                           MonekoInput(

@@ -26,6 +26,7 @@ import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
@@ -4732,6 +4733,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       final unallocatedSpend = shouldComputeSpendFromTransactions && hasV2Pockets
           ? math.max(0.0, v2UnassignedSpend)
           : math.max(0.0, totalMonthlySpend - totalEnvelopeSpend);
+
+      if (pocketFeatures.canAssignTransactions) {
+        ref.read(pocketAssignmentsAvailableHintProvider.notifier).state = true;
+      }
 
       return PocketsState(
         features: pocketFeatures,
