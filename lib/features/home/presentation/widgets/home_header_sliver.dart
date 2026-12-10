@@ -667,8 +667,14 @@ class HomeHeaderSliver extends HookConsumerWidget {
           showCurrencyIndicator.value = false;
         }
         if (!context.mounted) return;
-        await showCurrencySelectorModal(context, ref);
-        await refreshHomeDataForSelectedAccount(refreshCurrenciesNow: true);
+        final selection = await showCurrencySelectorModal(
+          context,
+          ref,
+          filterActiveSpace: true,
+        );
+        if (selection != null) {
+          await refreshHomeDataForSelectedAccount(refreshCurrenciesNow: true);
+        }
       },
       child: SpotlightTarget(
         controller: spotlightController,

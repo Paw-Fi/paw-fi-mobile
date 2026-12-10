@@ -11,12 +11,16 @@ class CurrencyDropdownButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
-    final code = ref.watch(homeFilterProvider).selectedCurrency ?? 'USD';
+    final code = ref.watch(selectedHomeCurrencyCodeProvider);
 
     return GestureDetector(
       onTap: () async {
-        await showCurrencySelectorModal(context, ref);
-        if (onAfterSelect != null) onAfterSelect!();
+        final selection = await showCurrencySelectorModal(
+          context,
+          ref,
+          filterActiveSpace: true,
+        );
+        if (selection != null && context.mounted) onAfterSelect?.call();
       },
       child: Row(
         mainAxisSize: MainAxisSize.min,

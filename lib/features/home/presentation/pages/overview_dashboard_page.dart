@@ -327,8 +327,14 @@ class OverviewDashboardPage extends ConsumerWidget {
               }
 
               Future<void> handleCurrencyChange() async {
-                await showCurrencySelectorModal(context, ref);
-                if (user.uid.isEmpty) return;
+                final selection = await showCurrencySelectorModal(
+                  context,
+                  ref,
+                  filterActiveSpace: true,
+                );
+                if (!context.mounted || selection == null || user.uid.isEmpty) {
+                  return;
+                }
                 ref.read(analyticsProvider.notifier).refresh(user.uid);
 
                 final currentViewMode = ref.read(viewModeProvider);

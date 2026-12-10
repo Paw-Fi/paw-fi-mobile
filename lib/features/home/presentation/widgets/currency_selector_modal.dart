@@ -27,6 +27,7 @@ Future<String?> showCurrencySelectorModal(
   bool showAllByDefault = false,
   bool preselectPrimary = true,
   bool isOnboardingFlow = false,
+  bool filterActiveSpace = false,
 }) async {
   final navigator = Navigator.maybeOf(context, rootNavigator: true);
   if (navigator == null) return null;
@@ -37,6 +38,7 @@ Future<String?> showCurrencySelectorModal(
         showAllByDefault: showAllByDefault,
         preselectPrimary: preselectPrimary,
         isOnboardingFlow: isOnboardingFlow,
+        filterActiveSpace: filterActiveSpace,
       ),
     ),
   );
@@ -85,8 +87,13 @@ Future<void> _applyLocalCurrencySelection(
 
   await service.setSelectedCurrency(primaryCurrency);
   await service.setSelectedCurrencies(selectedCurrencies);
-  filterNotifier.setSelectedCurrency(primaryCurrency);
-  filterNotifier.setSelectedCurrencies(selectedCurrencies);
+  filterNotifier.setAccountDefaults(
+    HomeFilterState(
+      selectedCurrency: primaryCurrency,
+      selectedCurrencies: selectedCurrencies,
+      hasExplicitCurrency: true,
+    ),
+  );
   analyticsNotifier.updatePreferredCurrency(primaryCurrency);
   await WidgetService().saveSelectedWidgetCurrency(primaryCurrency);
   await WidgetService().reloadWidgets();
@@ -122,12 +129,14 @@ class CurrencySelectorScreen extends ConsumerStatefulWidget {
   final bool showAllByDefault;
   final bool preselectPrimary;
   final bool isOnboardingFlow;
+  final bool filterActiveSpace;
 
   const CurrencySelectorScreen({
     super.key,
     this.showAllByDefault = false,
     this.preselectPrimary = true,
     this.isOnboardingFlow = false,
+    this.filterActiveSpace = false,
   });
 
   @override
@@ -142,6 +151,8 @@ class _CurrencySelectorScreenState
   List<String>? _selectedCurrencies;
   String? _primaryCurrency;
   bool _hasEnforcedFreeCurrencySelection = false;
+  bool _isSavingSpaceSelection = false;
+  late final CurrencyFilterScope? _openedScope;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   List<String>? _stableCurrencyCodes;
@@ -149,6 +160,9 @@ class _CurrencySelectorScreenState
   @override
   void initState() {
     super.initState();
+    _openedScope = widget.filterActiveSpace
+        ? ref.read(activeCurrencyFilterSpaceProvider)?.scope
+        : null;
     // When requested (e.g., onboarding), start with all currencies expanded
     _showAllCurrencies = widget.showAllByDefault;
     _loadPreferences();
@@ -159,16 +173,18 @@ class _CurrencySelectorScreenState
       if (!mounted) return;
       final service = ref.read(currencyPreferenceServiceProvider);
       final order = await service.getCurrencyOrder();
-      final selectedCurrencies = await service.getSelectedCurrencies();
+      final selectedCurrencies = widget.filterActiveSpace
+          ? null
+          : await service.getSelectedCurrencies();
       if (order != null && mounted) {
         setState(() {
           _customOrder = order;
-          _selectedCurrencies = selectedCurrencies;
+          _selectedCurrencies ??= selectedCurrencies;
           _stableCurrencyCodes = order;
         });
       } else if (mounted) {
         setState(() {
-          _selectedCurrencies = selectedCurrencies;
+          _selectedCurrencies ??= selectedCurrencies;
         });
       }
     } catch (e) {}
@@ -250,11 +266,20 @@ class _CurrencySelectorScreenState
     return normalized;
   }
 
+  void _updateDraft(String primary, Iterable<String> included) {
+    setState(() {
+      _primaryCurrency = primary;
+      _selectedCurrencies = _normalizeCurrencySelection([primary, ...included]);
+    });
+  }
+
   Future<void> _saveSelection({
     required String primaryCurrency,
     required List<String> selectedCurrencies,
   }) async {
-    final previousFilterState = ref.read(homeFilterProvider);
+    final previousFilterState = widget.filterActiveSpace
+        ? ref.read(homeFilterProvider)
+        : ref.read(homeFilterProvider.notifier).accountDefaults;
     final previousCurrency = previousFilterState.selectedCurrency;
     final previousCurrencies = previousFilterState.normalizedSelectedCurrencies;
     final normalizedPrimary = primaryCurrency.trim().toUpperCase();
@@ -277,9 +302,15 @@ class _CurrencySelectorScreenState
       resolvedPrimary,
       ...normalizedSelected,
     ]);
+    if (widget.filterActiveSpace) {
+      await _saveSpaceSelection(resolvedPrimary, resolvedSelected);
+      return;
+    }
     final container = ProviderScope.containerOf(context, listen: false);
-    final toastContext =
-        Navigator.maybeOf(context, rootNavigator: true)?.context;
+    final toastContext = Navigator.maybeOf(
+      context,
+      rootNavigator: true,
+    )?.context;
     final failedToSyncCurrencyMessage = context.l10n.failedToSyncCurrency;
     final retryLabel = context.l10n.retry;
     final successMessage = context.l10n.currencyUpdatedSuccess;
@@ -328,6 +359,35 @@ class _CurrencySelectorScreenState
     }
   }
 
+  Future<void> _saveSpaceSelection(
+    String primaryCurrency,
+    List<String> currencies,
+  ) async {
+    if (_isSavingSpaceSelection ||
+        _openedScope != ref.read(activeCurrencyFilterSpaceProvider)?.scope) {
+      return;
+    }
+    final subscription = ref.read(subscriptionNotifierProvider);
+    final primaryOnly = subscription.hasValue &&
+        !hasPremiumFeatureAccess(subscription.valueOrNull);
+
+    setState(() => _isSavingSpaceSelection = true);
+    try {
+      await ref.read(homeFilterProvider.notifier).saveSpaceSelection(
+            _openedScope,
+            primaryCurrency,
+            primaryOnly ? [primaryCurrency] : currencies,
+          );
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, primaryCurrency);
+      }
+    } catch (_) {
+      if (mounted) AppToast.error(context, context.l10n.preferenceUpdateFailed);
+    } finally {
+      if (mounted) setState(() => _isSavingSpaceSelection = false);
+    }
+  }
+
   Future<void> _enforcePrimaryCurrencyOnlyForFreePlan(
     String primaryCurrency,
     Set<String> selectedCurrencySet,
@@ -356,6 +416,8 @@ class _CurrencySelectorScreenState
 
   @override
   Widget build(BuildContext context) {
+    final spaceChanged = widget.filterActiveSpace &&
+        ref.watch(activeCurrencyFilterSpaceProvider)?.scope != _openedScope;
     final subscriptionAsync = ref.watch(subscriptionNotifierProvider);
     final subscription = subscriptionAsync.valueOrNull;
     final isSubscriptionResolved = subscriptionAsync.hasValue;
@@ -380,6 +442,8 @@ class _CurrencySelectorScreenState
 
     // Create a map of existing summaries for quick lookup
     final summaryMap = {for (var s in summaries) s.currencyCode: s};
+    int transactionCountFor(String code) =>
+        currencyCounts[code] ?? summaryMap[code]?.transactionCount ?? 0;
 
     // Create full list including all supported currencies
     final allCurrencySummaries = allSupportedCurrencies.map((code) {
@@ -395,13 +459,11 @@ class _CurrencySelectorScreenState
 
     // Separate currencies into active (with transactions) and inactive
     final activeCurrencies = allCurrencySummaries.where((s) {
-      final txCount = currencyCounts[s.currencyCode] ?? s.transactionCount;
-      return txCount > 0;
+      return transactionCountFor(s.currencyCode) > 0;
     }).toList();
 
     final inactiveCurrencies = allCurrencySummaries.where((s) {
-      final txCount = currencyCounts[s.currencyCode] ?? s.transactionCount;
-      return txCount == 0;
+      return transactionCountFor(s.currencyCode) == 0;
     }).toList()
       ..sort((a, b) => a.currencyCode.compareTo(b.currencyCode));
 
@@ -411,13 +473,99 @@ class _CurrencySelectorScreenState
         : null;
     final primaryCurrency =
         (_primaryCurrency ?? defaultPrimary ?? '').trim().toUpperCase();
-    final selectedCurrencySet = _normalizeCurrencySelection(
-      _selectedCurrencies ??
-          filterState.normalizedSelectedCurrencies ??
-          <String>[primaryCurrency],
-    ).toSet();
+    Set<String> currentSelection(String primary) =>
+        _normalizeCurrencySelection([
+          primary,
+          if (!widget.filterActiveSpace || canUsePremiumCurrencyFeatures)
+            ...?(_selectedCurrencies ??
+                filterState.normalizedSelectedCurrencies),
+        ]).toSet();
+    final selectedCurrencySet = currentSelection(primaryCurrency);
+    final canEditSelection = !_isSavingSpaceSelection && !spaceChanged;
 
-    if (isSubscriptionResolved &&
+    Future<void> toggleCurrency(String code,
+        {bool fromCheckbox = false}) async {
+      final primary = _primaryCurrency ?? primaryCurrency;
+      final included = currentSelection(primary);
+      if (primary.isEmpty) {
+        HapticFeedback.selectionClick();
+        _updateDraft(code, included);
+        return;
+      }
+
+      if (included.remove(code)) {
+        if (included.isEmpty) return;
+        final nextPrimary = code == primary
+            ? included.reduce((best, candidate) =>
+                transactionCountFor(candidate) > transactionCountFor(best)
+                    ? candidate
+                    : best)
+            : primary;
+        HapticFeedback.selectionClick();
+        _updateDraft(nextPrimary, included);
+        return;
+      }
+
+      if (!fromCheckbox && !canUsePremiumCurrencyFeatures) {
+        HapticFeedback.selectionClick();
+        _updateDraft(code, [code]);
+        return;
+      }
+
+      if (!widget.isOnboardingFlow) {
+        final hasAccess = await PlusLockedSheet.ensureAccess(
+          context,
+          ref,
+          feature: PlusFeature.multipleCurrencies,
+        );
+        if (!hasAccess || !mounted || _isSavingSpaceSelection) return;
+        if (ModalRoute.of(this.context)?.isCurrent != true ||
+            (widget.filterActiveSpace &&
+                ref.read(activeCurrencyFilterSpaceProvider)?.scope !=
+                    _openedScope)) {
+          return;
+        }
+      }
+
+      final latestPrimary = _primaryCurrency ?? primaryCurrency;
+      final latestIncluded = currentSelection(latestPrimary);
+      if (latestIncluded.add(code)) {
+        HapticFeedback.selectionClick();
+        _updateDraft(latestPrimary, latestIncluded);
+      }
+    }
+
+    Widget currencyRow(CurrencySummary summary) {
+      final code = summary.currencyCode;
+      final isIncluded = selectedCurrencySet.contains(code);
+      final isPrimary = primaryCurrency == code;
+      final isLastCurrency = isPrimary && selectedCurrencySet.length == 1;
+      final canToggle = canEditSelection && !isLastCurrency;
+      return Padding(
+        key: Key(code),
+        padding: const EdgeInsets.only(bottom: 12),
+        child: _CurrencyCard(
+          summary: summary,
+          transactionCount: transactionCountFor(code),
+          isIncluded: isIncluded,
+          isPrimary: isPrimary,
+          isLastCurrency: isLastCurrency,
+          onTap: canToggle ? () => toggleCurrency(code) : null,
+          onCheckboxTap:
+              canToggle ? () => toggleCurrency(code, fromCheckbox: true) : null,
+          onPrimaryTap: canEditSelection && !isPrimary
+              ? () {
+                  HapticFeedback.selectionClick();
+                  _updateDraft(code,
+                      currentSelection(_primaryCurrency ?? primaryCurrency));
+                }
+              : null,
+        ),
+      );
+    }
+
+    if (!widget.filterActiveSpace &&
+        isSubscriptionResolved &&
         !canUsePremiumCurrencyFeatures &&
         selectedCurrencySet.length > 1) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -480,7 +628,7 @@ class _CurrencySelectorScreenState
         visibleCurrencies = stableSummaries;
       } else {
         visibleCurrencies = stableSummaries.where((s) {
-          final txCount = currencyCounts[s.currencyCode] ?? s.transactionCount;
+          final txCount = transactionCountFor(s.currencyCode);
           // Always show primary or included currencies even if inactive
           return txCount > 0 ||
               s.currencyCode == primaryCurrency ||
@@ -511,10 +659,14 @@ class _CurrencySelectorScreenState
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: TextButton(
-              onPressed: () => _saveSelection(
-                primaryCurrency: primaryCurrency,
-                selectedCurrencies: selectedCurrencySet.toList(growable: false),
-              ),
+              onPressed: !canEditSelection
+                  ? null
+                  : () => _saveSelection(
+                        primaryCurrency: primaryCurrency,
+                        selectedCurrencies: selectedCurrencySet.toList(
+                          growable: false,
+                        ),
+                      ),
               child: Text(
                 context.l10n.save,
                 style: const TextStyle(
@@ -665,105 +817,7 @@ class _CurrencySelectorScreenState
                       },
                       children: [
                         // Individual currency cards
-                        for (final summary in visibleCurrencies)
-                          Padding(
-                            key: Key(summary.currencyCode),
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: _CurrencyCard(
-                              summary: summary,
-                              transactionCount:
-                                  (currencyCounts[summary.currencyCode] ??
-                                      summary.transactionCount),
-                              isIncluded: selectedCurrencySet
-                                  .contains(summary.currencyCode),
-                              isPrimary:
-                                  primaryCurrency == summary.currencyCode,
-                              showSelectionCheckbox: true,
-                              onCheckboxTap: () async {
-                                HapticFeedback.selectionClick();
-                                if (!widget.isOnboardingFlow) {
-                                  final hasAccess =
-                                      await PlusLockedSheet.ensureAccess(
-                                    context,
-                                    ref,
-                                    feature: PlusFeature.multipleCurrencies,
-                                  );
-                                  if (!hasAccess || !context.mounted) return;
-                                }
-                                final next = selectedCurrencySet.toSet();
-                                if (primaryCurrency.isEmpty) {
-                                  next.add(summary.currencyCode);
-                                  setState(() {
-                                    _primaryCurrency = summary.currencyCode;
-                                    _selectedCurrencies = next.toList();
-                                  });
-                                  return;
-                                }
-                                if (summary.currencyCode == primaryCurrency) {
-                                  AppToast.warning(
-                                    context,
-                                    context.l10n.setAnotherCurrencyAsPrimary,
-                                  );
-                                  next.add(summary.currencyCode);
-                                } else if (next
-                                    .contains(summary.currencyCode)) {
-                                  next.remove(summary.currencyCode);
-                                } else {
-                                  next.add(summary.currencyCode);
-                                }
-                                setState(() {
-                                  _selectedCurrencies = next.toList();
-                                });
-                              },
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                if (!canUsePremiumCurrencyFeatures) {
-                                  setState(() {
-                                    _primaryCurrency = summary.currencyCode;
-                                    _selectedCurrencies = [
-                                      summary.currencyCode
-                                    ];
-                                  });
-                                  return;
-                                }
-                                final next = selectedCurrencySet.toSet();
-                                if (primaryCurrency.isEmpty) {
-                                  next.add(summary.currencyCode);
-                                  setState(() {
-                                    _primaryCurrency = summary.currencyCode;
-                                    _selectedCurrencies = next.toList();
-                                  });
-                                  return;
-                                }
-                                if (summary.currencyCode == primaryCurrency) {
-                                  AppToast.warning(
-                                    context,
-                                    context.l10n.setAnotherCurrencyAsPrimary,
-                                  );
-                                  next.add(summary.currencyCode);
-                                } else if (next
-                                    .contains(summary.currencyCode)) {
-                                  next.remove(summary.currencyCode);
-                                } else {
-                                  next.add(summary.currencyCode);
-                                }
-                                setState(() {
-                                  _selectedCurrencies = next.toList();
-                                });
-                              },
-                              onPrimaryTap: () {
-                                HapticFeedback.mediumImpact();
-                                setState(() {
-                                  _primaryCurrency = summary.currencyCode;
-                                  _selectedCurrencies =
-                                      _normalizeCurrencySelection([
-                                    summary.currencyCode,
-                                    ...selectedCurrencySet,
-                                  ]);
-                                });
-                              },
-                            ),
-                          ),
+                        ...visibleCurrencies.map(currencyRow),
 
                         // Show all currencies toggle button
                         if (inactiveCurrencies.isNotEmpty && query.isEmpty)
@@ -941,9 +995,9 @@ class _CurrencyCard extends StatelessWidget {
   final int transactionCount;
   final bool isIncluded;
   final bool isPrimary;
-  final bool showSelectionCheckbox;
-  final VoidCallback onTap;
-  final VoidCallback onPrimaryTap;
+  final bool isLastCurrency;
+  final VoidCallback? onTap;
+  final VoidCallback? onPrimaryTap;
   final VoidCallback? onCheckboxTap;
 
   const _CurrencyCard({
@@ -951,7 +1005,7 @@ class _CurrencyCard extends StatelessWidget {
     required this.transactionCount,
     required this.isIncluded,
     required this.isPrimary,
-    required this.showSelectionCheckbox,
+    required this.isLastCurrency,
     required this.onTap,
     required this.onPrimaryTap,
     this.onCheckboxTap,
@@ -961,6 +1015,29 @@ class _CurrencyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final currencySymbol = resolveCurrencySymbol(summary.currencyCode);
+    final checkbox = Semantics(
+      label: summary.currencyCode,
+      checked: isIncluded,
+      enabled: onCheckboxTap != null,
+      child: GestureDetector(
+        onTap: onCheckboxTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 12, top: 8, bottom: 8),
+          child: Icon(
+            isIncluded
+                ? Icons.check_box_rounded
+                : Icons.check_box_outline_blank_rounded,
+            size: 24,
+            color: isIncluded && onCheckboxTap != null
+                ? colorScheme.success
+                : colorScheme.mutedForeground.withValues(
+                    alpha: isIncluded ? 1 : 0.4,
+                  ),
+          ),
+        ),
+      ),
+    );
 
     return Material(
       color: Colors.transparent,
@@ -992,25 +1069,14 @@ class _CurrencyCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              if (showSelectionCheckbox) ...[
-                GestureDetector(
-                  onTap: onCheckboxTap ?? onTap,
-                  behavior: HitTestBehavior.opaque,
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.only(right: 12, top: 8, bottom: 8),
-                    child: Icon(
-                      isIncluded
-                          ? Icons.check_box_rounded
-                          : Icons.check_box_outline_blank_rounded,
-                      size: 24,
-                      color: isIncluded
-                          ? colorScheme.success
-                          : colorScheme.mutedForeground.withValues(alpha: 0.4),
-                    ),
-                  ),
-                ),
-              ],
+              if (isLastCurrency)
+                Tooltip(
+                  message: context.l10n.atLeastOneCurrencyVisible,
+                  triggerMode: TooltipTriggerMode.tap,
+                  child: checkbox,
+                )
+              else
+                checkbox,
 
               // 2. Currency Icon
               _CurrencyIcon(
@@ -1065,7 +1131,7 @@ class _CurrencyCard extends StatelessWidget {
 /// A pill-shaped toggle for setting the primary currency with an external tooltip
 class _PrimaryPill extends StatelessWidget {
   final bool isPrimary;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final ColorScheme colorScheme;
 
   const _PrimaryPill({

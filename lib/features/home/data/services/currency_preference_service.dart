@@ -7,6 +7,67 @@ class CurrencyPreferenceService {
   static const String _selectedCurrenciesKey = 'selected_currencies';
   static const String _currencyOrderKey = 'currency_order';
 
+  CurrencyPreferenceService({SharedPreferences? preferences})
+    : _preferences = preferences;
+
+  final SharedPreferences? _preferences;
+  final _spaceSelections = <String, List<String>?>{};
+  final _pendingSpaceWrites = <String, Future<void>>{};
+
+  bool get supportsSpacePreferences => _preferences != null;
+
+  String _spaceKey(String userId, String? spaceId) =>
+      'currency_filter_v1:$userId:${spaceId ?? 'personal'}';
+
+  /// The first currency is the display currency and is also included in the filter.
+  List<String>? getSpaceSelection(String userId, String? spaceId) {
+    final key = _spaceKey(userId, spaceId);
+    return _spaceSelections.putIfAbsent(key, () {
+      final stored = _preferences?.getStringList(key);
+      if (stored == null) return null;
+      final normalized = _normalizeCurrencyList(stored);
+      return normalized.isEmpty ? null : List.unmodifiable(normalized);
+    });
+  }
+
+  Future<void> setSpaceSelection(
+    String userId,
+    String? spaceId,
+    List<String> currencies,
+  ) async {
+    final key = _spaceKey(userId, spaceId);
+    final normalized = _normalizeCurrencyList(currencies);
+    final preferences = _preferences;
+    if (preferences == null || normalized.isEmpty) {
+      throw StateError(
+        'A Space currency selection requires local preferences.',
+      );
+    }
+    // SharedPreferences updates its cache before the platform write completes.
+    // Keep serving the last confirmed value while that write is pending.
+    getSpaceSelection(userId, spaceId);
+    final previousWrite = _pendingSpaceWrites[key];
+    final write = () async {
+      try {
+        await previousWrite;
+      } catch (_) {
+        // A failed attempt can be followed by a newer selection.
+      }
+      if (!await preferences.setStringList(key, normalized)) {
+        throw StateError('Could not save the Space currency selection.');
+      }
+      _spaceSelections[key] = List.unmodifiable(normalized);
+    }();
+    _pendingSpaceWrites[key] = write;
+    try {
+      await write;
+    } finally {
+      if (identical(_pendingSpaceWrites[key], write)) {
+        _pendingSpaceWrites.remove(key);
+      }
+    }
+  }
+
   // In-memory cache to reduce SharedPreferences reads
   String? _cachedCurrency;
   List<String>? _cachedSelectedCurrencies;

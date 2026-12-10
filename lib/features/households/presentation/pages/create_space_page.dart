@@ -593,7 +593,7 @@ class _SharedSubscriptionDetailsState
         Text(
           seats == null
               ? l10n.createSpaceSharePlusSummary
-              : l10n.createSpaceSharePlusLimit(formatCount(seats.limit)),
+              : l10n.createSpaceSharePlusLimit(seats.limit),
           style: captionStyle,
         ),
       ],

@@ -1,12 +1,16 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/preview/preview_mode_provider.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/data/services/currency_preference_service.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/state/analytics_data.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
+import 'package:moneko/features/home/presentation/state/currency_preference_service_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 
-/// Local filter state for home page only (currency)
+/// Currency filter shared by Home and the other financial tabs.
 class HomeFilterState {
   final String? selectedCurrency; // null = "All Currencies"
   final List<String>? selectedCurrencies;
@@ -38,15 +42,7 @@ class HomeFilterState {
   }
 
   List<String>? get normalizedSelectedCurrencies {
-    final seen = <String>{};
-    final normalized = <String>[];
-    for (final currency in selectedCurrencies ?? const <String>[]) {
-      final code = currency.trim().toUpperCase();
-      if (code.isEmpty || seen.contains(code)) continue;
-      seen.add(code);
-      normalized.add(code);
-    }
-    return normalized.isEmpty ? null : normalized;
+    return _normalizeCurrencies(selectedCurrencies ?? const []);
   }
 
   bool allowsCurrency(String? currency) {
@@ -66,53 +62,179 @@ class HomeFilterState {
   }
 }
 
-/// Notifier for home page filter
+List<String>? _normalizeCurrencies(Iterable<String> currencies) {
+  final normalized = <String>{};
+  for (final currency in currencies) {
+    final code = currency.trim().toUpperCase();
+    if (code.isNotEmpty) normalized.add(code);
+  }
+  return normalized.isEmpty ? null : normalized.toList();
+}
+
+typedef CurrencyFilterScope = ({String userId, String? spaceId});
+
+final activeCurrencyFilterSpaceProvider =
+    Provider<({CurrencyFilterScope scope, String? defaultCurrency})?>((ref) {
+  if (ref.watch(previewModeProvider).isActive) return null;
+  final userId = ref.watch(authProvider.select((user) => user.uid));
+  if (userId.isEmpty) return null;
+
+  final space = ref.watch(householdScopeProvider);
+  final spaceId = space.activeAccountHouseholdId;
+  return (
+    scope: (userId: userId, spaceId: spaceId),
+    defaultCurrency:
+        spaceId == null ? null : space.selected.household?.currency,
+  );
+});
+
 class HomeFilterNotifier extends StateNotifier<HomeFilterState> {
-  HomeFilterNotifier() : super(HomeFilterState());
+  HomeFilterNotifier([this._preferences]) : super(HomeFilterState());
+
+  final CurrencyPreferenceService? _preferences;
+  CurrencyFilterScope? _activeScope;
+  String? _spaceDefaultCurrency;
+  HomeFilterState _accountDefaults = HomeFilterState();
+  HomeFilterState? _sessionSelection;
+  bool _primaryOnly = false;
+
+  HomeFilterState get accountDefaults => _accountDefaults;
+
+  void setAccountDefaults(HomeFilterState defaults) {
+    _accountDefaults = defaults;
+    _publishSelection();
+  }
+
+  void _useSpace(CurrencyFilterScope? scope, String? defaultCurrency) {
+    if (_activeScope?.userId != scope?.userId) {
+      _accountDefaults = HomeFilterState();
+      _primaryOnly = false;
+    }
+    if (_activeScope != scope) _sessionSelection = null;
+    _activeScope = scope;
+    _spaceDefaultCurrency = defaultCurrency?.trim().toUpperCase();
+    _publishSelection();
+  }
+
+  void restrictToPrimaryCurrency(bool primaryOnly) {
+    if (_primaryOnly == primaryOnly) return;
+    _primaryOnly = primaryOnly;
+    _publishSelection();
+  }
+
+  Future<void> saveSpaceSelection(
+    CurrencyFilterScope? scope,
+    String primaryCurrency,
+    List<String> currencies,
+  ) async {
+    if (scope != _activeScope) return;
+    final selection = _normalizeCurrencies([primaryCurrency, ...currencies]);
+    if (selection == null) return;
+    if (scope == null) {
+      _setSessionSelection(_selectionFromCurrencies(selection)!);
+      return;
+    }
+
+    await _preferences!.setSpaceSelection(
+      scope.userId,
+      scope.spaceId,
+      selection,
+    );
+    if (!mounted || _activeScope != scope) return;
+    _sessionSelection = null;
+    _publishSelection();
+  }
+
+  static HomeFilterState? _selectionFromCurrencies(List<String>? currencies) {
+    if (currencies == null || currencies.isEmpty) return null;
+    return HomeFilterState(
+      selectedCurrency: currencies.first,
+      selectedCurrencies: currencies,
+      hasExplicitCurrency: true,
+    );
+  }
+
+  HomeFilterState _currentSelection() {
+    if (_sessionSelection case final selection?) return selection;
+    final scope = _activeScope;
+    if (scope == null) return _accountDefaults;
+
+    final saved = _selectionFromCurrencies(
+      _preferences?.getSpaceSelection(scope.userId, scope.spaceId),
+    );
+    if (saved != null) return saved;
+    if (scope.spaceId == null) return _accountDefaults;
+
+    final defaultCurrency = _spaceDefaultCurrency;
+    final currency = defaultCurrency != null && defaultCurrency.isNotEmpty
+        ? defaultCurrency
+        : _accountDefaults.selectedCurrency;
+    return HomeFilterState(
+      selectedCurrency: currency,
+      selectedCurrencies: currency == null ? null : [currency],
+    );
+  }
+
+  void _publishSelection() {
+    final selection = _currentSelection();
+    final primary = selection.selectedCurrency;
+    state = _primaryOnly && primary != null
+        ? selection.copyWith(selectedCurrencies: [primary])
+        : selection;
+  }
+
+  void _setSessionSelection(HomeFilterState selection) {
+    _sessionSelection = selection;
+    _publishSelection();
+  }
 
   void setSelectedCurrency(String? currency) {
     final normalized = currency?.trim().toUpperCase();
-    state = state.copyWith(
-      selectedCurrency: normalized,
-      selectedCurrencies: normalized == null || normalized.isEmpty
-          ? null
-          : <String>[normalized],
-      hasExplicitCurrency: normalized != null && normalized.isNotEmpty,
-      clearCurrency: normalized == null || normalized.isEmpty,
-      clearSelectedCurrencies: normalized == null || normalized.isEmpty,
+    _setSessionSelection(
+      _currentSelection().copyWith(
+        selectedCurrency: normalized,
+        selectedCurrencies: normalized == null || normalized.isEmpty
+            ? null
+            : <String>[normalized],
+        hasExplicitCurrency: normalized != null && normalized.isNotEmpty,
+        clearCurrency: normalized == null || normalized.isEmpty,
+        clearSelectedCurrencies: normalized == null || normalized.isEmpty,
+      ),
     );
   }
 
   void bootstrapSelectedCurrency(String currency) {
     final normalized = currency.trim().toUpperCase();
-    state = state.copyWith(
-      selectedCurrency: normalized,
-      selectedCurrencies: <String>[normalized],
-      hasExplicitCurrency: false,
+    _setSessionSelection(
+      _currentSelection().copyWith(
+        selectedCurrency: normalized,
+        selectedCurrencies: <String>[normalized],
+        hasExplicitCurrency: false,
+      ),
     );
   }
 
   void setSelectedCurrencies(List<String> currencies) {
-    final seen = <String>{};
-    final normalized = <String>[];
-    for (final currency in currencies) {
-      final code = currency.trim().toUpperCase();
-      if (code.isEmpty || seen.contains(code)) continue;
-      seen.add(code);
-      normalized.add(code);
-    }
-
-    state = state.copyWith(
-      selectedCurrencies: normalized,
-      clearSelectedCurrencies: normalized.isEmpty,
+    final normalized = _normalizeCurrencies(currencies);
+    _setSessionSelection(
+      _currentSelection().copyWith(
+        selectedCurrencies: normalized,
+        clearSelectedCurrencies: normalized == null,
+      ),
     );
   }
 }
 
-/// Provider for home page filter state (local to home page)
 final homeFilterProvider =
     StateNotifierProvider<HomeFilterNotifier, HomeFilterState>((ref) {
-  return HomeFilterNotifier();
+  final preferences = ref.watch(currencyPreferenceServiceProvider);
+  final notifier = HomeFilterNotifier(preferences);
+  if (preferences.supportsSpacePreferences) {
+    ref.listen(activeCurrencyFilterSpaceProvider, (_, space) {
+      notifier._useSpace(space?.scope, space?.defaultCurrency);
+    }, fireImmediately: true);
+  }
+  return notifier;
 });
 
 final selectedHomeCurrencyCodeProvider = Provider<String>((ref) {

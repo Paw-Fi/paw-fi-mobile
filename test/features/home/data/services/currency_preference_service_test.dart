@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moneko/features/home/data/services/currency_preference_service.dart';
+
+class _Preferences extends Mock implements SharedPreferences {}
 
 void main() {
   late CurrencyPreferenceService service;
@@ -9,6 +14,32 @@ void main() {
     // Initialize with empty values
     SharedPreferences.setMockInitialValues({});
     service = CurrencyPreferenceService();
+  });
+
+  test('a failed Space write keeps the confirmed selection and can be retried',
+      () async {
+    final preferences = _Preferences();
+    when(() => preferences.getStringList(any())).thenReturn(['EUR']);
+    final failedWrite = Completer<bool>();
+    when(() => preferences.setStringList(any(), ['USD']))
+        .thenAnswer((_) => failedWrite.future);
+    when(() => preferences.setStringList(any(), ['GBP', 'JPY']))
+        .thenAnswer((_) async => true);
+    final service = CurrencyPreferenceService(preferences: preferences);
+
+    final first = service.setSpaceSelection('viewer', 'family', ['USD']);
+    final firstResult = expectLater(first, throwsStateError);
+    final newer = service.setSpaceSelection(
+      'viewer',
+      'family',
+      [' gbp ', 'JPY', 'GBP'],
+    );
+    expect(service.getSpaceSelection('viewer', 'family'), ['EUR']);
+    failedWrite.complete(false);
+    await firstResult;
+    await newer;
+    expect(service.getSpaceSelection('viewer', 'family'), ['GBP', 'JPY']);
+    expect(service.getSpaceSelection('another viewer', 'family'), ['EUR']);
   });
 
   group('Selected Currency Preferences', () {

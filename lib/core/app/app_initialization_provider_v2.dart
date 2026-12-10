@@ -264,10 +264,10 @@ class AppInitializationV2 extends _$AppInitializationV2 {
   }
 
   Future<void> _initializeSelectedCurrency(
+    String userId,
     UserContact? user, {
     required bool preferExistingState,
   }) async {
-    final existingState = ref.read(homeFilterProvider);
     final service = ref.read(currencyPreferenceServiceProvider);
     String? storedCurrency;
     List<String>? storedCurrencies;
@@ -281,64 +281,25 @@ class AppInitializationV2 extends _$AppInitializationV2 {
       storedCurrencies = await service.getSelectedCurrencies();
     } catch (e) {}
 
-    final latestFilterState = ref.read(homeFilterProvider);
+    if (ref.read(authProvider).uid != userId) return;
+    final notifier = ref.read(homeFilterProvider.notifier);
+    final existingState = notifier.accountDefaults;
+    if (existingState.hasExplicitCurrency) return;
+
     final resolvedState = resolveInitializedCurrencyFilterState(
       existingState: existingState,
       storedCurrency: storedCurrency,
       preferredCurrency: user?.preferredCurrency,
       preferExistingState: preferExistingState,
     );
-    final desiredCurrencies = storedCurrencies == null ||
-            storedCurrencies.isEmpty ||
-            resolvedState.selectedCurrency == null
-        ? null
-        : _mergePrimaryCurrency(
-            resolvedState.selectedCurrency,
-            storedCurrencies,
-          );
-
-    if (latestFilterState.hasExplicitCurrency) {
-      return;
-    }
-
-    if (resolvedState.selectedCurrency == latestFilterState.selectedCurrency &&
-        resolvedState.hasExplicitCurrency ==
-            latestFilterState.hasExplicitCurrency) {
-      if (desiredCurrencies != null &&
-          !_listEquals(
-            latestFilterState.normalizedSelectedCurrencies,
-            desiredCurrencies,
-          )) {
-        ref
-            .read(homeFilterProvider.notifier)
-            .setSelectedCurrencies(desiredCurrencies);
-      }
-      return;
-    }
-
-    if (resolvedState.hasExplicitCurrency) {
-      ref
-          .read(homeFilterProvider.notifier)
-          .setSelectedCurrency(resolvedState.selectedCurrency);
-      if (desiredCurrencies != null) {
-        ref.read(homeFilterProvider.notifier).setSelectedCurrencies(
-              desiredCurrencies,
-            );
-      }
-      return;
-    }
-
-    final selectedCurrency = resolvedState.selectedCurrency;
-    if (selectedCurrency != null && selectedCurrency.isNotEmpty) {
-      ref
-          .read(homeFilterProvider.notifier)
-          .bootstrapSelectedCurrency(selectedCurrency);
-      if (desiredCurrencies != null) {
-        ref.read(homeFilterProvider.notifier).setSelectedCurrencies(
-              desiredCurrencies,
-            );
-      }
-    }
+    notifier.setAccountDefaults(
+      resolvedState.copyWith(
+        selectedCurrencies: _mergePrimaryCurrency(
+          resolvedState.selectedCurrency,
+          storedCurrencies,
+        ),
+      ),
+    );
   }
 
   List<String> _mergePrimaryCurrency(
@@ -347,27 +308,13 @@ class AppInitializationV2 extends _$AppInitializationV2 {
   ) {
     final seen = <String>{};
     final merged = <String>[];
-    for (final value in [
-      primaryCurrency,
-      ...?selectedCurrencies,
-    ]) {
+    for (final value in [primaryCurrency, ...?selectedCurrencies]) {
       final code = value?.trim().toUpperCase();
       if (code == null || code.isEmpty || seen.contains(code)) continue;
       seen.add(code);
       merged.add(code);
     }
     return merged;
-  }
-
-  bool _listEquals(List<String>? left, List<String>? right) {
-    if (identical(left, right)) return true;
-    if (left == null || right == null || left.length != right.length) {
-      return false;
-    }
-    for (var index = 0; index < left.length; index++) {
-      if (left[index] != right[index]) return false;
-    }
-    return true;
   }
 
   void _syncMissingPreferredCurrencyInBackground(
@@ -416,9 +363,12 @@ class AppInitializationV2 extends _$AppInitializationV2 {
         return;
       }
 
-      final fallbackCurrency =
-          _normalizeCurrencyCode(ref.read(selectedHomeCurrencyCodeProvider)) ??
-              'USD';
+      if (ref.read(authProvider).uid != userId) return;
+      final fallbackCurrency = ref
+              .read(homeFilterProvider.notifier)
+              .accountDefaults
+              .selectedCurrency ??
+          'USD';
 
       try {
         final response = await supabase.functions.invoke(
@@ -492,6 +442,7 @@ class AppInitializationV2 extends _$AppInitializationV2 {
           );
 
           await _initializeSelectedCurrency(
+            userId,
             initData.user,
             preferExistingState: true,
           );
@@ -567,6 +518,7 @@ class AppInitializationV2 extends _$AppInitializationV2 {
       final data = response as Map<String, dynamic>;
       var initData = _parseInitData(data);
       await _initializeSelectedCurrency(
+        userId,
         initData.user,
         preferExistingState: false,
       );

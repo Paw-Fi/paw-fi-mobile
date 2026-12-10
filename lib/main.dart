@@ -14,6 +14,8 @@ import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/monitoring/auth_logout_debug_telemetry.dart';
 import 'package:moneko/core/monitoring/firebase_startup_trace.dart';
 import 'package:moneko/firebase_options.dart';
+import 'package:moneko/features/home/data/services/currency_preference_service.dart';
+import 'package:moneko/features/home/presentation/state/currency_preference_service_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/core/util/constants.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
@@ -307,6 +309,9 @@ void main() {
           overrides: [
             // Provide SharedPreferences instance to selected household provider
             sharedPreferencesProvider.overrideWithValue(sharedPreferences),
+            currencyPreferenceServiceProvider.overrideWithValue(
+              CurrencyPreferenceService(preferences: sharedPreferences),
+            ),
             themeModeProvider.overrideWith(
               (ref) => ThemeModeNotifier(preferences: sharedPreferences),
             ),

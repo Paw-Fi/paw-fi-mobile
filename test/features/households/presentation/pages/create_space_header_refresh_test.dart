@@ -12,6 +12,9 @@ import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/data/services/currency_preference_service.dart';
+import 'package:moneko/features/home/presentation/state/currency_preference_service_provider.dart';
+import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
@@ -51,6 +54,96 @@ Household _space(String id, {bool private = false}) => Household(
 
 void main() {
   setUpAll(() => registerFallbackValue(HouseholdRole.admin));
+
+  testWidgets('Home header restores each Space’s saved currency',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'moneko_view_mode': 'personal',
+      'selected_currency': 'USD',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final requests = <http.Request>[];
+    await Supabase.initialize(
+      url: 'https://example.test',
+      anonKey: 'test-key',
+      authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient((request) async {
+        requests.add(request);
+        return http.Response('[]', 200,
+            request: request, headers: {'content-type': 'application/json'});
+      }),
+    );
+    addTearDown(() => Supabase.instance.dispose());
+    final preferences = CurrencyPreferenceService(preferences: prefs);
+    final family = _space('family').copyWith(currency: 'EUR');
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(_Auth.new),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      currencyPreferenceServiceProvider.overrideWithValue(preferences),
+      householdRepositoryProvider.overrideWithValue(_Repository()),
+      preloadedUserHouseholdsProvider('u1').overrideWith((ref) => [family]),
+      userProfileProvider('u1').overrideWith((ref) async => null),
+      subscriptionNotifierProvider.overrideWith(_Subscription.new),
+      coverImagesProvider.overrideWith((ref) async => []),
+      networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
+      homePeriodFinancialMonthStartDayProvider.overrideWithValue(1),
+      mainShellTabIndexProvider.overrideWith((ref) => 1),
+      dashboardCurrencySummariesProvider.overrideWith((ref) async => []),
+      dashboardCurrencyTransactionCountsProvider
+          .overrideWith((ref) async => const {}),
+    ]);
+    addTearDown(container.dispose);
+    container.read(homeFilterProvider.notifier).setAccountDefaults(
+          HomeFilterState(selectedCurrency: 'USD'),
+        );
+
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: Scaffold(body: HomeHeaderSliver())),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('USD'), findsOneWidget);
+
+    await tester.tap(find.text('user'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(family.name));
+    await tester.pumpAndSettle();
+    expect(find.text('EUR'), findsOneWidget);
+
+    await tester.tap(find.text('EUR'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'GBP');
+    await tester.pumpAndSettle();
+    final poundRow = find.descendant(
+      of: find.byKey(const Key('GBP')),
+      matching: find.text('GBP'),
+    );
+    await tester.ensureVisible(poundRow);
+    await tester.tap(poundRow);
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('GBP'), findsOneWidget);
+    expect(preferences.getSpaceSelection('u1', family.id), ['GBP']);
+    expect(await preferences.getSelectedCurrency(), 'USD');
+    expect(
+        requests.where((request) =>
+            request.url.path.endsWith('/update-preferred-currency')),
+        isEmpty);
+
+    await tester.tap(find.text(family.name));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('user'));
+    await tester.pumpAndSettle();
+    expect(find.text('USD'), findsOneWidget);
+
+    await tester.tap(find.text('user'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(family.name));
+    await tester.pumpAndSettle();
+    expect(find.text('GBP'), findsOneWidget);
+  });
+
   for (final dark in [false, true]) {
     testWidgets(
       dark

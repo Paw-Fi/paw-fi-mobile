@@ -46,8 +46,6 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
-import 'package:moneko/features/home/presentation/state/state.dart'
-    as home_state;
 import 'package:moneko/features/home/presentation/state/home_page_command_provider.dart';
 
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
@@ -618,6 +616,7 @@ class MainShell extends HookConsumerWidget {
     final isSubscriptionResolved = subscriptionAsync.hasValue;
     final canUseMultiCurrency = hasPremiumFeatureAccess(subscription);
     final homeFilterState = ref.watch(homeFilterProvider);
+    final homeFilterNotifier = ref.watch(homeFilterProvider.notifier);
     final selectedCurrencies = homeFilterState.normalizedSelectedCurrencies;
     final selectedCurrency = homeFilterState.selectedCurrency;
     final recurringScope = ref.watch(householdScopeProvider);
@@ -650,47 +649,25 @@ class MainShell extends HookConsumerWidget {
 
     useEffect(
       () {
-        if (!isSubscriptionResolved) return null;
-        if (previewState.isActive || canUseMultiCurrency) return null;
-        if ((selectedCurrencies?.length ?? 0) <= 1) return null;
-
-        final String rawPrimaryCurrency =
-            selectedCurrency ??
-            (selectedCurrencies != null && selectedCurrencies.isNotEmpty
-                ? selectedCurrencies.first
-                : null) ??
-            ref.read(selectedHomeCurrencyCodeProvider);
-        final primaryCurrency = rawPrimaryCurrency.trim().toUpperCase();
-        if (primaryCurrency.isEmpty) return null;
-
-        unawaited(() async {
-          final primaryOnly = <String>[primaryCurrency];
-          final service = ref.read(
-            home_state.currencyPreferenceServiceProvider,
+        var active = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!active || !context.mounted || !homeFilterNotifier.mounted) {
+            return;
+          }
+          homeFilterNotifier.restrictToPrimaryCurrency(
+            !previewState.isActive &&
+                isSubscriptionResolved &&
+                !canUseMultiCurrency,
           );
-          await service.setSelectedCurrency(primaryCurrency);
-          await service.setSelectedCurrencies(primaryOnly);
-          ref
-              .read(homeFilterProvider.notifier)
-              .setSelectedCurrency(primaryCurrency);
-          ref
-              .read(homeFilterProvider.notifier)
-              .setSelectedCurrencies(primaryOnly);
-          ref
-              .read(analyticsProvider.notifier)
-              .updatePreferredCurrency(primaryCurrency);
-          await WidgetService().saveSelectedWidgetCurrency(primaryCurrency);
-          await WidgetService().reloadWidgets();
-        }());
-
-        return null;
+        });
+        return () => active = false;
       },
       [
+        homeFilterNotifier,
+        auth.uid,
         previewState.isActive,
         isSubscriptionResolved,
         canUseMultiCurrency,
-        selectedCurrency,
-        selectedCurrencies?.join(','),
       ],
     );
 

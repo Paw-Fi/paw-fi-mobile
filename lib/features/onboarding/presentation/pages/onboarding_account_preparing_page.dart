@@ -190,12 +190,13 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
           normalizedSelectedCurrencies.add(code);
         }
 
-        ref
-            .read(homeFilterProvider.notifier)
-            .setSelectedCurrency(selectedCurrency);
-        ref
-            .read(homeFilterProvider.notifier)
-            .setSelectedCurrencies(normalizedSelectedCurrencies);
+        ref.read(homeFilterProvider.notifier).setAccountDefaults(
+              HomeFilterState(
+                selectedCurrency: selectedCurrency,
+                selectedCurrencies: normalizedSelectedCurrencies,
+                hasExplicitCurrency: true,
+              ),
+            );
         ref
             .read(analyticsProvider.notifier)
             .updatePreferredCurrency(selectedCurrency);
