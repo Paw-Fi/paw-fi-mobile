@@ -3815,5 +3815,8 @@
   "microphoneOffTitle": "Microphone désactivé",
   "microphoneOffDescription": "Activez l'accès au micro pour Moneko dans les réglages pour saisir vos dépenses à la voix. Vous pouvez toujours les saisir au clavier.",
   "openSettingsAction": "Ouvrir les réglages",
-  "microphoneReadyHoldToRecord": "Microphone prêt. Appuyez longuement pour enregistrer."
+  "microphoneReadyHoldToRecord": "Microphone prêt. Appuyez longuement pour enregistrer.",
+  "rememberCategoryTitle": "Mémoriser cette catégorie ?",
+  "rememberCategoryBody": "« {label} » sera désormais enregistré dans « {category} ».",
+  "rememberedCategoriesTitle": "Catégories mémorisées"
 }

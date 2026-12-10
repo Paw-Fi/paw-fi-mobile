@@ -3811,5 +3811,8 @@
   "microphoneOffTitle": "麦克风未开启",
   "microphoneOffDescription": "在设置中允许 Moneko 使用麦克风，即可通过语音记录支出。你也可以随时手动输入。",
   "openSettingsAction": "打开设置",
-  "microphoneReadyHoldToRecord": "麦克风已就绪，长按即可录音。"
+  "microphoneReadyHoldToRecord": "麦克风已就绪，长按即可录音。",
+  "rememberCategoryTitle": "要记住这个类别吗？",
+  "rememberCategoryBody": "以后“{label}”将归入“{category}”。",
+  "rememberedCategoriesTitle": "已记住的类别"
 }

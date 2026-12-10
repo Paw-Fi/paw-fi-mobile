@@ -3832,5 +3832,8 @@
   "microphoneOffTitle": "ปิดไมโครโฟนอยู่",
   "microphoneOffDescription": "เปิดสิทธิ์ใช้ไมโครโฟนให้ Moneko ในการตั้งค่า เพื่อบันทึกรายจ่ายด้วยเสียง หรือจะพิมพ์เองเมื่อไรก็ได้",
   "openSettingsAction": "เปิดการตั้งค่า",
-  "microphoneReadyHoldToRecord": "ไมโครโฟนพร้อมแล้ว กดค้างไว้เพื่อบันทึกเสียง"
+  "microphoneReadyHoldToRecord": "ไมโครโฟนพร้อมแล้ว กดค้างไว้เพื่อบันทึกเสียง",
+  "rememberCategoryTitle": "จำหมวดหมู่นี้ไว้หรือไม่?",
+  "rememberCategoryBody": "ต่อไป \"{label}\" จะถูกบันทึกในหมวดหมู่ \"{category}\"",
+  "rememberedCategoriesTitle": "หมวดหมู่ที่จำไว้"
 }

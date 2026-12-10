@@ -83,6 +83,7 @@ class ExpenseSaveNotifier extends StateNotifier<AsyncValue<void>> {
     String? clientMutationId,
     String? idempotencyKey,
     DateTime? clientCreatedAt,
+    String? categorySource,
     bool addHouseholdOptimisticData = true,
     bool invalidateProviders = true,
     bool queueLocalMutation = true,
@@ -138,6 +139,9 @@ class ExpenseSaveNotifier extends StateNotifier<AsyncValue<void>> {
       };
 
       requestBody.addAll(mutationMetadata.toRequestJson());
+      if (categorySource != null) {
+        requestBody['categorySource'] = categorySource;
+      }
 
       final description = expense.description;
       if (description != null && description.trim().isNotEmpty) {

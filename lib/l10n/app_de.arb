@@ -3815,5 +3815,8 @@
   "microphoneOffTitle": "Mikrofon ist deaktiviert",
   "microphoneOffDescription": "Aktiviere in den Einstellungen den Mikrofonzugriff für Moneko, um Ausgaben per Sprache zu erfassen. Du kannst jederzeit auch tippen.",
   "openSettingsAction": "Einstellungen öffnen",
-  "microphoneReadyHoldToRecord": "Mikrofon bereit. Zum Aufnehmen gedrückt halten."
+  "microphoneReadyHoldToRecord": "Mikrofon bereit. Zum Aufnehmen gedrückt halten.",
+  "rememberCategoryTitle": "Diese Kategorie merken?",
+  "rememberCategoryBody": "„{label}“ wird ab jetzt als „{category}“ gespeichert.",
+  "rememberedCategoriesTitle": "Gemerkte Kategorien"
 }

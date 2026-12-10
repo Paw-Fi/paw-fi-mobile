@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +18,12 @@ import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/widgets/transaction_category_picker.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_icon_options.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
+import 'package:skeletonizer/skeletonizer.dart';
+
+part 'remembered_categories_section.dart';
 
 enum _CategoryScope {
   expense,
@@ -407,6 +414,9 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
                         const <UserCategoryRemapPreference>[])
                     .where((remap) {
                   if (remap.transactionType != type) return false;
+                  // A rule saved by an older app version is kept but never
+                  // applied, so it is not shown.
+                  if (remap.held) return false;
                   if (query.isEmpty) return true;
                   final fromLabel =
                       getCategoryTranslation(context, remap.fromCategory)
@@ -632,6 +642,11 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   children: [
                     buildRemapSection(),
+                    RememberedCategoriesSection(
+                      transactionType: type,
+                      query: query,
+                      targetCategories: targetCategories,
+                    ),
 
                     // Custom Categories Group
                     if (query.isEmpty || customCats.isNotEmpty) ...[

@@ -22,6 +22,7 @@ import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/app/user_financial_cache_cleanup.dart';
 
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
+import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart';
 import 'package:moneko/features/home/presentation/pages/home_page.dart';
 import 'package:moneko/features/insights/presentation/pages/browse_page.dart';
 import 'package:moneko/features/recurring/pages/recurring_transactions_page.dart';
@@ -391,6 +392,27 @@ Future<void> _syncCategoryRemaps(
   } catch (_) {}
 }
 
+/// Reconciles the current Space's learned preferences. Queued edits survive.
+Future<void> _syncCategoryPreferences(
+  WidgetRef ref,
+  String userId,
+  _MainShellAsyncGuard guard,
+) async {
+  try {
+    if (!guard.isActive) return;
+    final database = await ref.read(localDatabaseProvider.future);
+    if (!guard.isActive) return;
+    await syncCategoryPreferencesFromServer(
+      client: ref.read(supabaseClientProvider),
+      database: database,
+      userId: userId,
+      householdId: ref.read(currentCategorySpaceProvider),
+    );
+    if (!guard.isActive) return;
+    ref.read(categoryLearningRefreshSignalProvider.notifier).state++;
+  } catch (_) {}
+}
+
 Future<void> _syncMobileTransactions(
   WidgetRef ref,
   String userId,
@@ -438,6 +460,7 @@ Future<void> _syncMobileTransactions(
             }
           },
           () => _syncCategoryRemaps(ref, userId, guard),
+          () => _syncCategoryPreferences(ref, userId, guard),
           () => _pullMobileDelta(ref, userId, guard),
         ],
       );
@@ -622,6 +645,8 @@ class MainShell extends HookConsumerWidget {
               ? context.l10n.failedToSaveRecurringTransaction
               : next.feature == 'pockets'
               ? context.l10n.failedToUpdateBudget
+              : next.feature == categoryLearningErrorFeature
+              ? context.l10n.preferenceUpdateFailed
               : context.l10n.errorLoadingData,
         );
         ref.read(appMutationErrorProvider.notifier).state = null;

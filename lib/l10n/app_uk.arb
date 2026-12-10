@@ -3807,5 +3807,8 @@
   "microphoneOffTitle": "Мікрофон вимкнено",
   "microphoneOffDescription": "Увімкніть доступ Moneko до мікрофона в налаштуваннях, щоб записувати витрати голосом. Ви також завжди можете вводити їх вручну.",
   "openSettingsAction": "Відкрити налаштування",
-  "microphoneReadyHoldToRecord": "Мікрофон готовий. Натисніть і утримуйте, щоб записати."
+  "microphoneReadyHoldToRecord": "Мікрофон готовий. Натисніть і утримуйте, щоб записати.",
+  "rememberCategoryTitle": "Запам'ятати цю категорію?",
+  "rememberCategoryBody": "Відтепер «{label}» зберігатиметься в категорії «{category}».",
+  "rememberedCategoriesTitle": "Запам'ятані категорії"
 }

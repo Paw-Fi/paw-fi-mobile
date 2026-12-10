@@ -34,9 +34,9 @@ import 'package:moneko/features/home/presentation/state/expense_save_providers.d
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/features/home/presentation/utils/payer_resolver.dart';
-import 'package:moneko/features/home/presentation/utils/smart_transaction_input.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_config_codec.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
+import 'package:moneko/features/home/presentation/widgets/remember_category_prompt.dart';
 import 'package:moneko/features/home/presentation/widgets/transaction_receipt_image.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
@@ -236,6 +236,68 @@ class _UnifiedTransactionSheetV2State
   bool _editedMerchantEvidenceAllowsStructuredLearning = false;
   bool _hasEditedMerchantIdentity = false;
 
+  // New entries only: whether the user chose the category in this sheet.
+  bool _hasPickedCategory = false;
+
+  // New entries only: the category shown because a learned preference in the
+  // entry's Space matched its merchant or description. Null when none applies.
+  String? _prefilledCategory;
+
+  /// Shows the remembered category for this entry before it is saved. A
+  /// category the user picked is never replaced, and nothing is changed at
+  /// save time.
+  Future<void> _prefillRememberedCategory() async {
+    if (!isNewExpense || _hasPickedCategory) return;
+    final draft = ref.read(pendingExpenseProvider);
+    if (draft == null) return;
+    LocalCategoryPreference? match;
+    try {
+      final database = await ref.read(localDatabaseProvider.future);
+      match = await database.matchCategoryPreference(
+        userId: ref.read(authProvider).uid,
+        householdId: _resolveAccountTarget().householdId,
+        transactionType: draft.isIncome ? 'income' : 'expense',
+        merchant: draft.merchant,
+        description: draft.description,
+      );
+    } catch (_) {
+      return;
+    }
+    if (!mounted || _hasPickedCategory) return;
+    final current = ref.read(pendingExpenseProvider);
+    if (current == null ||
+        current.merchant != draft.merchant ||
+        current.description != draft.description) {
+      return;
+    }
+
+    final remembered = match?.category;
+    if (remembered == null) {
+      if (_prefilledCategory == null) return;
+      // The entry no longer matches: show its own default again.
+      _prefilledCategory = null;
+      ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
+        category: widget.newExpense!.category,
+        categoryIconKey: widget.newExpense!.categoryIconKey,
+        clearCategoryIcon: true,
+      );
+      return;
+    }
+    final lists = ref.read(userCategoryListsProvider).valueOrNull;
+    final allowed =
+        current.isIncome ? lists?.incomeCategories : lists?.expenseCategories;
+    if (allowed != null && !allowed.contains(remembered)) return;
+    _prefilledCategory = remembered;
+    ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
+      category: remembered,
+      categoryIconKey: ref
+          .read(userCategoryConfigProvider)
+          .valueOrNull
+          ?.iconForTransaction(remembered, isIncome: current.isIncome),
+      clearCategoryIcon: true,
+    );
+  }
+
   DateTime get _effectiveNow => DateTime.now().toLocal();
 
   DateTime _toTransactionWallTime(DateTime utcOrLocalInstant) =>
@@ -361,6 +423,7 @@ class _UnifiedTransactionSheetV2State
         if (!mounted) return;
         // Seed the pending expense so edits/saves are consistent.
         ref.read(pendingExpenseProvider.notifier).state = newExpense;
+        unawaited(_prefillRememberedCategory());
 
         final householdId = _selectedAccountHouseholdId ?? selected;
         if (householdId != null && _isSharedWithHousehold) {
@@ -787,6 +850,8 @@ class _UnifiedTransactionSheetV2State
         _lastNonHouseholdHouseholdId = option.householdId;
       }
     });
+    // A learned preference belongs to one Space; re-check for the new one.
+    unawaited(_prefillRememberedCategory());
 
     if (isHouseholdSelection) {
       if (option.householdId != null) {
@@ -2169,6 +2234,7 @@ class _UnifiedTransactionSheetV2State
         .valueOrNull
         ?.iconForTransaction(next, isIncome: isIncomeMode);
     if (isNewExpense) {
+      _hasPickedCategory = true;
       final current = ref.read(pendingExpenseProvider);
       if (current != null) {
         ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
@@ -2445,6 +2511,7 @@ class _UnifiedTransactionSheetV2State
         if (current != null) {
           ref.read(pendingExpenseProvider.notifier).state =
               current.copyWith(description: result);
+          unawaited(_prefillRememberedCategory());
         }
       } else {
         setState(() {
@@ -2496,6 +2563,7 @@ class _UnifiedTransactionSheetV2State
           merchantCandidates:
               result.isCleared ? const [] : current.merchantCandidates,
         );
+        unawaited(_prefillRememberedCategory());
       }
     }
     setState(() {
@@ -3392,6 +3460,7 @@ class _UnifiedTransactionSheetV2State
     required List<MemberSplit>? customSplits,
     required String? payerUserId,
     required String? localImagePath,
+    required String categorySource,
   }) async {
     try {
       final database = await container.read(localDatabaseProvider.future);
@@ -3402,6 +3471,7 @@ class _UnifiedTransactionSheetV2State
         'category':
             expense.category.isNotEmpty ? expense.category : 'uncategorized',
         'categoryAlreadyResolved': true,
+        'categorySource': categorySource,
         if (expense.categoryIconKey != null)
           'categoryIconKey': expense.categoryIconKey,
         'currency': expense.currency,
@@ -3514,6 +3584,7 @@ class _UnifiedTransactionSheetV2State
     required String? payerUserId,
     required String? localImagePath,
     required DateTime clientCreatedAt,
+    required String categorySource,
   }) async {
     String? receiptUrl;
 
@@ -3556,6 +3627,7 @@ class _UnifiedTransactionSheetV2State
               customSplits: canUseHouseholdSplits ? customSplits : null,
               payerUserId: canUseHouseholdSplits ? payerUserId : null,
               clientCreatedAt: clientCreatedAt,
+              categorySource: categorySource,
             );
 
         if (saved == null) {
@@ -3609,6 +3681,7 @@ class _UnifiedTransactionSheetV2State
               queueLocalMutation: false,
               returnQueuedOnRetry: false,
               clientCreatedAt: clientCreatedAt,
+              categorySource: categorySource,
             );
 
         if (saved == null) {
@@ -3771,7 +3844,7 @@ class _UnifiedTransactionSheetV2State
       _selectedTime.minute,
       _selectedTimeSecond,
     );
-    var expenseWithTime = expense.copyWith(
+    final expenseWithTime = expense.copyWith(
       date: expenseDateTime,
       transactionTime: _hasExplicitTransactionTime
           ? '${_selectedTime.hour.toString().padLeft(2, '0')}:'
@@ -3779,40 +3852,14 @@ class _UnifiedTransactionSheetV2State
               '${_selectedTimeSecond.toString().padLeft(2, '0')}'
           : null,
     );
-    final normalizedCategory = expenseWithTime.category.trim().toLowerCase();
-    if (normalizedCategory.isEmpty ||
-        normalizedCategory == 'other' ||
-        normalizedCategory == 'uncategorized') {
-      var predictionHistory = const <ExpenseEntry>[];
-      try {
-        predictionHistory =
-            (await ref.read(transactionsFeedServiceProvider).fetchPage(
-                      TransactionsFeedQuery(
-                        userId: user.uid,
-                        householdId: effectiveHouseholdId,
-                        selectedCurrency: null,
-                        selectedCategory: null,
-                        selectedType: 'all',
-                        searchQuery: '',
-                        startDate: null,
-                        endDate: null,
-                        pageSize: 200,
-                      ),
-                    ))
-                .items;
-      } catch (_) {
-        predictionHistory = const <ExpenseEntry>[];
-      }
-      final categoryPrediction = suggestCategoryForMerchant(
-        merchant: expenseWithTime.merchant,
-        history: predictionHistory,
-      );
-      if (categoryPrediction?.confidence == SmartInputConfidence.high) {
-        expenseWithTime = expenseWithTime.copyWith(
-          category: categoryPrediction!.category,
-        );
-      }
-    }
+    // The category is saved exactly as shown. The backend is told whether the
+    // user chose it so it never replaces a deliberate choice.
+    final categorySource = _hasPickedCategory
+        ? 'user'
+        : _prefilledCategory != null &&
+                expenseWithTime.category == _prefilledCategory
+            ? 'suggested'
+            : 'default';
     if (!mounted) {
       return;
     }
@@ -3878,6 +3925,7 @@ class _UnifiedTransactionSheetV2State
       localImagePath: expenseWithTime.localImagePath ??
           _localImagePath ??
           widget.localImagePath,
+      categorySource: categorySource,
     );
     final localDatabase = await localWrite;
     if (!mounted || !toastContext.mounted) {
@@ -3934,6 +3982,7 @@ class _UnifiedTransactionSheetV2State
           _localImagePath ??
           widget.localImagePath,
       clientCreatedAt: optimisticEntry.createdAt,
+      categorySource: categorySource,
     ));
   }
 
@@ -4603,10 +4652,7 @@ class _UnifiedTransactionSheetV2State
           return;
         }
 
-        // Rules match stored category keys, not localized labels or aliases.
-        final originalCategoryForRemap =
-            widget.existingExpense!.category?.trim().toLowerCase() ?? '';
-        final nextCategoryForRemap = (updates['category'] as String?)
+        final nextCategory = (updates['category'] as String?)
             ?.trim()
             .toLowerCase();
         final transactionType =
@@ -4679,22 +4725,27 @@ class _UnifiedTransactionSheetV2State
               ref.read(authProvider).uid != user.uid) {
             return;
           }
-          if (nextCategoryForRemap != null &&
-              canSaveCategoryRemap(
-                fromCategory: originalCategoryForRemap,
-                toCategory: nextCategoryForRemap,
-                transactionType: transactionType,
+          final editedMerchant = _hasEditedMerchant
+              ? _editedMerchant
+              : widget.existingExpense!.merchant;
+          if (nextCategory != null &&
+              shouldOfferToRememberCategory(
+                merchant: editedMerchant,
+                description: updatedDescription,
+                previousCategory: widget.existingExpense!.category,
+                category: nextCategory,
               )) {
-            await _handleCategoryRemapPrompt(
-              toastContext: toastContext,
+            await promptToRememberCategory(
+              context: toastContext,
+              container: ProviderScope.containerOf(toastContext, listen: false),
               userId: user.uid,
+              expenseId: widget.existingExpense!.id,
+              householdId: targetHouseholdId,
               transactionType: transactionType,
-              fromCategory: originalCategoryForRemap,
-              toCategory: nextCategoryForRemap,
+              merchant: editedMerchant,
+              description: updatedDescription,
+              category: nextCategory,
             );
-            if (!mounted) return;
-            Navigator.of(context).pop(true);
-            return;
           }
 
           if (!mounted || !toastContext.mounted) {
@@ -4768,76 +4819,6 @@ class _UnifiedTransactionSheetV2State
 
   bool _shouldKeepQueuedLocalMutation(Object error) {
     return ErrorHandler.isRetryable(error);
-  }
-
-  Future<void> _handleCategoryRemapPrompt({
-    required BuildContext toastContext,
-    required String userId,
-    required String transactionType,
-    required String fromCategory,
-    required String toCategory,
-  }) async {
-    final fromLabel = getCategoryTranslation(toastContext, fromCategory);
-    final toLabel = getCategoryTranslation(toastContext, toCategory);
-
-    final result = await MonekoAlertDialog.show(
-      context: toastContext,
-      title: toastContext.l10n.updateCategoryPreferenceTitle,
-      description: toastContext.l10n.updateCategoryPreferenceDescription(
-        fromLabel,
-        toLabel,
-      ),
-      confirmLabel: toastContext.l10n.yes,
-      cancelLabel: toastContext.l10n.no,
-      barrierDismissible: true,
-    );
-
-    if (!mounted ||
-        !toastContext.mounted ||
-        ref.read(authProvider).uid != userId) {
-      return;
-    }
-
-    if (result?.confirmed == true) {
-      final status = await saveUserCategoryRemapWithStatus(
-        ref: ref,
-        fromCategory: fromCategory,
-        toCategory: toCategory,
-        transactionType: transactionType,
-      );
-
-      if (!mounted ||
-          !toastContext.mounted ||
-          ref.read(authProvider).uid != userId) {
-        return;
-      }
-
-      switch (status) {
-        case CategoryRemapSaveStatus.synced:
-          AppToast.success(
-            toastContext,
-            toastContext.l10n.preferenceUpdatedSuccessfully,
-          );
-        case CategoryRemapSaveStatus.queued:
-          final l10n = toastContext.l10n;
-          AppToast.info(
-            toastContext,
-            '${l10n.remapTitle(fromLabel, toLabel)} · ${l10n.pending}',
-          );
-        case CategoryRemapSaveStatus.failed:
-          AppToast.error(
-            toastContext,
-            toastContext.l10n.preferenceUpdateFailed,
-          );
-      }
-      return;
-    }
-
-    AppToast.success(
-      toastContext,
-      toastContext.l10n.expenseUpdatedSuccessfully,
-      duration: const Duration(seconds: 4),
-    );
   }
 
   Future<void> _handleDelete() async {

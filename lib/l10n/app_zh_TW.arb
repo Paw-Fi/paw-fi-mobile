@@ -3759,5 +3759,8 @@
   "microphoneOffTitle": "麥克風尚未開啟",
   "microphoneOffDescription": "在設定中允許 Moneko 使用麥克風，即可透過語音記錄支出。你也可以隨時手動輸入。",
   "openSettingsAction": "開啟設定",
-  "microphoneReadyHoldToRecord": "麥克風已就緒，長按即可錄音。"
+  "microphoneReadyHoldToRecord": "麥克風已就緒，長按即可錄音。",
+  "rememberCategoryTitle": "要記住這個類別嗎？",
+  "rememberCategoryBody": "之後「{label}」將歸入「{category}」。",
+  "rememberedCategoriesTitle": "已記住的類別"
 }

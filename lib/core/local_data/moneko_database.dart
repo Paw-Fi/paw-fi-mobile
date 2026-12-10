@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+part 'moneko_database_category_learning.dart';
+
 const String localSyncStatusSynced = 'synced';
 const String localSyncStatusLocal = 'local';
 const String localSyncStatusFailed = 'failed';
@@ -33,7 +35,7 @@ bool _isTransactionUpdateOperation(String operation) =>
 bool _isTransactionDeleteOperation(String operation) =>
     operation == 'unconfirm_recurring_occurrence';
 
-const int _localDatabaseSchemaVersion = 14; // Adds category_icon_key.
+const int _localDatabaseSchemaVersion = 15; // Adds held category rules.
 const Duration localMutationSyncLease = Duration(minutes: 10);
 
 String localScopeKey({
@@ -422,6 +424,7 @@ class LocalCategoryRemapPreference {
     required this.toCategory,
     required this.useCount,
     required this.lastUsedAt,
+    this.held = false,
   });
 
   final String userId;
@@ -430,6 +433,9 @@ class LocalCategoryRemapPreference {
   final String toCategory;
   final int useCount;
   final DateTime lastUsedAt;
+
+  /// A held rule is stored but never applied until the user activates it.
+  final bool held;
 }
 
 class LocalJsonCacheEntry {
@@ -3969,6 +3975,8 @@ class MonekoDatabase {
       _db.execute('DELETE FROM local_transaction_feed_cache');
       _db.execute('DELETE FROM local_json_cache');
       _db.execute('DELETE FROM local_category_remaps');
+      _db.execute('DELETE FROM local_category_preferences');
+      _db.execute('DELETE FROM local_remembered_descriptions');
     });
     _notifyChanged();
   }
@@ -4203,17 +4211,24 @@ class MonekoDatabase {
     final nextUseCount = existingUseCount + 1;
 
     _runInTransaction(() {
+      final rollback = _categoryRuleRollbackFields(
+        clientMutationId: clientMutationId,
+        userId: normalizedUserId,
+        transactionType: normalizedType,
+        fromCategory: normalizedFrom,
+      );
       _db.execute(
         '''
         INSERT INTO local_category_remaps (
           user_id, transaction_type, from_category_name, to_category_name,
-          use_count, last_used_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          use_count, last_used_at, updated_at, held
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0)
         ON CONFLICT(user_id, transaction_type, from_category_name) DO UPDATE SET
           to_category_name = excluded.to_category_name,
           use_count = excluded.use_count,
           last_used_at = excluded.last_used_at,
-          updated_at = excluded.updated_at
+          updated_at = excluded.updated_at,
+          held = 0
         ''',
         [
           normalizedUserId,
@@ -4237,6 +4252,7 @@ class MonekoDatabase {
           'transactionType': normalizedType,
           'useCount': nextUseCount,
           'lastUsedAt': _instant(lastUsed),
+          ...rollback,
         },
       );
     });
@@ -4259,6 +4275,12 @@ class MonekoDatabase {
 
     final entityId = '$normalizedUserId:$normalizedType:$normalizedFrom';
     _runInTransaction(() {
+      final rollback = _categoryRuleRollbackFields(
+        clientMutationId: clientMutationId,
+        userId: normalizedUserId,
+        transactionType: normalizedType,
+        fromCategory: normalizedFrom,
+      );
       _db.execute(
         '''
         DELETE FROM local_category_remaps
@@ -4275,6 +4297,7 @@ class MonekoDatabase {
           'userId': normalizedUserId,
           'fromCategory': normalizedFrom,
           'transactionType': normalizedType,
+          ...rollback,
         },
       );
     });
@@ -4299,6 +4322,7 @@ class MonekoDatabase {
       SELECT to_category_name
       FROM local_category_remaps
       WHERE user_id = ? AND transaction_type = ? AND from_category_name = ?
+        AND held = 0
       LIMIT 1
       ''',
       [normalizedUserId, normalizedType, normalizedCategory],
@@ -4319,13 +4343,15 @@ class MonekoDatabase {
     required Iterable<LocalCategoryRemapPreference> remaps,
   }) async {
     final normalizedSnapshotUserId = userId?.trim();
+    // Only a mutation that can still reach the server may shadow server
+    // state. A cancelled row is a rejected edit and must not hide it.
     final pendingRows = _db.select(
       '''
       SELECT entity_id, operation
       FROM local_mutation_outbox
-      WHERE entity_type = ? AND status != ?
+      WHERE entity_type = ? AND status IN ($_activeMutationStatusSql)
       ''',
-      ['category_remap', localMutationStatusSynced],
+      ['category_remap'],
     );
     final pendingSaveEntityIds = <String>{};
     final pendingDeleteEntityIds = <String>{};
@@ -4335,7 +4361,7 @@ class MonekoDatabase {
       if (entityId == null || entityId.isEmpty) continue;
       if (operation == 'delete_category_remap') {
         pendingDeleteEntityIds.add(entityId);
-      } else if (operation == 'save_category_remap') {
+      } else {
         pendingSaveEntityIds.add(entityId);
       }
     }
@@ -4416,35 +4442,18 @@ class MonekoDatabase {
         }
 
         final remoteLastUsed = remap.lastUsedAt.toUtc();
-        final existing = _db.select(
-          '''
-          SELECT last_used_at
-          FROM local_category_remaps
-          WHERE user_id = ? AND transaction_type = ? AND from_category_name = ?
-          LIMIT 1
-          ''',
-          [normalizedUserId, normalizedType, normalizedFrom],
-        );
-        if (existing.isNotEmpty) {
-          final localLastUsed = _parseNullableDate(
-            existing.first['last_used_at']?.toString(),
-          );
-          if (localLastUsed != null && localLastUsed.isAfter(remoteLastUsed)) {
-            continue;
-          }
-        }
-
         _db.execute(
           '''
           INSERT INTO local_category_remaps (
             user_id, transaction_type, from_category_name, to_category_name,
-            use_count, last_used_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            use_count, last_used_at, updated_at, held
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(user_id, transaction_type, from_category_name) DO UPDATE SET
             to_category_name = excluded.to_category_name,
             use_count = excluded.use_count,
             last_used_at = excluded.last_used_at,
-            updated_at = excluded.updated_at
+            updated_at = excluded.updated_at,
+            held = excluded.held
           ''',
           [
             normalizedUserId,
@@ -4454,6 +4463,7 @@ class MonekoDatabase {
             remap.useCount < 1 ? 1 : remap.useCount,
             _instant(remoteLastUsed),
             _instant(DateTime.now().toUtc()),
+            remap.held ? 1 : 0,
           ],
         );
       }
@@ -4475,7 +4485,7 @@ class MonekoDatabase {
 
     final rows = _db.select(
       '''
-      SELECT transaction_type, from_category_name, to_category_name, use_count, last_used_at
+      SELECT transaction_type, from_category_name, to_category_name, use_count, last_used_at, held
       FROM local_category_remaps
       WHERE user_id = ?
       ORDER BY use_count DESC, last_used_at DESC
@@ -4506,6 +4516,7 @@ class MonekoDatabase {
             useCount: (row['use_count'] as int?) ?? 1,
             lastUsedAt: _parseNullableDate(row['last_used_at']?.toString()) ??
                 DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+            held: row['held'] == 1,
           );
         })
         .whereType<LocalCategoryRemapPreference>()
@@ -4527,7 +4538,7 @@ class MonekoDatabase {
       '''
       SELECT from_category_name, to_category_name
       FROM local_category_remaps
-      WHERE user_id = ? AND transaction_type = ?
+      WHERE user_id = ? AND transaction_type = ? AND held = 0
       ORDER BY last_used_at DESC
       ''',
       [normalizedUserId, normalizedType],
@@ -4569,10 +4580,25 @@ class MonekoDatabase {
      ))
   ''';
 
+  // `set_preference` reads the category stored on the transaction, so it must
+  // follow that transaction's own queued create or edit instead of racing it.
+  static const _hasSettledPreferenceTransaction = '''
+    (q.entity_type != '$localCategoryPreferenceEntityType'
+     OR q.operation != 'set_preference'
+     OR NOT EXISTS (
+       SELECT 1 FROM local_mutation_outbox AS parent
+       WHERE parent.entity_type = 'transaction'
+         AND parent.status IN ('$localMutationStatusQueued', '$localMutationStatusFailed',
+                               '$localMutationStatusSyncing')
+         AND parent.entity_id = json_extract(q.payload_json, '\$.requestBody.expenseId')
+     ))
+  ''';
+
   Future<List<LocalMutationOutboxData>> getSchedulableOutboxMutations() async {
     final rows = _db.select('''
       SELECT q.* FROM local_mutation_outbox AS q
       WHERE q.status IN (?, ?, ?) AND $_hasResolvedCreate
+        AND $_hasSettledPreferenceTransaction
       ORDER BY q.created_at, q.id
     ''', [
       localMutationStatusQueued,
@@ -4591,6 +4617,7 @@ class MonekoDatabase {
       WHERE q.status IN (?, ?)
         AND (q.retry_after IS NULL OR q.retry_after <= ?)
         AND $_hasResolvedCreate
+        AND $_hasSettledPreferenceTransaction
       ORDER BY q.created_at, q.id
       LIMIT 1
       ''',
@@ -5148,7 +5175,33 @@ class MonekoDatabase {
         use_count INTEGER NOT NULL DEFAULT 1,
         last_used_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
+        held INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (user_id, transaction_type, from_category_name)
+      );
+    ''');
+    // Learned preferences are isolated by user and Space. `space_key` is the
+    // household id, or the empty string for the personal Space.
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS local_category_preferences (
+        user_id TEXT NOT NULL,
+        space_key TEXT NOT NULL,
+        preference_id TEXT NOT NULL,
+        transaction_type TEXT NOT NULL,
+        anchor_kind TEXT NOT NULL,
+        label TEXT NOT NULL,
+        category_name TEXT NOT NULL,
+        anchor_key TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, space_key, preference_id)
+      );
+    ''');
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS local_remembered_descriptions (
+        user_id TEXT NOT NULL,
+        transaction_type TEXT NOT NULL,
+        match_key TEXT NOT NULL,
+        category_name TEXT NOT NULL,
+        PRIMARY KEY (user_id, transaction_type, match_key)
       );
     ''');
     _db.execute(
@@ -5266,6 +5319,8 @@ class MonekoDatabase {
           'local_category_remaps', 'last_used_at', "TEXT NOT NULL DEFAULT ''");
       _ensureColumn(
           'local_category_remaps', 'updated_at', "TEXT NOT NULL DEFAULT ''");
+      _ensureColumn(
+          'local_category_remaps', 'held', 'INTEGER NOT NULL DEFAULT 0');
 
       _db.execute('''
         UPDATE local_transactions

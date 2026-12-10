@@ -10903,4 +10903,15 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get microphoneReadyHoldToRecord => 'ไมโครโฟนพร้อมแล้ว กดค้างไว้เพื่อบันทึกเสียง';
+
+  @override
+  String get rememberCategoryTitle => 'จำหมวดหมู่นี้ไว้หรือไม่?';
+
+  @override
+  String rememberCategoryBody(String category, String label) {
+    return 'ต่อไป \"$label\" จะถูกบันทึกในหมวดหมู่ \"$category\"';
+  }
+
+  @override
+  String get rememberedCategoriesTitle => 'หมวดหมู่ที่จำไว้';
 }

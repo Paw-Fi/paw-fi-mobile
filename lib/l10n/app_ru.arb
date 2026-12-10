@@ -3765,5 +3765,8 @@
   "microphoneOffTitle": "Микрофон выключен",
   "microphoneOffDescription": "Чтобы добавлять расходы голосом, разрешите Moneko доступ к микрофону в настройках. Вводить расходы вручную тоже можно в любое время.",
   "openSettingsAction": "Открыть настройки",
-  "microphoneReadyHoldToRecord": "Микрофон готов. Нажмите и удерживайте для записи."
+  "microphoneReadyHoldToRecord": "Микрофон готов. Нажмите и удерживайте для записи.",
+  "rememberCategoryTitle": "Запомнить эту категорию?",
+  "rememberCategoryBody": "Теперь «{label}» будет сохраняться в категории «{category}».",
+  "rememberedCategoriesTitle": "Запомненные категории"
 }

@@ -225,6 +225,7 @@ class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
     List<MemberSplit>? customSplits,
     String? payerUserId,
     DateTime? clientCreatedAt,
+    String? categorySource,
   }) async {
     state = const AsyncValue.loading();
 
@@ -249,6 +250,7 @@ class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
         'amount': amount,
         'category': category,
         if (categoryIconKey != null) 'categoryIconKey': categoryIconKey,
+        if (categorySource != null) 'categorySource': categorySource,
         'currency': currency,
         'date': formatDateOnlyYmd(accountingDate),
         'clientCreatedAt': effectiveCreatedAt.toUtc().toIso8601String(),

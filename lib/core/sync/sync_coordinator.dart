@@ -133,8 +133,11 @@ class SyncCoordinator {
           continue;
         }
         final nextAttempt = mutation.attemptCount + 1;
-        final retryableCreate = mutation.entityType == 'transaction' &&
-            mutation.operation == 'create' &&
+        // Offline and transient failures of these writes stay queued instead
+        // of being cancelled after a fixed number of attempts.
+        final retryableCreate = ((mutation.entityType == 'transaction' &&
+                    mutation.operation == 'create') ||
+                _isCategoryLearningMutation(mutation)) &&
             ErrorHandler.isRetryable(error);
         if (error is NonRetryableLocalMutationException ||
             (!isDurableHouseholdSettlementMutation(mutation) &&
@@ -167,6 +170,11 @@ class SyncCoordinator {
 
     return syncedCount;
   }
+
+  static bool _isCategoryLearningMutation(LocalMutationOutboxData mutation) =>
+      mutation.entityType == localCategoryPreferenceEntityType ||
+      mutation.entityType == localRememberedDescriptionEntityType ||
+      mutation.entityType == localCategoryRuleEntityType;
 
   static bool _isDurableAiCaptureTransaction(LocalMutationOutboxData mutation) {
     if (mutation.entityType != 'transaction' ||

@@ -3762,5 +3762,8 @@
   "microphoneOffTitle": "Microfoon staat uit",
   "microphoneOffDescription": "Geef Moneko in Instellingen toegang tot je microfoon om uitgaven met je stem toe te voegen. Je kunt ook altijd blijven typen.",
   "openSettingsAction": "Instellingen openen",
-  "microphoneReadyHoldToRecord": "De microfoon is klaar. Houd ingedrukt om op te nemen."
+  "microphoneReadyHoldToRecord": "De microfoon is klaar. Houd ingedrukt om op te nemen.",
+  "rememberCategoryTitle": "Deze categorie onthouden?",
+  "rememberCategoryBody": "\"{label}\" wordt voortaan opgeslagen als \"{category}\".",
+  "rememberedCategoriesTitle": "Onthouden categorieën"
 }

@@ -3815,5 +3815,8 @@
   "microphoneOffTitle": "マイクがオフになっています",
   "microphoneOffDescription": "音声で支出を記録するには、設定でMonekoのマイクへのアクセスを許可してください。文字入力はいつでも使えます。",
   "openSettingsAction": "設定を開く",
-  "microphoneReadyHoldToRecord": "マイクの準備ができました。長押しすると録音できます。"
+  "microphoneReadyHoldToRecord": "マイクの準備ができました。長押しすると録音できます。",
+  "rememberCategoryTitle": "このカテゴリーを記憶しますか？",
+  "rememberCategoryBody": "今後、「{label}」は「{category}」として保存されます。",
+  "rememberedCategoriesTitle": "記憶したカテゴリー"
 }

@@ -1,17 +1,22 @@
+import 'dart:async';
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
+import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart';
 import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class UserCategoryLists {
   const UserCategoryLists({
@@ -48,6 +53,7 @@ class UserCategoryRemapPreference {
     required this.toCategory,
     required this.useCount,
     required this.lastUsedAt,
+    this.held = false,
   });
 
   final String transactionType;
@@ -55,6 +61,9 @@ class UserCategoryRemapPreference {
   final String toCategory;
   final int useCount;
   final DateTime? lastUsedAt;
+
+  /// Stored by an older app version and not applied until activated.
+  final bool held;
 }
 
 class UserCategoryConfig {
@@ -304,20 +313,38 @@ final userCategoryRemapsProvider =
 Future<List<UserCategoryRemapPreference>> _fetchUserCategoryRemapsFromSupabase(
   String userId,
 ) async {
-  final rows = await supabase
-      .from('user_category_remaps')
-      .select(
-        'transaction_type,from_category_name,to_category_name,use_count,last_used_at',
-      )
-      .eq('user_id', userId)
-      .order('use_count', ascending: false)
-      .order('last_used_at', ascending: false);
-
+  final rows = await _selectUserCategoryRemapRows(userId);
   return rows
-      .cast<Map<String, dynamic>>()
       .map(_userCategoryRemapFromRow)
       .whereType<UserCategoryRemapPreference>()
       .toList(growable: false);
+}
+
+const _categoryRemapColumns =
+    'transaction_type,from_category_name,to_category_name,use_count,last_used_at';
+
+/// Reads the user's rules including `held`. A server that predates the
+/// `held` column rejects it as an undefined column; every rule is then
+/// active, exactly as that server treats it.
+Future<List<Map<String, dynamic>>> _selectUserCategoryRemapRows(
+  String userId,
+) async {
+  Future<List<Map<String, dynamic>>> select(String columns) async {
+    final rows = await supabase
+        .from('user_category_remaps')
+        .select(columns)
+        .eq('user_id', userId)
+        .order('use_count', ascending: false)
+        .order('last_used_at', ascending: false);
+    return rows.cast<Map<String, dynamic>>();
+  }
+
+  try {
+    return await select('$_categoryRemapColumns,held');
+  } on PostgrestException catch (error) {
+    if (error.code != '42703') rethrow;
+    return select(_categoryRemapColumns);
+  }
 }
 
 UserCategoryRemapPreference? _userCategoryRemapFromRow(
@@ -347,6 +374,7 @@ UserCategoryRemapPreference? _userCategoryRemapFromRow(
     toCategory: toCategory,
     useCount: useCountRaw is num ? useCountRaw.toInt() : 1,
     lastUsedAt: DateTime.tryParse(row['last_used_at']?.toString() ?? ''),
+    held: row['held'] == true,
   );
 }
 
@@ -362,6 +390,7 @@ LocalCategoryRemapPreference _toLocalCategoryRemapPreference(
     useCount: remap.useCount,
     lastUsedAt:
         remap.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    held: remap.held,
   );
 }
 
@@ -374,6 +403,7 @@ UserCategoryRemapPreference _fromLocalCategoryRemapPreference(
     toCategory: remap.toCategory,
     useCount: remap.useCount,
     lastUsedAt: remap.lastUsedAt,
+    held: remap.held,
   );
 }
 
@@ -492,7 +522,22 @@ Future<bool> deleteUserCustomCategory({
   }
 
   _refreshCategoryDependentState(container: container, userId: user.uid);
+  _refreshCategoryLearning(container: container, userId: user.uid);
   return true;
+}
+
+/// The server removes or renames rules, remembered descriptions and learned
+/// preferences together with their category, so both lists are read again.
+void _refreshCategoryLearning({
+  required ProviderContainer container,
+  required String userId,
+}) {
+  if (container.read(authProvider).uid != userId) return;
+  container.invalidate(userCategoryRemapsProvider);
+  unawaited(refreshCategoryPreferences(
+    container,
+    householdId: container.read(currentCategorySpaceProvider),
+  ));
 }
 
 Future<bool> upsertUserCustomCategory({
@@ -639,36 +684,18 @@ Future<bool> renameUserCustomCategory({
   }
 
   _refreshCategoryDependentState(container: container, userId: user.uid);
+  _refreshCategoryLearning(container: container, userId: user.uid);
   return true;
 }
 
-enum CategoryRemapSaveStatus { synced, queued, failed }
-
+/// Saves a rule locally and queues `save_rule`. The server validates it; a
+/// rejection restores the previous rule and raises the app-level error.
 Future<bool> saveUserCategoryRemapPreference({
   required WidgetRef ref,
   required String fromCategory,
   required String toCategory,
   required String transactionType,
-}) async {
-  return await saveUserCategoryRemapWithStatus(
-        ref: ref,
-        fromCategory: fromCategory,
-        toCategory: toCategory,
-        transactionType: transactionType,
-      ) !=
-      CategoryRemapSaveStatus.failed;
-}
-
-Future<CategoryRemapSaveStatus> saveUserCategoryRemapWithStatus({
-  required WidgetRef ref,
-  required String fromCategory,
-  required String toCategory,
-  required String transactionType,
-}) async {
-  final container = ProviderScope.containerOf(ref.context, listen: false);
-  final user = container.read(authProvider);
-  if (user.uid.isEmpty) return CategoryRemapSaveStatus.failed;
-
+}) {
   final fromNormalized = _normalizeCategoryName(fromCategory);
   final toNormalized = _normalizeCategoryName(toCategory);
   final typeNormalized = _normalizeCategoryName(transactionType);
@@ -677,121 +704,85 @@ Future<CategoryRemapSaveStatus> saveUserCategoryRemapWithStatus({
     toCategory: toNormalized,
     transactionType: typeNormalized,
   )) {
-    return CategoryRemapSaveStatus.failed;
+    return Future.value(false);
   }
-
-  final clientMutationId = _categoryRemapClientMutationId(
-    userId: user.uid,
-    transactionType: typeNormalized,
+  return _queueCategoryRuleWrite(
+    ref: ref,
     fromCategory: fromNormalized,
-  );
-
-  void refreshRemaps() {
-    if (container.read(authProvider).uid == user.uid) {
-      container.invalidate(userCategoryRemapsProvider);
-    }
-  }
-
-  MonekoDatabase database;
-  try {
-    database = await container.read(localDatabaseProvider.future);
-    await database.saveCategoryRemapPreference(
-      userId: user.uid,
-      fromCategory: fromNormalized,
-      toCategory: toNormalized,
-      transactionType: typeNormalized,
-      clientMutationId: clientMutationId,
-    );
-  } catch (_) {
-    if (container.read(authProvider).uid != user.uid) {
-      return CategoryRemapSaveStatus.failed;
-    }
-    final saved = await saveUserCategoryRemapPreferenceForUser(
-      userId: user.uid,
-      fromCategory: fromNormalized,
-      toCategory: toNormalized,
-      transactionType: typeNormalized,
-    );
-    if (saved) refreshRemaps();
-    return saved
-        ? CategoryRemapSaveStatus.synced
-        : CategoryRemapSaveStatus.failed;
-  }
-
-  if (container.read(authProvider).uid != user.uid) {
-    return CategoryRemapSaveStatus.queued;
-  }
-  final saved = await saveUserCategoryRemapPreferenceForUser(
-    userId: user.uid,
-    fromCategory: fromNormalized,
-    toCategory: toNormalized,
     transactionType: typeNormalized,
+    write: (database, userId, clientMutationId) async {
+      await database.saveCategoryRemapPreference(
+        userId: userId,
+        fromCategory: fromNormalized,
+        toCategory: toNormalized,
+        transactionType: typeNormalized,
+        clientMutationId: clientMutationId,
+      );
+      return true;
+    },
   );
-  if (saved) {
-    try {
-      await database.markMutationSynced(clientMutationId);
-    } catch (_) {
-      // The remote write succeeded; an unreconciled local intent can retry.
-    }
-  }
-  refreshRemaps();
-  return saved
-      ? CategoryRemapSaveStatus.synced
-      : CategoryRemapSaveStatus.queued;
 }
 
+/// Removes a rule locally and queues `delete_rule`.
 Future<bool> deleteUserCategoryRemapPreference({
   required WidgetRef ref,
   required String fromCategory,
   required String transactionType,
-}) async {
-  final user = ref.read(authProvider);
-  if (user.uid.isEmpty) return false;
-
+}) {
   final fromNormalized = _normalizeCategoryName(fromCategory);
   final typeNormalized = _normalizeCategoryName(transactionType);
-  if (!_isValidCategoryName(fromNormalized)) return false;
-  if (typeNormalized != 'expense' && typeNormalized != 'income') return false;
-
-  final clientMutationId = _categoryRemapClientMutationId(
-    userId: user.uid,
-    transactionType: typeNormalized,
+  if (!_isValidCategoryName(fromNormalized) ||
+      (typeNormalized != 'expense' && typeNormalized != 'income')) {
+    return Future.value(false);
+  }
+  return _queueCategoryRuleWrite(
+    ref: ref,
     fromCategory: fromNormalized,
-  );
-
-  try {
-    final database = await ref.read(localDatabaseProvider.future);
-    await database.deleteCategoryRemapPreference(
-      userId: user.uid,
-      fromCategory: fromNormalized,
-      transactionType: typeNormalized,
-      clientMutationId: clientMutationId,
-    );
-
-    try {
-      final synced = await deleteUserCategoryRemapPreferenceForUser(
-        userId: user.uid,
+    transactionType: typeNormalized,
+    write: (database, userId, clientMutationId) async {
+      await database.deleteCategoryRemapPreference(
+        userId: userId,
         fromCategory: fromNormalized,
         transactionType: typeNormalized,
+        clientMutationId: clientMutationId,
       );
-      if (synced) {
-        await database.markMutationSynced(clientMutationId);
-      }
-    } catch (_) {
-      // The queued local delete will sync when connectivity recovers.
-    }
+      return true;
+    },
+  );
+}
 
-    ref.invalidate(userCategoryRemapsProvider);
-    return true;
-  } catch (_) {
-    final deleted = await deleteUserCategoryRemapPreferenceForUser(
-      userId: user.uid,
-      fromCategory: fromNormalized,
-      transactionType: typeNormalized,
+Future<bool> _queueCategoryRuleWrite({
+  required WidgetRef ref,
+  required String fromCategory,
+  required String transactionType,
+  required Future<bool> Function(
+    MonekoDatabase database,
+    String userId,
+    String clientMutationId,
+  ) write,
+}) async {
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final userId = container.read(authProvider).uid;
+  if (userId.isEmpty) return false;
+  try {
+    final database = await container.read(localDatabaseProvider.future);
+    final written = await write(
+      database,
+      userId,
+      _categoryRemapClientMutationId(
+        userId: userId,
+        transactionType: transactionType,
+        fromCategory: fromCategory,
+      ),
     );
-    if (deleted) ref.invalidate(userCategoryRemapsProvider);
-    return deleted;
+    if (!written) return false;
+  } catch (_) {
+    return false;
   }
+  if (container.read(authProvider).uid != userId) return true;
+  container.invalidate(userCategoryRemapsProvider);
+  scheduleMobileOutboxDrain(container);
+  return true;
 }
 
 String _categoryRemapClientMutationId({
@@ -821,102 +812,6 @@ bool canSaveCategoryRemap({
   return true;
 }
 
-Future<bool> _syncUserCategoryRemapPreferenceToSupabase({
-  required String userId,
-  required String fromCategory,
-  required String toCategory,
-  required String transactionType,
-}) async {
-  int nextUseCount = 1;
-  try {
-    final existing = await supabase
-        .from('user_category_remaps')
-        .select('use_count')
-        .eq('user_id', userId)
-        .eq('transaction_type', transactionType)
-        .eq('from_category_name', fromCategory)
-        .maybeSingle();
-    final existingUseCount = existing?['use_count'];
-    if (existingUseCount is num && existingUseCount > 0) {
-      nextUseCount = existingUseCount.toInt() + 1;
-    }
-  } catch (_) {
-    nextUseCount = 1;
-  }
-
-  try {
-    await supabase.from('user_category_remaps').upsert(
-      <String, dynamic>{
-        'user_id': userId,
-        'transaction_type': transactionType,
-        'from_category_name': fromCategory,
-        'to_category_name': toCategory,
-        'use_count': nextUseCount,
-        'last_used_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      onConflict: 'user_id,transaction_type,from_category_name',
-    );
-  } catch (_) {
-    return false;
-  }
-
-  return true;
-}
-
-Future<bool> saveUserCategoryRemapPreferenceForUser({
-  required String userId,
-  required String fromCategory,
-  required String toCategory,
-  required String transactionType,
-}) async {
-  if (userId.trim().isEmpty) return false;
-
-  final fromNormalized = _normalizeCategoryName(fromCategory);
-  final toNormalized = _normalizeCategoryName(toCategory);
-  final typeNormalized = _normalizeCategoryName(transactionType);
-
-  if (!canSaveCategoryRemap(
-    fromCategory: fromNormalized,
-    toCategory: toNormalized,
-    transactionType: typeNormalized,
-  )) {
-    return false;
-  }
-
-  return _syncUserCategoryRemapPreferenceToSupabase(
-    userId: userId,
-    fromCategory: fromNormalized,
-    toCategory: toNormalized,
-    transactionType: typeNormalized,
-  );
-}
-
-Future<bool> deleteUserCategoryRemapPreferenceForUser({
-  required String userId,
-  required String fromCategory,
-  required String transactionType,
-}) async {
-  if (userId.trim().isEmpty) return false;
-
-  final fromNormalized = _normalizeCategoryName(fromCategory);
-  final typeNormalized = _normalizeCategoryName(transactionType);
-  if (!_isValidCategoryName(fromNormalized)) return false;
-  if (typeNormalized != 'expense' && typeNormalized != 'income') return false;
-
-  try {
-    await supabase
-        .from('user_category_remaps')
-        .delete()
-        .eq('user_id', userId.trim())
-        .eq('transaction_type', typeNormalized)
-        .eq('from_category_name', fromNormalized);
-  } catch (_) {
-    return false;
-  }
-
-  return true;
-}
-
 Future<void> syncUserCategoryRemapsFromSupabase(
   WidgetRef ref, {
   required String userId,
@@ -924,14 +819,9 @@ Future<void> syncUserCategoryRemapsFromSupabase(
   final normalizedUserId = userId.trim();
   if (normalizedUserId.isEmpty) return;
 
-  final rows = await supabase
-      .from('user_category_remaps')
-      .select(
-        'transaction_type,from_category_name,to_category_name,use_count,last_used_at',
-      )
-      .eq('user_id', normalizedUserId);
+  final rows = await _selectUserCategoryRemapRows(normalizedUserId);
   final remaps = <LocalCategoryRemapPreference>[];
-  for (final row in rows.cast<Map<String, dynamic>>()) {
+  for (final row in rows) {
     final transactionType = _normalizeCategoryName(
       row['transaction_type']?.toString() ?? '',
     );
@@ -962,6 +852,7 @@ Future<void> syncUserCategoryRemapsFromSupabase(
         toCategory: toCategory,
         useCount: useCountRaw is num ? useCountRaw.toInt() : 1,
         lastUsedAt: lastUsedAt,
+        held: row['held'] == true,
       ),
     );
   }

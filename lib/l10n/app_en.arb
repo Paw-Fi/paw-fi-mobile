@@ -3859,5 +3859,18 @@
   "microphoneOffTitle": "Microphone is off",
   "microphoneOffDescription": "Turn on microphone access for Moneko in Settings to log by voice. You can keep typing anytime.",
   "openSettingsAction": "Open Settings",
-  "microphoneReadyHoldToRecord": "Microphone is ready. Press and hold to record."
+  "microphoneReadyHoldToRecord": "Microphone is ready. Press and hold to record.",
+  "rememberCategoryTitle": "Remember this category?",
+  "rememberCategoryBody": "{label} will be saved as {category} from now on.",
+  "@rememberCategoryBody": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "rememberedCategoriesTitle": "Remembered categories"
 }

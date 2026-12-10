@@ -3814,5 +3814,8 @@
   "microphoneOffTitle": "Micrô đang tắt",
   "microphoneOffDescription": "Bật quyền truy cập micrô cho Moneko trong Cài đặt để ghi chép chi tiêu bằng giọng nói. Bạn vẫn có thể nhập bằng bàn phím bất cứ lúc nào.",
   "openSettingsAction": "Mở Cài đặt",
-  "microphoneReadyHoldToRecord": "Micrô đã sẵn sàng. Nhấn giữ để ghi âm."
+  "microphoneReadyHoldToRecord": "Micrô đã sẵn sàng. Nhấn giữ để ghi âm.",
+  "rememberCategoryTitle": "Ghi nhớ danh mục này?",
+  "rememberCategoryBody": "Từ giờ, \"{label}\" sẽ được lưu vào \"{category}\".",
+  "rememberedCategoriesTitle": "Danh mục đã ghi nhớ"
 }

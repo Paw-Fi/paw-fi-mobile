@@ -3761,5 +3761,8 @@
   "microphoneOffTitle": "مائیکروفون بند ہے",
   "microphoneOffDescription": "آواز سے اخراجات درج کرنے کے لیے سیٹنگز میں Moneko کو مائیکروفون کی اجازت دیں۔ آپ کسی بھی وقت ٹائپ بھی کر سکتے ہیں۔",
   "openSettingsAction": "سیٹنگز کھولیں",
-  "microphoneReadyHoldToRecord": "مائیکروفون تیار ہے۔ ریکارڈ کرنے کے لیے دبا کر رکھیں۔"
+  "microphoneReadyHoldToRecord": "مائیکروفون تیار ہے۔ ریکارڈ کرنے کے لیے دبا کر رکھیں۔",
+  "rememberCategoryTitle": "یہ کیٹیگری یاد رکھیں؟",
+  "rememberCategoryBody": "آئندہ \"⁨{label}⁩\" کو \"⁨{category}⁩\" میں محفوظ کیا جائے گا۔",
+  "rememberedCategoriesTitle": "یاد رکھی گئی کیٹیگریز"
 }
