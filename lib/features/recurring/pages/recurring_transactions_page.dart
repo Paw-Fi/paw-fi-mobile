@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
+import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
@@ -16,6 +17,7 @@ import 'package:moneko/features/recurring/presentation/widgets/add_recurring_she
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
+import 'package:moneko/features/recurring/domain/recurring_classification.dart';
 import 'package:moneko/features/recurring/domain/recurring_month_summary.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
@@ -24,7 +26,7 @@ import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/widgets/multi_currency_total_breakdown_sheet.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
-import 'package:moneko/shared/widgets/moneko_tab_bar_view.dart';
+import 'package:moneko/shared/widgets/moneko_pill_tabs.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_controller.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_step.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
@@ -42,8 +44,8 @@ import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 import 'package:moneko/shared/widgets/atmospheric_header_lines.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 
-/// Modern recurring transactions page with Apple-inspired design
-/// Features tabbed interface for expenses and income
+/// Recurring page with one tab per [RecurringClassification]: all items,
+/// bills and subscriptions, income, and reminders.
 class RecurringTransactionsPage extends ConsumerStatefulWidget {
   const RecurringTransactionsPage({super.key});
 
@@ -60,6 +62,10 @@ class _RecurringTransactionsPageState
   Locale? _recurringTourLocale;
   bool _didInitRecurringTour = false;
   bool _didRequestRecurringTour = false;
+
+  /// The page cursor already loaded for a view with no loaded items, so a
+  /// failed request is not retried on every rebuild.
+  Object? _autoLoadedCursor;
 
   /// Force refresh (used by pull-to-refresh)
   Future<void> _refresh(RecurringSeriesPageQuery query) async {
@@ -93,7 +99,7 @@ class _RecurringTransactionsPageState
           id: 'recurring_tab_bar',
           targetKey: _recurringTabBarSpotlightKey,
           title: context.l10n.recurringTourTabsTitle,
-          description: context.l10n.recurringTourTabsDescription,
+          description: context.l10n.recurringTourTabsDescriptionClassified,
           placement: SpotlightPlacement.bottom,
           padding: 6,
           borderRadius: 24,
@@ -120,9 +126,12 @@ class _RecurringTransactionsPageState
     final currentTabIndex = ref.watch(mainShellTabIndexProvider);
     final selectedRecurringTab = ref.watch(selectedRecurringTabProvider);
     final preview = ref.watch(previewModeProvider);
-    final rateTable = ref.watch(currencyRateTableProvider).valueOrNull ??
+    final rateTable =
+        ref.watch(currencyRateTableProvider).valueOrNull ??
         const CurrencyRateTable(
-            baseCurrency: 'USD', rates: CurrencyRates.rates);
+          baseCurrency: 'USD',
+          rates: CurrencyRates.rates,
+        );
 
     // Use householdScopeProvider to properly handle portfolio households
     // Portfolio households (is_portfolio=true) are treated as personal, not household
@@ -158,27 +167,26 @@ class _RecurringTransactionsPageState
     );
     final seriesQuery = RecurringSeriesPageQuery(scope: readScope);
     final AsyncValue<RecurringSeriesListState> recurringState = preview.isActive
-        ? AsyncData(RecurringSeriesListState(
-            items: PreviewMockData.recurringTransactions
-                .map((transaction) => RecurringSeriesSummary(
+        ? AsyncData(
+            RecurringSeriesListState(
+              items: PreviewMockData.recurringTransactions
+                  .map(
+                    (transaction) => RecurringSeriesSummary(
                       transaction: transaction,
-                      nextOccurrenceDate:
-                          transaction.getNextOccurrence(userNow),
+                      nextOccurrenceDate: transaction.getNextOccurrence(
+                        userNow,
+                      ),
                       latestActionableOccurrenceDate: null,
-                    ))
-                .toList(growable: false),
-            hasMore: false,
-            nextCursor: null,
-          ))
+                    ),
+                  )
+                  .toList(growable: false),
+              hasMore: false,
+              nextCursor: null,
+            ),
+          )
         : user == null
-            ? const AsyncLoading()
-            : ref.watch(recurringSeriesPageProvider(seriesQuery));
-    final recurringExpenses = recurringState.whenData((state) => state.items
-        .where((item) => item.transaction.type == 'expense')
-        .toList(growable: false));
-    final recurringIncomes = recurringState.whenData((state) => state.items
-        .where((item) => item.transaction.type == 'income')
-        .toList(growable: false));
+        ? const AsyncLoading()
+        : ref.watch(recurringSeriesPageProvider(seriesQuery));
     final isRefreshing = recurringState.valueOrNull?.isRefreshing == true;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -197,77 +205,77 @@ class _RecurringTransactionsPageState
     }
 
     return StatusBarOverlayRegion(
-        child: AdaptiveScaffold(
-      body: Stack(
-        children: [
-          const Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: AtmosphericHeaderBackground(),
-          ),
-          Column(
-            children: [
-              Padding(
-                key: _recurringTabBarSpotlightKey,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                child: MonekoSegmentedControl(
-                  labels: [
-                    context.l10n.expenses,
-                    context.l10n.income,
-                  ],
-                  selectedIndex: selectedRecurringTab,
-                  onValueChanged: selectRecurringTab,
+      child: AdaptiveScaffold(
+        body: Stack(
+          children: [
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: AtmosphericHeaderBackground(),
+            ),
+            Column(
+              children: [
+                Padding(
+                  key: _recurringTabBarSpotlightKey,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  // Scrolls edge to edge so a tab that does not fit stays
+                  // partly visible as a hint.
+                  child: MonekoPillTabs(
+                    labels: [
+                      for (final classification
+                          in RecurringClassification.values)
+                        _classificationLabel(classification),
+                    ],
+                    selectedIndex: selectedRecurringTab,
+                    onSelected: selectRecurringTab,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    semanticLabel: context.l10n.recurringItemType,
+                  ),
                 ),
-              ),
-              AsyncRefreshStrip(isRefreshing: isRefreshing),
-              Expanded(
-                child: PageView(
-                  controller: _pageController,
-                  onPageChanged: (index) {
-                    ref.read(selectedRecurringTabProvider.notifier).state =
-                        index;
-                  },
-                  children: [
-                    _buildRecurringTabView(
-                      colorScheme: colorScheme,
-                      slivers: _buildExpensesSlivers(
-                        recurringExpenses,
-                        colorScheme,
-                        selectedCurrency,
-                        selectedCurrencies,
-                        householdId,
-                        seriesQuery,
-                        userNow,
-                        rateTable,
-                      ),
-                      seriesQuery: seriesQuery,
-                      isLoading: recurringExpenses.isLoading,
-                    ),
-                    _buildRecurringTabView(
-                      colorScheme: colorScheme,
-                      slivers: _buildIncomesSlivers(
-                        recurringIncomes,
-                        colorScheme,
-                        selectedCurrency,
-                        selectedCurrencies,
-                        householdId,
-                        seriesQuery,
-                        userNow,
-                        rateTable,
-                      ),
-                      seriesQuery: seriesQuery,
-                      isLoading: recurringIncomes.isLoading,
-                    ),
-                  ],
+                AsyncRefreshStrip(isRefreshing: isRefreshing),
+                Expanded(
+                  child: PageView(
+                    controller: _pageController,
+                    onPageChanged: (index) {
+                      ref.read(selectedRecurringTabProvider.notifier).state =
+                          index;
+                    },
+                    children: [
+                      for (final classification
+                          in RecurringClassification.values)
+                        _buildRecurringTabView(
+                          colorScheme: colorScheme,
+                          slivers: _buildClassificationSlivers(
+                            classification,
+                            recurringState,
+                            colorScheme,
+                            selectedCurrency,
+                            selectedCurrencies,
+                            householdId,
+                            seriesQuery,
+                            userNow,
+                            rateTable,
+                          ),
+                          seriesQuery: seriesQuery,
+                          isLoading:
+                              recurringState.isLoading ||
+                              _waitsForNextPage(
+                                classification,
+                                recurringState.valueOrNull,
+                                selectedCurrency,
+                                selectedCurrencies,
+                              ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
-    ));
+    );
   }
 
   Future<void> _handleRecurringCommand(RecurringPageCommand command) async {
@@ -279,19 +287,23 @@ class _RecurringTransactionsPageState
     ref.read(recurringPageCommandProvider.notifier).state = null;
     final occurrenceDate = command.scheduledOccurrenceDate;
     if (occurrenceDate != null) {
-      unawaited(showConfirmRecurringOccurrenceSheetById(
-        context: context,
-        userId: user.id,
-        recurringId: command.recurringId,
-        scheduledOccurrenceDate: occurrenceDate,
-      ));
+      unawaited(
+        showConfirmRecurringOccurrenceSheetById(
+          context: context,
+          userId: user.id,
+          recurringId: command.recurringId,
+          scheduledOccurrenceDate: occurrenceDate,
+        ),
+      );
     } else {
-      unawaited(showLazyRecurringSheetById(
-        context,
-        userId: user.id,
-        recurringId: command.recurringId,
-        recurringType: command.recurringType,
-      ));
+      unawaited(
+        showLazyRecurringSheetById(
+          context,
+          userId: user.id,
+          recurringId: command.recurringId,
+          recurringType: command.recurringType,
+        ),
+      );
     }
   }
 
@@ -317,75 +329,61 @@ class _RecurringTransactionsPageState
     );
   }
 
-  List<Widget> _buildExpensesSlivers(
-    AsyncValue<List<RecurringSeriesSummary>> recurringExpenses,
-    ColorScheme colorScheme,
-    String? selectedCurrency,
-    List<String>? selectedCurrencies,
-    String? householdId,
-    RecurringSeriesPageQuery seriesQuery,
-    DateTime userNow,
-    CurrencyRateTable rateTable,
-  ) {
-    return recurringExpenses.when(
-      data: (expenses) {
-        final currencySet = _normalizedCurrencySet(selectedCurrencies) ??
-            _normalizedCurrencySet(
-              selectedCurrency == null ? null : <String>[selectedCurrency],
-            );
-        final filtered = currencySet == null
-            ? expenses
-            : expenses
-                .where((item) => currencySet
-                    .contains(item.transaction.currency.toUpperCase()))
-                .toList(growable: false);
-
-        return _buildTabSlivers(
-          summaries: filtered,
-          colorScheme: colorScheme,
-          type: 'expense',
-          householdId: householdId,
-          isLoading: false,
-          baseCurrency: selectedCurrency ?? 'USD',
-          rateTable: rateTable,
-          userNow: userNow,
-          seriesQuery: seriesQuery,
-        );
-      },
-      loading: () {
-        final currency = selectedCurrency ?? 'USD';
-        final fakeExpenses = _buildFakeRecurringTransactions(
-          isIncome: false,
-          currency: currency,
-          now: userNow,
-        );
-
-        return _buildTabSlivers(
-          summaries: fakeExpenses
-              .map((transaction) => RecurringSeriesSummary(
-                    transaction: transaction,
-                    nextOccurrenceDate: transaction.getNextOccurrence(userNow),
-                    latestActionableOccurrenceDate: null,
-                  ))
-              .toList(growable: false),
-          colorScheme: colorScheme,
-          type: 'expense',
-          householdId: householdId,
-          isLoading: true,
-          baseCurrency: currency,
-          rateTable: rateTable,
-          userNow: userNow,
-          seriesQuery: seriesQuery,
-        );
-      },
-      error: (error, _) => [
-        _buildErrorSliver(error.toString(), seriesQuery),
-      ],
-    );
+  String _classificationLabel(RecurringClassification classification) {
+    final l10n = context.l10n;
+    return switch (classification) {
+      RecurringClassification.all => l10n.all,
+      RecurringClassification.bills => l10n.recurringBillsAndSubscriptions,
+      RecurringClassification.income => l10n.income,
+      RecurringClassification.reminders => l10n.recurringReminders,
+    };
   }
 
-  List<Widget> _buildIncomesSlivers(
-    AsyncValue<List<RecurringSeriesSummary>> recurringIncomes,
+  List<RecurringSeriesSummary> _classified(
+    RecurringClassification classification,
+    List<RecurringSeriesSummary> items,
+    String? selectedCurrency,
+    List<String>? selectedCurrencies,
+  ) {
+    final currencySet =
+        _normalizedCurrencySet(selectedCurrencies) ??
+        _normalizedCurrencySet(
+          selectedCurrency == null ? null : <String>[selectedCurrency],
+        );
+    return items
+        .where(
+          (item) =>
+              classification.includes(item.transaction) &&
+              (currencySet == null ||
+                  currencySet.contains(
+                    item.transaction.currency.toUpperCase(),
+                  )),
+        )
+        .toList(growable: false);
+  }
+
+  /// Pages mix every kind, so a view with nothing loaded keeps loading while
+  /// more pages exist, until its request for the current page has failed.
+  bool _waitsForNextPage(
+    RecurringClassification classification,
+    RecurringSeriesListState? state,
+    String? selectedCurrency,
+    List<String>? selectedCurrencies,
+  ) =>
+      state != null &&
+      state.hasMore &&
+      (state.isLoadingMore ||
+          !identical(_autoLoadedCursor, state.nextCursor)) &&
+      _classified(
+        classification,
+        state.items,
+        selectedCurrency,
+        selectedCurrencies,
+      ).isEmpty;
+
+  List<Widget> _buildClassificationSlivers(
+    RecurringClassification classification,
+    AsyncValue<RecurringSeriesListState> recurringState,
     ColorScheme colorScheme,
     String? selectedCurrency,
     List<String>? selectedCurrencies,
@@ -394,23 +392,81 @@ class _RecurringTransactionsPageState
     DateTime userNow,
     CurrencyRateTable rateTable,
   ) {
-    return recurringIncomes.when(
-      data: (incomes) {
-        final currencySet = _normalizedCurrencySet(selectedCurrencies) ??
-            _normalizedCurrencySet(
-              selectedCurrency == null ? null : <String>[selectedCurrency],
-            );
-        final filtered = currencySet == null
-            ? incomes
-            : incomes
-                .where((item) => currencySet
-                    .contains(item.transaction.currency.toUpperCase()))
-                .toList(growable: false);
+    List<Widget> loadingSlivers() {
+      final currency = selectedCurrency ?? 'USD';
+      final fakeTransactions = [
+        if (classification != RecurringClassification.income)
+          ..._buildFakeRecurringTransactions(
+            isIncome: false,
+            currency: currency,
+            now: userNow,
+          ),
+        if (classification == RecurringClassification.income ||
+            classification == RecurringClassification.all)
+          ..._buildFakeRecurringTransactions(
+            isIncome: true,
+            currency: currency,
+            now: userNow,
+          ),
+      ];
+
+      return _buildTabSlivers(
+        summaries: fakeTransactions
+            .map(
+              (transaction) => RecurringSeriesSummary(
+                transaction: transaction,
+                nextOccurrenceDate: transaction.getNextOccurrence(userNow),
+                latestActionableOccurrenceDate: null,
+              ),
+            )
+            .toList(growable: false),
+        colorScheme: colorScheme,
+        classification: classification,
+        householdId: householdId,
+        isLoading: true,
+        baseCurrency: currency,
+        rateTable: rateTable,
+        userNow: userNow,
+        seriesQuery: seriesQuery,
+      );
+    }
+
+    return recurringState.when(
+      data: (state) {
+        final filtered = _classified(
+          classification,
+          state.items,
+          selectedCurrency,
+          selectedCurrencies,
+        );
+        if (filtered.isEmpty && state.hasMore) {
+          final cursor = state.nextCursor;
+          if (!state.isLoadingMore && !identical(_autoLoadedCursor, cursor)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || identical(_autoLoadedCursor, cursor)) return;
+              _autoLoadedCursor = cursor;
+              unawaited(
+                ref
+                    .read(recurringSeriesPageProvider(seriesQuery).notifier)
+                    .loadMore(),
+              );
+            });
+          }
+          if (_waitsForNextPage(
+            classification,
+            state,
+            selectedCurrency,
+            selectedCurrencies,
+          )) {
+            return loadingSlivers();
+          }
+          return [_buildErrorSliver(context.l10n.tryAgainLater, seriesQuery)];
+        }
 
         return _buildTabSlivers(
           summaries: filtered,
           colorScheme: colorScheme,
-          type: 'income',
+          classification: classification,
           householdId: householdId,
           isLoading: false,
           baseCurrency: selectedCurrency ?? 'USD',
@@ -419,42 +475,15 @@ class _RecurringTransactionsPageState
           seriesQuery: seriesQuery,
         );
       },
-      loading: () {
-        final currency = selectedCurrency ?? 'USD';
-        final fakeIncomes = _buildFakeRecurringTransactions(
-          isIncome: true,
-          currency: currency,
-          now: userNow,
-        );
-
-        return _buildTabSlivers(
-          summaries: fakeIncomes
-              .map((transaction) => RecurringSeriesSummary(
-                    transaction: transaction,
-                    nextOccurrenceDate: transaction.getNextOccurrence(userNow),
-                    latestActionableOccurrenceDate: null,
-                  ))
-              .toList(growable: false),
-          colorScheme: colorScheme,
-          type: 'income',
-          householdId: householdId,
-          isLoading: true,
-          baseCurrency: currency,
-          rateTable: rateTable,
-          userNow: userNow,
-          seriesQuery: seriesQuery,
-        );
-      },
-      error: (error, _) => [
-        _buildErrorSliver(error.toString(), seriesQuery),
-      ],
+      loading: loadingSlivers,
+      error: (error, _) => [_buildErrorSliver(error.toString(), seriesQuery)],
     );
   }
 
   List<Widget> _buildTabSlivers({
     required List<RecurringSeriesSummary> summaries,
     required ColorScheme colorScheme,
-    required String type,
+    required RecurringClassification classification,
     required String? householdId,
     required bool isLoading,
     required String baseCurrency,
@@ -470,8 +499,8 @@ class _RecurringTransactionsPageState
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: EmptyRecurringState(
-                type: type,
-                onAddPressed: () => _showAddSheet(type),
+                classification: classification,
+                onAddPressed: () => _showAddSheet(classification.defaultKind),
               ),
             ),
           ),
@@ -479,33 +508,65 @@ class _RecurringTransactionsPageState
       ];
     }
 
-    final activeTransactions = summaries
-        .where((summary) => summary.transaction.isActive)
-        .toList(growable: false);
-    final totalCommitted =
-        _calculateTotalMonthlyCommitted(summaries, baseCurrency, rateTable);
-    final currencyTotals = _calculateMonthlyCommittedByCurrency(summaries);
     final hasMultipleSelectedCurrencies =
         (ref.read(homeFilterProvider).normalizedSelectedCurrencies?.length ??
-                0) >
-            1;
-    final shouldShowCurrencyBreakdown =
-        hasMultipleSelectedCurrencies && currencyTotals.isNotEmpty;
+            0) >
+        1;
+    _MonthlyFigure monthlyFigure(RecurringClassification financial) {
+      final items = summaries
+          .where((summary) => financial.includes(summary.transaction))
+          .toList(growable: false);
+      final activeCount = items
+          .where((summary) => summary.transaction.isActive)
+          .length;
+      final isIncome = financial == RecurringClassification.income;
+      return _MonthlyFigure(
+        label: isIncome
+            ? context.l10n.monthlyIncome
+            : context.l10n.monthlyCommitment,
+        activeLabel: isIncome
+            ? context.l10n.activeIncomeSourceCount(activeCount)
+            : context.l10n.activeBillCount(activeCount),
+        total: _calculateTotalMonthlyCommitted(items, baseCurrency, rateTable),
+        currencyTotals: _calculateMonthlyCommittedByCurrency(items),
+      );
+    }
+
+    final activeReminderCount = summaries
+        .where(
+          (summary) =>
+              RecurringClassification.reminders.includes(summary.transaction) &&
+              summary.transaction.isActive,
+        )
+        .length;
 
     // Build summary card
     final summaryCardSliver = SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: _buildSummaryCard(
-          colorScheme: colorScheme,
-          total: totalCommitted,
-          currencyCode: baseCurrency,
-          activeCount: activeTransactions.length,
-          isIncome: type == 'income',
-          currencyTotals: currencyTotals,
-          rateTable: rateTable,
-          showCurrencyBreakdown: shouldShowCurrencyBreakdown,
-        ),
+        child: switch (classification) {
+          RecurringClassification.all => _buildOverviewCard(
+            colorScheme: colorScheme,
+            currencyCode: baseCurrency,
+            bills: monthlyFigure(RecurringClassification.bills),
+            income: monthlyFigure(RecurringClassification.income),
+            activeReminderCount: activeReminderCount,
+            rateTable: rateTable,
+            showCurrencyBreakdown: hasMultipleSelectedCurrencies,
+          ),
+          RecurringClassification.reminders => _buildReminderSummaryCard(
+            colorScheme: colorScheme,
+            activeCount: activeReminderCount,
+            dueThisMonth: countRemindersDueThisMonth(summaries, userNow),
+          ),
+          _ => _buildSummaryCard(
+            colorScheme: colorScheme,
+            currencyCode: baseCurrency,
+            figure: monthlyFigure(classification),
+            rateTable: rateTable,
+            showCurrencyBreakdown: hasMultipleSelectedCurrencies,
+          ),
+        },
       ),
     );
 
@@ -526,9 +587,7 @@ class _RecurringTransactionsPageState
     // Group transactions
     final groups = GroupedRecurringTransactions.fromList(summaries, userNow);
 
-    final slivers = <Widget>[
-      summaryCardSliver,
-    ];
+    final slivers = <Widget>[summaryCardSliver];
 
     Widget buildSectionHeader(String title, int count) {
       return Padding(
@@ -622,8 +681,10 @@ class _RecurringTransactionsPageState
                 onPressed: paginationState?.isLoadingMore == true
                     ? null
                     : () => ref
-                        .read(recurringSeriesPageProvider(seriesQuery).notifier)
-                        .loadMore(),
+                          .read(
+                            recurringSeriesPageProvider(seriesQuery).notifier,
+                          )
+                          .loadMore(),
                 child: Text(context.l10n.moreOptions),
               ),
             ),
@@ -635,9 +696,7 @@ class _RecurringTransactionsPageState
     // Bottom spacing
     slivers.add(
       SliverToBoxAdapter(
-        child: SizedBox(
-          height: PlatformInfo.isIOS26OrHigher() ? 120 : 40,
-        ),
+        child: SizedBox(height: PlatformInfo.isIOS26OrHigher() ? 120 : 40),
       ),
     );
 
@@ -646,22 +705,19 @@ class _RecurringTransactionsPageState
 
   Widget _buildSummaryCard({
     required ColorScheme colorScheme,
-    required double total,
     required String currencyCode,
-    required int activeCount,
-    required bool isIncome,
-    required List<TransactionsFeedCurrencyTypeTotal> currencyTotals,
+    required _MonthlyFigure figure,
     required CurrencyRateTable rateTable,
     required bool showCurrencyBreakdown,
   }) {
+    final total = figure.total;
+    final currencyTotals = figure.currencyTotals;
     final symbol = resolveCurrencySymbol(currencyCode);
     final normalized = double.parse(formatAmount(total));
     final localizedTotal = formatLocalizedNumber(context, normalized);
-    final label =
-        isIncome ? context.l10n.monthlyIncome : context.l10n.monthlyCommitment;
-    final subtext = isIncome
-        ? context.l10n.activePaycheckCount(activeCount)
-        : context.l10n.activeBillCount(activeCount);
+    final label = figure.label;
+    final subtext = figure.activeLabel;
+    final showBreakdown = showCurrencyBreakdown && currencyTotals.isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 16, 8, 20),
@@ -717,7 +773,7 @@ class _RecurringTransactionsPageState
                   ),
                 ),
               ),
-              if (showCurrencyBreakdown)
+              if (showBreakdown)
                 Tooltip(
                   message: context.l10n.displayCurrencyTooltip,
                   child: Semantics(
@@ -766,10 +822,217 @@ class _RecurringTransactionsPageState
     );
   }
 
-  Widget _buildErrorSliver(
-    String error,
-    RecurringSeriesPageQuery seriesQuery,
-  ) {
+  /// One compact card for the All tab: monthly bills and income side by side,
+  /// with the active reminder count underneath.
+  Widget _buildOverviewCard({
+    required ColorScheme colorScheme,
+    required String currencyCode,
+    required _MonthlyFigure bills,
+    required _MonthlyFigure income,
+    required int activeReminderCount,
+    required CurrencyRateTable rateTable,
+    required bool showCurrencyBreakdown,
+  }) {
+    final symbol = resolveCurrencySymbol(currencyCode);
+    final dividerColor = colorScheme.border.withValues(alpha: 0.5);
+    final mutedStyle = TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w500,
+      color: colorScheme.mutedForeground,
+    );
+
+    Widget figureColumn(_MonthlyFigure figure) {
+      final localizedTotal = formatLocalizedNumber(
+        context,
+        double.parse(formatAmount(figure.total)),
+      );
+      final showBreakdown =
+          showCurrencyBreakdown && figure.currencyTotals.isNotEmpty;
+      final column = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Flexible(child: Text(figure.label, style: mutedStyle)),
+                if (showBreakdown) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 14,
+                    color: colorScheme.mutedForeground,
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                '$symbol$localizedTotal',
+                maxLines: 1,
+                softWrap: false,
+                style: WidgetTextStyles.roundedNumber(
+                  Theme.of(context),
+                  baseStyle: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                    color: colorScheme.foreground,
+                    letterSpacing: -0.8,
+                    height: 1.05,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(figure.activeLabel, style: mutedStyle),
+          ],
+        ),
+      );
+      if (!showBreakdown) return column;
+      // The whole figure opens its currency breakdown.
+      return Semantics(
+        button: true,
+        hint: context.l10n.displayCurrencyTooltip,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => showMultiCurrencyTotalBreakdownSheet(
+            context: context,
+            colorScheme: colorScheme,
+            currencyTypeTotals: figure.currencyTotals,
+            rates: rateTable,
+            targetCurrency: currencyCode,
+            totalSpent: figure.total,
+            title: figure.label,
+            allowSingleCurrency: true,
+          ),
+          child: column,
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.l10n.recurringMonthlyOverview,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: colorScheme.mutedForeground,
+            ),
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // Large text or a narrow screen stacks the two figures.
+              if (MonekoTextScale.isAtLeast(context, 1.5) ||
+                  constraints.maxWidth < 300) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    figureColumn(bills),
+                    const SizedBox(height: 12),
+                    figureColumn(income),
+                  ],
+                );
+              }
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: figureColumn(bills)),
+                    VerticalDivider(
+                      width: 24,
+                      thickness: 1,
+                      color: dividerColor,
+                    ),
+                    Expanded(child: figureColumn(income)),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 14),
+          Divider(height: 1, thickness: 1, color: dividerColor),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Icon(
+                Icons.notifications_outlined,
+                size: 16,
+                color: colorScheme.mutedForeground,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  context.l10n.activeReminderCount(activeReminderCount),
+                  style: mutedStyle,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Reminders carry no money, so their card counts them instead.
+  Widget _buildReminderSummaryCard({
+    required ColorScheme colorScheme,
+    required int activeCount,
+    required int dueThisMonth,
+  }) {
+    final mutedColor = colorScheme.mutedForeground;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.l10n.recurringActiveReminders,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: mutedColor,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '$activeCount',
+            style: WidgetTextStyles.roundedNumber(
+              Theme.of(context),
+              baseStyle: TextStyle(
+                fontSize: 40,
+                fontWeight: FontWeight.w800,
+                color: colorScheme.foreground,
+                letterSpacing: -1.2,
+                height: 1.05,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            context.l10n.recurringRemindersDueThisMonth(dueThisMonth),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: mutedColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorSliver(String error, RecurringSeriesPageQuery seriesQuery) {
     final colorScheme = Theme.of(context).colorScheme;
 
     return SliverFillRemaining(
@@ -881,22 +1144,18 @@ class _RecurringTransactionsPageState
     ];
   }
 
-  void _showAddSheet(String type) {
-    showAddRecurringSheet(
-      context,
-      type: type,
-    );
+  void _showAddSheet(RecurringItemKind kind) {
+    showAddRecurringSheet(context, type: kind.sheetType);
   }
 
   void _showTransactionDetails(RecurringTransaction transaction) {
-    showLazyEditRecurringSheet(
-      context,
-      summary: transaction,
-    );
+    showLazyEditRecurringSheet(context, summary: transaction);
   }
 
   Future<void> _deleteTransaction(
-      RecurringTransaction transaction, String? householdId) async {
+    RecurringTransaction transaction,
+    String? householdId,
+  ) async {
     final l10n = context.l10n;
     final result = await MonekoAlertDialog.show(
       context: context,
@@ -938,15 +1197,13 @@ class _RecurringTransactionsPageState
     if (!toastContext.mounted) return;
 
     // Show loading dialog
-    showBlockingProcessingDialog(
-      context: toastContext,
-      message: deleteMessage,
-    );
+    showBlockingProcessingDialog(context: toastContext, message: deleteMessage);
     dialogOpen = true;
 
     try {
-      final notifier =
-          ref.read(recurringTransactionsProvider(householdId).notifier);
+      final notifier = ref.read(
+        recurringTransactionsProvider(householdId).notifier,
+      );
 
       final operationResult = await notifier.deleteRecurring(
         user.uid,
@@ -960,15 +1217,13 @@ class _RecurringTransactionsPageState
 
       if (operationResult.success) {
         if (!toastContext.mounted) return;
-        AppToast.success(
-          toastContext,
-          recurringDeletedMessage,
-        );
+        AppToast.success(toastContext, recurringDeletedMessage);
       } else {
         if (operationResult.error == 'preview_mode_blocked') {
           return;
         }
-        final message = (operationResult.error != null &&
+        final message =
+            (operationResult.error != null &&
                 operationResult.error!.trim().isNotEmpty)
             ? operationResult.error!
             : failedDeleteMessage;
@@ -980,10 +1235,7 @@ class _RecurringTransactionsPageState
       if (!mounted) return;
       if (!toastContext.mounted) return;
 
-      AppToast.error(
-        toastContext,
-        ErrorHandler.getUserFriendlyMessage(e),
-      );
+      AppToast.error(toastContext, ErrorHandler.getUserFriendlyMessage(e));
     } finally {
       closeDialog();
     }
@@ -1040,6 +1292,22 @@ List<TransactionsFeedCurrencyTypeTotal> _calculateMonthlyCommittedByCurrency(
       .toList(growable: false);
 }
 
+/// A monthly total with its label and active count, for one financial
+/// classification.
+class _MonthlyFigure {
+  const _MonthlyFigure({
+    required this.label,
+    required this.activeLabel,
+    required this.total,
+    required this.currencyTotals,
+  });
+
+  final String label;
+  final String activeLabel;
+  final double total;
+  final List<TransactionsFeedCurrencyTypeTotal> currencyTotals;
+}
+
 class GroupedRecurringTransactions {
   final List<RecurringSeriesSummary> dueIn7Days;
   final List<RecurringSeriesSummary> dueThisMonth;
@@ -1070,8 +1338,11 @@ class GroupedRecurringTransactions {
     final dueThisMonth = <RecurringSeriesSummary>[];
     final dueLater = <RecurringSeriesSummary>[];
 
-    final endOf7Days = DateTime(userNow.year, userNow.month, userNow.day)
-        .add(const Duration(days: 7));
+    final endOf7Days = DateTime(
+      userNow.year,
+      userNow.month,
+      userNow.day,
+    ).add(const Duration(days: 7));
     final endOfThisMonth = DateTime(userNow.year, userNow.month + 1, 0);
 
     for (final summary in listCopy) {
@@ -1081,7 +1352,10 @@ class GroupedRecurringTransactions {
       }
       final nextOccurrence = nextDate(summary);
       final nextDay = DateTime(
-          nextOccurrence.year, nextOccurrence.month, nextOccurrence.day);
+        nextOccurrence.year,
+        nextOccurrence.month,
+        nextOccurrence.day,
+      );
 
       if (nextDay.isBefore(endOf7Days) ||
           nextDay.isAtSameMomentAs(endOf7Days)) {

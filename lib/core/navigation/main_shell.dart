@@ -32,6 +32,7 @@ import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_spotlight_providers.dart';
 import 'package:moneko/features/recurring/presentation/widgets/add_recurring_sheet.dart';
+import 'package:moneko/features/recurring/domain/recurring_classification.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
@@ -1667,12 +1668,16 @@ class _RecurringFab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedTab = ref.watch(selectedRecurringTabProvider);
-    final isExpense = selectedTab == 0;
+    final classification =
+        RecurringClassification.values[selectedTab.clamp(
+          0,
+          RecurringClassification.values.length - 1,
+        )];
 
     return AdaptiveFloatingActionButton(
       onPressed: () => showAddRecurringSheet(
         context,
-        type: isExpense ? 'expense' : 'income',
+        type: classification.defaultKind.sheetType,
       ),
       backgroundColor: colorScheme.primary,
       foregroundColor: colorScheme.primaryForeground,

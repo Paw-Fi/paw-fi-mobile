@@ -4286,6 +4286,7 @@ bool _shouldKeepQueuedLocalMutation(Object error) {
 // UI STATE PROVIDERS
 // ============================================================================
 
+/// Index into `RecurringClassification.values`; the page opens on All (0).
 final selectedRecurringTabProvider = StateProvider<int>((ref) => 0);
 
 void _showPreviewToast() {

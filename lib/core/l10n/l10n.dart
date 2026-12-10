@@ -77,7 +77,28 @@ extension RecurrencePickerL10nX on AppLocalizations {
 /// English fallback until the recurring lifecycle strings in
 /// translations.json are exported to the localization catalogs.
 extension RecurringLifecycleL10n on AppLocalizations {
-  String get recurringReminderToggle => 'Set as recurring reminder';
+  String get recurringItemType => 'Recurring item type';
+  String get recurringBillsAndSubscriptions => 'Bills & subscriptions';
+  String get recurringReminders => 'Reminders';
+  String get recurringTourTabsDescriptionClassified =>
+      'Switch between all recurring items, bills and subscriptions, income and reminders.';
+  String get recurringMonthlyOverview => 'Monthly overview';
+  String activeIncomeSourceCount(int count) =>
+      count == 1 ? '1 active income source' : '$count active income sources';
+  String activeReminderCount(int count) =>
+      count == 1 ? '1 active reminder' : '$count active reminders';
+  String get recurringActiveReminders => 'Active reminders';
+  String recurringRemindersDueThisMonth(int count) => '$count due this month';
+  String get noRecurringItems => 'No recurring items yet';
+  String get setupRecurringItems =>
+      'Add bills, subscriptions, income and reminders that repeat.';
+  String get addRecurringItem => 'Add recurring item';
+  String get noBillsOrSubscriptions => 'No bills or subscriptions';
+  String get addBillOrSubscription => 'Add bill or subscription';
+  String get noRecurringReminders => 'No reminders';
+  String get setupRecurringReminders =>
+      "Get reminded about things that repeat. Reminders don't create transactions or affect balances.";
+  String get addRecurringReminder => 'Add reminder';
   String get recurringReminderCreateHint =>
       "Reminders don't create transactions or affect balances, budgets or reports.";
   String get recurringReminderConversionHint =>

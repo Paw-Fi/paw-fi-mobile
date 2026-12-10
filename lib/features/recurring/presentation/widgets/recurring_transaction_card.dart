@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
+import 'package:moneko/features/recurring/domain/recurring_classification.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
 import 'package:moneko/core/theme/app_theme.dart';
@@ -358,18 +359,41 @@ class RecurringTransactionCard extends StatelessWidget {
 
 /// Empty state widget for when there are no recurring transactions
 class EmptyRecurringState extends StatelessWidget {
-  final String type; // 'expense' or 'income'
+  final RecurringClassification classification;
   final VoidCallback? onAddPressed;
 
-  const EmptyRecurringState({super.key, required this.type, this.onAddPressed});
+  const EmptyRecurringState({
+    super.key,
+    required this.classification,
+    this.onAddPressed,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final normalizedType = type.trim().toLowerCase();
-    final isExpense =
-        normalizedType == 'expense' || normalizedType == 'expenses';
-    final isIncome = normalizedType == 'income' || normalizedType == 'incomes';
+    final l10n = context.l10n;
+    final (title, description, addLabel) = switch (classification) {
+      RecurringClassification.all => (
+        l10n.noRecurringItems,
+        l10n.setupRecurringItems,
+        l10n.addRecurringItem,
+      ),
+      RecurringClassification.bills => (
+        l10n.noBillsOrSubscriptions,
+        l10n.setupAutomaticExpenseTracking,
+        l10n.addBillOrSubscription,
+      ),
+      RecurringClassification.income => (
+        l10n.noRecurringIncome,
+        l10n.setupAutomaticIncomeTracking,
+        l10n.addRecurringIncome,
+      ),
+      RecurringClassification.reminders => (
+        l10n.noRecurringReminders,
+        l10n.setupRecurringReminders,
+        l10n.addRecurringReminder,
+      ),
+    };
 
     return SizedBox(
       child: Padding(
@@ -392,11 +416,8 @@ class EmptyRecurringState extends StatelessWidget {
 
             // Title
             Text(
-              isExpense
-                  ? context.l10n.noRecurringExpenses
-                  : isIncome
-                  ? context.l10n.noRecurringIncome
-                  : context.l10n.noRecurringExpenses,
+              title,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: colorScheme.foreground,
                 fontSize: 18,
@@ -409,11 +430,7 @@ class EmptyRecurringState extends StatelessWidget {
 
             // Description
             Text(
-              isExpense
-                  ? context.l10n.setupAutomaticExpenseTracking
-                  : isIncome
-                  ? context.l10n.setupAutomaticIncomeTracking
-                  : context.l10n.setupAutomaticExpenseTracking,
+              description,
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: colorScheme.mutedForeground,
@@ -425,12 +442,7 @@ class EmptyRecurringState extends StatelessWidget {
 
             if (onAddPressed != null) ...[
               const SizedBox(height: 24),
-              AdaptiveButton(
-                onPressed: onAddPressed,
-                label: isExpense
-                    ? context.l10n.addRecurringExpense
-                    : context.l10n.addRecurringIncome,
-              ),
+              AdaptiveButton(onPressed: onAddPressed, label: addLabel),
             ],
           ],
         ),

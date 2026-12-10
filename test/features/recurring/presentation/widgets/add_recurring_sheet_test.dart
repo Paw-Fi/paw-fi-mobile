@@ -450,6 +450,7 @@ RecurringTransaction _recurringExpense({
   String category = 'rent',
   double amount = 50.0,
   String currency = 'USD',
+  String type = 'expense',
   RecurrenceRule? recurrenceRule,
 }) {
   return RecurringTransaction(
@@ -468,7 +469,7 @@ RecurringTransaction _recurringExpense({
     recurrenceRule:
         recurrenceRule ??
         RecurrenceRule(frequency: 'monthly', anchorDate: DateTime(2026, 1, 1)),
-    type: 'expense',
+    type: type,
     attachments: const [],
     createdAt: DateTime(2026, 1, 1),
     updatedAt: DateTime(2026, 1, 1),
@@ -1227,8 +1228,9 @@ void main() {
   // The save notifier is created on first use, when the sheet saves.
   Future<_TestRecurringSaveNotifier Function()> pumpPersonalEditor(
     WidgetTester tester,
-    RecurringTransaction series,
-  ) async {
+    RecurringTransaction? series, {
+    String type = 'expense',
+  }) async {
     tester.view.physicalSize = const Size(1000, 2600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1275,10 +1277,7 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: AddRecurringSheet(
-              type: 'expense',
-              existingTransaction: series,
-            ),
+            body: AddRecurringSheet(type: type, existingTransaction: series),
           ),
         ),
       ),
@@ -1294,9 +1293,9 @@ void main() {
       tester,
       _recurringExpense(id: 'exp_reminder', accountId: 'wallet_usd'),
     );
-    final toggle = find.byKey(const ValueKey('recurring-reminder-toggle'));
-    await tester.ensureVisible(toggle);
-    await tester.tap(toggle);
+    final reminder = find.byKey(const ValueKey('recurring-kind-reminder'));
+    await tester.ensureVisible(reminder);
+    await tester.tap(reminder);
     await tester.pumpAndSettle();
     // A reminder has no wallet or category to choose.
     expect(find.text('Wallet'), findsNothing);
@@ -1308,6 +1307,115 @@ void main() {
     expect(saveNotifier().lastUpdateArgs?['isRecurringReminder'], isTrue);
     expect(saveNotifier().lastUpdateArgs?['amount'], 0);
     expect(saveNotifier().lastUpdateArgs?['accountId'], isNull);
+  });
+
+  group('recurring item kind', () {
+    Finder kind(String name) => find.byKey(ValueKey('recurring-kind-$name'));
+
+    testWidgets('a new item offers bills, income and reminder', (tester) async {
+      await pumpPersonalEditor(tester, null);
+      expect(kind('bills'), findsOneWidget);
+      expect(kind('income'), findsOneWidget);
+      expect(kind('reminder'), findsOneWidget);
+      expect(find.text('Wallet'), findsOneWidget);
+
+      await tester.tap(kind('reminder'));
+      await tester.pumpAndSettle();
+      // A reminder hides its financial fields and explains itself.
+      expect(find.text('Wallet'), findsNothing);
+      expect(
+        find.text(
+          "Reminders don't create transactions or affect balances, budgets or reports.",
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(kind('bills'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wallet'), findsOneWidget);
+    });
+
+    testWidgets('the reminder type starts a new item as a reminder', (
+      tester,
+    ) async {
+      await pumpPersonalEditor(tester, null, type: 'reminder');
+      expect(find.text('Wallet'), findsNothing);
+      expect(
+        tester.getSemantics(kind('reminder')),
+        containsSemantics(isSelected: true, isButton: true),
+      );
+    });
+
+    testWidgets('an existing expense cannot become income', (tester) async {
+      await pumpPersonalEditor(tester, _recurringExpense(id: 'exp_kind'));
+      expect(kind('bills'), findsOneWidget);
+      expect(kind('income'), findsNothing);
+      expect(kind('reminder'), findsOneWidget);
+    });
+
+    testWidgets('an existing income cannot become an expense', (tester) async {
+      await pumpPersonalEditor(
+        tester,
+        _recurringExpense(id: 'inc_kind', type: 'income', category: 'salary'),
+        type: 'income',
+      );
+      expect(kind('bills'), findsNothing);
+      expect(kind('income'), findsOneWidget);
+      expect(kind('reminder'), findsOneWidget);
+    });
+
+    testWidgets('a reminder converts back only to its own type', (
+      tester,
+    ) async {
+      await pumpPersonalEditor(
+        tester,
+        _recurringExpense(
+          id: 'rem_kind',
+          amount: 0,
+          type: 'income',
+          recurrenceRule: RecurrenceRule(
+            frequency: 'monthly',
+            anchorDate: DateTime(2026, 1, 1),
+            isReminder: true,
+          ),
+        ),
+        type: 'income',
+      );
+      expect(kind('bills'), findsNothing);
+      expect(kind('income'), findsOneWidget);
+      expect(find.text('Wallet'), findsNothing);
+
+      await tester.tap(kind('income'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wallet'), findsOneWidget);
+    });
+
+    testWidgets('a stopped reminder explains why it cannot convert', (
+      tester,
+    ) async {
+      await pumpPersonalEditor(
+        tester,
+        _recurringExpense(
+          id: 'rem_stopped',
+          amount: 0,
+          recurrenceRule: RecurrenceRule(
+            frequency: 'monthly',
+            anchorDate: DateTime(2026, 1, 1),
+            endDate: DateTime(2026, 3, 1),
+            stoppedAt: DateTime(2026, 3, 2),
+            isReminder: true,
+          ),
+        ),
+      );
+      expect(kind('bills'), findsNothing);
+      expect(kind('reminder'), findsOneWidget);
+      expect(
+        find.text(
+          "Split, bank-detected and stopped schedules can't switch between reminder and transaction.",
+        ),
+        findsOneWidget,
+      );
+    });
   });
 
   testWidgets('an occurrence limit saves with its derived final date', (
@@ -1898,132 +2006,134 @@ void main() {
 
   for (final remember in [false, true]) {
     testWidgets(
-        'editing a series category asks to remember it; Yes: $remember',
-        (tester) async {
-      tester.view.physicalSize = const Size(800, 1600);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      'editing a series category asks to remember it; Yes: $remember',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      final database = MonekoDatabase.inMemory();
-      addTearDown(database.close);
-      final prefs = await SharedPreferences.getInstance();
-      final householdRepository = _FakeHouseholdRepository(
-        members: const [],
-        splits: const [],
-      );
-      final container = ProviderContainer(
-        overrides: [
-          recurringTransactionSaveProvider
-              .overrideWith((ref) => _TestRecurringSaveNotifier(ref)),
-          localDatabaseProvider.overrideWith((ref) async => database),
-          // Keep the queued write in the outbox so the test can read it.
-          mobileOutboxDrainerProvider.overrideWithValue(
-            MobileOutboxDrainer(() => Completer<SyncCoordinator>().future),
-          ),
-          authProvider.overrideWith(() => _MockAuth()),
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          householdRepositoryProvider.overrideWithValue(householdRepository),
-          userHouseholdsProvider('user_1').overrideWith(
-            (ref) => UserHouseholdsNotifier(
-              householdRepository,
-              'user_1',
-              ref,
-              initialHouseholds: const [],
+        final database = MonekoDatabase.inMemory();
+        addTearDown(database.close);
+        final prefs = await SharedPreferences.getInstance();
+        final householdRepository = _FakeHouseholdRepository(
+          members: const [],
+          splits: const [],
+        );
+        final container = ProviderContainer(
+          overrides: [
+            recurringTransactionSaveProvider.overrideWith(
+              (ref) => _TestRecurringSaveNotifier(ref),
             ),
-          ),
-          ..._defaultWalletOverrides(),
-          householdScopeProvider.overrideWith((ref) {
-            final viewMode = ref.watch(viewModeProvider).mode;
-            final selected = ref.watch(selectedHouseholdProvider);
-            return HouseholdScope(
-              viewMode: viewMode,
-              selected: selected,
-              portfolioHouseholdIds: const {},
-            );
-          }),
-          selectedHouseholdProvider.overrideWith(
-            (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
-          ),
-          viewModeProvider.overrideWith(
-            (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
-          ),
-          homeFilterProvider.overrideWith(
-            (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
-          ),
-          userCategoryListsProvider.overrideWith(
-            (ref) async => const UserCategoryLists(
-              expenseCategories: ['groceries', 'rent'],
-              incomeCategories: ['salary'],
+            localDatabaseProvider.overrideWith((ref) async => database),
+            // Keep the queued write in the outbox so the test can read it.
+            mobileOutboxDrainerProvider.overrideWithValue(
+              MobileOutboxDrainer(() => Completer<SyncCoordinator>().future),
             ),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
+            authProvider.overrideWith(() => _MockAuth()),
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            householdRepositoryProvider.overrideWithValue(householdRepository),
+            userHouseholdsProvider('user_1').overrideWith(
+              (ref) => UserHouseholdsNotifier(
+                householdRepository,
+                'user_1',
+                ref,
+                initialHouseholds: const [],
+              ),
+            ),
+            ..._defaultWalletOverrides(),
+            householdScopeProvider.overrideWith((ref) {
+              final viewMode = ref.watch(viewModeProvider).mode;
+              final selected = ref.watch(selectedHouseholdProvider);
+              return HouseholdScope(
+                viewMode: viewMode,
+                selected: selected,
+                portfolioHouseholdIds: const {},
+              );
+            }),
+            selectedHouseholdProvider.overrideWith(
+              (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+            ),
+            viewModeProvider.overrideWith(
+              (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
+            ),
+            homeFilterProvider.overrideWith(
+              (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
+            ),
+            userCategoryListsProvider.overrideWith(
+              (ref) async => const UserCategoryLists(
+                expenseCategories: ['groceries', 'rent'],
+                incomeCategories: ['salary'],
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
 
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(
-              body: AddRecurringSheet(
-                type: 'expense',
-                existingTransaction: _recurringExpense(
-                  id: 'series-1',
-                  description: 'ジムの会費',
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: AddRecurringSheet(
+                  type: 'expense',
+                  existingTransaction: _recurringExpense(
+                    id: 'series-1',
+                    description: 'ジムの会費',
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      container.read(recurringTransactionSaveProvider);
+        );
+        await tester.pumpAndSettle();
+        container.read(recurringTransactionSaveProvider);
 
-      await tester.tap(find.text('Category'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Groceries').last);
-      await tester.pumpAndSettle();
-      await _tapUpdateRecurringButton(tester);
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('Category'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Groceries').last);
+        await tester.pumpAndSettle();
+        await _tapUpdateRecurringButton(tester);
+        await tester.pumpAndSettle();
 
-      expect(find.text('Remember this category?'), findsOneWidget);
-      expect(
-        find.text('ジムの会費 will be saved as Groceries from now on.'),
-        findsOneWidget,
-      );
-      expect(await database.getOutboxMutations(), isEmpty);
-      await tester.tap(find.text(remember ? 'Yes' : 'No'));
-      await tester.pumpAndSettle();
-
-      final mutations = await database.getOutboxMutations();
-      if (remember) {
-        expect(mutations.single.operation, 'set_preference');
+        expect(find.text('Remember this category?'), findsOneWidget);
         expect(
-          (jsonDecode(mutations.single.payloadJson) as Map)['requestBody'],
-          {
-            'action': 'set_preference',
-            'expenseId': 'series-1',
-            'category': 'groceries',
-          },
+          find.text('ジムの会費 will be saved as Groceries from now on.'),
+          findsOneWidget,
         );
-        final remembered = await database.getCategoryPreferences(
-          userId: 'user_1',
-          householdId: null,
+        expect(await database.getOutboxMutations(), isEmpty);
+        await tester.tap(find.text(remember ? 'Yes' : 'No'));
+        await tester.pumpAndSettle();
+
+        final mutations = await database.getOutboxMutations();
+        if (remember) {
+          expect(mutations.single.operation, 'set_preference');
+          expect(
+            (jsonDecode(mutations.single.payloadJson) as Map)['requestBody'],
+            {
+              'action': 'set_preference',
+              'expenseId': 'series-1',
+              'category': 'groceries',
+            },
+          );
+          final remembered = await database.getCategoryPreferences(
+            userId: 'user_1',
+            householdId: null,
+          );
+          expect(remembered.single.label, 'ジムの会費');
+          expect(remembered.single.anchorKind, 'description');
+        } else {
+          expect(mutations, isEmpty);
+        }
+        // No category rule is written by either answer.
+        expect(
+          await database.getCategoryRemapPreferences(userId: 'user_1'),
+          isEmpty,
         );
-        expect(remembered.single.label, 'ジムの会費');
-        expect(remembered.single.anchorKind, 'description');
-      } else {
-        expect(mutations, isEmpty);
-      }
-      // No category rule is written by either answer.
-      expect(
-        await database.getCategoryRemapPreferences(userId: 'user_1'),
-        isEmpty,
-      );
-      await tester.pump(const Duration(seconds: 8));
-    });
+        await tester.pump(const Duration(seconds: 8));
+      },
+    );
   }
 }

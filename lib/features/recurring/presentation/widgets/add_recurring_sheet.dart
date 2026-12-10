@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -7,10 +8,12 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 
 import 'package:moneko/core/core.dart';
 import 'package:moneko/shared/widgets/moneko_tab_bar_view.dart';
+import 'package:moneko/shared/widgets/moneko_pill_tabs.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/home/presentation/widgets/remember_category_prompt.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
+import 'package:moneko/features/recurring/domain/recurring_classification.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
@@ -107,7 +110,9 @@ class _RecurringAccountOption {
 }
 
 class AddRecurringSheet extends HookConsumerWidget {
-  final String type; // 'expense' or 'income'
+  /// 'expense', 'income' or 'reminder'. A new reminder is an expense-type
+  /// series with the reminder flag; an existing item uses its own type.
+  final String type;
   final RecurringTransaction? existingTransaction; // For editing
   final MonekoSheetConfirmController? confirmController;
 
@@ -140,7 +145,9 @@ class AddRecurringSheet extends HookConsumerWidget {
     // changed it, so a stale editor cannot undo a conversion made elsewhere.
     final loadedIsReminder =
         existingTransaction?.recurrenceRule?.isReminder == true;
-    final isRecurringReminder = useState(loadedIsReminder);
+    final isRecurringReminder = useState(
+      existingTransaction == null ? type == 'reminder' : loadedIsReminder,
+    );
     final previousFinancialAmount = useRef(amountText);
     // Split, bank-detected and stopped schedules keep their type.
     final conversionAllowed =
@@ -188,6 +195,48 @@ class AddRecurringSheet extends HookConsumerWidget {
           ? '09:00:00'
           : null,
     );
+
+    // Bills & subscriptions, Income or Reminder. An existing series offers
+    // only what its persisted type and the conversion rules allow.
+    final kindOptions = recurringItemKindOptions(
+      existing: existingTransaction,
+      conversionAllowed: conversionAllowed,
+      frequency: selectedFrequency.value,
+    );
+    final currentKind = isRecurringReminder.value
+        ? RecurringItemKind.reminder
+        : isExpense
+        ? RecurringItemKind.bills
+        : RecurringItemKind.income;
+    void selectKind(RecurringItemKind kind) {
+      final toReminder = kind == RecurringItemKind.reminder;
+      if (toReminder != isRecurringReminder.value) {
+        if (toReminder) previousFinancialAmount.value = amountController.text;
+        amountController.text = toReminder
+            ? '0'
+            : previousFinancialAmount.value;
+        isRecurringReminder.value = toReminder;
+      }
+      // A new reminder is an expense-type series; an existing one keeps its
+      // persisted type.
+      final financialType = kind == RecurringItemKind.income
+          ? 'income'
+          : 'expense';
+      if ((!toReminder || !isEditing) && selectedType.value != financialType) {
+        selectedType.value = financialType;
+        selectedCategory.value = null;
+      }
+    }
+
+    final String? kindHint = !isEditing
+        ? (isRecurringReminder.value
+              ? context.l10n.recurringReminderCreateHint
+              : null)
+        : kindOptions.length > 1
+        ? context.l10n.recurringReminderConversionHint
+        : loadedIsReminder && !conversionAllowed
+        ? context.l10n.recurringReminderConversionUnavailable
+        : null;
 
     // Default currency:
     // - Edit: use the existing transaction's currency
@@ -1086,7 +1135,8 @@ class AddRecurringSheet extends HookConsumerWidget {
       };
       final rememberedType = selectedType.value;
       final container = ProviderScope.containerOf(context, listen: false);
-      final shouldOfferRememberCategory = editedSeries != null &&
+      final shouldOfferRememberCategory =
+          editedSeries != null &&
           rememberedCategory != null &&
           shouldOfferToRememberCategory(
             merchant: rememberedMerchant,
@@ -1112,7 +1162,8 @@ class AddRecurringSheet extends HookConsumerWidget {
           description: rememberedDescription,
           category: rememberedCategory!,
         );
-        if (toastContext.mounted) AppToast.success(toastContext, successMessage);
+        if (toastContext.mounted)
+          AppToast.success(toastContext, successMessage);
       }
 
       final rootNavigator = Navigator.of(context, rootNavigator: true);
@@ -2042,20 +2093,42 @@ class AddRecurringSheet extends HookConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          MonekoSegmentedControl(
+                          MonekoPillTabs(
+                            scrollable: false,
                             labels: [
-                              context.l10n.expenses,
-                              context.l10n.income,
+                              for (final kind in kindOptions)
+                                recurringItemKindLabel(context, kind),
                             ],
-                            selectedIndex: isExpense ? 0 : 1,
-                            height: 40,
-                            onValueChanged: (index) {
-                              final newType = index == 0 ? 'expense' : 'income';
-                              if (selectedType.value != newType) {
-                                selectedType.value = newType;
-                                selectedCategory.value = null;
-                              }
-                            },
+                            keys: [
+                              for (final kind in kindOptions)
+                                ValueKey('recurring-kind-${kind.name}'),
+                            ],
+                            selectedIndex: max(
+                              0,
+                              kindOptions.indexOf(currentKind),
+                            ),
+                            onSelected: (index) =>
+                                selectKind(kindOptions[index]),
+                            semanticLabel: context.l10n.recurringItemType,
+                          ),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            child: kindHint == null
+                                ? const SizedBox(
+                                    key: ValueKey('kind-hint-none'),
+                                    width: double.infinity,
+                                  )
+                                : Padding(
+                                    key: ValueKey(kindHint),
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: Text(
+                                      kindHint,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colorScheme.mutedForeground,
+                                      ),
+                                    ),
+                                  ),
                           ),
                           const SizedBox(height: 20),
                           if (isEditing && existingTransaction != null) ...[
@@ -2077,52 +2150,6 @@ class AddRecurringSheet extends HookConsumerWidget {
                                       ? null
                                       : handleEditAmount,
                                 ),
-                                if ((conversionAllowed &&
-                                        RecurrenceRule.lifecycleFrequencies
-                                            .contains(
-                                              selectedFrequency.value,
-                                            )) ||
-                                    isRecurringReminder.value)
-                                  Material(
-                                    type: MaterialType.transparency,
-                                    child: CheckboxListTile(
-                                      key: const ValueKey(
-                                        'recurring-reminder-toggle',
-                                      ),
-                                      title: Text(
-                                        context.l10n.recurringReminderToggle,
-                                      ),
-                                      subtitle: Text(
-                                        !conversionAllowed
-                                            ? context
-                                                  .l10n
-                                                  .recurringReminderConversionUnavailable
-                                            : isEditing
-                                            ? context
-                                                  .l10n
-                                                  .recurringReminderConversionHint
-                                            : context
-                                                  .l10n
-                                                  .recurringReminderCreateHint,
-                                      ),
-                                      value: isRecurringReminder.value,
-                                      onChanged: !conversionAllowed
-                                          ? null
-                                          : (value) {
-                                              final reminder = value == true;
-                                              if (reminder) {
-                                                previousFinancialAmount.value =
-                                                    amountController.text;
-                                              }
-                                              amountController.text = reminder
-                                                  ? '0'
-                                                  : previousFinancialAmount
-                                                        .value;
-                                              isRecurringReminder.value =
-                                                  reminder;
-                                            },
-                                    ),
-                                  ),
                                 _buildDivider(colorScheme),
                                 _buildDetailCard(
                                   colorScheme: colorScheme,
@@ -3169,6 +3196,13 @@ class _ReplaceScheduleConfirmation extends HookWidget {
     );
   }
 }
+
+String recurringItemKindLabel(BuildContext context, RecurringItemKind kind) =>
+    switch (kind) {
+      RecurringItemKind.bills => context.l10n.recurringBillsAndSubscriptions,
+      RecurringItemKind.income => context.l10n.income,
+      RecurringItemKind.reminder => context.l10n.recurringReminderLabel,
+    };
 
 Future<bool?> showAddRecurringSheet(
   BuildContext context, {
