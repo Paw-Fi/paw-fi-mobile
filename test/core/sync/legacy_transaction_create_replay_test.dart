@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -31,6 +32,44 @@ void main() {
         detectSessionInUri: false,
       ),
       httpClient: MockClient((request) async {
+        if (request.url.path.endsWith('/update-expense')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final updates = body['updates'] as Map<String, dynamic>;
+          final category = updates['category'];
+          final (status, response) = switch (category) {
+            'rejected' => (
+                400,
+                {
+                  'success': false,
+                  'code': 'VALIDATION_ERROR',
+                  'error': 'Invalid edit',
+                },
+              ),
+            'retry' => (503, {'success': false, 'code': 'SERVER_ERROR'}),
+            _ => (
+                200,
+                {
+                  'success': true,
+                  'data': {
+                    'id': body['expenseId'],
+                    'user_id': 'owner',
+                    'currency': 'PHP',
+                    'amount_cents': 800000,
+                    'category': category,
+                    'date': '2026-12-09',
+                    'created_at': '2026-12-09T04:06:51Z',
+                    'updated_at': '2026-12-09T04:08:00Z',
+                    'type': 'expense',
+                  },
+                },
+              ),
+          };
+          return http.Response(
+            jsonEncode(response),
+            status,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         if (!request.url.path.contains('/functions/v1/save-')) {
           return http.Response('[]', 200,
               headers: {'content-type': 'application/json'});
@@ -61,6 +100,61 @@ void main() {
       }),
     );
   });
+
+  for (final (category, expectedStatus, visibleCategory) in [
+    ('taxes', localMutationStatusSynced, 'taxes'),
+    ('rejected', localMutationStatusCancelled, 'savings'),
+    ('retry', localMutationStatusFailed, 'retry'),
+  ]) {
+    test('reconciles an ordinary category edit: $expectedStatus', () async {
+      final db = MonekoDatabase.inMemory();
+      addTearDown(db.close);
+      final original = ExpenseEntry(
+        id: 'existing-expense',
+        userId: 'owner',
+        amountCents: 800000,
+        currency: 'PHP',
+        date: DateTime(2026, 12, 9),
+        createdAt: DateTime.utc(2026, 12, 9, 4, 6, 51),
+        category: 'savings',
+        type: 'expense',
+      );
+      await db.upsertTransactions([original]);
+      await db.writeOptimisticTransactionUpdate(
+        originalEntry: original,
+        updatedEntry: original.copyWith(category: category),
+        clientMutationId: 'mobile:update',
+        payload: {
+          'userId': 'owner',
+          'expenseId': original.id,
+          'updates': {'category': category},
+        },
+      );
+      final container = ProviderContainer(
+        overrides: [
+          localDatabaseProvider.overrideWith((ref) async => db),
+          authProvider.overrideWith(_FixtureAuth.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      final coordinator = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await coordinator.drainOutbox();
+
+      expect((await db.getOutboxMutations()).single.status, expectedStatus);
+      expect(
+        (await db.getTransactionByIdOrClientRecordId(original.id))?.category,
+        visibleCategory,
+      );
+      final error = container.read(appMutationErrorProvider);
+      if (expectedStatus == localMutationStatusCancelled) {
+        expect(error?.feature, 'transaction_edit');
+      } else {
+        expect(error, isNull);
+      }
+    });
+  }
 
   for (final (type, editBeforeReplay, aiCapture) in [
     ('expense', false, false),

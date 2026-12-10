@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -715,32 +713,33 @@ class _EditTransactionBottomSheetState
         widget.field == EditField.currency && updates.containsKey('currency');
     final newCurrency = updates['currency'] as String?;
 
-    Navigator.pop(context);
-    AppToast.success(toastContext, '${_getLabel()} updated successfully');
+    final result =
+        await ref.read(transactionEditProvider.notifier).updateExpense(
+              widget.expenseId,
+              updates,
+              originalExpense: widget.expense,
+            );
+    if (!mounted || !toastContext.mounted) return;
 
-    unawaited(() async {
-      final success =
-          await ref.read(transactionEditProvider.notifier).updateExpense(
-                widget.expenseId,
-                updates,
-                originalExpense: widget.expense,
-              );
-
-      if (success) {
-        if (shouldShowCurrencyNotification && newCurrency != null) {
-          await _showCurrencyChangeNotification(newCurrency);
-        }
-        return;
-      }
-
+    if (result == TransactionEditResult.failed) {
       final error = ref.read(transactionEditProvider).error;
       final message = ErrorHandler.getUserFriendlyMessage(
         error,
         context: BackendErrorContext.updateExpense,
       );
-      if (!toastContext.mounted) return;
       AppToast.error(toastContext, message);
-    }());
+      return;
+    }
+
+    Navigator.pop(context);
+    if (result == TransactionEditResult.queued) {
+      AppToast.info(toastContext, toastContext.l10n.pending);
+    } else {
+      AppToast.success(toastContext, '${_getLabel()} updated successfully');
+      if (shouldShowCurrencyNotification && newCurrency != null) {
+        await _showCurrencyChangeNotification(newCurrency);
+      }
+    }
   }
 
   Future<void> _showCurrencyChangeNotification(String newCurrency) async {

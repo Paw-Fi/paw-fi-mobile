@@ -1514,6 +1514,135 @@ void main() {
       expect(mutations.single.status, localMutationStatusCancelled);
     });
 
+    test(
+      'an older feed response cannot revert a confirmed category edit',
+      () async {
+        final original = _entry(id: 'expense_1', userId: 'user_1').copyWith(
+          currency: 'PHP',
+          amountCents: 800000,
+          category: 'savings',
+          updatedAt: DateTime.utc(2026, 4, 6, 12),
+        );
+        final edit = original.copyWith(category: 'taxes');
+        const mutationId = 'mobile:category_edit';
+        await database.upsertTransactions([original]);
+        await database.writeOptimisticTransactionUpdate(
+          originalEntry: original,
+          updatedEntry: edit,
+          clientMutationId: mutationId,
+          payload: {
+            'expenseId': original.id,
+            'updates': {'category': 'taxes'},
+          },
+        );
+        await database.upsertTransactions([original]);
+        expect(
+          (await database.getTransactionByIdOrClientRecordId(
+            original.id,
+          ))
+              ?.category,
+          'taxes',
+        );
+
+        final confirmed = edit.copyWith(
+          updatedAt: DateTime.utc(2026, 4, 6, 12, 0, 0, 0, 1),
+        );
+        await database.markOptimisticTransactionUpdateSynced(
+          entry: confirmed,
+          clientMutationId: mutationId,
+        );
+        await database.upsertTransactions([original]);
+        expect(
+          (await database.getTransactionByIdOrClientRecordId(
+            original.id,
+          ))
+              ?.category,
+          'taxes',
+        );
+
+        await database.upsertTransactions([
+          confirmed.copyWith(
+            category: 'government fees',
+            updatedAt: DateTime.utc(2026, 4, 6, 12, 0, 1),
+          ),
+        ]);
+        expect(
+          (await database.getTransactionByIdOrClientRecordId(
+            original.id,
+          ))
+              ?.category,
+          'government fees',
+        );
+      },
+    );
+
+    for (final firstEditCommits in [false, true]) {
+      test(
+          'second rejected edit restores last confirmed value '
+          '(first edit committed: $firstEditCommits)', () async {
+        final original = _entry(
+          id: 'expense_1',
+          userId: 'user_1',
+        ).copyWith(category: 'savings');
+        final firstEdit = original.copyWith(category: 'taxes');
+        const firstId = 'mobile:first_edit';
+        const secondId = 'mobile:second_edit';
+        await database.upsertTransactions([original]);
+        await database.writeOptimisticTransactionUpdate(
+          originalEntry: original,
+          updatedEntry: firstEdit,
+          clientMutationId: firstId,
+          payload: const {},
+        );
+        final pendingFirst = (await database.getTransactionByIdOrClientRecordId(
+          original.id,
+        ))!;
+        await database.writeOptimisticTransactionUpdate(
+          originalEntry: pendingFirst,
+          updatedEntry: pendingFirst.copyWith(category: 'entertainment'),
+          clientMutationId: secondId,
+          payload: const {},
+        );
+
+        Future<void> reject(String id) async {
+          await database.markMutationCancelled(
+            clientMutationId: id,
+            error: 'Edit rejected',
+          );
+          await database.markTransactionMutationExhausted(
+            mutation: (await database.getOutboxMutations()).singleWhere(
+              (mutation) => mutation.clientMutationId == id,
+            ),
+          );
+        }
+
+        if (firstEditCommits) {
+          await database.markOptimisticTransactionUpdateSynced(
+            entry: firstEdit.copyWith(category: 'government fees'),
+            clientMutationId: firstId,
+          );
+        } else {
+          await reject(firstId);
+        }
+        expect(
+          (await database.getTransactionByIdOrClientRecordId(
+            original.id,
+          ))
+              ?.category,
+          'entertainment',
+        );
+
+        await reject(secondId);
+        expect(
+          (await database.getTransactionByIdOrClientRecordId(
+            original.id,
+          ))
+              ?.category,
+          firstEditCommits ? 'government fees' : 'savings',
+        );
+      });
+    }
+
     test('recurring occurrence updates make local summaries authoritative',
         () async {
       final original = _entry(

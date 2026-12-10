@@ -137,7 +137,7 @@ void main() {
         });
 
         final state = container.read(transactionEditProvider);
-        expect(result, isTrue);
+        expect(result, TransactionEditResult.saved);
         expect(state.error, isNull);
         expect(state.isLoading, isFalse);
         expect(analyticsNotifier?.loadedUserId, 'user-1');
@@ -211,7 +211,7 @@ void main() {
         });
 
         final state = container.read(transactionEditProvider);
-        expect(result, isTrue);
+        expect(result, TransactionEditResult.saved);
         expect(state.error, isNull);
         expect(state.isLoading, isFalse);
         expect(analyticsNotifier?.loadedUserId, 'user-1');
@@ -257,7 +257,7 @@ void main() {
       });
 
       final state = container.read(transactionEditProvider);
-      expect(result, isFalse);
+      expect(result, TransactionEditResult.failed);
       expect(state.error, isNotNull);
       expect(state.isLoading, isFalse);
       expect(analyticsNotifier?.loadedUserId, isNull);
@@ -295,7 +295,7 @@ void main() {
           .read(transactionEditProvider.notifier)
           .updateExpense('missing-expense', {'amount_cents': 1500});
 
-      expect(result, isFalse);
+      expect(result, TransactionEditResult.failed);
       verify(
         () => functionsClient.invoke(
           'update-expense',
@@ -346,7 +346,7 @@ void main() {
             .read(transactionEditProvider.notifier)
             .updateExpense('expense-1', {'category': 'groceries'});
 
-        expect(result, isTrue);
+        expect(result, TransactionEditResult.saved);
         expect(container.read(transactionEditProvider).isLoading, isFalse);
         expect(analyticsNotifier!.loadedUserId, 'user-1');
         expect(analyticsReload.isCompleted, isFalse);
@@ -416,7 +416,7 @@ void main() {
           'receipt_image_url': 'https://example.com/new.jpg',
         });
 
-        expect(result, isTrue);
+        expect(result, TransactionEditResult.saved);
         expect(
           container.read(analyticsProvider).allExpenses.single.receiptImageUrl,
           'https://example.com/new.jpg',
@@ -484,7 +484,7 @@ void main() {
         );
 
         responseCompleter.complete(successResponse);
-        expect(await updateFuture, isTrue);
+        expect(await updateFuture, TransactionEditResult.saved);
       },
     );
 
@@ -514,10 +514,11 @@ void main() {
         analyticsNotifier!.state =
             AnalyticsData(expenses: [original], allExpenses: [original]);
         expect(
-            await container
-                .read(transactionEditProvider.notifier)
-                .updateExpense(original.id, {'category': 'transfers'}),
-            isTrue);
+          await container
+              .read(transactionEditProvider.notifier)
+              .updateExpense(original.id, {'category': 'transfers'}),
+          TransactionEditResult.queued,
+        );
         final persisted = (await database.getRecentTransactions(
                 userId: 'user-1', householdId: null))
             .single;
@@ -589,7 +590,7 @@ void main() {
         householdId: null,
       );
 
-      expect(result, isTrue);
+      expect(result, TransactionEditResult.queued);
       expect(mutations.single.operation, 'update_transaction');
       expect(localRows.single.amountCents, 1500);
       verifyNever(
@@ -646,7 +647,7 @@ void main() {
           .single;
       final mutation = (await database.getOutboxMutations()).last;
       final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
-      expect(result, isTrue);
+      expect(result, TransactionEditResult.queued);
       expect(row.id, 'server_1');
       expect(row.amountCents, 1500);
       expect(payload['expenseId'], 'server_1');
@@ -697,7 +698,7 @@ void main() {
         userId: 'user-1',
         householdId: null,
       );
-      expect(result, isTrue);
+      expect(result, TransactionEditResult.queued);
       expect(rows.single.amountCents, 1500);
       verifyNever(
         () =>

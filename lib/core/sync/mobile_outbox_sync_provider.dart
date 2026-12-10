@@ -19,6 +19,7 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_cancellation_provider.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
     show widgetSyncVersionProvider;
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -511,24 +512,41 @@ Future<void> _dispatchMobileMutation(
       );
       return;
     case 'update_transaction':
+      final expenseId = payload['expenseId'] ?? mutation.entityId;
+      final updates =
+          _mapValue(payload['updates']) ?? const <String, dynamic>{};
       final responseBody = await _invokeMutationFunction('update-expense', {
         ..._metadataFromPayload(payload),
         'userId': payload['userId'],
-        'expenseId': payload['expenseId'] ?? mutation.entityId,
-        'updates': _mapValue(payload['updates']) ?? const <String, dynamic>{},
+        'expenseId': expenseId,
+        'updates': updates,
         'clientTimezoneOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
         ...?_mapValue(payload['extraBody']),
       });
       final savedPayload = _extractSavedEntryPayload(responseBody);
-      if (savedPayload == null) {
+      if (savedPayload == null || savedPayload['id'] != expenseId) {
         throw StateError(
-          'Transaction update sync succeeded without a saved transaction payload',
+          'Transaction update response did not identify the edited transaction',
         );
       }
+      final savedEntry = ExpenseEntry.fromJson(savedPayload);
       await database.markOptimisticTransactionUpdateSynced(
-        entry: ExpenseEntry.fromJson(savedPayload),
+        entry: savedEntry,
         clientMutationId: mutation.clientMutationId,
       );
+      final previousReceipt = _mapValue(
+        payload['originalEntry'],
+      )?['receipt_image_url'];
+      if (previousReceipt is String &&
+          updates['receipt_image_url'] is String &&
+          updates['receipt_image_url'] == savedEntry.receiptImageUrl &&
+          previousReceipt != savedEntry.receiptImageUrl) {
+        unawaited(
+          ref
+              .read(expenseSaveNotifierProvider.notifier)
+              .deleteReceiptImage(previousReceipt),
+        );
+      }
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
       return;
     case 'batch_update_transaction':
@@ -816,9 +834,11 @@ Future<void> _handleCancelledMobileMutation(
     _publishRecurringMutationSurfaces(ref);
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: mutation.clientMutationId,
-      feature: mutation.operation.contains('recurring')
-          ? 'recurring'
-          : 'transaction',
+      feature: switch (mutation.operation) {
+        'update_transaction' => transactionEditErrorFeature,
+        final operation when operation.contains('recurring') => 'recurring',
+        _ => 'transaction',
+      },
     );
     return;
   }
@@ -1029,6 +1049,17 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     if (isAiCapture && isTerminalAiCaptureStatus(error.status)) {
       throw NonRetryableLocalMutationException(
         details?['error']?.toString() ?? '$functionName failed',
+      );
+    }
+    if (functionName == 'update-expense' &&
+        const {400, 403, 404}.contains(error.status) &&
+        const {
+          'VALIDATION_ERROR',
+          'UNAUTHORIZED',
+          'NOT_FOUND',
+        }.contains(code)) {
+      throw NonRetryableLocalMutationException(
+        details?['error']?.toString() ?? 'Transaction edit rejected',
       );
     }
     if (!isRecurringOccurrenceMutation ||

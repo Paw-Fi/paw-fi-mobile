@@ -21,6 +21,67 @@ void main() {
     await database.close();
   });
 
+  test(
+    'a retrying edit blocks later edits to the same transaction only',
+    () async {
+      Future<void> queue(String mutationId, String expenseId) =>
+          database.enqueueMutation(
+            clientMutationId: mutationId,
+            entityType: 'transaction',
+            entityId: expenseId,
+            operation: 'update_transaction',
+            payload: {'expenseId': expenseId},
+          );
+
+      await queue('first', 'expense');
+      await queue('second', 'expense');
+      await queue('unrelated', 'other');
+      var now = DateTime.now().toUtc();
+      final attempted = <String>[];
+      final coordinator = SyncCoordinator(
+        database: database,
+        now: () => now,
+        dispatchMutation: (mutation) async {
+          attempted.add(mutation.clientMutationId);
+          if (attempted.length == 1) throw TimeoutException('network timeout');
+        },
+      );
+
+      await coordinator.drainOutbox();
+      expect(attempted, ['first', 'unrelated']);
+      final schedulable = await database.getSchedulableOutboxMutations();
+      expect(schedulable.single.clientMutationId, 'first');
+      now = schedulable.single.retryAfter!.add(const Duration(seconds: 1));
+
+      await coordinator.drainOutbox();
+      expect(attempted, ['first', 'unrelated', 'first', 'second']);
+    },
+  );
+
+  test(
+    'retryable transaction edit remains queued after the attempt limit',
+    () async {
+      await database.enqueueMutation(
+        clientMutationId: 'edit',
+        entityType: 'transaction',
+        entityId: 'expense',
+        operation: 'update_transaction',
+        payload: {'expenseId': 'expense'},
+      );
+      final coordinator = SyncCoordinator(
+        database: database,
+        maxAttempts: 1,
+        dispatchMutation: (_) async =>
+            throw TimeoutException('network timeout'),
+      );
+
+      await coordinator.drainOutbox();
+      final edit = (await database.getOutboxMutations()).single;
+      expect(edit.status, localMutationStatusFailed);
+      expect(edit.retryAfter, isNotNull);
+    },
+  );
+
   test('reset waits for admitted dispatch and fences queued writes on reopen',
       () async {
     final directory = await Directory.systemTemp.createTemp('reset-outbox-');

@@ -639,17 +639,16 @@ class MainShell extends HookConsumerWidget {
       if (next == null || previous?.id == next.id) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted) return;
-        AppToast.error(
-          context,
-          next.feature == 'recurring'
-              ? context.l10n.failedToSaveRecurringTransaction
-              : next.feature == 'pockets'
-              ? context.l10n.failedToUpdateBudget
-              : next.feature == categoryLearningErrorFeature
-              ? context.l10n.preferenceUpdateFailed
-              : context.l10n.errorLoadingData,
-        );
-        ref.read(appMutationErrorProvider.notifier).state = null;
+        AppToast.error(context, switch (next.feature) {
+          'recurring' => context.l10n.failedToSaveRecurringTransaction,
+          'pockets' => context.l10n.failedToUpdateBudget,
+          categoryLearningErrorFeature => context.l10n.preferenceUpdateFailed,
+          transactionEditErrorFeature => context.l10n.failedToUpdateExpense,
+          _ => context.l10n.errorLoadingData,
+        });
+        if (ref.read(appMutationErrorProvider)?.id == next.id) {
+          ref.read(appMutationErrorProvider.notifier).state = null;
+        }
       });
     });
     final warmedWalletsKeyRef = useRef<String?>(null);

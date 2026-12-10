@@ -1569,6 +1569,8 @@ class MonekoDatabase {
           preserveLocalPending: false,
         );
         _rebuildSummary(_SummaryKey.fromEntry(entry));
+      } else {
+        _rebaseNextTransactionUpdate(clientMutationId, entry);
       }
       _markMutationStatus(
         clientMutationId: clientMutationId,
@@ -1790,6 +1792,11 @@ class MonekoDatabase {
             for (final key in touched) {
               _rebuildSummary(key);
             }
+          } else if (mutation.operation == 'update_transaction') {
+            _rebaseNextTransactionUpdate(
+              mutation.clientMutationId,
+              originalEntry,
+            );
           }
           // A newer mutation owns the row; never mark or overwrite it.
           return;
@@ -1870,6 +1877,41 @@ class MonekoDatabase {
     );
     return rows.isNotEmpty &&
         rows.first['client_mutation_id']?.toString() == clientMutationId;
+  }
+
+  void _rebaseNextTransactionUpdate(
+    String settledMutationId,
+    ExpenseEntry confirmedEntry,
+  ) {
+    // The next edit may have captured the previous edit's unconfirmed row.
+    // Replace its rollback baseline without changing its requested update.
+    _db.execute(
+      '''
+      UPDATE local_mutation_outbox
+      SET payload_json = json_set(payload_json, '\$.originalEntry', json(?))
+      WHERE id = (
+        SELECT next.id
+        FROM local_mutation_outbox AS settled
+        JOIN local_mutation_outbox AS next
+          ON next.entity_type = settled.entity_type
+          AND next.entity_id = settled.entity_id
+          AND next.operation = settled.operation
+          AND next.id > settled.id
+        WHERE settled.client_mutation_id = ?
+          AND settled.entity_type = 'transaction'
+          AND settled.operation = 'update_transaction'
+          AND next.status IN (?, ?)
+        ORDER BY next.id
+        LIMIT 1
+      )
+    ''',
+      [
+        jsonEncode(confirmedEntry.toJson()),
+        settledMutationId,
+        localMutationStatusQueued,
+        localMutationStatusFailed,
+      ],
+    );
   }
 
   Future<bool> transactionMutationStillOwnsEntry({
@@ -4594,11 +4636,25 @@ class MonekoDatabase {
      ))
   ''';
 
+  static const _hasSettledEarlierTransactionUpdate = '''
+    (q.entity_type != 'transaction' OR q.operation != 'update_transaction'
+     OR NOT EXISTS (
+       SELECT 1 FROM local_mutation_outbox AS earlier
+       WHERE earlier.entity_type = q.entity_type
+         AND earlier.entity_id = q.entity_id
+         AND earlier.operation = q.operation
+         AND earlier.id < q.id
+         AND earlier.status IN ('$localMutationStatusQueued', '$localMutationStatusFailed',
+                                '$localMutationStatusSyncing')
+     ))
+  ''';
+
   Future<List<LocalMutationOutboxData>> getSchedulableOutboxMutations() async {
     final rows = _db.select('''
       SELECT q.* FROM local_mutation_outbox AS q
       WHERE q.status IN (?, ?, ?) AND $_hasResolvedCreate
         AND $_hasSettledPreferenceTransaction
+        AND $_hasSettledEarlierTransactionUpdate
       ORDER BY q.created_at, q.id
     ''', [
       localMutationStatusQueued,
@@ -4618,6 +4674,7 @@ class MonekoDatabase {
         AND (q.retry_after IS NULL OR q.retry_after <= ?)
         AND $_hasResolvedCreate
         AND $_hasSettledPreferenceTransaction
+        AND $_hasSettledEarlierTransactionUpdate
       ORDER BY q.created_at, q.id
       LIMIT 1
       ''',
@@ -5381,6 +5438,16 @@ class MonekoDatabase {
       return false;
     }
 
+    // The UTC suffix follows variable-width fractional seconds in Dart.
+    // Strip it so equal-millisecond timestamps compare at microsecond precision.
+    final remoteWrite =
+        preserveLocalPending && syncStatus == localSyncStatusSynced;
+    final remoteVersionGuard = remoteWrite
+        ? '''
+          WHERE excluded.updated_at IS NULL OR local_transactions.updated_at IS NULL
+            OR rtrim(excluded.updated_at, 'Z') >= rtrim(local_transactions.updated_at, 'Z')
+          '''
+        : '';
     _db.execute(
       '''
       INSERT INTO local_transactions (
@@ -5489,7 +5556,7 @@ class MonekoDatabase {
           local_transactions.idempotency_key
         ),
         sync_status = excluded.sync_status
-      ${preserveLocalPending && syncStatus == localSyncStatusSynced && entry.id.startsWith('transfer:') ? 'WHERE excluded.updated_at IS NULL OR local_transactions.updated_at IS NULL OR excluded.updated_at >= local_transactions.updated_at' : ''}
+      $remoteVersionGuard
       ''',
       [
         entry.id,
@@ -5548,11 +5615,12 @@ class MonekoDatabase {
         entry.categoryIconKey,
       ],
     );
+    if (remoteWrite &&
+        _db.select('SELECT changes() AS count').first['count'] == 0) {
+      return false;
+    }
     if (syncStatus == localSyncStatusSynced &&
         entry.id.startsWith('transfer:')) {
-      if (_db.select('SELECT changes() AS count').first['count'] == 0) {
-        return false;
-      }
       // A wallet-scoped feed returns one direction. Both rows describe the same
       // recorded clock; synchronize an already-cached, non-pending counterpart.
       final separator = entry.id.lastIndexOf(':');
@@ -5564,7 +5632,7 @@ class MonekoDatabase {
         UPDATE local_transactions
         SET date = ?, transfer_time = ?, updated_at = ?, local_updated_at = ?
         WHERE id = ? AND sync_status = ?
-          AND (? IS NULL OR updated_at IS NULL OR ? >= updated_at)
+          AND (? IS NULL OR updated_at IS NULL OR rtrim(?, 'Z') >= rtrim(updated_at, 'Z'))
       ''', [
         _dateOnly(entry.date),
         entry.transferTime,

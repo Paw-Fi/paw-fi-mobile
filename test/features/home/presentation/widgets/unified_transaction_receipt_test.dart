@@ -53,10 +53,10 @@ class _Edit extends TransactionEditNotifier {
 
   final patches = <Map<String, dynamic>>[];
   Map<String, dynamic>? requestOptions;
-  Completer<bool>? updateResult;
+  Completer<TransactionEditResult>? updateResult;
 
   @override
-  Future<bool> updateExpense(
+  Future<TransactionEditResult> updateExpense(
     String expenseId,
     Map<String, dynamic> updates, {
     Map<String, dynamic>? extraBody,
@@ -65,7 +65,9 @@ class _Edit extends TransactionEditNotifier {
   }) async {
     patches.add(Map.of(updates));
     requestOptions = extraBody;
-    return updateResult == null ? true : await updateResult!.future;
+    return updateResult == null
+        ? TransactionEditResult.saved
+        : await updateResult!.future;
   }
 }
 
@@ -135,6 +137,7 @@ void main() {
     WidgetTester tester, {
     MonekoDatabase? database,
     ExpenseEntry? edited,
+    bool useRealEditor = false,
   }) async {
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(
@@ -166,12 +169,15 @@ void main() {
         expenseSaveNotifierProvider.overrideWith(
           (ref) => save = _ReceiptSave(ref),
         ),
-        transactionEditProvider.overrideWith((ref) => edit = _Edit(ref)),
+        if (!useRealEditor)
+          transactionEditProvider.overrideWith((ref) => edit = _Edit(ref)),
       ],
     );
     addTearDown(container.dispose);
     save = container.read(expenseSaveNotifierProvider.notifier) as _ReceiptSave;
-    edit = container.read(transactionEditProvider.notifier) as _Edit;
+    if (!useRealEditor) {
+      edit = container.read(transactionEditProvider.notifier) as _Edit;
+    }
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -243,7 +249,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  Future<void> changeCategoryAndSave(WidgetTester tester) async {
+  Future<void> selectGroceries(WidgetTester tester) async {
     final category = find.text('Category');
     await tester.ensureVisible(category);
     await tester.tap(category);
@@ -252,10 +258,14 @@ void main() {
     await tester.ensureVisible(groceries);
     await tester.tap(groceries);
     await tester.pumpAndSettle();
-    edit.updateResult = Completer<bool>();
+  }
+
+  Future<void> changeCategoryAndSave(WidgetTester tester) async {
+    await selectGroceries(tester);
+    edit.updateResult = Completer<TransactionEditResult>();
     await saveSheet(tester);
     expect(edit.patches.single['category'], 'groceries');
-    edit.updateResult!.complete(true);
+    edit.updateResult!.complete(TransactionEditResult.saved);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
   }
@@ -352,6 +362,29 @@ void main() {
     expect(await database.getOutboxMutations(), isEmpty);
     await tester.pump(const Duration(seconds: 8));
     expect(sheetClosed, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('queued category edit closes without claiming server success', (
+    tester,
+  ) async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    await openSheet(tester, database: database, useRealEditor: true);
+    await selectGroceries(tester);
+    await saveSheet(tester);
+    await tester.pumpAndSettle();
+
+    final mutation = (await database.getOutboxMutations()).single;
+    expect(mutation.status, localMutationStatusQueued);
+    expect(
+      (jsonDecode(mutation.payloadJson) as Map)['updates']['category'],
+      'groceries',
+    );
+    expect(sheetClosed, isTrue);
+    expect(find.text('Expense updated successfully'), findsNothing);
+    expect(find.text('Pending'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 8));
     await tester.pumpWidget(const SizedBox());
   });
 

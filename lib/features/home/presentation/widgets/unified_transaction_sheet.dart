@@ -4689,9 +4689,9 @@ class _UnifiedTransactionSheetV2State
           );
         }
 
-        // Call update API (this already handles provider refresh internally)
-        final success =
-            await ref.read(transactionEditProvider.notifier).updateExpense(
+        final result = await ref
+            .read(transactionEditProvider.notifier)
+            .updateExpense(
                   widget.existingExpense!.id,
                   updates,
                   extraBody: extraBody,
@@ -4705,8 +4705,9 @@ class _UnifiedTransactionSheetV2State
           return;
         }
 
-        if (success) {
-          if (replacedReceiptImageUrl != null) {
+        if (result != TransactionEditResult.failed) {
+          if (result == TransactionEditResult.saved &&
+              replacedReceiptImageUrl != null) {
             // Receipt cleanup is maintenance after the new URL is committed. A
             // slow storage request must not keep the successful edit blocked.
             unawaited(ref
@@ -4715,9 +4716,7 @@ class _UnifiedTransactionSheetV2State
                 .catchError((Object error) {}));
           }
 
-          // TransactionEditNotifier has already applied the authoritative row
-          // and scheduled all broad provider/cache reconciliation. Do not run a
-          // second blocking refresh from the sheet.
+          // The edit is already visible locally. Sync may still be pending.
           closeDialog();
 
           if (!mounted ||
@@ -4754,11 +4753,15 @@ class _UnifiedTransactionSheetV2State
           }
           Navigator.of(context).pop(true);
 
-          AppToast.success(
-            toastContext,
-            context.l10n.expenseUpdatedSuccessfully,
-            duration: const Duration(seconds: 4),
-          );
+          if (result == TransactionEditResult.queued) {
+            AppToast.info(toastContext, toastContext.l10n.pending);
+          } else {
+            AppToast.success(
+              toastContext,
+              toastContext.l10n.expenseUpdatedSuccessfully,
+              duration: const Duration(seconds: 4),
+            );
+          }
         } else {
           rollbackOptimisticSplitMutation();
           if (uploadedReplacementReceiptImageUrl != null) {

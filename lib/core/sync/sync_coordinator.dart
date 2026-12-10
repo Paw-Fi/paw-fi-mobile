@@ -135,8 +135,9 @@ class SyncCoordinator {
         final nextAttempt = mutation.attemptCount + 1;
         // Offline and transient failures of these writes stay queued instead
         // of being cancelled after a fixed number of attempts.
-        final retryableCreate = ((mutation.entityType == 'transaction' &&
-                    mutation.operation == 'create') ||
+        final retryableWrite = ((mutation.entityType == 'transaction' &&
+                    (mutation.operation == 'create' ||
+                        mutation.operation == 'update_transaction')) ||
                 _isCategoryLearningMutation(mutation)) &&
             ErrorHandler.isRetryable(error);
         if (error is NonRetryableLocalMutationException ||
@@ -144,7 +145,7 @@ class SyncCoordinator {
                 !_isDurableRecurringOccurrenceMutation(mutation) &&
                 !_isDurableAiCaptureTransaction(mutation) &&
                 mutation.entityType != 'ai_input' &&
-                !retryableCreate &&
+                !retryableWrite &&
                 mutation.operation != 'save_pockets_month' &&
                 mutation.operation != 'assign_pocket_category' &&
                 nextAttempt >= maxAttempts)) {

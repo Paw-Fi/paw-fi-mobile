@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+const transactionEditErrorFeature = 'transaction_edit';
+
 @immutable
 class AppMutationErrorEvent {
   const AppMutationErrorEvent({

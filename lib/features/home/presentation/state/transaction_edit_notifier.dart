@@ -34,6 +34,8 @@ final activeTransactionCreateSyncIdsProvider = StateProvider<Set<String>>(
   (ref) => const <String>{},
 );
 
+enum TransactionEditResult { queued, saved, failed }
+
 /// Manages transaction editing with optimistic UI updates and automatic rollback on error
 class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
   final Ref ref;
@@ -59,8 +61,8 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
   }
 
   /// Update an expense field with optimistic UI update
-  /// Returns true on success, false on failure
-  Future<bool> updateExpense(
+  /// Distinguishes durable local acceptance from a confirmed server save.
+  Future<TransactionEditResult> updateExpense(
     String expenseId,
     Map<String, dynamic> updates, {
     Map<String, dynamic>? extraBody,
@@ -190,7 +192,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           clearOptimisticUpdate: true,
           clearError: true,
         );
-        return true;
+        return TransactionEditResult.queued;
       }
 
       // ═══════════════════════════════════════════════════════════════
@@ -352,7 +354,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         affectedHouseholdIds: affectedHouseholdIds,
       ));
 
-      return true;
+      return TransactionEditResult.saved;
     } catch (e) {
       // 6. Error: Rollback optimistic update
       if (backendCommitted) {
@@ -368,17 +370,17 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           clearOptimisticUpdate: true,
           clearError: true,
         );
-        return true;
+        return TransactionEditResult.saved;
       }
 
-      if (localDatabase != null && _shouldKeepQueuedLocalMutation(e)) {
+      if (wroteLocalUpdate && _shouldKeepQueuedLocalMutation(e)) {
         ref.read(walletActionsProvider).refreshAccountData();
         state = state.copyWith(
           isLoading: false,
           clearOptimisticUpdate: true,
           clearError: true,
         );
-        return true;
+        return TransactionEditResult.queued;
       }
 
       try {
@@ -429,7 +431,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         clearOptimisticUpdate: true,
       );
 
-      return false;
+      return TransactionEditResult.failed;
     }
   }
 
