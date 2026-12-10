@@ -3126,6 +3126,21 @@ struct MonekoAppShortcutsProvider: AppShortcutsProvider {
 
   func setupFlutterChannels(binaryMessenger: FlutterBinaryMessenger) {
     aiAnalysisBackgroundBridge = AiAnalysisBackgroundBridge(messenger: binaryMessenger)
+    FlutterMethodChannel(name: "moneko/expense_haptics", binaryMessenger: binaryMessenger)
+      .setMethodCallHandler { call, result in
+        let feedback: UINotificationFeedbackGenerator.FeedbackType
+        switch call.method {
+        case "success": feedback = .success
+        case "warning": feedback = .warning
+        default:
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        if UIApplication.shared.applicationState == .active {
+          UINotificationFeedbackGenerator().notificationOccurred(feedback)
+        }
+        result(nil)
+      }
     let roundedFontChannel = FlutterMethodChannel(
       name: "moneko/rounded_font", binaryMessenger: binaryMessenger
     )

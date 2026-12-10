@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,7 @@ import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+import 'package:moneko/features/home/presentation/providers/expense_activity_provider.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
@@ -90,37 +93,84 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the active Home capture replaces the plus with progress',
-      (tester) async {
-    final container = ProviderContainer(overrides: [
-      authProvider.overrideWith(_TestAuth.new),
-      pendingAiInputsProvider('owner').overrideWith((ref) => Stream.value([])),
-    ]);
-    addTearDown(container.dispose);
-    const scope = (userId: 'owner', onboarding: false);
-    final motion = container.read(aiLogMotionProvider(scope).notifier);
-    final owner = Object();
-    motion.state = (owner: owner, phase: AiLogPhase.working);
-    await pumpFab(tester, container);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    final workingLabel = find.text('Analyzing expense...');
-    expect(workingLabel, findsNothing);
-    expect(find.byIcon(Icons.add), findsNothing);
+  testWidgets(
+    'five pending submissions leave the FAB available and stationary',
+    (tester) async {
+      final events = StreamController<Map<String, ExpenseActivity>>();
+      addTearDown(events.close);
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          expenseActivityProvider('owner').overrideWith((ref) => events.stream),
+        ],
+      );
+      addTearDown(container.dispose);
+      const scope = (userId: 'owner', onboarding: false);
+      final motion = container.read(aiLogMotionProvider(scope).notifier);
+      final owner = Object();
+      motion.state = (owner: owner, phase: AiLogPhase.working);
+      await pumpFab(tester, container);
+      final plus = find.byIcon(Icons.add);
+      final original = tester.getCenter(plus);
+      for (var count = 1; count <= 5; count++) {
+        events.add({
+          for (var index = 0; index < count; index++)
+            '$index': (
+              status: ExpenseActivityStatus.analyzing,
+              source: ExpenseActivitySource.text,
+              title: 'Coffee $index',
+              space: null,
+              saved: 0,
+              amount: null,
+              currency: null,
+              showConfirmation: false,
+            ),
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('Processing $count'), findsOneWidget);
+        expect(tester.getCenter(plus), original);
+        await tester.tap(plus);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(manual.hitTestable(), findsOneWidget);
+        await tester.tap(plus);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      await tester.tap(find.text('Processing 5'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Expense activity'), findsOneWidget);
+      events.add({
+        '4': (
+          status: ExpenseActivityStatus.added,
+          source: ExpenseActivitySource.text,
+          title: 'Coffee 4',
+          space: null,
+          saved: 1,
+          amount: 25,
+          currency: 'JPY',
+          showConfirmation: true,
+        ),
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Expense activity'), findsOneWidget);
+      expect(find.textContaining('1 added'), findsWidgets);
+      events.add({});
+      await tester.pumpAndSettle();
+      expect(find.text('All caught up'), findsOneWidget);
+      await tester.tap(find.text('Add another expense'));
+      await tester.pumpAndSettle();
+      expect(find.text('Expense activity'), findsNothing);
+      expect(manual.hitTestable(), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
-    motion.state = (owner: owner, phase: AiLogPhase.receipt);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.byType(CircularProgressIndicator).hitTestable(), findsNothing);
-
-    motion.state = null;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.byIcon(Icons.add).hitTestable(), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-  });
-
-  testWidgets('an open menu follows a relaid out slide transition',
-      (tester) async {
+  testWidgets('an open menu follows a relaid out slide transition', (
+    tester,
+  ) async {
     final container = idleContainer();
     addTearDown(container.dispose);
     final moveAnchor = ValueNotifier(false);

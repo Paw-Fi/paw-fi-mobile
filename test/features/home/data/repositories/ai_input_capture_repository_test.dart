@@ -160,6 +160,69 @@ void main() {
   });
 
   test(
+    'activity separates local handoff, out-of-order receipts and rejection',
+    () async {
+      final inputs = await Future.wait(
+        List.generate(5, (i) => capture({'text': '支出 $i'})),
+      );
+      final since = DateTime.now().subtract(const Duration(minutes: 1));
+      expect(database.readAiExpenseActivity('owner', since), hasLength(5));
+      expect(database.readAiExpenseActivity('other', since), isEmpty);
+
+      for (final (index, input) in inputs.indexed) {
+        await database.enqueueMutation(
+          clientMutationId: 'activity-child-$index',
+          entityType: 'transaction',
+          entityId: 'expense-$index',
+          operation: 'create',
+          payload: {
+            'aiCaptureId': input.id,
+            'requestBody': {'userId': 'owner'},
+            'transaction': {'amount': 25, 'currency': 'JPY'},
+          },
+        );
+        await database.markMutationSynced(input.mutation.clientMutationId);
+      }
+      expect(
+        database
+            .readAiExpenseActivity('owner', since)
+            .every((row) => row.pending == 1 && row.saved == 0),
+        isTrue,
+      );
+      final child = (await database.getOutboxMutations()).singleWhere(
+        (row) => row.clientMutationId == 'activity-child-4',
+      );
+      final acknowledgement = database.outboxAttemptChanges.first;
+      expect(
+        await database.markMutationSyncedIfPayloadMatches(
+          clientMutationId: child.clientMutationId,
+          expectedPayloadJson: child.payloadJson,
+        ),
+        isTrue,
+      );
+      await acknowledgement;
+      await database.markMutationSynced('activity-child-1');
+      await database.markMutationCancelled(
+        clientMutationId: 'activity-child-3',
+        error: 'Rejected',
+      );
+
+      final rows = {
+        for (final row in database.readAiExpenseActivity('owner', since))
+          row.capture.entityId: row,
+      };
+      expect(rows[inputs[4].id]!.saved, 1);
+      expect(rows[inputs[1].id]!.saved, 1);
+      expect(rows[inputs[0].id]!.pending, 1);
+      expect(rows[inputs[3].id]!.failed, 1);
+      database.dismissSettledAiExpenseActivity('other', inputs[3].id);
+      expect(database.readAiExpenseActivity('owner', since), hasLength(5));
+      database.dismissSettledAiExpenseActivity('owner', inputs[3].id);
+      expect(database.readAiExpenseActivity('owner', since), hasLength(4));
+    },
+  );
+
+  test(
     'invalid media leaves neither a capture nor partially written files',
     () async {
       await expectLater(

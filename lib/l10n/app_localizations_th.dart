@@ -11265,4 +11265,77 @@ class AppLocalizationsTh extends AppLocalizations {
   String createSpaceSeatCountLastKnown(Object status) {
     return '$status (ข้อมูลล่าสุดที่ทราบ)';
   }
+
+  @override
+  String get expenseActivityTitle => 'สถานะการบันทึกรายจ่าย';
+
+  @override
+  String expenseActivityProcessing(Object count) {
+    return 'กำลังประมวลผล $count รายการ';
+  }
+
+  @override
+  String expenseActivityAttention(num count) {
+    return '$count รายการต้องตรวจสอบ';
+  }
+
+  @override
+  String expenseActivityAdded(num count) {
+    return 'เพิ่มแล้ว $count รายการ';
+  }
+
+  @override
+  String get expenseActivityCaughtUp => 'เรียบร้อยทั้งหมดแล้ว';
+
+  @override
+  String get expenseActivityAddAnother => 'เพิ่มรายจ่ายอีก';
+
+  @override
+  String get expenseActivityReceipt => 'รูปใบเสร็จ';
+
+  @override
+  String get expenseActivityVoice => 'บันทึกรายจ่ายด้วยเสียง';
+
+  @override
+  String get expenseActivityQueued => 'รอประมวลผล';
+
+  @override
+  String get expenseActivitySaveFailed => 'บันทึกไม่สำเร็จ';
+
+  @override
+  String createSpaceSharePlusWithMembers(Object limit) {
+    return 'สมาชิก Plus เพียงแพ็กเกจเดียว ใช้ได้ทั้งคุณและสมาชิกที่เข้าเงื่อนไขอีกสูงสุด $limit คน เมื่อเข้าร่วมพื้นที่ สมาชิกจะได้รับสิทธิ์ Plus ของคุณโดยอัตโนมัติ';
+  }
+
+  @override
+  String get createSpaceJoinOnOwnPlan => 'แม้สิทธิ์การแชร์จะเต็มแล้ว คนอื่นก็ยังเข้าร่วมได้ด้วยแพ็กเกจของตัวเอง';
+
+  @override
+  String get createSpacePrivateSubtitle => 'จัดการเงินของคุณเอง';
+
+  @override
+  String get createSpaceSharedSubtitle => 'จัดการเงินร่วมกัน';
+
+  @override
+  String get createSpaceAutoSplitSubtitle => 'แบ่งรายจ่ายใหม่โดยอัตโนมัติ';
+
+  @override
+  String get createSpaceSharePlusTitle => 'แชร์สิทธิ์ Plus ของคุณ';
+
+  @override
+  String get createSpaceSharePlusSummary => 'แพ็กเกจเดียว ใช้ได้หลายคน';
+
+  @override
+  String createSpaceSharePlusLimit(num limit) {
+    return 'แพ็กเกจเดียว แชร์ได้อีกสูงสุด $limit คน';
+  }
+
+  @override
+  String get createSpaceSeatsAvailable => 'สิทธิ์การแชร์ที่เหลือ';
+
+  @override
+  String get createSpaceSeatsFull => 'ใช้สิทธิ์การแชร์ครบแล้ว';
+
+  @override
+  String get createSpacePlusSharingHelp => 'สมาชิกที่เข้าเงื่อนไขจะได้รับสิทธิ์ Plus ที่คุณใช้งานอยู่โดยอัตโนมัติเมื่อเข้าร่วมพื้นที่ แม้สิทธิ์การแชร์จะเต็มแล้ว คนอื่นก็ยังเข้าร่วมได้ด้วยแพ็กเกจของตัวเอง';
 }

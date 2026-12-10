@@ -549,8 +549,8 @@ class MonekoDatabase {
 
   Stream<void> get aiInputChanges => _aiInputChanges.stream;
 
-  /// Emits when a queued write records another failed attempt. Only sync-state
-  /// indicators observe it; no transaction data changes.
+  /// Emits for failed attempts and AI child acknowledgements that change sync
+  /// indicators without changing transaction data.
   Stream<void> get outboxAttemptChanges => _outboxAttemptChanges.stream;
 
   /// Emits after a committed local transaction change. Consumers use this to
@@ -609,6 +609,80 @@ class MonekoDatabase {
       [localMutationStatusSynced, localMutationStatusCancelled, userId],
     );
     return rows.map(_mutationFromRow).toList(growable: false);
+  }
+
+  /// Read capture and child receipts in one SQLite snapshot. A synced capture
+  /// means it was handed off locally, not that any transaction was saved.
+  List<
+    ({
+      LocalMutationOutboxData capture,
+      int pending,
+      int saved,
+      int failed,
+      DateTime? lastChildUpdate,
+      String? transactionJson,
+    })
+  >
+  readAiExpenseActivity(String userId, DateTime recentSince) {
+    final rows = _db.select(
+      '''
+      WITH children AS (
+        SELECT json_extract(payload_json, '\$.aiCaptureId') AS capture_id,
+          SUM(status NOT IN ('synced', 'cancelled')) AS pending,
+          SUM(status = 'synced') AS saved,
+          SUM(status = 'cancelled') AS failed,
+          MAX(updated_at) AS last_update,
+          MAX(CASE WHEN status = 'synced'
+            THEN json_extract(payload_json, '\$.transaction') END) AS transaction_json
+        FROM local_mutation_outbox
+        WHERE entity_type = 'transaction' AND operation = 'create'
+          AND json_valid(payload_json)
+          AND json_extract(payload_json, '\$.aiCaptureId') IS NOT NULL
+          AND json_extract(payload_json, '\$.requestBody.userId') = ?
+        GROUP BY capture_id
+      )
+      SELECT source.*, child.pending, child.saved, child.failed,
+        child.last_update, child.transaction_json
+      FROM local_mutation_outbox source
+      LEFT JOIN children child ON child.capture_id = source.entity_id
+      WHERE source.entity_type = 'ai_input' AND source.operation = 'analyze_ai_input'
+        AND source.status != 'cancelled' AND json_valid(source.payload_json)
+        AND json_extract(source.payload_json, '\$.userId') = ?
+        AND COALESCE(json_extract(source.payload_json, '\$.isOnboarding'), 0) = 0
+        AND COALESCE(json_extract(source.payload_json, '\$.activityDismissed'), 0) = 0
+        AND (source.status != 'synced' OR child.pending > 0 OR child.failed > 0
+          OR child.last_update >= ?)
+      ORDER BY source.created_at DESC
+      ''',
+      [userId, userId, _instant(recentSince)],
+    );
+    return [
+      for (final row in rows)
+        (
+          capture: _mutationFromRow(row),
+          pending: (row['pending'] as int?) ?? 0,
+          saved: (row['saved'] as int?) ?? 0,
+          failed: (row['failed'] as int?) ?? 0,
+          lastChildUpdate: DateTime.tryParse(
+            row['last_update'] as String? ?? '',
+          ),
+          transactionJson: row['transaction_json'] as String?,
+        ),
+    ];
+  }
+
+  void dismissSettledAiExpenseActivity(String userId, String captureId) {
+    _db.execute(
+      '''
+      UPDATE local_mutation_outbox
+      SET payload_json = json_set(payload_json, '\$.activityDismissed', 1)
+      WHERE entity_type = 'ai_input' AND operation = 'analyze_ai_input'
+        AND status = 'synced' AND entity_id = ? AND json_valid(payload_json)
+        AND json_extract(payload_json, '\$.userId') = ?
+      ''',
+      [captureId, userId],
+    );
+    if (_lastStatementChangedRow()) _aiInputChanges.add(null);
   }
 
   Future<bool> holdAiInputForForeground(
@@ -5379,7 +5453,7 @@ class MonekoDatabase {
     required String clientMutationId,
     required String expectedPayloadJson,
   }) async {
-    return _markMutationStatusIfPayloadMatches(
+    final changed = _markMutationStatusIfPayloadMatches(
       clientMutationId: clientMutationId,
       expectedPayloadJson: expectedPayloadJson,
       status: localMutationStatusSynced,
@@ -5389,6 +5463,10 @@ class MonekoDatabase {
         localMutationStatusSyncing,
       ],
     );
+    if (changed && expectedPayloadJson.contains('"aiCaptureId"')) {
+      _outboxAttemptChanges.add(null);
+    }
+    return changed;
   }
 
   Future<void> markMutationFailed({

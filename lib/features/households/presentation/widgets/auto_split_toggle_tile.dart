@@ -10,67 +10,81 @@ class AutoSplitToggleTile extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.compact = false,
   });
 
   final bool value;
   final ValueChanged<bool> onChanged;
   final bool enabled;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
+    final description = compact
+        ? l10n.createSpaceAutoSplitSubtitle
+        : (value ? l10n.autoSplitDescriptionOn : l10n.autoSplitDescriptionOff);
+    final supportingText = Text(
+      description,
+      style: TextStyle(
+        fontSize: compact ? 12 : 13,
+        height: 1.4,
+        color: colorScheme.mutedForeground,
+      ),
+    );
 
     return Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: InkWell(
         onTap: enabled ? () => onChanged(!value) : null,
-        borderRadius: BorderRadius.circular(24),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.l10n.autoSplit,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.foreground,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeInOut,
-                      child: Text(
-                        value
-                            ? context.l10n.autoSplitDescriptionOn
-                            : context.l10n.autoSplitDescriptionOff,
+        borderRadius: BorderRadius.circular(compact ? 8 : 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: compact
+                ? const EdgeInsets.only(top: 8, bottom: 16)
+                : const EdgeInsets.all(16),
+            child: Row(
+              crossAxisAlignment: compact
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.autoSplit,
                         style: TextStyle(
-                          fontSize: 13,
-                          height: 1.4,
-                          fontWeight: FontWeight.w400,
-                          color: colorScheme.mutedForeground,
+                          fontSize: compact ? 14 : 16,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.foreground,
+                          letterSpacing: -0.3,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      if (MediaQuery.disableAnimationsOf(context))
+                        supportingText
+                      else
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeInOut,
+                          child: supportingText,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: AdaptiveSwitch(
-                  value: value,
-                  onChanged: enabled ? onChanged : null,
+                const SizedBox(width: 12),
+                Padding(
+                  padding: EdgeInsets.only(top: compact ? 0 : 4),
+                  child: AdaptiveSwitch(
+                    value: value,
+                    onChanged: enabled ? onChanged : null,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

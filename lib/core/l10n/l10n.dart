@@ -13,6 +13,20 @@ extension L10nX on BuildContext {
   }
 }
 
+extension ExpenseActivityL10n on AppLocalizations {
+  String get expenseActivityTitle => 'Expense activity';
+  String expenseActivityProcessing(int count) => 'Processing $count';
+  String expenseActivityAttention(int count) =>
+      count == 1 ? '1 needs attention' : '$count need attention';
+  String expenseActivityAdded(int count) => '$count added';
+  String get expenseActivityCaughtUp => 'All caught up';
+  String get expenseActivityAddAnother => 'Add another expense';
+  String get expenseActivityReceipt => 'Receipt photo';
+  String get expenseActivityVoice => 'Voice expense';
+  String get expenseActivityQueued => 'Queued';
+  String get expenseActivitySaveFailed => 'Unable to save';
+}
+
 /// English fallback until the reset strings are exported.
 extension FinancialResetL10n on AppLocalizations {
   String get resetWaiting =>
@@ -367,6 +381,29 @@ extension PocketCarryL10n on AppLocalizations {
 
 /// English fallback until the Space creation strings are exported.
 extension CreateSpaceL10nX on AppLocalizations {
+  String get createSpacePrivateSubtitle =>
+      'Manage money on your own';
+  String get createSpaceSharedSubtitle =>
+      'Manage money together';
+  String get createSpaceAutoSplitSubtitle =>
+      'Automatically split new expenses';
+  String get createSpaceSharePlusTitle =>
+      'Share your Plus';
+  String get createSpaceSharePlusSummary =>
+      'One subscription for multiple members';
+  String createSpaceSharePlusLimit(String limit) =>
+      'One subscription, up to $limit others';
+  String get createSpaceSeatsAvailable =>
+      'Seats available';
+  String get createSpaceSeatsFull =>
+      'All seats filled';
+  String get createSpacePlusSharingHelp =>
+      'Eligible members who join automatically share your active Plus subscription. When all shared seats are occupied, additional members can still join using their own plan.';
+  String createSpaceSharePlusWithMembers(String limit) =>
+      'One Plus subscription covers you and up to $limit eligible members. '
+      'They share your Plus automatically when they join.';
+  String get createSpaceJoinOnOwnPlan =>
+      'When the shared seats are full, others can still join on their own plan.';
   String get createSpaceTypeHelp =>
       'Private Spaces are just for you. In Shared Spaces, members can view and add transactions.';
   String get createSpaceSharedHelp =>

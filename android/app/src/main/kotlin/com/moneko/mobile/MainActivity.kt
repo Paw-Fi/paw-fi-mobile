@@ -2,7 +2,9 @@ package com.moneko.mobile
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -53,6 +55,21 @@ class MainActivity : FlutterFragmentActivity() {
         // The process-owned engine already registered plugins in its constructor.
         AiAnalysisBackgroundBridge.register(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "moneko/expense_haptics")
+            .setMethodCallHandler { call, result ->
+                val feedback = when (call.method) {
+                    "success" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        HapticFeedbackConstants.CONFIRM
+                    } else HapticFeedbackConstants.VIRTUAL_KEY
+                    "warning" -> HapticFeedbackConstants.KEYBOARD_TAP
+                    else -> {
+                        result.notImplemented()
+                        return@setMethodCallHandler
+                    }
+                }
+                if (hasWindowFocus()) window.decorView.performHapticFeedback(feedback)
+                result.success(null)
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "moneko/widgets")
             .setMethodCallHandler { call, result ->
                 val data = HomeWidgetPlugin.getData(applicationContext)
@@ -92,6 +109,8 @@ class MainActivity : FlutterFragmentActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         configuredEngine = null
         AiAnalysisBackgroundBridge.detach(applicationContext)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "moneko/expense_haptics")
+            .setMethodCallHandler(null)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "moneko/widgets")
             .setMethodCallHandler(null)
         // Capture callbacks, the startup latch and Dart's session owner outlive this host.

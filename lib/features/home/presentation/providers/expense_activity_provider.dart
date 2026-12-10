@@ -1,0 +1,167 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+
+enum ExpenseActivityStatus {
+  queued,
+  analyzing,
+  saving,
+  offline,
+  review,
+  retry,
+  rejected,
+  added,
+}
+
+enum ExpenseActivitySource { text, receipt, audio, file }
+
+typedef ExpenseActivity = ({
+  ExpenseActivityStatus status,
+  ExpenseActivitySource source,
+  String? title,
+  String? space,
+  int saved,
+  double? amount,
+  String? currency,
+  bool showConfirmation,
+});
+
+bool needsExpenseAttention(ExpenseActivityStatus status) => switch (status) {
+  ExpenseActivityStatus.review ||
+  ExpenseActivityStatus.retry ||
+  ExpenseActivityStatus.rejected => true,
+  _ => false,
+};
+
+final expenseActivityProvider = StreamProvider.autoDispose
+    .family<Map<String, ExpenseActivity>, String>((ref, userId) async* {
+      final database = (await ref.watch(
+        aiInputCaptureRepositoryProvider.future,
+      )).database;
+      final resume = ref.watch(aiInputResumeControllerProvider);
+      yield* Stream.multi((events) {
+        Timer? expiry;
+        void refresh() {
+          expiry?.cancel();
+          final now = DateTime.now();
+          const recent = Duration(seconds: 45);
+          const confirmation = Duration(seconds: 3);
+          DateTime? nextExpiry;
+          void expireAt(DateTime time) {
+            if (time.isAfter(now) &&
+                (nextExpiry == null || time.isBefore(nextExpiry!))) {
+              nextExpiry = time;
+            }
+          }
+
+          try {
+            final offline =
+                ref.read(networkReachabilityProvider).valueOrNull == false;
+            final activity = <String, ExpenseActivity>{};
+            for (final row in database.readAiExpenseActivity(
+              userId,
+              now.subtract(recent),
+            )) {
+              final capture = AiInputCapture(row.capture);
+              final payload = capture.payload;
+              final complete =
+                  row.capture.status == localMutationStatusSynced &&
+                  row.pending == 0;
+              final status = complete
+                  ? (row.failed > 0
+                        ? ExpenseActivityStatus.rejected
+                        : ExpenseActivityStatus.added)
+                  : payload['requiresAnalysisRetry'] == true ||
+                        payload['analysisError'] != null
+                  ? ExpenseActivityStatus.retry
+                  : payload['question'] != null || payload['clockIssue'] != null
+                  ? ExpenseActivityStatus.review
+                  : offline
+                  ? ExpenseActivityStatus.offline
+                  : row.pending > 0 || capture.readyResponse != null
+                  ? ExpenseActivityStatus.saving
+                  : resume.activeId == capture.id
+                  ? ExpenseActivityStatus.analyzing
+                  : ExpenseActivityStatus.queued;
+              final updated = row.lastChildUpdate;
+              if (status == ExpenseActivityStatus.added) {
+                if (row.saved == 0 ||
+                    updated == null ||
+                    !updated.add(recent).isAfter(now))
+                  continue;
+                expireAt(updated.add(recent));
+                expireAt(updated.add(confirmation));
+              }
+              final transaction = row.transactionJson == null
+                  ? null
+                  : jsonDecode(row.transactionJson!) as Map?;
+              final attachments = payload['localAttachments'];
+              final firstFile = attachments is List && attachments.isNotEmpty
+                  ? attachments.first
+                  : null;
+              final title =
+                  _displayText(transaction?['merchant']) ??
+                  _displayText(transaction?['description']) ??
+                  _displayText(capture.body['text']) ??
+                  (firstFile is Map
+                      ? _displayText(firstFile['filename'])
+                      : null);
+              final target = payload['target'];
+              activity[capture.id] = (
+                status: status,
+                source: payload['localImagePath'] != null
+                    ? ExpenseActivitySource.receipt
+                    : payload['localAudioPath'] != null
+                    ? ExpenseActivitySource.audio
+                    : firstFile != null
+                    ? ExpenseActivitySource.file
+                    : ExpenseActivitySource.text,
+                title: title,
+                space: target is Map
+                    ? _displayText(target['spaceLabel'])
+                    : null,
+                saved: row.saved,
+                amount: row.saved == 1
+                    ? (transaction?['amount'] as num?)?.toDouble()
+                    : null,
+                currency: transaction?['currency'] as String?,
+                showConfirmation:
+                    status == ExpenseActivityStatus.added &&
+                    updated!.add(confirmation).isAfter(now),
+              );
+            }
+            events.add(activity);
+            if (nextExpiry != null)
+              expiry = Timer(nextExpiry!.difference(now), refresh);
+          } catch (error, stack) {
+            events.addError(error, stack);
+          }
+        }
+
+        final subscriptions = [
+          database.aiInputChanges.listen((_) => refresh()),
+          database.transactionChanges.listen((_) => refresh()),
+          database.outboxAttemptChanges.listen((_) => refresh()),
+        ];
+        final network = ref.listen(
+          networkReachabilityProvider,
+          (_, __) => refresh(),
+        );
+        events.onCancel = () async {
+          expiry?.cancel();
+          network.close();
+          for (final subscription in subscriptions) {
+            await subscription.cancel();
+          }
+        };
+        refresh();
+      });
+    });
+
+String? _displayText(Object? value) =>
+    value is String && value.trim().isNotEmpty ? value.trim() : null;

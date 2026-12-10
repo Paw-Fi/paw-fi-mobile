@@ -187,20 +187,27 @@ class _CreateSpacePageState extends ConsumerState<CreateSpacePage> {
                           SpaceVisibilitySelectorCard(
                             isSharedSpace: _isSharedSpace,
                             enabled: !isLoading,
-                            showDescriptions: true,
+                            forCreation: true,
                             onChanged: _handleSpaceVisibilityChanged,
-                            sharedDetails: _SharedSpaceDisclosure(
+                            sharedSettings: _SharedSpaceDisclosure(
                               visible: _isSharedSpace,
+                              child: AutoSplitToggleTile(
+                                compact: true,
+                                value: _autoSplitEnabled,
+                                enabled: !isLoading,
+                                onChanged: _handleAutoSplitToggle,
+                              ),
+                            ),
+                          ),
+                          _SharedSpaceDisclosure(
+                            visible: _isSharedSpace,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 14, 12, 0),
                               child: _SharedSubscriptionDetails(
                                 userId: currentUserId,
                               ),
                             ),
                           ),
-
-                          if (_isSharedSpace) ...[
-                            const SizedBox(height: 20),
-                            _buildAutoSplitCard(isLoading),
-                          ],
                         ],
                       ),
                     ),
@@ -213,34 +220,6 @@ class _CreateSpacePageState extends ConsumerState<CreateSpacePage> {
         ),
       ),
     ));
-  }
-
-  Widget _buildAutoSplitCard(bool isLoading) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          decoration: BoxDecoration(
-            color: colorScheme.cardSurface,
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: [
-              BoxShadow(
-                color: colorScheme.shadow.withValues(alpha: 0.04),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: AutoSplitToggleTile(
-            value: _autoSplitEnabled,
-            enabled: !isLoading,
-            onChanged: _handleAutoSplitToggle,
-          ),
-        ),
-      ],
-    );
   }
 
   Widget _buildBottomBar(ColorScheme colorScheme, bool isLoading) {
@@ -521,6 +500,7 @@ class _SharedSubscriptionDetails extends ConsumerStatefulWidget {
 class _SharedSubscriptionDetailsState
     extends ConsumerState<_SharedSubscriptionDetails> {
   late final AppLifecycleListener _lifecycle;
+  final _sharingHelp = GlobalKey<TooltipState>();
 
   @override
   void initState() {
@@ -554,77 +534,165 @@ class _SharedSubscriptionDetailsState
     final seats = seatRead?.valueOrNull;
     final isLoading = seats == null && seatRead?.isLoading == true;
     final remaining = seats?.remaining;
-    final String status;
-    if (remaining != null) {
-      final count = formatCount(remaining);
-      final label = remaining == 1
-          ? l10n.createSpaceSeatRemaining(count)
-          : l10n.createSpaceSeatsRemaining(count);
-      status = seatRead?.hasError == true
-          ? l10n.createSpaceSeatCountLastKnown(label)
-          : label;
-    } else {
-      status = seats == null
+    final seatCount = seats != null && remaining != null
+        ? '${formatCount(remaining)}/${formatCount(seats.limit)}'
+        : null;
+    final availability = switch (remaining) {
+      null => seats == null
           ? l10n.createSpaceSeatCountUnavailable
-          : l10n.createSpaceSeatSharingRequiresPlus;
-    }
+          : l10n.createSpaceSeatSharingRequiresPlus,
+      0 => l10n.createSpaceSeatsFull,
+      _ => l10n.createSpaceSeatsAvailable,
+    };
+    final availabilityLabel = seatCount != null && seatRead?.hasError == true
+        ? l10n.createSpaceSeatCountLastKnown(availability)
+        : availability;
     final captionStyle = theme.textTheme.bodySmall?.copyWith(
       color: colors.mutedForeground,
+      height: 1.35,
     );
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Divider(height: 1, color: colors.border),
-          const SizedBox(height: 9),
-          Text(
-            l10n.createSpaceOneSubscription,
-            style: captionStyle?.copyWith(
-              color: colors.foreground,
-              fontWeight: FontWeight.w700,
+    final sharing = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                l10n.createSpaceSharePlusTitle,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: colors.foreground,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            l10n.createSpaceSharingAllowance(formatCount(seats?.limit ?? 5)),
-            style: captionStyle,
-          ),
-          const SizedBox(height: 5),
-          Semantics(
-            liveRegion: true,
-            child: isLoading
-                ? Semantics(
-                    label: l10n.loading,
-                    child: SizedBox(
-                      height: MediaQuery.textScalerOf(context).scale(16),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Container(
-                          width: 94,
-                          height: MediaQuery.textScalerOf(context).scale(10),
-                          decoration: BoxDecoration(
-                            color: colors.skeletonBase,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-                : Text(
-                    status,
-                    style: remaining == null
-                        ? captionStyle
-                        : captionStyle?.copyWith(
-                            color: colors.foreground,
-                            fontWeight: FontWeight.w700,
-                          ),
+            Material(
+              type: MaterialType.transparency,
+              child: Tooltip(
+                key: _sharingHelp,
+                message: l10n.createSpacePlusSharingHelp,
+                triggerMode: TooltipTriggerMode.manual,
+                constraints: const BoxConstraints(maxWidth: 280),
+                preferBelow: false,
+                child: IconButton(
+                  onPressed: () => _sharingHelp.currentState?.ensureTooltipVisible(),
+                  alignment: AlignmentDirectional.centerStart,
+                  padding: const EdgeInsetsDirectional.only(start: 6),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 48,
+                    height: 48,
                   ),
-          ),
-          AsyncRefreshStrip(
-            isRefreshing: seats != null && seatRead?.isRefreshing == true,
-          ),
+                  icon: const Icon(Icons.info_outline_rounded, size: 17),
+                  color: colors.mutedForeground,
+                ),
+              ),
+            ),
+          ],
+        ),
+        Text(
+          seats == null
+              ? l10n.createSpaceSharePlusSummary
+              : l10n.createSpaceSharePlusLimit(formatCount(seats.limit)),
+          style: captionStyle,
+        ),
+      ],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final stack = constraints.maxWidth < 224 ||
+                MediaQuery.textScalerOf(context).scale(14) > 21;
+            final counter = Semantics(
+              liveRegion: true,
+              child: isLoading
+                  ? _SeatCountSkeleton(
+                      label: l10n.loading,
+                      alignment: stack
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.end,
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: stack
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.end,
+                      children: [
+                        if (seatCount != null)
+                          Text(
+                            seatCount,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              color: colors.foreground,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.5,
+                            ),
+                          ),
+                        Text(
+                          availabilityLabel,
+                          textAlign: stack ? TextAlign.start : TextAlign.end,
+                          style: captionStyle,
+                        ),
+                      ],
+                    ),
+            );
+
+            if (stack) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [sharing, const SizedBox(height: 12), counter],
+              );
+            }
+
+            return Row(
+              children: [
+                Expanded(child: sharing),
+                const SizedBox(width: 16),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.38,
+                  ),
+                  child: counter,
+                ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 6),
+        AsyncRefreshStrip(
+          isRefreshing: seats != null && seatRead?.isRefreshing == true,
+        ),
+      ],
+    );
+  }
+}
+
+class _SeatCountSkeleton extends StatelessWidget {
+  const _SeatCountSkeleton({required this.label, required this.alignment});
+
+  final String label;
+  final CrossAxisAlignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final decoration = BoxDecoration(
+      color: colors.skeletonBase,
+      borderRadius: BorderRadius.circular(4),
+    );
+
+    return Semantics(
+      label: label,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: alignment,
+        children: [
+          Container(width: 44, height: textScaler.scale(26), decoration: decoration),
+          const SizedBox(height: 5),
+          Container(width: 78, height: textScaler.scale(12), decoration: decoration),
         ],
       ),
     );

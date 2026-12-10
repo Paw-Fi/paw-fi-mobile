@@ -224,6 +224,7 @@ class AiInputResumeController {
   bool _disposed = false;
   bool get isDisposed => _disposed;
   bool get isActive => _activeId != null;
+  String? get activeId => _activeId;
 
   bool tryStart(String id) {
     if (_disposed || _activeId != null || !_attempted.add(id)) return false;

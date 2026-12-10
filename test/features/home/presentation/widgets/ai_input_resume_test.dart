@@ -64,106 +64,131 @@ class _Biometrics implements AppLockBiometricService {
 
 class _PausedDrainer extends MobileOutboxDrainer {
   _PausedDrainer()
-      : super(() async => throw StateError('network disabled in fixture'));
+    : super(() async => throw StateError('network disabled in fixture'));
   @override
   Future<int> drain({int maxMutations = 20}) async => 0;
 }
 
-Map<String, dynamic> _item(String currency, String? wallet,
-        {bool income = false}) =>
-    {
-      'type': income ? 'income' : 'expense',
-      'amount': income ? 20 : 50,
-      'category': income ? 'salary' : 'food',
-      'currency': currency,
-      'date': '2026-10-03',
-      'description': income ? '給料' : '小商店で買い物',
-      'merchant': '小商店',
-      'merchant_id': 'merchant-id',
-      'merchant_structured_name': '小商店',
-      'breakdown': ['一品'],
-      if (!income) 'transactionTime': '18:30:00',
-      if (income) 'isRecurring': true,
-      if (income)
-        'recurrence_rule': {
-          'frequency': 'monthly',
-          'anchor_date': '2026-10-03',
-          'interval': 1
-        },
-      'destination': {
-        'householdId': null,
-        'isPortfolio': false,
-        'accountId': wallet,
-        'accountCurrency': wallet == null ? null : currency,
-        'spaceLabel': 'Personal'
-      },
-    };
+Map<String, dynamic> _item(
+  String currency,
+  String? wallet, {
+  bool income = false,
+}) => {
+  'type': income ? 'income' : 'expense',
+  'amount': income ? 20 : 50,
+  'category': income ? 'salary' : 'food',
+  'currency': currency,
+  'date': '2026-10-03',
+  'description': income ? '給料' : '小商店で買い物',
+  'merchant': '小商店',
+  'merchant_id': 'merchant-id',
+  'merchant_structured_name': '小商店',
+  'breakdown': ['一品'],
+  if (!income) 'transactionTime': '18:30:00',
+  if (income) 'isRecurring': true,
+  if (income)
+    'recurrence_rule': {
+      'frequency': 'monthly',
+      'anchor_date': '2026-10-03',
+      'interval': 1,
+    },
+  'destination': {
+    'householdId': null,
+    'isPortfolio': false,
+    'accountId': wallet,
+    'accountCurrency': wallet == null ? null : currency,
+    'spaceLabel': 'Personal',
+  },
+};
 
 void main() {
   late Future<http.Response> Function(http.Request) requestHandler;
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
-        url: 'http://localhost',
-        anonKey: 'anon',
-        authOptions: const FlutterAuthClientOptions(
-            localStorage: EmptyLocalStorage(), detectSessionInUri: false),
-        httpClient: MockClient((request) => requestHandler(request)));
+      url: 'http://localhost',
+      anonKey: 'anon',
+      authOptions: const FlutterAuthClientOptions(
+        localStorage: EmptyLocalStorage(),
+        detectSessionInUri: false,
+      ),
+      httpClient: MockClient((request) => requestHandler(request)),
+    );
   });
 
-  testWidgets('receipt expands from the FAB and collapses after nine seconds',
-      (tester) async {
-    final container = ProviderContainer(overrides: [
-      authProvider.overrideWith(_Auth.new),
-      appLockControllerProvider.overrideWith((ref) => AppLockController(
-          userId: 'owner',
-          repository: AppLockRepository(store: _Store()),
-          hasher: AppLockPasscodeHasher(),
-          biometricService: _Biometrics(),
-          isEnabledFlagSet: false,
-          setEnabledFlag: (_) async {})),
-    ]);
-    addTearDown(container.dispose);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: SizedBox()),
-      ),
-    ));
-    var removals = 0;
-    showAiTransactionReceipt(tester.element(find.byType(Scaffold)),
-        actorId: 'owner',
-        anchor: const Rect.fromLTWH(728, 448, 56, 56),
-        onRemoved: () => removals++,
-        items: [
-          (
-            entry: ExpenseEntry(
-              id: 'receipt-fixture',
-              date: DateTime(2026, 12, 2),
-              createdAt: DateTime(2026, 12, 2),
-              amountCents: 500,
-              currency: 'USD',
-            ),
-            space: 'Personal',
+  testWidgets('receipt expands from the FAB and collapses after nine seconds', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_Auth.new),
+        appLockControllerProvider.overrideWith(
+          (ref) => AppLockController(
+            userId: 'owner',
+            repository: AppLockRepository(store: _Store()),
+            hasher: AppLockPasscodeHasher(),
+            biometricService: _Biometrics(),
+            isEnabledFlagSet: false,
+            setEnabledFlag: (_) async {},
           ),
-        ]);
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: SizedBox()),
+        ),
+      ),
+    );
+    var removals = 0;
+    showAiTransactionReceipt(
+      tester.element(find.byType(Scaffold)),
+      actorId: 'owner',
+      anchor: const Rect.fromLTWH(728, 448, 56, 56),
+      onRemoved: () => removals++,
+      items: [
+        (
+          entry: ExpenseEntry(
+            id: 'receipt-fixture',
+            date: DateTime(2026, 12, 2),
+            createdAt: DateTime(2026, 12, 2),
+            amountCents: 500,
+            currency: 'USD',
+          ),
+          space: 'Personal',
+        ),
+      ],
+    );
 
     final icon = find.byType(MerchantLogo);
     final fade = find.ancestor(of: icon, matching: find.byType(FadeTransition));
-    final slide =
-        find.ancestor(of: icon, matching: find.byType(SlideTransition));
-    final scale =
-        find.ancestor(of: icon, matching: find.byType(ScaleTransition));
+    final slide = find.ancestor(
+      of: icon,
+      matching: find.byType(SlideTransition),
+    );
+    final scale = find.ancestor(
+      of: icon,
+      matching: find.byType(ScaleTransition),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.widget<FadeTransition>(fade.first).opacity.value,
-        inExclusiveRange(0, 1));
-    expect(tester.widget<SlideTransition>(slide.first).position.value.dy,
-        greaterThan(0));
-    expect(tester.widget<ScaleTransition>(scale.first).scale.value,
-        inExclusiveRange(56 / 480, 1));
+    expect(
+      tester.widget<FadeTransition>(fade.first).opacity.value,
+      inExclusiveRange(0, 1),
+    );
+    expect(
+      tester.widget<SlideTransition>(slide.first).position.value.dy,
+      greaterThan(0),
+    );
+    expect(
+      tester.widget<ScaleTransition>(scale.first).scale.value,
+      inExclusiveRange(56 / 480, 1),
+    );
     await tester.pump(const Duration(milliseconds: 181));
     expect(tester.widget<FadeTransition>(fade.first).opacity.value, 1);
     await tester.pump(const Duration(milliseconds: 8500));
@@ -171,10 +196,14 @@ void main() {
     expect(tester.widget<FadeTransition>(fade.first).opacity.value, 1);
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.widget<FadeTransition>(fade.first).opacity.value,
-        inExclusiveRange(0, 1));
-    expect(tester.widget<SlideTransition>(slide.first).position.value.dy,
-        greaterThan(0));
+    expect(
+      tester.widget<FadeTransition>(fade.first).opacity.value,
+      inExclusiveRange(0, 1),
+    );
+    expect(
+      tester.widget<SlideTransition>(slide.first).position.value.dy,
+      greaterThan(0),
+    );
     await tester.pump(const Duration(milliseconds: 150));
     await tester.pump();
     expect(icon, findsNothing);
@@ -184,101 +213,131 @@ void main() {
   for (final source in ['png', 'pdf', 'csv', 'xls', 'xlsx', 'onboarding']) {
     final ext = source == 'onboarding' ? 'csv' : source;
     testWidgets(
-        '$source enters the real Home durable capture path while offline',
-        (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final preferences = await SharedPreferences.getInstance();
-      await SharedPreferencesAiProcessingConsentRepository(() => preferences)
-          .setConsent('owner', true);
-      final root = Directory.systemTemp.createTempSync('moneko-shared-input-');
-      final database = MonekoDatabase.inMemory();
-      final repository =
-          AiInputCaptureRepository(database, directory: () async => root);
-      final sourceFile = File('${root.path}/旅行.$ext')
-        ..writeAsBytesSync([1, 2, 3, 4]);
-      var requests = 0;
-      requestHandler = (_) async {
-        requests++;
-        return http.Response('{}', 500);
-      };
-      final container = ProviderContainer(overrides: [
-        authProvider.overrideWith(_Auth.new),
-        sharedPreferencesProvider.overrideWithValue(preferences),
-        appUserContactProvider.overrideWithValue(null),
-        householdScopeProvider.overrideWithValue(const HouseholdScope(
-          viewMode: ViewMode.personal,
-          selected: SelectedHouseholdState(),
-          portfolioHouseholdIds: {},
-        )),
-        userHouseholdsProvider('owner')
-            .overrideWith((ref) => UserHouseholdsNotifier(
-                  ref.read(householdRepositoryProvider),
-                  'owner',
-                  ref,
-                  initialHouseholds: [],
-                )),
-        walletsByHouseholdIdProvider(null).overrideWith((ref) async => []),
-        localDatabaseProvider.overrideWith((ref) async => database),
-        aiInputCaptureRepositoryProvider
-            .overrideWith((ref) async => repository),
-        networkReachabilityProvider.overrideWith((ref) => Stream.value(false)),
-        mobileOutboxDrainerProvider.overrideWith((ref) => _PausedDrainer()),
-        appLockControllerProvider.overrideWith((ref) => AppLockController(
-              userId: 'owner',
-              repository: AppLockRepository(store: _Store()),
-              hasher: AppLockPasscodeHasher(),
-              biometricService: _Biometrics(),
-              isEnabledFlagSet: false,
-              setEnabledFlag: (_) async {},
-            )),
-      ]);
-      addTearDown(() async {
-        container.dispose();
-        await database.close();
-        root.deleteSync(recursive: true);
-      });
-      late BuildContext mountedContext;
-      late WidgetRef mountedRef;
-      await tester.pumpWidget(UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Consumer(builder: (context, ref, _) {
-              mountedContext = context;
-              mountedRef = ref;
-              ref.watch(networkReachabilityProvider);
-              return const Scaffold(body: SizedBox());
-            }),
-          )));
-      await tester.pump();
-      if (source == 'onboarding') {
-        await tester.runAsync(() => handleAiDocumentInput(
-            mountedContext, mountedRef,
-            bytes: sourceFile.readAsBytesSync(), filename: '旅行.csv'));
-      } else {
-        await tester.runAsync(() => handleSharedAiInputFiles(
-            mountedContext, mountedRef,
-            files: [AiSharedInputFile(path: sourceFile.path)]));
-      }
-      await tester.pump();
-      final captures = await repository.pending('owner');
-      expect(captures, hasLength(1));
-      expect(captures.single.payload['isOnboarding'], source == 'onboarding');
-      final body =
-          await tester.runAsync(() => repository.requestBody(captures.single));
-      expect(body!.containsKey('accountId'), isTrue);
-      expect(body['accountId'], isNull);
-      if (ext == 'png') {
-        expect(body['image'], {
-          'data': base64Encode([1, 2, 3, 4]),
-          'contentType': 'image/png'
+      '$source enters the real Home durable capture path while offline',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        await SharedPreferencesAiProcessingConsentRepository(
+          () => preferences,
+        ).setConsent('owner', true);
+        final root = Directory.systemTemp.createTempSync(
+          'moneko-shared-input-',
+        );
+        final database = MonekoDatabase.inMemory();
+        final repository = AiInputCaptureRepository(
+          database,
+          directory: () async => root,
+        );
+        final sourceFile = File('${root.path}/旅行.$ext')
+          ..writeAsBytesSync([1, 2, 3, 4]);
+        var requests = 0;
+        requestHandler = (_) async {
+          requests++;
+          return http.Response('{}', 500);
+        };
+        final container = ProviderContainer(
+          overrides: [
+            authProvider.overrideWith(_Auth.new),
+            sharedPreferencesProvider.overrideWithValue(preferences),
+            appUserContactProvider.overrideWithValue(null),
+            householdScopeProvider.overrideWithValue(
+              const HouseholdScope(
+                viewMode: ViewMode.personal,
+                selected: SelectedHouseholdState(),
+                portfolioHouseholdIds: {},
+              ),
+            ),
+            userHouseholdsProvider('owner').overrideWith(
+              (ref) => UserHouseholdsNotifier(
+                ref.read(householdRepositoryProvider),
+                'owner',
+                ref,
+                initialHouseholds: [],
+              ),
+            ),
+            walletsByHouseholdIdProvider(null).overrideWith((ref) async => []),
+            localDatabaseProvider.overrideWith((ref) async => database),
+            aiInputCaptureRepositoryProvider.overrideWith(
+              (ref) async => repository,
+            ),
+            networkReachabilityProvider.overrideWith(
+              (ref) => Stream.value(false),
+            ),
+            mobileOutboxDrainerProvider.overrideWith((ref) => _PausedDrainer()),
+            appLockControllerProvider.overrideWith(
+              (ref) => AppLockController(
+                userId: 'owner',
+                repository: AppLockRepository(store: _Store()),
+                hasher: AppLockPasscodeHasher(),
+                biometricService: _Biometrics(),
+                isEnabledFlagSet: false,
+                setEnabledFlag: (_) async {},
+              ),
+            ),
+          ],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+          root.deleteSync(recursive: true);
         });
-      } else {
-        final attachment = (body['attachments'] as List).single as Map;
-        expect(attachment['data'], base64Encode([1, 2, 3, 4]));
-        expect(attachment['filename'], '旅行.$ext');
-        expect(
+        late BuildContext mountedContext;
+        late WidgetRef mountedRef;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Consumer(
+                builder: (context, ref, _) {
+                  mountedContext = context;
+                  mountedRef = ref;
+                  ref.watch(networkReachabilityProvider);
+                  return const Scaffold(body: SizedBox());
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        if (source == 'onboarding') {
+          await tester.runAsync(
+            () => handleAiDocumentInput(
+              mountedContext,
+              mountedRef,
+              bytes: sourceFile.readAsBytesSync(),
+              filename: '旅行.csv',
+            ),
+          );
+        } else {
+          await tester.runAsync(
+            () => handleSharedAiInputFiles(
+              mountedContext,
+              mountedRef,
+              files: [AiSharedInputFile(path: sourceFile.path)],
+            ),
+          );
+        }
+        await tester.pump();
+        final captures = await repository.pending('owner');
+        expect(captures, hasLength(1));
+        expect(captures.single.payload['isOnboarding'], source == 'onboarding');
+        final body = await tester.runAsync(
+          () => repository.requestBody(captures.single),
+        );
+        expect(body!.containsKey('accountId'), isTrue);
+        expect(body['accountId'], isNull);
+        if (ext == 'png') {
+          expect(body['image'], {
+            'data': base64Encode([1, 2, 3, 4]),
+            'contentType': 'image/png',
+          });
+        } else {
+          final attachment = (body['attachments'] as List).single as Map;
+          expect(attachment['data'], base64Encode([1, 2, 3, 4]));
+          expect(attachment['filename'], '旅行.$ext');
+          expect(
             attachment['contentType'],
             {
               'pdf': 'application/pdf',
@@ -286,17 +345,22 @@ void main() {
               'xls': 'application/vnd.ms-excel',
               'xlsx':
                   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            }[ext]);
-      }
-      expect(requests, 0);
-      expect(
+            }[ext],
+          );
+        }
+        expect(requests, 0);
+        expect(
           await database.getRecentTransactions(
-              userId: 'owner', householdId: null),
-          isEmpty);
-      expect(tester.takeException(), isNull);
-      await tester.pump(const Duration(seconds: 8));
-      await tester.pumpWidget(const SizedBox());
-    });
+            userId: 'owner',
+            householdId: null,
+          ),
+          isEmpty,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 8));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   }
 
   for (final scenario in [
@@ -315,9 +379,10 @@ void main() {
     'receipt-owner-change',
     'no-consent',
     'revoked-consent',
-    'receipt-consent-revoked'
+    'receipt-consent-revoked',
   ]) {
-    final cancel = scenario == 'cancel' ||
+    final cancel =
+        scenario == 'cancel' ||
         scenario == 'receipt-cancel' ||
         scenario == 'clarification-cancel' ||
         scenario == 'retryable-retry' ||
@@ -333,13 +398,14 @@ void main() {
     // ErrorHandler currently normalizes the safe backend message's casing.
     const displayedAnalysisError =
         "We couldn't check the transaction details. Please try again.";
-    testWidgets(
-        'resumed analysis $scenario preserves durable capture ownership',
-        (tester) async {
+    testWidgets('resumed analysis $scenario preserves durable capture ownership', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({});
       final preferences = await SharedPreferences.getInstance();
-      final consentRepository =
-          SharedPreferencesAiProcessingConsentRepository(() => preferences);
+      final consentRepository = SharedPreferencesAiProcessingConsentRepository(
+        () => preferences,
+      );
       if (scenario != 'no-consent') {
         await consentRepository.setConsent('owner', true);
       }
@@ -351,125 +417,152 @@ void main() {
           scenario == 'receipt-cancel' || scenario == 'clarification-cancel';
       var database = reopenAfterCancel || retrySucceeds
           ? MonekoDatabase.fromExistingDatabaseForTesting(
-              sqlite.sqlite3.open('${root.path}/capture.sqlite'))
+              sqlite.sqlite3.open('${root.path}/capture.sqlite'),
+            )
           : MonekoDatabase.inMemory();
-      var repository =
-          AiInputCaptureRepository(database, directory: () async => root);
-      final capture = (await tester
-          .runAsync(() => repository.capture(userId: 'owner', body: {
-                'userId': 'owner',
-                if (isReceipt) 'accountId': 'selected-wallet',
-                if (isReceipt)
-                  'image': {'data': 'cmVjZWlwdA==', 'contentType': 'image/png'}
-                else if (scenario == 'file-stream-failure')
-                  'attachments': [
-                    {
-                      'data': base64Encode([1, 2, 3]),
-                      'contentType': 'text/csv',
-                      'filename': '交易.csv',
-                    }
-                  ]
-                else
-                  'text': '買い物５０円',
-              }, target: {
-                'accountType': 'personal',
-                if (isReceipt) 'accountId': 'selected-wallet',
-                if (isReceipt) 'accountCurrency': 'JPY'
-              })))!;
+      var repository = AiInputCaptureRepository(
+        database,
+        directory: () async => root,
+      );
+      final capture = (await tester.runAsync(
+        () => repository.capture(
+          userId: 'owner',
+          body: {
+            'userId': 'owner',
+            if (isReceipt) 'accountId': 'selected-wallet',
+            if (isReceipt)
+              'image': {'data': 'cmVjZWlwdA==', 'contentType': 'image/png'}
+            else if (scenario == 'file-stream-failure')
+              'attachments': [
+                {
+                  'data': base64Encode([1, 2, 3]),
+                  'contentType': 'text/csv',
+                  'filename': '交易.csv',
+                },
+              ]
+            else
+              'text': '買い物５０円',
+          },
+          target: {
+            'accountType': 'personal',
+            if (isReceipt) 'accountId': 'selected-wallet',
+            if (isReceipt) 'accountCurrency': 'JPY',
+          },
+        ),
+      ))!;
       if (retrySucceeds) {
         await database.upsertTransactions([
           ExpenseEntry(
-              id: 'previous',
-              userId: 'owner',
-              date: DateTime(2026, 10, 1),
-              createdAt: DateTime.utc(2026, 10, 1),
-              amountCents: 1200,
-              currency: 'JPY',
-              type: 'expense',
-              category: 'food'),
+            id: 'previous',
+            userId: 'owner',
+            date: DateTime(2026, 10, 1),
+            createdAt: DateTime.utc(2026, 10, 1),
+            amountCents: 1200,
+            currency: 'JPY',
+            type: 'expense',
+            category: 'food',
+          ),
         ]);
       }
       var requests = 0;
       requestHandler = (request) async {
         if (retrySucceeds && request.url.path.startsWith('/rest/v1/')) {
-          return http.Response('[]', 200,
-              headers: {'content-type': 'application/json'});
+          return http.Response(
+            '[]',
+            200,
+            headers: {'content-type': 'application/json'},
+          );
         }
         expect(request.url.path, '/functions/v1/analyze-expense');
         requests++;
         if (retrySucceeds && requests == 2) {
           return http.Response(
-              jsonEncode({
-                'success': true,
-                'data': {
-                  'interactiveVersion': 1,
-                  'requireCorrection': false,
-                  'items': [_item('JPY', null)]
-                },
-              }),
-              200,
-              headers: {'content-type': 'application/json'});
+            jsonEncode({
+              'success': true,
+              'data': {
+                'interactiveVersion': 1,
+                'requireCorrection': false,
+                'items': [_item('JPY', null)],
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
         }
         if (isClarification) {
           final body = jsonDecode(request.body) as Map;
           if (isReceipt) {
             expect(body['accountId'], 'selected-wallet');
-            expect(body['image'],
-                {'data': 'cmVjZWlwdA==', 'contentType': 'image/png'});
+            expect(body['image'], {
+              'data': 'cmVjZWlwdA==',
+              'contentType': 'image/png',
+            });
           }
           if (requests > 1) {
-            return http.Response(jsonEncode({'success': false}), 503,
-                headers: {'content-type': 'application/json'});
+            return http.Response(
+              jsonEncode({'success': false}),
+              503,
+              headers: {'content-type': 'application/json'},
+            );
           }
           expect(body['interactive'], {'version': 1, 'answers': []});
           return http.Response(
-              jsonEncode({
-                'success': true,
-                'data': {
-                  'interactiveVersion': 1,
-                  'requireCorrection': true,
-                  'items': [],
-                  'correction': {
-                    'question': receiptQuestion,
-                    'choices': ['５０円', '５００円'],
-                    'allowCustomResponse': true
-                  }
-                }
-              }),
-              200,
-              headers: {'content-type': 'application/json'});
-        }
-        return http.Response(
             jsonEncode({
-              'success': false,
-              if (isAnalysisFailure) ...{
-                'code': 'AI_CLARIFICATION_FAILED',
-                'status': 503,
-                'error':
-                    "We couldn't check the transaction details. Please try again.",
+              'success': true,
+              'data': {
+                'interactiveVersion': 1,
+                'requireCorrection': true,
+                'items': [],
+                'correction': {
+                  'question': receiptQuestion,
+                  'choices': ['５０円', '５００円'],
+                  'allowCustomResponse': true,
+                },
               },
             }),
-            isAnalysisFailure ? 503 : 200,
-            headers: {'content-type': 'application/json'});
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'success': false,
+            if (isAnalysisFailure) ...{
+              'code': 'AI_CLARIFICATION_FAILED',
+              'status': 503,
+              'error':
+                  "We couldn't check the transaction details. Please try again.",
+            },
+          }),
+          isAnalysisFailure ? 503 : 200,
+          headers: {'content-type': 'application/json'},
+        );
       };
-      final container = ProviderContainer(overrides: [
-        authProvider.overrideWith(_Auth.new),
-        sharedPreferencesProvider.overrideWithValue(preferences),
-        appUserContactProvider.overrideWithValue(null),
-        localDatabaseProvider.overrideWith((ref) async => database),
-        aiInputCaptureRepositoryProvider
-            .overrideWith((ref) async => repository),
-        networkReachabilityProvider
-            .overrideWith((ref) => Stream.value(scenario != 'offline')),
-        mobileOutboxDrainerProvider.overrideWith((ref) => _PausedDrainer()),
-        appLockControllerProvider.overrideWith((ref) => AppLockController(
-            userId: 'owner',
-            repository: AppLockRepository(store: _Store()),
-            hasher: AppLockPasscodeHasher(),
-            biometricService: _Biometrics(),
-            isEnabledFlagSet: false,
-            setEnabledFlag: (_) async {})),
-      ]);
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_Auth.new),
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          appUserContactProvider.overrideWithValue(null),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          aiInputCaptureRepositoryProvider.overrideWith(
+            (ref) async => repository,
+          ),
+          networkReachabilityProvider.overrideWith(
+            (ref) => Stream.value(scenario != 'offline'),
+          ),
+          mobileOutboxDrainerProvider.overrideWith((ref) => _PausedDrainer()),
+          appLockControllerProvider.overrideWith(
+            (ref) => AppLockController(
+              userId: 'owner',
+              repository: AppLockRepository(store: _Store()),
+              hasher: AppLockPasscodeHasher(),
+              biometricService: _Biometrics(),
+              isEnabledFlagSet: false,
+              setEnabledFlag: (_) async {},
+            ),
+          ),
+        ],
+      );
       addTearDown(() async {
         container.dispose();
         await database.close();
@@ -477,16 +570,22 @@ void main() {
       });
       late BuildContext mountedContext;
       late WidgetRef mountedRef;
-      await tester.pumpWidget(UncontrolledProviderScope(
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: Consumer(builder: (context, ref, _) {
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Consumer(
+              builder: (context, ref, _) {
                 mountedContext = context;
                 mountedRef = ref;
                 return const Scaffold(body: SizedBox());
-              }))));
+              },
+            ),
+          ),
+        ),
+      );
       await tester.pump();
       await container.read(networkReachabilityProvider.future);
       late Future<void> processing;
@@ -497,8 +596,9 @@ void main() {
           haptics.add(call.arguments);
         return null;
       });
-      addTearDown(() =>
-          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
       await tester.runAsync(() async {
         processing = resumePendingAiInputs(mountedContext, mountedRef);
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -507,15 +607,17 @@ void main() {
       final l10n = AppLocalizations.of(mountedContext)!;
       expect(find.byType(AiProcessingConsentDialog), findsNothing);
       final showsDialog = !consentBlocked && scenario != 'offline';
-      final dialogText =
-          isClarification ? receiptQuestion : l10n.failedToAnalyze;
-      for (var attempt = 0;
-          showsDialog &&
-              attempt < 20 &&
-              find.text(dialogText).evaluate().isEmpty;
-          attempt++) {
+      final dialogText = isClarification
+          ? receiptQuestion
+          : l10n.failedToAnalyze;
+      for (
+        var attempt = 0;
+        showsDialog && attempt < 20 && find.text(dialogText).evaluate().isEmpty;
+        attempt++
+      ) {
         await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
         await tester.pump(const Duration(milliseconds: 50));
       }
       if (showsDialog) {
@@ -523,12 +625,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         if (isAnalysisFailure) {
-          expect(haptics, ['HapticFeedbackType.heavyImpact']);
+          expect(haptics, isEmpty);
           expect(find.text(l10n.aiInputSavedForLater), findsNothing);
-          expect(
-            find.text(displayedAnalysisError),
-            findsOneWidget,
-          );
+          expect(find.text(displayedAnalysisError), findsOneWidget);
           await tester.pump(const Duration(seconds: 5));
           expect(requests, 1);
           if (retrySucceeds) {
@@ -540,26 +639,28 @@ void main() {
             await tester.pump(const Duration(milliseconds: 200));
             expect(requests, 2);
             expect(find.text(l10n.aiBackgroundQueued), findsNothing);
-            expect(find.textContaining(l10n.saved, findRichText: true),
-                findsOneWidget);
+            expect(
+              find.textContaining(l10n.saved, findRichText: true),
+              findsOneWidget,
+            );
             expect(find.byType(MerchantLogo), findsOneWidget);
             expect(find.byIcon(Icons.check_rounded), findsNothing);
             expect(find.text(l10n.viewDetails), findsOneWidget);
             expect(find.textContaining(l10n.personalScope), findsOneWidget);
-            expect(haptics, [
-              'HapticFeedbackType.heavyImpact',
-              'HapticFeedbackType.lightImpact'
-            ]);
+            expect(haptics, isEmpty);
 
             await tester.binding.setSurfaceSize(const Size(320, 640));
             tester.platformDispatcher.textScaleFactorTestValue = 2;
             addTearDown(() => tester.binding.setSurfaceSize(null));
             addTearDown(
-                tester.platformDispatcher.clearTextScaleFactorTestValue);
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
             await tester.pump();
             expect(find.text(l10n.viewDetails), findsNothing);
             expect(
-                find.byTooltip(l10n.viewDetails).hitTestable(), findsOneWidget);
+              find.byTooltip(l10n.viewDetails).hitTestable(),
+              findsOneWidget,
+            );
             expect(find.textContaining(l10n.personalScope), findsOneWidget);
             expect(tester.takeException(), isNull);
             tester.platformDispatcher.clearTextScaleFactorTestValue();
@@ -570,15 +671,16 @@ void main() {
               (await database.getTransactionByIdOrClientRecordId(
                 capture.transactionId(0),
                 visibleOnly: true,
-              ))
-                  ?.userId,
+              ))?.userId,
               'owner',
             );
             await tester.tap(find.text(l10n.viewDetails));
-            for (var frame = 0;
-                frame < 10 &&
-                    find.byType(MonekoSheetSliverAppBar).evaluate().isEmpty;
-                frame++) {
+            for (
+              var frame = 0;
+              frame < 10 &&
+                  find.byType(MonekoSheetSliverAppBar).evaluate().isEmpty;
+              frame++
+            ) {
               await tester.pump(const Duration(milliseconds: 100));
             }
             await tester.pump(const Duration(seconds: 1));
@@ -590,45 +692,56 @@ void main() {
             await tester.pumpWidget(const SizedBox());
             await database.close();
             database = MonekoDatabase.fromExistingDatabaseForTesting(
-                sqlite.sqlite3.open('${root.path}/capture.sqlite'));
+              sqlite.sqlite3.open('${root.path}/capture.sqlite'),
+            );
             expect(await database.getPendingAiInputs('owner'), isEmpty);
             final rows = await database.getRecentTransactions(
-                userId: 'owner', householdId: null);
-            expect(rows.map((entry) => entry.id),
-                [capture.transactionId(0), 'previous']);
+              userId: 'owner',
+              householdId: null,
+            );
+            expect(rows.map((entry) => entry.id), [
+              capture.transactionId(0),
+              'previous',
+            ]);
             final summary = await database.getTransactionsFeedSummary(
-                const LocalTransactionsFeedQuery(
-                    userId: 'owner',
-                    householdId: null,
-                    currency: 'JPY',
-                    pageSize: 60));
+              const LocalTransactionsFeedQuery(
+                userId: 'owner',
+                householdId: null,
+                currency: 'JPY',
+                pageSize: 60,
+              ),
+            );
             expect(summary.expenseTotalCents, 6200);
             final outbox = await database.getOutboxMutations();
             expect(
-                outbox
-                    .where((row) => row.entityType == 'transaction')
-                    .single
-                    .status,
-                localMutationStatusQueued);
+              outbox
+                  .where((row) => row.entityType == 'transaction')
+                  .single
+                  .status,
+              localMutationStatusQueued,
+            );
             return;
           }
           if (scenario == 'retryable-retry') {
             await tester.ensureVisible(find.text(l10n.retry));
             await tester.tap(find.text(l10n.retry));
             await tester.pump(const Duration(milliseconds: 300));
-            for (var attempt = 0;
-                attempt < 20 &&
-                    (requests < 2 ||
-                        find.text(l10n.failedToAnalyze).evaluate().isEmpty);
-                attempt++) {
+            for (
+              var attempt = 0;
+              attempt < 20 &&
+                  (requests < 2 ||
+                      find.text(l10n.failedToAnalyze).evaluate().isEmpty);
+              attempt++
+            ) {
               await tester.runAsync(
-                  () => Future<void>.delayed(const Duration(milliseconds: 50)));
+                () => Future<void>.delayed(const Duration(milliseconds: 50)),
+              );
               await tester.pump(const Duration(milliseconds: 50));
             }
             await tester.pumpAndSettle();
             expect(requests, 2);
             expect(find.text(l10n.failedToAnalyze), findsOneWidget);
-            expect(haptics, ['HapticFeedbackType.heavyImpact']);
+            expect(haptics, isEmpty);
           }
         }
         if (scenario == 'owner-change' || scenario == 'receipt-owner-change') {
@@ -639,10 +752,11 @@ void main() {
           await tester.runAsync(() async {
             await consentRepository.setConsent('owner', false);
             expect(
-                await container
-                    .read(aiProcessingConsentProvider.notifier)
-                    .refresh(),
-                isFalse);
+              await container
+                  .read(aiProcessingConsentProvider.notifier)
+                  .refresh(),
+              isFalse,
+            );
           });
           await tester.pump();
           await tester.ensureVisible(find.text('５０円'));
@@ -663,57 +777,73 @@ void main() {
       }
       await tester.runAsync(() => processing);
       await tester.pump(const Duration(milliseconds: 300));
-      final expectedRequests = scenario == 'offline' ||
+      final expectedRequests =
+          scenario == 'offline' ||
               consentBlocked ||
               scenario == 'file-stream-failure'
           ? 0
           : scenario == 'retryable-retry'
-              ? 2
-              : 1;
+          ? 2
+          : 1;
       expect(requests, expectedRequests);
       expect(find.byType(AiProcessingConsentDialog), findsNothing);
       final pending = await repository.pending('owner');
       expect(pending, cancel ? isEmpty : hasLength(1));
-      expect((await database.getOutboxMutations()).single.status,
-          cancel ? localMutationStatusCancelled : 'awaiting_ai');
       expect(
-          await database.getRecentTransactions(
-              userId: 'owner', householdId: null),
-          isEmpty);
+        (await database.getOutboxMutations()).single.status,
+        cancel ? localMutationStatusCancelled : 'awaiting_ai',
+      );
+      expect(
+        await database.getRecentTransactions(
+          userId: 'owner',
+          householdId: null,
+        ),
+        isEmpty,
+      );
       if (cancel) {
         if (reopenAfterCancel) {
           await database.close();
           database = MonekoDatabase.fromExistingDatabaseForTesting(
-              sqlite.sqlite3.open('${root.path}/capture.sqlite'));
-          repository =
-              AiInputCaptureRepository(database, directory: () async => root);
+            sqlite.sqlite3.open('${root.path}/capture.sqlite'),
+          );
+          repository = AiInputCaptureRepository(
+            database,
+            directory: () async => root,
+          );
           container.invalidate(aiInputCaptureRepositoryProvider);
           expect(await repository.pending('owner'), isEmpty);
-          expect((await database.getOutboxMutations()).single.status,
-              localMutationStatusCancelled);
+          expect(
+            (await database.getOutboxMutations()).single.status,
+            localMutationStatusCancelled,
+          );
         }
         container.invalidate(aiInputResumeControllerProvider);
-        await tester
-            .runAsync(() => resumePendingAiInputs(mountedContext, mountedRef));
+        await tester.runAsync(
+          () => resumePendingAiInputs(mountedContext, mountedRef),
+        );
         expect(requests, expectedRequests);
         expect(find.text(receiptQuestion), findsNothing);
       } else {
         expect(pending.single.id, capture.id);
         if (scenario == 'retryable') {
           expect(
-              pending.single.payload['analysisError'], displayedAnalysisError);
+            pending.single.payload['analysisError'],
+            displayedAnalysisError,
+          );
           // A new controller models restart; persisted failure still gates HTTP.
           container.invalidate(aiInputResumeControllerProvider);
           await tester.runAsync(() async {
             processing = resumePendingAiInputs(mountedContext, mountedRef);
             await Future<void>.delayed(const Duration(milliseconds: 100));
           });
-          for (var attempt = 0;
-              attempt < 20 &&
-                  find.text(l10n.failedToAnalyze).evaluate().isEmpty;
-              attempt++) {
+          for (
+            var attempt = 0;
+            attempt < 20 && find.text(l10n.failedToAnalyze).evaluate().isEmpty;
+            attempt++
+          ) {
             await tester.runAsync(
-                () => Future<void>.delayed(const Duration(milliseconds: 50)));
+              () => Future<void>.delayed(const Duration(milliseconds: 50)),
+            );
             await tester.pump(const Duration(milliseconds: 50));
           }
           expect(find.text(l10n.failedToAnalyze), findsOneWidget);
@@ -723,37 +853,44 @@ void main() {
           await tester.runAsync(() => processing);
           expect(requests, 1);
           expect(
-              (await repository.pending('owner'))
-                  .single
-                  .payload['analysisError'],
-              pending.single.payload['analysisError']);
+            (await repository.pending('owner')).single.payload['analysisError'],
+            pending.single.payload['analysisError'],
+          );
         }
         if (consentBlocked) {
           expect(pending.single.payload, capture.payload);
           container.read(aiInputResumeControllerProvider).wake();
           await tester.runAsync(
-              () => resumePendingAiInputs(mountedContext, mountedRef));
+            () => resumePendingAiInputs(mountedContext, mountedRef),
+          );
           await tester.pump(const Duration(milliseconds: 300));
           expect(requests, 0);
-          expect((await repository.pending('owner')).single.payload,
-              capture.payload);
+          expect(
+            (await repository.pending('owner')).single.payload,
+            capture.payload,
+          );
           expect(find.byType(AiProcessingConsentDialog), findsNothing);
         }
         if (isReceipt) {
           if (scenario == 'receipt-consent-revoked') {
             expect(pending.single.payload['question'], isNull);
             expect(pending.single.payload['answers'], [
-              {'question': receiptQuestion, 'answer': '５０円'}
+              {'question': receiptQuestion, 'answer': '５０円'},
             ]);
           } else {
-            expect((pending.single.payload['question'] as Map)['question'],
-                receiptQuestion);
+            expect(
+              (pending.single.payload['question'] as Map)['question'],
+              receiptQuestion,
+            );
           }
           expect(
-              await tester.runAsync(() =>
-                  File(pending.single.payload['localImagePath'] as String)
-                      .exists()),
-              isTrue);
+            await tester.runAsync(
+              () => File(
+                pending.single.payload['localImagePath'] as String,
+              ).exists(),
+            ),
+            isTrue,
+          );
         }
       }
       expect(tester.takeException(), isNull);
@@ -768,195 +905,264 @@ void main() {
     final incomeWallet = mode == 'unassigned' ? null : 'usd-wallet';
     for (final marker in mode == 'offline' ? [null] : [true, false, null]) {
       testWidgets(
-          'resumed ready result mode=$mode blocker=$marker uses the Home save contract and cannot materialize twice',
-          (tester) async {
-        SharedPreferences.setMockInitialValues({});
-        final preferences = await SharedPreferences.getInstance();
-        await SharedPreferencesAiProcessingConsentRepository(() => preferences)
-            .setConsent('owner', true);
-        final root = Directory.systemTemp.createTempSync('moneko-ai-resume-');
-        var database = MonekoDatabase.fromExistingDatabaseForTesting(
-            sqlite.sqlite3.open('${root.path}/capture.sqlite'));
-        var repository =
-            AiInputCaptureRepository(database, directory: () async => root);
-        final capturedAt = DateTime.utc(2026, 10, 2, 23, 30);
-        AiInputCapture? waitingForNetwork;
-        if (mode == 'offline') {
-          waitingForNetwork = await tester.runAsync(() => repository.capture(
-              userId: 'owner',
-              body: {'userId': 'owner', 'text': 'Lunch'},
-              target: {'accountType': 'personal'}));
-        }
-        var capture = (await tester.runAsync(() => repository.capture(
-            userId: 'owner',
-            body: {
-              'userId': 'owner',
-              'text': '買い物５０円、給料２０ドル',
-              'date': '2026-10-03',
-              'currency': 'JPY'
-            },
-            target: {'accountType': 'personal'},
-            preferredTimezone: 'Asia/Tokyo',
-            capturedAt: capturedAt,
-            isOnboarding: true)))!;
-        final items = [
-          _item('JPY', expenseWallet),
-          _item('USD', incomeWallet, income: true)
-        ];
-        for (final item in items) {
-          if (marker != null) item['merchant_auto_resolution_blocked'] = marker;
-          if (householdId != null) {
-            (item['destination'] as Map)['householdId'] = householdId;
+        'resumed ready result mode=$mode blocker=$marker uses the Home save contract and cannot materialize twice',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final preferences = await SharedPreferences.getInstance();
+          await SharedPreferencesAiProcessingConsentRepository(
+            () => preferences,
+          ).setConsent('owner', true);
+          final root = Directory.systemTemp.createTempSync('moneko-ai-resume-');
+          var database = MonekoDatabase.fromExistingDatabaseForTesting(
+            sqlite.sqlite3.open('${root.path}/capture.sqlite'),
+          );
+          var repository = AiInputCaptureRepository(
+            database,
+            directory: () async => root,
+          );
+          final capturedAt = DateTime.utc(2026, 10, 2, 23, 30);
+          AiInputCapture? waitingForNetwork;
+          if (mode == 'offline') {
+            waitingForNetwork = await tester.runAsync(
+              () => repository.capture(
+                userId: 'owner',
+                body: {'userId': 'owner', 'text': 'Lunch'},
+                target: {'accountType': 'personal'},
+              ),
+            );
           }
-        }
-        capture = await repository.checkpoint(capture, {
-          if (mode != 'offline')
-            'analysisError':
-                'A prior analysis failed; the ready result is authoritative.',
-          'readyResponse': {
-            'success': true,
-            'data': {
-              if (interactive) 'interactiveVersion': 1,
-              'requireCorrection': false,
-              'preferredTimezone': 'Asia/Tokyo',
-              'items': items
-            }
-          },
-          'destinationKeys': !interactive
-              ? ['default']
-              : items
-                  .map((item) => jsonEncode([
-                        householdId,
-                        false,
-                        (item['destination'] as Map)['accountId'],
-                        (item['destination'] as Map)['accountCurrency']
-                      ]))
-                  .toSet()
-                  .toList(),
-          'completedDestinations': <String>[],
-        });
-        await database.close();
-        database = MonekoDatabase.fromExistingDatabaseForTesting(
-            sqlite.sqlite3.open('${root.path}/capture.sqlite'));
-        repository =
-            AiInputCaptureRepository(database, directory: () async => root);
-        expect((await repository.pending('owner')).last.readyResponse,
-            capture.readyResponse);
-        final container = ProviderContainer(overrides: [
-          authProvider.overrideWith(_Auth.new),
-          sharedPreferencesProvider.overrideWithValue(preferences),
-          appUserContactProvider.overrideWithValue(null),
-          localDatabaseProvider.overrideWith((ref) async => database),
-          aiInputCaptureRepositoryProvider
-              .overrideWith((ref) async => repository),
-          networkReachabilityProvider
-              .overrideWith((ref) => Stream.value(mode != 'offline')),
-          mobileOutboxDrainerProvider.overrideWith((ref) => _PausedDrainer()),
-          appLockControllerProvider.overrideWith((ref) => AppLockController(
+          var capture = (await tester.runAsync(
+            () => repository.capture(
               userId: 'owner',
-              repository: AppLockRepository(store: _Store()),
-              hasher: AppLockPasscodeHasher(),
-              biometricService: _Biometrics(),
-              isEnabledFlagSet: false,
-              setEnabledFlag: (_) async {})),
-        ]);
-        addTearDown(() async {
-          container.dispose();
+              body: {
+                'userId': 'owner',
+                'text': '買い物５０円、給料２０ドル',
+                'date': '2026-10-03',
+                'currency': 'JPY',
+              },
+              target: {'accountType': 'personal'},
+              preferredTimezone: 'Asia/Tokyo',
+              capturedAt: capturedAt,
+              isOnboarding: true,
+            ),
+          ))!;
+          final items = [
+            _item('JPY', expenseWallet),
+            _item('USD', incomeWallet, income: true),
+          ];
+          for (final item in items) {
+            if (marker != null)
+              item['merchant_auto_resolution_blocked'] = marker;
+            if (householdId != null) {
+              (item['destination'] as Map)['householdId'] = householdId;
+            }
+          }
+          capture = await repository.checkpoint(capture, {
+            if (mode != 'offline')
+              'analysisError':
+                  'A prior analysis failed; the ready result is authoritative.',
+            'readyResponse': {
+              'success': true,
+              'data': {
+                if (interactive) 'interactiveVersion': 1,
+                'requireCorrection': false,
+                'preferredTimezone': 'Asia/Tokyo',
+                'items': items,
+              },
+            },
+            'destinationKeys': !interactive
+                ? ['default']
+                : items
+                      .map(
+                        (item) => jsonEncode([
+                          householdId,
+                          false,
+                          (item['destination'] as Map)['accountId'],
+                          (item['destination'] as Map)['accountCurrency'],
+                        ]),
+                      )
+                      .toSet()
+                      .toList(),
+            'completedDestinations': <String>[],
+          });
           await database.close();
-          root.deleteSync(recursive: true);
-        });
-        late BuildContext mountedContext;
-        late WidgetRef mountedRef;
-        await tester.pumpWidget(UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
+          database = MonekoDatabase.fromExistingDatabaseForTesting(
+            sqlite.sqlite3.open('${root.path}/capture.sqlite'),
+          );
+          repository = AiInputCaptureRepository(
+            database,
+            directory: () async => root,
+          );
+          expect(
+            (await repository.pending('owner')).last.readyResponse,
+            capture.readyResponse,
+          );
+          final container = ProviderContainer(
+            overrides: [
+              authProvider.overrideWith(_Auth.new),
+              sharedPreferencesProvider.overrideWithValue(preferences),
+              appUserContactProvider.overrideWithValue(null),
+              localDatabaseProvider.overrideWith((ref) async => database),
+              aiInputCaptureRepositoryProvider.overrideWith(
+                (ref) async => repository,
+              ),
+              networkReachabilityProvider.overrideWith(
+                (ref) => Stream.value(mode != 'offline'),
+              ),
+              mobileOutboxDrainerProvider.overrideWith(
+                (ref) => _PausedDrainer(),
+              ),
+              appLockControllerProvider.overrideWith(
+                (ref) => AppLockController(
+                  userId: 'owner',
+                  repository: AppLockRepository(store: _Store()),
+                  hasher: AppLockPasscodeHasher(),
+                  biometricService: _Biometrics(),
+                  isEnabledFlagSet: false,
+                  setEnabledFlag: (_) async {},
+                ),
+              ),
+            ],
+          );
+          addTearDown(() async {
+            container.dispose();
+            await database.close();
+            root.deleteSync(recursive: true);
+          });
+          late BuildContext mountedContext;
+          late WidgetRef mountedRef;
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp(
                 localizationsDelegates: AppLocalizations.localizationsDelegates,
                 supportedLocales: AppLocalizations.supportedLocales,
-                home: Consumer(builder: (context, ref, _) {
-                  mountedContext = context;
-                  mountedRef = ref;
-                  return const Scaffold(body: SizedBox());
-                }))));
-        await tester.pump();
-        await container.read(networkReachabilityProvider.future);
-        await tester
-            .runAsync(() => resumePendingAiInputs(mountedContext, mountedRef));
-        await tester.pump(const Duration(seconds: 2));
-        expect(tester.takeException(), isNull);
-        expect((await repository.pending('owner')).map((item) => item.id),
-            [if (waitingForNetwork != null) waitingForNetwork.id]);
-        final rows = await database.getRecentTransactions(
-            userId: 'owner', householdId: householdId);
-        expect(rows, hasLength(2));
-        final expense = rows.singleWhere((row) => row.type == 'expense');
-        expect(expense.walletId, interactive ? expenseWallet : null);
-        expect(expense.currency, 'JPY');
-        expect(expense.merchant, '小商店');
-        expect(
+                home: Consumer(
+                  builder: (context, ref, _) {
+                    mountedContext = context;
+                    mountedRef = ref;
+                    return const Scaffold(body: SizedBox());
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await container.read(networkReachabilityProvider.future);
+          await tester.runAsync(
+            () => resumePendingAiInputs(mountedContext, mountedRef),
+          );
+          await tester.pump(const Duration(seconds: 2));
+          expect(tester.takeException(), isNull);
+          expect((await repository.pending('owner')).map((item) => item.id), [
+            if (waitingForNetwork != null) waitingForNetwork.id,
+          ]);
+          final rows = await database.getRecentTransactions(
+            userId: 'owner',
+            householdId: householdId,
+          );
+          expect(rows, hasLength(2));
+          final expense = rows.singleWhere((row) => row.type == 'expense');
+          expect(expense.walletId, interactive ? expenseWallet : null);
+          expect(expense.currency, 'JPY');
+          expect(expense.merchant, '小商店');
+          expect(
             expense.createdAt.toUtc(),
             interactive
                 ? DateTime.utc(2026, 10, 3, 9, 30)
-                : DateTime(2026, 10, 3, 18, 30).toUtc());
-        final mutations = (await database.getOutboxMutations())
-            .where((row) => row.entityType == 'transaction')
-            .toList();
-        expect(mutations, hasLength(2));
-        final requests =
-            mutations.map((row) => jsonDecode(row.payloadJson) as Map).toList();
-        final expenseRequest = requests.singleWhere(
-                (row) => row['functionName'] == 'save-expense')['requestBody']
-            as Map;
-        expect(expenseRequest['householdId'], householdId);
-        expect(expenseRequest.containsKey('accountId'), interactive);
-        expect(expenseRequest['accountId'], interactive ? expenseWallet : null);
-        expect(expenseRequest['merchant'], '小商店');
-        expect(expenseRequest['merchantId'], 'merchant-id');
-        expect(expenseRequest['merchantStructuredName'], '小商店');
-        expect(expenseRequest.containsKey('merchantAutoResolutionBlocked'),
-            marker == true);
-        if (marker == true) {
-          expect(expenseRequest['merchantAutoResolutionBlocked'], true);
-        }
-        expect(expenseRequest['breakdown'], ['一品']);
-        final incomeRequest = requests.singleWhere(
-                (row) => row['functionName'] == 'save-income')['requestBody']
-            as Map;
-        expect(incomeRequest.containsKey('accountId'), interactive);
-        expect(incomeRequest['currency'], 'USD');
-        expect(incomeRequest['accountId'], interactive ? incomeWallet : null);
-        expect(incomeRequest.containsKey('merchantAutoResolutionBlocked'),
-            marker == true);
-        if (marker == true) {
-          expect(incomeRequest['merchantAutoResolutionBlocked'], true);
-        }
-        expect(incomeRequest['isRecurring'], true);
-        expect(incomeRequest['recurrence_rule'], {
-          'frequency': 'monthly',
-          'anchor_date': '2026-10-03',
-          'interval': 1
-        });
-        expect(incomeRequest['clientCreatedAt'], capturedAt.toIso8601String());
-        expect(
-            requests.every((row) => row['aiCaptureId'] == capture.id), isTrue);
-        expect(container.read(transactionsFeedRefreshSignalProvider),
-            greaterThan(0));
-        expect(container.read(dashboardRefreshSignalProvider), greaterThan(0));
-        container.read(aiInputResumeControllerProvider).wake();
-        await tester
-            .runAsync(() => resumePendingAiInputs(mountedContext, mountedRef));
-        expect(
+                : DateTime(2026, 10, 3, 18, 30).toUtc(),
+          );
+          final mutations = (await database.getOutboxMutations())
+              .where((row) => row.entityType == 'transaction')
+              .toList();
+          expect(mutations, hasLength(2));
+          final requests = mutations
+              .map((row) => jsonDecode(row.payloadJson) as Map)
+              .toList();
+          final expenseRequest =
+              requests.singleWhere(
+                    (row) => row['functionName'] == 'save-expense',
+                  )['requestBody']
+                  as Map;
+          expect(expenseRequest['householdId'], householdId);
+          expect(expenseRequest.containsKey('accountId'), interactive);
+          expect(
+            expenseRequest['accountId'],
+            interactive ? expenseWallet : null,
+          );
+          expect(expenseRequest['merchant'], '小商店');
+          expect(expenseRequest['merchantId'], 'merchant-id');
+          expect(expenseRequest['merchantStructuredName'], '小商店');
+          expect(
+            expenseRequest.containsKey('merchantAutoResolutionBlocked'),
+            marker == true,
+          );
+          if (marker == true) {
+            expect(expenseRequest['merchantAutoResolutionBlocked'], true);
+          }
+          expect(expenseRequest['breakdown'], ['一品']);
+          final incomeRequest =
+              requests.singleWhere(
+                    (row) => row['functionName'] == 'save-income',
+                  )['requestBody']
+                  as Map;
+          expect(incomeRequest.containsKey('accountId'), interactive);
+          expect(incomeRequest['currency'], 'USD');
+          expect(incomeRequest['accountId'], interactive ? incomeWallet : null);
+          expect(
+            incomeRequest.containsKey('merchantAutoResolutionBlocked'),
+            marker == true,
+          );
+          if (marker == true) {
+            expect(incomeRequest['merchantAutoResolutionBlocked'], true);
+          }
+          expect(incomeRequest['isRecurring'], true);
+          expect(incomeRequest['recurrence_rule'], {
+            'frequency': 'monthly',
+            'anchor_date': '2026-10-03',
+            'interval': 1,
+          });
+          expect(
+            incomeRequest['clientCreatedAt'],
+            capturedAt.toIso8601String(),
+          );
+          expect(
+            requests.every((row) => row['aiCaptureId'] == capture.id),
+            isTrue,
+          );
+          expect(
+            container.read(transactionsFeedRefreshSignalProvider),
+            greaterThan(0),
+          );
+          expect(
+            container.read(dashboardRefreshSignalProvider),
+            greaterThan(0),
+          );
+          container.read(aiInputResumeControllerProvider).wake();
+          await tester.runAsync(
+            () => resumePendingAiInputs(mountedContext, mountedRef),
+          );
+          expect(
             await database.getRecentTransactions(
-                userId: 'owner', householdId: householdId),
-            hasLength(2));
-        (container.read(authProvider.notifier) as _Auth).changeUser();
-        await tester
-            .runAsync(() => resumePendingAiInputs(mountedContext, mountedRef));
-        expect(
+              userId: 'owner',
+              householdId: householdId,
+            ),
+            hasLength(2),
+          );
+          (container.read(authProvider.notifier) as _Auth).changeUser();
+          await tester.runAsync(
+            () => resumePendingAiInputs(mountedContext, mountedRef),
+          );
+          expect(
             await database.getRecentTransactions(
-                userId: 'other', householdId: null),
-            isEmpty);
-        await tester.pumpWidget(const SizedBox());
-      });
+              userId: 'other',
+              householdId: null,
+            ),
+            isEmpty,
+          );
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
     }
   }
 }

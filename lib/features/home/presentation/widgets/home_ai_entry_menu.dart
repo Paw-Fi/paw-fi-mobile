@@ -20,6 +20,11 @@ enum HomeAiEntryAction {
 class HomeAiEntryMenuController {
   _HomeAiEntryMenuState? _menu;
 
+  void open() {
+    final menu = _menu;
+    if (menu != null && !menu._overlay.isShowing) menu._openMenu();
+  }
+
   bool closeIfOpen() {
     final menu = _menu;
     if (menu == null || !menu._overlay.isShowing) return false;

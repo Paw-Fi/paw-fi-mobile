@@ -1,0 +1,362 @@
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+import 'package:moneko/features/home/presentation/providers/expense_activity_provider.dart';
+import 'package:moneko/features/utils/currency.dart';
+import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
+
+typedef _Counts = ({
+  int processing,
+  int attention,
+  int added,
+  bool confirmation,
+});
+
+_Counts _counts(Iterable<ExpenseActivity> rows) {
+  var processing = 0, attention = 0, added = 0;
+  var confirmation = false;
+  for (final row in rows) {
+    added += row.saved;
+    confirmation |= row.showConfirmation;
+    if (needsExpenseAttention(row.status)) {
+      attention++;
+    } else if (row.status != ExpenseActivityStatus.added) {
+      processing++;
+    }
+  }
+  return (
+    processing: processing,
+    attention: attention,
+    added: added,
+    confirmation: confirmation,
+  );
+}
+
+class ExpenseActivityPill extends ConsumerWidget {
+  const ExpenseActivityPill({
+    super.key,
+    required this.userId,
+    required this.onOpen,
+    required this.onAdd,
+    required this.onResolve,
+  });
+
+  final String userId;
+  final VoidCallback onOpen;
+  final VoidCallback onAdd;
+  final Future<void> Function(String) onResolve;
+
+  Future<void> _open(BuildContext context, WidgetRef ref) async {
+    onOpen();
+    TransitionRoute<dynamic>? route;
+    final result = await MonekoBottomSheet.show<({String? captureId})>(
+      context: context,
+      title: context.l10n.expenseActivityTitle,
+      isScrollControlled: true,
+      onCloseWithContext: (ctx) {
+        if (ModalRoute.isCurrentOf(ctx) == true) Navigator.of(ctx).pop();
+      },
+      builder: (ctx) {
+        route = ModalRoute.of(ctx);
+        return _ActivitySheet(userId: userId);
+      },
+    );
+    if (result == null) return;
+    await route?.completed;
+    if (!context.mounted || ref.read(authProvider).uid != userId) return;
+    final id = result.captureId;
+    if (id == null) {
+      onAdd();
+    } else {
+      await onResolve(id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final activity = expenseActivityProvider(userId);
+    final counts = ref.watch(
+      activity.select(
+        (async) => _counts(async.valueOrNull?.values ?? const []),
+      ),
+    );
+    final label = counts.attention > 0
+        ? l10n.expenseActivityAttention(counts.attention)
+        : counts.processing > 0
+        ? l10n.expenseActivityProcessing(counts.processing)
+        : counts.confirmation
+        ? l10n.expenseActivityAdded(counts.added)
+        : null;
+    final icon = counts.attention > 0
+        ? Icon(Icons.info_outline, color: colors.primary, size: 15)
+        : counts.processing > 0
+        ? const _ActivitySpinner()
+        : Icon(Icons.check_rounded, color: colors.primary, size: 15);
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      child: label == null
+          ? const SizedBox.shrink()
+          : Padding(
+              key: const ValueKey('expense-activity-pill'),
+              padding: const EdgeInsets.only(right: 10),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: (MediaQuery.sizeOf(context).width - 100)
+                      .clamp(0, 230)
+                      .toDouble(),
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: () => _open(context, ref),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Align(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Material(
+                          color: colors.cardSurface,
+                          shape: StadiumBorder(
+                            side: BorderSide(color: colors.controlBorder),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                icon,
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    label,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelMedium
+                                        ?.copyWith(color: colors.foreground),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.chevron_right,
+                                  size: 16,
+                                  color: colors.mutedForeground,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class _ActivitySheet extends ConsumerWidget {
+  const _ActivitySheet({required this.userId});
+  final String userId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(authProvider.select((user) => user.uid)) != userId)
+      return const SizedBox.shrink();
+    final provider = expenseActivityProvider(userId);
+    final ids = ref.watch(
+      provider.select((value) => value.valueOrNull?.keys.join(' ')),
+    );
+    final counts = ref.watch(
+      provider.select(
+        (value) => _counts(value.valueOrNull?.values ?? const []),
+      ),
+    );
+    final l10n = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final keys = ids == null || ids.isEmpty ? const <String>[] : ids.split(' ');
+    final summary = [
+      if (counts.processing > 0)
+        l10n.expenseActivityProcessing(counts.processing),
+      if (counts.added > 0) l10n.expenseActivityAdded(counts.added),
+      if (counts.attention > 0) l10n.expenseActivityAttention(counts.attention),
+    ].join(' \u00b7 ');
+    return SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: Text(
+              ids == null
+                  ? l10n.loading
+                  : summary.isEmpty
+                  ? l10n.expenseActivityCaughtUp
+                  : summary,
+              style: TextStyle(color: colors.mutedForeground),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          if (keys.isNotEmpty)
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: keys.length,
+                separatorBuilder: (_, __) =>
+                    Divider(height: 1, indent: 56, color: colors.border),
+                itemBuilder: (_, index) => _ActivityRow(
+                  key: ValueKey(keys[index]),
+                  userId: userId,
+                  id: keys[index],
+                ),
+              ),
+            ),
+          TextButton.icon(
+            onPressed: () {
+              if (ModalRoute.isCurrentOf(context) == true)
+                Navigator.of(context).pop((captureId: null));
+            },
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(l10n.expenseActivityAddAnother),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActivityRow extends ConsumerWidget {
+  const _ActivityRow({super.key, required this.userId, required this.id});
+  final String userId;
+  final String id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final row = ref.watch(
+      expenseActivityProvider(userId).select((value) => value.valueOrNull?[id]),
+    );
+    if (row == null) return const SizedBox.shrink();
+    final l10n = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final (icon, fallback) = switch (row.source) {
+      ExpenseActivitySource.receipt => (
+        Icons.receipt_long_outlined,
+        l10n.expenseActivityReceipt,
+      ),
+      ExpenseActivitySource.audio => (
+        Icons.mic_none,
+        l10n.expenseActivityVoice,
+      ),
+      ExpenseActivitySource.file => (Icons.description_outlined, l10n.files),
+      ExpenseActivitySource.text => (
+        Icons.notes_rounded,
+        l10n.expenseActivityTitle,
+      ),
+    };
+    final status = switch (row.status) {
+      ExpenseActivityStatus.queued => l10n.expenseActivityQueued,
+      ExpenseActivityStatus.analyzing =>
+        row.source == ExpenseActivitySource.receipt
+            ? l10n.analyzingReceipt
+            : l10n.analyzingExpense,
+      ExpenseActivityStatus.saving => l10n.saving,
+      ExpenseActivityStatus.offline => l10n.aiInputSavedForLater,
+      ExpenseActivityStatus.review => l10n.expenseActivityAttention(1),
+      ExpenseActivityStatus.retry => l10n.failedToAnalyze,
+      ExpenseActivityStatus.rejected => l10n.expenseActivitySaveFailed,
+      ExpenseActivityStatus.added => l10n.expenseActivityAdded(row.saved),
+    };
+    final currency = row.currency == null
+        ? null
+        : canonicalizeCurrencyCode(row.currency!);
+    final details = [
+      status,
+      if (row.status == ExpenseActivityStatus.rejected && row.saved > 0)
+        l10n.expenseActivityAdded(row.saved),
+      if (row.amount != null && currency != null)
+        formatCurrency(row.amount!, currency, context: context),
+      if (row.space != null) row.space!,
+    ].join(' \u00b7 ');
+    return ListTile(
+      leading: Icon(icon, color: colors.mutedForeground),
+      title: Text(
+        row.title ?? fallback,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(details),
+      trailing: switch (row.status) {
+        ExpenseActivityStatus.review ||
+        ExpenseActivityStatus.retry => IconButton(
+          tooltip: row.status == ExpenseActivityStatus.retry
+              ? l10n.retry
+              : l10n.viewDetails,
+          icon: Icon(
+            row.status == ExpenseActivityStatus.retry
+                ? Icons.refresh
+                : Icons.chevron_right,
+          ),
+          onPressed: () {
+            if (ref.read(aiInputResumeControllerProvider).isActive) return;
+            if (ModalRoute.isCurrentOf(context) == true)
+              Navigator.of(context).pop((captureId: id));
+          },
+        ),
+        ExpenseActivityStatus.rejected => IconButton(
+          tooltip: l10n.dismiss,
+          icon: const Icon(Icons.close),
+          onPressed: () async {
+            final repository = await ref.read(
+              aiInputCaptureRepositoryProvider.future,
+            );
+            if (context.mounted && ref.read(authProvider).uid == userId) {
+              repository.database.dismissSettledAiExpenseActivity(userId, id);
+            }
+          },
+        ),
+        ExpenseActivityStatus.added => Icon(
+          Icons.check_rounded,
+          color: colors.primary,
+        ),
+        ExpenseActivityStatus.offline => Icon(
+          Icons.cloud_off_outlined,
+          color: colors.mutedForeground,
+        ),
+        ExpenseActivityStatus.queued => Icon(
+          Icons.schedule,
+          color: colors.mutedForeground,
+        ),
+        _ => const _ActivitySpinner(),
+      },
+    );
+  }
+}
+
+class _ActivitySpinner extends StatelessWidget {
+  const _ActivitySpinner();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    return MediaQuery.disableAnimationsOf(context)
+        ? Icon(Icons.schedule, size: 14, color: color)
+        : SizedBox.square(
+            dimension: 14,
+            child: CircularProgressIndicator(strokeWidth: 2, color: color),
+          );
+  }
+}

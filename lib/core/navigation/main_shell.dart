@@ -30,6 +30,7 @@ import 'package:moneko/features/pockets/presentation/pages/pockets_page.dart';
 import 'package:moneko/features/home/presentation/widgets/home_header_sliver.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+import 'package:moneko/features/home/presentation/providers/expense_activity_haptics_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_spotlight_providers.dart';
 import 'package:moneko/features/recurring/presentation/widgets/add_recurring_sheet.dart';
 import 'package:moneko/features/recurring/domain/recurring_classification.dart';
@@ -552,6 +553,9 @@ class MainShell extends HookConsumerWidget {
     final pendingAiInputs = previewState.isActive || auth.uid.isEmpty
         ? null
         : ref.watch(pendingAiInputsProvider(auth.uid)).valueOrNull;
+    if (!previewState.isActive && auth.uid.isNotEmpty) {
+      ref.watch(expenseActivityHapticsProvider(auth.uid));
+    }
     final aiResumeSignal = ref.watch(aiInputResumeSignalProvider);
     final aiOpenRequest = ref.watch(aiInputOpenRequestProvider);
     final hasOfflineAiWork =
@@ -577,7 +581,11 @@ class MainShell extends HookConsumerWidget {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!active || !context.mounted) return;
           unawaited(
-            resumePendingAiInputs(context, ref).catchError((Object error) {
+            resumePendingAiInputs(
+              context,
+              ref,
+              backgroundOnly: true,
+            ).catchError((Object error) {
               if (context.mounted) {
                 AppToast.error(
                   context,

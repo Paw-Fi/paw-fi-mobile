@@ -51,7 +51,7 @@ import 'package:moneko/features/home/data/repositories/ai_input_capture_reposito
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_correction_sheet.dart';
-import 'package:moneko/features/home/presentation/widgets/ai_log_motion.dart';
+import 'package:moneko/features/home/presentation/widgets/expense_activity_pill.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_transaction_receipt.dart';
 import 'package:moneko/features/home/presentation/state/ai_hold_quick_action_preference.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
@@ -94,7 +94,9 @@ const Duration _kAiRequestTimeout = Duration(minutes: 1);
 final ImagePicker _imagePicker = ImagePicker();
 
 String _friendlyProgressMessage(
-    AnalysisProgressEvent event, BuildContext context) {
+  AnalysisProgressEvent event,
+  BuildContext context,
+) {
   final l10n = context.l10n;
   final stageFallback = <String, String>{
     'started': l10n.aiProgressGettingThingsReady,
@@ -186,10 +188,7 @@ class _AutoSplitContext {
   final Household household;
   final List<HouseholdMember> members;
 
-  const _AutoSplitContext({
-    required this.household,
-    required this.members,
-  });
+  const _AutoSplitContext({required this.household, required this.members});
 }
 
 class AiLogSuccess {
@@ -209,19 +208,13 @@ class AiSharedInputFile {
   final String? name;
   final String? mimeType;
 
-  const AiSharedInputFile({
-    required this.path,
-    this.name,
-    this.mimeType,
-  });
+  const AiSharedInputFile({required this.path, this.name, this.mimeType});
 }
 
 Map<String, dynamic>? _asStringDynamicMap(Object? value) {
   if (value is Map<String, dynamic>) return value;
   if (value is Map) {
-    return value.map(
-      (key, entry) => MapEntry(key.toString(), entry),
-    );
+    return value.map((key, entry) => MapEntry(key.toString(), entry));
   }
   return null;
 }
@@ -302,7 +295,8 @@ String _resolveLogTargetLabelFromInputTarget(
 
   final userId = ref.read(authProvider).uid.trim();
   if (userId.isNotEmpty) {
-    final households = ref.read(userHouseholdsProvider(userId)).valueOrNull ??
+    final households =
+        ref.read(userHouseholdsProvider(userId)).valueOrNull ??
         const <Household>[];
     for (final household in households) {
       if (household.id == householdId) {
@@ -336,16 +330,17 @@ String _formatAiLoggedToastMessage(
 
   if (count == 1) {
     final tx = items.first.transaction;
-    final savedLabel =
-        tx.isIncome ? context.l10n.incomeSaved : context.l10n.expenseSaved;
+    final savedLabel = tx.isIncome
+        ? context.l10n.incomeSaved
+        : context.l10n.expenseSaved;
     final desc = _truncateForToast(tx.description);
     final detail = desc.isEmpty ? '' : ' • $desc';
     final normalizedCurrency = tx.currency.trim().toUpperCase();
     final canonicalCurrency = canonicalizeCurrencyCode(normalizedCurrency);
     final amountDisplay = canonicalCurrency == null
         ? (normalizedCurrency.isEmpty
-            ? formatAmount(tx.amount)
-            : '$normalizedCurrency ${formatAmount(tx.amount)}')
+              ? formatAmount(tx.amount)
+              : '$normalizedCurrency ${formatAmount(tx.amount)}')
         : formatCurrency(tx.amount, canonicalCurrency, context: context);
     return '$savedLabel $amountDisplay$detail → $target';
   }
@@ -384,15 +379,16 @@ Household? _resolveHouseholdForAutoSplit(
   ProviderContainer container,
   String householdId,
 ) {
-  final providerHousehold =
-      container.read(householdProvider(householdId)).valueOrNull;
+  final providerHousehold = container
+      .read(householdProvider(householdId))
+      .valueOrNull;
   if (providerHousehold?.id == householdId) return providerHousehold;
 
   final userId = container.read(authProvider).uid;
   if (userId.isNotEmpty) {
     final households =
         container.read(userHouseholdsProvider(userId)).valueOrNull ??
-            const <Household>[];
+        const <Household>[];
     for (final household in households) {
       if (household.id == householdId) return household;
     }
@@ -443,24 +439,27 @@ Future<_AutoSplitContext?> _loadAutoSplitContext(
   ProviderContainer container, {
   required String householdId,
 }) {
-  final selectedHousehold =
-      _resolveHouseholdForAutoSplit(container, householdId);
+  final selectedHousehold = _resolveHouseholdForAutoSplit(
+    container,
+    householdId,
+  );
 
   if (container.read(networkReachabilityProvider).valueOrNull == false) {
-    final members =
-        container.read(householdMembersProvider(householdId)).valueOrNull;
+    final members = container
+        .read(householdMembersProvider(householdId))
+        .valueOrNull;
     return Future.value(
-        selectedHousehold != null && members != null && members.isNotEmpty
-            ? _AutoSplitContext(household: selectedHousehold, members: members)
-            : null);
+      selectedHousehold != null && members != null && members.isNotEmpty
+          ? _AutoSplitContext(household: selectedHousehold, members: members)
+          : null,
+    );
   }
 
   Future<Household?> resolveHousehold() async {
     try {
-      final fresh =
-          await container.read(householdRepositoryProvider).getHousehold(
-                householdId,
-              );
+      final fresh = await container
+          .read(householdRepositoryProvider)
+          .getHousehold(householdId);
       if (fresh != null) {
         if (selectedHousehold != null &&
             selectedHousehold.updatedAt.isAfter(fresh.updatedAt)) {
@@ -474,23 +473,24 @@ Future<_AutoSplitContext?> _loadAutoSplitContext(
   }
 
   Future<List<HouseholdMember>> resolveMembers() async {
-    final cached =
-        container.read(householdMembersProvider(householdId)).valueOrNull;
+    final cached = container
+        .read(householdMembersProvider(householdId))
+        .valueOrNull;
     if (cached != null) return cached;
     return await container
         .read(householdRepositoryProvider)
         .getHouseholdMembers(householdId);
   }
 
-  return Future.wait<Object?>([
-    resolveHousehold(),
-    resolveMembers(),
-  ]).then((results) {
-    final household = results[0] as Household?;
-    final members = results[1] as List<HouseholdMember>?;
-    if (household == null || members == null || members.isEmpty) return null;
-    return _AutoSplitContext(household: household, members: members);
-  }).catchError((_) => null);
+  return Future.wait<Object?>([resolveHousehold(), resolveMembers()])
+      .then((results) {
+        final household = results[0] as Household?;
+        final members = results[1] as List<HouseholdMember>?;
+        if (household == null || members == null || members.isEmpty)
+          return null;
+        return _AutoSplitContext(household: household, members: members);
+      })
+      .catchError((_) => null);
 }
 
 Future<void> _persistAiTransactions(
@@ -513,12 +513,16 @@ Future<void> _persistAiTransactions(
 
   final clientCreatedAtIso = DateTime.now().toUtc().toIso8601String();
   final batchTraceBase = sha256
-      .convert(utf8.encode([
-        userId,
-        householdId ?? '',
-        clientCreatedAtIso,
-        ...transactions.map((item) => item.optimisticId),
-      ].join('|')))
+      .convert(
+        utf8.encode(
+          [
+            userId,
+            householdId ?? '',
+            clientCreatedAtIso,
+            ...transactions.map((item) => item.optimisticId),
+          ].join('|'),
+        ),
+      )
       .toString();
   MonekoDatabase? localDatabase;
   var queuedLocally = false;
@@ -534,16 +538,20 @@ Future<void> _persistAiTransactions(
         transaction.merchantCandidates.isEmpty) {
       return;
     }
-    merchantReviews.add(_AiMerchantReview(
-      transactionId: savedEntry.id,
-      query: query,
-      candidates: transaction.merchantCandidates
-          .map((candidate) => {
+    merchantReviews.add(
+      _AiMerchantReview(
+        transactionId: savedEntry.id,
+        query: query,
+        candidates: transaction.merchantCandidates
+            .map(
+              (candidate) => {
                 'name': candidate.name,
                 'domain': candidate.domain,
-              })
-          .toList(growable: false),
-    ));
+              },
+            )
+            .toList(growable: false),
+      ),
+    );
   }
 
   void showNextMerchantReview() {
@@ -554,12 +562,14 @@ Future<void> _persistAiTransactions(
       return;
     }
     final review = merchantReviews.first;
-    unawaited(showAnalyzedMerchantCandidateSheet(
-      context: reviewContext,
-      transactionId: review.transactionId,
-      query: review.query,
-      candidates: review.candidates,
-    ));
+    unawaited(
+      showAnalyzedMerchantCandidateSheet(
+        context: reviewContext,
+        transactionId: review.transactionId,
+        query: review.query,
+        candidates: review.candidates,
+      ),
+    );
   }
 
   final fallbackAccountId = accountId?.trim();
@@ -598,8 +608,9 @@ Future<void> _persistAiTransactions(
 
     container.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
     container
-        .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)
-        .state += 1;
+            .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)
+            .state +=
+        1;
   }
 
   Future<void> replaceLocalOptimisticTransaction({
@@ -636,8 +647,9 @@ Future<void> _persistAiTransactions(
         : <String, dynamic>{};
 
     final rawFrequency = sourceMap['frequency'] ?? raw['frequency'];
-    final frequency =
-        rawFrequency is String ? rawFrequency.trim().toLowerCase() : '';
+    final frequency = rawFrequency is String
+        ? rawFrequency.trim().toLowerCase()
+        : '';
     const allowedFrequencies = <String>{
       'daily',
       'weekly',
@@ -700,8 +712,11 @@ Future<void> _persistAiTransactions(
   }) async {
     final optimisticId = prepared.item.optimisticId;
     final savedReceiptImageUrl = savedEntry.receiptImageUrl?.trim();
-    final optimisticLocalReceiptPath =
-        prepared.item.optimisticEntry.localReceiptImagePath?.trim();
+    final optimisticLocalReceiptPath = prepared
+        .item
+        .optimisticEntry
+        .localReceiptImagePath
+        ?.trim();
     var entryToStore = savedEntry.copyWith(
       clientRecordId: prepared.metadata.clientRecordId,
       clientMutationId: prepared.metadata.clientMutationId,
@@ -710,9 +725,11 @@ Future<void> _persistAiTransactions(
       merchantDomain:
           savedEntry.merchantDomain ?? prepared.item.transaction.merchantDomain,
       merchantLogoUrl: savedEntry.merchantLogoUrl,
-      merchantStructuredName: savedEntry.merchantStructuredName ??
+      merchantStructuredName:
+          savedEntry.merchantStructuredName ??
           prepared.item.transaction.merchantStructuredName,
-      localReceiptImagePath: !prepared.item.transaction.isIncome &&
+      localReceiptImagePath:
+          !prepared.item.transaction.isIncome &&
               (savedReceiptImageUrl == null || savedReceiptImageUrl.isEmpty) &&
               optimisticLocalReceiptPath != null &&
               optimisticLocalReceiptPath.isNotEmpty
@@ -738,8 +755,8 @@ Future<void> _persistAiTransactions(
     // is available.
     final durableEntryToStore =
         isCanonicalHouseholdSplitGroupId(entryToStore.splitGroupId)
-            ? entryToStore
-            : entryToStore.copyWith(clearSplitGroupId: true);
+        ? entryToStore
+        : entryToStore.copyWith(clearSplitGroupId: true);
 
     await replaceLocalOptimisticTransaction(
       optimisticId: optimisticId,
@@ -797,10 +814,12 @@ Future<void> _persistAiTransactions(
       );
       if (!ownsCapture()) return const <String, ExpenseEntry>{};
 
-      final splitsNotifier =
-          container.read(householdOptimisticSplitsProvider.notifier);
-      final expensesNotifier =
-          container.read(householdOptimisticExpensesProvider.notifier);
+      final splitsNotifier = container.read(
+        householdOptimisticSplitsProvider.notifier,
+      );
+      final expensesNotifier = container.read(
+        householdOptimisticExpensesProvider.notifier,
+      );
       final updatedEntries = <String, ExpenseEntry>{};
 
       for (final entry in savedExpensesById.values) {
@@ -818,7 +837,8 @@ Future<void> _persistAiTransactions(
 
       if (updatedEntries.isNotEmpty) {
         try {
-          final MonekoDatabase database = localDatabase ??
+          final MonekoDatabase database =
+              localDatabase ??
               await container.read(localDatabaseProvider.future);
           localDatabase = database;
           await database.upsertTransactions(
@@ -836,7 +856,8 @@ Future<void> _persistAiTransactions(
 
   // Upload receipt image first (if any) - shared across all transactions
   String? receiptUrl;
-  final hasReceiptExpense = localImagePath != null &&
+  final hasReceiptExpense =
+      localImagePath != null &&
       localImagePath.isNotEmpty &&
       transactions.any((item) => !item.transaction.isIncome);
   Object? receiptUploadError;
@@ -852,7 +873,8 @@ Future<void> _persistAiTransactions(
       receiptUploadError = error;
     }
   }
-  var shouldDeferForReceiptUpload = hasReceiptExpense &&
+  var shouldDeferForReceiptUpload =
+      hasReceiptExpense &&
       (capturedInput != null ||
           (receiptUrl == null &&
               receiptUploadError != null &&
@@ -873,99 +895,104 @@ Future<void> _persistAiTransactions(
 
   // Build both the batch payload and individual outbox payloads. The outbox
   // makes AI saves survive weak/offline network and app restarts.
-  final preparedMutations = transactions.map((item) {
-    final tx = item.transaction;
-    final isIncome = tx.isIncome;
-    final isRecurring = resolveAiIsRecurring(item.raw);
-    final mutationMetadata = buildTransactionMutationMetadata(
-      item.optimisticId,
-    );
-    final recurrenceRule = normalizeRecurrenceRule(
-      item.raw,
-      formatDateOnlyYmd(tx.date),
-    );
+  final preparedMutations = transactions
+      .map((item) {
+        final tx = item.transaction;
+        final isIncome = tx.isIncome;
+        final isRecurring = resolveAiIsRecurring(item.raw);
+        final mutationMetadata = buildTransactionMutationMetadata(
+          item.optimisticId,
+        );
+        final recurrenceRule = normalizeRecurrenceRule(
+          item.raw,
+          formatDateOnlyYmd(tx.date),
+        );
 
-    // Extract payer and splits for household transactions.
-    final rawPayerUserId = item.raw['payerUserId'];
-    final payerUserId =
-        rawPayerUserId is String && rawPayerUserId.trim().isNotEmpty
+        // Extract payer and splits for household transactions.
+        final rawPayerUserId = item.raw['payerUserId'];
+        final payerUserId =
+            rawPayerUserId is String && rawPayerUserId.trim().isNotEmpty
             ? rawPayerUserId.trim()
             : null;
 
-    final autoSplitEnabled =
-        autoSplitContext?.household.autoSplitEnabled != false;
-    final explicitCustomSplits = normalizeExplicitCustomSplitsPayload(
-      item.raw['customSplits'],
-    );
-    // Stored defaults stay server-resolved. Sending one back as an explicit
-    // request would let a stale client override a newly disabled household
-    // setting.
-    final effectiveCustomSplits = explicitCustomSplits;
+        final autoSplitEnabled =
+            autoSplitContext?.household.autoSplitEnabled != false;
+        final explicitCustomSplits = normalizeExplicitCustomSplitsPayload(
+          item.raw['customSplits'],
+        );
+        // Stored defaults stay server-resolved. Sending one back as an explicit
+        // request would let a stale client override a newly disabled household
+        // setting.
+        final effectiveCustomSplits = explicitCustomSplits;
 
-    final resolvedAccountIdForTransaction = resolveAccountIdForCurrency(
-      tx.currency,
-    );
-    final actorNotification = buildAiActorNotificationRequest(
-      isRecurring: isRecurring,
-      idempotencyKey: mutationMetadata.idempotencyKey,
-      receiptIdempotencyKeys: receiptIdempotencyKeys,
-    );
+        final resolvedAccountIdForTransaction = resolveAccountIdForCurrency(
+          tx.currency,
+        );
+        final actorNotification = buildAiActorNotificationRequest(
+          isRecurring: isRecurring,
+          idempotencyKey: mutationMetadata.idempotencyKey,
+          receiptIdempotencyKeys: receiptIdempotencyKeys,
+        );
 
-    final commonRequestBody = <String, dynamic>{
-      'amount': tx.amount,
-      'category': tx.category,
-      'categoryAlreadyResolved': true,
-      'currency': tx.currency,
-      'date': formatDateOnlyYmd(tx.date),
-      // Interactive destinations are already resolved. An explicit null must
-      // survive the outbox so saving cannot silently bind a primary wallet.
-      if (item.destination != null ||
-          (resolvedAccountIdForTransaction != null &&
-              resolvedAccountIdForTransaction.isNotEmpty))
-        'accountId': resolvedAccountIdForTransaction,
-      'clientCreatedAt':
-          item.optimisticEntry.createdAt.toUtc().toIso8601String(),
-      ...mutationMetadata.toRequestJson(),
-      if (isRecurring) 'isRecurring': true,
-      if (isRecurring && recurrenceRule != null)
-        'recurrence_rule': recurrenceRule,
-      if (tx.description?.isNotEmpty == true) 'description': tx.description,
-      if (tx.merchant?.isNotEmpty == true) 'merchant': tx.merchant,
-      if (tx.merchantId?.isNotEmpty == true) 'merchantId': tx.merchantId,
-      if (tx.merchantStructuredName?.isNotEmpty == true)
-        'merchantStructuredName': tx.merchantStructuredName,
-      if (tx.merchantAutoResolutionBlocked)
-        'merchantAutoResolutionBlocked': true,
-      if (tx.breakdown?.isNotEmpty == true) 'breakdown': tx.breakdown,
-      if (receiptUrl != null && !isIncome) 'receiptImageUrl': receiptUrl,
-      if ((item.destination != null ||
-              autoSplitEnabled ||
-              explicitCustomSplits != null) &&
-          payerUserId != null)
-        'payerUserId': payerUserId,
-      if (effectiveCustomSplits != null) 'customSplits': effectiveCustomSplits,
-      // Income ownerType/privacyScope use backend defaults.
-    };
+        final commonRequestBody = <String, dynamic>{
+          'amount': tx.amount,
+          'category': tx.category,
+          'categoryAlreadyResolved': true,
+          'currency': tx.currency,
+          'date': formatDateOnlyYmd(tx.date),
+          // Interactive destinations are already resolved. An explicit null must
+          // survive the outbox so saving cannot silently bind a primary wallet.
+          if (item.destination != null ||
+              (resolvedAccountIdForTransaction != null &&
+                  resolvedAccountIdForTransaction.isNotEmpty))
+            'accountId': resolvedAccountIdForTransaction,
+          'clientCreatedAt': item.optimisticEntry.createdAt
+              .toUtc()
+              .toIso8601String(),
+          ...mutationMetadata.toRequestJson(),
+          if (isRecurring) 'isRecurring': true,
+          if (isRecurring && recurrenceRule != null)
+            'recurrence_rule': recurrenceRule,
+          if (tx.description?.isNotEmpty == true) 'description': tx.description,
+          if (tx.merchant?.isNotEmpty == true) 'merchant': tx.merchant,
+          if (tx.merchantId?.isNotEmpty == true) 'merchantId': tx.merchantId,
+          if (tx.merchantStructuredName?.isNotEmpty == true)
+            'merchantStructuredName': tx.merchantStructuredName,
+          if (tx.merchantAutoResolutionBlocked)
+            'merchantAutoResolutionBlocked': true,
+          if (tx.breakdown?.isNotEmpty == true) 'breakdown': tx.breakdown,
+          if (receiptUrl != null && !isIncome) 'receiptImageUrl': receiptUrl,
+          if ((item.destination != null ||
+                  autoSplitEnabled ||
+                  explicitCustomSplits != null) &&
+              payerUserId != null)
+            'payerUserId': payerUserId,
+          if (effectiveCustomSplits != null)
+            'customSplits': effectiveCustomSplits,
+          // Income ownerType/privacyScope use backend defaults.
+        };
 
-    return _AiPreparedMutation(
-      item: item,
-      metadata: mutationMetadata,
-      functionName: isIncome ? 'save-income' : 'save-expense',
-      individualRequestBody: <String, dynamic>{
-        'userId': userId,
-        ...commonRequestBody,
-        if (householdId != null && householdId.isNotEmpty)
-          'householdId': householdId,
-        if (householdId != null && householdId.isNotEmpty)
-          'isPortfolio': isPortfolio,
-        if (actorNotification != null) 'actorNotification': actorNotification,
-      },
-      batchRequestBody: <String, dynamic>{
-        'type': isIncome ? 'income' : 'expense',
-        ...commonRequestBody,
-      },
-    );
-  }).toList(growable: false);
+        return _AiPreparedMutation(
+          item: item,
+          metadata: mutationMetadata,
+          functionName: isIncome ? 'save-income' : 'save-expense',
+          individualRequestBody: <String, dynamic>{
+            'userId': userId,
+            ...commonRequestBody,
+            if (householdId != null && householdId.isNotEmpty)
+              'householdId': householdId,
+            if (householdId != null && householdId.isNotEmpty)
+              'isPortfolio': isPortfolio,
+            if (actorNotification != null)
+              'actorNotification': actorNotification,
+          },
+          batchRequestBody: <String, dynamic>{
+            'type': isIncome ? 'income' : 'expense',
+            ...commonRequestBody,
+          },
+        );
+      })
+      .toList(growable: false);
 
   final batchTransactions = preparedMutations
       .map((prepared) => prepared.batchRequestBody)
@@ -974,38 +1001,41 @@ Future<void> _persistAiTransactions(
   try {
     final database = await container.read(localDatabaseProvider.future);
     localDatabase = database;
-    final localMutations = preparedMutations.map((prepared) {
-      final entryForLocalQueue = shouldDeferForReceiptUpload &&
-              !prepared.item.transaction.isIncome &&
-              durableReceiptImagePath != null
-          ? prepared.item.optimisticEntry.copyWith(
-              localReceiptImagePath: durableReceiptImagePath,
-            )
-          : prepared.item.optimisticEntry;
-      if (!identical(entryForLocalQueue, prepared.item.optimisticEntry)) {
-        replaceOptimisticTransactionWithContainer(
-          container: container,
-          optimisticId: prepared.item.optimisticId,
-          savedEntry: entryForLocalQueue,
-          householdId: householdId,
-        );
-      }
-      return (
-        entry: entryForLocalQueue,
-        clientMutationId: prepared.metadata.clientMutationId,
-        operation: 'create',
-        payload: <String, dynamic>{
-          if (capturedInput != null) 'aiCaptureId': capturedInput.id,
-          ...prepared.metadata.toRequestJson(),
-          'transaction': entryForLocalQueue.toJson(),
-          'functionName': prepared.functionName,
-          'requestBody': prepared.individualRequestBody,
-          if (shouldDeferForReceiptUpload &&
-              !prepared.item.transaction.isIncome)
-            'localReceiptImagePath': durableReceiptImagePath,
-        },
-      );
-    }).toList(growable: false);
+    final localMutations = preparedMutations
+        .map((prepared) {
+          final entryForLocalQueue =
+              shouldDeferForReceiptUpload &&
+                  !prepared.item.transaction.isIncome &&
+                  durableReceiptImagePath != null
+              ? prepared.item.optimisticEntry.copyWith(
+                  localReceiptImagePath: durableReceiptImagePath,
+                )
+              : prepared.item.optimisticEntry;
+          if (!identical(entryForLocalQueue, prepared.item.optimisticEntry)) {
+            replaceOptimisticTransactionWithContainer(
+              container: container,
+              optimisticId: prepared.item.optimisticId,
+              savedEntry: entryForLocalQueue,
+              householdId: householdId,
+            );
+          }
+          return (
+            entry: entryForLocalQueue,
+            clientMutationId: prepared.metadata.clientMutationId,
+            operation: 'create',
+            payload: <String, dynamic>{
+              if (capturedInput != null) 'aiCaptureId': capturedInput.id,
+              ...prepared.metadata.toRequestJson(),
+              'transaction': entryForLocalQueue.toJson(),
+              'functionName': prepared.functionName,
+              'requestBody': prepared.individualRequestBody,
+              if (shouldDeferForReceiptUpload &&
+                  !prepared.item.transaction.isIncome)
+                'localReceiptImagePath': durableReceiptImagePath,
+            },
+          );
+        })
+        .toList(growable: false);
     if (capturedInput != null) {
       await container.read(aiInputCancellationProvider).reconcile();
       if (isCaptureActive?.call() != true) {
@@ -1018,10 +1048,12 @@ Future<void> _persistAiTransactions(
         destinationKey: captureDestinationKey!,
         mutations: localMutations,
       );
-      logAiCaptureStage('transaction_handoff',
-          captureId: capturedInput.id,
-          accepted: wrote,
-          itemCount: localMutations.length);
+      logAiCaptureStage(
+        'transaction_handoff',
+        captureId: capturedInput.id,
+        accepted: wrote,
+        itemCount: localMutations.length,
+      );
     } else {
       await database.writeOptimisticTransactionBatch(localMutations);
     }
@@ -1030,15 +1062,21 @@ Future<void> _persistAiTransactions(
     container.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
     container.read(dashboardRefreshSignalProvider.notifier).state += 1;
   } catch (error, stackTrace) {
-    logAiCaptureStage('transaction_handoff_failed',
-        captureId: capturedInput?.id, error: error, stackTrace: stackTrace);
+    logAiCaptureStage(
+      'transaction_handoff_failed',
+      captureId: capturedInput?.id,
+      error: error,
+      stackTrace: stackTrace,
+    );
     if (capturedInput != null) rethrow;
   }
 
   if (capturedInput != null) {
     logAiCaptureStage('outbox_drain_requested', captureId: capturedInput.id);
-    scheduleMobileOutboxDrain(container,
-        maxMutations: max(20, preparedMutations.length));
+    scheduleMobileOutboxDrain(
+      container,
+      maxMutations: max(20, preparedMutations.length),
+    );
     return;
   }
 
@@ -1061,18 +1099,20 @@ Future<void> _persistAiTransactions(
     for (var batchIndex = 0; batchIndex < batches.length; batchIndex++) {
       final batch = batches[batchIndex];
 
-      final response = await supabase.functions.invoke(
-        'save-transactions-batch',
-        body: {
-          'userId': userId,
-          'debugTraceId': 'mobile-ai-$batchTraceBase-$batchOffset',
-          if (householdId != null && householdId.isNotEmpty)
-            'householdId': householdId,
-          if (householdId != null && householdId.isNotEmpty)
-            'isPortfolio': isPortfolio,
-          'transactions': batch,
-        },
-      ).timeout(_kAiRequestTimeout);
+      final response = await supabase.functions
+          .invoke(
+            'save-transactions-batch',
+            body: {
+              'userId': userId,
+              'debugTraceId': 'mobile-ai-$batchTraceBase-$batchOffset',
+              if (householdId != null && householdId.isNotEmpty)
+                'householdId': householdId,
+              if (householdId != null && householdId.isNotEmpty)
+                'isPortfolio': isPortfolio,
+              'transactions': batch,
+            },
+          )
+          .timeout(_kAiRequestTimeout);
 
       if (response.data == null) {
         throw Exception('No response from save-transactions-batch');
@@ -1124,8 +1164,10 @@ Future<void> _persistAiTransactions(
           } else {
             if (queuedLocally &&
                 shouldKeepQueuedAiBatchFailureForRetry(result)) {
-              scheduleMobileOutboxDrain(container,
-                  maxMutations: max(20, preparedMutations.length));
+              scheduleMobileOutboxDrain(
+                container,
+                maxMutations: max(20, preparedMutations.length),
+              );
               continue;
             }
             // Remove failed optimistic entry
@@ -1139,10 +1181,12 @@ Future<void> _persistAiTransactions(
               clientMutationId: prepared.metadata.clientMutationId,
               error: result['error'] ?? 'Batch item failed',
             );
-            container.read(appMutationErrorProvider.notifier).state =
-                AppMutationErrorEvent(
-                    id: prepared.metadata.clientMutationId,
-                    feature: 'transaction');
+            container
+                .read(appMutationErrorProvider.notifier)
+                .state = AppMutationErrorEvent(
+              id: prepared.metadata.clientMutationId,
+              feature: 'transaction',
+            );
           }
         }
       }
@@ -1150,8 +1194,9 @@ Future<void> _persistAiTransactions(
       batchOffset += batch.length;
     }
 
-    final splitAdjustedEntries =
-        await attachOptimisticSplitsForSavedExpenses(savedExpenseEntriesById);
+    final splitAdjustedEntries = await attachOptimisticSplitsForSavedExpenses(
+      savedExpenseEntriesById,
+    );
     if (splitAdjustedEntries.isNotEmpty) {
       for (var index = 0; index < savedEntries.length; index++) {
         savedEntries[index] =
@@ -1211,7 +1256,8 @@ Future<void> _persistAiTransactions(
             }
           } else {
             throw Exception(
-                'No saved transaction data returned from ${prepared.functionName}');
+              'No saved transaction data returned from ${prepared.functionName}',
+            );
           }
         } catch (itemError) {
           if (queuedLocally && _shouldKeepQueuedLocalMutation(itemError)) {
@@ -1234,12 +1280,13 @@ Future<void> _persistAiTransactions(
       if (savedExpenseEntriesById.isNotEmpty) {
         final splitAdjustedEntries =
             await attachOptimisticSplitsForSavedExpenses(
-                savedExpenseEntriesById);
+              savedExpenseEntriesById,
+            );
         if (splitAdjustedEntries.isNotEmpty) {
           for (var index = 0; index < savedEntries.length; index++) {
             savedEntries[index] =
                 splitAdjustedEntries[savedEntries[index].id] ??
-                    savedEntries[index];
+                savedEntries[index];
           }
           savedExpenseEntriesById.addAll(splitAdjustedEntries);
         }
@@ -1344,7 +1391,7 @@ bool shouldKeepQueuedAiBatchFailureForRetry(Map<String, dynamic> result) {
     'INVALID_REQUEST',
     'BAD_REQUEST',
     'FORBIDDEN',
-    'SUBSCRIPTION_REQUIRED'
+    'SUBSCRIPTION_REQUIRED',
   }.contains(result['code'])) {
     return false;
   }
@@ -1453,8 +1500,9 @@ String _fileNameFromPath(String path) {
 
 Future<Directory> _pendingAiInputDirectory() async {
   final documents = await getApplicationDocumentsDirectory();
-  final directory =
-      Directory('${documents.path}/$_pendingAiInputDirectoryName');
+  final directory = Directory(
+    '${documents.path}/$_pendingAiInputDirectoryName',
+  );
   if (!await directory.exists()) {
     await directory.create(recursive: true);
   }
@@ -1468,21 +1516,26 @@ Future<String> _copyPendingAiInputFile({
 }) async {
   if (!await source.exists()) {
     throw FileSystemException(
-        'Pending AI input file does not exist', source.path);
+      'Pending AI input file does not exist',
+      source.path,
+    );
   }
   final directory = await _pendingAiInputDirectory();
   final extension = _fileExtensionFromPath(
     source.path,
     fallback: fallbackExtension,
   );
-  final fileName = '${prefix}_${DateTime.now().microsecondsSinceEpoch}_'
+  final fileName =
+      '${prefix}_${DateTime.now().microsecondsSinceEpoch}_'
       '${Random.secure().nextInt(1 << 32)}.$extension';
   final copy = await source.copy('${directory.path}/$fileName');
   return copy.path;
 }
 
 Future<String> _uploadReceiptImageForAiQueue(
-    File imageFile, String userId) async {
+  File imageFile,
+  String userId,
+) async {
   final compressedBytes = await ImageCompressor.compressFile(
     imageFile,
     config: ImageCompressConfig.receipt,
@@ -1494,7 +1547,9 @@ Future<String> _uploadReceiptImageForAiQueue(
   }
   final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
   final path = 'receipts/$userId/$fileName';
-  final response = await supabase.storage.from('expense-receipts').uploadBinary(
+  final response = await supabase.storage
+      .from('expense-receipts')
+      .uploadBinary(
         path,
         compressedBytes,
         fileOptions: const FileOptions(
@@ -1557,9 +1612,10 @@ DateTime resolveAiTransactionCreatedAt({
   if (!isRecurring && explicitLocalDateTime != null) {
     if (isInteractive) {
       return resolveVerifiedAiClock(
-          date: formatDateOnlyYmd(transaction.date),
-          time: transaction.transactionTime!,
-          preferredTimezone: preferredTimezone);
+        date: formatDateOnlyYmd(transaction.date),
+        time: transaction.transactionTime!,
+        preferredTimezone: preferredTimezone,
+      );
     }
     return utcInstantFromEffectiveLocalDateTime(
       localDateTimeWall: explicitLocalDateTime,
@@ -1587,8 +1643,10 @@ Future<void> handleAiCameraCapture(
         initialTarget: inputTarget ?? resolveDefaultAiInputTarget(ref),
       ),
     );
-    final captured =
-        await Navigator.of(context, rootNavigator: true).push(cameraRoute);
+    final captured = await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(cameraRoute);
 
     if (captured != null) {
       if (context.mounted && consentOwner.isCurrentActor) {
@@ -1683,7 +1741,8 @@ Future<Map<String, dynamic>?> _buildSharedAiAttachment(
   final file = File(path);
   if (!await file.exists()) return null;
 
-  final contentType = _attachmentContentTypeForPath(path) ??
+  final contentType =
+      _attachmentContentTypeForPath(path) ??
       switch (sharedFile.mimeType?.trim().toLowerCase()) {
         'text/csv' => 'text/csv',
         'application/pdf' => 'application/pdf',
@@ -1695,8 +1754,10 @@ Future<Map<String, dynamic>?> _buildSharedAiAttachment(
   if (contentType == null) return null;
 
   final bytes = await file.readAsBytes();
-  final base64Data =
-      await foundation.compute<List<int>, String>(base64Encode, bytes);
+  final base64Data = await foundation.compute<List<int>, String>(
+    base64Encode,
+    bytes,
+  );
   final name = sharedFile.name?.trim();
   return <String, dynamic>{
     'filename': name == null || name.isEmpty ? _fileNameFromPath(path) : name,
@@ -1746,10 +1807,7 @@ Future<void> handleSharedAiInputFiles(
       final fileSize = await file.length();
       if (fileSize > _maxAiFileUploadBytes) {
         if (context.mounted) {
-          AppToast.error(
-            context,
-            context.l10n.aiFileTooLargeToAnalyze,
-          );
+          AppToast.error(context, context.l10n.aiFileTooLargeToAnalyze);
         }
         continue;
       }
@@ -1797,10 +1855,11 @@ Future<int?> handleAiDocumentInput(
   final contentType = _attachmentContentTypeForPath(filename);
   if (contentType == null || bytes.length > _maxAiFileUploadBytes) {
     AppToast.error(
-        context,
-        contentType == null
-            ? context.l10n.unsupportedFileFormat
-            : context.l10n.aiFileTooLargeToAnalyze);
+      context,
+      contentType == null
+          ? context.l10n.unsupportedFileFormat
+          : context.l10n.aiFileTooLargeToAnalyze,
+    );
     return null;
   }
   final data = await foundation.compute<List<int>, String>(base64Encode, bytes);
@@ -1810,7 +1869,7 @@ Future<int?> handleAiDocumentInput(
     context,
     ref,
     attachments: [
-      {'filename': filename, 'contentType': contentType, 'data': data}
+      {'filename': filename, 'contentType': contentType, 'data': data},
     ],
     inputTarget: inputTarget ?? resolveDefaultAiInputTarget(ref),
     isOnboarding: true,
@@ -1884,10 +1943,7 @@ Future<void> handleAiFileUpload(
     if (!context.mounted || !consentOwner.isCurrentActor) return;
     if (fileSize != null && fileSize > _maxAiFileUploadBytes) {
       if (context.mounted) {
-        AppToast.error(
-          context,
-          context.l10n.aiFileTooLargeToAnalyze,
-        );
+        AppToast.error(context, context.l10n.aiFileTooLargeToAnalyze);
       }
       return;
     }
@@ -1898,8 +1954,10 @@ Future<void> handleAiFileUpload(
       AppToast.error(context, context.l10n.aiFileTooLargeToAnalyze);
       return;
     }
-    final base64Data =
-        await foundation.compute<List<int>, String>(base64Encode, bytes);
+    final base64Data = await foundation.compute<List<int>, String>(
+      base64Encode,
+      bytes,
+    );
 
     final extension = file.extension?.toLowerCase();
     String contentType = 'application/octet-stream';
@@ -1915,11 +1973,7 @@ Future<void> handleAiFileUpload(
     }
 
     final attachments = <Map<String, dynamic>>[
-      {
-        'filename': file.name,
-        'contentType': contentType,
-        'data': base64Data,
-      },
+      {'filename': file.name, 'contentType': contentType, 'data': base64Data},
     ];
 
     if (context.mounted && consentOwner.isCurrentActor) {
@@ -1996,17 +2050,16 @@ Future<Map<String, dynamic>?> _processWithSSE({
   }
 
   // Build SSE URL with stream=true query param
-  final sseUrl =
-      Uri.parse('$supabaseUrl/functions/v1/analyze-expense?stream=true');
+  final sseUrl = Uri.parse(
+    '$supabaseUrl/functions/v1/analyze-expense?stream=true',
+  );
 
   Map<String, dynamic>? result;
 
   await for (final event in SSEService.streamRequest(
     url: sseUrl,
     body: body,
-    headers: {
-      'Authorization': 'Bearer ${session.accessToken}',
-    },
+    headers: {'Authorization': 'Bearer ${session.accessToken}'},
     timeout: const Duration(minutes: 3),
   )) {
     // Check for cancellation
@@ -2062,20 +2115,17 @@ Future<void> _maybeShowUnsetHoldQuickActionReminder(
   if (updatedCount < _holdQuickActionReminderFirstPromptAt) return;
   if (!context.mounted) return;
 
-  await MonekoAlertDialog.show(
-    context: context,
-    title: context.l10n.fasterLoggingTipTitle,
-    description: context.l10n.fasterLoggingTipDescription,
-    confirmLabel: context.l10n.gotIt,
-    cancelLabel: null,
-  );
   await prefs.setBool(shownKey, true);
+  if (context.mounted && ref.read(authProvider).uid == userId) {
+    AppToast.info(context, context.l10n.fasterLoggingTipDescription);
+  }
 }
 
 Future<void> resumePendingAiInputs(
   BuildContext context,
   WidgetRef ref, {
   String? captureId,
+  bool backgroundOnly = false,
   void Function(AiLogSuccess)? onSuccess,
 }) async {
   final userId = ref.read(authProvider).uid;
@@ -2093,8 +2143,9 @@ Future<void> resumePendingAiInputs(
   final container = ProviderScope.containerOf(context, listen: false);
   await container.read(aiInputCancellationProvider).reconcile();
   await reconcileAiInputFailures(container);
-  final repository =
-      await container.read(aiInputCaptureRepositoryProvider.future);
+  final repository = await container.read(
+    aiInputCaptureRepositoryProvider.future,
+  );
   if (!context.mounted || container.read(authProvider).uid != userId) return;
   final openRequest = container.read(aiInputOpenRequestProvider);
   if (openRequest != null && openRequest.userId != userId) {
@@ -2105,13 +2156,24 @@ Future<void> resumePendingAiInputs(
   final captures = captureId != null
       ? pending.where((capture) => capture.id == captureId).toList()
       : openRequest == null
-          ? pending
-          : pending.where(openRequest.matches).toList();
+      ? pending
+      : pending.where(openRequest.matches).toList();
   if (captureId == null && openRequest != null && captures.isEmpty) {
     container.read(aiInputOpenRequestProvider.notifier).state = null;
     return;
   }
   for (final capture in captures) {
+    final interactive =
+        !backgroundOnly ||
+        captureId != null ||
+        openRequest != null ||
+        capture.payload['isOnboarding'] == true;
+    if (!interactive &&
+        (capture.payload['requiresAnalysisRetry'] == true ||
+            capture.payload['analysisError'] != null ||
+            capture.payload['question'] != null ||
+            capture.payload['clockIssue'] != null))
+      continue;
     if (!context.mounted ||
         !consentOwner.isCurrentActor ||
         !container.read(aiProcessingConsentProvider).mayProcess ||
@@ -2135,8 +2197,10 @@ Future<void> resumePendingAiInputs(
       context,
       ref,
       inputTarget: AiInputTarget(
-        accountType: aiInputTargetAccountTypeFromStorage(
-                target['accountType'] as String?) ??
+        accountType:
+            aiInputTargetAccountTypeFromStorage(
+              target['accountType'] as String?,
+            ) ??
             ActiveWalletType.personal,
         householdId: target['householdId'] as String?,
         isPortfolio: target['isPortfolio'] == true,
@@ -2145,6 +2209,7 @@ Future<void> resumePendingAiInputs(
         spaceLabel: target['spaceLabel'] as String?,
       ),
       pendingCapture: capture,
+      allowAttentionModal: interactive,
       isOnboarding: capture.payload['isOnboarding'] == true,
       onSuccess: onSuccess,
     );
@@ -2170,6 +2235,7 @@ Future<void> _processExpense(
   bool isOnboarding = false,
   AiInputCapture? pendingCapture,
   void Function(AiLogSuccess success)? onPersisted,
+  bool allowAttentionModal = false,
 }) async {
   final initiatingUserId = initiatingRef.read(authProvider).uid;
   final context = rootNavigatorKey.currentContext ?? initiatingContext;
@@ -2193,24 +2259,27 @@ Future<void> _processExpense(
   final locale = Localizations.localeOf(context);
   final languageTag =
       locale.countryCode != null && locale.countryCode!.isNotEmpty
-          ? '${locale.languageCode}-${locale.countryCode!.toUpperCase()}'
-          : locale.languageCode;
+      ? '${locale.languageCode}-${locale.countryCode!.toUpperCase()}'
+      : locale.languageCode;
   final preferredTimezone = pendingCapture == null
       ? contact?.preferredTimezone
       : pendingCapture.payload['preferredTimezone'] as String?;
   final capturedAt = pendingCapture?.capturedAt ?? DateTime.now();
-  final today =
-      aiAnalysisWallNow(preferredTimezone: preferredTimezone, at: capturedAt);
+  final today = aiAnalysisWallNow(
+    preferredTimezone: preferredTimezone,
+    at: capturedAt,
+  );
   final defaultDateYmd = formatDateOnlyYmd(today);
   final filterState = ref.read(homeFilterProvider);
   final selectedCurrency = filterState.selectedCurrency;
   final effectiveCurrency =
       (selectedCurrency != null && selectedCurrency.isNotEmpty)
-          ? selectedCurrency.toUpperCase()
-          : contact?.preferredCurrency?.toUpperCase();
+      ? selectedCurrency.toUpperCase()
+      : contact?.preferredCurrency?.toUpperCase();
   final providerContainer = ref;
-  final executionOwner =
-      preview.isActive ? null : ref.read(aiBackgroundExecutionProvider);
+  final executionOwner = preview.isActive
+      ? null
+      : ref.read(aiBackgroundExecutionProvider);
   final executionMessages = aiExecutionMessages(context.l10n);
   AiExecutionLease? executionLease;
   var executionOutcome = AiExecutionOutcome.error;
@@ -2239,8 +2308,9 @@ Future<void> _processExpense(
                   .mayProcess)) &&
       executionLease?.isInterrupted != true &&
       (canPresent() || executionLease?.canRunInBackground == true);
-  Future<void> pauseForInput(
-      [AiExecutionOutcome outcome = AiExecutionOutcome.needsInput]) async {
+  Future<void> pauseForInput([
+    AiExecutionOutcome outcome = AiExecutionOutcome.needsInput,
+  ]) async {
     executionOutcome = outcome;
     final lease = executionLease;
     if (lease != null) await executionOwner!.finish(lease, executionOutcome);
@@ -2251,23 +2321,28 @@ Future<void> _processExpense(
     if (capture == null || executionOwner == null || !ownsCapture()) return;
     executionOutcome = AiExecutionOutcome.error;
     final hasQuestion = capture!.payload['question'] != null;
-    final hasError = capture!.payload['requiresAnalysisRetry'] == true ||
+    final hasError =
+        capture!.payload['requiresAnalysisRetry'] == true ||
         (capture!.readyResponse == null &&
             capture!.payload['analysisError'] is String);
-    executionLease = await executionOwner.start(capture!.id,
-        userId: user.uid,
-        messages: executionMessages,
-        initialOutcome: resumeProcessing
-            ? null
-            : hasQuestion
-                ? AiExecutionOutcome.needsInput
-                : hasError
-                    ? AiExecutionOutcome.error
-                    : null, beforeStart: (id) async {
-      await providerContainer.read(aiInputCancellationProvider).reconcile();
-      capture =
-          await captureRepository!.checkpoint(capture!, {'executionId': id});
-    });
+    executionLease = await executionOwner.start(
+      capture!.id,
+      userId: user.uid,
+      messages: executionMessages,
+      initialOutcome: resumeProcessing
+          ? null
+          : hasQuestion
+          ? AiExecutionOutcome.needsInput
+          : hasError
+          ? AiExecutionOutcome.error
+          : null,
+      beforeStart: (id) async {
+        await providerContainer.read(aiInputCancellationProvider).reconcile();
+        capture = await captureRepository!.checkpoint(capture!, {
+          'executionId': id,
+        });
+      },
+    );
   }
 
   final capturedBody = pendingCapture?.body;
@@ -2276,23 +2351,30 @@ Future<void> _processExpense(
     imagePath = pendingCapture.payload['localImagePath'] as String?;
   }
   // Determine if this is a potentially slow operation.
-  final hasAttachments = (attachments?.isNotEmpty ?? false) ||
+  final hasAttachments =
+      (attachments?.isNotEmpty ?? false) ||
       (pendingCapture?.payload['localAttachments'] is List &&
           (pendingCapture!.payload['localAttachments'] as List).isNotEmpty) ||
       (capturedBody?['attachments'] is List &&
           (capturedBody!['attachments'] as List).isNotEmpty);
   final hasImageInput = imagePath != null && imagePath.isNotEmpty;
-  final hasAudioInput = (audioBytes != null && audioBytes.isNotEmpty) ||
+  final hasAudioInput =
+      (audioBytes != null && audioBytes.isNotEmpty) ||
       pendingCapture?.payload['localAudioPath'] != null;
   final hasTextInput = text != null && text.trim().isNotEmpty;
-  final useInteractiveAnalysis = !preview.isActive &&
+  final useInteractiveAnalysis =
+      !preview.isActive &&
       (hasTextInput || hasAudioInput || hasImageInput) &&
       !hasAttachments;
-  final isPdfUpload = attachments?.any((a) =>
-          a['contentType']?.toString().contains('pdf') == true ||
-          a['filename']?.toString().toLowerCase().endsWith('.pdf') == true) ??
+  final isPdfUpload =
+      attachments?.any(
+        (a) =>
+            a['contentType']?.toString().contains('pdf') == true ||
+            a['filename']?.toString().toLowerCase().endsWith('.pdf') == true,
+      ) ??
       false;
-  final isLargeFile = attachments?.any((a) {
+  final isLargeFile =
+      attachments?.any((a) {
         final data = a['data']?.toString() ?? '';
         // Base64 data > 500KB (roughly 375KB raw)
         return data.length > 500000;
@@ -2307,33 +2389,26 @@ Future<void> _processExpense(
   // current user preferences rather than replaying a stale final category.
   final shouldShowProcessingDialog =
       hasTextInput || hasImageInput || hasAudioInput || hasAttachments;
-  final shouldStream = shouldShowProcessingDialog &&
+  final shouldStream =
+      shouldShowProcessingDialog &&
       (hasAttachments || hasImageInput || hasAudioInput || hasTextInput);
-  final useEnhancedDialog = shouldShowProcessingDialog &&
+  final useEnhancedDialog =
+      shouldShowProcessingDialog &&
       (shouldStream || isPdfUpload || isLargeFile);
 
   // Keep progress visible without preventing people from continuing to browse.
   // The controller and request flow below remain unchanged.
   NonBlockingProcessingOverlay? processingOverlay;
-  final fabAnchor = ref.read(aiLogFabAnchorProvider);
-  final anchored = !preview.isActive &&
-      (isOnboarding ? onSuccess != null : fabAnchor.currentContext != null);
-  final presentation = ref.read(aiLogMotionProvider(
-    (userId: user.uid, onboarding: isOnboarding),
-  ).notifier);
+  final anchored =
+      !preview.isActive && (isOnboarding ? onSuccess != null : true);
+  final presentation = ref.read(
+    aiLogMotionProvider((userId: user.uid, onboarding: isOnboarding)).notifier,
+  );
   final presentationOwner = Object();
-  var playedAnalysisStart = false;
   void setPhase(AiLogPhase phase) {
     if (!presentation.mounted || !ownsCapture()) return;
-    if (anchored) presentation.state = (owner: presentationOwner, phase: phase);
-    if (phase == AiLogPhase.working &&
-        !playedAnalysisStart &&
-        pendingCapture == null &&
-        !preview.isActive &&
-        canPresent() &&
-        ref.read(networkReachabilityProvider).valueOrNull != false) {
-      playedAnalysisStart = true;
-      unawaited(HapticFeedback.selectionClick());
+    if (anchored && isOnboarding) {
+      presentation.state = (owner: presentationOwner, phase: phase);
     }
   }
 
@@ -2344,28 +2419,16 @@ Future<void> _processExpense(
     }
   }
 
-  var receiptOwnsPresentation = false;
-  var playedAnalysisWarning = false;
-  void playAnalysisWarning() {
-    if (playedAnalysisWarning ||
-        !canPresent() ||
-        !ownsCapture() ||
-        ref.read(networkReachabilityProvider).valueOrNull == false) {
-      return;
-    }
-    playedAnalysisWarning = true;
-    unawaited(HapticFeedback.heavyImpact());
-  }
-
   void showDeferredAnalysisError(Object error) {
     if (!canPresent()) return;
     final isOffline =
         ref.read(networkReachabilityProvider).valueOrNull == false;
-    if (!isOffline) playAnalysisWarning();
     final message = isOffline
         ? context.l10n.aiInputSavedForLater
-        : ErrorHandler.getUserFriendlyMessage(error,
-            context: BackendErrorContext.analyzeExpense);
+        : ErrorHandler.getUserFriendlyMessage(
+            error,
+            context: BackendErrorContext.analyzeExpense,
+          );
     if (processingOverlay != null) {
       processingOverlay!.complete(
         message: message,
@@ -2385,8 +2448,10 @@ Future<void> _processExpense(
 
   Future<void> rememberAnalysisError(Object error) async {
     if (capture == null || !ownsCapture()) return;
-    final message = ErrorHandler.getUserFriendlyMessage(error,
-        context: BackendErrorContext.analyzeExpense);
+    final message = ErrorHandler.getUserFriendlyMessage(
+      error,
+      context: BackendErrorContext.analyzeExpense,
+    );
     if (capture!.payload['analysisError'] == message) return;
     capture = await captureRepository!.checkpoint(capture!, {
       'analysisError': message,
@@ -2400,14 +2465,16 @@ Future<void> _processExpense(
     processingOverlay?.dismiss();
     processingOverlay = null;
     await pauseForInput(AiExecutionOutcome.error);
+    if (!isOnboarding && !allowAttentionModal) return false;
     if (inputExit != null) await inputExit;
     if (!isActive() || !canPresent()) return false;
-    playAnalysisWarning();
     final result = await MonekoAlertDialog.show(
       context: context,
       title: context.l10n.failedToAnalyze,
-      description: ErrorHandler.getUserFriendlyMessage(error,
-          context: BackendErrorContext.analyzeExpense),
+      description: ErrorHandler.getUserFriendlyMessage(
+        error,
+        context: BackendErrorContext.analyzeExpense,
+      ),
       confirmLabel: context.l10n.retry,
       cancelLabel: context.l10n.cancel,
     );
@@ -2435,7 +2502,8 @@ Future<void> _processExpense(
   }
 
   Future<Map<String, dynamic>> requestAnalysis(
-      Future<Map<String, dynamic>?> Function() request) async {
+    Future<Map<String, dynamic>?> Function() request,
+  ) async {
     diagnosticStage = 'analysis_request';
     logAiCaptureStage(diagnosticStage, captureId: capture?.id);
     try {
@@ -2479,19 +2547,19 @@ Future<void> _processExpense(
       message: useEnhancedDialog
           ? context.l10n.analyzingReceipt
           : imagePath != null
-              ? context.l10n.analyzingReceipt
-              : context.l10n.analyzingExpense,
+          ? context.l10n.analyzingReceipt
+          : context.l10n.analyzingExpense,
       subMessage: isPdfUpload
           ? context.l10n.aiProcessingPdfDocument
           : hasTextInput
-              ? context.l10n.aiReadingWhatYouTyped
-              : hasImageInput
-                  ? context.l10n.aiLookingThroughYourImage
-                  : hasAudioInput
-                      ? context.l10n.aiListeningToYourRecording
-                      : hasAttachments
-                          ? context.l10n.aiProcessingFile
-                          : context.l10n.aiProcessingLargeFile,
+          ? context.l10n.aiReadingWhatYouTyped
+          : hasImageInput
+          ? context.l10n.aiLookingThroughYourImage
+          : hasAudioInput
+          ? context.l10n.aiListeningToYourRecording
+          : hasAttachments
+          ? context.l10n.aiProcessingFile
+          : context.l10n.aiProcessingLargeFile,
       showElapsedTime: true,
     );
     dialogController = processingOverlay!.controller;
@@ -2568,7 +2636,9 @@ Future<void> _processExpense(
           originalContentType: _imageContentTypeForPath(imagePath),
         );
         final base64Image = await foundation.compute<List<int>, String>(
-            base64Encode, prepared.bytes);
+          base64Encode,
+          prepared.bytes,
+        );
 
         body['image'] = {
           'data': base64Image,
@@ -2582,28 +2652,33 @@ Future<void> _processExpense(
 
       if (audioBytes != null && audioBytes.isNotEmpty) {
         final base64Audio = await foundation.compute<List<int>, String>(
-            base64Encode, audioBytes);
+          base64Encode,
+          audioBytes,
+        );
         body['audio'] = {
           'data': base64Audio,
           'contentType': audioContentType ?? 'audio/mpeg',
         };
       }
     } else {
-      captureRepository =
-          await providerContainer.read(aiInputCaptureRepositoryProvider.future);
+      captureRepository = await providerContainer.read(
+        aiInputCaptureRepositoryProvider.future,
+      );
       analysisRequestBody = pendingCapture.readyResponse == null
           ? await captureRepository!.requestBody(pendingCapture)
           : pendingCapture.body;
     }
     if (!preview.isActive) {
-      captureRepository ??=
-          await providerContainer.read(aiInputCaptureRepositoryProvider.future);
+      captureRepository ??= await providerContainer.read(
+        aiInputCaptureRepositoryProvider.future,
+      );
       capture ??= await captureRepository!.capture(
         userId: user.uid,
         body: analysisRequestBody,
         target: {
-          'accountType':
-              aiInputTargetAccountTypeToStorage(inputTarget.accountType),
+          'accountType': aiInputTargetAccountTypeToStorage(
+            inputTarget.accountType,
+          ),
           'householdId': householdId,
           'isPortfolio': isPortfolio,
           'accountId': inputTarget.accountId,
@@ -2618,15 +2693,22 @@ Future<void> _processExpense(
           providerContainer.read(authProvider).uid != user.uid) {
         return;
       }
+      if (pendingCapture == null &&
+          canPresent() &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(HapticFeedback.lightImpact());
+      }
       if (!claimedCapture) {
-        resumeController =
-            providerContainer.read(aiInputResumeControllerProvider);
+        resumeController = providerContainer.read(
+          aiInputResumeControllerProvider,
+        );
         claimedCapture = resumeController!.tryStart(capture!.id);
       }
       if (!claimedCapture) {
         processingOverlay?.complete(
-            message: context.l10n.aiInputSavedForLater,
-            outcome: ProcessingOverlayOutcome.info);
+          message: context.l10n.aiInputSavedForLater,
+          outcome: ProcessingOverlayOutcome.info,
+        );
         return;
       }
       capture = await captureRepository!.hold(capture!);
@@ -2637,8 +2719,9 @@ Future<void> _processExpense(
       if (ref.read(networkReachabilityProvider).valueOrNull == false &&
           !capture!.canResumeOffline) {
         processingOverlay?.complete(
-            message: context.l10n.aiInputSavedForLater,
-            outcome: ProcessingOverlayOutcome.info);
+          message: context.l10n.aiInputSavedForLater,
+          outcome: ProcessingOverlayOutcome.info,
+        );
         if (!anchored)
           AppToast.info(context, context.l10n.aiInputSavedForLater);
         return;
@@ -2653,8 +2736,9 @@ Future<void> _processExpense(
 
     // Update dialog for PDFs
     if (dialogController != null && isPdfUpload) {
-      dialogController
-          .updateSubMessage(context.l10n.aiExtractingTransactionsFromPdf);
+      dialogController.updateSubMessage(
+        context.l10n.aiExtractingTransactionsFromPdf,
+      );
     }
 
     // Check if user cancelled before making request
@@ -2663,7 +2747,8 @@ Future<void> _processExpense(
       return;
     }
 
-    final previousAnalysisError = capture?.payload['analysisError'] ??
+    final previousAnalysisError =
+        capture?.payload['analysisError'] ??
         (capture?.payload['requiresAnalysisRetry'] == true
             ? context.l10n.aiBackgroundError
             : null);
@@ -2685,8 +2770,10 @@ Future<void> _processExpense(
             ? null
             : AiAnalysisQuestion.fromJson(capture!.payload['question']),
         initialClockIssue: capture?.payload['clockIssue'] is Map
-            ? AiClockIssue(capture!.payload['clockIssue']['reason'] as String,
-                itemIndex: capture!.payload['clockIssue']['itemIndex'] as int)
+            ? AiClockIssue(
+                capture!.payload['clockIssue']['reason'] as String,
+                itemIndex: capture!.payload['clockIssue']['itemIndex'] as int,
+              )
             : null,
         checkpoint: (answers, question, clockIssue) async {
           diagnosticStage = 'checkpoint_clarification';
@@ -2698,7 +2785,7 @@ Future<void> _processExpense(
                 : {
                     'question': question.question,
                     'choices': question.choices,
-                    'allowCustomResponse': true
+                    'allowCustomResponse': true,
                   },
             'clockIssue': clockIssue?.toJson(),
           });
@@ -2718,10 +2805,12 @@ Future<void> _processExpense(
                 .invoke('analyze-expense', body: request)
                 .timeout(const Duration(seconds: 150));
             final body = _asStringDynamicMap(response.data);
-            logAiCaptureStage('analysis_response',
-                captureId: capture?.id,
-                status: response.status,
-                accepted: body?['success'] == true);
+            logAiCaptureStage(
+              'analysis_response',
+              captureId: capture?.id,
+              status: response.status,
+              accepted: body?['success'] == true,
+            );
             return body;
           });
         },
@@ -2730,6 +2819,7 @@ Future<void> _processExpense(
           processingOverlay?.dismiss();
           processingOverlay = null;
           await pauseForInput();
+          if (!isOnboarding && !allowAttentionModal) return null;
           if (inputExit != null) await inputExit;
           if (!context.mounted || !isActive() || !canPresent()) return null;
           final result = await showAiCorrectionSheet(context, question);
@@ -2744,8 +2834,12 @@ Future<void> _processExpense(
           }
           return result?.answer;
         },
-        onError: (error, stackTrace) => logAiCaptureStage(diagnosticStage,
-            captureId: capture?.id, error: error, stackTrace: stackTrace),
+        onError: (error, stackTrace) => logAiCaptureStage(
+          diagnosticStage,
+          captureId: capture?.id,
+          error: error,
+          stackTrace: stackTrace,
+        ),
         retry: confirmAnalysisRetry,
       );
       if (responseData == null) {
@@ -2771,10 +2865,7 @@ Future<void> _processExpense(
           message: context.l10n.aiInputSavedForLater,
           outcome: ProcessingOverlayOutcome.info,
         );
-        AppToast.success(
-          context,
-          context.l10n.aiInputSavedForLater,
-        );
+        AppToast.success(context, context.l10n.aiInputSavedForLater);
         return;
       }
     }
@@ -2794,10 +2885,9 @@ Future<void> _processExpense(
           subMessage: context.l10n.aiProgressReviewingTransactions,
           showElapsedTime: true,
         );
-      dialogController = processingOverlay?.controller ??
-          BlockingProcessingController(
-            message: context.l10n.analyzingExpense,
-          );
+      dialogController =
+          processingOverlay?.controller ??
+          BlockingProcessingController(message: context.l10n.analyzingExpense);
       try {
         responseData = await requestAnalysis(() async {
           if (shouldStream) {
@@ -2825,8 +2915,12 @@ Future<void> _processExpense(
         });
       } catch (error, stackTrace) {
         if (!isActive()) return;
-        logAiCaptureStage(diagnosticStage,
-            captureId: capture?.id, error: error, stackTrace: stackTrace);
+        logAiCaptureStage(
+          diagnosticStage,
+          captureId: capture?.id,
+          error: error,
+          stackTrace: stackTrace,
+        );
         if (!await confirmAnalysisRetry(error)) return;
       }
     }
@@ -2842,8 +2936,8 @@ Future<void> _processExpense(
       final isInteractiveResult = innerData?['interactiveVersion'] == 1;
       final analysisTimezone =
           isInteractiveResult && innerData?['preferredTimezone'] is String
-              ? innerData!['preferredTimezone'] as String
-              : preferredTimezone;
+          ? innerData!['preferredTimezone'] as String
+          : preferredTimezone;
       if (innerData?['requireCorrection'] == true) {
         throw const FormatException('Unresolved analysis cannot be saved');
       }
@@ -2852,19 +2946,19 @@ Future<void> _processExpense(
         List items = List.from(innerData['items'] as List);
 
         if (items.isNotEmpty) {
-          logAiCaptureStage('analysis_ready',
-              captureId: capture?.id, itemCount: items.length);
+          logAiCaptureStage(
+            'analysis_ready',
+            captureId: capture?.id,
+            itemCount: items.length,
+          );
           if (capture != null && capture!.readyResponse == null) {
             final destinations = isInteractiveResult
                 ? groupInteractiveAiItems(
-                        items
-                            .map((item) =>
-                                Map<String, dynamic>.from(item as Map))
-                            .toList(),
-                        preferredTimezone: analysisTimezone)
-                    .keys
-                    .map((destination) => destination.key)
-                    .toList()
+                    items
+                        .map((item) => Map<String, dynamic>.from(item as Map))
+                        .toList(),
+                    preferredTimezone: analysisTimezone,
+                  ).keys.map((destination) => destination.key).toList()
                 : <String>['default'];
             diagnosticStage = 'checkpoint_ready_response';
             capture = await captureRepository!.checkpoint(capture!, {
@@ -2881,12 +2975,12 @@ Future<void> _processExpense(
           final analyticsContactId = ref.read(appUserContactProvider)?.id;
           final rawScopedDefaultAccountId =
               inputTarget.accountId?.trim().isNotEmpty == true
-                  ? inputTarget.accountId!.trim()
-                  : null;
+              ? inputTarget.accountId!.trim()
+              : null;
           final scopedDefaultAccountId =
               rawScopedDefaultAccountId?.isEmpty == true
-                  ? null
-                  : rawScopedDefaultAccountId;
+              ? null
+              : rawScopedDefaultAccountId;
           String? resolveScopedAccountIdForCurrency(String currency) {
             final normalizedCurrency = currency.trim().toUpperCase();
             final targetAccountCurrency = inputTarget.accountCurrency;
@@ -2898,7 +2992,8 @@ Future<void> _processExpense(
             return null;
           }
 
-          final defaultAutoSplitContext = !isInteractiveResult &&
+          final defaultAutoSplitContext =
+              !isInteractiveResult &&
                   householdId != null &&
                   householdId.isNotEmpty &&
                   !isPortfolio
@@ -2910,18 +3005,20 @@ Future<void> _processExpense(
           final resolvedSplitContexts = <String, _AutoSplitContext?>{};
           if (isInteractiveResult) {
             final groups = groupInteractiveAiItems(
-                items
-                    .map((item) => Map<String, dynamic>.from(item as Map))
-                    .toList(),
-                preferredTimezone: analysisTimezone);
+              items
+                  .map((item) => Map<String, dynamic>.from(item as Map))
+                  .toList(),
+              preferredTimezone: analysisTimezone,
+            );
             for (final destination in groups.keys) {
               final id = destination.householdId;
               if (id != null &&
                   !destination.isPortfolio &&
                   !resolvedSplitContexts.containsKey(id)) {
                 resolvedSplitContexts[id] = await _loadAutoSplitContext(
-                    providerContainer,
-                    householdId: id);
+                  providerContainer,
+                  householdId: id,
+                );
               }
             }
           }
@@ -2954,7 +3051,10 @@ Future<void> _processExpense(
                         ? parsedInstant.toLocal()
                         : parsedInstant;
                     accountingDate = DateTime(
-                        effective.year, effective.month, effective.day);
+                      effective.year,
+                      effective.month,
+                      effective.day,
+                    );
                   }
                 }
                 if (accountingDate == null) {
@@ -2990,24 +3090,28 @@ Future<void> _processExpense(
                       : null,
                   merchantId: item['merchant_id']?.toString(),
                   merchantDomain: item['merchant_domain']?.toString(),
-                  merchantStructuredName:
-                      item['merchant_structured_name']?.toString(),
+                  merchantStructuredName: item['merchant_structured_name']
+                      ?.toString(),
                   merchantAutoResolutionBlocked:
                       item['merchant_auto_resolution_blocked'] == true,
                   merchantCandidates:
                       (item['merchant_candidates'] as List? ?? const [])
                           .whereType<Map>()
-                          .map((candidate) => ParsedMerchantCandidate.fromJson(
-                                Map<String, dynamic>.from(candidate),
-                              ))
-                          .where((candidate) =>
-                              candidate.name.isNotEmpty &&
-                              candidate.domain.isNotEmpty)
+                          .map(
+                            (candidate) => ParsedMerchantCandidate.fromJson(
+                              Map<String, dynamic>.from(candidate),
+                            ),
+                          )
+                          .where(
+                            (candidate) =>
+                                candidate.name.isNotEmpty &&
+                                candidate.domain.isNotEmpty,
+                          )
                           .toList(growable: false),
                   breakdown: item['breakdown'] is List
                       ? (item['breakdown'] as List)
-                          .map((e) => sanitizeUtf16(e.toString()))
-                          .toList()
+                            .map((e) => sanitizeUtf16(e.toString()))
+                            .toList()
                       : null,
                   localImagePath: imagePath,
                   payerUserId: (item['payerUserId'] is String)
@@ -3016,27 +3120,32 @@ Future<void> _processExpense(
                   payerHint: (item['payerHint'] is String)
                       ? (item['payerHint'] as String)
                       : (item['payerName'] is String)
-                          ? (item['payerName'] as String)
-                          : (item['paidBy'] is String)
-                              ? (item['paidBy'] as String)
-                              : (item['payerEmail'] is String)
-                                  ? (item['payerEmail'] as String)
-                                  : null,
+                      ? (item['payerName'] as String)
+                      : (item['paidBy'] is String)
+                      ? (item['paidBy'] as String)
+                      : (item['payerEmail'] is String)
+                      ? (item['payerEmail'] as String)
+                      : null,
                 );
 
                 final destination = isInteractiveResult
                     ? AiAnalysisDestination.fromJson(
-                        item['destination'], transaction.currency)
+                        item['destination'],
+                        transaction.currency,
+                      )
                     : null;
                 // Destinations handed off before a restart still belong to this
                 // receipt's single confirmation, so their keys are kept too.
                 if (capture != null && !resolveAiIsRecurring(item)) {
-                  receiptIdempotencyKeys.add(buildTransactionMutationMetadata(
-                    capture!.transactionId(indexedItem.key),
-                  ).idempotencyKey);
+                  receiptIdempotencyKeys.add(
+                    buildTransactionMutationMetadata(
+                      capture!.transactionId(indexedItem.key),
+                    ).idempotencyKey,
+                  );
                 }
-                if (capture?.completedDestinations
-                        .contains(destination?.key ?? 'default') ==
+                if (capture?.completedDestinations.contains(
+                      destination?.key ?? 'default',
+                    ) ==
                     true) {
                   return null;
                 }
@@ -3059,7 +3168,8 @@ Future<void> _processExpense(
                   isInteractive: isInteractiveResult,
                   fallbackNow: capturedAt,
                 );
-                final optimisticSplitGroup = householdId != null &&
+                final optimisticSplitGroup =
+                    householdId != null &&
                         householdId.isNotEmpty &&
                         !isPortfolio &&
                         !isIncome
@@ -3068,17 +3178,21 @@ Future<void> _processExpense(
                         expenseId: optimisticId,
                         payerUserId:
                             transaction.payerUserId?.trim().isNotEmpty == true
-                                ? transaction.payerUserId!.trim()
-                                : user.uid,
+                            ? transaction.payerUserId!.trim()
+                            : user.uid,
                         totalAmount: transaction.amount,
                         currency: transaction.currency,
-                        members: optimisticAutoSplitContext?.members ??
+                        members:
+                            optimisticAutoSplitContext?.members ??
                             const <HouseholdMember>[],
-                        autoSplitEnabled: optimisticAutoSplitContext
-                                ?.household.autoSplitEnabled ??
+                        autoSplitEnabled:
+                            optimisticAutoSplitContext
+                                ?.household
+                                .autoSplitEnabled ??
                             false,
                         autoSplitConfig: optimisticAutoSplitContext
-                            ?.household.autoSplitConfig,
+                            ?.household
+                            .autoSplitConfig,
                         rawCustomSplits: item['customSplits'],
                         description: transaction.description,
                       )
@@ -3144,9 +3258,9 @@ Future<void> _processExpense(
           }
           final optimisticTargetLabel = isInteractiveResult
               ? parsed
-                  .map((item) => item.destination!.spaceLabel)
-                  .toSet()
-                  .join(', ')
+                    .map((item) => item.destination!.spaceLabel)
+                    .toSet()
+                    .join(', ')
               : _resolveLogTargetLabelFromInputTarget(
                   context,
                   ref,
@@ -3167,8 +3281,9 @@ Future<void> _processExpense(
               final persistence = _persistAiTransactions(
                 providerContainer,
                 userId: user.uid,
-                householdId:
-                    destination == null ? householdId : destination.householdId,
+                householdId: destination == null
+                    ? householdId
+                    : destination.householdId,
                 isPortfolio: destination?.isPortfolio ?? isPortfolio,
                 transactions: group.value,
                 accountId: destination == null
@@ -3194,12 +3309,15 @@ Future<void> _processExpense(
                   await persistence;
                   handedOff.add(destination?.key ?? 'default');
                 } catch (_) {
-                  for (final item in parsed.where((item) => !handedOff
-                      .contains(item.destination?.key ?? 'default'))) {
+                  for (final item in parsed.where(
+                    (item) =>
+                        !handedOff.contains(item.destination?.key ?? 'default'),
+                  )) {
                     removeOptimisticTransactionWithContainer(
-                        container: providerContainer,
-                        optimisticId: item.optimisticId,
-                        householdId: item.optimisticEntry.householdId);
+                      container: providerContainer,
+                      optimisticId: item.optimisticId,
+                      householdId: item.optimisticEntry.householdId,
+                    );
                   }
                   rethrow;
                 }
@@ -3207,8 +3325,11 @@ Future<void> _processExpense(
             }
           }
           if (capture != null) {
-            logAiCaptureStage('transaction_queued',
-                captureId: capture!.id, itemCount: parsed.length);
+            logAiCaptureStage(
+              'transaction_queued',
+              captureId: capture!.id,
+              itemCount: parsed.length,
+            );
             diagnosticStage = 'cleanup_capture_media';
             await captureRepository!.removeMaterializedMedia(capture!);
           }
@@ -3226,33 +3347,16 @@ Future<void> _processExpense(
           // Analysis, persistence, and outbox scheduling have already run.
           if (inputExit != null) await inputExit;
           if (!context.mounted || !isActive()) return;
-          final showReceipt = capture != null &&
+          if (allowAttentionModal &&
+              capture != null &&
               !isOnboarding &&
-              parsed.every((item) => !resolveAiIsRecurring(item.raw));
-          if (showReceipt) {
-            processingOverlay?.dismiss();
-            processingOverlay = null;
-            void presentReceipt() {
+              parsed.every((item) => !resolveAiIsRecurring(item.raw))) {
+            executionOwner!.presentWhenAllowed(() {
               if (!canPresent() || !ownsCapture()) return;
-              final anchorContext = fabAnchor.currentContext;
-              final box = anchorContext?.findRenderObject();
-              final anchor = box is RenderBox &&
-                      box.attached &&
-                      box.hasSize &&
-                      ModalRoute.of(anchorContext!)?.isCurrent == true
-                  ? box.localToGlobal(Offset.zero) & box.size
-                  : null;
-              if (anchored && anchor != null) {
-                receiptOwnsPresentation = true;
-                setPhase(AiLogPhase.receipt);
-              }
-              logAiCaptureStage('optimistic_result_presented',
-                  captureId: capture?.id, itemCount: parsed.length);
               showAiTransactionReceipt(
                 context,
                 actorId: user.uid,
-                anchor: anchor,
-                onRemoved: anchor == null ? null : clearPhase,
+                anchor: null,
                 items: [
                   for (final item in parsed)
                     (
@@ -3262,9 +3366,7 @@ Future<void> _processExpense(
                     ),
                 ],
               );
-            }
-
-            executionOwner!.presentWhenAllowed(presentReceipt);
+            });
           } else if (canPresent()) {
             processingOverlay?.complete(
               message: _formatAiLoggedToastMessage(
@@ -3283,11 +3385,6 @@ Future<void> _processExpense(
                   !canPresent()) {
                 return;
               }
-              if (isOnboarding &&
-                  capture != null &&
-                  ModalRoute.of(initiatingContext)?.isCurrent != false) {
-                unawaited(HapticFeedback.lightImpact());
-              }
               onSuccess(logged);
             }
 
@@ -3298,14 +3395,17 @@ Future<void> _processExpense(
             }
           }
 
-          final expenseCount =
-              parsed.where((entry) => !entry.transaction.isIncome).length;
+          final expenseCount = parsed
+              .where((entry) => !entry.transaction.isIncome)
+              .length;
           if (!isOnboarding && canPresent() && expenseCount > 0) {
-            unawaited(_maybeShowUnsetHoldQuickActionReminder(
-              context,
-              ref,
-              additionalExpenseCount: expenseCount,
-            ));
+            unawaited(
+              _maybeShowUnsetHoldQuickActionReminder(
+                context,
+                ref,
+                additionalExpenseCount: expenseCount,
+              ),
+            );
           }
         } else {
           processingOverlay?.complete(
@@ -3346,7 +3446,6 @@ Future<void> _processExpense(
         } catch (queueError) {}
       }
       if (context.mounted) {
-        playAnalysisWarning();
         processingOverlay?.complete(
           message: ErrorHandler.getUserFriendlyMessage(
             errorPayload,
@@ -3369,8 +3468,12 @@ Future<void> _processExpense(
       await providerContainer.read(aiInputCancellationProvider).reconcile();
       return;
     }
-    logAiCaptureStage(diagnosticStage,
-        captureId: capture?.id, error: e, stackTrace: stackTrace);
+    logAiCaptureStage(
+      diagnosticStage,
+      captureId: capture?.id,
+      error: e,
+      stackTrace: stackTrace,
+    );
     if (!preview.isActive && shouldQueueAiInputForRetry(e)) {
       try {
         final queued = await queueCurrentAiInputForRetry();
@@ -3386,7 +3489,6 @@ Future<void> _processExpense(
     }
 
     if (context.mounted) {
-      playAnalysisWarning();
       processingOverlay?.complete(
         message: ErrorHandler.getUserFriendlyMessage(
           e,
@@ -3403,21 +3505,24 @@ Future<void> _processExpense(
       );
     }
   } finally {
-    if (!receiptOwnsPresentation) clearPhase();
+    clearPhase();
     final lease = executionLease;
     if (lease?.isCancelled == true) {
       await providerContainer.read(aiInputCancellationProvider).reconcile();
     }
-    if (capture != null &&
+    if (claimedCapture &&
+        capture != null &&
         captureRepository != null &&
         ownsCapture() &&
         lease?.isCancelled != true &&
-        executionOutcome == AiExecutionOutcome.error) {
+        executionOutcome == AiExecutionOutcome.error &&
+        ref.read(networkReachabilityProvider).valueOrNull != false) {
       final pending = await captureRepository.pending(user.uid);
       for (final current in pending.where((item) => item.id == capture!.id)) {
         if (current.payload['requiresAnalysisRetry'] != true) {
-          capture = await captureRepository
-              .checkpoint(current, {'requiresAnalysisRetry': true});
+          capture = await captureRepository.checkpoint(current, {
+            'requiresAnalysisRetry': true,
+          });
         }
       }
     }
@@ -3697,8 +3802,10 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
       _hasHoldCancelDetent = false;
     }
 
-    final visualDeltaX =
-        holdDragVisualOffset(deltaX, _recordCancelDragThreshold);
+    final visualDeltaX = holdDragVisualOffset(
+      deltaX,
+      _recordCancelDragThreshold,
+    );
     if (visualDeltaX == _holdDragDeltaX) return;
     setState(() => _holdDragDeltaX = visualDeltaX);
   }
@@ -3769,7 +3876,8 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
       audioFile = File(path);
       if (!mounted ||
           consentOwner?.isCurrentActor != true ||
-          !ref.read(aiProcessingConsentProvider).mayProcess) return;
+          !ref.read(aiProcessingConsentProvider).mayProcess)
+        return;
 
       if (startedAt != null &&
           DateTime.now().difference(startedAt).inMilliseconds <
@@ -3805,10 +3913,10 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
         return;
       }
 
-      HapticFeedback.lightImpact();
       if (!mounted ||
           consentOwner?.isCurrentActor != true ||
-          !ref.read(aiProcessingConsentProvider).mayProcess) return;
+          !ref.read(aiProcessingConsentProvider).mayProcess)
+        return;
       await handleAiAudioBytes(
         context,
         ref,
@@ -3845,8 +3953,10 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
       isVisible: _isHoldRecording || _isHoldCancelFeedbackVisible,
       isRecording: _isHoldRecording,
       isCancelled: _isHoldCancelled,
-      cancelProgress:
-          holdCancelProgress(_holdDragDeltaX, _recordCancelDragThreshold),
+      cancelProgress: holdCancelProgress(
+        _holdDragDeltaX,
+        _recordCancelDragThreshold,
+      ),
       levels: _holdLevels,
       startedAt: _holdRecordingStartedAt,
       width: width,
@@ -3857,22 +3967,9 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final userId = ref.watch(authProvider.select((user) => user.uid));
-    final status =
-        ref.watch(aiLogStatusProvider((userId: userId, onboarding: false)));
-    final phase = status.phase;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final anchor = ref.watch(aiLogFabAnchorProvider);
-    final label = aiLogPhaseLabel(context, phase);
-    void showAttention() {
-      if (phase == AiLogPhase.waiting) {
-        AppToast.info(context, context.l10n.aiInputSavedForLater);
-      } else if (status.captureId != null) {
-        unawaited(
-            resumePendingAiInputs(context, ref, captureId: status.captureId));
-      }
-    }
-
-    return Listener(
+    final label = context.l10n.addExpense;
+    final fab = Listener(
       behavior: HitTestBehavior.translucent,
       onPointerMove: _onHoldPointerMove,
       onPointerUp: (_) {
@@ -3895,41 +3992,34 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
         gestures: {
           LongPressGestureRecognizer:
               GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-            () => LongPressGestureRecognizer(
-              duration: const Duration(milliseconds: 280),
-            ),
-            (instance) {
-              instance
-                ..onLongPressStart = (details) async {
-                  if (phase == AiLogPhase.working ||
-                      phase == AiLogPhase.receipt) {
-                    return;
-                  }
-                  if (_entryMenuController.closeIfOpen()) return;
-                  _holdGeneration += 1;
-                  _holdStartGlobalX = details.globalPosition.dx;
-                  // Instant press acknowledgement while the recorder
-                  // spins up, so the hold never feels unresponsive.
-                  _setHoldPressing(true);
-                  await _runHoldAction();
-                }
-                ..onLongPressEnd = (_) async {
-                  await _finishHoldRecording();
-                }
-                ..onLongPressUp = () async {
-                  await _finishHoldRecording();
-                };
-            },
-          ),
+                () => LongPressGestureRecognizer(
+                  duration: const Duration(milliseconds: 280),
+                ),
+                (instance) {
+                  instance
+                    ..onLongPressStart = (details) async {
+                      if (_entryMenuController.closeIfOpen()) return;
+                      _holdGeneration += 1;
+                      _holdStartGlobalX = details.globalPosition.dx;
+                      // Instant press acknowledgement while the recorder
+                      // spins up, so the hold never feels unresponsive.
+                      _setHoldPressing(true);
+                      await _runHoldAction();
+                    }
+                    ..onLongPressEnd = (_) async {
+                      await _finishHoldRecording();
+                    }
+                    ..onLongPressUp = () async {
+                      await _finishHoldRecording();
+                    };
+                },
+              ),
         },
         child: Stack(
           clipBehavior: Clip.none,
           alignment: Alignment.centerRight,
           children: [
-            Positioned(
-              right: 66,
-              child: _buildHoldRecordingIndicator(),
-            ),
+            Positioned(right: 66, child: _buildHoldRecordingIndicator()),
             // The button tracks the finger 1:1 while dragging toward
             // cancel, then springs home on release or cancel.
             TweenAnimationBuilder<double>(
@@ -3938,10 +4028,8 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
                   ? Duration.zero
                   : const Duration(milliseconds: 280),
               curve: Curves.easeOutBack,
-              builder: (context, dx, child) => Transform.translate(
-                offset: Offset(dx, 0),
-                child: child,
-              ),
+              builder: (context, dx, child) =>
+                  Transform.translate(offset: Offset(dx, 0), child: child),
               child: Stack(
                 alignment: Alignment.center,
                 clipBehavior: Clip.none,
@@ -3960,59 +4048,19 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
                     scale: _isHoldRecording
                         ? 1.12
                         : _isHoldPressing
-                            ? 1.06
-                            : 1.0,
+                        ? 1.06
+                        : 1.0,
                     child: HomeAiEntryMenu(
                       controller: _entryMenuController,
                       onSelected: _handleEntryAction,
                       builder: (toggleMenu) => SizedBox(
                         key: anchor,
-                        child: IgnorePointer(
-                          ignoring: phase == AiLogPhase.receipt,
-                          child: ExcludeSemantics(
-                            excluding: phase == AiLogPhase.receipt,
-                            child: AnimatedOpacity(
-                              opacity: phase == AiLogPhase.receipt ? 0 : 1,
-                              duration: reduceMotion
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 150),
-                              child: AdaptiveFloatingActionButton(
-                                tooltip: label,
-                                onPressed: switch (phase) {
-                                  AiLogPhase.idle => toggleMenu,
-                                  AiLogPhase.retry ||
-                                  AiLogPhase.review ||
-                                  AiLogPhase.waiting =>
-                                    showAttention,
-                                  _ => null,
-                                },
-                                backgroundColor: colors.primary,
-                                foregroundColor: colors.primaryForeground,
-                                child: AnimatedSwitcher(
-                                  duration: reduceMotion
-                                      ? Duration.zero
-                                      : const Duration(milliseconds: 200),
-                                  child: phase == AiLogPhase.working ||
-                                          phase == AiLogPhase.receipt
-                                      ? AiLogProgressRing(
-                                          key: const ValueKey('ai-working'),
-                                          color: colors.primaryForeground)
-                                      : Icon(
-                                          switch (phase) {
-                                            AiLogPhase.retry =>
-                                              Icons.refresh_rounded,
-                                            AiLogPhase.review =>
-                                              Icons.chat_bubble_outline_rounded,
-                                            AiLogPhase.waiting =>
-                                              Icons.cloud_off_rounded,
-                                            _ => Icons.add,
-                                          },
-                                          key: ValueKey(phase),
-                                          semanticLabel: label),
-                                ),
-                              ),
-                            ),
-                          ),
+                        child: AdaptiveFloatingActionButton(
+                          tooltip: label,
+                          onPressed: toggleMenu,
+                          backgroundColor: colors.primary,
+                          foregroundColor: colors.primaryForeground,
+                          child: const Icon(Icons.add),
                         ),
                       ),
                     ),
@@ -4023,6 +4071,23 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
           ],
         ),
       ),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      textDirection: TextDirection.ltr,
+      children: [
+        if (userId.isNotEmpty &&
+            !_isHoldRecording &&
+            !_isHoldCancelFeedbackVisible)
+          ExpenseActivityPill(
+            userId: userId,
+            onOpen: () => _entryMenuController.closeIfOpen(),
+            onAdd: _entryMenuController.open,
+            onResolve: (id) =>
+                resumePendingAiInputs(context, ref, captureId: id),
+          ),
+        fab,
+      ],
     );
   }
 }
