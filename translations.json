@@ -1,4 +1,38 @@
 {
+  "transactionNotSynced": {
+    "en": "Not synced",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
+  "transactionSyncDelayed": {
+    "en": "Your change hasn't synced yet. It's saved on this device, and Moneko will keep trying.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "pocketSetBudgetHereFirst": {
     "en": "Set a budget here first.",
     "de": "",

@@ -10,6 +10,7 @@ import 'package:moneko/core/monitoring/ai_capture_diagnostics.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/sync/category_learning_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
+import 'package:moneko/core/sync/outbox_session_recovery.dart';
 import 'package:moneko/features/households/data/services/shared_budget_identity.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
@@ -58,12 +59,21 @@ final mobileOutboxSupabaseClientProvider = Provider<SupabaseClient>(
   (ref) => supabase,
 );
 
-final mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
+final FutureProvider<SyncCoordinator>
+mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
   ref,
 ) async {
   final database = await ref.watch(localDatabaseProvider.future);
   var active = true;
-  ref.onDispose(() => active = false);
+  final sessionPause = OutboxSessionPause(
+    () => supabase.auth.currentSession?.accessToken,
+  );
+  StreamSubscription<AuthState>? sessionResume;
+  final announcedSyncDelays = <String>{};
+  ref.onDispose(() {
+    active = false;
+    sessionResume?.cancel();
+  });
   final settlementResults = <String, SettlementWriteStatusV2>{};
   return SyncCoordinator(
     database: database,
@@ -72,6 +82,36 @@ final mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
         !active ||
         ref.read(userFinancialCacheCleanupInProgressProvider) ||
         database.activeTransactionOwner == '',
+    isAwaitingSession: () => sessionPause.isPaused,
+    onSessionUnavailable: (error) {
+      sessionPause.pause(error.rejectedToken);
+      sessionResume?.cancel();
+      // Resume as soon as GoTrue holds a session other than the one that
+      // failed, for example after its next refresh or a new sign-in.
+      sessionResume = supabase.auth.onAuthStateChange.listen((_) {
+        if (!active || sessionPause.isPaused) return;
+        sessionResume?.cancel();
+        sessionResume = null;
+        unawaited(
+          ref.read(mobileOutboxDrainerProvider).drain().catchError((Object _) {
+            return 0;
+          }),
+        );
+      });
+    },
+    onMutationSyncDelayed: (mutation, _) async {
+      // Alternating offline and server failures must not repeat the notice.
+      if (!active || !announcedSyncDelays.add(mutation.clientMutationId)) {
+        return;
+      }
+      ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+        id: '${mutation.clientMutationId}:sync_delayed',
+        feature: transactionSyncDelayedFeature,
+        ownerId: MonekoDatabase.transactionMutationOwner(
+          _decodePayload(mutation.payloadJson),
+        ),
+      );
+    },
     beforeNextMutation: () async {
       try {
         await ref.read(aiInputCancellationProvider).reconcile();
@@ -186,14 +226,15 @@ bool _isMobileOutboxDrainScheduled = false;
 bool _mobileOutboxDrainRequested = false;
 Future<int>? _mobileOutboxDrainInFlight;
 
-final mobileOutboxDrainerProvider = Provider<MobileOutboxDrainer>((ref) {
-  ref.watch(authProvider.select((auth) => auth.uid));
-  final drainer = MobileOutboxDrainer(
-    () => ref.read(mobileOutboxSyncCoordinatorProvider.future),
-  );
-  ref.onDispose(drainer.dispose);
-  return drainer;
-});
+final Provider<MobileOutboxDrainer> mobileOutboxDrainerProvider =
+    Provider<MobileOutboxDrainer>((ref) {
+      ref.watch(authProvider.select((auth) => auth.uid));
+      final drainer = MobileOutboxDrainer(
+        () => ref.read(mobileOutboxSyncCoordinatorProvider.future),
+      );
+      ref.onDispose(drainer.dispose);
+      return drainer;
+    });
 
 class MobileOutboxDrainer {
   MobileOutboxDrainer(this._readCoordinator, {DateTime Function()? now})
@@ -214,6 +255,9 @@ class MobileOutboxDrainer {
     if (_disposed) return result;
     final coordinator = await _readCoordinator();
     if (coordinator.database.activeResetOwner != null) return result;
+    // A rejected session resumes from its own auth listener. Polling the same
+    // token would only repeat the rejection.
+    if (coordinator.isAwaitingSession?.call() == true) return result;
     final mutations = await coordinator.getSchedulableMutations();
     if (_disposed) return result;
     _retryTimer?.cancel();
@@ -367,7 +411,6 @@ Future<void> _dispatchMobileMutation(
       mutation.entityType == 'transaction' &&
       MonekoDatabase.isManualTransactionOperation(mutation.operation, payload);
   final ownerAtDispatch = MonekoDatabase.transactionMutationOwner(payload);
-  final token = manual ? supabase.auth.currentSession?.accessToken : null;
   final manualTimeout = ref.read(manualTransactionRequestTimeoutProvider);
   void checkManualSession() {
     if (!manual || database.activeTransactionOwner == null) return;
@@ -383,6 +426,22 @@ Future<void> _dispatchMobileMutation(
   }
 
   checkManualSession();
+
+  // Manual edits, deletes and batch edits run as the owner that queued them.
+  Future<Map<String, dynamic>> invokeManualFunction(
+    String functionName,
+    Map<String, dynamic> body,
+  ) => invokeWithSessionRecovery(
+    auth: supabase.auth,
+    ownerId: ownerAtDispatch,
+    checkSession: checkManualSession,
+    invoke: (accessToken) => _invokeMutationFunction(
+      functionName,
+      body,
+      accessToken: accessToken,
+      timeout: manualTimeout,
+    ),
+  );
 
   switch (mutation.operation) {
     case localHouseholdSettlementMutationOperation:
@@ -490,15 +549,22 @@ Future<void> _dispatchMobileMutation(
       }
       checkOwner();
       final Map<String, dynamic> responseBody;
+      Future<Map<String, dynamic>> invokeCreate(String? accessToken) =>
+          _invokeMutationFunction(
+            payload['functionName']?.toString(),
+            requestBody,
+            aiCaptureId: aiCaptureId is String ? aiCaptureId : null,
+            accessToken: accessToken,
+          );
       try {
-        responseBody = await _invokeMutationFunction(
-          payload['functionName']?.toString(),
-          requestBody,
-          aiCaptureId: aiCaptureId is String ? aiCaptureId : null,
-          accessToken: isLedgerCreate
-              ? supabase.auth.currentSession?.accessToken
-              : null,
-        );
+        responseBody = isLedgerCreate
+            ? await invokeWithSessionRecovery(
+                auth: supabase.auth,
+                ownerId: owner is String ? owner : null,
+                checkSession: checkOwner,
+                invoke: invokeCreate,
+              )
+            : await invokeCreate(null);
       } on NonRetryableLocalMutationException {
         checkOwner();
         rethrow;
@@ -728,20 +794,14 @@ Future<void> _dispatchMobileMutation(
       return;
     case 'update_transaction':
       final expenseId = payload['expenseId'] ?? mutation.entityId;
-      final responseBody = await _invokeMutationFunction(
-        'update-expense',
-        {
-          ..._metadataFromPayload(payload),
-          'userId': payload['userId'],
-          'expenseId': expenseId,
-          'updates': _mapValue(payload['updates']) ?? const <String, dynamic>{},
-          'clientTimezoneOffsetMinutes':
-              DateTime.now().timeZoneOffset.inMinutes,
-          ...?_mapValue(payload['extraBody']),
-        },
-        accessToken: token,
-        timeout: manualTimeout,
-      );
+      final responseBody = await invokeManualFunction('update-expense', {
+        ..._metadataFromPayload(payload),
+        'userId': payload['userId'],
+        'expenseId': expenseId,
+        'updates': _mapValue(payload['updates']) ?? const <String, dynamic>{},
+        'clientTimezoneOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
+        ...?_mapValue(payload['extraBody']),
+      });
       checkManualSession();
       final savedPayload = _extractSavedEntryPayload(responseBody);
       if (savedPayload == null || savedPayload['id'] != expenseId) {
@@ -756,7 +816,7 @@ Future<void> _dispatchMobileMutation(
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
       return;
     case 'batch_update_transaction':
-      final responseBody = await _invokeMutationFunction(
+      final responseBody = await invokeManualFunction(
         'update-transactions-batch',
         {
           ..._metadataFromPayload(payload),
@@ -766,8 +826,6 @@ Future<void> _dispatchMobileMutation(
           'updates': _mapValue(payload['updates']) ?? const <String, dynamic>{},
           'descriptorsById': payload['descriptorsById'],
         },
-        accessToken: token,
-        timeout: manualTimeout,
       );
       checkManualSession();
       final responseData = responseBody['data'];
@@ -808,16 +866,11 @@ Future<void> _dispatchMobileMutation(
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
       return;
     case 'delete_transaction':
-      await _invokeMutationFunction(
-        'delete-expense',
-        {
-          ..._metadataFromPayload(payload),
-          'userId': payload['userId'],
-          'expenseIds': payload['expenseIds'] ?? mutation.entityId,
-        },
-        accessToken: token,
-        timeout: manualTimeout,
-      );
+      await invokeManualFunction('delete-expense', {
+        ..._metadataFromPayload(payload),
+        'userId': payload['userId'],
+        'expenseIds': payload['expenseIds'] ?? mutation.entityId,
+      });
       checkManualSession();
       await database.markOptimisticTransactionDeleteSynced(
         clientMutationId: mutation.clientMutationId,

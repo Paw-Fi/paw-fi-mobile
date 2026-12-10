@@ -184,6 +184,13 @@ extension NotificationRepairL10nX on AppLocalizations {
   String get notificationRepairProcessing => 'Checking push notifications…';
 }
 
+/// English fallback until the transaction sync catalog is exported.
+extension TransactionSyncL10nX on AppLocalizations {
+  String get transactionNotSynced => 'Not synced';
+  String get transactionSyncDelayed =>
+      "Your change hasn't synced yet. It's saved on this device, and Moneko will keep trying.";
+}
+
 extension MerchantIdentityL10nX on AppLocalizations {
   String get merchantWebsite => 'Merchant website';
   String get addMerchantWebsite => 'Add merchant website';

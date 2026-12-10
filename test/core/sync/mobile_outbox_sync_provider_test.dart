@@ -143,6 +143,57 @@ void main() {
     });
   });
 
+  test('drainer does not poll a session that was rejected', () {
+    fakeAsync((time) {
+      final database = MonekoDatabase.inMemory();
+      final clock = time.getClock(DateTime.now());
+      var awaitingSession = false;
+      var requests = 0;
+      final coordinator = SyncCoordinator(
+        database: database,
+        now: clock.now,
+        isAwaitingSession: () => awaitingSession,
+        onSessionUnavailable: (_) => awaitingSession = true,
+        dispatchMutation: (_) async {
+          requests += 1;
+          if (awaitingSession == false && requests == 1) {
+            throw const SessionUnavailableLocalMutationException('expired');
+          }
+        },
+      );
+      final drainer = MobileOutboxDrainer(
+        () async => coordinator,
+        now: clock.now,
+      );
+      unawaited(
+        database.enqueueMutation(
+          clientMutationId: 'edit',
+          entityType: 'transaction',
+          entityId: 'expense',
+          operation: 'update_transaction',
+          payload: {'userId': 'owner'},
+        ),
+      );
+      time.flushMicrotasks();
+
+      unawaited(drainer.drain());
+      time.flushMicrotasks();
+      expect(requests, 1);
+      expect(time.nonPeriodicTimerCount, 0);
+      time.elapse(const Duration(minutes: 30));
+      expect(requests, 1);
+
+      // A new session resumes the same queued write.
+      awaitingSession = false;
+      unawaited(drainer.drain());
+      time.flushMicrotasks();
+      expect(requests, 2);
+      drainer.dispose();
+      unawaited(database.close());
+      time.flushMicrotasks();
+    });
+  });
+
   test('drainer wakes an interrupted request when its lease expires', () async {
     final database = MonekoDatabase.inMemory();
     await database.enqueueMutation(

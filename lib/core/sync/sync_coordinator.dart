@@ -45,6 +45,62 @@ class ManualReviewLocalMutationException implements Exception {
   String toString() => message;
 }
 
+/// The signed-in session could not authenticate even after one refresh.
+/// Keep the mutation queued without consuming an attempt and pause the outbox
+/// until the session changes.
+class SessionUnavailableLocalMutationException implements Exception {
+  const SessionUnavailableLocalMutationException(
+    this.message, {
+    this.rejectedToken,
+  });
+
+  final String message;
+
+  /// The access token the server or GoTrue rejected; null without a session.
+  final String? rejectedToken;
+
+  @override
+  String toString() => message;
+}
+
+/// Server-side failures that persist for this many attempts (about 8.5 minutes
+/// of backoff) are shown as not synced. The mutation keeps retrying.
+const transactionSyncAttentionAttempts = 8;
+
+/// True when a queued transaction write has exhausted its normal retry budget
+/// on a server response or an unanswered request rather than an offline
+/// connection. It depends only on the attempt history, not on whether the
+/// write is waiting, sending or paused.
+bool transactionSyncNeedsAttention({
+  required int attemptCount,
+  required String? lastError,
+}) =>
+    attemptCount >= transactionSyncAttentionAttempts &&
+    lastError != null &&
+    (lastError.startsWith('FunctionException(') ||
+        // The request was sent but the server never answered.
+        lastError.startsWith('TimeoutException') ||
+        !ErrorHandler.isTransportFailure(lastError));
+
+/// Manual edits, deletes and batch edits replay the same request under the
+/// same mutation ID, so they never roll back for an infrastructure failure.
+bool isDurableManualTransactionWrite(LocalMutationOutboxData mutation) =>
+    mutation.entityType == 'transaction' &&
+    const {
+      'update_transaction',
+      'delete_transaction',
+      'batch_update_transaction',
+    }.contains(mutation.operation);
+
+/// Only an explicit client-side rejection may end a durable manual write.
+/// Authentication, timeouts and throttling are not rejections of the request.
+bool _isClientRejection(Object error) =>
+    error is ArgumentError ||
+    (error is FunctionException &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        !const {401, 408, 425, 429}.contains(error.status));
+
 class SyncCoordinator {
   const SyncCoordinator({
     required this.database,
@@ -55,8 +111,11 @@ class SyncCoordinator {
     this.beforeNextMutation,
     this.recurringActorId,
     this.isPaused,
+    this.isAwaitingSession,
+    this.onSessionUnavailable,
+    this.onMutationSyncDelayed,
     DateTime Function()? now,
-    this.maxAttempts = 8,
+    this.maxAttempts = transactionSyncAttentionAttempts,
   }) : _now = now;
 
   final MonekoDatabase database;
@@ -67,6 +126,17 @@ class SyncCoordinator {
   final Future<void> Function()? beforeNextMutation;
   final String? Function()? recurringActorId;
   final bool Function()? isPaused;
+
+  /// True while the outbox waits for a session other than the one that failed
+  /// to authenticate. The drainer does not schedule retries in this state.
+  final bool Function()? isAwaitingSession;
+  final void Function(SessionUnavailableLocalMutationException error)?
+  onSessionUnavailable;
+
+  /// Called after each failed attempt of a transaction write that needs
+  /// attention; the app announces each mutation once.
+  final Future<void> Function(LocalMutationOutboxData mutation, Object error)?
+  onMutationSyncDelayed;
   final DateTime Function()? _now;
   final int maxAttempts;
 
@@ -91,11 +161,16 @@ class SyncCoordinator {
           .where(_acceptsMutation)
           .toList(growable: false);
 
+  bool get _isHeld =>
+      database.activeResetOwner != null ||
+      isPaused?.call() == true ||
+      isAwaitingSession?.call() == true;
+
   Future<int> _drain(int maxMutations) async {
     var syncedCount = 0;
 
     for (var index = 0; index < maxMutations; index++) {
-      if (database.activeResetOwner != null || isPaused?.call() == true) break;
+      if (_isHeld) break;
       final mutation = await database.nextRetryableMutation(
         _currentTime,
         accepts: recurringActorId == null ? null : _acceptsMutation,
@@ -119,9 +194,7 @@ class SyncCoordinator {
       if (!didMarkSyncing) continue;
 
       try {
-        if (database.activeResetOwner != null ||
-            isPaused?.call() == true ||
-            !_acceptsMutation(mutation)) {
+        if (_isHeld || !_acceptsMutation(mutation)) {
           await database.deferMutationIfPayloadMatches(
             clientMutationId: mutation.clientMutationId,
             expectedPayloadJson: mutation.payloadJson,
@@ -155,6 +228,16 @@ class SyncCoordinator {
           );
           break;
         }
+        if (error is SessionUnavailableLocalMutationException) {
+          // Authentication is not a property of this write. Keep it and the
+          // writes behind it in order until a usable session exists.
+          await database.deferMutationIfPayloadMatches(
+            clientMutationId: mutation.clientMutationId,
+            expectedPayloadJson: mutation.payloadJson,
+          );
+          onSessionUnavailable?.call(error);
+          break;
+        }
         if (error is ManualReviewLocalMutationException) {
           final markedForReview = await database
               .markMutationNeedsReviewIfPayloadMatches(
@@ -171,17 +254,10 @@ class SyncCoordinator {
         // Offline and transient failures of these writes stay queued instead
         // of being cancelled after a fixed number of attempts.
         final retryableWrite = switch (mutation) {
-          LocalMutationOutboxData(
-            entityType: 'transaction',
-            operation: 'update_transaction',
-          ) =>
-            // Handler failures have bounded retries so they cannot permanently
-            // block later edits. Authentication can recover with a new session.
-            switch (error) {
-              FunctionException(status: 401) => true,
-              FunctionException(status: 500) => false,
-              _ => ErrorHandler.isRetryable(error),
-            },
+          // Server errors, timeouts and unusable replies may follow a committed
+          // write. Replaying the same patch is safe; rolling it back is not.
+          _ when isDurableManualTransactionWrite(mutation) =>
+            !_isClientRejection(error),
           // A keyed save also stays queued when its reply was missing or
           // unusable; the server may already have committed it.
           LocalMutationOutboxData(
@@ -212,17 +288,40 @@ class SyncCoordinator {
             await onMutationCancelled?.call(mutation, error);
           }
         } else {
-          await database.markMutationFailedIfPayloadMatches(
-            clientMutationId: mutation.clientMutationId,
-            expectedPayloadJson: mutation.payloadJson,
-            error: error,
-            retryAfter: _currentTime.add(retryDelayForAttempt(nextAttempt)),
-          );
+          final didMarkFailed = await database
+              .markMutationFailedIfPayloadMatches(
+                clientMutationId: mutation.clientMutationId,
+                expectedPayloadJson: mutation.payloadJson,
+                error: error,
+                retryAfter: _currentTime.add(retryDelayForAttempt(nextAttempt)),
+              );
+          if (didMarkFailed &&
+              _tracksSyncAttention(mutation) &&
+              transactionSyncNeedsAttention(
+                attemptCount: nextAttempt,
+                lastError: error.toString(),
+              )) {
+            await onMutationSyncDelayed?.call(mutation, error);
+          }
         }
       }
     }
 
     return syncedCount;
+  }
+
+  static bool _tracksSyncAttention(LocalMutationOutboxData mutation) {
+    if (mutation.entityType != 'transaction') return false;
+    try {
+      final payload = jsonDecode(mutation.payloadJson);
+      return payload is Map<String, dynamic> &&
+          MonekoDatabase.isManualTransactionOperation(
+            mutation.operation,
+            payload,
+          );
+    } on FormatException {
+      return false;
+    }
   }
 
   static bool _isCategoryLearningMutation(LocalMutationOutboxData mutation) =>

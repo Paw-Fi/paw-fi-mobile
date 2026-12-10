@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart'
@@ -7,6 +8,10 @@ import 'package:moneko/features/home/presentation/state/category_preferences_pro
 import 'package:moneko/l10n/app_localizations.dart';
 
 const transactionEditErrorFeature = 'transaction_edit';
+
+/// A queued transaction change is still retrying after its normal budget. It
+/// remains saved locally, so this is a notice rather than a failure.
+const transactionSyncDelayedFeature = 'transaction_sync_delayed';
 
 @immutable
 class AppMutationErrorEvent {
@@ -36,6 +41,12 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         return;
       }
       final l10n = AppLocalizations.of(context)!;
+      final notifier = ref.read(appMutationErrorProvider.notifier);
+      if (next.feature == transactionSyncDelayedFeature) {
+        AppToast.warning(context, l10n.transactionSyncDelayed);
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
       final message = switch (next.feature) {
         'recurring' => l10n.failedToSaveRecurringTransaction,
         'pockets' => l10n.failedToUpdateBudget,
@@ -46,7 +57,6 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         _ => l10n.errorLoadingData,
       };
       AppToast.error(context, message);
-      final notifier = ref.read(appMutationErrorProvider.notifier);
       if (notifier.state?.id == next.id) notifier.state = null;
     });
   });

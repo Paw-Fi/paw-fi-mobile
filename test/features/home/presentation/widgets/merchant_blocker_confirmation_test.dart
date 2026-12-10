@@ -709,9 +709,17 @@ void main() {
           for (var attempt = 1; attempt <= 9; attempt++) {
             await dispatch();
             final pending = (await database.getOutboxMutations()).single;
+            expect(container.read(appMutationErrorProvider), isNull);
+            if (scenario == 'expired session') {
+              // A session that cannot be refreshed holds the save without
+              // consuming attempts until a usable session exists.
+              expect(pending.status, localMutationStatusQueued);
+              expect(pending.attemptCount, 0);
+              expect(pending.retryAfter, isNull);
+              continue;
+            }
             expect(pending.status, localMutationStatusFailed);
             expect(pending.attemptCount, attempt);
-            expect(container.read(appMutationErrorProvider), isNull);
             clock = pending.retryAfter!.add(const Duration(seconds: 1));
           }
         }
@@ -719,7 +727,9 @@ void main() {
         await expectVisible(local.entityId);
         expect(
           (await database.getOutboxMutations()).single.status,
-          income ? localMutationStatusQueued : localMutationStatusFailed,
+          income || scenario == 'expired session'
+              ? localMutationStatusQueued
+              : localMutationStatusFailed,
         );
         expect(ledger.length, scenario == 'incomplete after commit' ? 1 : 0);
         recovered = true;

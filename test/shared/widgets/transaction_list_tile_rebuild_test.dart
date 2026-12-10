@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -10,6 +12,7 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 
 class _EditActor extends Auth {
   @override
@@ -81,6 +84,93 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.sync_rounded), findsNothing);
+  });
+
+  testWidgets('a change the server keeps failing is shown as not synced', (
+    tester,
+  ) async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    await database.enqueueMutation(
+      clientMutationId: 'owner:edit',
+      entityType: 'transaction',
+      entityId: 'expense',
+      operation: 'update_transaction',
+      payload: {'userId': 'owner'},
+    );
+    final payloadJson =
+        (await database.getOutboxMutations()).single.payloadJson;
+    Future<void> fail(Object error) async {
+      await database.markMutationSyncingIfPayloadMatches(
+        clientMutationId: 'owner:edit',
+        expectedPayloadJson: payloadJson,
+      );
+      await database.markMutationFailedIfPayloadMatches(
+        clientMutationId: 'owner:edit',
+        expectedPayloadJson: payloadJson,
+        error: error,
+        retryAfter: DateTime.now().add(const Duration(minutes: 5)),
+      );
+    }
+
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_EditActor.new),
+        localDatabaseProvider.overrideWith((ref) async => database),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: TransactionListTile(
+              transactionId: 'expense',
+              category: 'taxes',
+              title: 'Tax payment',
+              subtitleWidget: Text('Today'),
+              amount: 8000,
+              currency: 'PHP',
+              isIncome: false,
+              showCurrencyFlag: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var attempt = 1; attempt < 8; attempt++) {
+      await fail(const FunctionException(status: 500));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Not synced'), findsNothing);
+
+    await fail(const FunctionException(status: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('Not synced'), findsOneWidget);
+    expect(find.byIcon(Icons.sync_problem_rounded), findsOneWidget);
+    expect(find.text('Pending'), findsNothing);
+
+    // The device then goes offline; the change is still only pending.
+    await fail(const SocketException('Connection refused'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pending'), findsOneWidget);
+
+    await database.markOptimisticTransactionUpdateSynced(
+      entry: ExpenseEntry(
+        id: 'expense',
+        date: DateTime.utc(2026),
+        amountCents: 800000,
+        createdAt: DateTime.utc(2026),
+      ),
+      clientMutationId: 'owner:edit',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pending'), findsNothing);
+    expect(find.text('Not synced'), findsNothing);
   });
 
   testWidgets('a shared transaction renders its saved fuel icon', (

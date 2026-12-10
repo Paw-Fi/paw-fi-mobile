@@ -153,30 +153,41 @@ void main() {
     },
   );
 
-  for (final status in [401, 500, 503]) {
-    test('edit HTTP $status applies the appropriate retry limit', () async {
-      await database.enqueueMutation(
-        clientMutationId: 'edit',
-        entityType: 'transaction',
-        entityId: 'expense',
-        operation: 'update_transaction',
-        payload: {'expenseId': 'expense'},
-      );
-      final coordinator = SyncCoordinator(
-        database: database,
-        maxAttempts: 1,
-        dispatchMutation: (_) async => throw FunctionException(status: status),
-      );
+  for (final operation in [
+    'update_transaction',
+    'delete_transaction',
+    'batch_update_transaction',
+  ]) {
+    for (final status in [400, 401, 409, 429, 500, 503]) {
+      test(
+        '$operation HTTP $status applies the appropriate retry limit',
+        () async {
+          await database.enqueueMutation(
+            clientMutationId: 'edit',
+            entityType: 'transaction',
+            entityId: 'expense',
+            operation: operation,
+            payload: {'expenseId': 'expense'},
+          );
+          final coordinator = SyncCoordinator(
+            database: database,
+            maxAttempts: 1,
+            dispatchMutation: (_) async =>
+                throw FunctionException(status: status),
+          );
 
-      await coordinator.drainOutbox();
-      final edit = (await database.getOutboxMutations()).single;
-      expect(
-        edit.status,
-        status == 500
-            ? localMutationStatusCancelled
-            : localMutationStatusFailed,
+          await coordinator.drainOutbox();
+          final edit = (await database.getOutboxMutations()).single;
+          // Only an explicit client rejection may end a durable write.
+          expect(
+            edit.status,
+            status == 400 || status == 409
+                ? localMutationStatusCancelled
+                : localMutationStatusFailed,
+          );
+        },
       );
-    });
+    }
   }
 
   test(
@@ -1152,7 +1163,8 @@ void main() {
       now: () => now,
       maxAttempts: 1,
       dispatchMutation: (_) async {
-        throw StateError('bad payload');
+        // Only an explicit client rejection may roll back a durable edit.
+        throw const FunctionException(status: 422, details: {'error': 'bad payload'});
       },
       onMutationCancelled: (mutation, _) async {
         await database.markTransactionMutationExhausted(mutation: mutation);

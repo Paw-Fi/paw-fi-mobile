@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
@@ -217,6 +219,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
       // Store ALL data in both allExpenses/allBudgets AND expenses/budgets
       // Filtering will be done locally in the home page
       await _cacheServerExpenses(allExpenses);
+      allExpenses = await overlayQueuedLocalChanges(allExpenses, userId);
       await reconcileOptimisticTransactionsFromLocalCache(userId);
       if (!mounted || _loadOperationId != currentOperationId) return;
       final currentState = state;
@@ -441,6 +444,45 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
         syncStatus: localSyncStatusSynced,
       );
     } catch (error) {}
+  }
+
+  /// A server read cannot see this device's queued edits and deletes. Keep the
+  /// local version until the outbox confirms or rejects it, as the
+  /// transaction feed does.
+  @visibleForTesting
+  Future<List<ExpenseEntry>> overlayQueuedLocalChanges(
+    List<ExpenseEntry> serverExpenses,
+    String userId,
+  ) async {
+    if (serverExpenses.isEmpty) return serverExpenses;
+    final database = await _localDatabaseOrNull();
+    if (database == null) return serverExpenses;
+    try {
+      final deletedIds = await database.getActiveTransactionTombstoneIds(
+        userId: userId,
+        includeAllHouseholds: true,
+      );
+      final localEdits = <String, ExpenseEntry>{};
+      for (final mutation in await database.getActiveManualTransactionMutations(
+        userId,
+      )) {
+        if (mutation.operation == 'create') continue;
+        for (final id in MonekoDatabase.transactionMutationTargetIds(
+          mutation,
+        )) {
+          final row = await database.getTransactionByIdOrClientRecordId(id);
+          if (row != null) localEdits[row.id] = row;
+        }
+      }
+      if (deletedIds.isEmpty && localEdits.isEmpty) return serverExpenses;
+      return [
+        for (final entry in serverExpenses)
+          if (!deletedIds.contains(entry.id)) localEdits[entry.id] ?? entry,
+      ];
+    } catch (_) {
+      // An unavailable local read keeps the server snapshot.
+      return serverExpenses;
+    }
   }
 
   Future<MonekoDatabase?> _localDatabaseOrNull() async {

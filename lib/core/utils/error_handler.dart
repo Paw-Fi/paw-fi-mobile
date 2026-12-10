@@ -481,6 +481,12 @@ class ErrorHandler {
         errorString.contains('supabase_edge_runtime_error');
   }
 
+  /// True when the request most likely never reached a server response, such
+  /// as an offline device or a dropped connection.
+  static bool isTransportFailure(Object? error) =>
+      error != null &&
+      _looksLikeTransportFailure(error.toString().toLowerCase());
+
   static bool _looksLikeTransportFailure(String errorString) {
     return errorString.contains('socketexception') ||
         errorString.contains('timeoutexception') ||

@@ -100,7 +100,7 @@ class TransactionListTile extends StatelessWidget {
     final explicitCurrencyFlag = showCurrencyFlag;
     final id = transactionId;
     if (explicitCurrencyFlag != null && id == null) {
-      return _buildContent(context, explicitCurrencyFlag, false);
+      return _buildContent(context, explicitCurrencyFlag, null);
     }
 
     return Consumer(
@@ -113,14 +113,14 @@ class TransactionListTile extends StatelessWidget {
                     (state.normalizedSelectedCurrencies?.length ?? 0) > 1,
               ),
             );
-        final hasPendingEdit =
-            id != null &&
-            ref.watch(
-              pendingOrdinaryTransactionEditIdsProvider.select(
-                (ids) => ids.valueOrNull?.contains(id) ?? false,
-              ),
-            );
-        return _buildContent(context, shouldShowCurrencyFlag, hasPendingEdit);
+        final syncState = id == null
+            ? null
+            : ref.watch(
+                transactionSyncStatesProvider.select(
+                  (states) => states.valueOrNull?[id],
+                ),
+              );
+        return _buildContent(context, shouldShowCurrencyFlag, syncState);
       },
     );
   }
@@ -128,26 +128,22 @@ class TransactionListTile extends StatelessWidget {
   Widget _buildContent(
     BuildContext context,
     bool shouldShowCurrencyFlag,
-    bool hasPendingEdit,
+    TransactionSyncState? syncState,
   ) {
     if (!useCustomCategoryStyleOverrides) {
-      return _buildStyledContent(
-        context,
-        shouldShowCurrencyFlag,
-        hasPendingEdit,
-      );
+      return _buildStyledContent(context, shouldShowCurrencyFlag, syncState);
     }
     return ValueListenableBuilder<Map<String, CustomCategoryStyle>>(
       valueListenable: customCategoryStyleOverridesNotifier,
       builder: (context, _, __) =>
-          _buildStyledContent(context, shouldShowCurrencyFlag, hasPendingEdit),
+          _buildStyledContent(context, shouldShowCurrencyFlag, syncState),
     );
   }
 
   Widget _buildStyledContent(
     BuildContext context,
     bool shouldShowCurrencyFlag,
-    bool hasPendingEdit,
+    TransactionSyncState? syncState,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final sign = isIncome ? '+' : '-';
@@ -203,38 +199,55 @@ class TransactionListTile extends StatelessWidget {
         ),
       );
     }
-    if (showPendingChip || hasPendingEdit) {
+    if (showPendingChip || syncState != null) {
+      final notSynced = syncState == TransactionSyncState.notSynced;
+      final label = notSynced
+          ? context.l10n.transactionNotSynced
+          : context.l10n.pending;
+      final foreground = notSynced
+          ? colorScheme.destructive
+          : colorScheme.warning;
       chips.add(
-        Semantics(
-          label: context.l10n.pending,
-          excludeSemantics: true,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: colorScheme.warningSurface,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (hasPendingEdit) ...[
-                  Icon(
-                    Icons.sync_rounded,
-                    size: 10,
-                    color: colorScheme.warning,
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          switchInCurve: Curves.easeOut,
+          switchOutCurve: Curves.easeIn,
+          child: Semantics(
+            key: ValueKey(syncState),
+            label: label,
+            excludeSemantics: true,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: notSynced
+                    ? colorScheme.errorSurface
+                    : colorScheme.warningSurface,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (syncState != null) ...[
+                    Icon(
+                      notSynced
+                          ? Icons.sync_problem_rounded
+                          : Icons.sync_rounded,
+                      size: 10,
+                      color: foreground,
+                    ),
+                    const SizedBox(width: 3),
+                  ],
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: foreground,
+                      letterSpacing: 0.2,
+                    ),
                   ),
-                  const SizedBox(width: 3),
                 ],
-                Text(
-                  context.l10n.pending,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.warning,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

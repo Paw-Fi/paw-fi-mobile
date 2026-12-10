@@ -93,6 +93,87 @@ void main() {
     expect(rows.single.id, saved.id);
     expect(rows.single.amountCents, 2000);
   });
+  test(
+    'a server analytics read keeps queued local edits and deletes',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final edited = _entry(
+        'edited',
+        userId: 'user-1',
+      ).copyWith(category: 'savings');
+      final deleted = _entry('deleted', userId: 'user-1');
+      final untouched = _entry('untouched', userId: 'user-1');
+      final batched = _entry('batched', userId: 'user-1');
+      final theirs = _entry('theirs', userId: 'user-2');
+      await database.upsertTransactions([
+        edited,
+        deleted,
+        untouched,
+        batched,
+        theirs,
+      ]);
+      await database.writeOptimisticTransactionBatchUpdate(
+        originalEntries: [batched],
+        updatedEntries: [batched.copyWith(category: 'travel')],
+        clientMutationId: 'mobile:batch',
+        payload: {
+          'userId': 'user-1',
+          'transactionIds': [batched.id],
+        },
+      );
+      await database.writeOptimisticTransactionUpdate(
+        originalEntry: theirs,
+        updatedEntry: theirs.copyWith(category: 'gifts'),
+        clientMutationId: 'other:edit',
+        payload: {'userId': 'user-2', 'expenseId': theirs.id},
+      );
+      await database.writeOptimisticTransactionUpdate(
+        originalEntry: edited,
+        updatedEntry: edited.copyWith(category: 'taxes'),
+        clientMutationId: 'mobile:edit',
+        payload: {'userId': 'user-1', 'expenseId': edited.id},
+      );
+      // The server keeps failing; the edit is still only on this device.
+      await database.markMutationFailed(
+        clientMutationId: 'mobile:edit',
+        error: 'FunctionException(status: 500)',
+        retryAfter: DateTime.now().add(const Duration(minutes: 5)),
+      );
+      await database.writeOptimisticTransactionDelete(
+        entries: [deleted],
+        clientMutationId: 'mobile:delete',
+        payload: {'userId': 'user-1', 'expenseIds': deleted.id},
+        actingUserId: 'user-1',
+      );
+      final container = ProviderContainer(
+        overrides: [
+          localDatabaseProvider.overrideWith((ref) async => database),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final rows = await container
+          .read(analyticsProvider.notifier)
+          .overlayQueuedLocalChanges(
+            [edited, deleted, untouched, batched, theirs],
+            'user-1',
+          );
+
+      expect(
+        rows.map((row) => row.id),
+        ['edited', 'untouched', 'batched', 'theirs'],
+      );
+      expect(rows.map((row) => row.category), [
+        'taxes',
+        untouched.category,
+        'travel',
+        // Another account's queued edit never replaces this account's read.
+        theirs.category,
+      ]);
+    },
+  );
+
   test('addOptimisticTransaction keeps only one row per id', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);

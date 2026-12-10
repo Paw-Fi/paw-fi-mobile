@@ -544,8 +544,14 @@ class MonekoDatabase {
       StreamController<void>.broadcast();
   final StreamController<void> _aiInputChanges =
       StreamController<void>.broadcast();
+  final StreamController<void> _outboxAttemptChanges =
+      StreamController<void>.broadcast();
 
   Stream<void> get aiInputChanges => _aiInputChanges.stream;
+
+  /// Emits when a queued write records another failed attempt. Only sync-state
+  /// indicators observe it; no transaction data changes.
+  Stream<void> get outboxAttemptChanges => _outboxAttemptChanges.stream;
 
   /// Emits after a committed local transaction change. Consumers use this to
   /// reconcile persisted transaction-derived snapshots without forcing a
@@ -556,6 +562,7 @@ class MonekoDatabase {
     await _changes.close();
     await _transactionChanges.close();
     await _aiInputChanges.close();
+    await _outboxAttemptChanges.close();
     _db.dispose();
   }
 
@@ -3204,26 +3211,61 @@ class MonekoDatabase {
     return rows.map(_entryFromTransactionRow).toList(growable: false);
   }
 
-  Future<Set<String>> getPendingOrdinaryTransactionEditIds(
+  /// Transaction rows a queued create or edit changes. A batch edit stores
+  /// `batch:<mutation>` as its entity ID and lists its rows in the payload.
+  static Set<String> transactionMutationTargetIds(
+    LocalMutationOutboxData mutation,
+  ) {
+    final Iterable<Object?> targets;
+    if (mutation.operation == 'batch_update_transaction') {
+      Object? payload;
+      try {
+        payload = jsonDecode(mutation.payloadJson);
+      } on FormatException {
+        payload = null;
+      }
+      final ids = payload is Map ? payload['transactionIds'] : null;
+      targets = ids is List ? ids : const [];
+    } else {
+      targets = mutation.entityId.split(',');
+    }
+    return {
+      for (final id in targets)
+        if (id is String && id.trim().isNotEmpty) id.trim(),
+    };
+  }
+
+  /// Unfinished manual creates, edits and batch edits queued by [userId], for
+  /// the per-row sync state. Deletes are excluded because their rows are hidden.
+  Future<List<LocalMutationOutboxData>> getActiveManualTransactionMutations(
     String userId,
   ) async {
     final rows = _db.select(
       '''
-      SELECT entity_id
+      SELECT *
       FROM local_mutation_outbox
       WHERE entity_type = 'transaction'
-        AND operation = 'update_transaction'
+        AND operation IN ('create', 'update_transaction', 'batch_update_transaction')
         AND status IN (?, ?, ?)
-        AND json_extract(payload_json, '\$.userId') = ?
+      ORDER BY id
     ''',
       [
         localMutationStatusQueued,
         localMutationStatusSyncing,
         localMutationStatusFailed,
-        userId,
       ],
     );
-    return {for (final row in rows) row['entity_id'] as String};
+    return [
+      for (final row in rows)
+        if (_tryDecodeJsonObject(row['payload_json'] as String)
+            case final payload?
+            when isManualTransactionOperation(
+                  row['operation'] as String,
+                  payload,
+                ) &&
+                transactionMutationOwner(payload) == userId)
+          _mutationFromRow(row),
+    ];
   }
 
   Future<Set<String>> getPendingTransactionUpdateIds() async {
@@ -5389,7 +5431,11 @@ class MonekoDatabase {
         localMutationStatusSyncing,
       ],
     );
-    return _lastStatementChangedRow();
+    final changed = _lastStatementChangedRow();
+    if (changed && !_outboxAttemptChanges.isClosed) {
+      _outboxAttemptChanges.add(null);
+    }
+    return changed;
   }
 
   Future<bool> markMutationNeedsReviewIfPayloadMatches({

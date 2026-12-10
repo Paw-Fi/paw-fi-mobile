@@ -22,6 +22,7 @@ class _FixtureAuth extends Auth {
 
 void main() {
   final received = <Map<String, dynamic>>[];
+  final updateCalls = <String, int>{};
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
@@ -36,7 +37,25 @@ void main() {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           final updates = body['updates'] as Map<String, dynamic>;
           final category = updates['category'];
+          updateCalls.update('$category', (count) => count + 1,
+              ifAbsent: () => 1);
           final (status, response) = switch (category) {
+            'server' => (
+                500,
+                {
+                  'success': false,
+                  'code': 'SERVER_ERROR',
+                  'error': 'Failed to finalize expense splits',
+                },
+              ),
+            'unauthenticated' => (
+                401,
+                {
+                  'success': false,
+                  'code': 'UNAUTHORIZED',
+                  'error': 'Authentication required',
+                },
+              ),
             'rejected' => (
                 400,
                 {
@@ -108,6 +127,8 @@ void main() {
     ('rejected', localMutationStatusCancelled, 'savings'),
     ('retry', localMutationStatusFailed, 'retry'),
     ('mismatched', localMutationStatusFailed, 'mismatched'),
+    // A server failure may follow a committed write, so the edit stays.
+    ('server', localMutationStatusFailed, 'server'),
   ]) {
     test('reconciles an ordinary category edit ($category): $expectedStatus', () async {
       final db = MonekoDatabase.inMemory();
@@ -158,6 +179,92 @@ void main() {
       }
     });
   }
+
+  test('an edit rejected for authentication waits for a session instead of looping', () async {
+    final db = MonekoDatabase.inMemory();
+    addTearDown(db.close);
+    final original = ExpenseEntry(
+      id: 'existing-expense',
+      userId: 'owner',
+      amountCents: 800000,
+      currency: 'PHP',
+      date: DateTime(2026, 12, 9),
+      createdAt: DateTime.utc(2026, 12, 9, 4, 6, 51),
+      category: 'savings',
+      type: 'expense',
+    );
+    await db.upsertTransactions([original]);
+    await db.writeOptimisticTransactionUpdate(
+      originalEntry: original,
+      updatedEntry: original.copyWith(category: 'unauthenticated'),
+      clientMutationId: 'mobile:update',
+      payload: {
+        'userId': 'owner',
+        'expenseId': original.id,
+        'updates': {'category': 'unauthenticated'},
+      },
+    );
+    final container = ProviderContainer(
+      overrides: [
+        localDatabaseProvider.overrideWith((ref) async => db),
+        authProvider.overrideWith(_FixtureAuth.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    final coordinator = await container.read(
+      mobileOutboxSyncCoordinatorProvider.future,
+    );
+    updateCalls.remove('unauthenticated');
+
+    await coordinator.drainOutbox();
+    await coordinator.drainOutbox();
+    await container.read(mobileOutboxDrainerProvider).drain();
+
+    // No session can be refreshed here, so the request is sent once.
+    expect(updateCalls['unauthenticated'], 1);
+    final edit = (await db.getOutboxMutations()).single;
+    expect(edit.status, localMutationStatusQueued);
+    expect(edit.attemptCount, 0);
+    expect(coordinator.isAwaitingSession?.call(), isTrue);
+    expect(
+      (await db.getTransactionByIdOrClientRecordId(original.id))?.category,
+      'unauthenticated',
+    );
+    expect(container.read(appMutationErrorProvider), isNull);
+  });
+
+  test('a delayed change is announced once per mutation', () async {
+    final db = MonekoDatabase.inMemory();
+    addTearDown(db.close);
+    await db.enqueueMutation(
+      clientMutationId: 'mobile:update',
+      entityType: 'transaction',
+      entityId: 'existing-expense',
+      operation: 'update_transaction',
+      payload: {'userId': 'owner', 'expenseId': 'existing-expense'},
+    );
+    final container = ProviderContainer(
+      overrides: [
+        localDatabaseProvider.overrideWith((ref) async => db),
+        authProvider.overrideWith(_FixtureAuth.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    final coordinator = await container.read(
+      mobileOutboxSyncCoordinatorProvider.future,
+    );
+    final edit = (await db.getOutboxMutations()).single;
+    const error = FunctionException(status: 500);
+
+    await coordinator.onMutationSyncDelayed!(edit, error);
+    final notice = container.read(appMutationErrorProvider);
+    expect(notice?.feature, transactionSyncDelayedFeature);
+    expect(notice?.ownerId, 'owner');
+
+    container.read(appMutationErrorProvider.notifier).state = null;
+    await coordinator.onMutationSyncDelayed!(edit, error);
+    expect(container.read(appMutationErrorProvider), isNull);
+  });
 
   for (final (type, editBeforeReplay, aiCapture) in [
     ('expense', false, false),
