@@ -840,7 +840,12 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         (recurringActualExpenses == null &&
             (recurringActualExpensesState?.hasError ?? false));
 
-    final availableCategories = _resolveAvailableCategories(userCategoryLists);
+    final availableCategories =
+        _resolveAvailableCategories(
+      userCategoryLists,
+      feedState.items,
+      chartSummary.categorySummaries,
+    );
     final shouldShowCurrencyFlag = (selectedCurrencies?.length ?? 0) > 1;
 
     return _buildMainScaffold(
@@ -866,7 +871,11 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     );
   }
 
-  List<String> _resolveAvailableCategories(UserCategoryLists? lists) {
+  List<String> _resolveAvailableCategories(
+    UserCategoryLists? lists,
+    List<ExpenseEntry> currentItems,
+    List<TransactionsFeedCategorySummary> categorySummaries,
+  ) {
     final expenseCategories =
         lists?.expenseCategories ?? getExpenseCategories();
     final incomeCategories = lists?.incomeCategories ?? getIncomeCategories();
@@ -877,7 +886,16 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       _ => {...expenseCategories, ...incomeCategories}.toList()..sort(),
     };
 
-    return ['all', ...merged.where((category) => category != 'all')];
+    return [
+      'all',
+      ...{
+        ...merged,
+        for (final item in currentItems) canonicalizeCategoryKey(item.category),
+        for (final summary in categorySummaries)
+          canonicalizeCategoryKey(summary.category),
+        selectedCategory,
+      }.where((category) => category.isNotEmpty && category != 'all'),
+    ];
   }
 
   Widget _buildMainScaffold({

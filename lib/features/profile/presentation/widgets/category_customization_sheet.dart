@@ -365,7 +365,7 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
 
                 final groupsToDisplay = <String, List<String>>{};
 
-                for (final entry in categoryGroups.entries) {
+                for (final entry in categoryPickerGroups.entries) {
                   final groupKey = entry.key;
                   final cats = entry.value;
 

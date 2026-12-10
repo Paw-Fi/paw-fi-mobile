@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/widgets/transaction_category_picker.dart';
 import 'package:moneko/core/ui/widgets/transaction_currency_picker.dart';
@@ -9,7 +11,7 @@ import 'package:moneko/shared/widgets/transaction_edit_handlers.dart';
 import 'package:moneko/shared/widgets/transaction_form_section.dart';
 
 /// Bottom sheet for editing a single parsed import row.
-class EditRowSheet extends StatefulWidget {
+class EditRowSheet extends ConsumerStatefulWidget {
   final ImportParsedRow row;
   final Future<void> Function(ImportParsedRow)? onSave;
   final GlobalKey<EditRowSheetState>? sheetKey;
@@ -24,10 +26,10 @@ class EditRowSheet extends StatefulWidget {
   });
 
   @override
-  State<EditRowSheet> createState() => EditRowSheetState();
+  ConsumerState<EditRowSheet> createState() => EditRowSheetState();
 }
 
-class EditRowSheetState extends State<EditRowSheet> {
+class EditRowSheetState extends ConsumerState<EditRowSheet> {
   late DateTime? _date;
   late double _amount;
   late String _category;
@@ -56,6 +58,7 @@ class EditRowSheetState extends State<EditRowSheet> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(userCategoryListsProvider);
     final viewInsets = MediaQuery.of(context).viewInsets.bottom;
     final safePadding = MediaQuery.of(context).viewPadding.bottom;
     final effectiveBottomPadding =
@@ -118,10 +121,13 @@ class EditRowSheetState extends State<EditRowSheet> {
   }
 
   Future<void> _handleEditCategory() async {
+    final lists = ref.read(userCategoryListsProvider).valueOrNull;
     final result = await showCategoryPicker(
       context: context,
       currentCategory: _category,
       isIncome: _isIncome,
+      allCategories:
+          _isIncome ? lists?.incomeCategories : lists?.expenseCategories,
     );
     if (result != null) {
       setState(() => _category = result);

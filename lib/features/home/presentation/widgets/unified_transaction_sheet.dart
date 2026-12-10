@@ -282,11 +282,22 @@ class _UnifiedTransactionSheetV2State
       );
       return;
     }
-    final lists = ref.read(userCategoryListsProvider).valueOrNull;
+    final config = ref.read(userCategoryConfigProvider).valueOrNull;
     final allowed = current.isIncome
-        ? lists?.incomeCategories
-        : lists?.expenseCategories;
-    if (allowed != null && !allowed.contains(remembered)) return;
+        ? config?.visibleIncomeCategories
+        : config?.visibleExpenseCategories;
+    final hidden = current.isIncome
+        ? config?.hiddenIncomeCategories
+        : config?.hiddenExpenseCategories;
+    if (hidden?.contains(remembered) == true) return;
+    if (allowed != null &&
+        !allowed.contains(remembered) &&
+        !isSupportedBuiltinCategoryForType(
+          remembered,
+          isIncome: current.isIncome,
+        )) {
+      return;
+    }
     _prefilledCategory = remembered;
     ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
       category: remembered,

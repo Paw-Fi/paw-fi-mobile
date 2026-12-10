@@ -250,7 +250,6 @@ final userCategoryConfigProvider =
   // Always keep safe fallbacks.
   expenseSet.add('other');
   expenseSet.add('uncategorized');
-  incomeSet.add('other');
 
   final visibleExpense = expenseSet.toList()..sort((a, b) => a.compareTo(b));
   final visibleIncome = incomeSet.toList()..sort((a, b) => a.compareTo(b));

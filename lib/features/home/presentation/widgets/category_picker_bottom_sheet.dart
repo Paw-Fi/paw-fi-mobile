@@ -107,8 +107,7 @@ class CategoryPicker extends HookWidget {
     final canonicalCustomCategories =
         _canonicalizePickerCategories(customCategories).toSet();
     final grouped = _buildGroups(
-      context,
-      canonicalCategories,
+      {...canonicalCategories, ...initialSelected}.toList(),
       customCategories: canonicalCustomCategories,
     );
     final filtered = _filterGroups(context, grouped, searchQuery.value);
@@ -120,7 +119,7 @@ class CategoryPicker extends HookWidget {
 
     bool hasExactOrLocalizedMatch(String key) {
       if (key.isEmpty) return false;
-      return canonicalCategories.contains(key);
+      return canonicalCategorySet.contains(key) || initialSelected.contains(key);
     }
 
     final canCreateFromQuery = normalizedQuery.isNotEmpty &&
@@ -388,8 +387,7 @@ class CategoryPicker extends HookWidget {
   }
 }
 
-Map<String, List<String>> _buildGroups(
-    BuildContext context, List<String> categories,
+Map<String, List<String>> _buildGroups(List<String> categories,
     {required Set<String> customCategories}) {
   final allowed = categories.toSet();
   final Map<String, List<String>> groups = {};
@@ -400,7 +398,7 @@ Map<String, List<String>> _buildGroups(
     groups['custom'] = customItems;
   }
 
-  categoryGroups.forEach((groupKey, groupCategories) {
+  categoryPickerGroups.forEach((groupKey, groupCategories) {
     final items = groupCategories
         .where((category) =>
             allowed.contains(category) && !customCategories.contains(category))

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -179,12 +180,14 @@ class _IncomeListPageState extends ConsumerState<IncomeListPage> {
     final needsAcknowledgement =
         income.householdId != null && !income.isAcknowledged && !isOwner;
 
-    final categoryIcon = getIncomeCategoryIcon(income.category);
-    final categoryColor = Color(
-      int.parse(
-        getIncomeCategoryColor(income.category).replaceFirst('#', '0xFF'),
-      ),
-    );
+    final hasCategoryArtwork = getCategoryImageAsset(income.category) != null;
+    final categoryColor = hasCategoryArtwork
+        ? getCategoryColor(income.category, context)
+        : Color(
+            int.parse(
+              getIncomeCategoryColor(income.category).replaceFirst('#', '0xFF'),
+            ),
+          );
     final amountDisplay =
         _formatLocalizedCurrency(context, income.amount, income.currency);
     String? normalizedDisplay;
@@ -232,10 +235,12 @@ class _IncomeListPageState extends ConsumerState<IncomeListPage> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Center(
-                        child: Text(
-                          categoryIcon,
-                          style: const TextStyle(fontSize: 24),
-                        ),
+                        child: hasCategoryArtwork
+                            ? buildCategoryIcon(income.category, size: 24)
+                            : Text(
+                                getIncomeCategoryIcon(income.category),
+                                style: const TextStyle(fontSize: 24),
+                              ),
                       ),
                     ),
 
@@ -434,7 +439,9 @@ class _IncomeListPageState extends ConsumerState<IncomeListPage> {
       case 'income:other':
         return context.l10n.incomeOther;
       default:
-        return category.replaceFirst('income:', '');
+        return resolveBuiltinCategoryKeyAcrossLocales(category) != null
+            ? getCategoryTranslation(context, category)
+            : category.replaceFirst('income:', '');
     }
   }
 

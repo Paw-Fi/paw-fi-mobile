@@ -5,7 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
-import 'package:moneko/features/income/presentation/constants/income_categories.dart';
+import 'package:moneko/features/home/presentation/constants/category_constants.dart';
+import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
@@ -43,7 +44,7 @@ class _IncomeEntrySheetState extends ConsumerState<_IncomeEntrySheet> {
   final _descriptionController = TextEditingController();
   final _sourceController = TextEditingController();
 
-  String _selectedCategory = incomeCategories[0];
+  String _selectedCategory = defaultIncomeCategoryKeys.first;
   DateTime _selectedDate = DateTime.now();
   TimeOfDay _selectedTime = TimeOfDay.now();
   String _selectedOwnerType = 'me';
@@ -170,29 +171,6 @@ class _IncomeEntrySheetState extends ConsumerState<_IncomeEntrySheet> {
     }
   }
 
-  String _getCategoryLabel(String category) {
-    switch (category) {
-      case 'income:salary':
-        return context.l10n.incomeSalary;
-      case 'income:freelance':
-        return context.l10n.incomeFreelance;
-      case 'income:investment':
-        return context.l10n.incomeInvestment;
-      case 'income:refund':
-        return context.l10n.incomeRefund;
-      case 'income:gift':
-        return context.l10n.incomeGift;
-      case 'income:bonus':
-        return context.l10n.incomeBonus;
-      case 'income:rental':
-        return context.l10n.incomeRental;
-      case 'income:other':
-        return context.l10n.incomeOther;
-      default:
-        return category;
-    }
-  }
-
   String _getOwnerTypeLabel(String ownerType) {
     switch (ownerType) {
       case 'me':
@@ -221,6 +199,8 @@ class _IncomeEntrySheetState extends ConsumerState<_IncomeEntrySheet> {
 
   @override
   Widget build(BuildContext context) {
+    final incomeOptions = ref.watch(userCategoryListsProvider).valueOrNull
+        ?.incomeCategories ?? getIncomeCategories();
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -436,10 +416,10 @@ class _IncomeEntrySheetState extends ConsumerState<_IncomeEntrySheet> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      items: incomeCategories.map((category) {
+                      items: {...incomeOptions, _selectedCategory}.map((category) {
                         return DropdownMenuItem(
                           value: category,
-                          child: Text(_getCategoryLabel(category)),
+                          child: Text(getCategoryTranslation(context, category)),
                         );
                       }).toList(),
                       onChanged: (value) {

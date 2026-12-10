@@ -115,7 +115,28 @@ Map<String, Color> _buildGroupColorMap(
   };
 }
 
-final Map<String, Color> categoryColors = {
+const _defaultCategoryArtwork = <String, String>{
+  'dining out': 'restaurants',
+  'shopping': 'clothing & shoes',
+  'utilities': 'electricity',
+  'household': 'household supplies',
+  'home maintenance': 'home repairs',
+  'fuel gas': 'fuel / gas',
+  'car maintenance': 'car repairs',
+  'healthcare': 'medical care',
+  'fitness': 'fitness & gym',
+  'kids': 'childcare',
+  'pets': 'pet supplies',
+  'education': 'courses & classes',
+  'entertainment': 'movies & shows',
+  'subscriptions': 'music & streaming',
+  'gifts and donations': 'gifts',
+  'taxes and fees': 'taxes',
+  'bonus and tips': 'bonus',
+  'investment income': 'interest income',
+};
+
+final Map<String, Color> _registeredCategoryColors = {
   ..._buildGroupColorMap(categoryGroups['life_and_home']!, _lifeAndHomePalette),
   ..._buildGroupColorMap(
       categoryGroups['travel_and_transport']!, _travelAndTransportPalette),
@@ -131,6 +152,12 @@ final Map<String, Color> categoryColors = {
   ..._buildGroupColorMap(
       categoryGroups['community_and_services']!, _communityAndServicesPalette),
   ..._buildGroupColorMap(categoryGroups['misc']!, _miscPalette),
+};
+
+final Map<String, Color> categoryColors = {
+  ..._registeredCategoryColors,
+  for (final entry in _defaultCategoryArtwork.entries)
+    entry.key: _registeredCategoryColors[entry.value]!,
 };
 
 /// Available category image filenames, grouped by asset folder.
@@ -371,7 +398,8 @@ String? getCategoryImageAsset(
   String? category,
 ) {
   final key = canonicalizeCategoryKey(category);
-  final filename = key.replaceAll(_categoryImageFilenameSeparators, '-');
+  final artwork = _defaultCategoryArtwork[key] ?? key;
+  final filename = artwork.replaceAll(_categoryImageFilenameSeparators, '-');
   return _categoryImageAssetForFilename(filename);
 }
 
@@ -492,26 +520,25 @@ String getCategoryGroupTranslation(BuildContext context, String groupKey) {
     case 'misc':
       return l10n.categoryGroupMisc;
     default:
-      return _titleCase(groupKey.replaceAll('_', ' '));
+      return defaultCategoryGroupLabels[groupKey] ??
+          _titleCase(groupKey.replaceAll('_', ' '));
   }
 }
 
-/// Income-only canonical categories for selection (must match BE)
-List<String> getIncomeCategories() {
-  return categoryGroups['money_in_out']!
-      .where(incomeCategoryKeys.contains)
-      .toList(growable: false);
-}
+/// Income defaults, plus the special categories already available for income.
+List<String> getIncomeCategories() => [
+  ...defaultIncomeCategoryKeys,
+  'transfers',
+  'investments',
+];
 
-/// Expense categories, including external outgoing transfers.
-List<String> getExpenseCategories() {
-  final incomeCats = {...getIncomeCategories(), 'income'};
-  final keys = categoryColors.keys
-      .where((k) => k == 'transfers' || !incomeCats.contains(k))
-      .toList();
-  keys.sort((a, b) => a.compareTo(b));
-  return keys;
-}
+/// Expense defaults, plus the special categories already available for expenses.
+List<String> getExpenseCategories() => [
+  ...defaultExpenseCategoryGroups.values.expand((categories) => categories),
+  'savings',
+  'transfers',
+  'uncategorized',
+];
 
 String _titleCase(String value) {
   return value

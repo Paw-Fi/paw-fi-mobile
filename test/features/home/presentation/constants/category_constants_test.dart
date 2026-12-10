@@ -57,8 +57,8 @@ void main() {
   });
 
   test('every built-in category resolves to an existing image file', () {
-    final categories = {...getExpenseCategories(), ...getIncomeCategories()};
-    expect(categories, hasLength(127));
+    final categories = categoryColors.keys;
+    expect(categories, hasLength(145));
 
     for (final category in categories) {
       final asset = getCategoryImageAsset(category);
@@ -241,13 +241,13 @@ void main() {
 
     test('maps gym and fitness aliases', () {
       expect(normalizeCategory('gym'), 'fitness & gym');
-      expect(normalizeCategory('fitness'), 'fitness & gym');
+      expect(normalizeCategory('fitness'), 'fitness');
       expect(normalizeCategory('sports'), 'sports & exercise');
       expect(normalizeCategory('Gym'), 'fitness & gym');
     });
 
     test('maps education aliases', () {
-      expect(normalizeCategory('education'), 'courses & classes');
+      expect(normalizeCategory('education'), 'education');
       expect(normalizeCategory('school'), 'courses & classes');
       expect(normalizeCategory('university'), 'courses & classes');
       expect(normalizeCategory('college'), 'courses & classes');
@@ -268,7 +268,7 @@ void main() {
     });
 
     test('maps entertainment aliases', () {
-      expect(normalizeCategory('entertainment'), 'movies & shows');
+      expect(normalizeCategory('entertainment'), 'entertainment');
       expect(normalizeCategory('movie'), 'movies & shows');
       expect(normalizeCategory('cinema'), 'movies & shows');
       expect(normalizeCategory('theater'), 'movies & shows');
@@ -400,69 +400,47 @@ void main() {
     });
   });
 
-  group('getIncomeCategories', () {
-    test('returns list of income categories', () {
-      final categories = getIncomeCategories();
-
-      expect(categories, isA<List<String>>());
-      expect(categories, isNotEmpty);
-      expect(categories, contains('income'));
-      expect(categories, contains('salary'));
-      expect(categories, contains('bonus'));
-      expect(categories, contains('freelance income'));
-    });
-
-    test('includes all expected income categories', () {
-      final categories = getIncomeCategories();
-
-      expect(categories, contains('tips'));
-      expect(categories, contains('rental income'));
-      expect(categories, contains('interest income'));
-      expect(categories, contains('gift'));
-      expect(categories, contains('cashback'));
-      expect(categories, contains('pension'));
-      expect(categories, contains('refunds'));
-      expect(categories, contains('transfers'));
-      expect(categories, contains('investments'));
-    });
+  test('the default catalogue contains 26 expense, 9 income and 4 special categories', () {
+    expect(
+      getExpenseCategories(),
+      [
+        'groceries', 'dining out', 'shopping',
+        'rent', 'mortgage', 'utilities', 'household', 'home maintenance', 'insurance',
+        'transportation', 'fuel gas', 'car maintenance', 'travel',
+        'healthcare', 'fitness', 'personal care', 'kids', 'pets',
+        'business expenses', 'education',
+        'entertainment', 'subscriptions', 'gifts and donations',
+        'debt payments', 'taxes and fees', 'other',
+        'savings', 'transfers', 'uncategorized',
+      ],
+    );
+    expect(
+      getIncomeCategories(),
+      [
+        'salary', 'bonus and tips', 'freelance income', 'rental income',
+        'investment income', 'pension', 'cashback', 'refunds', 'income',
+        'transfers', 'investments',
+      ],
+    );
+    expect({...getExpenseCategories(), ...getIncomeCategories()}, hasLength(39));
   });
 
-  group('getExpenseCategories', () {
-    test('returns list of expense categories', () {
-      final categories = getExpenseCategories();
+  test('retains existing category keys and assets for historical entries', () {
+    expect(canonicalizeCategoryKey('fuel / gas'), 'fuel / gas');
+    expect(canonicalizeCategoryKey('fuel gas'), 'fuel gas');
+    expect(getCategoryImageAsset('fuel gas'), getCategoryImageAsset('fuel / gas'));
+    expect(normalizeCategory('restaurants'), 'restaurants');
+    expect(isSupportedBuiltinCategoryForType('restaurants', isIncome: false), isTrue);
+    expect(isSupportedBuiltinCategoryForType('interest income', isIncome: true), isTrue);
+  });
 
-      expect(categories, isA<List<String>>());
-      expect(categories, isNotEmpty);
-    });
-
-    test('excludes income-only categories and permits external transfers', () {
-      final categories = getExpenseCategories();
-      final incomeCategories = getIncomeCategories();
-
-      for (final income
-          in incomeCategories.where((key) => key != 'transfers')) {
-        expect(categories, isNot(contains(income)));
-      }
-      expect(categories, isNot(contains('income')));
-      expect(categories, contains('transfers'));
-      expect(getIncomeCategories(), contains('transfers'));
-    });
-
-    test('includes expense categories', () {
-      final categories = getExpenseCategories();
-
-      expect(categories, contains('groceries'));
-      expect(categories, contains('restaurants'));
-      expect(categories, contains('rent'));
-      expect(categories, contains('travel'));
-    });
-
-    test('returns sorted list', () {
-      final categories = getExpenseCategories();
-      final sorted = List<String>.from(categories)..sort();
-
-      expect(categories, equals(sorted));
-    });
+  test('uses the requested English labels', () {
+    final labels = categoryTranslationsForLocale('en');
+    expect(labels['transportation'], 'Transport');
+    expect(labels['business expenses'], 'Work & Business');
+    expect(labels['income'], 'Other Income');
+    expect(labels['fuel gas'], 'Fuel');
+    expect(labels['bonus and tips'], 'Bonus & Tips');
   });
 
   group('resolveBuiltinCategoryKey', () {
@@ -522,7 +500,7 @@ void main() {
     });
 
     testWidgets('returns null for non-builtin custom category', (tester) async {
-      expect(await resolveForLocale(tester, 'shopping'), isNull);
+      expect(await resolveForLocale(tester, 'stationery club'), isNull);
     });
   });
 

@@ -1,6 +1,114 @@
 import 'package:moneko/features/import/data/worker_localizations.dart'
     if (dart.library.ui) 'package:moneko/l10n/app_localizations.dart';
 
+/// Defaults shown for new selections. The full registry below still resolves saved categories.
+const defaultExpenseCategoryGroups = <String, List<String>>{
+  'food_and_shopping': [
+    'groceries',
+    'dining out',
+    'shopping',
+  ],
+  'home_and_living': [
+    'rent',
+    'mortgage',
+    'utilities',
+    'household',
+    'home maintenance',
+    'insurance',
+  ],
+  'transport_and_travel': [
+    'transportation',
+    'fuel gas',
+    'car maintenance',
+    'travel',
+  ],
+  'health_and_family': [
+    'healthcare',
+    'fitness',
+    'personal care',
+    'kids',
+    'pets',
+  ],
+  'work_and_education': [
+    'business expenses',
+    'education',
+  ],
+  'lifestyle': [
+    'entertainment',
+    'subscriptions',
+    'gifts and donations',
+  ],
+  'finance_and_others': [
+    'debt payments',
+    'taxes and fees',
+    'other',
+  ],
+};
+
+const defaultIncomeCategoryKeys = <String>[
+  'salary',
+  'bonus and tips',
+  'freelance income',
+  'rental income',
+  'investment income',
+  'pension',
+  'cashback',
+  'refunds',
+  'income',
+];
+
+const specialCategoryKeys = <String>[
+  'savings',
+  'investments',
+  'transfers',
+  'uncategorized',
+];
+
+const categoryPickerGroups = <String, List<String>>{
+  ...defaultExpenseCategoryGroups,
+  'money_in_out': [
+    ...defaultIncomeCategoryKeys,
+    'savings',
+    'investments',
+    'transfers',
+  ],
+  'misc': ['uncategorized'],
+};
+
+const defaultCategoryGroupLabels = <String, String>{
+  'food_and_shopping': 'Food & Shopping',
+  'home_and_living': 'Home & Living',
+  'transport_and_travel': 'Transport & Travel',
+  'health_and_family': 'Health & Family',
+  'work_and_education': 'Work & Education',
+  'lifestyle': 'Lifestyle',
+  'finance_and_others': 'Finance & Others',
+};
+
+const _defaultCategoryLabels = <String, String>{
+  'dining out': 'Dining Out',
+  'shopping': 'Shopping',
+  'utilities': 'Utilities',
+  'household': 'Household',
+  'home maintenance': 'Home Maintenance',
+  'fuel gas': 'Fuel',
+  'car maintenance': 'Car Maintenance',
+  'healthcare': 'Healthcare',
+  'fitness': 'Fitness',
+  'kids': 'Kids',
+  'pets': 'Pets',
+  'education': 'Education',
+  'entertainment': 'Entertainment',
+  'subscriptions': 'Subscriptions',
+  'gifts and donations': 'Gifts & Donations',
+  'taxes and fees': 'Taxes & Fees',
+  'bonus and tips': 'Bonus & Tips',
+  'investment income': 'Investment Income',
+  'transportation': 'Transport',
+  'business expenses': 'Work & Business',
+  'income': 'Other Income',
+};
+
 // Plain-language category structure
 const List<String> _lifeAndHome = [
   'groceries',
@@ -199,7 +307,16 @@ Map<String, String> categoryTranslationsForLocale(String name) =>
           orElse: () => locales.firstWhere(
               (l) => l.languageCode == name.split('_').first,
               orElse: () => locales.firstWhere((l) => l.languageCode == 'en')));
-      return _categoryTranslationsFor(lookupAppLocalizations(locale));
+      final l10n = lookupAppLocalizations(locale);
+      return {
+        ..._categoryTranslationsFor(l10n),
+        // Existing translations remain available outside the English locale.
+        for (final entry in _defaultCategoryLabels.entries)
+          if (locale.languageCode == 'en' || !const {
+            'transportation', 'business expenses', 'income',
+          }.contains(entry.key))
+            entry.key: entry.value,
+      };
     });
 
 Map<String, String> _categoryTranslationsFor(AppLocalizations l10n) {
@@ -365,7 +482,16 @@ final Set<String> _builtinCategoryKeys = <String>{
   ..._moneyInOut,
   ..._communityAndServices,
   ..._misc,
+  ..._defaultCategoryLabels.keys,
 };
+
+/// Availability for a saved preference includes the legacy built-ins.
+bool isSupportedBuiltinCategoryForType(String key, {required bool isIncome}) {
+  final isKnownIncome =
+      incomeCategoryKeys.contains(key) || defaultIncomeCategoryKeys.contains(key);
+  if (key == 'transfers' || key == 'other') return true;
+  return _builtinCategoryKeys.contains(key) && isKnownIncome == isIncome;
+}
 
 final Map<String, String> _builtinCategoryLookupAcrossLocales =
     _buildBuiltinCategoryLookupAcrossLocales();

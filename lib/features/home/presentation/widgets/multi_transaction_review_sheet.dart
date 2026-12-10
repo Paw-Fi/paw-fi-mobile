@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -1037,7 +1038,7 @@ class _EditTransactionResult {
   });
 }
 
-class _EditTransactionSheet extends StatefulWidget {
+class _EditTransactionSheet extends ConsumerStatefulWidget {
   final ParsedExpense transaction;
   final VoidCallback onCancel;
   final ValueChanged<_EditTransactionResult> onSave;
@@ -1061,10 +1062,12 @@ class _EditTransactionSheet extends StatefulWidget {
   });
 
   @override
-  State<_EditTransactionSheet> createState() => _EditTransactionSheetState();
+  ConsumerState<_EditTransactionSheet> createState() =>
+      _EditTransactionSheetState();
 }
 
-class _EditTransactionSheetState extends State<_EditTransactionSheet> {
+class _EditTransactionSheetState
+    extends ConsumerState<_EditTransactionSheet> {
   late final TextEditingController _amountController;
   late final TextEditingController _descriptionController;
 
@@ -1219,8 +1222,10 @@ class _EditTransactionSheetState extends State<_EditTransactionSheet> {
   }
 
   Future<void> _pickCategory() async {
-    final baseCategories =
-        _isIncomeMode ? getIncomeCategories() : getExpenseCategories();
+    final lists = ref.read(userCategoryListsProvider).valueOrNull;
+    final baseCategories = _isIncomeMode
+        ? (lists?.incomeCategories ?? getIncomeCategories())
+        : (lists?.expenseCategories ?? getExpenseCategories());
     final normalizedCurrent = _category.toLowerCase();
     final categories = () {
       if (!baseCategories.contains(normalizedCurrent)) {
@@ -1390,6 +1395,7 @@ class _EditTransactionSheetState extends State<_EditTransactionSheet> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(userCategoryListsProvider);
     final colorScheme = Theme.of(context).colorScheme;
     final localeName = intlSafeLocaleName(Localizations.localeOf(context));
     final dateLabel = DateFormat.yMMMMd(localeName).format(toLocalTime(_date));
