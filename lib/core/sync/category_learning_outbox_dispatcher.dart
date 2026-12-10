@@ -79,10 +79,11 @@ Future<Map<String, dynamic>> _invokeCategoryLearningAction(
   final action = body['action'];
   final FunctionResponse response;
   try {
-    response = await client.functions.invoke(
-      'manage-user-categories',
-      body: body,
-    );
+    // A stalled reply must not hold the serialized outbox; these writes are
+    // safe to replay and a timeout stays queued as a transient failure.
+    response = await client.functions
+        .invoke('manage-user-categories', body: body)
+        .timeout(const Duration(seconds: 60));
   } on FunctionException catch (error) {
     if (_isTerminalStatus(error.status)) {
       throw NonRetryableLocalMutationException(

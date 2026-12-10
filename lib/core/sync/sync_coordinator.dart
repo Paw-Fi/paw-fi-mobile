@@ -13,6 +13,12 @@ typedef LocalMutationCancelledHandler =
 typedef LocalMutationNeedsReviewHandler =
     Future<void> Function(LocalMutationOutboxData mutation, Object error);
 
+bool isKeyedTransactionSave(Object? functionName, Object? body) =>
+    (functionName == 'save-expense' || functionName == 'save-income') &&
+    body is Map &&
+    body['idempotencyKey'] is String &&
+    (body['idempotencyKey'] as String).trim().isNotEmpty;
+
 /// Signals that replay reached the server but cannot ever succeed by retrying.
 class NonRetryableLocalMutationException implements Exception {
   const NonRetryableLocalMutationException(this.message);
@@ -48,6 +54,7 @@ class SyncCoordinator {
     this.onMutationSynced,
     this.beforeNextMutation,
     this.recurringActorId,
+    this.isPaused,
     DateTime Function()? now,
     this.maxAttempts = 8,
   }) : _now = now;
@@ -59,6 +66,7 @@ class SyncCoordinator {
   final Future<void> Function(LocalMutationOutboxData)? onMutationSynced;
   final Future<void> Function()? beforeNextMutation;
   final String? Function()? recurringActorId;
+  final bool Function()? isPaused;
   final DateTime Function()? _now;
   final int maxAttempts;
 
@@ -87,7 +95,7 @@ class SyncCoordinator {
     var syncedCount = 0;
 
     for (var index = 0; index < maxMutations; index++) {
-      if (database.activeResetOwner != null) break;
+      if (database.activeResetOwner != null || isPaused?.call() == true) break;
       final mutation = await database.nextRetryableMutation(
         _currentTime,
         accepts: recurringActorId == null ? null : _acceptsMutation,
@@ -111,7 +119,9 @@ class SyncCoordinator {
       if (!didMarkSyncing) continue;
 
       try {
-        if (database.activeResetOwner != null || !_acceptsMutation(mutation)) {
+        if (database.activeResetOwner != null ||
+            isPaused?.call() == true ||
+            !_acceptsMutation(mutation)) {
           await database.deferMutationIfPayloadMatches(
             clientMutationId: mutation.clientMutationId,
             expectedPayloadJson: mutation.payloadJson,
@@ -121,7 +131,14 @@ class SyncCoordinator {
         if (preflightFailure case (final error, final stack)) {
           Error.throwWithStackTrace(error, stack);
         }
-        await dispatchMutation(mutation);
+        final revision = database.transactionSessionRevision;
+        try {
+          await dispatchMutation(mutation);
+        } catch (_) {
+          if (revision != database.transactionSessionRevision) break;
+          rethrow;
+        }
+        if (revision != database.transactionSessionRevision) break;
         final didMarkSynced = await database.markMutationSyncedIfPayloadMatches(
           clientMutationId: mutation.clientMutationId,
           expectedPayloadJson: mutation.payloadJson,
@@ -165,11 +182,13 @@ class SyncCoordinator {
               FunctionException(status: 500) => false,
               _ => ErrorHandler.isRetryable(error),
             },
+          // A keyed save also stays queued when its reply was missing or
+          // unusable; the server may already have committed it.
           LocalMutationOutboxData(
             entityType: 'transaction',
             operation: 'create',
           ) =>
-            ErrorHandler.isRetryable(error),
+            ErrorHandler.isRetryable(error) || _hasKeyedSaveRequest(mutation),
           _ =>
             _isCategoryLearningMutation(mutation) &&
                 ErrorHandler.isRetryable(error),
@@ -210,6 +229,21 @@ class SyncCoordinator {
       mutation.entityType == localCategoryPreferenceEntityType ||
       mutation.entityType == localRememberedDescriptionEntityType ||
       mutation.entityType == localCategoryRuleEntityType;
+
+  // A missing acknowledgement can follow a committed save. Replay the original
+  // key until the endpoint returns the row or explicitly rejects the request.
+  static bool _hasKeyedSaveRequest(LocalMutationOutboxData mutation) {
+    try {
+      final payload = jsonDecode(mutation.payloadJson);
+      return payload is Map &&
+          isKeyedTransactionSave(
+            payload['functionName'],
+            payload['requestBody'],
+          );
+    } on FormatException {
+      return false;
+    }
+  }
 
   static bool _isDurableAiCaptureTransaction(LocalMutationOutboxData mutation) {
     if (mutation.entityType != 'transaction' ||

@@ -1,0 +1,412 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _Auth extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: 'owner', email: 'o@x.test');
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final server = <String, Map<String, dynamic>>{};
+  final rules = <String, Map<String, dynamic>>{};
+  final failOnce = <String>{};
+  final requests = <String>[];
+  Completer<void>? holdUpdate;
+
+  http.Response json(http.Request request, Object body, [int status = 200]) =>
+      http.Response(
+        jsonEncode(body),
+        status,
+        request: request,
+        headers: {'content-type': 'application/json'},
+      );
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'http://localhost',
+      anonKey: 'fixture',
+      authOptions: const FlutterAuthClientOptions(
+        localStorage: EmptyLocalStorage(),
+        detectSessionInUri: false,
+      ),
+      httpClient: MockClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/save-expense')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final key = body['idempotencyKey'] as String;
+          requests.add('save:$key');
+          final row = server.putIfAbsent('canonical-$key', () {
+            return {
+              'id': 'canonical-$key',
+              'user_id': 'owner',
+              'type': 'expense',
+              'amount_cents': 900,
+              'currency': 'INR',
+              'category': 'food',
+              'date': '2026-11-22',
+              'created_at': body['clientCreatedAt'],
+              'idempotency_key': key,
+            };
+          });
+          return json(request, {'success': true, 'data': row});
+        }
+        if (path.endsWith('/update-expense')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final updates = Map<String, dynamic>.from(body['updates'] as Map);
+          final tag = 'update:${body['expenseId']}:${updates.values.single}';
+          requests.add(tag);
+          if (failOnce.remove(tag)) {
+            return json(request, {'message': 'unavailable'}, 503);
+          }
+          final held = holdUpdate;
+          if (held != null) await held.future;
+          final row = server[body['expenseId']]!..addAll(updates);
+          return json(request, {'success': true, 'data': row});
+        }
+        if (path.endsWith('/update-transactions-batch')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final ids = List<String>.from(body['transactionIds'] as List);
+          final updates = Map<String, dynamic>.from(body['updates'] as Map);
+          final tag = 'batch:${ids.join(',')}:${updates.values.single}';
+          requests.add(tag);
+          if (failOnce.remove(tag)) {
+            return json(request, {'message': 'unavailable'}, 503);
+          }
+          return json(request, {
+            'success': true,
+            'data': [for (final id in ids) server[id]!..addAll(updates)],
+          });
+        }
+        if (path.endsWith('/delete-expense')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          requests.add('delete:${body['expenseIds']}');
+          server.remove(body['expenseIds']);
+          return json(request, {'success': true});
+        }
+        if (path.endsWith('/manage-user-categories')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final tag = 'rule:${body['toCategory']}';
+          requests.add(tag);
+          if (failOnce.remove(tag)) {
+            return json(request, {'message': 'unavailable'}, 503);
+          }
+          if (body['action'] == 'save_rule') {
+            rules['${body['fromCategory']}'] = body;
+          }
+          return json(request, {'success': true});
+        }
+        return json(request, {'message': 'unexpected'}, 404);
+      }),
+    );
+  });
+
+  late MonekoDatabase db;
+  late SyncCoordinator coordinator;
+  late DateTime now;
+
+  Future<void> start({Duration? editTimeout}) async {
+    server.clear();
+    rules.clear();
+    failOnce.clear();
+    requests.clear();
+    holdUpdate = null;
+    db = MonekoDatabase.inMemory();
+    final container = ProviderContainer(
+      overrides: [
+        localDatabaseProvider.overrideWith((_) async => db),
+        authProvider.overrideWith(_Auth.new),
+        if (editTimeout != null)
+          manualTransactionRequestTimeoutProvider.overrideWithValue(
+            editTimeout,
+          ),
+      ],
+    );
+    addTearDown(() async {
+      if (holdUpdate?.isCompleted == false) holdUpdate!.complete();
+      container.dispose();
+      await db.close();
+    });
+    final live = await container.read(
+      mobileOutboxSyncCoordinatorProvider.future,
+    );
+    now = DateTime.now().toUtc();
+    coordinator = SyncCoordinator(
+      database: db,
+      dispatchMutation: live.dispatchMutation,
+      onMutationCancelled: live.onMutationCancelled,
+      now: () => now,
+    );
+  }
+
+  Future<ExpenseEntry> confirmed(String id) async {
+    final entry = ExpenseEntry(
+      id: id,
+      userId: 'owner',
+      amountCents: 14600,
+      currency: 'INR',
+      category: 'food',
+      date: DateTime(2026, 11, 21),
+      createdAt: DateTime.utc(2026, 11, 21, 8),
+      type: 'expense',
+    );
+    server[id] = {...entry.toJson(), 'id': id, 'user_id': 'owner'};
+    await db.upsertTransactions([entry]);
+    return entry;
+  }
+
+  Future<ExpenseEntry> local(String id) async =>
+      (await db.getRecentTransactions(
+        userId: 'owner',
+        householdId: null,
+      )).singleWhere((row) => row.id == id);
+
+  Future<void> edit(String id, String key, String category) async {
+    final current = await local(id);
+    await db.writeOptimisticTransactionUpdate(
+      originalEntry: current,
+      updatedEntry: current.copyWith(category: category),
+      clientMutationId: key,
+      payload: {
+        'userId': 'owner',
+        'expenseId': id,
+        'updates': {'category': category},
+      },
+    );
+  }
+
+  Future<void> afterBackoff() async {
+    for (final row in await db.getOutboxMutations()) {
+      final after = row.retryAfter;
+      if (after != null && !after.isBefore(now)) {
+        now = after.add(const Duration(seconds: 1));
+      }
+    }
+    await coordinator.drainOutbox();
+  }
+
+  test('a newer edit waits for a retried older edit to the same row', () async {
+    await start();
+    await confirmed('canon-1');
+    await edit('canon-1', 'edit-1', 'groceries');
+    await edit('canon-1', 'edit-2', 'dining');
+    failOnce.add('update:canon-1:groceries');
+
+    await coordinator.drainOutbox();
+    expect(requests, ['update:canon-1:groceries']);
+    expect(
+      (await db.getSchedulableOutboxMutations()).map(
+        (row) => row.clientMutationId,
+      ),
+      ['edit-1'],
+      reason: 'the blocked edit must not drive the retry timer',
+    );
+    expect((await local('canon-1')).category, 'dining');
+
+    await afterBackoff();
+    expect(requests, [
+      'update:canon-1:groceries',
+      'update:canon-1:groceries',
+      'update:canon-1:dining',
+    ]);
+    expect(server['canon-1']!['category'], 'dining');
+    await db.upsertTransactions([ExpenseEntry.fromJson(server['canon-1']!)]);
+    expect((await local('canon-1')).category, 'dining');
+    expect((await db.getOutboxMutations()).map((row) => row.status).toSet(), {
+      localMutationStatusSynced,
+    });
+  });
+
+  test('edits stamped in the same millisecond go out in the order they were '
+      'made and never block each other', () async {
+    await start();
+    await confirmed('canon-1');
+    // As text, "…00.123Z" sorts after "…00.123456Z" although it is older.
+    final stamp = DateTime.utc(2026, 12, 10, 9, 0, 0, 123);
+    for (final (key, category, at) in [
+      ('edit-1', 'groceries', stamp),
+      ('edit-2', 'dining', stamp.add(const Duration(microseconds: 456))),
+    ]) {
+      await db.enqueueMutation(
+        clientMutationId: key,
+        entityType: 'transaction',
+        entityId: 'canon-1',
+        operation: 'update_transaction',
+        payload: {
+          'userId': 'owner',
+          'expenseId': 'canon-1',
+          'updates': {'category': category},
+        },
+        createdAt: at,
+      );
+    }
+    await coordinator.drainOutbox();
+    expect(requests, ['update:canon-1:groceries', 'update:canon-1:dining']);
+    expect(server['canon-1']!['category'], 'dining');
+  });
+
+  test('a newer category rule waits for a retried older rule', () async {
+    await start();
+    for (final (key, to) in [('rule-1', 'groceries'), ('rule-2', 'dining')]) {
+      await db.saveCategoryRemapPreference(
+        userId: 'owner',
+        fromCategory: 'food',
+        toCategory: to,
+        transactionType: 'expense',
+        clientMutationId: key,
+      );
+    }
+    failOnce.add('rule:groceries');
+    await coordinator.drainOutbox();
+    expect(requests, ['rule:groceries']);
+    await afterBackoff();
+    expect(requests, ['rule:groceries', 'rule:groceries', 'rule:dining']);
+    expect(rules['food']!['toCategory'], 'dining');
+    expect(
+      await db.resolveCategoryRemap(
+        userId: 'owner',
+        category: 'food',
+        transactionType: 'expense',
+      ),
+      'dining',
+    );
+  });
+
+  test('a delete waits for an older failing edit to the same row', () async {
+    await start();
+    await confirmed('canon-1');
+    await edit('canon-1', 'edit-1', 'groceries');
+    await db.writeOptimisticTransactionDelete(
+      entries: [await local('canon-1')],
+      actingUserId: 'owner',
+      clientMutationId: 'delete-1',
+      payload: {'userId': 'owner', 'expenseIds': 'canon-1'},
+    );
+    failOnce.add('update:canon-1:groceries');
+    await coordinator.drainOutbox();
+    expect(requests, ['update:canon-1:groceries']);
+    await afterBackoff();
+    expect(requests, [
+      'update:canon-1:groceries',
+      'update:canon-1:groceries',
+      'delete:canon-1',
+    ]);
+    expect(server.containsKey('canon-1'), isFalse);
+  });
+
+  test('an older multi-row update gates a newer edit to one of its rows, '
+      'while unrelated rows and new saves keep syncing', () async {
+    await start();
+    final a = await confirmed('canon-a');
+    final b = await confirmed('canon-b');
+    await confirmed('canon-c');
+    await db.writeOptimisticTransactionBatchUpdate(
+      originalEntries: [a, b],
+      updatedEntries: [
+        a.copyWith(category: 'groceries'),
+        b.copyWith(category: 'groceries'),
+      ],
+      clientMutationId: 'batch-1',
+      payload: {
+        'userId': 'owner',
+        'transactionIds': ['canon-a', 'canon-b'],
+        'updates': {'category': 'groceries'},
+      },
+    );
+    await edit('canon-b', 'edit-b', 'dining');
+    await edit('canon-c', 'edit-c', 'travel');
+    final draft = ExpenseEntry(
+      id: 'optimistic-new',
+      userId: 'owner',
+      amountCents: 900,
+      currency: 'INR',
+      date: DateTime(2026, 11, 22),
+      createdAt: DateTime.utc(2026, 11, 22, 9),
+      type: 'expense',
+    );
+    await db.writeOptimisticTransaction(
+      entry: draft,
+      clientMutationId: 'new',
+      operation: 'create',
+      payload: {
+        'functionName': 'save-expense',
+        'transaction': draft.toJson(),
+        'requestBody': {
+          'userId': 'owner',
+          'idempotencyKey': 'new',
+          'amount': 9,
+          'currency': 'INR',
+          'date': '2026-11-22',
+          'clientCreatedAt': draft.createdAt.toIso8601String(),
+        },
+      },
+    );
+    failOnce.add('batch:canon-a,canon-b:groceries');
+
+    await coordinator.drainOutbox();
+    expect(requests, [
+      'batch:canon-a,canon-b:groceries',
+      'update:canon-c:travel',
+      'save:new',
+    ]);
+    await afterBackoff();
+    expect(requests.skip(3), [
+      'batch:canon-a,canon-b:groceries',
+      'update:canon-b:dining',
+    ]);
+    expect(server['canon-a']!['category'], 'groceries');
+    expect(server['canon-b']!['category'], 'dining');
+    expect(server['canon-c']!['category'], 'travel');
+  });
+
+  test('a stalled edit reply times out without holding later work, and its '
+      'late reply changes nothing', () async {
+    await start(editTimeout: const Duration(milliseconds: 100));
+    await confirmed('canon-1');
+    await confirmed('canon-2');
+    await edit('canon-1', 'edit-1', 'groceries');
+    await edit('canon-2', 'edit-2', 'travel');
+    final held = holdUpdate = Completer<void>();
+
+    await coordinator.drainOutbox();
+    final stalled = (await db.getOutboxMutations()).singleWhere(
+      (row) => row.clientMutationId == 'edit-1',
+    );
+    expect(stalled.status, localMutationStatusFailed);
+    expect(stalled.lastError, contains('TimeoutException'));
+    // The serialized outbox moved on instead of waiting for the reply.
+    expect(requests, ['update:canon-1:groceries', 'update:canon-2:travel']);
+
+    holdUpdate = null;
+    held.complete();
+    await pumpEventQueue();
+    expect(
+      (await db.getOutboxMutations())
+          .singleWhere((row) => row.clientMutationId == 'edit-1')
+          .status,
+      localMutationStatusFailed,
+      reason: 'a late reply is not an acknowledgement of the queued row',
+    );
+
+    await afterBackoff();
+    expect(server['canon-1']!['category'], 'groceries');
+    expect((await db.getOutboxMutations()).map((row) => row.status).toSet(), {
+      localMutationStatusSynced,
+    });
+    expect((await local('canon-1')).category, 'groceries');
+  });
+}

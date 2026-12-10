@@ -30,9 +30,10 @@ void main() {
       url: 'https://example.supabase.co',
       anonKey: 'test-key',
       authOptions: const FlutterAuthClientOptions(
-          autoRefreshToken: false,
-          detectSessionInUri: false,
-          localStorage: EmptyLocalStorage()),
+        autoRefreshToken: false,
+        detectSessionInUri: false,
+        localStorage: EmptyLocalStorage(),
+      ),
       httpClient: MockClient((request) => respond(request)),
     );
   });
@@ -43,10 +44,12 @@ void main() {
   late ExpenseEntry optimistic;
   setUp(() async {
     database = MonekoDatabase.inMemory();
-    container = ProviderContainer(overrides: [
-      authProvider.overrideWith(_Auth.new),
-      localDatabaseProvider.overrideWith((ref) async => database),
-    ]);
+    container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_Auth.new),
+        localDatabaseProvider.overrideWith((ref) async => database),
+      ],
+    );
     optimistic = ExpenseEntry(
       id: 'optimistic_import',
       userId: 'user-1',
@@ -72,12 +75,13 @@ void main() {
       },
     );
     respond = (_) async => http.Response(
-        jsonEncode({
-          'success': true,
-          'data': optimistic.copyWith(id: 'server-import').toJson(),
-        }),
-        200,
-        headers: {'content-type': 'application/json'});
+      jsonEncode({
+        'success': true,
+        'data': optimistic.copyWith(id: 'server-import').toJson(),
+      }),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
   });
   tearDown(() async {
     container.dispose();
@@ -85,46 +89,71 @@ void main() {
   });
 
   test('background create replaces the Personal analytics alias', () async {
-    final coordinator =
-        await container.read(mobileOutboxSyncCoordinatorProvider.future);
+    final coordinator = await container.read(
+      mobileOutboxSyncCoordinatorProvider.future,
+    );
     await coordinator.drainOutbox(maxMutations: 1);
     final visible = container.read(analyticsProvider).allExpenses;
     expect(visible.map((e) => e.id), ['server-import']);
     expect(visible.single.amountCents, 185590);
-    expect((await database.getOutboxMutations()).single.status,
-        localMutationStatusSynced);
-  });
-
-  test('a retryable save retains the alias until canonical acknowledgement',
-      () async {
-    respond = (_) async => http.Response(
-        jsonEncode({'success': false, 'error': 'offline'}), 503,
-        headers: {'content-type': 'application/json'});
-    final coordinator =
-        await container.read(mobileOutboxSyncCoordinatorProvider.future);
-    await coordinator.drainOutbox(maxMutations: 1);
     expect(
-        container.read(analyticsProvider).allExpenses.single.id, optimistic.id);
-    expect((await database.getOutboxMutations()).single.status,
-        localMutationStatusFailed);
+      (await database.getOutboxMutations()).single.status,
+      localMutationStatusSynced,
+    );
   });
 
   test(
-      'terminal rejection removes the old alias without discarding another input',
-      () async {
-    final other = optimistic.copyWith(id: 'optimistic_other');
-    container.read(analyticsProvider.notifier).addOptimisticTransaction(other);
-    respond = (_) async => http.Response(
-        jsonEncode({'success': false, 'error': 'Invalid transaction'}), 400,
-        headers: {'content-type': 'application/json'});
-    final coordinator =
-        await container.read(mobileOutboxSyncCoordinatorProvider.future);
-    await coordinator.drainOutbox(maxMutations: 1);
-    expect(container.read(analyticsProvider).allExpenses.map((e) => e.id),
-        [other.id]);
-    expect((await database.getOutboxMutations()).single.status,
-        localMutationStatusCancelled);
-  });
+    'a retryable save retains the alias until canonical acknowledgement',
+    () async {
+      respond = (_) async => http.Response(
+        jsonEncode({'success': false, 'error': 'offline'}),
+        503,
+        headers: {'content-type': 'application/json'},
+      );
+      final coordinator = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await coordinator.drainOutbox(maxMutations: 1);
+      expect(
+        container.read(analyticsProvider).allExpenses.single.id,
+        optimistic.id,
+      );
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusFailed,
+      );
+    },
+  );
+
+  test(
+    'terminal rejection removes the old alias without discarding another input',
+    () async {
+      final other = optimistic.copyWith(id: 'optimistic_other');
+      container
+          .read(analyticsProvider.notifier)
+          .addOptimisticTransaction(other);
+      respond = (_) async => http.Response(
+        jsonEncode({
+          'success': false,
+          'code': 'VALIDATION_ERROR',
+          'error': 'Invalid transaction',
+        }),
+        400,
+        headers: {'content-type': 'application/json'},
+      );
+      final coordinator = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await coordinator.drainOutbox(maxMutations: 1);
+      expect(container.read(analyticsProvider).allExpenses.map((e) => e.id), [
+        other.id,
+      ]);
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusCancelled,
+      );
+    },
+  );
 
   test('a late create acknowledgement preserves a newer local edit', () async {
     final dispatched = Completer<void>();
@@ -133,8 +162,9 @@ void main() {
       dispatched.complete();
       return reply.future;
     };
-    final coordinator =
-        await container.read(mobileOutboxSyncCoordinatorProvider.future);
+    final coordinator = await container.read(
+      mobileOutboxSyncCoordinatorProvider.future,
+    );
     final drain = coordinator.drainOutbox(maxMutations: 1);
     await dispatched.future;
     final edited = optimistic.copyWith(amountCents: 200000);
@@ -144,49 +174,58 @@ void main() {
       operation: 'update_transaction',
       payload: {
         'expenseId': optimistic.id,
-        'originalEntry': optimistic.toJson()
+        'originalEntry': optimistic.toJson(),
       },
     );
     container
         .read(analyticsProvider.notifier)
         .replaceOptimisticTransaction(optimistic.id, edited);
-    reply.complete(http.Response(
+    reply.complete(
+      http.Response(
         jsonEncode({
           'success': true,
           'data': optimistic.copyWith(id: 'server-import').toJson(),
         }),
         200,
-        headers: {'content-type': 'application/json'}));
+        headers: {'content-type': 'application/json'},
+      ),
+    );
     await drain;
     final visible = container.read(analyticsProvider).allExpenses;
     expect(visible.map((e) => e.id), ['server-import']);
     expect(visible.single.amountCents, 200000);
   });
 
-  test('an old actor acknowledgement cannot enter the next actor analytics',
-      () async {
-    final dispatched = Completer<void>();
-    final reply = Completer<http.Response>();
-    respond = (_) {
-      dispatched.complete();
-      return reply.future;
-    };
-    final coordinator =
-        await container.read(mobileOutboxSyncCoordinatorProvider.future);
-    final drain = coordinator.drainOutbox(maxMutations: 1);
-    await dispatched.future;
-    container.read(_actor.notifier).state = 'user-2';
-    container
-        .read(analyticsProvider.notifier)
-        .removeOptimisticTransactionById(optimistic.id);
-    reply.complete(http.Response(
-        jsonEncode({
-          'success': true,
-          'data': optimistic.copyWith(id: 'server-import').toJson(),
-        }),
-        200,
-        headers: {'content-type': 'application/json'}));
-    await drain;
-    expect(container.read(analyticsProvider).allExpenses, isEmpty);
-  });
+  test(
+    'an old actor acknowledgement cannot enter the next actor analytics',
+    () async {
+      final dispatched = Completer<void>();
+      final reply = Completer<http.Response>();
+      respond = (_) {
+        dispatched.complete();
+        return reply.future;
+      };
+      final coordinator = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      final drain = coordinator.drainOutbox(maxMutations: 1);
+      await dispatched.future;
+      container.read(_actor.notifier).state = 'user-2';
+      container
+          .read(analyticsProvider.notifier)
+          .removeOptimisticTransactionById(optimistic.id);
+      reply.complete(
+        http.Response(
+          jsonEncode({
+            'success': true,
+            'data': optimistic.copyWith(id: 'server-import').toJson(),
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      );
+      await drain;
+      expect(container.read(analyticsProvider).allExpenses, isEmpty);
+    },
+  );
 }

@@ -354,6 +354,11 @@ void main() {
     expect(payload['functionName'], 'save-income');
     expect(payload['requestBody']['category'], 'income');
     expect(payload['requestBody']['categorySource'], 'default');
+    // The outbox sends that body; a retryable answer leaves it queued.
+    saveResponse.complete(http.Response('{}', 503));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
     await tester.pump(const Duration(seconds: 8));
     await tester.pumpWidget(const SizedBox());
   });

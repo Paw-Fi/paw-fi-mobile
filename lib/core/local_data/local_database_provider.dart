@@ -1,9 +1,17 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 
 final localDatabaseProvider = FutureProvider<MonekoDatabase>((ref) async {
   final database = await MonekoDatabase.openDefault();
+  database.bindTransactionSession(ref.read(authProvider).uid);
+  ref.listen(authProvider.select((user) => user.uid), (_, userId) {
+    database.bindTransactionSession(userId);
+    ref.invalidate(householdOptimisticExpensesProvider);
+    ref.invalidate(householdOptimisticSplitsProvider);
+    ref.invalidate(householdOptimisticDeletedExpenseIdsProvider);
+  });
   ref.onDispose(() {
     database.close();
   });

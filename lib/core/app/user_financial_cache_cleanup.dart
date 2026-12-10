@@ -1,4 +1,5 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
@@ -6,7 +7,10 @@ import 'package:moneko/features/home/presentation/state/currency_transaction_cou
 import 'package:moneko/features/home/presentation/state/dashboard_cache_store.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
+import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
+import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/insights/presentation/state/monthly_report_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_cache_store.dart';
@@ -16,18 +20,22 @@ import 'package:moneko/features/wallets/presentation/providers/wallet_providers.
 import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
 
-final userFinancialCacheCleanupProvider =
-    Provider<UserFinancialCacheCleanup>(UserFinancialCacheCleanup.new);
-final userFinancialCacheCleanupInProgressProvider =
-    StateProvider<bool>((ref) => false);
+final userFinancialCacheCleanupProvider = Provider<UserFinancialCacheCleanup>(
+  UserFinancialCacheCleanup.new,
+);
+final userFinancialCacheCleanupInProgressProvider = StateProvider<bool>(
+  (ref) => false,
+);
 
 class UserFinancialCacheCleanup {
   UserFinancialCacheCleanup(this.ref);
 
   final Ref ref;
 
-  Future<void> clearForFinancialDataReset(
-      {required String userId, void Function()? guard}) async {
+  Future<void> clearForFinancialDataReset({
+    required String userId,
+    void Function()? guard,
+  }) async {
     await _withMainShellSuspended(
       () async {
         await _purge(userId, guard: guard);
@@ -43,10 +51,22 @@ class UserFinancialCacheCleanup {
   Future<void> clearForLogout({
     required String userId,
     Future<void> Function()? signOut,
+    bool accountDeleted = false,
   }) {
     return _withMainShellSuspended(() async {
-      await _purge(userId);
-      await signOut?.call();
+      try {
+        await _purge(userId, parkPending: !accountDeleted);
+        await signOut?.call();
+      } catch (_) {
+        final database = ref.read(localDatabaseProvider).valueOrNull;
+        if (!accountDeleted &&
+            database != null &&
+            ref.exists(authProvider) &&
+            ref.read(authProvider).uid == userId) {
+          database.restorePendingTransactionsAfterLogin(userId);
+        }
+        rethrow;
+      }
     });
   }
 
@@ -54,8 +74,9 @@ class UserFinancialCacheCleanup {
     Future<void> Function() cleanup, {
     bool releaseOnError = true,
   }) async {
-    final cleanupState =
-        ref.read(userFinancialCacheCleanupInProgressProvider.notifier);
+    final cleanupState = ref.read(
+      userFinancialCacheCleanupInProgressProvider.notifier,
+    );
     cleanupState.state = true;
     var succeeded = false;
     try {
@@ -68,17 +89,25 @@ class UserFinancialCacheCleanup {
     }
   }
 
-  Future<void> _purge(String userId, {void Function()? guard}) async {
+  Future<void> _purge(
+    String userId, {
+    void Function()? guard,
+    bool parkPending = false,
+  }) async {
     if (userId.trim().isEmpty) return;
 
-    final dashboardBypass =
-        ref.read(dashboardPersistedCacheBypassCountProvider.notifier);
-    final walletsBypass =
-        ref.read(walletsPersistedCacheBypassCountProvider.notifier);
-    final walletPageBypass =
-        ref.read(walletsPageStatePersistedCacheBypassProvider.notifier);
-    final pocketsBypass =
-        ref.read(pocketsPersistedCacheBypassCountProvider.notifier);
+    final dashboardBypass = ref.read(
+      dashboardPersistedCacheBypassCountProvider.notifier,
+    );
+    final walletsBypass = ref.read(
+      walletsPersistedCacheBypassCountProvider.notifier,
+    );
+    final walletPageBypass = ref.read(
+      walletsPageStatePersistedCacheBypassProvider.notifier,
+    );
+    final pocketsBypass = ref.read(
+      pocketsPersistedCacheBypassCountProvider.notifier,
+    );
     dashboardBypass.state++;
     walletsBypass.state++;
     walletPageBypass.state++;
@@ -106,29 +135,40 @@ class UserFinancialCacheCleanup {
     }
 
     try {
-      await runCleanup(
-        () => clearPocketsCachesForUser(ref, userId: userId),
-      );
+      await runCleanup(() => clearPocketsCachesForUser(ref, userId: userId));
       await runCleanup(() async {
         final database = await ref.read(localDatabaseProvider.future);
+        await database.waitForOutboxIdle();
         guard?.call();
-        await database.clearAllLocalData();
+        if (!parkPending) await database.eraseOwnedQueuedReceipts(userId);
+        guard?.call();
+        await database.clearAllLocalData(
+          parkPendingForUser: parkPending ? userId : null,
+          eraseParkedForUser: parkPending ? null : userId,
+        );
       });
       await runCleanup(
         () => clearAllDashboardPersistedCachesForUser(ref, userId: userId),
       );
-      await runCleanup(
-        () => clearAllWalletsCachesForUser(ref, userId: userId),
-      );
+      await runCleanup(() => clearAllWalletsCachesForUser(ref, userId: userId));
+      ref.invalidate(analyticsProvider);
+      ref.invalidate(pendingExpenseProvider);
+      ref.invalidate(householdOptimisticExpensesProvider);
+      ref.invalidate(householdOptimisticSplitsProvider);
+      ref.invalidate(incomeSaveProvider);
     } finally {
-      dashboardBypass.state =
-          dashboardBypass.state > 0 ? dashboardBypass.state - 1 : 0;
-      walletsBypass.state =
-          walletsBypass.state > 0 ? walletsBypass.state - 1 : 0;
-      walletPageBypass.state =
-          walletPageBypass.state > 0 ? walletPageBypass.state - 1 : 0;
-      pocketsBypass.state =
-          pocketsBypass.state > 0 ? pocketsBypass.state - 1 : 0;
+      dashboardBypass.state = dashboardBypass.state > 0
+          ? dashboardBypass.state - 1
+          : 0;
+      walletsBypass.state = walletsBypass.state > 0
+          ? walletsBypass.state - 1
+          : 0;
+      walletPageBypass.state = walletPageBypass.state > 0
+          ? walletPageBypass.state - 1
+          : 0;
+      pocketsBypass.state = pocketsBypass.state > 0
+          ? pocketsBypass.state - 1
+          : 0;
     }
 
     if (firstError != null) {

@@ -34,7 +34,7 @@ class ImageCompressor {
 
       if (result == null || result.isEmpty) {
         if (!config.preserveSourceFormat) {
-          throw StateError('Image compression failed');
+          throw const UnusableImageException();
         }
 
         return originalBytes;
@@ -100,10 +100,7 @@ class ImageCompressor {
   }
 
   /// Infer the best compress format from file extension.
-  static CompressFormat _formatForPath(
-    String path,
-    CompressFormat fallback,
-  ) {
+  static CompressFormat _formatForPath(String path, CompressFormat fallback) {
     final ext = path.contains('.') ? path.split('.').last.toLowerCase() : '';
     switch (ext) {
       case 'png':
@@ -117,6 +114,11 @@ class ImageCompressor {
         return fallback;
     }
   }
+}
+
+/// The native codec completed but produced no usable bytes.
+class UnusableImageException implements Exception {
+  const UnusableImageException();
 }
 
 /// Configuration presets for different image upload types.

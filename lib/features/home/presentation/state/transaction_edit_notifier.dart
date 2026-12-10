@@ -30,10 +30,6 @@ final RegExp _serverExpenseIdPattern = RegExp(
 const Duration _transactionUpdateRequestTimeout = Duration(seconds: 30);
 const Duration _localCommitReconciliationTimeout = Duration(seconds: 5);
 
-final activeTransactionCreateSyncIdsProvider = StateProvider<Set<String>>(
-  (ref) => const <String>{},
-);
-
 enum TransactionEditResult { queued, saved, failed }
 
 /// Manages transaction editing with optimistic UI updates and automatic rollback on error
@@ -77,8 +73,8 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       try {
         final database = await ref.read(localDatabaseProvider.future);
         localDatabase = database;
-        durableOriginalExpense =
-            await database.getTransactionByIdOrClientRecordId(expenseId);
+        durableOriginalExpense = await database
+            .getTransactionByIdOrClientRecordId(expenseId);
       } catch (error) {
         localDatabase = null;
       }
@@ -120,8 +116,9 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
 
         // 3. Update UI immediately (optimistic)
         state = state.copyWith(optimisticUpdate: optimisticExpense);
-        ref.read(transactionsFeedEditedEntryProvider.notifier).state =
-            TransactionsFeedEditedEntry(
+        ref
+            .read(transactionsFeedEditedEntryProvider.notifier)
+            .state = TransactionsFeedEditedEntry(
           entry: optimisticExpense,
           replacingIds: {
             expenseId,
@@ -174,9 +171,11 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       }
 
       if (wroteLocalUpdate && localDatabase != null) {
-        unawaited(drainMobileOutbox(ref).catchError((Object error) {
-          return 0;
-        }));
+        unawaited(
+          drainMobileOutbox(ref).catchError((Object error) {
+            return 0;
+          }),
+        );
         state = state.copyWith(
           isLoading: false,
           clearOptimisticUpdate: true,
@@ -208,10 +207,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       }
 
       final response = await supabaseClient.functions
-          .invoke(
-            'update-expense',
-            body: requestBody,
-          )
+          .invoke('update-expense', body: requestBody)
           .timeout(_transactionUpdateRequestTimeout);
 
       // Check response
@@ -241,22 +237,24 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         if (requestedCategory.isNotEmpty &&
             responseCategory != requestedCategory) {
           try {
-            await supabaseClient.functions.invoke(
-              'update-expense',
-              body: {
-                'userId': user.uid,
-                'expenseId': expenseId,
-                'updates': {
-                  'category': requestedCategory,
-                  if (updates.containsKey('category_icon_key'))
-                    'category_icon_key': updates['category_icon_key'],
-                },
-                if (extraBody?['confirmCategoryPreference'] == true)
-                  'confirmCategoryPreference': true,
-                'clientTimezoneOffsetMinutes':
-                    DateTime.now().timeZoneOffset.inMinutes,
-              },
-            ).timeout(_transactionUpdateRequestTimeout);
+            await supabaseClient.functions
+                .invoke(
+                  'update-expense',
+                  body: {
+                    'userId': user.uid,
+                    'expenseId': expenseId,
+                    'updates': {
+                      'category': requestedCategory,
+                      if (updates.containsKey('category_icon_key'))
+                        'category_icon_key': updates['category_icon_key'],
+                    },
+                    if (extraBody?['confirmCategoryPreference'] == true)
+                      'confirmCategoryPreference': true,
+                    'clientTimezoneOffsetMinutes':
+                        DateTime.now().timeZoneOffset.inMinutes,
+                  },
+                )
+                .timeout(_transactionUpdateRequestTimeout);
           } catch (retryError) {}
         }
       }
@@ -290,7 +288,8 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       // The backend response is authoritative. Apply it before doing any broad
       // refresh so a slow analytics reload cannot keep the save dialog open or
       // temporarily replace the edited row with stale data.
-      final mutationStillOwnsEntry = localDatabase == null ||
+      final mutationStillOwnsEntry =
+          localDatabase == null ||
           await localDatabase.transactionMutationStillOwnsEntry(
             entryId: expenseId,
             clientMutationId: mutationMetadata.clientMutationId,
@@ -339,10 +338,12 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       // SQLite recache, or household cache maintenance. The confirmed row above
       // is already visible and durable; broad reconciliation is best-effort
       // background maintenance.
-      unawaited(_refreshAfterCommittedUpdate(
-        userId: user.uid,
-        affectedHouseholdIds: affectedHouseholdIds,
-      ));
+      unawaited(
+        _refreshAfterCommittedUpdate(
+          userId: user.uid,
+          affectedHouseholdIds: affectedHouseholdIds,
+        ),
+      );
 
       return TransactionEditResult.saved;
     } catch (e) {
@@ -384,8 +385,9 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
               TransactionsFeedEditedEntry(entry: originalForRollback);
         }
 
-        final originalHouseholdId =
-            (originalForRollback ?? originalExpense)?.householdId?.trim();
+        final originalHouseholdId = (originalForRollback ?? originalExpense)
+            ?.householdId
+            ?.trim();
         if (originalHouseholdId != null && originalHouseholdId.isNotEmpty) {
           ref
               .read(householdOptimisticExpensesProvider.notifier)
@@ -394,8 +396,9 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
 
         final analyticsData = ref.read(analyticsProvider);
         final currentExpenses = analyticsData.allExpenses;
-        final originalExpenseIndex =
-            currentExpenses.indexWhere((exp) => exp.id == expenseId);
+        final originalExpenseIndex = currentExpenses.indexWhere(
+          (exp) => exp.id == expenseId,
+        );
 
         if (originalExpenseIndex != -1) {
           // Find the expense that was there before our optimistic update
@@ -425,9 +428,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     }
   }
 
-  Future<bool> deleteExpensesOptimistically(
-    List<ExpenseEntry> expenses,
-  ) async {
+  Future<bool> deleteExpensesOptimistically(List<ExpenseEntry> expenses) async {
     final targets = expenses
         .where((entry) => entry.id.trim().isNotEmpty)
         .toList(growable: false);
@@ -442,8 +443,9 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         .toList(growable: false);
 
     if (localTargets.isNotEmpty) {
-      final cancelledLocalCreates =
-          await _cancelQueuedLocalCreateTransactions(localTargets);
+      final cancelledLocalCreates = await _cancelQueuedLocalCreateTransactions(
+        localTargets,
+      );
       if (!cancelledLocalCreates) {
         final mutationMetadata = buildTransactionMutationMetadataForRecord(
           clientRecordId: localTargets.map((entry) => entry.id).join('_'),
@@ -499,11 +501,14 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       final response = await ref
           .read(transactionEditSupabaseClientProvider)
           .functions
-          .invoke('delete-expense', body: {
-        ...mutationMetadata.toRequestJson(),
-        'userId': user.uid,
-        'expenseIds': ids.join(','),
-      });
+          .invoke(
+            'delete-expense',
+            body: {
+              ...mutationMetadata.toRequestJson(),
+              'userId': user.uid,
+              'expenseIds': ids.join(','),
+            },
+          );
 
       final payload = _responseMap(response.data);
       if (payload == null || payload['success'] != true) {
@@ -680,8 +685,9 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
       ref
-          .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)
-          .state += 1;
+              .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)
+              .state +=
+          1;
 
       // Household rows do not belong to the personal analytics feed. Keep its
       // expensive reload for a personal edit only; household reconciliation is
@@ -733,8 +739,9 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     );
 
     final byHousehold = _entriesByHousehold(entries);
-    final deletedNotifier =
-        ref.read(householdOptimisticDeletedExpenseIdsProvider.notifier);
+    final deletedNotifier = ref.read(
+      householdOptimisticDeletedExpenseIdsProvider.notifier,
+    );
     for (final entry in byHousehold.entries) {
       deletedNotifier.markDeleted(
         entry.key,
@@ -777,8 +784,9 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
 
   void _clearOptimisticDeletedIds(List<ExpenseEntry> entries) {
     final byHousehold = _entriesByHousehold(entries);
-    final deletedNotifier =
-        ref.read(householdOptimisticDeletedExpenseIdsProvider.notifier);
+    final deletedNotifier = ref.read(
+      householdOptimisticDeletedExpenseIdsProvider.notifier,
+    );
     for (final entry in byHousehold.entries) {
       deletedNotifier.restore(
         entry.key,
@@ -861,13 +869,16 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     final updatedHouseholdId = updatedExpense.householdId?.trim();
 
     if (originalHouseholdId != null && originalHouseholdId.isNotEmpty) {
-      final householdNotifier =
-          ref.read(householdOptimisticExpensesProvider.notifier);
+      final householdNotifier = ref.read(
+        householdOptimisticExpensesProvider.notifier,
+      );
       if (updatedHouseholdId != null &&
           updatedHouseholdId.isNotEmpty &&
           updatedHouseholdId != originalHouseholdId) {
         householdNotifier.removeExpense(
-            originalHouseholdId, originalExpense.id);
+          originalHouseholdId,
+          originalExpense.id,
+        );
         householdNotifier.replaceExpense(
           updatedHouseholdId,
           originalExpense.id,
@@ -875,7 +886,9 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         );
       } else if (updatedHouseholdId == null || updatedHouseholdId.isEmpty) {
         householdNotifier.removeExpense(
-            originalHouseholdId, originalExpense.id);
+          originalHouseholdId,
+          originalExpense.id,
+        );
       } else {
         householdNotifier.replaceExpense(
           originalHouseholdId,
@@ -884,8 +897,13 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         );
       }
     } else if (updatedHouseholdId != null && updatedHouseholdId.isNotEmpty) {
-      ref.read(householdOptimisticExpensesProvider.notifier).replaceExpense(
-          updatedHouseholdId, updatedExpense.id, updatedExpense);
+      ref
+          .read(householdOptimisticExpensesProvider.notifier)
+          .replaceExpense(
+            updatedHouseholdId,
+            updatedExpense.id,
+            updatedExpense,
+          );
     }
 
     final analytics = ref.read(analyticsProvider);
@@ -893,14 +911,10 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         updatedHouseholdId == null || updatedHouseholdId.isEmpty;
 
     final updatedExpenses = analytics.expenses
-        .where(
-          (e) => e.id != updatedExpense.id && e.id != originalExpense.id,
-        )
+        .where((e) => e.id != updatedExpense.id && e.id != originalExpense.id)
         .toList(growable: true);
     final updatedAllExpenses = analytics.allExpenses
-        .where(
-          (e) => e.id != updatedExpense.id && e.id != originalExpense.id,
-        )
+        .where((e) => e.id != updatedExpense.id && e.id != originalExpense.id)
         .toList(growable: true);
 
     if (updatedIsPersonal) {
@@ -944,5 +958,5 @@ final transactionEditSupabaseClientProvider = Provider<SupabaseClient>((ref) {
 /// Provider for transaction editing state
 final transactionEditProvider =
     StateNotifierProvider<TransactionEditNotifier, TransactionEditState>(
-  (ref) => TransactionEditNotifier(ref),
-);
+      (ref) => TransactionEditNotifier(ref),
+    );

@@ -17,6 +17,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/features/income/domain/models/income_entry.dart';
@@ -1585,9 +1587,22 @@ class _UnifiedTransactionSheetV2State
     VoidCallback? onAddPhoto,
   }) {
     final hasImage = localImagePath != null || receiptImageUrl != null;
+    final expense = widget.existingExpense;
+    final needsReplacement =
+        !hasImage &&
+        expense != null &&
+        (ref
+                .watch(localDatabaseProvider)
+                .valueOrNull
+                ?.needsReplacementReceipt(
+                  ref.watch(authProvider).uid,
+                  expense.id,
+                ) ??
+            false);
 
     // If no image and no add capability, hide perfectly.
-    if (!hasImage && onAddPhoto == null) return const SizedBox.shrink();
+    if (!hasImage && onAddPhoto == null && !needsReplacement)
+      return const SizedBox.shrink();
 
     return MonekoInput(
       padding: const EdgeInsets.all(4), // Little padding for the image inside
@@ -1628,7 +1643,9 @@ class _UnifiedTransactionSheetV2State
                     Icon(Icons.camera_alt_outlined, color: colorScheme.primary),
                     const SizedBox(width: 8),
                     Text(
-                      context.l10n.addReceiptPhoto,
+                      needsReplacement
+                          ? '${context.l10n.failedToLoadImage}\n${context.l10n.addReceiptPhoto}'
+                          : context.l10n.addReceiptPhoto,
                       style: TextStyle(
                         color: colorScheme.primary,
                         fontSize: 16,
@@ -3482,74 +3499,7 @@ class _UnifiedTransactionSheetV2State
         1;
   }
 
-  ExpenseEntry _expenseEntryFromIncome(
-    IncomeEntry income, {
-    required String userId,
-  }) {
-    return ExpenseEntry(
-      id: income.id,
-      userId: userId,
-      householdId: income.householdId,
-      date: income.date,
-      amountCents: (income.amount * 100).round().abs(),
-      currency: income.currency,
-      category: income.category,
-      categoryIconKey: income.categoryIconKey,
-      createdAt: income.createdAt,
-      updatedAt: income.updatedAt,
-      rawText: income.description,
-      merchant: income.merchant ?? income.source,
-      merchantId: income.merchantId,
-      merchantDomain: income.merchantDomain,
-      merchantLogoUrl: income.merchantLogoUrl,
-      merchantStructuredName: income.merchantStructuredName,
-      type: 'income',
-      isRecurring: income.isRecurring,
-    );
-  }
-
-  void _refreshUiAfterOptimisticSave({
-    required ProviderContainer container,
-    required String userId,
-    required String? savedHouseholdId,
-  }) {
-    final isHouseholdSave =
-        savedHouseholdId != null && savedHouseholdId.isNotEmpty;
-    if (!isHouseholdSave) {
-      container.read(analyticsProvider.notifier).refresh(userId);
-    }
-    container.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-    container.read(dashboardRefreshSignalProvider.notifier).state += 1;
-    container
-            .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)
-            .state +=
-        1;
-    // Keep the already-written household snapshot mounted. Invalidation here
-    // races the independent expense and split reads and was the remaining
-    // post-save source of a temporary payer-full state.
-  }
-
-  void _setTransactionCreateSyncActive({
-    required ProviderContainer container,
-    required String transactionId,
-    required bool isActive,
-  }) {
-    final id = transactionId.trim();
-    if (id.isEmpty) return;
-
-    final notifier = container.read(
-      activeTransactionCreateSyncIdsProvider.notifier,
-    );
-    final next = Set<String>.from(notifier.state);
-    if (isActive) {
-      next.add(id);
-    } else {
-      next.remove(id);
-    }
-    notifier.state = Set<String>.unmodifiable(next);
-  }
-
-  Future<MonekoDatabase?> _writeOptimisticTransactionToLocalStore({
+  Future<ExpenseEntry?> _writeOptimisticTransactionToLocalStore({
     required ProviderContainer container,
     required ExpenseEntry optimisticEntry,
     required TransactionMutationMetadata mutationMetadata,
@@ -3565,8 +3515,30 @@ class _UnifiedTransactionSheetV2State
     required String? localImagePath,
     required String categorySource,
   }) async {
+    File? queuedReceipt;
     try {
       final database = await container.read(localDatabaseProvider.future);
+      if (!expense.isIncome && localImagePath?.trim().isNotEmpty == true) {
+        // Picker paths can disappear after OS cache cleanup. The outbox owns
+        // an immutable copy, never the picker or AI capture's original file.
+        final root = await getApplicationSupportDirectory();
+        final directory = await Directory(
+          '${root.path}/queued_receipts/${MonekoDatabase.queuedReceiptOwnerFolder(user.uid)}',
+        ).create(recursive: true);
+        queuedReceipt = File('${directory.path}/${optimisticEntry.id}.image');
+        try {
+          final bytes = await File(localImagePath!).readAsBytes();
+          await queuedReceipt.writeAsBytes(bytes, flush: true);
+        } on PathNotFoundException {
+          // Keep the intended attachment path so replay can surface its loss.
+        }
+      }
+      if (container.read(authProvider).uid != user.uid) {
+        throw StateError('Transaction owner is not active');
+      }
+      final localEntry = optimisticEntry.copyWith(
+        localReceiptImagePath: queuedReceipt?.path,
+      );
       final requestBody = {
         ...mutationMetadata.toRequestJson(),
         'userId': user.uid,
@@ -3579,13 +3551,14 @@ class _UnifiedTransactionSheetV2State
         if (expense.categoryIconKey != null)
           'categoryIconKey': expense.categoryIconKey,
         'currency': expense.currency,
-        'date': expense.date.toIso8601String(),
+        'date': formatDateOnlyYmd(expense.date),
         'clientCreatedAt': optimisticEntry.createdAt.toUtc().toIso8601String(),
         'description': expense.description,
         'merchant': expense.merchant,
         if (expense.merchantId?.isNotEmpty == true)
           'merchantId': expense.merchantId,
-        if (expense.merchantStructuredName?.isNotEmpty == true)
+        if (!expense.isIncome ||
+            expense.merchantStructuredName?.isNotEmpty == true)
           'merchantStructuredName': expense.merchantStructuredName,
         if (expense.merchantAutoResolutionBlocked)
           'merchantAutoResolutionBlocked': true,
@@ -3607,22 +3580,25 @@ class _UnifiedTransactionSheetV2State
           'customSplits': _customSplitsPayload(customSplitType, customSplits),
       };
       await database.writeOptimisticTransaction(
-        entry: optimisticEntry,
+        entry: localEntry,
         clientMutationId: mutationMetadata.clientMutationId,
         operation: 'create',
         payload: {
           ...mutationMetadata.toRequestJson(),
-          'transaction': optimisticEntry.toJson(),
+          'transaction': localEntry.toJson(),
           'functionName': expense.isIncome ? 'save-income' : 'save-expense',
           'requestBody': requestBody,
-          if (!expense.isIncome &&
-              localImagePath != null &&
-              localImagePath.trim().isNotEmpty)
-            'localReceiptImagePath': localImagePath,
+          if (queuedReceipt != null)
+            'localReceiptImagePath': queuedReceipt.path,
         },
       );
-      return database;
-    } catch (error) {
+      return localEntry;
+    } catch (_) {
+      try {
+        await queuedReceipt?.delete();
+      } on FileSystemException {
+        // The uncommitted file may not exist.
+      }
       return null;
     }
   }
@@ -3667,215 +3643,6 @@ class _UnifiedTransactionSheetV2State
       splitGroupId: splitGroupId,
       keepSemanticallyEqualCustomSplits: true,
     );
-  }
-
-  Future<void> _persistOptimisticNewTransaction({
-    required ProviderContainer container,
-    required BuildContext toastContext,
-    required AppUser user,
-    required ParsedExpense expense,
-    required String optimisticId,
-    required TransactionMutationMetadata mutationMetadata,
-    required MonekoDatabase localDatabase,
-    required String? householdId,
-    required String? accountId,
-    required bool canUseHouseholdSplits,
-    required SplitType? customSplitType,
-    required List<MemberSplit>? customSplits,
-    required String? payerUserId,
-    required String? localImagePath,
-    required DateTime clientCreatedAt,
-    required String categorySource,
-  }) async {
-    String? receiptUrl;
-
-    try {
-      if (!expense.isIncome &&
-          localImagePath != null &&
-          localImagePath.trim().isNotEmpty) {
-        receiptUrl = await container
-            .read(expenseSaveNotifierProvider.notifier)
-            .uploadReceiptImage(File(localImagePath), user.uid);
-      }
-
-      if (expense.isIncome) {
-        final saved = await container
-            .read(incomeSaveProvider.notifier)
-            .saveIncome(
-              userId: user.uid,
-              amount: expense.amount,
-              category: expense.category.isNotEmpty
-                  ? expense.category
-                  : 'income',
-              categoryIconKey: expense.categoryIconKey,
-              currency: expense.currency,
-              date: expense.date,
-              description: expense.description,
-              merchant: expense.merchant,
-              merchantId: expense.merchantId,
-              merchantDomain: expense.merchantDomain,
-              merchantStructuredName: expense.merchantStructuredName,
-              merchantAutoResolutionBlocked:
-                  expense.merchantAutoResolutionBlocked,
-              merchantEvidenceDescriptor: expense.merchantEvidenceDescriptor,
-              merchantEvidenceAllowsStructuredLearning:
-                  expense.merchantEvidenceAllowsStructuredLearning,
-              householdId: householdId,
-              accountId: accountId,
-              clientRecordId: mutationMetadata.clientRecordId,
-              clientMutationId: mutationMetadata.clientMutationId,
-              idempotencyKey: mutationMetadata.idempotencyKey,
-              customSplitType: canUseHouseholdSplits ? customSplitType : null,
-              customSplits: canUseHouseholdSplits ? customSplits : null,
-              payerUserId: canUseHouseholdSplits ? payerUserId : null,
-              clientCreatedAt: clientCreatedAt,
-              categorySource: categorySource,
-            );
-
-        if (saved == null) {
-          final incomeState = container.read(incomeSaveProvider);
-          final error = incomeState.whenOrNull(error: (e, _) => e);
-          throw Exception(error ?? 'Failed to save income');
-        }
-
-        final savedIncomeEntry =
-            _expenseEntryFromIncome(saved, userId: user.uid).copyWith(
-              clientRecordId: mutationMetadata.clientRecordId,
-              clientMutationId: mutationMetadata.clientMutationId,
-              idempotencyKey: mutationMetadata.idempotencyKey,
-            );
-        final reconciledEntry = await localDatabase
-            .replaceOptimisticTransaction(
-              optimisticId: optimisticId,
-              savedEntry: savedIncomeEntry,
-              clientMutationId: mutationMetadata.clientMutationId,
-            );
-        if (reconciledEntry == null) {
-          removeOptimisticTransactionWithContainer(
-            container: container,
-            optimisticId: optimisticId,
-            householdId: householdId,
-          );
-        } else {
-          replaceOptimisticTransactionWithContainer(
-            container: container,
-            optimisticId: optimisticId,
-            savedEntry: reconciledEntry,
-            householdId: householdId,
-          );
-        }
-      } else {
-        final saved = await container
-            .read(expenseSaveNotifierProvider.notifier)
-            .saveExpense(
-              expense: expense,
-              householdId: householdId,
-              accountId: accountId,
-              receiptImageUrl: receiptUrl,
-              customSplitType: canUseHouseholdSplits ? customSplitType : null,
-              customSplits: canUseHouseholdSplits ? customSplits : null,
-              payerUserId: canUseHouseholdSplits ? payerUserId : null,
-              clientRecordId: mutationMetadata.clientRecordId,
-              clientMutationId: mutationMetadata.clientMutationId,
-              idempotencyKey: mutationMetadata.idempotencyKey,
-              addHouseholdOptimisticData: false,
-              invalidateProviders: false,
-              queueLocalMutation: false,
-              returnQueuedOnRetry: false,
-              clientCreatedAt: clientCreatedAt,
-              categorySource: categorySource,
-            );
-
-        if (saved == null) {
-          throw Exception('Failed to save expense');
-        }
-
-        // `saved` may carry a process-local optimistic split bridge when
-        // an older/partial response omitted the backend UUID. Keep that bridge
-        // in memory only; persisting it would make a restart load the expense
-        // without a resolvable split and fall back to payer-full attribution.
-        final durableSavedEntry =
-            isCanonicalHouseholdSplitGroupId(saved.splitGroupId)
-            ? saved
-            : saved.copyWith(clearSplitGroupId: true);
-        final reconciledEntry = await localDatabase
-            .replaceOptimisticTransaction(
-              optimisticId: optimisticId,
-              savedEntry: durableSavedEntry,
-              clientMutationId: mutationMetadata.clientMutationId,
-            );
-        if (reconciledEntry == null) {
-          removeOptimisticTransactionWithContainer(
-            container: container,
-            optimisticId: optimisticId,
-            householdId: householdId,
-          );
-        } else {
-          replaceOptimisticTransactionWithContainer(
-            container: container,
-            optimisticId: optimisticId,
-            savedEntry: reconciledEntry,
-            householdId: householdId,
-          );
-        }
-      }
-
-      _refreshUiAfterOptimisticSave(
-        container: container,
-        userId: user.uid,
-        savedHouseholdId: householdId,
-      );
-    } catch (error) {
-      if (_shouldKeepQueuedLocalMutation(error)) {
-        if (receiptUrl != null) {
-          await container
-              .read(expenseSaveNotifierProvider.notifier)
-              .deleteReceiptImage(receiptUrl);
-        }
-        container.read(transactionsFeedRefreshSignalProvider.notifier).state +=
-            1;
-        container.read(dashboardRefreshSignalProvider.notifier).state += 1;
-        if (toastContext.mounted) {
-          AppToast.info(
-            toastContext,
-            toastContext.l10n.offlineSyncMessage,
-            duration: const Duration(seconds: 5),
-          );
-        }
-        return;
-      }
-
-      removeOptimisticTransactionWithContainer(
-        container: container,
-        optimisticId: optimisticId,
-        householdId: householdId,
-      );
-      container
-          .read(householdOptimisticSplitsProvider.notifier)
-          .removeSplitByExpenseIdAcrossHouseholds(optimisticId);
-      await localDatabase.rollbackOptimisticTransaction(
-        optimisticId: optimisticId,
-        clientMutationId: mutationMetadata.clientMutationId,
-        error: error,
-      );
-
-      if (toastContext.mounted) {
-        AppToast.error(
-          toastContext,
-          ErrorHandler.getUserFriendlyMessage(
-            error,
-            context: BackendErrorContext.generic,
-          ),
-          duration: const Duration(seconds: 5),
-        );
-      }
-    } finally {
-      _setTransactionCreateSyncActive(
-        container: container,
-        transactionId: optimisticId,
-        isActive: false,
-      );
-    }
   }
 
   Future<void> _handleNewTransactionOptimisticSave() async {
@@ -4001,10 +3768,6 @@ class _UnifiedTransactionSheetV2State
       householdId: effectiveHouseholdId,
       accountId: selectedFinancialAccountId,
       type: expenseWithTime.isIncome ? 'income' : 'expense',
-      localReceiptImagePath:
-          expenseWithTime.localImagePath ??
-          _localImagePath ??
-          widget.localImagePath,
       splitGroupId: optimisticSplitGroup?.id,
       createdAt: explicitCreatedAt,
     );
@@ -4019,7 +3782,7 @@ class _UnifiedTransactionSheetV2State
               ? context.l10n.incomeSavedAndShared
               : context.l10n.incomeSaved)
         : context.l10n.expenseSaved;
-    final localWrite = _writeOptimisticTransactionToLocalStore(
+    final localEntry = await _writeOptimisticTransactionToLocalStore(
       container: container,
       optimisticEntry: optimisticEntry,
       mutationMetadata: mutationMetadata,
@@ -4038,23 +3801,31 @@ class _UnifiedTransactionSheetV2State
           widget.localImagePath,
       categorySource: categorySource,
     );
-    final localDatabase = await localWrite;
-    if (!mounted || !toastContext.mounted) {
+    if (localEntry == null) {
+      if (mounted) {
+        AppToast.error(
+          context,
+          context.l10n.failedToSave(context.l10n.tryAgain),
+        );
+      }
       return;
     }
-    if (localDatabase == null) {
-      AppToast.error(context, context.l10n.failedToSave(context.l10n.tryAgain));
+    // SQLite now owns both the row and its save intent, even if the sheet closed.
+    if (!mounted ||
+        !toastContext.mounted ||
+        container.read(authProvider).uid != user.uid) {
+      scheduleMobileOutboxDrain(container);
       return;
     }
-    _setTransactionCreateSyncActive(
-      container: container,
-      transactionId: optimisticId,
-      isActive: true,
-    );
 
+    if (expenseWithTime.isIncome) {
+      container
+          .read(incomeSaveProvider.notifier)
+          .publishQueuedIncome(IncomeEntry.fromJson(localEntry.toJson()));
+    }
     addOptimisticTransactionWithContainer(
       container: container,
-      entry: optimisticEntry,
+      entry: localEntry,
       householdId: effectiveHouseholdId,
     );
     if (optimisticSplitGroup != null && effectiveHouseholdId != null) {
@@ -4064,39 +3835,18 @@ class _UnifiedTransactionSheetV2State
     }
     ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
     ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+    ref.read(dashboardCurrencySummariesRefreshSignalProvider.notifier).state +=
+        1;
 
     ref.read(pendingExpenseProvider.notifier).state = null;
     ref.read(selectedHouseholdForSharingProvider.notifier).state = null;
 
     Navigator.of(context).pop(true);
+    scheduleMobileOutboxDrain(container);
     AppToast.success(
       toastContext,
       successMessage,
       duration: const Duration(seconds: 3),
-    );
-
-    unawaited(
-      _persistOptimisticNewTransaction(
-        container: container,
-        toastContext: toastContext,
-        user: user,
-        expense: expenseWithTime,
-        optimisticId: optimisticId,
-        mutationMetadata: mutationMetadata,
-        localDatabase: localDatabase,
-        householdId: effectiveHouseholdId,
-        accountId: selectedFinancialAccountId,
-        canUseHouseholdSplits: canUseHouseholdSplits,
-        customSplitType: _customSplitType,
-        customSplits: _customSplits,
-        payerUserId: _selectedPayerUserId,
-        localImagePath:
-            expenseWithTime.localImagePath ??
-            _localImagePath ??
-            widget.localImagePath,
-        clientCreatedAt: optimisticEntry.createdAt,
-        categorySource: categorySource,
-      ),
     );
   }
 
@@ -4954,10 +4704,6 @@ class _UnifiedTransactionSheetV2State
         setState(() => _isSaving = false);
       }
     }
-  }
-
-  bool _shouldKeepQueuedLocalMutation(Object error) {
-    return ErrorHandler.isRetryable(error);
   }
 
   Future<void> _handleDelete() async {

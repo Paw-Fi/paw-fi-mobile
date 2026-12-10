@@ -633,25 +633,7 @@ class MainShell extends HookConsumerWidget {
     final hasUnconfirmedRecurringOccurrences = unconfirmedRecurringCount > 0;
     final isRecurringBadgeLoading =
         recurringBadge.isLoading && !recurringBadge.hasValue;
-    ref.listen<AppMutationErrorEvent?>(appMutationErrorProvider, (
-      previous,
-      next,
-    ) {
-      if (next == null || previous?.id == next.id) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!context.mounted) return;
-        AppToast.error(context, switch (next.feature) {
-          'recurring' => context.l10n.failedToSaveRecurringTransaction,
-          'pockets' => context.l10n.failedToUpdateBudget,
-          categoryLearningErrorFeature => context.l10n.preferenceUpdateFailed,
-          transactionEditErrorFeature => context.l10n.failedToUpdateExpense,
-          _ => context.l10n.errorLoadingData,
-        });
-        if (ref.read(appMutationErrorProvider)?.id == next.id) {
-          ref.read(appMutationErrorProvider.notifier).state = null;
-        }
-      });
-    });
+    listenForAppMutationErrors(context, ref);
     final warmedWalletsKeyRef = useRef<String?>(null);
     final showNoNetworkBanner = !hasNetworkAccess;
 

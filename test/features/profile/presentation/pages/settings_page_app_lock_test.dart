@@ -20,10 +20,16 @@ import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/data/models/subscription_details.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 
 class _TestAuth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'user_1', email: 'user@example.com');
+
+  @override
+  Future<void> signOut() async => state = const AppUser(uid: '', email: '');
 }
 
 class _TestAppLockStore implements AppLockKeyValueStore {
@@ -52,14 +58,14 @@ class _TestBiometricService implements AppLockBiometricService {
 
 class _TestAppLockController extends AppLockController {
   _TestAppLockController()
-      : super(
-          userId: 'user_1',
-          repository: AppLockRepository(store: _TestAppLockStore()),
-          hasher: AppLockPasscodeHasher(),
-          biometricService: const _TestBiometricService(),
-          isEnabledFlagSet: false,
-          setEnabledFlag: (_) async {},
-        );
+    : super(
+        userId: 'user_1',
+        repository: AppLockRepository(store: _TestAppLockStore()),
+        hasher: AppLockPasscodeHasher(),
+        biometricService: const _TestBiometricService(),
+        isEnabledFlagSet: false,
+        setEnabledFlag: (_) async {},
+      );
 }
 
 class _FakeSubscriptionManagementNotifier
@@ -91,17 +97,19 @@ ProviderScope _settingsPageTestScope(
   SharedPreferences preferences, {
   SubscriptionDetails? subscriptionDetails,
   NotificationRepairController? notificationRepairController,
+  MonekoDatabase? database,
 }) {
   return ProviderScope(
     overrides: [
+      if (database != null)
+        localDatabaseProvider.overrideWith((_) async => database),
       if (notificationRepairController != null)
-        notificationRepairProvider
-            .overrideWith((_) => notificationRepairController),
+        notificationRepairProvider.overrideWith(
+          (_) => notificationRepairController,
+        ),
       authProvider.overrideWith(_TestAuth.new),
       sharedPreferencesProvider.overrideWithValue(preferences),
-      appLockControllerProvider.overrideWith(
-        (ref) => _TestAppLockController(),
-      ),
+      appLockControllerProvider.overrideWith((ref) => _TestAppLockController()),
       appLockBiometricServiceProvider.overrideWithValue(
         const _TestBiometricService(),
       ),
@@ -111,9 +119,7 @@ ProviderScope _settingsPageTestScope(
         ),
       ),
     ],
-    child: const MaterialApp(
-      home: SettingsPage(),
-    ),
+    child: const MaterialApp(home: SettingsPage()),
   );
 }
 
@@ -126,51 +132,108 @@ void main() {
     preferences = await SharedPreferences.getInstance();
   });
 
+  testWidgets('Settings Sign Out preserves an offline income for its owner', (
+    tester,
+  ) async {
+    final db = MonekoDatabase.inMemory();
+    addTearDown(db.close);
+    final entry = ExpenseEntry(
+      id: 'optimistic-settings',
+      userId: 'user_1',
+      type: 'income',
+      amountCents: 14600,
+      currency: 'INR',
+      date: DateTime(2026, 12, 8),
+      createdAt: DateTime.utc(2026, 12, 8),
+    );
+    await db.writeOptimisticTransaction(
+      entry: entry,
+      clientMutationId: 'settings-key',
+      operation: 'create',
+      payload: {
+        'functionName': 'save-income',
+        'transaction': entry.toJson(),
+        'requestBody': {'userId': 'user_1', 'idempotencyKey': 'settings-key'},
+      },
+    );
+    await tester.pumpWidget(_settingsPageTestScope(preferences, database: db));
+    await tester.pumpAndSettle();
+    final signOut = find.text('Sign Out');
+    await tester.scrollUntilVisible(
+      signOut,
+      500,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(signOut);
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    expect(await db.getOutboxMutations(), isEmpty);
+    db.restorePendingTransactionsAfterLogin('other');
+    expect(await db.getOutboxMutations(), isEmpty);
+    db.restorePendingTransactionsAfterLogin('user_1');
+    expect(
+      (await db.getOutboxMutations()).single.clientMutationId,
+      'settings-key',
+    );
+  });
+
   for (final result in [
     DeviceRegistrationResult.registered,
-    DeviceRegistrationResult.tokenUnavailable
+    DeviceRegistrationResult.tokenUnavailable,
   ]) {
     testWidgets(
-        'Fix notification issues blocks then shows a toast for ${result.name}',
-        (tester) async {
-      final completion = Completer<DeviceRegistrationResult>();
-      await tester.pumpWidget(_settingsPageTestScope(preferences,
-          notificationRepairController:
-              NotificationRepairController(() => completion.future)));
-      await tester.pumpAndSettle();
-      final fix = find.text('Fix notification issues');
-      await tester.scrollUntilVisible(fix, 300,
-          scrollable: find.byType(Scrollable).first);
-      await tester.pumpAndSettle();
-      await tester.tap(fix);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byType(BlockingProcessingDialog), findsOneWidget);
-      completion.complete(result);
-      await tester.pumpAndSettle();
-      expect(find.byType(BlockingProcessingDialog), findsNothing);
-      expect(find.text('Notification repair diagnostics'), findsNothing);
-      final context = tester.element(find.byType(SettingsPage));
-      expect(
-          find.text(result == DeviceRegistrationResult.registered
-              ? context.l10n.notificationsRefreshedSuccessfully
-              : context.l10n.failedToUpdateAppSetting),
-          findsOneWidget);
-      expect(find.byType(SettingsPage), findsOneWidget);
-      await tester.pump(const Duration(seconds: 8));
-      await tester.pumpAndSettle();
-    });
+      'Fix notification issues blocks then shows a toast for ${result.name}',
+      (tester) async {
+        final completion = Completer<DeviceRegistrationResult>();
+        await tester.pumpWidget(
+          _settingsPageTestScope(
+            preferences,
+            notificationRepairController: NotificationRepairController(
+              () => completion.future,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final fix = find.text('Fix notification issues');
+        await tester.scrollUntilVisible(
+          fix,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(fix);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(BlockingProcessingDialog), findsOneWidget);
+        completion.complete(result);
+        await tester.pumpAndSettle();
+        expect(find.byType(BlockingProcessingDialog), findsNothing);
+        expect(find.text('Notification repair diagnostics'), findsNothing);
+        final context = tester.element(find.byType(SettingsPage));
+        expect(
+          find.text(
+            result == DeviceRegistrationResult.registered
+                ? context.l10n.notificationsRefreshedSuccessfully
+                : context.l10n.failedToUpdateAppSetting,
+          ),
+          findsOneWidget,
+        );
+        expect(find.byType(SettingsPage), findsOneWidget);
+        await tester.pump(const Duration(seconds: 8));
+        await tester.pumpAndSettle();
+      },
+    );
   }
 
   group('App Lock Toggle Behavior', () {
-    testWidgets('should not toggle switch when setup is cancelled',
-        (tester) async {
+    testWidgets('should not toggle switch when setup is cancelled', (
+      tester,
+    ) async {
       // This test verifies that when the user cancels the app lock setup,
       // the switch state should not change
 
-      await tester.pumpWidget(
-        _settingsPageTestScope(preferences),
-      );
+      await tester.pumpWidget(_settingsPageTestScope(preferences));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
@@ -211,14 +274,13 @@ void main() {
       expect(updatedSwitchWidget.value, isFalse);
     });
 
-    testWidgets('should toggle switch when setup is completed successfully',
-        (tester) async {
+    testWidgets('should toggle switch when setup is completed successfully', (
+      tester,
+    ) async {
       // This test verifies that when the user completes the app lock setup,
       // the switch state should change to reflect the new state
 
-      await tester.pumpWidget(
-        _settingsPageTestScope(preferences),
-      );
+      await tester.pumpWidget(_settingsPageTestScope(preferences));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
@@ -248,8 +310,9 @@ void main() {
   });
 
   group('Membership tile', () {
-    testWidgets('shows Free plan when a Plus entitlement has expired',
-        (tester) async {
+    testWidgets('shows Free plan when a Plus entitlement has expired', (
+      tester,
+    ) async {
       final expiredPlusSubscription = SubscriptionDetails(
         subscription: Subscription(
           id: 'sub_expired',
@@ -263,17 +326,20 @@ void main() {
         invoices: const [],
       );
 
-      await tester.pumpWidget(_settingsPageTestScope(
-        preferences,
-        subscriptionDetails: expiredPlusSubscription,
-      ));
+      await tester.pumpWidget(
+        _settingsPageTestScope(
+          preferences,
+          subscriptionDetails: expiredPlusSubscription,
+        ),
+      );
       await tester.pump();
 
       expect(find.text('Free plan'), findsOneWidget);
     });
 
-    testWidgets('shows Trialing while the trial entitlement remains valid',
-        (tester) async {
+    testWidgets('shows Trialing while the trial entitlement remains valid', (
+      tester,
+    ) async {
       final activeTrialSubscription = SubscriptionDetails(
         subscription: Subscription(
           id: 'sub_trial',
@@ -287,10 +353,12 @@ void main() {
         invoices: const [],
       );
 
-      await tester.pumpWidget(_settingsPageTestScope(
-        preferences,
-        subscriptionDetails: activeTrialSubscription,
-      ));
+      await tester.pumpWidget(
+        _settingsPageTestScope(
+          preferences,
+          subscriptionDetails: activeTrialSubscription,
+        ),
+      );
       await tester.pump();
 
       expect(find.text('Trialing'), findsOneWidget);

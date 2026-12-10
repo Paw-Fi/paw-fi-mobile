@@ -31,6 +31,9 @@ import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart'
     show recurringTransactionsProvider;
+import 'package:moneko/features/income/presentation/providers/income_providers.dart';
+import 'package:moneko/features/income/domain/models/income_entry.dart';
+import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -39,6 +42,17 @@ import 'package:moneko/features/wallets/presentation/providers/wallets_cache_sto
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:moneko/core/app/user_financial_cache_cleanup.dart';
+
+final queuedReceiptTimeoutProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 12),
+);
+
+/// Bounds manual edit/delete replies so one stalled request cannot hold the
+/// serialized outbox. Both endpoints are safe to replay.
+final manualTransactionRequestTimeoutProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 60),
+);
 
 final mobileOutboxSupabaseClientProvider = Provider<SupabaseClient>(
   (ref) => supabase,
@@ -54,6 +68,10 @@ final mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
   return SyncCoordinator(
     database: database,
     recurringActorId: () => active ? ref.read(authProvider).uid : null,
+    isPaused: () =>
+        !active ||
+        ref.read(userFinancialCacheCleanupInProgressProvider) ||
+        database.activeTransactionOwner == '',
     beforeNextMutation: () async {
       try {
         await ref.read(aiInputCancellationProvider).reconcile();
@@ -344,6 +362,27 @@ Future<void> _dispatchMobileMutation(
   void Function(SettlementWriteStatusV2)? onSettlementResult,
 }) async {
   final payload = _decodePayload(mutation.payloadJson);
+  final sessionRevision = database.transactionSessionRevision;
+  final manual =
+      mutation.entityType == 'transaction' &&
+      MonekoDatabase.isManualTransactionOperation(mutation.operation, payload);
+  final ownerAtDispatch = MonekoDatabase.transactionMutationOwner(payload);
+  final token = manual ? supabase.auth.currentSession?.accessToken : null;
+  final manualTimeout = ref.read(manualTransactionRequestTimeoutProvider);
+  void checkManualSession() {
+    if (!manual || database.activeTransactionOwner == null) return;
+    final actor = ref.read(authProvider).uid;
+    final sdkOwner = supabase.auth.currentSession?.user.id;
+    if (actor.isEmpty ||
+        actor != ownerAtDispatch ||
+        (sdkOwner != null && sdkOwner != actor) ||
+        database.activeTransactionOwner != actor ||
+        database.transactionSessionRevision != sessionRevision) {
+      throw StateError('Transaction session changed');
+    }
+  }
+
+  checkManualSession();
 
   switch (mutation.operation) {
     case localHouseholdSettlementMutationOperation:
@@ -369,14 +408,56 @@ Future<void> _dispatchMobileMutation(
       );
       return;
     case 'create':
-      final requestBody = await _requestBodyWithQueuedReceipt(
-        _mapValue(payload['requestBody']),
-        payload,
-      );
+      final queuedBody = _mapValue(payload['requestBody']);
+      final queuedTransaction = _mapValue(payload['transaction']);
+      final isLedgerCreate =
+          mutation.entityType == 'transaction' &&
+          (payload['functionName'] == 'save-expense' ||
+              payload['functionName'] == 'save-income');
+      final owner = queuedBody?['userId'] ?? queuedTransaction?['user_id'];
+      void checkOwner() {
+        checkManualSession();
+        if (!isLedgerCreate) return;
+        final actor = ref.read(authProvider).uid;
+        final session = supabase.auth.currentSession;
+        if (actor.isEmpty ||
+            actor != owner ||
+            (session != null && session.user.id != actor) ||
+            (queuedTransaction?['user_id'] != null &&
+                queuedTransaction?['user_id'] != actor)) {
+          throw StateError('Transaction owner is not active');
+        }
+      }
+      checkOwner();
+      final aiCaptureId = payload['aiCaptureId'];
+      final manualReceipt =
+          aiCaptureId == null &&
+          payload['functionName'] == 'save-expense' &&
+          isKeyedTransactionSave(payload['functionName'], queuedBody);
+      var missingReceipt = false;
+      Map<String, dynamic>? requestBody;
+      try {
+        requestBody = await _requestBodyWithQueuedReceipt(
+          queuedBody,
+          payload,
+          immutableUpload: manualReceipt,
+          checkOwner: checkOwner,
+          timeout: ref.read(queuedReceiptTimeoutProvider),
+        );
+      } catch (error) {
+        if (!manualReceipt ||
+            (error is! PathNotFoundException &&
+                error is! UnusableImageException)) {
+          rethrow;
+        }
+        // The original save may already have committed with a receipt. Replay
+        // the key and let the canonical row, not the local file, decide that.
+        missingReceipt = true;
+        requestBody = queuedBody;
+      }
       // Older transaction sheets stored the default save time without a zone.
       // The local row and outbox enqueue time were both persisted in UTC.
       final timestamp = requestBody?['clientCreatedAt'];
-      final queuedTransaction = _mapValue(payload['transaction']);
       if (mutation.entityType == 'transaction' &&
           (payload['functionName'] == 'save-expense' ||
               payload['functionName'] == 'save-income') &&
@@ -395,18 +476,10 @@ Future<void> _dispatchMobileMutation(
             : mutation.createdAt;
         requestBody!['clientCreatedAt'] = createdAt.toUtc().toIso8601String();
       }
-      final aiCaptureId = payload['aiCaptureId'];
       if (aiCaptureId is String) {
         logAiCaptureStage('outbox_child_selected', captureId: aiCaptureId);
         await ref.read(aiInputCancellationProvider).reconcile();
-        final actor = ref.read(authProvider).uid;
-        final requestOwner = requestBody?['userId'];
-        final queuedOwner = queuedTransaction?['user_id'];
-        if (actor.isEmpty ||
-            (requestOwner ?? queuedOwner) != actor ||
-            (queuedOwner != null && queuedOwner != actor)) {
-          throw StateError('AI transaction owner is not active');
-        }
+        checkOwner();
         final canDispatch = await database.beginAiTransactionDispatch(mutation);
         logAiCaptureStage(
           'outbox_dispatch_gate',
@@ -415,16 +488,35 @@ Future<void> _dispatchMobileMutation(
         );
         if (!canDispatch) return;
       }
-      final responseBody = await _invokeMutationFunction(
-        payload['functionName']?.toString(),
-        requestBody,
-        aiCaptureId: aiCaptureId is String ? aiCaptureId : null,
-      );
+      checkOwner();
+      final Map<String, dynamic> responseBody;
+      try {
+        responseBody = await _invokeMutationFunction(
+          payload['functionName']?.toString(),
+          requestBody,
+          aiCaptureId: aiCaptureId is String ? aiCaptureId : null,
+          accessToken: isLedgerCreate
+              ? supabase.auth.currentSession?.accessToken
+              : null,
+        );
+      } on NonRetryableLocalMutationException {
+        checkOwner();
+        rethrow;
+      }
       if (mutation.entityType == 'transaction') {
         final savedPayload = _extractSavedEntryPayload(responseBody);
         if (savedPayload == null ||
             savedPayload['id'] is! String ||
-            (savedPayload['id'] as String).trim().isEmpty) {
+            (savedPayload['id'] as String).trim().isEmpty ||
+            (isLedgerCreate &&
+                !_hasCanonicalLedgerFields(
+                  savedPayload,
+                  owner,
+                  queuedBody,
+                  response: responseBody,
+                  income: payload['functionName'] == 'save-income',
+                  replay: responseBody['duplicate'] == true,
+                ))) {
           if (aiCaptureId is String) {
             logAiCaptureStage('save_missing_row', captureId: aiCaptureId);
           }
@@ -457,13 +549,54 @@ Future<void> _dispatchMobileMutation(
               _metadataFromPayload(payload)['idempotencyKey']?.toString() ??
               mutation.clientMutationId,
         );
+        checkManualSession();
         final reconciledEntry = await database.replaceOptimisticTransaction(
           optimisticId: mutation.entityId,
           savedEntry: savedEntry,
           clientMutationId: mutation.clientMutationId,
+          receiptNeedsReplacement: missingReceipt,
         );
-        if (queuedEntry?.userId == ref.read(authProvider).uid &&
-            queuedEntry?.householdId?.trim().isNotEmpty != true) {
+        if (ref.read(authProvider).uid != owner) {
+          await deleteQueuedReceiptIfUnused(database, mutation, payload);
+          return;
+        }
+        if (missingReceipt &&
+            reconciledEntry != null &&
+            (reconciledEntry.receiptImageUrl?.isNotEmpty != true) &&
+            (savedEntry.receiptImageUrl?.isNotEmpty != true)) {
+          ref
+              .read(appMutationErrorProvider.notifier)
+              .state = AppMutationErrorEvent(
+            id: mutation.clientMutationId,
+            feature: 'receipt',
+            ownerId: owner as String,
+            transactionLabel:
+                [
+                      reconciledEntry.merchant ?? reconciledEntry.rawText,
+                      '${reconciledEntry.currency} ${reconciledEntry.amount}',
+                      reconciledEntry.date.toIso8601String().split('T').first,
+                    ]
+                    .whereType<String>()
+                    .where((part) => part.trim().isNotEmpty)
+                    .join(' · '),
+          );
+        }
+        if (payload['functionName'] == 'save-income' &&
+            ref.exists(incomeSaveProvider)) {
+          ref
+              .read(incomeSaveProvider.notifier)
+              .reconcileQueuedIncome(
+                mutation.entityId,
+                reconciledEntry == null
+                    ? null
+                    : IncomeEntry.fromJson({
+                        ...savedPayload,
+                        ...reconciledEntry.toJson(),
+                      }),
+              );
+        }
+        if (queuedEntry != null &&
+            queuedEntry.householdId?.trim().isNotEmpty != true) {
           final analytics = ref.read(analyticsProvider.notifier);
           if (reconciledEntry != null &&
               reconciledEntry.householdId?.trim().isNotEmpty != true) {
@@ -490,6 +623,9 @@ Future<void> _dispatchMobileMutation(
             savedEntry: reconciledEntry,
           );
         }
+        ref
+            .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)
+            .state++;
         ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
         ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
         _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
@@ -578,11 +714,11 @@ Future<void> _dispatchMobileMutation(
       await _saveSharedBudget(payload);
       return;
     case 'save_category_remap' ||
-          'delete_category_remap' ||
-          'set_preference' ||
-          'update_preference' ||
-          'delete_preference' ||
-          'delete_remembered_description':
+        'delete_category_remap' ||
+        'set_preference' ||
+        'update_preference' ||
+        'delete_preference' ||
+        'delete_remembered_description':
       await dispatchCategoryLearningMutation(
         ref.read(mobileOutboxSupabaseClientProvider),
         database,
@@ -592,14 +728,21 @@ Future<void> _dispatchMobileMutation(
       return;
     case 'update_transaction':
       final expenseId = payload['expenseId'] ?? mutation.entityId;
-      final responseBody = await _invokeMutationFunction('update-expense', {
-        ..._metadataFromPayload(payload),
-        'userId': payload['userId'],
-        'expenseId': expenseId,
-        'updates': _mapValue(payload['updates']) ?? const <String, dynamic>{},
-        'clientTimezoneOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
-        ...?_mapValue(payload['extraBody']),
-      });
+      final responseBody = await _invokeMutationFunction(
+        'update-expense',
+        {
+          ..._metadataFromPayload(payload),
+          'userId': payload['userId'],
+          'expenseId': expenseId,
+          'updates': _mapValue(payload['updates']) ?? const <String, dynamic>{},
+          'clientTimezoneOffsetMinutes':
+              DateTime.now().timeZoneOffset.inMinutes,
+          ...?_mapValue(payload['extraBody']),
+        },
+        accessToken: token,
+        timeout: manualTimeout,
+      );
+      checkManualSession();
       final savedPayload = _extractSavedEntryPayload(responseBody);
       if (savedPayload == null || savedPayload['id'] != expenseId) {
         throw StateError(
@@ -623,7 +766,10 @@ Future<void> _dispatchMobileMutation(
           'updates': _mapValue(payload['updates']) ?? const <String, dynamic>{},
           'descriptorsById': payload['descriptorsById'],
         },
+        accessToken: token,
+        timeout: manualTimeout,
       );
+      checkManualSession();
       final responseData = responseBody['data'];
       if (responseData is! List) {
         throw StateError(
@@ -662,11 +808,17 @@ Future<void> _dispatchMobileMutation(
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
       return;
     case 'delete_transaction':
-      await _invokeMutationFunction('delete-expense', {
-        ..._metadataFromPayload(payload),
-        'userId': payload['userId'],
-        'expenseIds': payload['expenseIds'] ?? mutation.entityId,
-      });
+      await _invokeMutationFunction(
+        'delete-expense',
+        {
+          ..._metadataFromPayload(payload),
+          'userId': payload['userId'],
+          'expenseIds': payload['expenseIds'] ?? mutation.entityId,
+        },
+        accessToken: token,
+        timeout: manualTimeout,
+      );
+      checkManualSession();
       await database.markOptimisticTransactionDeleteSynced(
         clientMutationId: mutation.clientMutationId,
       );
@@ -932,6 +1084,25 @@ Future<void> _handleCancelledMobileMutation(
   if (mutation.entityType != 'wallet') {
     await database.markTransactionMutationExhausted(mutation: mutation);
     final actorUserId = ref.read(authProvider).uid;
+    final payload = _decodePayload(mutation.payloadJson);
+    if (mutation.entityType == 'transaction' &&
+        mutation.operation == 'create') {
+      final body = _mapValue(payload['requestBody']);
+      if (body?['userId'] == actorUserId) {
+        final householdId = body?['householdId'];
+        if (householdId is String && householdId.isNotEmpty) {
+          ref
+              .read(householdOptimisticExpensesProvider.notifier)
+              .removeExpense(householdId, mutation.entityId);
+        }
+        if (payload['functionName'] == 'save-income' &&
+            ref.exists(incomeSaveProvider)) {
+          ref
+              .read(incomeSaveProvider.notifier)
+              .reconcileQueuedIncome(mutation.entityId, null);
+        }
+      }
+    }
     if (actorUserId.isNotEmpty) {
       await ref
           .read(analyticsProvider.notifier)
@@ -1122,6 +1293,7 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
   Map<String, dynamic>? body, {
   String? aiCaptureId,
   String? accessToken,
+  Duration? timeout,
 }) async {
   final isAiCapture = aiCaptureId != null;
   if (functionName == null || functionName.isEmpty) {
@@ -1140,6 +1312,7 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     'recurring-lifecycle' => true,
     _ => false,
   };
+  final isKeyedCreate = isKeyedTransactionSave(functionName, body);
   Map<String, dynamic>? responseBody;
   try {
     if (isAiCapture) {
@@ -1152,16 +1325,12 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
           ? null
           : {'Authorization': 'Bearer $accessToken'},
     );
-    final isKeyedCreate =
-        (functionName == 'save-expense' || functionName == 'save-income') &&
-        body['idempotencyKey'] is String &&
-        (body['idempotencyKey'] as String).isNotEmpty;
     // A lost response must not strand the shared drainer. Keyed saves can
     // safely retry even if the original request eventually commits.
-    final response =
-        await (isKeyedCreate || functionName == 'recurring-lifecycle'
-            ? request.timeout(const Duration(seconds: 60))
-            : request);
+    final limit = isKeyedCreate || functionName == 'recurring-lifecycle'
+        ? const Duration(seconds: 60)
+        : timeout;
+    final response = await (limit == null ? request : request.timeout(limit));
     responseBody = _mapValue(response.data);
     if (isAiCapture) {
       logAiCaptureStage(
@@ -1189,7 +1358,8 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
         details?['error']?.toString() ?? code,
       );
     }
-    if (isAiCapture && isTerminalAiCaptureStatus(error.status)) {
+    if ((isAiCapture || isKeyedCreate) &&
+        isTerminalTransactionSaveRejection(error.status, details)) {
       throw NonRetryableLocalMutationException(
         details?['error']?.toString() ?? '$functionName failed',
       );
@@ -1232,7 +1402,9 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
         responseBody?['error']?.toString() ?? code,
       );
     }
-    if (isAiCapture && status is int && isTerminalAiCaptureStatus(status)) {
+    if ((isAiCapture || isKeyedCreate) &&
+        status is int &&
+        isTerminalTransactionSaveRejection(status, responseBody)) {
       throw NonRetryableLocalMutationException(
         responseBody?['error']?.toString() ?? '$functionName failed',
       );
@@ -1278,8 +1450,11 @@ final _legacyLocalCreateTimestamp = RegExp(
 
 Future<Map<String, dynamic>?> _requestBodyWithQueuedReceipt(
   Map<String, dynamic>? requestBody,
-  Map<String, dynamic> payload,
-) async {
+  Map<String, dynamic> payload, {
+  required bool immutableUpload,
+  required void Function() checkOwner,
+  required Duration timeout,
+}) async {
   if (requestBody == null) return null;
   final localReceiptImagePath = payload['localReceiptImagePath']?.toString();
   if (localReceiptImagePath == null || localReceiptImagePath.isEmpty) {
@@ -1297,15 +1472,63 @@ Future<Map<String, dynamic>?> _requestBodyWithQueuedReceipt(
     userId,
     storageKey:
         payload['clientMutationId']?.toString() ??
-        payload['idempotencyKey']?.toString(),
+        payload['idempotencyKey']?.toString() ??
+        requestBody['idempotencyKey']?.toString(),
+    immutableUpload: immutableUpload,
+    checkOwner: checkOwner,
+    timeout: timeout,
   );
   return <String, dynamic>{...requestBody, 'receiptImageUrl': receiptUrl};
 }
 
-bool isTerminalAiCaptureStatus(int status) =>
-    status >= 400 &&
-    status < 500 &&
-    !const {401, 408, 425, 429}.contains(status);
+// The feed parser has display defaults for partial reads. A save receipt must
+// have enough canonical data to replace the durable local row without losing it.
+bool _hasCanonicalLedgerFields(
+  Map<String, dynamic> row,
+  Object? owner,
+  Map<String, dynamic>? request, {
+  required Map<String, dynamic> response,
+  required bool income,
+  required bool replay,
+}) {
+  final cents = num.tryParse(row['amount_cents']?.toString() ?? '');
+  final key = request?['idempotencyKey'];
+  final type = row['type'];
+  for (final source in [response, row]) {
+    for (final field in ['idempotency_key', 'idempotencyKey']) {
+      final echoedKey = source[field];
+      if (echoedKey != null && echoedKey != key) return false;
+    }
+  }
+  if (income
+      ? type != 'income' && !(replay && type == 'expense')
+      : type != null && type != 'expense' && !(replay && type == 'income')) {
+    return false;
+  }
+  return row['user_id'] == owner &&
+      cents != null &&
+      cents.isFinite &&
+      cents == cents.roundToDouble() &&
+      row['currency'] is String &&
+      (row['currency'] as String).trim().isNotEmpty &&
+      DateTime.tryParse(row['date']?.toString() ?? '') != null &&
+      DateTime.tryParse(row['created_at']?.toString() ?? '') != null;
+}
+
+bool isTerminalTransactionSaveRejection(
+  int status,
+  Map<String, dynamic>? body,
+) {
+  if (body?['success'] != false) return false;
+  return switch (body?['code']) {
+    'VALIDATION_ERROR' => status == 400 || status == 409 || status == 422,
+    'UNAUTHORIZED' => status == 403,
+    'TRANSACTION_DELETED' => status == 410,
+    // Historical ambiguous keys and unknown gateway errors are not evidence
+    // that no ledger row was created.
+    _ => false,
+  };
+}
 
 Future<void> deleteQueuedReceiptIfUnused(
   MonekoDatabase database,
@@ -1342,23 +1565,21 @@ Future<String> _uploadQueuedReceiptImage(
   String localImagePath,
   String userId, {
   String? storageKey,
+  required bool immutableUpload,
+  required void Function() checkOwner,
+  required Duration timeout,
 }) async {
   final imageFile = File(localImagePath);
-  if (!await imageFile.exists()) {
-    throw FileSystemException(
-      'Queued receipt image is missing',
-      localImagePath,
+  // Unlike exists(), length distinguishes a missing path from other I/O errors.
+  final compressedBytes = await (() async {
+    await imageFile.length();
+    return ImageCompressor.compressFile(
+      imageFile,
+      config: ImageCompressConfig.receipt,
     );
-  }
-
-  final compressedBytes = await ImageCompressor.compressFile(
-    imageFile,
-    config: ImageCompressConfig.receipt,
-  );
+  })().timeout(timeout);
   if (!StorageConfig.isValidFileSize(compressedBytes.length)) {
-    throw Exception(
-      'Receipt image too large (${StorageConfig.getFileSizeString(compressedBytes.length)}). Max is ${StorageConfig.getFileSizeString(StorageConfig.maxFileSizeBytes)}.',
-    );
+    throw const UnusableImageException();
   }
   final safeStorageKey = storageKey
       ?.replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_')
@@ -1368,21 +1589,34 @@ Future<String> _uploadQueuedReceiptImage(
       ? '$safeStorageKey.jpg'
       : '${DateTime.now().millisecondsSinceEpoch}.jpg';
   final path = 'receipts/$userId/$fileName';
-  final response = await supabase.storage
-      .from('expense-receipts')
-      .uploadBinary(
-        path,
-        compressedBytes,
-        fileOptions: const FileOptions(
-          contentType: 'image/jpeg',
-          cacheControl: '31536000',
-          upsert: true,
-        ),
-      );
-  if (response.isEmpty) {
-    throw StateError('Queued receipt upload failed');
+  checkOwner();
+  final bucket = supabase.storage.from('expense-receipts');
+  final token = supabase.auth.currentSession?.accessToken;
+  try {
+    final response = await bucket
+        .uploadBinary(
+          path,
+          compressedBytes,
+          retryAttempts: 0,
+          fileOptions: FileOptions(
+            contentType: 'image/jpeg',
+            cacheControl: '31536000',
+            upsert: !immutableUpload,
+            headers: token == null ? null : {'Authorization': 'Bearer $token'},
+          ),
+        )
+        .timeout(timeout);
+    if (response.isEmpty) throw StateError('Queued receipt upload failed');
+  } on StorageException catch (error) {
+    // Never overwrite an object a previous, ambiguously acknowledged create
+    // may already reference. Only an explicit duplicate confirms it exists.
+    if (!immutableUpload ||
+        (error.error != 'Duplicate' &&
+            error.error != 'ResourceAlreadyExists')) {
+      rethrow;
+    }
   }
-  return supabase.storage.from('expense-receipts').getPublicUrl(path);
+  return bucket.getPublicUrl(path);
 }
 
 Map<String, dynamic>? _extractSavedEntryPayload(Map<String, dynamic> data) {

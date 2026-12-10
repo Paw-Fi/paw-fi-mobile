@@ -165,7 +165,8 @@ class SettingsPage extends HookConsumerWidget {
     final appLockState = ref.watch(appLockControllerProvider);
     final appLockConfigured = appLockState.isConfigured;
     final biometricAvailability = appLockState.biometricAvailability;
-    final hasFaceId = biometricAvailability.hasFace &&
+    final hasFaceId =
+        biometricAvailability.hasFace &&
         (biometricAvailability.platform == TargetPlatform.iOS ||
             biometricAvailability.platform == TargetPlatform.macOS);
     final biometricIcon = hasFaceId
@@ -484,14 +485,14 @@ class SettingsPage extends HookConsumerWidget {
     final timezoneDisplay = isLegacyTimezone
         ? '(GMT ${_formatOffsetMinutes(deviceOffsetMinutes)}) ${context.l10n.deviceLabel} ${context.l10n.legacySettingDetected}'
         : (timezoneValue == _deviceTimezoneSentinel
-            ? '${_formatTimezoneLabel(_resolveTimezoneOption(timezone: deviceTimezone, fallbackOffsetMinutes: deviceOffsetMinutes, preferFallback: true))} ${context.l10n.currentTimezone}'
-            : _formatTimezoneLabel(
-                _resolveTimezoneOption(
-                  timezone: timezoneValue,
-                  fallbackOffsetMinutes: deviceOffsetMinutes,
-                  preferFallback: false,
-                ),
-              ));
+              ? '${_formatTimezoneLabel(_resolveTimezoneOption(timezone: deviceTimezone, fallbackOffsetMinutes: deviceOffsetMinutes, preferFallback: true))} ${context.l10n.currentTimezone}'
+              : _formatTimezoneLabel(
+                  _resolveTimezoneOption(
+                    timezone: timezoneValue,
+                    fallbackOffsetMinutes: deviceOffsetMinutes,
+                    preferFallback: false,
+                  ),
+                ));
     final timezoneOptions = _buildTimezoneOptionsList(
       deviceTimezone: deviceTimezone,
       currentTimezone: canonicalSelectedTimezone,
@@ -529,7 +530,8 @@ class SettingsPage extends HookConsumerWidget {
           body: {'userId': authState.uid, 'timezone': timezoneToPersist},
         );
         final data = response.data;
-        final isSuccessful = response.status < 400 &&
+        final isSuccessful =
+            response.status < 400 &&
             data is Map<String, dynamic> &&
             (data['ok'] == true || data['success'] == true);
         if (!isSuccessful) {
@@ -631,8 +633,8 @@ class SettingsPage extends HookConsumerWidget {
         if (!wasDeleted) {
           final errorMessage = deleteResult is Map
               ? (deleteResult['message']?.toString() ??
-                  deleteResult['error']?.toString() ??
-                  l10n.failedToDelete)
+                    deleteResult['error']?.toString() ??
+                    l10n.failedToDelete)
               : l10n.failedToDelete;
           if (context.mounted) {
             AppToast.error(context, errorMessage);
@@ -645,7 +647,7 @@ class SettingsPage extends HookConsumerWidget {
           await ref.read(appInitializationV2Provider.notifier).onLogout();
           await ref
               .read(userFinancialCacheCleanupProvider)
-              .clearForLogout(userId: authState.uid);
+              .clearForLogout(userId: authState.uid, accountDeleted: true);
         } catch (error) {
           // The account no longer exists remotely. Local cleanup must not keep
           // its deleted session alive if a cache operation fails.
@@ -796,8 +798,9 @@ class SettingsPage extends HookConsumerWidget {
         final result = await Navigator.of(context).push<bool>(
           MaterialPageRoute<bool>(
             builder: (context) => AppLockSetupPage(
-              mode:
-                  enabled ? AppLockSetupMode.enable : AppLockSetupMode.disable,
+              mode: enabled
+                  ? AppLockSetupMode.enable
+                  : AppLockSetupMode.disable,
             ),
           ),
         );
@@ -952,13 +955,13 @@ class SettingsPage extends HookConsumerWidget {
                             final dbName = snapshot.data != null
                                 ? snapshot.data!['full_name'] as String?
                                 : null;
-                            final currentName = (dbName?.trim().isNotEmpty ==
-                                    true)
+                            final currentName =
+                                (dbName?.trim().isNotEmpty == true)
                                 ? dbName!.trim()
                                 : (authState.displayName?.trim().isNotEmpty ==
-                                        true
-                                    ? authState.displayName!.trim()
-                                    : '');
+                                          true
+                                      ? authState.displayName!.trim()
+                                      : '');
 
                             return _SettingsTile(
                               icon: Icons.person_rounded,
@@ -1024,15 +1027,16 @@ class SettingsPage extends HookConsumerWidget {
                           isLocked: !canUsePlusFeatures,
                           onTap: !canUsePlusFeatures
                               ? () => PlusLockedSheet.show(
-                                    context,
-                                    highlightedFeature: PlusFeature.appLock,
-                                  )
+                                  context,
+                                  highlightedFeature: PlusFeature.appLock,
+                                )
                               : null,
                           trailing: Padding(
                             padding: const EdgeInsets.only(right: 16),
                             child: AdaptiveSwitch(
                               value: appLockSwitchValue.value,
-                              onChanged: isAppLockSetupInProgress.value ||
+                              onChanged:
+                                  isAppLockSetupInProgress.value ||
                                       !canUsePlusFeatures
                                   ? null
                                   : (value) => handleAppLockToggle(value),
@@ -1052,7 +1056,7 @@ class SettingsPage extends HookConsumerWidget {
                                 child: AdaptiveSwitch(
                                   value:
                                       appLockState.config?.biometricEnabled ??
-                                          false,
+                                      false,
                                   onChanged: (value) async {
                                     final changed = await ref
                                         .read(
@@ -1067,9 +1071,11 @@ class SettingsPage extends HookConsumerWidget {
                                         context,
                                         value
                                             ? context
-                                                .l10n.biometricUnlockEnabled
+                                                  .l10n
+                                                  .biometricUnlockEnabled
                                             : context
-                                                .l10n.biometricUnlockDisabled,
+                                                  .l10n
+                                                  .biometricUnlockDisabled,
                                       );
                                     } else if (value) {
                                       AppToast.info(
@@ -1110,14 +1116,16 @@ class SettingsPage extends HookConsumerWidget {
                           label: context.l10n.language,
                           value: localeDisplay,
                           onTap: () async {
-                            final pickedOption = await MonekoListPicker.show<
-                                _LocalePickerOption>(
-                              context: context,
-                              items: localeOptions,
-                              initial: selectedLocaleOption,
-                              title: context.l10n.language,
-                              labelBuilder: (option) => option.label,
-                            );
+                            final pickedOption =
+                                await MonekoListPicker.show<
+                                  _LocalePickerOption
+                                >(
+                                  context: context,
+                                  items: localeOptions,
+                                  initial: selectedLocaleOption,
+                                  title: context.l10n.language,
+                                  labelBuilder: (option) => option.label,
+                                );
                             if (pickedOption == null) return;
 
                             final localeNotifier = ref.read(
@@ -1127,14 +1135,15 @@ class SettingsPage extends HookConsumerWidget {
                             final unchanged = pickedLocale == null
                                 ? selectedSupportedLocale == null
                                 : selectedSupportedLocale != null &&
-                                    pickedLocale.languageCode.toLowerCase() ==
-                                        selectedSupportedLocale.languageCode
-                                            .toLowerCase() &&
-                                    (pickedLocale.countryCode ?? '')
-                                            .toUpperCase() ==
-                                        (selectedSupportedLocale.countryCode ??
-                                                '')
-                                            .toUpperCase();
+                                      pickedLocale.languageCode.toLowerCase() ==
+                                          selectedSupportedLocale.languageCode
+                                              .toLowerCase() &&
+                                      (pickedLocale.countryCode ?? '')
+                                              .toUpperCase() ==
+                                          (selectedSupportedLocale
+                                                      .countryCode ??
+                                                  '')
+                                              .toUpperCase();
                             if (unchanged) return;
 
                             if (pickedLocale == null) {
@@ -1163,26 +1172,29 @@ class SettingsPage extends HookConsumerWidget {
                           onTap: () async {
                             final selection =
                                 await MonekoListPicker.show<_TimezoneOption>(
-                              context: context,
-                              items: timezoneOptions,
-                              initial: currentTimezoneOption,
-                              title: context.l10n.chooseTimezone,
-                              labelBuilder: (option) {
-                                if (option.value == _deviceTimezoneSentinel) {
-                                  final deviceOption = _resolveTimezoneOption(
-                                    timezone: deviceTimezone,
-                                    fallbackOffsetMinutes: deviceOffsetMinutes,
-                                    preferFallback: true,
-                                  );
-                                  return '${_formatTimezoneLabel(deviceOption)} (${context.l10n.currentTimezone})';
-                                }
-                                return _formatTimezoneLabel(option);
-                              },
-                            );
+                                  context: context,
+                                  items: timezoneOptions,
+                                  initial: currentTimezoneOption,
+                                  title: context.l10n.chooseTimezone,
+                                  labelBuilder: (option) {
+                                    if (option.value ==
+                                        _deviceTimezoneSentinel) {
+                                      final deviceOption =
+                                          _resolveTimezoneOption(
+                                            timezone: deviceTimezone,
+                                            fallbackOffsetMinutes:
+                                                deviceOffsetMinutes,
+                                            preferFallback: true,
+                                          );
+                                      return '${_formatTimezoneLabel(deviceOption)} (${context.l10n.currentTimezone})';
+                                    }
+                                    return _formatTimezoneLabel(option);
+                                  },
+                                );
                             final normalizedSelection =
                                 selection?.value == _deviceTimezoneSentinel
-                                    ? null
-                                    : canonicalTimezoneValue(selection?.value);
+                                ? null
+                                : canonicalTimezoneValue(selection?.value);
                             if (selection != null &&
                                 normalizedSelection != selectedTimezone.value) {
                               await handleTimezoneChange(selection.value);
@@ -1205,7 +1217,8 @@ class SettingsPage extends HookConsumerWidget {
                           },
                         ),
                         _SettingsTile(
-                          icon: currentTheme == ThemeMode.dark ||
+                          icon:
+                              currentTheme == ThemeMode.dark ||
                                   (currentTheme == ThemeMode.system &&
                                       isDarkMode)
                               ? Icons.dark_mode_rounded
@@ -1215,13 +1228,13 @@ class SettingsPage extends HookConsumerWidget {
                           onTap: () async {
                             final pickedTheme =
                                 await MonekoListPicker.show<ThemeMode>(
-                              context: context,
-                              items: ThemeMode.values,
-                              initial: currentTheme,
-                              title: context.l10n.appearance,
-                              labelBuilder: (mode) =>
-                                  _themeModeLabel(context, mode),
-                            );
+                                  context: context,
+                                  items: ThemeMode.values,
+                                  initial: currentTheme,
+                                  title: context.l10n.appearance,
+                                  labelBuilder: (mode) =>
+                                      _themeModeLabel(context, mode),
+                                );
                             if (pickedTheme == null ||
                                 pickedTheme == currentTheme) {
                               return;
@@ -1344,7 +1357,9 @@ class SettingsPage extends HookConsumerWidget {
                               );
                               return;
                             }
-                            context.push<void>('/email-import-settings').then(
+                            context
+                                .push<void>('/email-import-settings')
+                                .then(
                                   (_) => integrationStatusReloadKey.value++,
                                 );
                           },
@@ -1354,14 +1369,16 @@ class SettingsPage extends HookConsumerWidget {
                             type: MessagingAppLogoType.telegram,
                             color: colorScheme.onSurface,
                           ),
-                          label: ref
+                          label:
+                              ref
                                       .watch(telegramBindingProvider)
                                       .asData
                                       ?.value ==
                                   true
                               ? context.l10n.telegramConnected
                               : context.l10n.connectTelegram,
-                          value: ref
+                          value:
+                              ref
                                       .watch(telegramBindingProvider)
                                       .asData
                                       ?.value ==
@@ -1380,7 +1397,7 @@ class SettingsPage extends HookConsumerWidget {
                             }
                             final isBound =
                                 ref.read(telegramBindingProvider).valueOrNull ??
-                                    false;
+                                false;
                             if (isBound) {
                               await launchIntegrationUrl(
                                 Uri.parse('https://t.me/moneko_ai_bot'),
@@ -1405,7 +1422,8 @@ class SettingsPage extends HookConsumerWidget {
                             color: colorScheme.onSurface,
                           ),
                           label: context.l10n.whatsAppConnected,
-                          value: ref
+                          value:
+                              ref
                                       .watch(whatsAppBindingProvider)
                                       .asData
                                       ?.value ==
@@ -1426,7 +1444,7 @@ class SettingsPage extends HookConsumerWidget {
 
                             final isBound =
                                 ref.read(whatsAppBindingProvider).valueOrNull ??
-                                    false;
+                                false;
                             if (isBound) {
                               await launchIntegrationUrl(
                                 Uri.parse('https://wa.link/zxwtld'),
@@ -1562,8 +1580,8 @@ class SettingsPage extends HookConsumerWidget {
                               MaterialPageRoute<void>(
                                 builder: (context) =>
                                     const OnboardingPreviewPage(
-                                  fromSettings: true,
-                                ),
+                                      fromSettings: true,
+                                    ),
                               ),
                             );
                           },
@@ -1581,8 +1599,8 @@ class SettingsPage extends HookConsumerWidget {
                           onTap: () async {
                             try {
                               final inAppReview = InAppReview.instance;
-                              final isAvailable =
-                                  await inAppReview.isAvailable();
+                              final isAvailable = await inAppReview
+                                  .isAvailable();
                               if (!isAvailable) return;
                               await inAppReview.requestReview();
                             } catch (_) {}
@@ -1795,8 +1813,9 @@ class SettingsPage extends HookConsumerWidget {
                                   .read(userFinancialCacheCleanupProvider)
                                   .clearForLogout(
                                     userId: authState.uid,
-                                    signOut:
-                                        ref.read(authProvider.notifier).signOut,
+                                    signOut: ref
+                                        .read(authProvider.notifier)
+                                        .signOut,
                                   );
 
                               ref.invalidate(incomeSummaryProvider);
@@ -1921,8 +1940,8 @@ class _SiriExpenseTutorial extends HookWidget {
 
     final isReady =
         initializationSnapshot.connectionState == ConnectionState.done &&
-            !initializationSnapshot.hasError &&
-            controller.value.isInitialized;
+        !initializationSnapshot.hasError &&
+        controller.value.isInitialized;
 
     Widget videoFrame({
       required Key key,
@@ -2220,8 +2239,9 @@ class _SupportSheet extends HookConsumerWidget {
         maxWidth: 2048,
       );
       if (picked.isEmpty) return;
-      final files =
-          picked.take(remainingSlots).map((xfile) => File(xfile.path));
+      final files = picked
+          .take(remainingSlots)
+          .map((xfile) => File(xfile.path));
       attachments.value = [...currentAttachments(), ...files];
     }
 
@@ -2272,8 +2292,9 @@ class _SupportSheet extends HookConsumerWidget {
       final attachmentSizeErrorMessage =
           context.l10n.eachScreenshotMustBeSmallerThan5MB;
       try {
-        final diagnostics =
-            includeDiagnostics.value ? await _collectDeviceDiagnostics() : null;
+        final diagnostics = includeDiagnostics.value
+            ? await _collectDeviceDiagnostics()
+            : null;
         final preparedAttachments = await _createSupportAttachments(
           attachments.value,
           attachmentSizeErrorMessage,
@@ -2759,8 +2780,9 @@ int _compressQualityForExtension(String path) {
 }
 
 String _inferMimeType(String fileName) {
-  final extension =
-      fileName.contains('.') ? fileName.split('.').last.toLowerCase() : '';
+  final extension = fileName.contains('.')
+      ? fileName.split('.').last.toLowerCase()
+      : '';
   switch (extension) {
     case 'png':
       return 'image/png';
@@ -2913,7 +2935,9 @@ Future<void> _uploadAndSaveAvatar(
       return;
     }
 
-    await client.storage.from('avatars').uploadBinary(
+    await client.storage
+        .from('avatars')
+        .uploadBinary(
           path,
           imageBytes,
           fileOptions: const FileOptions(
@@ -2929,10 +2953,13 @@ Future<void> _uploadAndSaveAvatar(
     // timestamp. Same avatar content -> same URL -> CDN/device cache hit.
     final contentHash = sha256.convert(imageBytes).toString().substring(0, 8);
 
-    await client.from('users').update({
-      'avatar_url': '$publicUrl?v=$contentHash',
-      'updated_at': DateTime.now().toIso8601String(),
-    }).eq('id', user.id);
+    await client
+        .from('users')
+        .update({
+          'avatar_url': '$publicUrl?v=$contentHash',
+          'updated_at': DateTime.now().toIso8601String(),
+        })
+        .eq('id', user.id);
 
     onUpdated();
 
@@ -2994,13 +3021,13 @@ class _ProfileHeader extends ConsumerWidget {
               final displayName = (dbName?.trim().isNotEmpty == true)
                   ? dbName!.trim()
                   : (authState.displayName?.trim().isNotEmpty == true
-                      ? authState.displayName!.trim()
-                      : context.l10n.user);
+                        ? authState.displayName!.trim()
+                        : context.l10n.user);
               final initials = displayName.isNotEmpty
                   ? displayName.substring(0, 1).toUpperCase()
                   : (authState.email.isNotEmpty
-                      ? authState.email.substring(0, 1).toUpperCase()
-                      : 'U');
+                        ? authState.email.substring(0, 1).toUpperCase()
+                        : 'U');
 
               String? validatedAvatarUrl;
               if (dbAvatarUrl != null &&
@@ -3011,7 +3038,8 @@ class _ProfileHeader extends ConsumerWidget {
                 validatedAvatarUrl = dbAvatarUrl;
               }
 
-              final avatarUrl = validatedAvatarUrl ??
+              final avatarUrl =
+                  validatedAvatarUrl ??
                   (authState.photoUrl?.isNotEmpty == true
                       ? authState.photoUrl
                       : null);
@@ -3303,7 +3331,8 @@ _TimezoneOption _resolveTimezoneOption({
   bool preferFallback = false,
 }) {
   final known = _timezoneOptionsMap[timezone];
-  final offsetMinutes = known?.offsetMinutes ??
+  final offsetMinutes =
+      known?.offsetMinutes ??
       tryParseTimezoneOffsetMinutes(timezone) ??
       (preferFallback
           ? fallbackOffsetMinutes
@@ -3443,20 +3472,25 @@ Future<void> _saveName(
       UserAttributes(data: {'full_name': newName, 'name': newName}),
     );
 
-    await Supabase.instance.client.from('users').update({
-      'full_name': newName,
-      'updated_at': DateTime.now().toIso8601String(),
-    }).eq('id', userId);
+    await Supabase.instance.client
+        .from('users')
+        .update({
+          'full_name': newName,
+          'updated_at': DateTime.now().toIso8601String(),
+        })
+        .eq('id', userId);
 
     // Keep denormalized household member names in sync in environments where
     // household_members.user_name exists.
     try {
       await Supabase.instance.client
           .from('household_members')
-          .update({'user_name': newName}).eq('user_id', userId);
+          .update({'user_name': newName})
+          .eq('user_id', userId);
     } on PostgrestException catch (e) {
       final message = (e.message).toLowerCase();
-      final missingUserNameColumn = e.code == '42703' ||
+      final missingUserNameColumn =
+          e.code == '42703' ||
           (e.code == 'PGRST204' && message.contains('user_name'));
       if (!missingUserNameColumn) rethrow;
     }

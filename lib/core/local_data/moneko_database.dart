@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:moneko/core/monitoring/performance_trace.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
@@ -459,6 +460,7 @@ class LocalRecurringMutationOverlay {
 class MonekoDatabase {
   MonekoDatabase._(this._db) {
     _createSchema();
+    _ensureLogoutJournal();
     // Deliberately outside clearAllLocalData: the fence must outlive purge.
     _db.execute('''CREATE TABLE IF NOT EXISTS financial_reset_jobs (
       owner TEXT PRIMARY KEY, job TEXT NOT NULL)''');
@@ -492,8 +494,13 @@ class MonekoDatabase {
     );
   }
 
-  void removeResetJob(String owner) =>
-      _db.execute('DELETE FROM financial_reset_jobs WHERE owner = ?', [owner]);
+  void removeResetJob(String owner) {
+    _db.execute('DELETE FROM financial_reset_jobs WHERE owner = ?', [owner]);
+    final active = activeTransactionOwner;
+    if (active != null && active.isNotEmpty) {
+      restorePendingTransactionsAfterLogin(active);
+    }
+  }
 
   // Admission and registration are synchronous with journal writes. A reset
   // waits for the whole admitted drain, including local reconciliation.
@@ -2104,7 +2111,9 @@ class MonekoDatabase {
     required String optimisticId,
     required ExpenseEntry savedEntry,
     required String clientMutationId,
+    bool receiptNeedsReplacement = false,
   }) async {
+    if (receiptNeedsReplacement) _ensureLogoutJournal();
     final savedEntryWithMutationMetadata = savedEntry.copyWith(
       clientRecordId: savedEntry.clientRecordId ?? optimisticId,
       clientMutationId: savedEntry.clientMutationId ?? clientMutationId,
@@ -2184,6 +2193,14 @@ class MonekoDatabase {
               : localSyncStatusSynced,
           preserveLocalPending: false,
         );
+        if (receiptNeedsReplacement &&
+            savedEntry.receiptImageUrl?.isNotEmpty != true &&
+            reconciledEntry!.receiptImageUrl?.isNotEmpty != true) {
+          _db.execute('INSERT OR IGNORE INTO $_receiptNotices VALUES (?, ?)', [
+            savedEntry.userId,
+            savedEntry.id,
+          ]);
+        }
         touched.add(_SummaryKey.fromEntry(reconciledEntry!));
       }
       _markMutationStatus(
@@ -4119,22 +4136,337 @@ class MonekoDatabase {
     );
   }
 
-  Future<void> clearAllLocalData() async {
+  static const _logoutJournal = 'local_transaction_logout_journal';
+  static const _sessionTable = 'local_transaction_session_owner';
+  static const _receiptNotices = 'local_transaction_receipt_notices';
+  static String queuedReceiptOwnerFolder(String userId) =>
+      'owner-${base64Url.encode(utf8.encode(userId))}';
+
+  Future<void> eraseOwnedQueuedReceipts(String userId) async {
+    _ensureLogoutJournal();
+    final active = _db.select(
+      "SELECT payload_json FROM local_mutation_outbox WHERE entity_type = 'transaction'",
+    );
+    final parked = _db.select('SELECT snapshot FROM $_logoutJournal');
+    final paths = <String>{};
+    final protected = <String>{};
+    void collect(Object? raw) {
+      if (raw is! String) return;
+      final payload = _tryDecodeJsonObject(raw);
+      if (payload == null || payload['localReceiptImagePath'] is! String)
+        return;
+      final path = p.normalize(payload['localReceiptImagePath'] as String);
+      (transactionMutationOwner(payload) == userId ? paths : protected).add(
+        path,
+      );
+    }
+
+    for (final row in active) {
+      collect(row['payload_json']);
+    }
+    for (final row in parked) {
+      final snapshot = jsonDecode(row['snapshot'] as String) as Map;
+      for (final item
+          in (snapshot['local_mutation_outbox'] as List).whereType<Map>()) {
+        collect(item['payload_json']);
+      }
+    }
+    if (paths.isEmpty && activeTransactionOwner == null) return;
+    final support = await getApplicationSupportDirectory();
+    final root = p.normalize(p.join(support.path, 'queued_receipts'));
+    if (await FileSystemEntity.type(root, followLinks: false) !=
+        FileSystemEntityType.directory)
+      return;
+    final ownerFolder = p.join(root, queuedReceiptOwnerFolder(userId));
+    if (await FileSystemEntity.type(ownerFolder, followLinks: false) ==
+        FileSystemEntityType.directory) {
+      await for (final item in Directory(
+        ownerFolder,
+      ).list(followLinks: false)) {
+        if (item is File) paths.add(item.path);
+      }
+    }
+    for (final path in paths.difference(protected)) {
+      if ((p.dirname(path) == root || p.dirname(path) == ownerFolder) &&
+          p.extension(path) == '.image' &&
+          await FileSystemEntity.type(path, followLinks: false) ==
+              FileSystemEntityType.file) {
+        try {
+          await File(path).delete();
+        } on PathNotFoundException {
+          // A concurrent reconciliation already retired the copy.
+        }
+      }
+    }
+  }
+
+  bool needsReplacementReceipt(String userId, String transactionId) {
+    if (activeTransactionOwner != null && activeTransactionOwner != userId)
+      return false;
+    _ensureLogoutJournal();
+    return _db.select(
+      'SELECT 1 FROM $_receiptNotices WHERE user_id = ? AND transaction_id = ?',
+      [userId, transactionId],
+    ).isNotEmpty;
+  }
+
+  String? activeTransactionOwner;
+  int transactionSessionRevision = 0;
+  static const _logoutTables = [
+    'local_transactions',
+    'local_mutation_outbox',
+    'local_transaction_tombstones',
+  ];
+
+  void _ensureLogoutJournal() {
+    _db.execute('''
+    CREATE TABLE IF NOT EXISTS $_logoutJournal (
+      user_id TEXT PRIMARY KEY, snapshot TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS $_sessionTable (
+      id INTEGER PRIMARY KEY CHECK (id = 1), user_id TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS $_receiptNotices (
+      user_id TEXT NOT NULL, transaction_id TEXT NOT NULL,
+      PRIMARY KEY (user_id, transaction_id)
+    );
+    ''');
+  }
+
+  /// Signing out keeps the last owner's data in place and dispatches nothing.
+  /// Only a different signed-in owner parks that work and clears active data.
+  void bindTransactionSession(String userId) {
+    if (activeTransactionOwner == userId) return;
+    _ensureLogoutJournal();
+    var ownerChanged = false;
+    if (userId.isNotEmpty) {
+      _runInTransaction(() {
+        final dataOwner = _boundTransactionOwner() ?? _legacyTransactionOwner();
+        if (dataOwner != null && dataOwner != userId) {
+          _parkPendingTransactions();
+          _clearActiveFinancialData();
+          ownerChanged = true;
+        }
+        _db.execute('INSERT OR REPLACE INTO $_sessionTable VALUES (1, ?)', [
+          userId,
+        ]);
+        _restorePendingTransactions(userId);
+      });
+    }
+    activeTransactionOwner = userId;
+    if (ownerChanged) transactionSessionRevision++;
+    _notifyChanged();
+  }
+
+  String? _boundTransactionOwner() =>
+      _db
+              .select('SELECT user_id FROM $_sessionTable WHERE id = 1')
+              .firstOrNull?['user_id']
+          as String?;
+
+  /// Databases from before owner binding have no marker. Their pending manual
+  /// work names its owner; several owners mean nobody may adopt the data.
+  String? _legacyTransactionOwner() {
+    final owners = <String>{};
+    for (final row in _db.select(
+      '''
+      SELECT operation, payload_json FROM local_mutation_outbox
+      WHERE entity_type = 'transaction' AND status IN (?, ?, ?)
+      ''',
+      [
+        localMutationStatusQueued,
+        localMutationStatusFailed,
+        localMutationStatusSyncing,
+      ],
+    )) {
+      final payload = _tryDecodeJsonObject(row['payload_json'] as String);
+      if (payload == null ||
+          !isManualTransactionOperation(row['operation'] as String, payload)) {
+        continue;
+      }
+      final owner = transactionMutationOwner(payload);
+      if (owner != null) owners.add(owner);
+    }
+    return switch (owners.length) {
+      0 => null,
+      1 => owners.single,
+      _ => '',
+    };
+  }
+
+  static String? transactionMutationOwner(Map<String, dynamic> body) {
+    final request = body['requestBody'];
+    final original = body['originalEntry'] ?? body['transaction'];
+    final owners = <String>{};
+    final originals = body['originalEntries'];
+    if (originals is List) {
+      for (final entry in originals.whereType<Map>()) {
+        if (entry['user_id'] case final String id when id.isNotEmpty)
+          owners.add(id);
+      }
+    }
+    final owner =
+        body['userId'] ??
+        (request is Map ? request['userId'] : null) ??
+        (original is Map ? original['user_id'] : null) ??
+        (owners.length == 1 ? owners.single : null);
+    return owner is String && owner.isNotEmpty ? owner : null;
+  }
+
+  static bool isManualTransactionOperation(
+    String operation,
+    Map<String, dynamic> payload,
+  ) => switch (operation) {
+    'create' =>
+      payload['aiCaptureId'] == null &&
+          const {
+            'save-expense',
+            'save-income',
+          }.contains(payload['functionName']),
+    'update_transaction' ||
+    'delete_transaction' ||
+    'batch_update_transaction' => true,
+    _ => false,
+  };
+
+  void restorePendingTransactionsAfterLogin(String userId) {
+    if (userId.isEmpty ||
+        (activeTransactionOwner != null && activeTransactionOwner != userId))
+      return;
+    _ensureLogoutJournal();
+    _runInTransaction(() => _restorePendingTransactions(userId));
+    _notifyChanged();
+  }
+
+  void _restorePendingTransactions(String userId) {
+    // A reset fence rejects outbox inserts; keep the journal until it lifts.
+    if (userId.isEmpty || activeResetOwner != null) return;
+    final saved = _db.select(
+      'SELECT snapshot FROM $_logoutJournal WHERE user_id = ?',
+      [userId],
+    );
+    if (saved.isEmpty) return;
+    final snapshot = jsonDecode(saved.single['snapshot'] as String) as Map;
+    for (final table in _logoutTables) {
+      final columns = _db
+          .select('PRAGMA table_info($table)')
+          .map((row) => row['name'])
+          .toSet();
+      for (final row in snapshot[table] as List) {
+        final fields = (row as Map<String, dynamic>).entries
+            .where((field) => columns.contains(field.key))
+            .toList();
+        _db.execute(
+          'INSERT OR IGNORE INTO $table (${fields.map((field) => field.key).join(', ')}) VALUES (${List.filled(fields.length, '?').join(', ')})',
+          fields.map((field) => field.value).toList(),
+        );
+        if (table == 'local_transactions') {
+          final key = _summaryKeyForTransactionId(row['id'] as String);
+          if (key != null) _rebuildSummary(key);
+        }
+      }
+    }
+    _db.execute('DELETE FROM $_logoutJournal WHERE user_id = ?', [userId]);
+  }
+
+  Future<void> clearAllLocalData({
+    String? parkPendingForUser,
+    String? eraseParkedForUser,
+  }) async {
     _runInTransaction(() {
-      _db.execute('DELETE FROM local_transactions');
-      _db.execute('DELETE FROM local_mutation_outbox');
-      _db.execute('DELETE FROM local_sync_cursors');
-      _db.execute('DELETE FROM monthly_summaries');
-      _db.execute('DELETE FROM category_monthly_summaries');
-      _db.execute('DELETE FROM wallet_balance_snapshots');
-      _db.execute('DELETE FROM local_transaction_tombstones');
-      _db.execute('DELETE FROM local_transaction_feed_cache');
-      _db.execute('DELETE FROM local_json_cache');
-      _db.execute('DELETE FROM local_category_remaps');
-      _db.execute('DELETE FROM local_category_preferences');
-      _db.execute('DELETE FROM local_remembered_descriptions');
+      _ensureLogoutJournal();
+      final target = parkPendingForUser ?? eraseParkedForUser;
+      final dataOwner = activeTransactionOwner?.isNotEmpty == true
+          ? activeTransactionOwner
+          : _boundTransactionOwner();
+      final mayClearActive =
+          dataOwner == null || dataOwner == target || target == null;
+      if (mayClearActive && target != null) _parkPendingTransactions();
+      if (eraseParkedForUser != null) {
+        _db.execute('DELETE FROM $_logoutJournal WHERE user_id = ?', [
+          eraseParkedForUser,
+        ]);
+        _db.execute('DELETE FROM $_receiptNotices WHERE user_id = ?', [
+          eraseParkedForUser,
+        ]);
+      }
+      if (mayClearActive) _clearActiveFinancialData();
     });
     _notifyChanged();
+  }
+
+  /// Parks every unfinished operation whose payload names its owner, from any
+  /// feature, so an account change can neither send nor discard it.
+  void _parkPendingTransactions() {
+    final byOwner = <String, List<Map<String, Object?>>>{};
+    for (final row in _db.select(
+      'SELECT * FROM local_mutation_outbox WHERE status NOT IN (?, ?)',
+      [localMutationStatusSynced, localMutationStatusCancelled],
+    )) {
+      final payload = _tryDecodeJsonObject(row['payload_json'] as String);
+      if (payload == null) continue;
+      final owner = transactionMutationOwner(payload);
+      if (owner == null) continue;
+      byOwner.putIfAbsent(owner, () => []).add({
+        ...row,
+        if (row['status'] == localMutationStatusSyncing)
+          'status': localMutationStatusQueued,
+      });
+    }
+    for (final group in byOwner.entries) {
+      final owner = group.key;
+      final prior = _db.select(
+        'SELECT snapshot FROM $_logoutJournal WHERE user_id = ?',
+        [owner],
+      );
+      final snapshot = prior.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(prior.single['snapshot'] as String)
+                as Map<String, dynamic>;
+      for (final table in _logoutTables) {
+        final primaryKey = switch (table) {
+          'local_transactions' => 'id',
+          'local_transaction_tombstones' => 'transaction_id',
+          _ => 'client_mutation_id',
+        };
+        final rows = <Object?, Map>{
+          for (final row
+              in (snapshot[table] as List? ?? const []).whereType<Map>())
+            row[primaryKey]: row,
+        };
+        for (final mutation in group.value) {
+          final matches = table == 'local_mutation_outbox'
+              ? [mutation]
+              : _db.select(
+                  'SELECT * FROM $table WHERE client_mutation_id = ?',
+                  [mutation['client_mutation_id']],
+                );
+          for (final row in matches) {
+            rows[row[primaryKey]] = Map<String, Object?>.of(row);
+          }
+        }
+        snapshot[table] = rows.values.toList();
+      }
+      _db.execute('INSERT OR REPLACE INTO $_logoutJournal VALUES (?, ?)', [
+        owner,
+        jsonEncode(snapshot),
+      ]);
+    }
+  }
+
+  void _clearActiveFinancialData() {
+    _db.execute('DELETE FROM local_transactions');
+    _db.execute('DELETE FROM local_mutation_outbox');
+    _db.execute('DELETE FROM local_sync_cursors');
+    _db.execute('DELETE FROM monthly_summaries');
+    _db.execute('DELETE FROM category_monthly_summaries');
+    _db.execute('DELETE FROM wallet_balance_snapshots');
+    _db.execute('DELETE FROM local_transaction_tombstones');
+    _db.execute('DELETE FROM local_transaction_feed_cache');
+    _db.execute('DELETE FROM local_json_cache');
+    _db.execute('DELETE FROM local_category_remaps');
+    _db.execute('DELETE FROM local_category_preferences');
+    _db.execute('DELETE FROM local_remembered_descriptions');
   }
 
   Future<bool> isTransactionsFeedCacheComplete(
@@ -4824,23 +5156,11 @@ class MonekoDatabase {
      ))
   ''';
 
-  Future<List<LocalMutationOutboxData>> getSchedulableOutboxMutations() async {
-    final rows = _db.select(
-      '''
-      SELECT q.* FROM local_mutation_outbox AS q
-      WHERE q.status IN (?, ?, ?) AND $_hasResolvedCreate
-        AND $_hasSettledPreferenceTransaction
-        AND $_hasSettledEarlierTransactionUpdate
-      ORDER BY q.created_at, q.id
-    ''',
+  Future<List<LocalMutationOutboxData>> getSchedulableOutboxMutations() async =>
       [
-        localMutationStatusQueued,
-        localMutationStatusFailed,
-        localMutationStatusSyncing,
-      ],
-    );
-    return rows.map(_mutationFromRow).toList(growable: false);
-  }
+        for (final (mutation, ready) in _activeMutationsInServerOrder())
+          if (ready) mutation,
+      ];
 
   Future<LocalMutationOutboxData?> nextRetryableMutation(
     DateTime now, {
@@ -4848,28 +5168,84 @@ class MonekoDatabase {
   }) async {
     final effectiveNow = now.toUtc();
     _requeueExpiredSyncingMutations(effectiveNow);
+    for (final (mutation, ready) in _activeMutationsInServerOrder()) {
+      if (ready &&
+          mutation.status != localMutationStatusSyncing &&
+          (mutation.retryAfter == null ||
+              !mutation.retryAfter!.isAfter(effectiveNow)) &&
+          (accepts == null || accepts(mutation))) {
+        return mutation;
+      }
+    }
+    return null;
+  }
+
+  /// Active work in local order, flagged ready when the work it depends on has
+  /// settled and no older pending write targets the same item. A retried older
+  /// edit or category choice must never reach the server after a newer one.
+  List<(LocalMutationOutboxData, bool)> _activeMutationsInServerOrder() {
     final rows = _db.select(
       '''
-      SELECT q.* FROM local_mutation_outbox AS q
-      WHERE q.status IN (?, ?)
-        AND (q.retry_after IS NULL OR q.retry_after <= ?)
-        AND $_hasResolvedCreate
+      SELECT q.*, ($_hasResolvedCreate
         AND $_hasSettledPreferenceTransaction
-        AND $_hasSettledEarlierTransactionUpdate
+        AND $_hasSettledEarlierTransactionUpdate) AS dependencies_settled
+      FROM local_mutation_outbox AS q
+      WHERE q.status IN (?, ?, ?)
       ORDER BY q.created_at, q.id
-      ${accepts == null ? 'LIMIT 1' : ''}
       ''',
       [
         localMutationStatusQueued,
         localMutationStatusFailed,
-        _instant(effectiveNow),
+        localMutationStatusSyncing,
       ],
     );
-    for (final row in rows) {
-      final mutation = _mutationFromRow(row);
-      if (accepts == null || accepts(mutation)) return mutation;
+    final mutations = [for (final row in rows) _mutationFromRow(row)];
+    // Age per item follows insertion order (`id`). The text `created_at` can
+    // sort equal-millisecond writes out of order, and disagreeing with the
+    // id-ordered dependency checks would let two edits block each other.
+    final claimed = <String>{};
+    final waiting = <int>{};
+    for (final mutation in [...mutations]..sort((a, b) => a.id - b.id)) {
+      final keys = _serverOrderKeys(mutation);
+      if (keys.any(claimed.contains)) waiting.add(mutation.id);
+      claimed.addAll(keys);
     }
-    return null;
+    return [
+      for (final (index, mutation) in mutations.indexed)
+        (
+          mutation,
+          _rowInt(rows[index]['dependencies_settled']) == 1 &&
+              !waiting.contains(mutation.id),
+        ),
+    ];
+  }
+
+  Set<String> _serverOrderKeys(LocalMutationOutboxData mutation) {
+    if (mutation.entityType == localCategoryRuleEntityType ||
+        mutation.entityType == localCategoryPreferenceEntityType ||
+        mutation.entityType == localRememberedDescriptionEntityType) {
+      return {'${mutation.entityType}:${mutation.entityId}'};
+    }
+    if (mutation.entityType != 'transaction') return const {};
+    final payload = _tryDecodeJsonObject(mutation.payloadJson) ?? const {};
+    Iterable<String> ids(Object? value) => switch (value) {
+      final String text => text.split(','),
+      final List<dynamic> list => list.map((item) => '$item'),
+      _ => const <String>[],
+    };
+    final targets = switch (mutation.operation) {
+      'update_transaction' => [mutation.entityId, ...ids(payload['expenseId'])],
+      'delete_transaction' => [
+        ...ids(mutation.entityId),
+        ...ids(payload['expenseIds']),
+      ],
+      'batch_update_transaction' => ids(payload['transactionIds']),
+      _ => const <String>[],
+    };
+    return {
+      for (final id in targets)
+        if (id.trim().isNotEmpty) 'transaction:${id.trim()}',
+    };
   }
 
   void _requeueExpiredSyncingMutations(DateTime now) {
@@ -5687,6 +6063,36 @@ class MonekoDatabase {
     }
   }
 
+  /// A canonical copy of a create whose reply was never reconciled would sit
+  /// beside its local alias and count twice; the replay reconciles them.
+  bool _hasUnreconciledCreateFor(ExpenseEntry entry, String userId) {
+    final key = entry.idempotencyKey?.trim();
+    if (key == null || key.isEmpty) return false;
+    return _db
+        .select(
+          '''
+      SELECT 1 FROM local_mutation_outbox
+      WHERE entity_type = 'transaction' AND operation = 'create'
+        AND status IN (?, ?, ?) AND entity_id != ?
+        AND json_valid(payload_json)
+        AND json_extract(payload_json, '\$.requestBody.userId') = ?
+        AND (client_mutation_id = ?
+          OR json_extract(payload_json, '\$.requestBody.idempotencyKey') = ?)
+      LIMIT 1
+      ''',
+          [
+            localMutationStatusQueued,
+            localMutationStatusSyncing,
+            localMutationStatusFailed,
+            entry.id,
+            userId,
+            key,
+            key,
+          ],
+        )
+        .isNotEmpty;
+  }
+
   bool _upsertTransaction(
     ExpenseEntry entry, {
     required String syncStatus,
@@ -5706,7 +6112,8 @@ class MonekoDatabase {
     if (preserveLocalPending &&
         syncStatus == localSyncStatusSynced &&
         (_isLocalPendingTransaction(entry.id) ||
-            _hasActiveTransactionTombstone(entry.id))) {
+            _hasActiveTransactionTombstone(entry.id) ||
+            _hasUnreconciledCreateFor(entry, userId))) {
       return false;
     }
 
@@ -5891,6 +6298,13 @@ class MonekoDatabase {
         _db.select('SELECT changes() AS count').first['count'] == 0) {
       return false;
     }
+    // A confirmed receipt resolves the missing-attachment notice for good.
+    if (syncStatus == localSyncStatusSynced &&
+        entry.receiptImageUrl?.trim().isNotEmpty == true) {
+      _db.execute('DELETE FROM $_receiptNotices WHERE transaction_id = ?', [
+        entry.id,
+      ]);
+    }
     if (syncStatus == localSyncStatusSynced &&
         entry.id.startsWith('transfer:')) {
       // A wallet-scoped feed returns one direction. Both rows describe the same
@@ -6058,6 +6472,13 @@ class MonekoDatabase {
     required Map<String, dynamic> payload,
     DateTime? createdAt,
   }) {
+    final actor = activeTransactionOwner;
+    if (actor != null &&
+        entityType == 'transaction' &&
+        isManualTransactionOperation(operation, payload) &&
+        (actor.isEmpty || transactionMutationOwner(payload) != actor)) {
+      throw StateError('Transaction session changed before commit');
+    }
     final now = DateTime.now().toUtc();
     final created = createdAt ?? now;
     _db.execute(

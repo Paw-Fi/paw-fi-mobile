@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
-import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/income/domain/models/income_summary.dart';
@@ -16,10 +15,11 @@ import 'package:moneko/features/home/presentation/state/transactions_feed_provid
 
 /// Income list state provider
 final incomeListProvider =
-    StateNotifierProvider<IncomeListNotifier, AsyncValue<List<IncomeEntry>>>(
-        (ref) {
-  return IncomeListNotifier(ref);
-});
+    StateNotifierProvider<IncomeListNotifier, AsyncValue<List<IncomeEntry>>>((
+      ref,
+    ) {
+      return IncomeListNotifier(ref);
+    });
 
 Map<String, dynamic> buildIncomeListRequest({
   required String userId,
@@ -28,16 +28,15 @@ Map<String, dynamic> buildIncomeListRequest({
   DateTime? endDate,
   String? currency,
   String? householdId,
-}) =>
-    <String, dynamic>{
-      'userId': userId,
-      'limit': limit,
-      'excludeRecurring': true,
-      if (startDate != null) 'startDate': formatDateOnlyYmd(startDate),
-      if (endDate != null) 'endDate': formatDateOnlyYmd(endDate),
-      if (currency != null) 'currency': currency,
-      if (householdId != null) 'householdId': householdId,
-    };
+}) => <String, dynamic>{
+  'userId': userId,
+  'limit': limit,
+  'excludeRecurring': true,
+  if (startDate != null) 'startDate': formatDateOnlyYmd(startDate),
+  if (endDate != null) 'endDate': formatDateOnlyYmd(endDate),
+  if (currency != null) 'currency': currency,
+  if (householdId != null) 'householdId': householdId,
+};
 
 class IncomeListNotifier extends StateNotifier<AsyncValue<List<IncomeEntry>>> {
   final Ref ref;
@@ -111,10 +110,11 @@ class IncomeListNotifier extends StateNotifier<AsyncValue<List<IncomeEntry>>> {
 
 /// Income summary provider
 final incomeSummaryProvider =
-    StateNotifierProvider<IncomeSummaryNotifier, AsyncValue<IncomeSummary>>(
-        (ref) {
-  return IncomeSummaryNotifier(ref);
-});
+    StateNotifierProvider<IncomeSummaryNotifier, AsyncValue<IncomeSummary>>((
+      ref,
+    ) {
+      return IncomeSummaryNotifier(ref);
+    });
 
 class IncomeSummaryNotifier extends StateNotifier<AsyncValue<IncomeSummary>> {
   final Ref ref;
@@ -148,7 +148,8 @@ class IncomeSummaryNotifier extends StateNotifier<AsyncValue<IncomeSummary>> {
 
       if (response.data['success'] == true) {
         final summary = IncomeSummary.fromJson(
-            response.data['data'] as Map<String, dynamic>);
+          response.data['data'] as Map<String, dynamic>,
+        );
         state = AsyncValue.data(summary);
       } else {
         state = previous.hasValue
@@ -185,8 +186,8 @@ class IncomeSummaryNotifier extends StateNotifier<AsyncValue<IncomeSummary>> {
 /// Income save provider
 final incomeSaveProvider =
     StateNotifierProvider<IncomeSaveNotifier, AsyncValue<IncomeEntry?>>((ref) {
-  return IncomeSaveNotifier(ref);
-});
+      return IncomeSaveNotifier(ref);
+    });
 
 class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
   final Ref ref;
@@ -230,7 +231,8 @@ class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
     state = const AsyncValue.loading();
 
     try {
-      final isPortfolio = householdId != null &&
+      final isPortfolio =
+          householdId != null &&
           ref.read(householdScopeProvider).isPortfolioId(householdId);
       final accountingDate = DateTime(date.year, date.month, date.day);
       final now = DateTime.now();
@@ -292,9 +294,7 @@ class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
         requestBody['customSplits'] = {
           'splitType': splitTypeStr,
           'memberSplits': customSplits.map((split) {
-            final memberData = <String, dynamic>{
-              'userId': split.member.userId,
-            };
+            final memberData = <String, dynamic>{'userId': split.member.userId};
             switch (customSplitType) {
               case SplitType.amount:
                 memberData['amount'] = split.amount;
@@ -374,28 +374,13 @@ class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
         ),
         clientMutationId: mutationId,
         operation: 'create',
-        payload: {
-          'functionName': 'save-income',
-          'requestBody': requestBody,
-        },
+        payload: {'functionName': 'save-income', 'requestBody': requestBody},
       );
 
-      final currentIncome =
-          ref.read(incomeListProvider).valueOrNull ?? const <IncomeEntry>[];
-      ref.read(incomeListProvider.notifier).state = AsyncValue.data([
-        optimisticIncome,
-        ...currentIncome.where((entry) => entry.id != optimisticId),
-      ]);
-      _applyOptimisticIncomeSummary(optimisticIncome);
-      state = AsyncValue.data(optimisticIncome);
+      publishQueuedIncome(optimisticIncome);
       ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-      unawaited(_reconcileQueuedIncome(
-        database: database,
-        mutationId: mutationId,
-        userId: userId,
-        householdId: householdId,
-      ));
+      unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
       return optimisticIncome;
     } catch (e, st) {
       state = AsyncValue.error(e, st);
@@ -403,7 +388,19 @@ class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
     }
   }
 
-  void _applyOptimisticIncomeSummary(IncomeEntry income) {
+  /// Publish only after the transaction and its outbox item have committed.
+  void publishQueuedIncome(IncomeEntry optimisticIncome) {
+    final currentIncome =
+        ref.read(incomeListProvider).valueOrNull ?? const <IncomeEntry>[];
+    ref.read(incomeListProvider.notifier).state = AsyncValue.data([
+      optimisticIncome,
+      ...currentIncome.where((entry) => entry.id != optimisticIncome.id),
+    ]);
+    _applyOptimisticIncomeSummary(optimisticIncome);
+    state = AsyncValue.data(optimisticIncome);
+  }
+
+  void _applyOptimisticIncomeSummary(IncomeEntry income, {int direction = 1}) {
     final current = ref.read(incomeSummaryProvider).valueOrNull;
     if (current == null ||
         current.currency.toUpperCase() != income.currency.toUpperCase() ||
@@ -413,55 +410,52 @@ class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
     }
     ref.read(incomeSummaryProvider.notifier).state = AsyncValue.data(
       IncomeSummary(
-        totalIncome: current.totalIncome + income.amount,
+        totalIncome: current.totalIncome + direction * income.amount,
         mtdIncome: current.mtdIncome == null
             ? null
-            : current.mtdIncome! + income.amount,
+            : current.mtdIncome! + direction * income.amount,
         ytdIncome: current.ytdIncome == null
             ? null
-            : current.ytdIncome! + income.amount,
+            : current.ytdIncome! + direction * income.amount,
         currency: current.currency,
         categoryBreakdown: {
           ...current.categoryBreakdown,
           income.category:
-              (current.categoryBreakdown[income.category] ?? 0) + income.amount,
+              (current.categoryBreakdown[income.category] ?? 0) +
+              direction * income.amount,
         },
         currencyBreakdown: current.currencyBreakdown,
         memberBreakdown: current.memberBreakdown,
-        transactionCount: current.transactionCount + 1,
+        transactionCount: current.transactionCount + direction,
         period: current.period,
       ),
     );
   }
 
-  Future<void> _reconcileQueuedIncome({
-    required MonekoDatabase database,
-    required String mutationId,
-    required String userId,
-    required String? householdId,
-  }) async {
-    try {
-      await drainMobileOutbox(ref);
-      final mutations = await database.getOutboxMutations();
-      final matching = mutations.where(
-        (mutation) => mutation.clientMutationId == mutationId,
-      );
-      if (matching.isEmpty ||
-          !const {localMutationStatusSynced, localMutationStatusCancelled}
-              .contains(matching.single.status) ||
-          !mounted) {
-        return;
-      }
-      await ref
-          .read(incomeListProvider.notifier)
-          .refresh(userId, householdId: householdId);
-      if (!mounted) return;
-      await ref
-          .read(incomeSummaryProvider.notifier)
-          .refresh(userId, householdId: householdId);
-    } catch (_) {
-      // The outbox owns retry and terminal-error reporting.
+  /// Only replace the projected row owned by this create. Other offline
+  /// incomes must stay visible when one request succeeds or is rejected.
+  void reconcileQueuedIncome(String optimisticId, IncomeEntry? saved) {
+    final current = ref.read(incomeListProvider).valueOrNull;
+    final index =
+        current?.indexWhere((entry) => entry.id == optimisticId) ?? -1;
+    if (index < 0 || current == null) return;
+    final pending = current[index];
+    ref.read(incomeListProvider.notifier).state = AsyncValue.data([
+      for (final entry in current)
+        if (entry.id == optimisticId) ...[
+          if (saved != null) saved,
+        ] else if (entry.id != saved?.id)
+          entry,
+    ]);
+    if (saved == null ||
+        pending.amount != saved.amount ||
+        pending.category != saved.category ||
+        pending.currency != saved.currency ||
+        pending.date != saved.date) {
+      _applyOptimisticIncomeSummary(pending, direction: -1);
+      if (saved != null) _applyOptimisticIncomeSummary(saved);
     }
+    if (state.valueOrNull?.id == optimisticId) state = AsyncValue.data(saved);
   }
 
   /// Reset save state
@@ -473,8 +467,8 @@ class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
 /// Income acknowledgement provider
 final incomeAcknowledgeProvider =
     StateNotifierProvider<IncomeAcknowledgeNotifier, AsyncValue<bool>>((ref) {
-  return IncomeAcknowledgeNotifier(ref);
-});
+      return IncomeAcknowledgeNotifier(ref);
+    });
 
 class IncomeAcknowledgeNotifier extends StateNotifier<AsyncValue<bool>> {
   final Ref ref;
@@ -488,10 +482,7 @@ class IncomeAcknowledgeNotifier extends StateNotifier<AsyncValue<bool>> {
     try {
       final response = await supabase.functions.invoke(
         'acknowledge-income',
-        body: {
-          'userId': userId,
-          'incomeId': incomeId,
-        },
+        body: {'userId': userId, 'incomeId': incomeId},
       );
 
       if (response.data['success'] == true) {
@@ -510,8 +501,9 @@ class IncomeAcknowledgeNotifier extends StateNotifier<AsyncValue<bool>> {
             }
             return income;
           }).toList();
-          ref.read(incomeListProvider.notifier).state =
-              AsyncValue.data(updatedList);
+          ref.read(incomeListProvider.notifier).state = AsyncValue.data(
+            updatedList,
+          );
         }
 
         return true;
