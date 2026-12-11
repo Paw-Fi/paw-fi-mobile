@@ -169,6 +169,15 @@ void main() {
           ),
         ),
       );
+      results['search with no match, all time'] = await _distribution(
+        () => database.getTransactionsFeedPage(
+          const LocalTransactionsFeedQuery(
+            userId: _userId,
+            householdId: null,
+            searchQuery: 'zzz-nothing',
+          ),
+        ),
+      );
       results['read every row into memory'] = await _distribution(
         () => database.getTransactionsFeedItems(
           allTime.copyWith(pageSize: 500),
