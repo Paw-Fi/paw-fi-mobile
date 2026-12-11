@@ -35,15 +35,30 @@ extension PocketsV2L10nX on AppLocalizations {
   String get transactionPocketsNone => 'None';
   String pocketSaveRejectedMessage(String? code) => switch (code) {
     'POCKET_FEATURE_NOT_ACTIVE' =>
-      "Adding expenses to a Pocket isn't available in this Space yet, so the expense wasn't saved.",
+      "Not saved yet: Pockets aren't available in this Space right now.",
     'POCKET_CLIENT_UPGRADE_REQUIRED' =>
-      "Everyone in this Space needs the latest Moneko version to add expenses to a Pocket, so the expense wasn't saved.",
+      'Not saved yet: everyone in this Space needs the latest Moneko version.',
     'POCKET_NOT_FOUND' =>
-      "This Pocket doesn't exist for the expense's date, so the expense wasn't saved.",
+      "Not saved yet: this Pocket doesn't exist for the expense's date.",
     'POCKET_INELIGIBLE' =>
-      "This transaction can't be added to a Pocket, so it wasn't saved.",
-    _ => "The expense couldn't be added to the Pocket, so it wasn't saved.",
+      "Not saved yet: this transaction can't be added to a Pocket.",
+    _ => "Not saved yet: the expense couldn't be added to the Pocket.",
   };
+  String get pocketSaveReviewTitle => 'Not saved yet';
+  String pocketSaveReviewMessage(String? code) => switch (code) {
+    'POCKET_FEATURE_NOT_ACTIVE' =>
+      "Adding expenses to a Pocket isn't available in this Space right now. Save it without a Pocket, or try again later.",
+    'POCKET_CLIENT_UPGRADE_REQUIRED' =>
+      'Everyone in this Space needs the latest Moneko version to add expenses to a Pocket. Save it without a Pocket, or try again later.',
+    'POCKET_NOT_FOUND' =>
+      "This Pocket doesn't exist for the expense's date. Change the date or the Pocket, then save.",
+    'POCKET_INELIGIBLE' =>
+      "This transaction can't be added to a Pocket. Save it without a Pocket.",
+    _ =>
+      "The expense couldn't be added to the Pocket. Change the Pocket, or save it without one.",
+  };
+  String get pocketSaveReviewFix => 'Fix';
+  String get pocketSaveReviewDiscard => 'Discard';
   String get aiPocketOptional => 'Pocket (optional)';
   String get pocketExplicitOnlyHint =>
       'Counts only in the Pockets you choose here.';

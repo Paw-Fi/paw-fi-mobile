@@ -1884,18 +1884,18 @@ class _UnifiedTransactionSheetV2State
     setState(() => _selectedPocket = selected.id.isEmpty ? null : selected);
   }
 
-  /// The Pocket this save explicitly adds the expense to, if any.
-  String? _explicitPocketId() {
+  /// The Pocket this save explicitly (and exclusively) adds the expense to.
+  AiInputPocket? _explicitPocket() {
     final space = _entrySpace();
     final fixed = widget.pocketContext;
     if (fixed != null) {
       final fixedHouseholdId = fixed.accountType == ActiveWalletType.personal
           ? null
           : fixed.householdId;
-      return space.householdId == fixedHouseholdId ? fixed.pocket.id : null;
+      return space.householdId == fixedHouseholdId ? fixed.pocket : null;
     }
     final options = aiInputPocketOptions(ref, space, listen: false);
-    return options == null ? null : _currentPocket(options)?.id;
+    return options == null ? null : _currentPocket(options);
   }
 
   String? _resolveDefaultFinancialAccountId(List<WalletEntity> accounts) {
@@ -3670,8 +3670,9 @@ class _UnifiedTransactionSheetV2State
     required String? payerUserId,
     required String? localImagePath,
     required String categorySource,
-    String? pocketId,
+    AiInputPocket? pocket,
   }) async {
+    final pocketId = pocket?.id;
     File? queuedReceipt;
     try {
       final database = await container.read(localDatabaseProvider.future);
@@ -3750,6 +3751,8 @@ class _UnifiedTransactionSheetV2State
           'transaction': localEntry.toJson(),
           'functionName': expense.isIncome ? 'save-income' : 'save-expense',
           'requestBody': requestBody,
+          if (pocketId != null && !expense.isIncome && pocket != null)
+            'pocketSelection': pocket.toJson(),
           if (queuedReceipt != null)
             'localReceiptImagePath': queuedReceipt.path,
         },
@@ -3962,7 +3965,7 @@ class _UnifiedTransactionSheetV2State
           _localImagePath ??
           widget.localImagePath,
       categorySource: categorySource,
-      pocketId: expenseWithTime.isIncome ? null : _explicitPocketId(),
+      pocket: expenseWithTime.isIncome ? null : _explicitPocket(),
     );
     if (localEntry == null) {
       if (mounted) {

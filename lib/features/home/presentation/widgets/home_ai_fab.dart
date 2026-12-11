@@ -509,8 +509,9 @@ Future<void> _persistAiTransactions(
   AiInputCapture? capturedInput,
   String? captureDestinationKey,
   bool Function()? isCaptureActive,
-  String? pocketId,
+  AiInputPocket? pocket,
 }) async {
+  final pocketId = pocket?.id;
   if (transactions.isEmpty) return;
 
   final clientCreatedAtIso = DateTime.now().toUtc().toIso8601String();
@@ -1037,6 +1038,11 @@ Future<void> _persistAiTransactions(
               'transaction': entryForLocalQueue.toJson(),
               'functionName': prepared.functionName,
               'requestBody': prepared.individualRequestBody,
+              // The selection behind an explicit Pocket, so a draft held for
+              // review reopens in the same context (fixed or chosen).
+              if (pocket != null &&
+                  prepared.individualRequestBody['pocketId'] != null)
+                'pocketSelection': pocket.toJson(),
               if (shouldDeferForReceiptUpload &&
                   !prepared.item.transaction.isIncome)
                 'localReceiptImagePath': durableReceiptImagePath,
@@ -3374,10 +3380,10 @@ Future<void> _processExpense(
                     : destination.accountCurrency,
                 // A selected Pocket fixes the Space, so every destination of
                 // this capture is the Pocket's Space.
-                pocketId:
+                pocket:
                     (destination?.householdId ?? householdId) ==
                         inputTarget.householdId
-                    ? inputTarget.pocket?.id
+                    ? inputTarget.pocket
                     : null,
                 autoSplitContext: destination == null
                     ? defaultAutoSplitContext

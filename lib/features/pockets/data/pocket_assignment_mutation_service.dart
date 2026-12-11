@@ -86,17 +86,23 @@ Map<String, dynamic> buildPocketPolicyRestorePayload({
 
 /// Pending membership policies for [userId], oldest first: a queued keyed
 /// expense save with a Pocket is explicit-only from the moment it is queued;
-/// a queued restore makes an expense automatic again.
+/// a queued restore makes an expense automatic again. A save held for review
+/// (its Pocket could not accept it) stays explicit-only but has no pending
+/// inclusion: it counts in no Pocket until corrected.
 List<PocketMembershipPolicy> pendingPocketPoliciesFromOutbox(
   Iterable<LocalMutationOutboxData> mutations, {
   required String userId,
 }) {
   final result = <PocketMembershipPolicy>[];
   for (final mutation in mutations) {
-    if (!_pendingStatuses.contains(mutation.status)) continue;
+    final isCreate =
+        mutation.entityType == 'transaction' && mutation.operation == 'create';
+    if (!_pendingStatuses.contains(mutation.status) &&
+        !(isCreate && mutation.status == localMutationStatusNeedsReview)) {
+      continue;
+    }
     final payload = _decode(mutation.payloadJson);
-    if (mutation.entityType == 'transaction' &&
-        mutation.operation == 'create') {
+    if (isCreate) {
       final body = payload['requestBody'];
       if (payload['functionName'] != 'save-expense' ||
           body is! Map ||

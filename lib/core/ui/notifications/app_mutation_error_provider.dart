@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -5,6 +7,7 @@ import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart'
     show categoryLearningErrorFeature;
+import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
@@ -60,6 +63,24 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
       final notifier = ref.read(appMutationErrorProvider.notifier);
       if (next.feature == transactionSyncDelayedFeature) {
         AppToast.warning(context, l10n.transactionSyncDelayed);
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
+      if (next.feature == pocketSaveRejectedFeature) {
+        // Nothing was saved and nothing is lost: offer to fix it.
+        AppToast.action(
+          context,
+          l10n.pocketSaveRejectedMessage(next.code),
+          actionLabel: l10n.pocketSaveReviewFix,
+          type: AppToastType.warning,
+          duration: const Duration(seconds: 8),
+          onPressed: () => unawaited(
+            PocketSaveReviewSheet.showIfHeld(
+              context,
+              clientMutationId: next.id,
+            ),
+          ),
+        );
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }

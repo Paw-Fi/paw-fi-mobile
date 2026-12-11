@@ -3342,6 +3342,62 @@ class MonekoDatabase {
     ];
   }
 
+  /// Creates of [userId] held for review (an explicitly selected Pocket
+  /// could not accept them): the draft is kept until the user corrects and
+  /// retries it, or discards it.
+  Future<List<LocalMutationOutboxData>> getReviewedTransactionCreates(
+    String userId,
+  ) async {
+    final rows = _db.select(
+      '''
+      SELECT *
+      FROM local_mutation_outbox
+      WHERE entity_type = 'transaction'
+        AND operation = 'create'
+        AND status = ?
+      ORDER BY id
+    ''',
+      [localMutationStatusNeedsReview],
+    );
+    return [
+      for (final row in rows)
+        if (_tryDecodeJsonObject(row['payload_json'] as String)
+            case final payload?
+            when transactionMutationOwner(payload) == userId)
+          _mutationFromRow(row),
+    ];
+  }
+
+  /// Queues a corrected reviewed create again and shows the corrected entry
+  /// locally, together, only while the review still owns the slot.
+  Future<bool> requeueReviewedTransactionCreate({
+    required String clientMutationId,
+    required String expectedPayloadJson,
+    required Map<String, dynamic> payload,
+    required ExpenseEntry entry,
+  }) async {
+    var changed = false;
+    _runInTransaction(() {
+      _db.execute(
+        '''UPDATE local_mutation_outbox
+           SET payload_json = ?, status = ?, last_error = NULL, retry_after = NULL, updated_at = ?
+           WHERE client_mutation_id = ? AND payload_json = ? AND status = ?''',
+        [
+          jsonEncode(payload),
+          localMutationStatusQueued,
+          _instant(DateTime.now()),
+          clientMutationId,
+          expectedPayloadJson,
+          localMutationStatusNeedsReview,
+        ],
+      );
+      changed = _lastStatementChangedRow();
+      if (changed) _upsertTransaction(entry, syncStatus: localSyncStatusLocal);
+    });
+    if (changed) _notifyChanged();
+    return changed;
+  }
+
   Future<Set<String>> getPendingTransactionUpdateIds() async {
     final rows = _db.select(
       '''
