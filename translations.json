@@ -815,23 +815,6 @@
     "zh_TW": "",
     "vi": ""
   },
-  "aiDestinationConflictSpace": {
-    "en": "This will be saved in {selected}, but your input mentions {requested}. Where should it go?",
-    "de": "",
-    "es": "",
-    "fr": "",
-    "it": "",
-    "ja": "",
-    "ko": "",
-    "nl": "",
-    "ur": "",
-    "ru": "",
-    "th": "",
-    "uk": "",
-    "zh": "",
-    "zh_TW": "",
-    "vi": ""
-  },
   "aiDestinationConflictCurrency": {
     "en": "{wallet} can't hold {currency}. Save without a wallet?",
     "de": "",

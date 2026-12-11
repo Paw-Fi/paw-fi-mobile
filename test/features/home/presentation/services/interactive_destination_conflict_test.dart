@@ -139,11 +139,11 @@ void main() {
         'ignored', () {
       expect(
         resolvedAiDestination([
-          {'question': 'q1', 'answer': 'a', 'destination': '{"spaceId":"s1"}'},
+          {'question': 'q1', 'answer': 'a', 'destination': '{"walletId":"w1"}'},
           {'question': 'q2', 'answer': 'b', 'destination': 'not json'},
           {'question': 'q3', 'answer': 'c', 'destination': '{"walletId":null}'},
         ]),
-        {'spaceId': 's1', 'walletId': null},
+        {'walletId': null},
       );
       expect(
         resolvedAiDestination([
@@ -179,9 +179,10 @@ void main() {
     expect(wallet.question, contains('Cash'));
     expect(wallet.choices, ['Card', 'Cash', l10n.noWallet]);
 
-    final space = localizedAiQuestion(
-      context,
-      AiAnalysisQuestion.fromJson({
+    // Logging follows the Home Space: a Space is never a conflict, and a
+    // choice only ever carries the wallet.
+    expect(
+      () => AiAnalysisQuestion.fromJson({
         'question': 'Saved in Home, but the input mentions Trip.',
         'choices': ['Home', 'Cancel'],
         'allowCustomResponse': true,
@@ -198,11 +199,18 @@ void main() {
           ],
         },
       }),
+      throwsFormatException,
     );
-    expect(space.choices, ['Home', l10n.cancel]);
+    final scoped = walletConflict();
+    ((scoped['destinationConflict'] as Map)['choices'] as List)[0] = {
+      'label': 'Card',
+      'destination': {'spaceId': 'trip', 'walletId': 'card'},
+    };
     expect(
-      space.question,
-      isNot('Saved in Home, but the input mentions Trip.'),
+      AiAnalysisQuestion.fromJson(
+        scoped,
+      ).destinationConflict!.choices.first.destination,
+      {'walletId': 'card'},
     );
 
     final plain = AiAnalysisQuestion.fromJson({

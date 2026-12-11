@@ -2261,8 +2261,7 @@ Future<void> resumePendingAiInputs(
 }
 
 /// The question as shown: destination conflicts use the app's localized copy
-/// with the same choices in the same order (Space and wallet names are user
-/// data). Other questions are shown as the server phrased them.
+/// with the same choices in the same order (wallet names are user data). Other questions are shown as the server phrased them.
 @foundation.visibleForTesting
 AiAnalysisQuestion localizedAiQuestion(
   BuildContext context,
@@ -2275,7 +2274,6 @@ AiAnalysisQuestion localizedAiQuestion(
   final requested = conflict.requestedLabel ?? '';
   final text = switch (conflict.kind) {
     'wallet' => l10n.aiDestinationConflictWallet(selected, requested),
-    'space' => l10n.aiDestinationConflictSpace(selected, requested),
     'currency' => l10n.aiDestinationConflictCurrency(
       selected,
       conflict.currency ?? '',
@@ -2286,9 +2284,7 @@ AiAnalysisQuestion localizedAiQuestion(
     for (final choice in conflict.choices)
       switch (choice.destination) {
         null => l10n.cancel,
-        final destination
-            when !destination.containsKey('spaceId') &&
-                destination['walletId'] == null =>
+        final destination when destination['walletId'] == null =>
           conflict.kind == 'wallet' ? l10n.noWallet : l10n.aiSaveWithoutWallet,
         _ => choice.label,
       },

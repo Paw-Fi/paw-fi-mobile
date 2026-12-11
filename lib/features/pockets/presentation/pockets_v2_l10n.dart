@@ -69,8 +69,6 @@ extension PocketsV2L10nX on AppLocalizations {
   String get aiPocketNone => 'No Pocket';
   String aiDestinationConflictWallet(String selected, String requested) =>
       'You selected $selected, but your input mentions $requested. Which wallet should this use?';
-  String aiDestinationConflictSpace(String selected, String requested) =>
-      'This will be saved in $selected, but your input mentions $requested. Where should it go?';
   String aiDestinationConflictCurrency(String wallet, String currency) =>
       "$wallet can't hold $currency. Save without a wallet?";
   String get aiDestinationConflictUnavailable =>

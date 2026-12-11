@@ -361,7 +361,7 @@ class AiDestinationChoice {
 
   final String label;
 
-  /// `spaceId` and/or `walletId` (null wallet means none); null cancels.
+  /// The `walletId` to use (null means no wallet); null cancels.
   final Map<String, dynamic>? destination;
 }
 
@@ -387,8 +387,8 @@ class AiDestinationConflict {
   static AiDestinationConflict? fromJson(Object? value) {
     if (value == null) return null;
     if (value is! Map ||
-        !const {'space', 'wallet', 'currency', 'unavailable'}
-            .contains(value['kind']) ||
+        // The Space is never in question: logging follows the Home Space.
+        !const {'wallet', 'currency', 'unavailable'}.contains(value['kind']) ||
         value['choices'] is! List) {
       throw const FormatException('Invalid destination conflict');
     }
@@ -400,19 +400,16 @@ class AiDestinationConflict {
       final destination = raw['destination'];
       if (destination != null &&
           (destination is! Map ||
-              (destination['spaceId'] != null &&
-                  destination['spaceId'] is! String) ||
+              !destination.containsKey('walletId') ||
               (destination['walletId'] != null &&
-                  destination['walletId'] is! String) ||
-              (!destination.containsKey('spaceId') &&
-                  !destination.containsKey('walletId')))) {
+                  destination['walletId'] is! String))) {
         throw const FormatException('Invalid destination choice');
       }
       choices.add(AiDestinationChoice(
         label: (raw['label'] as String).trim(),
         destination: destination == null
             ? null
-            : Map<String, dynamic>.from(destination as Map),
+            : {'walletId': (destination as Map)['walletId']},
       ));
     }
     return AiDestinationConflict(
