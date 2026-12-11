@@ -216,8 +216,8 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
         );
       }
     },
-    onMutationCancelled: (mutation, _) =>
-        _handleCancelledMobileMutation(ref, database, mutation),
+    onMutationCancelled: (mutation, error) =>
+        _handleCancelledMobileMutation(ref, database, mutation, error: error),
     onMutationNeedsReview: (mutation, _) async {
       if (mutation.entityType != 'pockets_month' &&
           mutation.entityType != 'pocket_category') {
@@ -1101,8 +1101,9 @@ Future<void> _reconcileSyncedWalletMutation(
 Future<void> _handleCancelledMobileMutation(
   Ref ref,
   MonekoDatabase database,
-  LocalMutationOutboxData mutation,
-) async {
+  LocalMutationOutboxData mutation, {
+  Object? error,
+}) async {
   if (isCategoryLearningMutation(mutation)) {
     await handleCancelledCategoryLearningMutation(ref, database, mutation);
     return;
@@ -1213,13 +1214,25 @@ Future<void> _handleCancelledMobileMutation(
       ref.invalidate(recurringTransactionsProvider);
     }
     _publishRecurringMutationSurfaces(ref);
+    final pocketRejection =
+        error is NonRetryableLocalMutationException &&
+            isPocketSaveRejectionCode(error.message)
+        ? error.message
+        : null;
+    if (pocketRejection != null) {
+      ref.read(pocketsRefreshSignalProvider.notifier).state += 1;
+    }
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: mutation.clientMutationId,
-      feature: switch (mutation.operation) {
-        'update_transaction' => transactionEditErrorFeature,
-        final operation when operation.contains('recurring') => 'recurring',
-        _ => 'transaction',
-      },
+      feature: pocketRejection != null
+          ? pocketSaveRejectedFeature
+          : switch (mutation.operation) {
+              'update_transaction' => transactionEditErrorFeature,
+              final operation when operation.contains('recurring') =>
+                'recurring',
+              _ => 'transaction',
+            },
+      code: pocketRejection,
     );
     return;
   }
@@ -1445,7 +1458,9 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     if ((isAiCapture || isKeyedCreate) &&
         isTerminalTransactionSaveRejection(error.status, details)) {
       throw NonRetryableLocalMutationException(
-        details?['error']?.toString() ?? '$functionName failed',
+        isPocketSaveRejectionCode(code)
+            ? code
+            : details?['error']?.toString() ?? '$functionName failed',
       );
     }
     if (functionName == 'update-expense' &&
@@ -1606,6 +1621,9 @@ bool isTerminalTransactionSaveRejection(
   if (body?['success'] != false) return false;
   return switch (body?['code']) {
     'VALIDATION_ERROR' => status == 400 || status == 409 || status == 422,
+    // An explicitly selected Pocket could not accept the expense; nothing
+    // was saved (the database rolled the whole save back).
+    final String code when isPocketSaveRejectionCode(code) => status == 409,
     'UNAUTHORIZED' => status == 403,
     'TRANSACTION_DELETED' => status == 410,
     // Historical ambiguous keys and unknown gateway errors are not evidence

@@ -117,19 +117,34 @@ Future<Map<String, dynamic>?> runInteractiveAiAnalysis({
         if (normalized.isEmpty || normalized.length > 4000) {
           throw const FormatException('Invalid clarification answer');
         }
-        answers
-            .add({'question': pendingQuestion.question, 'answer': normalized});
+        // A destination conflict answer carries the exact destination the
+        // server offered for that choice; it survives restarts with the
+        // answer and is sent back as structured data, never as text.
+        final destination = pendingQuestion.destinationConflict
+            ?.choiceFor(normalized)
+            ?.destination;
+        answers.add({
+          'question': pendingQuestion.question,
+          'answer': normalized,
+          if (destination != null) 'destination': jsonEncode(destination),
+        });
         pendingQuestion = null;
         pendingClockIssue = null;
         await persist();
         if (!isActive()) return null;
         continue;
       }
+      final resolvedDestination = resolvedAiDestination(answers);
       response = await invoke({
         ...body,
         'interactive': {
           'version': 1,
-          'answers': List.of(answers),
+          'answers': [
+            for (final answer in answers)
+              {'question': answer['question'], 'answer': answer['answer']},
+          ],
+          if (resolvedDestination != null)
+            'resolvedDestination': resolvedDestination,
           if (pendingClockIssue != null)
             'clientIssue': pendingClockIssue.toJson()
         },
@@ -321,11 +336,123 @@ void _validateVerifiedSplit(Object? value, num total) {
   }
 }
 
+/// The destination chosen across destination-conflict answers, later
+/// answers overriding earlier ones; null when none was asked.
+Map<String, dynamic>? resolvedAiDestination(
+  List<Map<String, String>> answers,
+) {
+  final resolved = <String, dynamic>{};
+  for (final answer in answers) {
+    final raw = answer['destination'];
+    if (raw == null) continue;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) resolved.addAll(Map<String, dynamic>.from(decoded));
+    } catch (_) {
+      continue;
+    }
+  }
+  return resolved.isEmpty ? null : resolved;
+}
+
+/// One server-built choice of a destination conflict.
+class AiDestinationChoice {
+  const AiDestinationChoice({required this.label, required this.destination});
+
+  final String label;
+
+  /// `spaceId` and/or `walletId` (null wallet means none); null cancels.
+  final Map<String, dynamic>? destination;
+}
+
+/// A genuine conflict between an app selection and an explicit instruction
+/// in the input. The app shows its own localized copy for it.
+class AiDestinationConflict {
+  const AiDestinationConflict({
+    required this.kind,
+    required this.choices,
+    required this.json,
+    this.currency,
+    this.selectedLabel,
+    this.requestedLabel,
+  });
+
+  final String kind;
+  final List<AiDestinationChoice> choices;
+  final String? currency;
+  final String? selectedLabel;
+  final String? requestedLabel;
+  final Map<String, dynamic> json;
+
+  static AiDestinationConflict? fromJson(Object? value) {
+    if (value == null) return null;
+    if (value is! Map ||
+        !const {'space', 'wallet', 'currency', 'unavailable'}
+            .contains(value['kind']) ||
+        value['choices'] is! List) {
+      throw const FormatException('Invalid destination conflict');
+    }
+    final choices = <AiDestinationChoice>[];
+    for (final raw in value['choices'] as List) {
+      if (raw is! Map || raw['label'] is! String) {
+        throw const FormatException('Invalid destination choice');
+      }
+      final destination = raw['destination'];
+      if (destination != null &&
+          (destination is! Map ||
+              (destination['spaceId'] != null &&
+                  destination['spaceId'] is! String) ||
+              (destination['walletId'] != null &&
+                  destination['walletId'] is! String) ||
+              (!destination.containsKey('spaceId') &&
+                  !destination.containsKey('walletId')))) {
+        throw const FormatException('Invalid destination choice');
+      }
+      choices.add(AiDestinationChoice(
+        label: (raw['label'] as String).trim(),
+        destination: destination == null
+            ? null
+            : Map<String, dynamic>.from(destination as Map),
+      ));
+    }
+    return AiDestinationConflict(
+      kind: value['kind'] as String,
+      choices: choices,
+      json: Map<String, dynamic>.from(value),
+      currency: value['currency'] as String?,
+      selectedLabel: value['selectedLabel'] as String?,
+      requestedLabel: value['requestedLabel'] as String?,
+    );
+  }
+
+  AiDestinationChoice? choiceFor(String answer) {
+    for (final choice in choices) {
+      if (choice.label == answer.trim()) return choice;
+    }
+    return null;
+  }
+}
+
 class AiAnalysisQuestion {
-  const AiAnalysisQuestion({required this.question, required this.choices});
+  const AiAnalysisQuestion({
+    required this.question,
+    required this.choices,
+    this.destinationConflict,
+  });
 
   final String question;
   final List<String> choices;
+
+  /// Present when the server asks the user to settle a destination conflict.
+  final AiDestinationConflict? destinationConflict;
+
+  Map<String, dynamic> toJson() => {
+    'question': question,
+    'choices': choices,
+    'allowCustomResponse': true,
+    if (destinationConflict != null)
+      'destinationConflict': destinationConflict!.json,
+  };
 
   factory AiAnalysisQuestion.fromJson(Object? value) {
     if (value is! Map ||
@@ -351,7 +478,22 @@ class AiAnalysisQuestion {
     if (choices.toSet().length != choices.length) {
       throw const FormatException('Duplicate clarification choices');
     }
-    return AiAnalysisQuestion(question: question, choices: choices);
+    final conflict = AiDestinationConflict.fromJson(
+      value['destinationConflict'],
+    );
+    if (conflict != null &&
+        (conflict.choices.length != choices.length ||
+            [
+              for (var i = 0; i < choices.length; i++)
+                conflict.choices[i].label == choices[i],
+            ].contains(false))) {
+      throw const FormatException('Destination choices do not match');
+    }
+    return AiAnalysisQuestion(
+      question: question,
+      choices: choices,
+      destinationConflict: conflict,
+    );
   }
 }
 

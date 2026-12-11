@@ -65,10 +65,14 @@ List<PocketAssignment> pendingPocketAssignmentsFromOutbox(
 }) {
   final result = <PocketAssignment>[];
   for (final mutation in mutations) {
-    if (mutation.operation != pocketAssignmentOperation ||
-        !_pendingStatuses.contains(mutation.status)) {
+    if (!_pendingStatuses.contains(mutation.status)) continue;
+    if (mutation.entityType == 'transaction' &&
+        mutation.operation == 'create') {
+      final pending = _pendingCreateInclusion(mutation, userId: userId);
+      if (pending != null) result.add(pending);
       continue;
     }
+    if (mutation.operation != pocketAssignmentOperation) continue;
     final payload = _decode(mutation.payloadJson);
     if (payload['userId'] != userId) continue;
     final state = parsePocketAssignmentState(payload['state']);
@@ -156,6 +160,25 @@ Future<void> dispatchPocketAssignmentRequest(
     throw const DeferredLocalMutationException();
   }
   throw NonRetryableLocalMutationException('POCKET_ASSIGNMENT_$code');
+}
+
+/// The explicit inclusion requested by a queued keyed expense create.
+PocketAssignment? _pendingCreateInclusion(
+  LocalMutationOutboxData mutation, {
+  required String userId,
+}) {
+  final payload = _decode(mutation.payloadJson);
+  if (payload['functionName'] != 'save-expense') return null;
+  final body = payload['requestBody'];
+  if (body is! Map || body['userId'] != userId) return null;
+  final pocketId = body['pocketId']?.toString().trim();
+  if (pocketId == null || pocketId.isEmpty) return null;
+  return PocketAssignment(
+    expenseId: mutation.entityId,
+    pocketId: pocketId,
+    state: PocketAssignmentState.include,
+    isPending: true,
+  );
 }
 
 Map<String, dynamic> _decode(String payloadJson) {

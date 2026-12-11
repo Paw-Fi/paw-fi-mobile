@@ -33,6 +33,29 @@ extension PocketsV2L10nX on AppLocalizations {
   String get pocketAddToPocket => 'Add to a Pocket';
   String pocketAddedToPocket(String pocket) => 'Added to $pocket';
   String get transactionPocketsNone => 'None';
+  String pocketSaveRejectedMessage(String? code) => switch (code) {
+    'POCKET_FEATURE_NOT_ACTIVE' =>
+      "Adding expenses to a Pocket isn't available in this Space yet, so the expense wasn't saved.",
+    'POCKET_CLIENT_UPGRADE_REQUIRED' =>
+      "Everyone in this Space needs the latest Moneko version to add expenses to a Pocket, so the expense wasn't saved.",
+    'POCKET_NOT_FOUND' =>
+      "This Pocket doesn't exist for the expense's date, so the expense wasn't saved.",
+    'POCKET_INELIGIBLE' =>
+      "This transaction can't be added to a Pocket, so it wasn't saved.",
+    _ => "The expense couldn't be added to the Pocket, so it wasn't saved.",
+  };
+  String aiPocketOptional() => 'Pocket (optional)';
+  String get aiPocketNone => 'No Pocket';
+  String aiAddingToPocket(String pocket) => 'Adding to $pocket';
+  String aiDestinationConflictWallet(String selected, String requested) =>
+      'You selected $selected, but your input mentions $requested. Which wallet should this use?';
+  String aiDestinationConflictSpace(String selected, String requested) =>
+      'This will be saved in $selected, but your input mentions $requested. Where should it go?';
+  String aiDestinationConflictCurrency(String wallet, String currency) =>
+      "$wallet can't hold $currency. Save without a wallet?";
+  String get aiDestinationConflictUnavailable =>
+      'The selected wallet is no longer available. Save without a wallet?';
+  String get aiSaveWithoutWallet => 'Save without a wallet';
   String get transactionPocketsUnavailable => 'No Pockets for this currency';
 }
 

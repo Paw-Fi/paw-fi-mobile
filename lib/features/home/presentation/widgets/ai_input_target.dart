@@ -34,6 +34,61 @@ String aiInputTargetWalletPreferenceKey({
   return '$aiInputTargetWalletPreferencePrefix.$scope.${currency.trim().toUpperCase()}';
 }
 
+/// A Pocket the logged expenses are explicitly added to (stable Pocket id,
+/// `rollover_group_id`). Never matched by name.
+class AiInputPocket {
+  const AiInputPocket({
+    required this.id,
+    required this.name,
+    this.icon,
+    this.color,
+    this.isFixed = false,
+  });
+
+  final String id;
+  final String name;
+  final String? icon;
+  final String? color;
+
+  /// Opened from the Pocket itself: shown, but not changeable.
+  final bool isFixed;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    if (icon != null) 'icon': icon,
+    if (color != null) 'color': color,
+    'isFixed': isFixed,
+  };
+
+  static AiInputPocket? fromJson(Object? value) {
+    if (value is! Map) return null;
+    final id = value['id'];
+    final name = value['name'];
+    if (id is! String || id.trim().isEmpty || name is! String) return null;
+    return AiInputPocket(
+      id: id.trim(),
+      name: name,
+      icon: value['icon'] as String?,
+      color: value['color'] as String?,
+      isFixed: value['isFixed'] == true,
+    );
+  }
+}
+
+/// Logging started from one Pocket: its Space and the Pocket are fixed.
+class AiInputPocketContext {
+  const AiInputPocketContext({
+    required this.pocket,
+    required this.accountType,
+    required this.householdId,
+  });
+
+  final AiInputPocket pocket;
+  final ActiveWalletType accountType;
+  final String? householdId;
+}
+
 class AiInputTarget {
   const AiInputTarget({
     required this.accountType,
@@ -42,6 +97,9 @@ class AiInputTarget {
     required this.accountId,
     required this.accountCurrency,
     this.spaceLabel,
+    this.isWalletExplicit = false,
+    this.isSpaceLocked = false,
+    this.pocket,
   });
 
   final ActiveWalletType accountType;
@@ -50,6 +108,60 @@ class AiInputTarget {
   final String? accountId;
   final String? accountCurrency;
   final String? spaceLabel;
+
+  /// The user picked [accountId] in this logging session; a prefilled
+  /// remembered or default wallet stays an omission default.
+  final bool isWalletExplicit;
+
+  /// The Space is authoritative (Home header or the Pocket's Space). False
+  /// only for captures saved before this existed, which keep omission
+  /// defaults.
+  final bool isSpaceLocked;
+
+  /// Explicit Pocket for every eligible expense; null keeps automatic
+  /// category membership only.
+  final AiInputPocket? pocket;
+
+  /// `destinationPolicy` for analyze-expense, or null to keep the previous
+  /// omission-default behaviour.
+  Map<String, dynamic>? get destinationPolicy => isSpaceLocked
+      ? {
+          'version': 1,
+          'spaceLocked': true,
+          'walletLocked': isWalletExplicit && accountId != null,
+          'pocketLocked': pocket != null,
+        }
+      : null;
+
+  /// Immutable selection context persisted with a capture.
+  Map<String, dynamic> toCaptureJson() => {
+    'accountType': aiInputTargetAccountTypeToStorage(accountType),
+    'householdId': householdId,
+    'isPortfolio': isPortfolio,
+    'accountId': accountId,
+    'accountCurrency': accountCurrency,
+    'spaceLabel': spaceLabel,
+    if (isSpaceLocked) 'spaceLocked': true,
+    if (isWalletExplicit) 'walletExplicit': true,
+    if (pocket != null) 'pocket': pocket!.toJson(),
+  };
+
+  factory AiInputTarget.fromCaptureJson(Map<String, dynamic> target) =>
+      AiInputTarget(
+        accountType:
+            aiInputTargetAccountTypeFromStorage(
+              target['accountType'] as String?,
+            ) ??
+            ActiveWalletType.personal,
+        householdId: target['householdId'] as String?,
+        isPortfolio: target['isPortfolio'] == true,
+        accountId: target['accountId'] as String?,
+        accountCurrency: target['accountCurrency'] as String?,
+        spaceLabel: target['spaceLabel'] as String?,
+        isSpaceLocked: target['spaceLocked'] == true,
+        isWalletExplicit: target['walletExplicit'] == true,
+        pocket: AiInputPocket.fromJson(target['pocket']),
+      );
 }
 
 class AiInputTargetSelection {
@@ -81,28 +193,14 @@ AiInputTargetSelection resolveInitialAiInputTargetSelection(
     );
   }
 
+  // The Home header's Space is authoritative for every FAB submission.
   final scope = ref.read(householdScopeProvider);
-  final prefs = ref.read(sharedPreferencesProvider);
-  final savedType = aiInputTargetAccountTypeFromStorage(
-    prefs.getString(aiInputTargetSpaceTypePreferenceKey),
-  );
-  var accountType = savedType ?? scope.activeAccountType;
-  var householdId = accountType == ActiveWalletType.personal
-      ? null
-      : savedType == null
-          ? scope.activeAccountHouseholdId
-          : prefs.getString(aiInputTargetSpaceHouseholdPreferenceKey);
-  if (accountType != ActiveWalletType.personal &&
-      (householdId == null || householdId.isEmpty)) {
-    accountType = scope.activeAccountType;
-    householdId = accountType == ActiveWalletType.personal
-        ? null
-        : scope.activeAccountHouseholdId;
-  }
-
+  final accountType = scope.activeAccountType;
   return AiInputTargetSelection(
     accountType: accountType,
-    householdId: householdId,
+    householdId: accountType == ActiveWalletType.personal
+        ? null
+        : scope.activeAccountHouseholdId,
     walletId: null,
     hasManuallySelectedWallet: false,
   );
@@ -173,6 +271,8 @@ AiInputTarget buildAiInputTargetFromSelection(
   required List<Household> households,
   required List<WalletEntity> wallets,
   String? spaceLabel,
+  bool hasManuallySelectedWallet = false,
+  AiInputPocket? pocket,
 }) {
   final targetHouseholdId =
       accountType == ActiveWalletType.personal ? null : householdId;
@@ -197,11 +297,33 @@ AiInputTarget buildAiInputTargetFromSelection(
     accountId: walletId,
     accountCurrency: selectedWallet?.currency.trim().toUpperCase(),
     spaceLabel: spaceLabel,
+    isSpaceLocked: true,
+    isWalletExplicit:
+        hasManuallySelectedWallet &&
+        walletId != null &&
+        walletId == selectedWalletId,
+    pocket: pocket,
   );
 }
 
-AiInputTarget resolveDefaultAiInputTarget(WidgetRef ref) {
-  final selection = resolveInitialAiInputTargetSelection(ref);
+/// Target for FAB paths without a selection surface (gallery, files, hold to
+/// record, shared files): the Home Space, or the Pocket's Space and the
+/// Pocket when started from a Pocket, with the default wallet.
+AiInputTarget resolveDefaultAiInputTarget(
+  WidgetRef ref, {
+  AiInputPocketContext? pocketContext,
+}) {
+  final initial = resolveInitialAiInputTargetSelection(ref);
+  final selection = pocketContext == null
+      ? initial
+      : AiInputTargetSelection(
+          accountType: pocketContext.accountType,
+          householdId: pocketContext.accountType == ActiveWalletType.personal
+              ? null
+              : pocketContext.householdId,
+          walletId: null,
+          hasManuallySelectedWallet: false,
+        );
   final targetHouseholdId = selection.accountType == ActiveWalletType.personal
       ? null
       : selection.householdId;
@@ -223,5 +345,6 @@ AiInputTarget resolveDefaultAiInputTarget(WidgetRef ref) {
     selectedWalletId: selection.walletId,
     households: households,
     wallets: wallets,
+    pocket: pocketContext?.pocket,
   );
 }

@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:crypto/crypto.dart';
+import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -508,6 +509,7 @@ Future<void> _persistAiTransactions(
   AiInputCapture? capturedInput,
   String? captureDestinationKey,
   bool Function()? isCaptureActive,
+  String? pocketId,
 }) async {
   if (transactions.isEmpty) return;
 
@@ -971,6 +973,11 @@ Future<void> _persistAiTransactions(
             'customSplits': effectiveCustomSplits,
           // Income ownerType/privacyScope use backend defaults.
         };
+        // Explicit Pocket: saved with the expense in one transaction, or not
+        // at all. Income and recurring templates are never Pocket members.
+        final explicitPocketId = pocketId != null && !isIncome && !isRecurring
+            ? pocketId
+            : null;
 
         return _AiPreparedMutation(
           item: item,
@@ -979,6 +986,7 @@ Future<void> _persistAiTransactions(
           individualRequestBody: <String, dynamic>{
             'userId': userId,
             ...commonRequestBody,
+            if (explicitPocketId != null) 'pocketId': explicitPocketId,
             if (householdId != null && householdId.isNotEmpty)
               'householdId': householdId,
             if (householdId != null && householdId.isNotEmpty)
@@ -1085,6 +1093,17 @@ Future<void> _persistAiTransactions(
       container,
       maxMutations: max(20, preparedMutations.length),
     );
+    return;
+  }
+
+  // The batch endpoint has no Pocket inclusion; keyed outbox saves do.
+  if (pocketId != null) {
+    if (queuedLocally) {
+      scheduleMobileOutboxDrain(
+        container,
+        maxMutations: max(20, preparedMutations.length),
+      );
+    }
     return;
   }
 
@@ -2196,18 +2215,7 @@ Future<void> resumePendingAiInputs(
     await _processExpense(
       context,
       ref,
-      inputTarget: AiInputTarget(
-        accountType:
-            aiInputTargetAccountTypeFromStorage(
-              target['accountType'] as String?,
-            ) ??
-            ActiveWalletType.personal,
-        householdId: target['householdId'] as String?,
-        isPortfolio: target['isPortfolio'] == true,
-        accountId: target['accountId'] as String?,
-        accountCurrency: target['accountCurrency'] as String?,
-        spaceLabel: target['spaceLabel'] as String?,
-      ),
+      inputTarget: AiInputTarget.fromCaptureJson(target),
       pendingCapture: capture,
       allowAttentionModal: interactive,
       isOnboarding: capture.payload['isOnboarding'] == true,
@@ -2219,6 +2227,47 @@ Future<void> resumePendingAiInputs(
       container.read(aiInputOpenRequestProvider.notifier).state = null;
     }
   }
+}
+
+/// The question as shown: destination conflicts use the app's localized copy
+/// with the same choices in the same order (Space and wallet names are user
+/// data). Other questions are shown as the server phrased them.
+@foundation.visibleForTesting
+AiAnalysisQuestion localizedAiQuestion(
+  BuildContext context,
+  AiAnalysisQuestion question,
+) {
+  final conflict = question.destinationConflict;
+  if (conflict == null) return question;
+  final l10n = context.l10n;
+  final selected = conflict.selectedLabel ?? '';
+  final requested = conflict.requestedLabel ?? '';
+  final text = switch (conflict.kind) {
+    'wallet' => l10n.aiDestinationConflictWallet(selected, requested),
+    'space' => l10n.aiDestinationConflictSpace(selected, requested),
+    'currency' => l10n.aiDestinationConflictCurrency(
+      selected,
+      conflict.currency ?? '',
+    ),
+    _ => l10n.aiDestinationConflictUnavailable,
+  };
+  final labels = [
+    for (final choice in conflict.choices)
+      switch (choice.destination) {
+        null => l10n.cancel,
+        final destination
+            when !destination.containsKey('spaceId') &&
+                destination['walletId'] == null =>
+          conflict.kind == 'wallet' ? l10n.noWallet : l10n.aiSaveWithoutWallet,
+        _ => choice.label,
+      },
+  ];
+  if (labels.toSet().length != labels.length) return question;
+  return AiAnalysisQuestion(
+    question: text,
+    choices: labels,
+    destinationConflict: conflict,
+  );
 }
 
 Future<void> _processExpense(
@@ -2595,6 +2644,8 @@ Future<void> _processExpense(
         'language': languageTag,
         'typeHint': 'mixed',
         'accountId': inputTarget.accountId,
+        if (inputTarget.destinationPolicy != null)
+          'destinationPolicy': inputTarget.destinationPolicy,
         if (!preview.isActive)
           'captureContext': {
             'version': 1,
@@ -2675,16 +2726,7 @@ Future<void> _processExpense(
       capture ??= await captureRepository!.capture(
         userId: user.uid,
         body: analysisRequestBody,
-        target: {
-          'accountType': aiInputTargetAccountTypeToStorage(
-            inputTarget.accountType,
-          ),
-          'householdId': householdId,
-          'isPortfolio': isPortfolio,
-          'accountId': inputTarget.accountId,
-          'accountCurrency': inputTarget.accountCurrency,
-          'spaceLabel': inputTarget.spaceLabel,
-        },
+        target: inputTarget.toCaptureJson(),
         preferredTimezone: preferredTimezone,
         capturedAt: capturedAt,
         isOnboarding: isOnboarding,
@@ -2780,13 +2822,7 @@ Future<void> _processExpense(
           if (!ownsCapture()) throw StateError('AI capture owner changed');
           capture = await captureRepository!.checkpoint(capture!, {
             'answers': answers,
-            'question': question == null
-                ? null
-                : {
-                    'question': question.question,
-                    'choices': question.choices,
-                    'allowCustomResponse': true,
-                  },
+            'question': question?.toJson(),
             'clockIssue': clockIssue?.toJson(),
           });
         },
@@ -2822,17 +2858,35 @@ Future<void> _processExpense(
           if (!isOnboarding && !allowAttentionModal) return null;
           if (inputExit != null) await inputExit;
           if (!context.mounted || !isActive() || !canPresent()) return null;
-          final result = await showAiCorrectionSheet(context, question);
+          final display = localizedAiQuestion(context, question);
+          final result = await showAiCorrectionSheet(context, display);
           if (!ownsCapture()) return null;
-          if (result?.isCancelled == true && capture != null) {
+          var answer = result?.answer;
+          var cancelled = result?.isCancelled == true;
+          // A destination conflict choice maps back to the server's choice by
+          // position; its "Cancel" cancels the capture like the sheet's own.
+          final conflict = question.destinationConflict;
+          if (conflict != null && answer != null) {
+            final index = display.choices.indexOf(answer.trim());
+            if (index >= 0) {
+              final choice = conflict.choices[index];
+              if (choice.destination == null) {
+                cancelled = true;
+                answer = null;
+              } else {
+                answer = choice.label;
+              }
+            }
+          }
+          if (cancelled && capture != null) {
             await captureRepository!.cancel(capture!);
             await executionOwner?.revoke();
             executionOutcome = AiExecutionOutcome.cancelled;
           }
-          if (result?.answer != null && canPresent()) {
+          if (answer != null && canPresent()) {
             await acquireExecution(resumeProcessing: true);
           }
-          return result?.answer;
+          return answer;
         },
         onError: (error, stackTrace) => logAiCaptureStage(
           diagnosticStage,
@@ -3293,6 +3347,13 @@ Future<void> _processExpense(
                 accountCurrency: destination == null
                     ? inputTarget.accountCurrency
                     : destination.accountCurrency,
+                // A selected Pocket fixes the Space, so every destination of
+                // this capture is the Pocket's Space.
+                pocketId:
+                    (destination?.householdId ?? householdId) ==
+                        inputTarget.householdId
+                    ? inputTarget.pocket?.id
+                    : null,
                 autoSplitContext: destination == null
                     ? defaultAutoSplitContext
                     : resolvedSplitContexts[destination.householdId],
