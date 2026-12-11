@@ -7,6 +7,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/local_data/transaction_change_events.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/preview/preview_data.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
@@ -208,13 +210,20 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
     final l10n = lookupAppLocalizations(appLocale);
     final preferredTimezone = ref.watch(appPreferredTimezoneProvider);
     final householdScope = ref.watch(householdScopeProvider);
-    final dashboardRefreshSignal = ref.watch(dashboardRefreshSignalProvider);
-    final transactionsRefreshSignal =
-        ref.watch(transactionsFeedRefreshSignalProvider);
     final now = effectiveNow(preferredTimezone: preferredTimezone);
     final monthStart = _query.monthStart;
     final period = resolveMonthlyReportPeriod(_query, now: now);
     final householdId = _reportHouseholdId(householdScope);
+    // Rebuild for transaction changes that can reach this report: its own
+    // Space, dated up to the end of its period. A later transaction cannot
+    // change a closed period; an earlier one can, through carried-over
+    // budget amounts and history.
+    final relevantChanges = ref.watch(
+      transactionChangesThroughProvider((
+        scopeKey: localScopeKey(userId: userId, householdId: householdId),
+        through: period.end,
+      )),
+    );
     final pocketsScope = _pocketsScopeType(householdScope.activeAccountType);
     final cacheKey = _monthlyReportCacheKey(
       userId: userId,
@@ -266,12 +275,10 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
       );
     }
 
-    final cachedSnapshot = shouldReadMonthlyReportCache(
-      dashboardRefreshSignal: dashboardRefreshSignal,
-      transactionsRefreshSignal: transactionsRefreshSignal,
-    )
-        ? await _readCachedSnapshot(cacheKey)
-        : null;
+    final cachedSnapshot =
+        shouldReadMonthlyReportCache(relevantChanges: relevantChanges)
+            ? await _readCachedSnapshot(cacheKey)
+            : null;
     if (cachedSnapshot != null) {
       unawaited(() async {
         try {
@@ -2075,11 +2082,11 @@ MonthlyReportTransactionInput _transactionInput(
   );
 }
 
-bool shouldReadMonthlyReportCache({
-  required int dashboardRefreshSignal,
-  required int transactionsRefreshSignal,
-}) =>
-    dashboardRefreshSignal == 0 && transactionsRefreshSignal == 0;
+/// A stored snapshot may be shown only while nothing that can affect the
+/// report has changed this session; after such a change it could hide a row
+/// the user just saved.
+bool shouldReadMonthlyReportCache({required int relevantChanges}) =>
+    relevantChanges == 0;
 
 MonthlyReportTransactionInput monthlyReportTransactionInputForTesting(
   ExpenseEntry entry, {

@@ -562,6 +562,70 @@ const List<String> _keptJsonCacheNamespaces = [
   'household_settlement_acknowledgement',
 ];
 
+/// A session-only record of which Spaces had transactions change, and from
+/// which transaction date on. A view built from a date range uses it to tell
+/// whether a change can affect it. It lives in a temporary table on this
+/// connection and covers every write path.
+extension MonekoDatabaseTransactionChangeDates on MonekoDatabase {
+  /// Starts recording. Safe to call more than once.
+  void startTransactionChangeDateLog() {
+    _db.execute('PRAGMA temp_store = MEMORY');
+    _db.execute('''
+      CREATE TEMP TABLE IF NOT EXISTS local_transaction_change_dates (
+        scope_key TEXT NOT NULL,
+        date TEXT NOT NULL
+      )
+    ''');
+    for (final (name, event, row, condition) in const [
+      ('insert', 'INSERT', 'NEW', ''),
+      ('delete', 'DELETE', 'OLD', ''),
+      // Recording the server revision of an unchanged row changes nothing a
+      // view shows.
+      (
+        'update_old',
+        'UPDATE',
+        'OLD',
+        'WHEN OLD.server_revision IS NEW.server_revision '
+            'OR OLD.local_updated_at IS NOT NEW.local_updated_at',
+      ),
+      (
+        'update_new',
+        'UPDATE',
+        'NEW',
+        'WHEN OLD.server_revision IS NEW.server_revision '
+            'OR OLD.local_updated_at IS NOT NEW.local_updated_at',
+      ),
+    ]) {
+      _db.execute('''
+        CREATE TEMP TRIGGER IF NOT EXISTS log_local_transaction_date_$name
+        AFTER $event ON main.local_transactions
+        $condition
+        BEGIN
+          INSERT INTO local_transaction_change_dates (scope_key, date)
+          VALUES ($row.scope_key, $row.date);
+        END
+      ''');
+    }
+  }
+
+  /// The earliest transaction date that changed in each Space since the last
+  /// call, by scope key; empty when no transaction changed. Call
+  /// [startTransactionChangeDateLog] first.
+  Map<String, DateTime> takeTransactionChangeDates() {
+    final rows = _db.select('''
+      SELECT scope_key, MIN(date) AS earliest
+      FROM local_transaction_change_dates
+      GROUP BY scope_key
+      ''');
+    if (rows.isEmpty) return const <String, DateTime>{};
+    _db.execute('DELETE FROM local_transaction_change_dates');
+    return {
+      for (final row in rows)
+        row['scope_key'] as String: DateTime.parse(row['earliest'] as String),
+    };
+  }
+}
+
 /// How many changed rows a reader applies one by one before a full re-read is
 /// the cheaper way to catch up.
 const int _maxLoggedTransactionChanges = 2000;
