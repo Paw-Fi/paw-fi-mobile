@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' as foundation;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
-import 'package:moneko/core/sync/mobile_delta_sync_service.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/monitoring/performance_trace.dart';
 import 'package:moneko/core/utils/in_flight_requests.dart';
@@ -1134,10 +1133,18 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     List<ExpenseEntry> items,
     TransactionsFeedQuery query,
   ) async {
-    // A row saved through the caller's contact has no owner of its own; in
-    // their Personal Space it is theirs. Left out, it would be counted by the
-    // server and never by the device.
-    final cacheable = attributableSyncEntries(items, query.userId);
+    // A row saved through the caller's contact can arrive without an owner;
+    // in their Personal Space it is theirs. A Shared Space row is placed by
+    // its Space. Left out, either would be counted by the server and never by
+    // the device.
+    final cacheable = [
+      for (final item in items)
+        if (item.userId?.trim().isNotEmpty == true ||
+            item.householdId?.trim().isNotEmpty == true)
+          item
+        else if (item.contactId?.trim().isNotEmpty == true)
+          item.copyWith(userId: query.userId),
+    ];
     if (cacheable.isEmpty) return;
     await _database.upsertTransactions(cacheable);
   }

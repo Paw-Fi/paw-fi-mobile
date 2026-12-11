@@ -38,7 +38,9 @@ bool _isTransactionUpdateOperation(String operation) =>
 bool _isTransactionDeleteOperation(String operation) =>
     operation == 'unconfirm_recurring_occurrence';
 
-const int _localDatabaseSchemaVersion = 15; // Adds held category rules.
+// 16: transactions sync by server revision. The upgrade drops every copy held
+// on behalf of other people, so nothing a member restricted stays on a device.
+const int _localDatabaseSchemaVersion = 16;
 const Duration localMutationSyncLease = Duration(minutes: 10);
 
 String localScopeKey({required String userId, required String? householdId}) {
@@ -563,15 +565,32 @@ final String _localTransactionUpsertSql =
         $_transactionUpsertAssignments
       ''';
 
+/// Whether a server row may replace the stored one. When both carry a server
+/// revision the higher one is newer; otherwise the last-modified times decide.
+String _remoteRowIsNotOlder({
+  required String revision,
+  required String updatedAt,
+}) =>
+    '''CASE
+          WHEN $revision IS NOT NULL
+            AND local_transactions.server_revision IS NOT NULL
+            THEN $revision >= local_transactions.server_revision
+          ELSE $updatedAt IS NULL OR local_transactions.updated_at IS NULL
+            OR rtrim($updatedAt, 'Z') >= rtrim(local_transactions.updated_at, 'Z')
+        END''';
+
 /// A confirmed server row. It never replaces a row with a pending local change
 /// or a pending local delete, never moves a row back to an older server
-/// version, and leaves an identical row untouched.
+/// version, and leaves an identical row untouched. The last parameter is the
+/// row's server revision; a row that arrives without one and changes the
+/// stored content clears the stored revision, so the next comparison with the
+/// server reads that row again.
 final String _remoteTransactionUpsertSql =
     '''
       INSERT INTO local_transactions (
-        ${_transactionUpsertColumns.join(', ')}
+        ${_transactionUpsertColumns.join(', ')}, server_revision
       )
-      SELECT ${List.generate(_transactionUpsertColumns.length, (index) => '?${index + 1}').join(', ')}
+      SELECT ${List.generate(_transactionUpsertColumns.length + 1, (index) => '?${index + 1}').join(', ')}
       WHERE NOT EXISTS (
         SELECT 1
         FROM local_transaction_tombstones
@@ -582,15 +601,26 @@ final String _remoteTransactionUpsertSql =
           )
       )
       ON CONFLICT(id) DO UPDATE SET
-        $_transactionUpsertAssignments
+        $_transactionUpsertAssignments,
+        server_revision = excluded.server_revision
       WHERE local_transactions.sync_status != '$localSyncStatusLocal'
-        AND (
-          excluded.updated_at IS NULL OR local_transactions.updated_at IS NULL
-          OR rtrim(excluded.updated_at, 'Z') >= rtrim(local_transactions.updated_at, 'Z')
-        )
+        AND ${_remoteRowIsNotOlder(revision: 'excluded.server_revision', updatedAt: 'excluded.updated_at')}
         AND (
           $_transactionUpsertChangesRow
         )
+      ''';
+
+/// Records the server revision of a row whose content already matches. It
+/// runs only after [_remoteTransactionUpsertSql] wrote nothing, with the same
+/// conditions, so it can only reach a row that is identical to the server's.
+final String _remoteTransactionRevisionSql =
+    '''
+      UPDATE local_transactions
+      SET server_revision = ?2
+      WHERE id = ?1
+        AND sync_status != '$localSyncStatusLocal'
+        AND server_revision IS NOT ?2
+        AND ${_remoteRowIsNotOlder(revision: '?2', updatedAt: '?3')}
       ''';
 
 /// A queued create whose server reply has not been reconciled yet.
@@ -2735,10 +2765,11 @@ class MonekoDatabase {
     if (normalizedIds.isEmpty) return;
 
     final touched = <_SummaryKey>{};
+    var removed = 0;
     _runInTransaction(() {
       for (final id in normalizedIds) {
         final key = _summaryKeyForTransactionId(id);
-        if (key != null) touched.add(key);
+        if (key == null) continue;
         _db.execute(
           '''
           DELETE FROM local_transactions
@@ -2746,6 +2777,9 @@ class MonekoDatabase {
           ''',
           [id, localSyncStatusLocal],
         );
+        if (_db.updatedRows == 0) continue;
+        removed += 1;
+        touched.add(key);
       }
 
       for (final key in touched) {
@@ -2753,7 +2787,8 @@ class MonekoDatabase {
       }
     });
 
-    _notifyChanged();
+    // Removing ids the device never held changes nothing a reader can see.
+    if (removed > 0) _notifyChanged();
   }
 
   Future<void> deleteTransactionsForWallet({
@@ -6305,6 +6340,10 @@ class MonekoDatabase {
         WHERE scope_key = ''
       ''');
       _db.execute('UPDATE local_transaction_feed_cache SET is_complete = 0');
+      if (version > 0 && version < 16) {
+        _ensureLogoutJournal();
+        _purgeSharedCopies(_boundTransactionOwner());
+      }
       _db.execute('PRAGMA user_version = $_localDatabaseSchemaVersion');
     });
   }
@@ -6408,8 +6447,10 @@ class MonekoDatabase {
     bool preserveLocalPending = true,
     List<_PendingCreateReceipt>? pendingCreates,
   }) {
-    final userId = entry.userId?.trim();
-    if (userId == null || userId.isEmpty) {
+    // A Shared Space row can reach the device without an owner: it was saved
+    // through a contact that no account is linked to. Its Space places it.
+    final userId = entry.userId?.trim() ?? '';
+    if (userId.isEmpty && entry.householdId?.trim().isNotEmpty != true) {
       throw ArgumentError('Local transactions require userId');
     }
 
@@ -6489,8 +6530,17 @@ class MonekoDatabase {
       entry.merchantStructuredName,
       entry.transferTime,
       entry.categoryIconKey,
+      if (remoteWrite) entry.syncRevision,
     ]);
     if (remoteWrite && _db.updatedRows == 0) {
+      final revision = entry.syncRevision;
+      if (revision != null) {
+        _statement(_remoteTransactionRevisionSql).execute([
+          entry.id,
+          revision,
+          entry.updatedAt == null ? null : _instant(entry.updatedAt!),
+        ]);
+      }
       return false;
     }
     // A confirmed receipt resolves the missing-attachment notice for good.
@@ -6927,7 +6977,7 @@ ExpenseEntry _entryFromTransactionRow(Row row) {
   return ExpenseEntry(
     id: row['id'] as String,
     contactId: row['contact_id'] as String?,
-    userId: row['user_id'] as String?,
+    userId: _nullIfEmpty(row['user_id'] as String?),
     householdId: row['household_id'] as String?,
     date: DateTime.parse(row['date'] as String),
     transferTime: row['transfer_time'] as String?,
@@ -6977,8 +7027,12 @@ ExpenseEntry _entryFromTransactionRow(Row row) {
     clientRecordId: row['client_record_id'] as String?,
     clientMutationId: row['client_mutation_id'] as String?,
     idempotencyKey: row['idempotency_key'] as String?,
+    syncRevision: row['server_revision'] as int?,
   );
 }
+
+String? _nullIfEmpty(String? value) =>
+    value == null || value.isEmpty ? null : value;
 
 MonthlySummary _monthlySummaryFromRow(Row row) {
   return MonthlySummary(
@@ -7294,8 +7348,8 @@ class _SummaryKey {
   });
 
   factory _SummaryKey.fromEntry(ExpenseEntry entry) {
-    final userId = entry.userId?.trim();
-    if (userId == null || userId.isEmpty) {
+    final userId = entry.userId?.trim() ?? '';
+    if (userId.isEmpty && entry.householdId?.trim().isNotEmpty != true) {
       throw ArgumentError('Local summary requires userId');
     }
     return _SummaryKey(

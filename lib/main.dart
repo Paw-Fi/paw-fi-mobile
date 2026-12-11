@@ -10,6 +10,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moneko/core/app/app.dart';
 import 'package:moneko/core/app/init.dart';
+import 'package:moneko/core/sync/derived_cache_purge.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/monitoring/auth_logout_debug_telemetry.dart';
 import 'package:moneko/core/monitoring/firebase_startup_trace.dart';
@@ -319,6 +320,9 @@ void main() {
       await roundedNumbers;
       await dateFormatting;
       final sharedPreferences = await sharedPreferencesStep;
+      // Before the first frame, so no screen can show a cache this build no
+      // longer trusts.
+      await applyTransactionDerivedCacheRevision(sharedPreferences);
       if (!kIsWeb) {
         FirebaseCrashlytics.instance.log('startup: shared_prefs_ready');
       }

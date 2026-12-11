@@ -61,7 +61,7 @@ import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/navigation/navigation_ready_provider.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
-import 'package:moneko/core/sync/mobile_delta_sync_provider.dart';
+import 'package:moneko/core/sync/mobile_sync_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -385,40 +385,18 @@ Future<void> _pullMobileDelta(
 ) async {
   try {
     if (!guard.isActive) return;
-    final service = await ref.read(mobileDeltaSyncServiceProvider.future);
+    final service = await ref.read(mobileSyncServiceProvider.future);
     if (!guard.isActive) return;
-    final delta = await service.pullAndApply(userId: userId);
+    final result = await service.sync(userId: userId);
     if (!guard.isActive) return;
-    if (delta.changedLocally) {
-      ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-      ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+    if (result.purged) {
+      // Whatever was derived from other members' rows goes with them.
+      await ref
+          .read(userFinancialCacheCleanupProvider)
+          .clearDerivedCaches(userId: userId);
+      if (!guard.isActive) return;
     }
-    // Only a pull that reached the end of the change stream can be compared.
-    if (!delta.hasMore) unawaited(_verifySyncScopes(ref, userId, guard));
-  } catch (_) {}
-}
-
-/// Compares each Space's local copy with the server when a comparison is due.
-/// Runs beside the rest of the resync; readers switch to local-only reads for
-/// a Space once it passes.
-Future<void> _verifySyncScopes(
-  WidgetRef ref,
-  String userId,
-  _MainShellAsyncGuard guard,
-) async {
-  try {
-    final service = await ref.read(mobileScopeSyncServiceProvider.future);
-    if (!guard.isActive || !service.isVerificationDue(userId)) return;
-    final database = await ref.read(localDatabaseProvider.future);
-    if (!guard.isActive) return;
-    final revision = database.transactionRevision;
-    final verifiedBefore = database.completeSyncScopeKeys(userId);
-    await service.verify(userId: userId);
-    if (!guard.isActive) return;
-    final verifiedAfter = database.completeSyncScopeKeys(userId);
-    if (database.transactionRevision != revision ||
-        verifiedAfter.length != verifiedBefore.length ||
-        !verifiedAfter.containsAll(verifiedBefore)) {
+    if (result.changedLocally) {
       ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
     }

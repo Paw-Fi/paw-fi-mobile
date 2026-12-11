@@ -1,25 +1,120 @@
 part of 'moneko_database.dart';
 
-/// What a Space's local copy holds, in the form the server manifest reports:
-/// how many records, and the sum of the first 32 bits of each record id.
+/// What a Space's local copy holds, in the form the server reports it: how
+/// many records, the sum of the first 32 bits of each record id, and the sum
+/// of each record's server revision. Equal digests mean the same records at
+/// the same revisions.
 class LocalSyncScopeDigest {
-  const LocalSyncScopeDigest({required this.count, required this.checksum});
+  const LocalSyncScopeDigest({
+    required this.count,
+    required this.idChecksum,
+    required this.revisionChecksum,
+  });
+
+  static const LocalSyncScopeDigest empty = LocalSyncScopeDigest(
+    count: 0,
+    idChecksum: 0,
+    revisionChecksum: 0,
+  );
 
   final int count;
-  final int checksum;
+  final int idChecksum;
+
+  /// Null when a held record has no known server revision; such a copy never
+  /// equals a server digest.
+  final int? revisionChecksum;
 
   @override
   bool operator ==(Object other) =>
       other is LocalSyncScopeDigest &&
       other.count == count &&
-      other.checksum == checksum;
+      other.idChecksum == idChecksum &&
+      revisionChecksum != null &&
+      other.revisionChecksum == revisionChecksum;
 
   @override
-  int get hashCode => Object.hash(count, checksum);
+  int get hashCode => Object.hash(count, idChecksum, revisionChecksum);
 
   @override
-  String toString() => 'LocalSyncScopeDigest($count, $checksum)';
+  String toString() =>
+      'LocalSyncScopeDigest($count, $idChecksum, $revisionChecksum)';
 }
+
+/// What the device remembers between pulls for one account.
+class MobileSyncState {
+  const MobileSyncState({
+    this.cursor = 0,
+    this.epoch,
+    this.access,
+    this.households = const <String>{},
+    this.resume,
+  });
+
+  /// Every server change below this revision has been applied.
+  final int cursor;
+
+  /// The server's remediation epoch the local copy was built under.
+  final int? epoch;
+
+  /// Fingerprint of the Spaces and contacts the copy was built for.
+  final String? access;
+  final Set<String> households;
+
+  /// Where an unfinished pull continues.
+  final MobileSyncResume? resume;
+
+  Map<String, dynamic> toJson() => {
+    'cursor': cursor,
+    'epoch': epoch,
+    'access': access,
+    'households': households.toList()..sort(),
+    if (resume != null)
+      'resume': {
+        'horizon': resume!.horizon,
+        'revision': resume!.revision,
+        'id': resume!.id,
+      },
+  };
+
+  static MobileSyncState fromJson(Map<String, dynamic> json) {
+    final households = json['households'];
+    final resume = json['resume'];
+    return MobileSyncState(
+      cursor: (json['cursor'] as num?)?.toInt() ?? 0,
+      epoch: (json['epoch'] as num?)?.toInt(),
+      access: json['access'] as String?,
+      households: {
+        if (households is List)
+          for (final id in households) id.toString(),
+      },
+      resume: resume is Map && resume['id'] != null
+          ? MobileSyncResume(
+              horizon: (resume['horizon'] as num).toInt(),
+              revision: (resume['revision'] as num).toInt(),
+              id: resume['id'].toString(),
+            )
+          : null,
+    );
+  }
+}
+
+class MobileSyncResume {
+  const MobileSyncResume({
+    required this.horizon,
+    required this.revision,
+    required this.id,
+  });
+
+  /// The horizon the pull started with; the cursor it ends on.
+  final int horizon;
+  final int revision;
+  final String id;
+}
+
+const String _mobileSyncStateEntity = 'mobile_sync_v1';
+
+/// The server takes each revision modulo this before summing.
+const int _syncRevisionModulus = 2147483647;
 
 /// The two record kinds a Space is verified for.
 enum LocalSyncScopeKind { transactions, transfers }
@@ -120,44 +215,161 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
     return DateTime.tryParse(row['oldest'] as String);
   }
 
-  /// Confirmed record ids held for a Space. Rows with a pending local change
-  /// are excluded: the server cannot be compared with them yet.
-  Set<String> localSyncScopeRecordIds({
+  /// Confirmed records held for a Space, with the server revision each was
+  /// stored at (null when unknown). Rows with a pending local change are
+  /// excluded: the server cannot be compared with them yet.
+  Map<String, int?> localSyncScopeRecords({
     required String scopeKey,
     required LocalSyncScopeKind kind,
   }) {
     final transfers = kind == LocalSyncScopeKind.transfers;
     final rows = _db.select(
       '''
-      SELECT id
+      SELECT id, server_revision
       FROM local_transactions
       WHERE scope_key = ? AND sync_status = ?
         AND id ${transfers ? '' : 'NOT '}LIKE 'transfer:%'
       ''',
       [scopeKey, localSyncStatusSynced],
     );
-    final ids = <String>{};
+    final records = <String, int?>{};
     for (final row in rows) {
       final id = row['id'] as String;
-      if (transfers) {
-        // Each transfer is stored as two rows, 'transfer:<id>:in' and ':out'.
-        final parts = id.split(':');
-        if (parts.length == 3 && syncRecordIdChecksum(parts[1]) != null) {
-          ids.add(parts[1]);
-        }
-      } else if (syncRecordIdChecksum(id) != null) {
-        ids.add(id);
+      final revision = row['server_revision'] as int?;
+      if (!transfers) {
+        if (syncRecordIdChecksum(id) != null) records[id] = revision;
+        continue;
       }
+      // Each transfer is stored as two rows, 'transfer:<id>:in' and ':out',
+      // which carry the transfer's one revision.
+      final parts = id.split(':');
+      if (parts.length != 3 || syncRecordIdChecksum(parts[1]) == null) continue;
+      final transferId = parts[1];
+      records[transferId] =
+          records.containsKey(transferId) && records[transferId] != revision
+          ? null
+          : revision;
     }
-    return ids;
+    return records;
   }
 
   LocalSyncScopeDigest localSyncScopeDigest({
     required String scopeKey,
     required LocalSyncScopeKind kind,
   }) => syncScopeDigestOf(
-    localSyncScopeRecordIds(scopeKey: scopeKey, kind: kind),
+    localSyncScopeRecords(scopeKey: scopeKey, kind: kind),
   );
+
+  MobileSyncState mobileSyncState(String userId) {
+    final rows = _db.select(
+      '''
+      SELECT cursor FROM local_sync_cursors
+      WHERE entity_name = ? AND scope_key = ?
+      ''',
+      [_mobileSyncStateEntity, userId],
+    );
+    final stored = rows.isEmpty ? null : rows.first['cursor'] as String?;
+    final json = stored == null ? null : _tryDecodeJsonObject(stored);
+    return json == null
+        ? const MobileSyncState()
+        : MobileSyncState.fromJson(json);
+  }
+
+  Future<void> setMobileSyncState(String userId, MobileSyncState state) =>
+      setSyncCursorValue(
+        entityName: _mobileSyncStateEntity,
+        scopeKey: userId,
+        cursor: jsonEncode(state.toJson()),
+      );
+
+  /// Removes every confirmed row of a Space the caller no longer belongs to,
+  /// and what was derived from them. Pending local changes stay queued.
+  Future<int> deleteSyncedScope(String scopeKey) async {
+    var removed = 0;
+    _runInTransaction(() {
+      _db.execute(
+        'DELETE FROM local_transactions WHERE scope_key = ? AND sync_status = ?',
+        [scopeKey, localSyncStatusSynced],
+      );
+      removed = _db.updatedRows;
+      _db.execute('DELETE FROM local_sync_scopes WHERE scope_key = ?', [
+        scopeKey,
+      ]);
+      _rebuildScopeSummaries(scopeKey);
+    });
+    if (removed > 0) _notifyChanged();
+    return removed;
+  }
+
+  /// Drops everything the device holds on behalf of other people: confirmed
+  /// Shared Space rows that are not [ownerUserId]'s, every completeness mark,
+  /// the pull position, and the caches derived from transactions. The
+  /// caller's own rows, pending local changes and the outbox are untouched;
+  /// the next pull reads again whatever the caller may still hold.
+  Future<int> purgeSharedCopies({required String? ownerUserId}) async {
+    var removed = 0;
+    _runInTransaction(() {
+      removed = _purgeSharedCopies(ownerUserId);
+    });
+    _notifyChanged();
+    return removed;
+  }
+
+  int _purgeSharedCopies(String? ownerUserId) {
+    final scopes = [
+      for (final row in _db.select('''
+        SELECT DISTINCT scope_key FROM local_transactions
+        WHERE scope_key LIKE 'household:%'
+        '''))
+        row['scope_key'] as String,
+    ];
+    _db.execute(
+      '''
+      DELETE FROM local_transactions
+      WHERE scope_key LIKE 'household:%'
+        AND sync_status = ?
+        AND user_id IS NOT ?
+        AND id NOT IN (
+          SELECT entity_id FROM local_mutation_outbox
+          WHERE entity_type = 'transaction' AND status != ?
+        )
+      ''',
+      [localSyncStatusSynced, ownerUserId ?? '', localMutationStatusSynced],
+    );
+    final removed = _db.updatedRows;
+    scopes.forEach(_rebuildScopeSummaries);
+    _db.execute('DELETE FROM local_sync_scopes');
+    _db.execute(
+      "DELETE FROM local_sync_cursors WHERE entity_name LIKE 'mobile_%'",
+    );
+    _db.execute('DELETE FROM local_transaction_feed_cache');
+    _db.execute('DELETE FROM wallet_balance_snapshots');
+    _db.execute(
+      'DELETE FROM local_json_cache WHERE namespace NOT IN (?, ?)',
+      [_keptJsonCacheNamespaces.first, _keptJsonCacheNamespaces.last],
+    );
+    return removed;
+  }
+
+  /// Recomputes a Space's month summaries from the rows it still holds.
+  void _rebuildScopeSummaries(String scopeKey) {
+    final keys = <_SummaryKey>{
+      for (final table in const [
+        'monthly_summaries',
+        'category_monthly_summaries',
+      ])
+        for (final row in _db.select(
+          'SELECT DISTINCT month, currency FROM $table WHERE scope_key = ?',
+          [scopeKey],
+        ))
+          _SummaryKey(
+            scopeKey: scopeKey,
+            month: DateTime.parse(row['month'] as String),
+            currency: row['currency'] as String,
+          ),
+    };
+    keys.forEach(_rebuildSummary);
+  }
 
   /// The newest confirmed transaction ids of a Space, newest first.
   List<String> newestSyncedTransactionIds({
@@ -289,7 +501,7 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
     return removable.length;
   }
 
-  /// Confirmed record ids of a Space stored at or after [since].
+  /// Confirmed row ids of a Space stored at or after [since].
   Set<String> syncedRecordIdsWrittenSince({
     required String scopeKey,
     required DateTime since,
@@ -308,17 +520,31 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
   }
 }
 
-LocalSyncScopeDigest syncScopeDigestOf(Iterable<String> ids) {
+LocalSyncScopeDigest syncScopeDigestOf(Map<String, int?> records) {
   var count = 0;
-  var checksum = 0;
-  for (final id in ids) {
+  var idChecksum = 0;
+  int? revisionChecksum = 0;
+  records.forEach((id, revision) {
     final value = syncRecordIdChecksum(id);
-    if (value == null) continue;
+    if (value == null) return;
     count++;
-    checksum += value;
-  }
-  return LocalSyncScopeDigest(count: count, checksum: checksum);
+    idChecksum += value;
+    revisionChecksum = revision == null || revisionChecksum == null
+        ? null
+        : revisionChecksum! + revision % _syncRevisionModulus;
+  });
+  return LocalSyncScopeDigest(
+    count: count,
+    idChecksum: idChecksum,
+    revisionChecksum: revisionChecksum,
+  );
 }
+
+/// Local caches that hold no transaction data and survive a purge.
+const List<String> _keptJsonCacheNamespaces = [
+  'currency_rates',
+  'household_settlement_acknowledgement',
+];
 
 /// How many changed rows a reader applies one by one before a full re-read is
 /// the cheaper way to catch up.
