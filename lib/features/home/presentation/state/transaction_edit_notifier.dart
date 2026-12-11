@@ -64,6 +64,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     final user = ref.read(authProvider);
     ExpenseEntry? optimisticExpense;
     ExpenseEntry? originalForRollback;
+    ExpenseEntry? pendingOriginalExpense;
     MonekoDatabase? localDatabase;
     ExpenseEntry? durableOriginalExpense;
     var wroteLocalUpdate = false;
@@ -80,25 +81,25 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       }
       final effectiveExpenseId = durableOriginalExpense?.id ?? expenseId;
       // ═══════════════════════════════════════════════════════════════
-      // STEP 1: Try optimistic UI update (if expense is in local cache)
+      // STEP 1: Try optimistic UI update (if the expense is known locally)
       // ═══════════════════════════════════════════════════════════════
       // Optimistic updates make the UI feel instant by updating immediately
-      // before waiting for the backend. However, NOT all expenses are in
-      // the analytics provider cache:
-      //   - Personal expenses: In analyticsProvider cache ✅
-      //   - Household expenses: NOT in analyticsProvider cache ❌
+      // before waiting for the backend. The row comes from SQLite (read
+      // above). The analytics pending list is the fallback for a personal
+      // row this device has not stored yet.
       //
-      // Solution: Make optimistic update optional - skip if not found.
+      // The optimistic update is optional: it is skipped if the row is not
+      // found anywhere.
       // ═══════════════════════════════════════════════════════════════
-      final analyticsData = ref.read(analyticsProvider);
-      final currentExpenses = analyticsData.allExpenses;
+      final pendingExpenses = ref.read(analyticsProvider).pendingExpenses;
 
-      final originalExpenseIndex = currentExpenses.indexWhere(
+      final originalExpenseIndex = pendingExpenses.indexWhere(
         (e) => e.id == expenseId || e.id == effectiveExpenseId,
       );
-      final cachedOriginalExpense = originalExpenseIndex == -1
-          ? originalExpense
-          : currentExpenses[originalExpenseIndex];
+      pendingOriginalExpense = originalExpenseIndex == -1
+          ? null
+          : pendingExpenses[originalExpenseIndex];
+      final cachedOriginalExpense = pendingOriginalExpense ?? originalExpense;
 
       // If expense found in local cache, apply optimistic update
       final providerOriginalExpense =
@@ -334,10 +335,9 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         clearError: true,
       );
 
-      // A single-row edit must not wait for a full-history analytics download,
-      // SQLite recache, or household cache maintenance. The confirmed row above
-      // is already visible and durable; broad reconciliation is best-effort
-      // background maintenance.
+      // A single-row edit must not wait for the profile reload or household
+      // cache maintenance. The confirmed row above is already visible and
+      // durable; broad reconciliation is best-effort background maintenance.
       unawaited(
         _refreshAfterCommittedUpdate(
           userId: user.uid,
@@ -394,15 +394,19 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
               .removeExpense(originalHouseholdId, expenseId);
         }
 
-        final analyticsData = ref.read(analyticsProvider);
-        final currentExpenses = analyticsData.allExpenses;
-        final originalExpenseIndex = currentExpenses.indexWhere(
-          (exp) => exp.id == expenseId,
-        );
+        final shownExpense = ref
+            .read(analyticsProvider)
+            .pendingExpenses
+            .where((exp) => exp.id == expenseId)
+            .firstOrNull;
 
-        if (originalExpenseIndex != -1) {
-          // Find the expense that was there before our optimistic update
-          // We need to reload from backend to get the original state
+        if (shownExpense != null) {
+          // Put the pending list back as it was before this edit: the row
+          // it held, or no row. A newer edit of the same row has replaced
+          // ours there and is left alone.
+          if (identical(shownExpense, optimisticExpense)) {
+            _putPendingRow({shownExpense.id}, pendingOriginalExpense);
+          }
           final user = ref.read(authProvider);
           await ref.read(analyticsProvider.notifier).loadData(user.uid);
           ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
@@ -484,9 +488,10 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     );
     MonekoDatabase? localDatabase;
     var backendCommitted = false;
+    var removedPendingExpenses = const <ExpenseEntry>[];
 
     try {
-      _applyOptimisticDeleteToProviders(serverTargets);
+      removedPendingExpenses = _applyOptimisticDeleteToProviders(serverTargets);
       localDatabase = await _writeOptimisticDeleteToLocalStore(
         entries: serverTargets,
         mutationMetadata: mutationMetadata,
@@ -572,7 +577,10 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         );
       }
 
-      _rollbackOptimisticDeleteToProviders(serverTargets);
+      _rollbackOptimisticDeleteToProviders(
+        serverTargets,
+        removedPendingExpenses: removedPendingExpenses,
+      );
       await _refreshAfterLocalTransactionMutation(user.uid);
       state = state.copyWith(
         error: ErrorHandler.getUserFriendlyMessage(
@@ -689,9 +697,9 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
               .state +=
           1;
 
-      // Household rows do not belong to the personal analytics feed. Keep its
-      // expensive reload for a personal edit only; household reconciliation is
-      // performed by the normal outbox/resume delta sync.
+      // Household rows are never in the personal pending list. Reload it
+      // for a personal edit only; household reconciliation is performed by
+      // the normal outbox/resume delta sync.
       if (affectedHouseholdIds.isEmpty) {
         await ref.read(analyticsProvider.notifier).loadData(userId);
       }
@@ -726,17 +734,20 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         1;
   }
 
-  void _applyOptimisticDeleteToProviders(List<ExpenseEntry> entries) {
-    final analytics = ref.read(analyticsProvider);
+  /// Returns the pending personal rows it removed, so a rollback can put
+  /// back exactly those.
+  List<ExpenseEntry> _applyOptimisticDeleteToProviders(
+    List<ExpenseEntry> entries,
+  ) {
     final ids = entries.map((entry) => entry.id).toSet();
-    ref.read(analyticsProvider.notifier).state = analytics.copyWith(
-      expenses: analytics.expenses
-          .where((entry) => !ids.contains(entry.id))
-          .toList(growable: false),
-      allExpenses: analytics.allExpenses
-          .where((entry) => !ids.contains(entry.id))
-          .toList(growable: false),
-    );
+    final removedPendingExpenses = ref
+        .read(analyticsProvider)
+        .pendingExpenses
+        .where((entry) => ids.contains(entry.id))
+        .toList(growable: false);
+    // Written even when nothing was pending: pockets and wallets watch this
+    // list as their signal that a personal row changed.
+    _putPendingRow(ids, null);
 
     final byHousehold = _entriesByHousehold(entries);
     final deletedNotifier = ref.read(
@@ -748,6 +759,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         entry.value.map((expense) => expense.id),
       );
     }
+    return removedPendingExpenses;
   }
 
   void _removeLocalOptimisticTransactionsFromProviders(
@@ -767,16 +779,22 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     }
   }
 
-  void _rollbackOptimisticDeleteToProviders(List<ExpenseEntry> entries) {
+  void _rollbackOptimisticDeleteToProviders(
+    List<ExpenseEntry> entries, {
+    required List<ExpenseEntry> removedPendingExpenses,
+  }) {
     for (final entry in entries) {
       final householdId = entry.householdId?.trim();
       if (householdId != null && householdId.isNotEmpty) {
         ref
             .read(householdOptimisticExpensesProvider.notifier)
             .replaceExpense(householdId, entry.id, entry);
-      } else {
-        ref.read(analyticsProvider.notifier).addOptimisticTransaction(entry);
       }
+    }
+    // A personal row that was only in SQLite is restored there by the
+    // caller. Only rows that were pending go back into the pending list.
+    for (final entry in removedPendingExpenses) {
+      ref.read(analyticsProvider.notifier).addOptimisticTransaction(entry);
     }
 
     _clearOptimisticDeletedIds(entries);
@@ -906,25 +924,33 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           );
     }
 
-    final analytics = ref.read(analyticsProvider);
     final updatedIsPersonal =
         updatedHouseholdId == null || updatedHouseholdId.isEmpty;
+    _putPendingRow({
+      updatedExpense.id,
+      originalExpense.id,
+    }, updatedIsPersonal ? updatedExpense : null);
+  }
 
-    final updatedExpenses = analytics.expenses
-        .where((e) => e.id != updatedExpense.id && e.id != originalExpense.id)
-        .toList(growable: true);
-    final updatedAllExpenses = analytics.allExpenses
-        .where((e) => e.id != updatedExpense.id && e.id != originalExpense.id)
-        .toList(growable: true);
-
-    if (updatedIsPersonal) {
-      updatedExpenses.add(updatedExpense);
-      updatedAllExpenses.add(updatedExpense);
+  /// Puts [row] in the analytics pending list in place of the rows with
+  /// [ids], or at the end when none is there. A null [row] only removes
+  /// them. Touches that one row, never the transaction history.
+  void _putPendingRow(Set<String> ids, ExpenseEntry? row) {
+    final analytics = ref.read(analyticsProvider);
+    final pendingExpenses = <ExpenseEntry>[];
+    var placed = row == null;
+    for (final entry in analytics.pendingExpenses) {
+      if (!ids.contains(entry.id)) {
+        pendingExpenses.add(entry);
+      } else if (!placed) {
+        pendingExpenses.add(row!);
+        placed = true;
+      }
     }
+    if (!placed) pendingExpenses.add(row!);
 
     ref.read(analyticsProvider.notifier).state = analytics.copyWith(
-      expenses: updatedExpenses,
-      allExpenses: updatedAllExpenses,
+      pendingExpenses: pendingExpenses,
     );
   }
 

@@ -1,9 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/notifications/notification_dedupe_store.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
 import 'package:moneko/core/notifications/notification_intent.dart';
 import 'package:moneko/core/notifications/notification_pending_store.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class _FakeDedupeStore extends NotificationDedupeStore {
@@ -284,5 +288,103 @@ void main() {
     );
 
     expect(resolved, isNull);
+  });
+
+  group('a row this device already holds', () {
+    late MonekoDatabase database;
+    late ProviderContainer container;
+    var serverFetches = 0;
+
+    final stored = ExpenseEntry(
+      id: 'exp-stored-1',
+      userId: 'user-1',
+      date: DateTime(2026, 1, 1),
+      amountCents: 185590,
+      createdAt: DateTime(2026, 1, 1, 12, 0),
+      currency: 'TRY',
+      rawText: 'alışveriş',
+      type: 'expense',
+    );
+
+    // The dispatcher with its real lookups; only the server is replaced.
+    NotificationDispatcher dispatcher() => container.read(
+          Provider(
+            (ref) => NotificationDispatcher(
+              ref,
+              directExpenseFetchOverride: (_) async {
+                serverFetches += 1;
+                return null;
+              },
+              rpcFetchOverride: (_, __) async {
+                serverFetches += 1;
+                return null;
+              },
+            ),
+          ),
+        );
+
+    setUp(() {
+      serverFetches = 0;
+      database = MonekoDatabase.inMemory();
+      container = ProviderContainer(overrides: [
+        localDatabaseProvider.overrideWith((ref) async => database),
+      ]);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await database.close();
+    });
+
+    test('is found in SQLite without asking the server', () async {
+      await database.upsertTransactions([stored]);
+      expect(container.read(analyticsProvider).pendingExpenses, isEmpty);
+
+      final resolved = await dispatcher().resolveExpenseForNotification(
+        expenseId: stored.id,
+        userId: 'user-1',
+      );
+
+      expect(resolved?.id, stored.id);
+      expect(resolved?.amountCents, 185590);
+      expect(resolved?.rawText, 'alışveriş');
+      expect(serverFetches, 0);
+      // A lookup does not pull the row into memory.
+      expect(container.read(analyticsProvider).pendingExpenses, isEmpty);
+    });
+
+    test('is taken from the pending list before SQLite', () async {
+      await database.upsertTransactions([stored]);
+      container
+          .read(analyticsProvider.notifier)
+          .addOptimisticTransaction(stored.copyWith(amountCents: 200000));
+
+      final resolved = await dispatcher().resolveExpenseForNotification(
+        expenseId: stored.id,
+        userId: 'user-1',
+      );
+
+      expect(resolved?.amountCents, 200000);
+      expect(serverFetches, 0);
+    });
+
+    test('is asked of the server when it was deleted on this device',
+        () async {
+      await database.upsertTransactions([stored]);
+      await database.writeOptimisticTransactionDelete(
+        entries: [stored],
+        clientMutationId: 'mobile:delete',
+        payload: {'userId': 'user-1', 'expenseIds': stored.id},
+        actingUserId: 'user-1',
+      );
+
+      final resolved = await dispatcher().resolveExpenseForNotification(
+        expenseId: stored.id,
+        userId: 'user-1',
+      );
+
+      expect(resolved, isNull);
+      expect(serverFetches, greaterThan(0));
+    });
   });
 }

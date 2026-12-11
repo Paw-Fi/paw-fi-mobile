@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/router.dart';
 import 'package:moneko/core/constants/deep_links.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/navigation/navigation_ready_provider.dart';
 import 'package:moneko/core/notifications/notification_dedupe_store.dart';
@@ -411,6 +412,11 @@ class NotificationDispatcher {
       return fromCache;
     }
 
+    final fromDevice = await _findExpenseOnDevice(expenseId);
+    if (fromDevice != null) {
+      return fromDevice;
+    }
+
     final directFetch = await _fetchExpenseDirectly(expenseId);
     if (directFetch != null) {
       _injectIntoCache(directFetch);
@@ -492,13 +498,32 @@ class NotificationDispatcher {
       return null;
     }
 
-    for (final entry in analytics.allExpenses) {
+    for (final entry in analytics.pendingExpenses) {
       if (entry.id == expenseId) {
         return entry;
       }
     }
 
     return null;
+  }
+
+  /// The row as SQLite holds it. The analytics state keeps only rows that
+  /// are not confirmed yet, so a synced row is found here.
+  Future<ExpenseEntry?> _findExpenseOnDevice(String expenseId) async {
+    final ref = _ref;
+    if (ref == null) {
+      return null;
+    }
+
+    try {
+      final database = await ref.read(localDatabaseProvider.future);
+      return await database.getTransactionByIdOrClientRecordId(
+        expenseId,
+        visibleOnly: true,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<ExpenseEntry?> _fetchExpenseDirectly(String expenseId) async {

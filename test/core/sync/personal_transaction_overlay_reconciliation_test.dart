@@ -93,7 +93,7 @@ void main() {
       mobileOutboxSyncCoordinatorProvider.future,
     );
     await coordinator.drainOutbox(maxMutations: 1);
-    final visible = container.read(analyticsProvider).allExpenses;
+    final visible = container.read(analyticsProvider).pendingExpenses;
     expect(visible.map((e) => e.id), ['server-import']);
     expect(visible.single.amountCents, 185590);
     expect(
@@ -115,7 +115,7 @@ void main() {
       );
       await coordinator.drainOutbox(maxMutations: 1);
       expect(
-        container.read(analyticsProvider).allExpenses.single.id,
+        container.read(analyticsProvider).pendingExpenses.single.id,
         optimistic.id,
       );
       expect(
@@ -145,9 +145,10 @@ void main() {
         mobileOutboxSyncCoordinatorProvider.future,
       );
       await coordinator.drainOutbox(maxMutations: 1);
-      expect(container.read(analyticsProvider).allExpenses.map((e) => e.id), [
-        other.id,
-      ]);
+      expect(
+        container.read(analyticsProvider).pendingExpenses.map((e) => e.id),
+        [other.id],
+      );
       expect(
         (await database.getOutboxMutations()).single.status,
         localMutationStatusCancelled,
@@ -191,7 +192,7 @@ void main() {
       ),
     );
     await drain;
-    final visible = container.read(analyticsProvider).allExpenses;
+    final visible = container.read(analyticsProvider).pendingExpenses;
     expect(visible.map((e) => e.id), ['server-import']);
     expect(visible.single.amountCents, 200000);
   });
@@ -225,7 +226,7 @@ void main() {
         ),
       );
       await drain;
-      expect(container.read(analyticsProvider).allExpenses, isEmpty);
+      expect(container.read(analyticsProvider).pendingExpenses, isEmpty);
     },
   );
 }

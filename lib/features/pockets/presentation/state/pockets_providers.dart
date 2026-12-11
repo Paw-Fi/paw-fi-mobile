@@ -3058,7 +3058,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       _scheduleSilentReload();
     });
     ref.listen<List<ExpenseEntry>>(
-      analyticsProvider.select((state) => state.expenses),
+      analyticsProvider.select((state) => state.pendingExpenses),
       (previous, next) {
         if (params.scope != PocketsScopeType.personal) return;
         if (previous == null || identical(previous, next)) return;
@@ -3566,7 +3566,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       financialMonthStartDay: params.normalizedFinancialMonthStartDay,
       selectedCurrency: selectedCurrency,
       selectedCurrencies: params.normalizedSelectedCurrencies,
-      personalExpenses: ref.read(analyticsProvider).expenses,
+      personalExpenses: ref.read(analyticsProvider).pendingExpenses,
       householdExpensesByHouseholdId:
           ref.read(householdOptimisticExpensesProvider),
     );

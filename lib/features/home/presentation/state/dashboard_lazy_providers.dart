@@ -529,7 +529,7 @@ _DashboardRequestGeneration _dashboardRequestGeneration({
 final dashboardPersonalLocalOverlayProvider =
     Provider<List<ExpenseEntry>>((ref) {
   final expenses = ref.watch(
-    analyticsProvider.select((state) => state.expenses),
+    analyticsProvider.select((state) => state.pendingExpenses),
   );
   return expenses
       .where(_isDashboardLocalOverlayCandidate)

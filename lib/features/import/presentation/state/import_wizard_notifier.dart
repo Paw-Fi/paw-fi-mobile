@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
 export 'package:moneko/features/import/data/import_preparation.dart'
@@ -59,6 +61,14 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   final Ref _ref;
   static const int _maxPdfImportBytes = 20 * 1024 * 1024;
   static const int _batchSize = 250;
+  static const int _existingRowsPageSize = 500;
+
+  /// The Personal Space rows on this device, for duplicate marking and
+  /// recurring inference. Read from SQLite once per wizard session; null
+  /// until that read finishes.
+  List<ExpenseEntry>? _personalExisting;
+  Future<void>? _personalExistingLoad;
+  int _personalExistingGeneration = 0;
 
   static ImportWizardState _initialStateFromRef(Ref ref) {
     final scope = ref.read(householdScopeProvider);
@@ -91,6 +101,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   }
 
   void reset() {
+    _forgetPersonalExisting();
     state = _initialStateFromScope();
   }
 
@@ -177,6 +188,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         table.headers,
         sampleRows: sampleRows,
       );
+      await _loadPersonalExistingIfNeeded();
+      if (!mounted) return;
       final parsedRows = _parseAndDedupe(
         table,
         mappingResult.mapping,
@@ -798,6 +811,13 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   void setTargetWallet({String? householdId, required bool isPortfolio}) {
     final trimmed = householdId?.trim();
     final normalized = trimmed != null && trimmed.isNotEmpty ? trimmed : null;
+    final previous = state.targetHouseholdId?.trim();
+    final previousTarget =
+        previous == null || previous.isEmpty ? null : previous;
+    if (normalized != previousTarget) {
+      // A new target reads its existing rows again.
+      _forgetPersonalExisting();
+    }
     final updatedRows = _inferAndDedupeRows(
       state.parsedRows,
       _existingExpensesForTarget(normalized),
@@ -901,6 +921,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   }
 
   void resetAfterImport() {
+    // The import added rows; the next file must be compared against them.
+    _forgetPersonalExisting();
     state = _initialStateForTarget(
       householdId: state.targetHouseholdId,
       isPortfolio: state.targetIsPortfolio,
@@ -1051,6 +1073,11 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       clearImportStatusMessage: true,
       clearErrorMessage: true,
     );
+
+    // Duplicates must be marked against every existing row before any row
+    // is sent.
+    await _loadPersonalExistingIfNeeded();
+    if (!mounted) return;
 
     final filterState = _ref.read(homeFilterProvider);
     final analytics = _ref.read(analyticsProvider);
@@ -1206,19 +1233,117 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       }
     }
 
-    final allExpenses = _ref.read(analyticsProvider).allExpenses;
+    // Rows this device wrote that SQLite may not hold yet.
+    final pending = _ref.read(analyticsProvider).pendingExpenses;
     if (householdId == null || householdId.isEmpty) {
-      return allExpenses
+      final personalPending = pending
           .where(
             (expense) =>
                 expense.householdId == null ||
                 (expense.householdId?.isEmpty ?? false),
           )
           .toList();
+      final stored = _personalExisting;
+      if (stored == null) {
+        // Not read yet: the rows are marked again when the read finishes.
+        unawaited(_loadPersonalExisting());
+        return personalPending;
+      }
+      if (personalPending.isEmpty) return stored;
+      final pendingIds = {for (final expense in personalPending) expense.id};
+      return [
+        ...personalPending,
+        for (final expense in stored)
+          if (!pendingIds.contains(expense.id)) expense,
+      ];
     }
-    return allExpenses
+    return pending
         .where((expense) => expense.householdId == householdId)
         .toList();
+  }
+
+  bool get _targetIsPersonal => state.targetHouseholdId?.isEmpty ?? true;
+
+  Future<void> _loadPersonalExistingIfNeeded() async {
+    if (_targetIsPersonal && _personalExisting == null) {
+      await _loadPersonalExisting();
+    }
+  }
+
+  void _forgetPersonalExisting() {
+    _personalExistingGeneration++;
+    _personalExisting = null;
+    _personalExistingLoad = null;
+  }
+
+  /// Reads every Personal Space transaction from SQLite, then marks the
+  /// parsed rows again. This is the one full read of the history left in the
+  /// app, and it only happens while the import wizard is open.
+  Future<void> _loadPersonalExisting() {
+    return _personalExistingLoad ??= () async {
+      final generation = _personalExistingGeneration;
+      var rows = const <ExpenseEntry>[];
+      try {
+        final userId = _ref.read(authProvider).uid;
+        if (userId.isNotEmpty) {
+          final database = await _ref.read(localDatabaseProvider.future);
+          rows = await _readPersonalTransactions(
+            database,
+            userId,
+            isCurrent: () =>
+                mounted && generation == _personalExistingGeneration,
+          );
+        }
+      } catch (_) {
+        // SQLite is unavailable: only the pending rows are known.
+        rows = const <ExpenseEntry>[];
+      }
+      if (!mounted || generation != _personalExistingGeneration) return;
+      _personalExisting = rows;
+      if (_targetIsPersonal && state.parsedRows.isNotEmpty) {
+        state = state.copyWith(
+          parsedRows: _inferAndDedupeRows(
+            state.parsedRows,
+            _existingExpensesForTarget(null),
+            targetAccountId: state.targetAccountId,
+          ),
+        );
+      }
+    }();
+  }
+
+  /// Posted Personal Space rows, newest first: no recurring templates (the
+  /// feed leaves them out), no split rows and no transfers. The same set the
+  /// analytics state used to hold.
+  Future<List<ExpenseEntry>> _readPersonalTransactions(
+    MonekoDatabase database,
+    String userId, {
+    required bool Function() isCurrent,
+  }) async {
+    final query = LocalTransactionsFeedQuery(
+      userId: userId,
+      householdId: null,
+      pageSize: _existingRowsPageSize,
+    );
+    final items = <ExpenseEntry>[];
+    LocalTransactionFeedCursor? cursor;
+    while (isCurrent()) {
+      final page = await database.getTransactionsFeedPage(
+        query.copyWith(cursor: cursor),
+      );
+      items.addAll(
+        page.items.where(
+          (entry) =>
+              !entry.id.startsWith('transfer:') &&
+              entry.splitGroupId?.trim().isNotEmpty != true,
+        ),
+      );
+      if (!page.hasMore || page.items.isEmpty) break;
+      cursor = page.nextCursor;
+      // SQLite reads run on this isolate. Give the frame a turn per page.
+      await Future<void>.delayed(Duration.zero);
+    }
+    return items;
   }
 
   void _prefetchHouseholdExpensesForDedupe(String householdId) {

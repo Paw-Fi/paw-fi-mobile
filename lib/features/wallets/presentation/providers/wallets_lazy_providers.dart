@@ -440,7 +440,7 @@ final _walletsOptimisticTransactionsRevisionProvider =
     Provider.family<List<ExpenseEntry>, WalletsScopeQuery>((ref, query) {
   final householdId = query.householdId?.trim();
   return householdId == null || householdId.isEmpty
-      ? ref.watch(analyticsProvider.select((data) => data.expenses))
+      ? ref.watch(analyticsProvider.select((data) => data.pendingExpenses))
       : ref.watch(
           householdOptimisticExpensesProvider.select(
             (state) => state[householdId] ?? const <ExpenseEntry>[],

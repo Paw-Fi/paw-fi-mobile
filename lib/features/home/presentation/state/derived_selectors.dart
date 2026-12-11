@@ -9,40 +9,10 @@ import 'package:moneko/features/home/presentation/state/dashboard_snapshot_model
 import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection_provider.dart';
-import 'package:moneko/features/home/presentation/state/period_filter_provider.dart';
-import 'package:moneko/features/home/presentation/state/period_selection.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
-
-/// Daily net cashflow series (income - expenses) grouped by date
-final homeCashflowSeriesProvider = Provider<Map<DateTime, double>>((ref) {
-  final txs = ref.watch(homeFilteredTransactionsProvider);
-  final map = <DateTime, double>{};
-  for (final t in txs) {
-    final d = DateTime(t.date.year, t.date.month, t.date.day);
-    final delta = t.countsTowardIncome ? t.amount.abs() : -t.spendingEffect;
-    map[d] = (map[d] ?? 0) + delta;
-  }
-  final keys = map.keys.toList()..sort();
-  return {for (final k in keys) k: map[k]!};
-});
-
-/// Savings rate = (income - expenses) / income for current filter window
-final savingsRateProvider = Provider<double>((ref) {
-  final txs = ref.watch(homeFilteredTransactionsProvider);
-  double income = 0, spend = 0;
-  for (final t in txs) {
-    if (t.countsTowardIncome) {
-      income += t.amount.abs();
-    } else if (t.effectiveSpendingMultiplier != 0) {
-      spend += t.spendingEffect;
-    }
-  }
-  if (income <= 0) return 0;
-  return ((income - spend) / income).clamp(-1.0, 1.0);
-});
 
 List<DateTime> _momTrendCycleStarts(
   DateTime now, {
@@ -208,64 +178,5 @@ final momTrendProvider = Provider<AsyncValue<Map<String, double>>>((ref) {
           occurrenceResolution.suppressionEntries,
       selectedCurrency: setCurrency,
     ),
-  );
-});
-
-/// Budget runway gauge inputs (estimated days until budget consumed)
-class RunwayInfo {
-  final double daysRemaining;
-  final double budgetRemaining;
-  final double avgDailySpend;
-  final double gauge; // 0..1 consumed
-  const RunwayInfo({
-    required this.daysRemaining,
-    required this.budgetRemaining,
-    required this.avgDailySpend,
-    required this.gauge,
-  });
-}
-
-final runwayProvider = Provider<RunwayInfo>((ref) {
-  final expenses = ref.watch(homeFilteredExpensesProvider);
-  final budgets = ref.watch(homeFilteredBudgetsProvider);
-  final periodSelection = ref.watch(periodFilterProvider);
-  final financialMonthStartDay = ref.watch(financialMonthStartDayProvider);
-
-  if (expenses.isEmpty || budgets.isEmpty) {
-    return const RunwayInfo(
-        daysRemaining: 0, budgetRemaining: 0, avgDailySpend: 0, gauge: 0);
-  }
-  // Date range window
-  final range = resolvePeriodDateRange(
-    periodSelection,
-    financialMonthStartDay: financialMonthStartDay,
-  );
-  final from = DateTime(range.start.year, range.start.month, range.start.day);
-  final to = DateTime(range.end.year, range.end.month, range.end.day);
-  final daysInWindow =
-      (to.difference(from).inDays + 1).clamp(1, 365).toDouble();
-
-  // Total spent and average daily spend
-  final totalSpent =
-      expenses.fold<double>(0, (sum, expense) => sum + expense.spendingEffect);
-  final avgDailySpend = totalSpent / daysInWindow;
-
-  // Budget for window (sum of entries in range)
-  final totalBudget = budgets.fold<double>(0, (s, b) => s + b.amount);
-  final budgetRemaining =
-      (totalBudget - totalSpent).clamp(0.0, double.infinity).toDouble();
-
-  // Days remaining based on average spend
-  final daysRemaining =
-      avgDailySpend > 0 ? (budgetRemaining / avgDailySpend) : daysInWindow;
-  final gauge = totalBudget > 0
-      ? (totalSpent / totalBudget).clamp(0.0, 1.0).toDouble()
-      : 0.0;
-
-  return RunwayInfo(
-    daysRemaining: daysRemaining.toDouble(),
-    budgetRemaining: budgetRemaining.toDouble(),
-    avgDailySpend: avgDailySpend.toDouble(),
-    gauge: gauge.toDouble(),
   );
 });
