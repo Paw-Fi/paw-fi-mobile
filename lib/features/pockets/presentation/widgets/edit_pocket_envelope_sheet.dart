@@ -23,6 +23,9 @@ import 'package:moneko/features/home/presentation/widgets/category_picker_bottom
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
+import 'package:moneko/features/pockets/presentation/widgets/pocket_currency_tracking_switch.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
 import 'package:moneko/features/pockets/presentation/utils/pocket_budget_amount_steps.dart';
@@ -127,6 +130,16 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
     final isEditing = existingEnvelope != null;
+    // Pockets V2 options appear only when the Space has them; otherwise the
+    // sheet is unchanged. Never creates the Pockets provider on its own.
+    final pocketFeatures = ref.exists(pocketsProvider(scopeParams))
+        ? ref.watch(
+            pocketsProvider(scopeParams).select((state) => state.features),
+          )
+        : PocketFeatures.none;
+    final includeOtherCurrencies = useState<bool>(
+      existingEnvelope?.tracksAllCurrencies ?? true,
+    );
     final selectedCurrency = scopeParams.currency?.trim().isNotEmpty == true
         ? scopeParams.currency!.trim()
         : 'USD';
@@ -424,7 +437,8 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
         openingRolloverCents: openingRolloverCentsValue,
       );
 
-      if (selectedCategories.value.isEmpty) {
+      if (selectedCategories.value.isEmpty &&
+          !pocketFeatures.canAssignTransactions) {
         AppToast.info(context, l10n.pleaseSelectCategory);
         return;
       }
@@ -489,6 +503,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       final previousPocketsState = ref.read(pocketsProvider(scopeParams));
       final pocketsNotifier = ref.read(pocketsProvider(scopeParams).notifier);
       final cacheInvalidator = ref.read(cacheInvalidatorProvider);
+      final currencyTrackingValue = pocketFeatures.canTrackAllCurrencies
+          ? (includeOtherCurrencies.value ? 'all' : 'base')
+          : existingEnvelope?.currencyTracking;
       PocketsMutationHandle? queuedMutation;
       try {
         final rebalancedSiblingAmounts =
@@ -536,6 +553,12 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                     optimisticRolloverBreakdown.availableBudgetCents,
                 remainingCents: optimisticRolloverBreakdown.remainingCents,
                 lastUpdated: DateTime.now(),
+                currencyTracking: currencyTrackingValue,
+                calculationMode: pocket.calculationMode,
+                manualMemberCount: pocket.manualMemberCount,
+                fxMissingCount: pocket.fxMissingCount,
+                fxEstimatedCount: pocket.fxEstimatedCount,
+                fxProvisionalCount: pocket.fxProvisionalCount,
               )
             else
               pocket.copyWith(
@@ -573,6 +596,12 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                   optimisticRolloverBreakdown.availableBudgetCents,
               remainingCents: optimisticRolloverBreakdown.remainingCents,
               lastUpdated: DateTime.now(),
+              currencyTracking: currencyTrackingValue,
+              calculationMode: existingEnvelope!.calculationMode,
+              manualMemberCount: existingEnvelope!.manualMemberCount,
+              fxMissingCount: existingEnvelope!.fxMissingCount,
+              fxEstimatedCount: existingEnvelope!.fxEstimatedCount,
+              fxProvisionalCount: existingEnvelope!.fxProvisionalCount,
             ),
           if (!isEditing)
             PocketEnvelope(
@@ -603,6 +632,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                   optimisticRolloverBreakdown.availableBudgetCents,
               remainingCents: optimisticRolloverBreakdown.remainingCents,
               lastUpdated: DateTime.now(),
+              currencyTracking: currencyTrackingValue,
             ),
         ];
         final normalizedCategories = selectedCategories.value
@@ -674,9 +704,10 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
         if (context.mounted) {
           AppToast.error(
             context,
-            isMissingRolloverColumnError(e)
-                ? rolloverBackendUnavailableMessage
-                : ErrorHandler.getUserFriendlyMessage(e),
+            pocketFeatureErrorMessage(l10n, e) ??
+                (isMissingRolloverColumnError(e)
+                    ? rolloverBackendUnavailableMessage
+                    : ErrorHandler.getUserFriendlyMessage(e)),
           );
         }
       } finally {
@@ -901,7 +932,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                               Expanded(
                                 child: selectedCategories.value.isEmpty
                                     ? Text(
-                                        context.l10n.tapToSelectCategories,
+                                        pocketFeatures.canAssignTransactions
+                                            ? l10n.pocketCategoriesOptionalHint
+                                            : context.l10n.tapToSelectCategories,
                                         style: TextStyle(
                                           fontSize: 14,
                                           color: colorScheme.mutedForeground,
@@ -946,6 +979,14 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                             ],
                           ),
                         ),
+                      ),
+                      PocketCurrencyTrackingSwitch(
+                        isVisible: pocketFeatures.canTrackAllCurrencies,
+                        value: includeOtherCurrencies.value,
+                        currency: selectedCurrency,
+                        onChanged: isLoading.value
+                            ? null
+                            : (value) => includeOtherCurrencies.value = value,
                       ),
                       const SizedBox(height: 20),
                       Text(

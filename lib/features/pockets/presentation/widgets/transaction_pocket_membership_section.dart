@@ -1,0 +1,344 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/utils/financial_period.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
+import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
+import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
+import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
+import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
+import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
+import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
+import 'package:moneko/shared/widgets/moneko_input.dart';
+import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
+
+/// Secondary "Pockets" row in transaction details (Pockets V2).
+///
+/// Lists the Pockets of the transaction's financial cycle it counts in and
+/// lets the user change that with explicit decisions. The transaction itself,
+/// including its category, is never modified. Hidden unless the server admits
+/// transaction decisions for this Space.
+class TransactionPocketMembershipSection extends ConsumerWidget {
+  const TransactionPocketMembershipSection({super.key, required this.expense});
+
+  final ExpenseEntry expense;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isAvailable = ref.watch(pocketAssignmentsAvailableHintProvider);
+    final params = isAvailable ? _scopeParamsFor(ref, expense) : null;
+    final state = params == null ? null : ref.watch(pocketsProvider(params));
+    final pockets = state == null || !_isEligible(expense)
+        ? const <PocketEnvelope>[]
+        : assignablePocketsFor(state, expense);
+    final isVisible =
+        state != null &&
+        state.features.canAssignTransactions &&
+        pockets.isNotEmpty;
+
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeInOut,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        child: !isVisible
+            ? const SizedBox.shrink(key: ValueKey('pockets-hidden'))
+            : Padding(
+                key: const ValueKey('pockets-visible'),
+                padding: const EdgeInsets.only(top: 16),
+                child: MonekoInput(
+                  child: MonekoDisclosureRow(
+                    label: context.l10n.pockets,
+                    value: _memberNames(context, state, pockets, expense),
+                    isFirst: true,
+                    onTap: () => unawaited(
+                      TransactionPocketPicker.show(
+                        context,
+                        expense: expense,
+                        params: params!,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// Multi-select of the cycle's Pockets for one transaction.
+class TransactionPocketPicker extends HookConsumerWidget {
+  const TransactionPocketPicker({
+    super.key,
+    required this.expense,
+    required this.params,
+  });
+
+  final ExpenseEntry expense;
+  final PocketsScopeParams params;
+
+  static Future<void> show(
+    BuildContext context, {
+    required ExpenseEntry expense,
+    required PocketsScopeParams params,
+  }) {
+    return MonekoBottomSheet.show<void>(
+      context: context,
+      isScrollControlled: true,
+      title: context.l10n.pockets,
+      builder: (_) => TransactionPocketPicker(expense: expense, params: params),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final state = ref.watch(pocketsProvider(params));
+    final pockets = assignablePocketsFor(state, expense);
+    final initial = useMemoized(
+      () => {
+        for (final pocket in pockets)
+          if (transactionPocketMembership(state, pocket, expense) != null)
+            pocket.rolloverGroupId!,
+      },
+    );
+    final selected = useState<Set<String>>({...initial});
+    final isSaving = useState(false);
+
+    Future<void> save() async {
+      if (isSaving.value) return;
+      final changes = transactionPocketMembershipChanges(
+        state: state,
+        pockets: pockets,
+        expense: expense,
+        selectedPocketIds: selected.value,
+      );
+      if (changes.isEmpty) {
+        Navigator.of(context).maybePop();
+        return;
+      }
+      isSaving.value = true;
+      try {
+        await ref
+            .read(pocketsProvider(params).notifier)
+            .setTransactionPocketMembership(
+              expense: expense,
+              statesByPocketId: changes,
+            );
+      } finally {
+        if (context.mounted) {
+          isSaving.value = false;
+          Navigator.of(context).maybePop();
+        }
+      }
+    }
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final pocket in pockets)
+              _PocketChoiceTile(
+                name: pocket.name,
+                isSelected: selected.value.contains(pocket.rolloverGroupId),
+                checkColor: colorScheme.primary,
+                idleColor: colorScheme.mutedForeground,
+                onTap: () {
+                  final id = pocket.rolloverGroupId!;
+                  final next = {...selected.value};
+                  if (!next.remove(id)) next.add(id);
+                  selected.value = next;
+                },
+              ),
+            const SizedBox(height: 12),
+            PrimaryAdaptiveButton(
+              onPressed: isSaving.value ? null : () => unawaited(save()),
+              child: Text(context.l10n.done),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PocketChoiceTile extends StatelessWidget {
+  const _PocketChoiceTile({
+    required this.name,
+    required this.isSelected,
+    required this.checkColor,
+    required this.idleColor,
+    required this.onTap,
+  });
+
+  final String name;
+  final bool isSelected;
+  final Color checkColor;
+  final Color idleColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(name, style: const TextStyle(fontSize: 16)),
+                ),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: Icon(
+                    isSelected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    key: ValueKey(isSelected),
+                    color: isSelected ? checkColor : idleColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pockets that can hold [expense] under their currency policy. Base-currency
+/// Pockets of another currency are never offered (the server would reject
+/// the decision with CURRENCY_POLICY).
+List<PocketEnvelope> assignablePocketsFor(
+  PocketsState state,
+  ExpenseEntry expense,
+) => state.saved
+    .where(
+      (pocket) =>
+          pocket.rolloverGroupId != null &&
+          pocketAcceptsCurrency(
+            expenseCurrency: expense.currency ?? pocket.currency,
+            pocketCurrency: pocket.currency,
+            tracksAllCurrencies: pocket.tracksAllCurrencies,
+          ),
+    )
+    .toList(growable: false);
+
+/// Current membership of [expense] in [pocket] under the loaded state.
+PocketMembership? transactionPocketMembership(
+  PocketsState state,
+  PocketEnvelope pocket,
+  ExpenseEntry expense,
+) {
+  return resolvePocketMembership(
+    expenseId: expense.id,
+    isProjected: false,
+    category: expense.category,
+    expenseCurrency: expense.currency ?? pocket.currency,
+    pocketId: pocket.rolloverGroupId,
+    pocketCurrency: pocket.currency,
+    tracksAllCurrencies: pocket.tracksAllCurrencies,
+    pocketCategories: {
+      for (final category
+          in state.envelopeCategories[pocket.id] ?? const <String>[])
+        category.trim().toLowerCase(),
+    },
+    assignments: state.assignmentIndex,
+    nullCategoryKey: pocket.usesV2Calculation ? 'uncategorized' : '',
+  );
+}
+
+/// Explicit decisions that turn the current membership into
+/// [selectedPocketIds]. Unchanged Pockets produce no decision.
+Map<String, PocketAssignmentState> transactionPocketMembershipChanges({
+  required PocketsState state,
+  required List<PocketEnvelope> pockets,
+  required ExpenseEntry expense,
+  required Set<String> selectedPocketIds,
+}) {
+  final changes = <String, PocketAssignmentState>{};
+  for (final pocket in pockets) {
+    final pocketId = pocket.rolloverGroupId;
+    if (pocketId == null) continue;
+    final membership = transactionPocketMembership(state, pocket, expense);
+    final wantsMember = selectedPocketIds.contains(pocketId);
+    if (wantsMember && membership == null) {
+      final categories = {
+        for (final category
+            in state.envelopeCategories[pocket.id] ?? const <String>[])
+          category.trim().toLowerCase(),
+      };
+      final key = normalizePocketCategory(
+        expense.category,
+        nullKey: 'uncategorized',
+      );
+      changes[pocketId] = additionStateFor(
+        categoryMatches: key.isNotEmpty && categories.contains(key),
+        current: state.assignmentIndex.stateFor(expense.id, pocketId),
+      );
+    } else if (!wantsMember && membership != null) {
+      changes[pocketId] = removalStateFor(membership);
+    }
+  }
+  return changes;
+}
+
+bool _isEligible(ExpenseEntry expense) =>
+    expense.type != 'income' &&
+    !expense.isRecurring &&
+    expense.effectiveSpendingMultiplier != 0;
+
+String _memberNames(
+  BuildContext context,
+  PocketsState state,
+  List<PocketEnvelope> pockets,
+  ExpenseEntry expense,
+) {
+  final names = [
+    for (final pocket in pockets)
+      if (transactionPocketMembership(state, pocket, expense) != null)
+        pocket.name,
+  ];
+  return names.isEmpty ? context.l10n.transactionPocketsNone : names.join(', ');
+}
+
+PocketsScopeParams _scopeParamsFor(WidgetRef ref, ExpenseEntry expense) {
+  final startDay = ref.watch(financialMonthStartDayProvider);
+  final householdScope = ref.watch(householdScopeProvider);
+  final includeRecurring = ref.watch(includeUpcomingRecurringInPocketsProvider);
+  final householdId = expense.householdId;
+  final scope = householdId == null
+      ? PocketsScopeType.personal
+      : householdScope.activeAccountType == ActiveWalletType.portfolio &&
+            householdScope.activeAccountHouseholdId == householdId
+      ? PocketsScopeType.portfolio
+      : PocketsScopeType.household;
+  return PocketsScopeParams(
+    scope: scope,
+    householdId: householdId,
+    periodMonth: financialCycleStartForDate(expense.date, startDay: startDay),
+    currency: (expense.currency ?? '').trim().toUpperCase(),
+    selectedCurrencies: null,
+    financialMonthStartDay: startDay,
+    isBootstrapCurrency: false,
+    includeUpcomingRecurring: includeRecurring,
+  );
+}

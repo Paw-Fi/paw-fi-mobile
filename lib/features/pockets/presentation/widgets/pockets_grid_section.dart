@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/pockets/presentation/widgets/transaction_pocket_membership_section.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
@@ -519,6 +522,15 @@ class PocketsGridSection extends HookConsumerWidget {
                         uncategorized: uncategorized,
                         uncategorizedExpenses: uncategorizedExpenses,
                         availablePockets: pocketsForDisplay,
+                        onAddExpense: state.features.canAssignTransactions
+                            ? (row) => unawaited(
+                                  TransactionPocketPicker.show(
+                                    context,
+                                    expense: ExpenseEntry.fromJson(row),
+                                    params: scopeParams,
+                                  ),
+                                )
+                            : null,
                         onAssignCategory: (pocketId, category) {
                           final accepted = notifier.assignCategoryToPocket(
                             pocketId,

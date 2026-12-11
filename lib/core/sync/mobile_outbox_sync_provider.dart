@@ -36,6 +36,7 @@ import 'package:moneko/features/income/presentation/providers/income_providers.d
 import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
+import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
@@ -155,6 +156,15 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
             );
             _publishRecurringMutationSurfaces(ref);
           }
+        }
+        return;
+      }
+      if (mutation.operation == pocketAssignmentOperation) {
+        final payload = _decodePayload(mutation.payloadJson);
+        if (payload['userId'] == ref.read(authProvider).uid) {
+          ref.invalidate(pocketDetailsProvider);
+          ref.read(pocketsRefreshSignalProvider.notifier).state++;
+          ref.read(widgetSyncVersionProvider.notifier).state++;
         }
         return;
       }
@@ -758,6 +768,12 @@ Future<void> _dispatchMobileMutation(
     case 'save_pockets_month':
       await _savePocketsMonth(payload, mutation, database);
       return;
+    case pocketAssignmentOperation:
+      await dispatchPocketAssignmentMutation(
+        ref.read(mobileOutboxSupabaseClientProvider),
+        payload,
+      );
+      return;
     case 'save_scenario_history':
       await _saveScenarioHistory(payload);
       return;
@@ -1089,6 +1105,21 @@ Future<void> _handleCancelledMobileMutation(
 ) async {
   if (isCategoryLearningMutation(mutation)) {
     await handleCancelledCategoryLearningMutation(ref, database, mutation);
+    return;
+  }
+  if (mutation.entityType == pocketAssignmentEntityType) {
+    // The optimistic decision is derived from pending outbox rows, so the
+    // cancelled row stops applying on the next read (exact rollback). Only
+    // report it when the slot was not already replaced by a newer decision.
+    final payload = _decodePayload(mutation.payloadJson);
+    if (payload['userId'] != ref.read(authProvider).uid) return;
+    ref.invalidate(pocketDetailsProvider);
+    ref.read(pocketsRefreshSignalProvider.notifier).state += 1;
+    ref.read(widgetSyncVersionProvider.notifier).state += 1;
+    ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+      id: mutation.clientMutationId,
+      feature: 'pockets',
+    );
     return;
   }
   if (mutation.entityType == 'pockets_month') {

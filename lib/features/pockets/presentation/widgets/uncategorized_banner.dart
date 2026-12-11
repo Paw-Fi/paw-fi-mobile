@@ -17,6 +17,7 @@ class UncategorizedBanner extends StatelessWidget {
     required this.uncategorizedExpenses,
     required this.availablePockets,
     required this.onAssignCategory,
+    this.onAddExpense,
   });
 
   final ColorScheme colorScheme;
@@ -25,6 +26,7 @@ class UncategorizedBanner extends StatelessWidget {
   final Map<String, List<Map<String, dynamic>>> uncategorizedExpenses;
   final List<PocketEnvelope> availablePockets;
   final Function(String, String) onAssignCategory;
+  final void Function(Map<String, dynamic> expense)? onAddExpense;
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +45,7 @@ class UncategorizedBanner extends StatelessWidget {
               availablePockets,
               onAssignCategory,
               uncategorizedExpenses: uncategorizedExpenses,
+              onAddExpense: onAddExpense,
             ),
         child: Container(
           width: double.infinity,

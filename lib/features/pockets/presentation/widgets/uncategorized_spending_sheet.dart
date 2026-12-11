@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
@@ -29,6 +30,8 @@ void showUncategorizedSheet(
   List<PocketEnvelope> availablePockets,
   Function(String pocketId, String category) onAssignCategory, {
   Map<String, List<Map<String, dynamic>>>? uncategorizedExpenses,
+  // Pockets V2: adds one expense to a Pocket (never its whole category).
+  void Function(Map<String, dynamic> expense)? onAddExpense,
 }) {
   showModalBottomSheet<void>(
     context: context,
@@ -147,6 +150,7 @@ void showUncategorizedSheet(
                               currency: currency,
                               colorScheme: colorScheme,
                               expenses: expensesForCategory,
+                              onAddExpense: onAddExpense,
                               onAssign: () {
                                 _showPocketSelectionModal(
                                   context,
@@ -190,6 +194,7 @@ class _UncategorizedCategoryTile extends StatefulWidget {
     required this.colorScheme,
     required this.expenses,
     required this.onAssign,
+    this.onAddExpense,
   });
 
   final UncategorizedCategory item;
@@ -197,6 +202,7 @@ class _UncategorizedCategoryTile extends StatefulWidget {
   final ColorScheme colorScheme;
   final List<Map<String, dynamic>> expenses;
   final VoidCallback onAssign;
+  final void Function(Map<String, dynamic> expense)? onAddExpense;
 
   @override
   State<_UncategorizedCategoryTile> createState() =>
@@ -406,6 +412,17 @@ class _UncategorizedCategoryTileState extends State<_UncategorizedCategoryTile>
                                       color: colorScheme.foreground,
                                     ),
                                   ),
+                                  if (widget.onAddExpense != null)
+                                    IconButton(
+                                      tooltip: context.l10n.pocketAddToPocket,
+                                      onPressed: () =>
+                                          widget.onAddExpense!(exp),
+                                      icon: Icon(
+                                        Icons.add_circle_outline_rounded,
+                                        size: 22,
+                                        color: colorScheme.primary,
+                                      ),
+                                    ),
                                 ],
                               ),
                             );
@@ -432,7 +449,11 @@ class _UncategorizedCategoryTileState extends State<_UncategorizedCategoryTile>
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Text(
-                                  context.l10n.assignToPocket,
+                                  widget.onAddExpense != null
+                                      ? context.l10n
+                                          .pocketTrackCategoryInPocket(
+                                              widget.item.category)
+                                      : context.l10n.assignToPocket,
                                   style: const TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w600,
