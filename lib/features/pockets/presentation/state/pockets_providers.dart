@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' as foundation;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/features/app_version/presentation/providers/version_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
@@ -6588,12 +6589,20 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         !_capabilityRegisteredUsers.add(userId)) {
       return;
     }
+    final versionService = ref.read(versionServiceProvider);
     try {
+      // The app version is diagnostic (minimum-version decisions); failing to
+      // read it never blocks registration.
+      final appVersion = await versionService
+          .getCurrentVersion()
+          .catchError((Object _) => '');
       await supabase.rpc(
         'register_pocket_client_capability_v1',
         params: {
           'p_capability': PocketFeatures.clientCapability,
           'p_platform': foundation.defaultTargetPlatform.name,
+          if (appVersion.trim().isNotEmpty)
+            'p_app_version': appVersion.trim(),
         },
       );
     } catch (_) {
