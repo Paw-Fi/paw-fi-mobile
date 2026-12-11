@@ -3991,208 +3991,174 @@ class MonekoDatabase {
     final args = <Object?>[...filter.args, localSyncStatusFailed];
     final summaryWhereSql = '$whereSql AND id NOT LIKE ?';
     final summaryArgs = <Object?>[...args, 'transfer:%'];
-    final totals = _selectFeed(query, 'sqlite.feed.summary.totals', '''
-      SELECT
-        COUNT(*) AS transaction_count,
-        SUM(CASE WHEN COALESCE(analytics_is_final, 1) = 1
-          AND COALESCE(analytics_counts_toward_income,
-            CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 1 ELSE 0 END) = 1
-          THEN ABS(amount_cents) ELSE 0 END) AS income_total_cents,
-        SUM(ABS(amount_cents) * CASE WHEN COALESCE(analytics_is_final, 1) = 1
-          THEN COALESCE(analytics_spending_multiplier,
-            CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)
-          ELSE 0 END) AS expense_total_cents,
-        COUNT(DISTINCT currency) AS currency_count
-      FROM local_transactions
-      WHERE $summaryWhereSql
-      ''', summaryArgs).first;
+    const spendingMultiplier =
+        "COALESCE(analytics_spending_multiplier, "
+        "CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' "
+        "THEN 0 ELSE 1 END)";
+    // One pass over the matching rows, grouped by every dimension a rollup
+    // needs. The rollups below are sums over these groups.
+    final groups = _selectFeed(query, 'sqlite.feed.summary', """
+      SELECT currency_key, category_key, year_bucket, period_bucket,
+        COUNT(*) AS row_count,
+        SUM(income_cents) AS income_cents,
+        SUM(spend_cents) AS spend_cents,
+        SUM(is_spend) AS spend_count
+      FROM (
+        SELECT
+          UPPER(COALESCE(currency, '')) AS currency_key,
+          LOWER(COALESCE(NULLIF(TRIM(category), ''), 'uncategorized'))
+            AS category_key,
+          SUBSTR(date, 1, 4) || '-01-01' AS year_bucket,
+          ${_periodBucketExpression(query.intervalGranularity)}
+            AS period_bucket,
+          CASE WHEN COALESCE(analytics_is_final, 1) = 1
+            AND COALESCE(analytics_counts_toward_income,
+              CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income'
+                THEN 1 ELSE 0 END) = 1
+            THEN ABS(amount_cents) ELSE 0 END AS income_cents,
+          ABS(amount_cents) * CASE WHEN COALESCE(analytics_is_final, 1) = 1
+            THEN $spendingMultiplier ELSE 0 END AS spend_cents,
+          CASE WHEN COALESCE(analytics_is_final, 1) = 1
+            AND $spendingMultiplier != 0 THEN 1 ELSE 0 END AS is_spend
+        FROM local_transactions
+        WHERE $summaryWhereSql
+      )
+      GROUP BY currency_key, category_key, year_bucket, period_bucket
+      """, summaryArgs);
 
-    final categoryRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.categories',
-      '''
-      SELECT
-        LOWER(COALESCE(NULLIF(TRIM(category), ''), 'uncategorized')) AS category_key,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents,
-        COUNT(*) AS transaction_count
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY category_key
-      ORDER BY amount_cents DESC, category_key ASC
-      ''',
-      summaryArgs,
-    );
+    var transactionCount = 0;
+    var expenseTotalCents = 0;
+    var incomeTotalCents = 0;
+    final categories = <String, _SummaryRollup>{};
+    final currencyCategories = <(String, String), _SummaryRollup>{};
+    final years = <String, _SummaryRollup>{};
+    final periods = <String, _SummaryRollup>{};
+    final currencyYears = <(String, String), _SummaryRollup>{};
+    final currencyPeriods = <(String, String), _SummaryRollup>{};
+    final currencyTypes = <String, _SummaryRollup>{};
 
-    final yearlyRows = _selectFeed(query, 'sqlite.feed.summary.yearly', '''
-      SELECT
-        SUBSTR(date, 1, 4) || '-01-01' AS bucket_start,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY bucket_start
-      ORDER BY bucket_start ASC
-      ''', summaryArgs);
+    for (final row in groups) {
+      final currency = row['currency_key']?.toString() ?? '';
+      final category = row['category_key']?.toString() ?? 'uncategorized';
+      final year = row['year_bucket']?.toString() ?? '';
+      final period = row['period_bucket']?.toString() ?? '';
+      final rowCount = _rowInt(row['row_count']);
+      final income = _rowInt(row['income_cents']);
+      final spend = _rowInt(row['spend_cents']);
+      final spendCount = _rowInt(row['spend_count']);
 
-    final periodRows = _selectFeed(query, 'sqlite.feed.summary.period', '''
-      SELECT
-        ${_periodBucketExpression(query.intervalGranularity)} AS bucket_start,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY bucket_start
-      ORDER BY bucket_start ASC
-      ''', summaryArgs);
+      transactionCount += rowCount;
+      expenseTotalCents += spend;
+      incomeTotalCents += income;
+      (currencyTypes[currency] ??= _SummaryRollup())
+        ..amountCents += spend
+        ..incomeCents += income
+        ..count += rowCount;
+      // Only rows that count as spending appear in the spending rollups.
+      if (spendCount == 0) continue;
+      for (final rollup in [
+        categories[category] ??= _SummaryRollup(),
+        currencyCategories[(category, currency)] ??= _SummaryRollup(),
+        years[year] ??= _SummaryRollup(),
+        periods[period] ??= _SummaryRollup(),
+        currencyYears[(year, currency)] ??= _SummaryRollup(),
+        currencyPeriods[(period, currency)] ??= _SummaryRollup(),
+      ]) {
+        rollup
+          ..amountCents += spend
+          ..count += spendCount;
+      }
+    }
 
-    final currencyCategoryRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.currency-categories',
-      '''
-      SELECT
-        LOWER(COALESCE(NULLIF(TRIM(category), ''), 'uncategorized')) AS category_key,
-        UPPER(COALESCE(currency, '')) AS currency_key,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents,
-        COUNT(*) AS transaction_count
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY category_key, currency_key
-      ORDER BY amount_cents DESC, category_key ASC, currency_key ASC
-      ''',
-      summaryArgs,
-    );
+    int byAmountThenName(int amountA, int amountB, int Function() byName) {
+      final byAmount = amountB.compareTo(amountA);
+      return byAmount != 0 ? byAmount : byName();
+    }
 
-    final currencyYearlyRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.currency-yearly',
-      '''
-      SELECT
-        SUBSTR(date, 1, 4) || '-01-01' AS bucket_start,
-        UPPER(COALESCE(currency, '')) AS currency_key,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY bucket_start, currency_key
-      ORDER BY bucket_start ASC, currency_key ASC
-      ''',
-      summaryArgs,
-    );
+    Map<DateTime, int> bucketTotals(Map<String, _SummaryRollup> buckets) {
+      final totals = <DateTime, int>{};
+      for (final bucket in buckets.keys.toList()..sort()) {
+        final parsed = DateTime.tryParse(bucket);
+        if (parsed == null) continue;
+        totals[DateTime(parsed.year, parsed.month, parsed.day)] =
+            buckets[bucket]!.amountCents;
+      }
+      return totals;
+    }
 
-    final currencyPeriodRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.currency-period',
-      '''
-      SELECT
-        ${_periodBucketExpression(query.intervalGranularity)} AS bucket_start,
-        UPPER(COALESCE(currency, '')) AS currency_key,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY bucket_start, currency_key
-      ORDER BY bucket_start ASC, currency_key ASC
-      ''',
-      summaryArgs,
-    );
+    List<LocalTransactionCurrencyPeriodTotal> currencyBucketTotals(
+      Map<(String, String), _SummaryRollup> buckets,
+    ) {
+      final keys = buckets.keys.toList()
+        ..sort((a, b) {
+          final byBucket = a.$1.compareTo(b.$1);
+          return byBucket != 0 ? byBucket : a.$2.compareTo(b.$2);
+        });
+      return [
+        for (final key in keys)
+          LocalTransactionCurrencyPeriodTotal(
+            bucketStart: DateTime.parse(key.$1),
+            currency: key.$2,
+            amountCents: buckets[key]!.amountCents,
+          ),
+      ];
+    }
 
-    final currencyTypeRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.currency-types',
-      '''
-      SELECT
-        UPPER(COALESCE(currency, '')) AS currency_key,
-        SUM(ABS(amount_cents) * CASE WHEN COALESCE(analytics_is_final, 1) = 1
-          THEN COALESCE(analytics_spending_multiplier,
-            CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)
-          ELSE 0 END) AS expense_total_cents,
-        SUM(CASE WHEN COALESCE(analytics_is_final, 1) = 1
-          AND COALESCE(analytics_counts_toward_income,
-            CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 1 ELSE 0 END) = 1
-          THEN ABS(amount_cents) ELSE 0 END) AS income_total_cents,
-        COUNT(*) AS transaction_count
-      FROM local_transactions
-      WHERE $summaryWhereSql
-      GROUP BY currency_key
-      ORDER BY currency_key ASC
-      ''',
-      summaryArgs,
-    );
+    final categoryKeys = categories.keys.toList()
+      ..sort(
+        (a, b) => byAmountThenName(
+          categories[a]!.amountCents,
+          categories[b]!.amountCents,
+          () => a.compareTo(b),
+        ),
+      );
+    final currencyCategoryKeys = currencyCategories.keys.toList()
+      ..sort(
+        (a, b) => byAmountThenName(
+          currencyCategories[a]!.amountCents,
+          currencyCategories[b]!.amountCents,
+          () {
+            final byCategory = a.$1.compareTo(b.$1);
+            return byCategory != 0 ? byCategory : a.$2.compareTo(b.$2);
+          },
+        ),
+      );
 
     return LocalTransactionsFeedSummary(
-      transactionCount: _rowInt(totals['transaction_count']),
-      expenseTotalCents: _rowInt(totals['expense_total_cents']),
-      incomeTotalCents: _rowInt(totals['income_total_cents']),
-      hasMultipleCurrencies: _rowInt(totals['currency_count']) > 1,
-      categorySummaries: categoryRows
-          .map(
-            (row) => LocalTransactionCategorySummary(
-              category: row['category_key']?.toString() ?? 'uncategorized',
-              amountCents: _rowInt(row['amount_cents']),
-              transactionCount: _rowInt(row['transaction_count']),
-            ),
-          )
-          .toList(growable: false),
-      yearlyPeriodTotalsCents: _bucketMapFromRows(yearlyRows),
-      periodTotalsCents: _bucketMapFromRows(periodRows),
-      currencyCategorySummaries: currencyCategoryRows
-          .map(
-            (row) => LocalTransactionCurrencyCategorySummary(
-              category: row['category_key']?.toString() ?? 'uncategorized',
-              currency: row['currency_key']?.toString() ?? '',
-              amountCents: _rowInt(row['amount_cents']),
-              transactionCount: _rowInt(row['transaction_count']),
-            ),
-          )
-          .toList(growable: false),
-      currencyYearlyPeriodTotals: currencyYearlyRows
-          .map(
-            (row) => LocalTransactionCurrencyPeriodTotal(
-              bucketStart: DateTime.parse(row['bucket_start'] as String),
-              currency: row['currency_key']?.toString() ?? '',
-              amountCents: _rowInt(row['amount_cents']),
-            ),
-          )
-          .toList(growable: false),
-      currencyPeriodTotals: currencyPeriodRows
-          .map(
-            (row) => LocalTransactionCurrencyPeriodTotal(
-              bucketStart: DateTime.parse(row['bucket_start'] as String),
-              currency: row['currency_key']?.toString() ?? '',
-              amountCents: _rowInt(row['amount_cents']),
-            ),
-          )
-          .toList(growable: false),
-      currencyTypeTotals: currencyTypeRows
-          .map(
-            (row) => LocalTransactionCurrencyTypeTotal(
-              currency: row['currency_key']?.toString() ?? '',
-              expenseTotalCents: _rowInt(row['expense_total_cents']),
-              incomeTotalCents: _rowInt(row['income_total_cents']),
-              transactionCount: _rowInt(row['transaction_count']),
-            ),
-          )
-          .toList(growable: false),
+      transactionCount: transactionCount,
+      expenseTotalCents: expenseTotalCents,
+      incomeTotalCents: incomeTotalCents,
+      hasMultipleCurrencies: currencyTypes.length > 1,
+      categorySummaries: [
+        for (final key in categoryKeys)
+          LocalTransactionCategorySummary(
+            category: key,
+            amountCents: categories[key]!.amountCents,
+            transactionCount: categories[key]!.count,
+          ),
+      ],
+      yearlyPeriodTotalsCents: bucketTotals(years),
+      periodTotalsCents: bucketTotals(periods),
+      currencyCategorySummaries: [
+        for (final key in currencyCategoryKeys)
+          LocalTransactionCurrencyCategorySummary(
+            category: key.$1,
+            currency: key.$2,
+            amountCents: currencyCategories[key]!.amountCents,
+            transactionCount: currencyCategories[key]!.count,
+          ),
+      ],
+      currencyYearlyPeriodTotals: currencyBucketTotals(currencyYears),
+      currencyPeriodTotals: currencyBucketTotals(currencyPeriods),
+      currencyTypeTotals: [
+        for (final currency in currencyTypes.keys.toList()..sort())
+          LocalTransactionCurrencyTypeTotal(
+            currency: currency,
+            expenseTotalCents: currencyTypes[currency]!.amountCents,
+            incomeTotalCents: currencyTypes[currency]!.incomeCents,
+            transactionCount: currencyTypes[currency]!.count,
+          ),
+      ],
     );
   }
 
@@ -7310,18 +7276,11 @@ int _rowInt(Object? value) {
   return 0;
 }
 
-Map<DateTime, int> _bucketMapFromRows(ResultSet rows) {
-  final buckets = <DateTime, int>{};
-  for (final row in rows) {
-    final bucket = row['bucket_start']?.toString();
-    if (bucket == null || bucket.isEmpty) continue;
-    final parsed = DateTime.tryParse(bucket);
-    if (parsed == null) continue;
-    buckets[DateTime(parsed.year, parsed.month, parsed.day)] = _rowInt(
-      row['amount_cents'],
-    );
-  }
-  return buckets;
+/// Running totals of one summary rollup.
+class _SummaryRollup {
+  int amountCents = 0;
+  int incomeCents = 0;
+  int count = 0;
 }
 
 class _SummaryKey {
