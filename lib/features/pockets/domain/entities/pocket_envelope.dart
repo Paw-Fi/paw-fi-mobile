@@ -33,6 +33,7 @@ class PocketEnvelope {
     this.fxMissingCount = 0,
     this.fxEstimatedCount = 0,
     this.fxProvisionalCount = 0,
+    this.serverSpentCents,
   })  : hasCarryOverrideFields = hasCarryOverrideFields ||
             automaticIncomingCents != null ||
             carryOverrideCents != null,
@@ -87,6 +88,7 @@ class PocketEnvelope {
       fxEstimatedCount: (json['fx_estimated_count'] as num?)?.toInt() ?? 0,
       fxProvisionalCount:
           (json['fx_provisional_count'] as num?)?.toInt() ?? 0,
+      serverSpentCents: (json['server_spent_cents'] as num?)?.toInt(),
     );
   }
 
@@ -121,6 +123,11 @@ class PocketEnvelope {
   final int fxMissingCount;
   final int fxEstimatedCount;
   final int fxProvisionalCount;
+
+  /// Pockets V2: the server's spending for this instance (native cents),
+  /// the base local pending changes are estimated on until the next read.
+  /// Null for legacy Pockets.
+  final int? serverSpentCents;
 
   bool get tracksAllCurrencies => currencyTracking == 'all';
 
@@ -232,6 +239,7 @@ class PocketEnvelope {
       if (fxMissingCount != 0) 'fx_missing_count': fxMissingCount,
       if (fxEstimatedCount != 0) 'fx_estimated_count': fxEstimatedCount,
       if (fxProvisionalCount != 0) 'fx_provisional_count': fxProvisionalCount,
+      if (serverSpentCents != null) 'server_spent_cents': serverSpentCents,
     };
   }
 
@@ -319,6 +327,7 @@ class PocketEnvelope {
       fxMissingCount: fxMissingCount,
       fxEstimatedCount: fxEstimatedCount,
       fxProvisionalCount: fxProvisionalCount,
+      serverSpentCents: serverSpentCents,
     );
   }
 }

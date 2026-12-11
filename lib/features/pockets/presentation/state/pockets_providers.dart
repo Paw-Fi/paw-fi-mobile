@@ -1952,6 +1952,150 @@ int resolveV2PocketSpend({
   return total;
 }
 
+/// Pockets V2 spending between backend reads. A V2 Pocket that counts
+/// explicit inclusions or other currencies is its server spend plus local
+/// estimates for pending creates and pending decisions (the backend read's
+/// delta rule), so an expense added to a Pocket shows at once, also offline.
+/// Other Pockets keep their last computed value, and so does a Pocket whose
+/// pending decision just left the outbox (synced or rejected) until the
+/// backend read that follows reconciles it. A missing exchange rate adds
+/// nothing; the next backend read replaces every value.
+@foundation.visibleForTesting
+PocketsState applyLocalV2PocketSpend({
+  required PocketsState state,
+  required List<ExpenseEntry> expenses,
+  required List<PocketAssignment> pendingAssignments,
+  required Map<String, double> rates,
+}) {
+  final confirmed = [
+    for (final assignment in state.assignments)
+      if (!assignment.isPending) assignment,
+  ];
+  String key(PocketAssignment assignment) =>
+      '${assignment.expenseId}|${assignment.pocketId}';
+  final pendingKeys = {for (final item in pendingAssignments) key(item)};
+  final settlingPocketIds = {
+    for (final assignment in state.assignments)
+      if (assignment.isPending && !pendingKeys.contains(key(assignment)))
+        assignment.pocketId,
+  };
+  final assignments = [...state.assignments, ...pendingAssignments];
+  final index = PocketAssignmentIndex.from([
+    ...confirmed,
+    ...pendingAssignments,
+  ]);
+  final serverIndex = PocketAssignmentIndex.from(confirmed);
+  final displayCurrency = state.currency.trim().toUpperCase();
+  final expenseIds = {for (final expense in expenses) expense.id};
+  final aggregateById = Map<String, double>.of(
+    state.aggregateSpentByEnvelopeId,
+  );
+  var aggregateTotal = state.aggregateTotalSpent;
+  final spentCentsById = <String, int>{};
+
+  int? localSpendCents(PocketEnvelope pocket) {
+    final pocketId = pocket.rolloverGroupId;
+    final base = pocket.serverSpentCents;
+    if (!pocket.usesV2Calculation ||
+        pocketId == null ||
+        base == null ||
+        settlingPocketIds.contains(pocketId)) {
+      return null;
+    }
+    if (!pocket.tracksAllCurrencies &&
+        !index.pocketIdsWithInclusions.contains(pocketId) &&
+        !serverIndex.pocketIdsWithInclusions.contains(pocketId)) {
+      return null;
+    }
+    return resolveV2PocketSpend(
+      envelopeRow: {
+        'rollover_group_id': pocketId,
+        'currency': pocket.currency,
+        'currency_tracking': pocket.currencyTracking,
+        'spent_cents': base,
+      },
+      categories: {...?state.envelopeCategories[pocket.id]},
+      nativeExpenses: expenses,
+      pendingLocalExpenseIds: expenseIds,
+      assignments: index,
+      serverAssignments: serverIndex,
+      rates: rates,
+    );
+  }
+
+  PocketEnvelope apply(PocketEnvelope pocket) {
+    final cents = spentCentsById[pocket.id] ?? localSpendCents(pocket);
+    if (cents == null) return pocket;
+    final previousCents = (pocket.spent * 100).round();
+    if (!spentCentsById.containsKey(pocket.id)) {
+      spentCentsById[pocket.id] = cents;
+      final difference = estimatePocketContributionCents(
+        amountCents: cents - previousCents,
+        fromCurrency: pocket.currency,
+        toCurrency: displayCurrency,
+        rates: rates,
+      );
+      final previousAggregate = aggregateById[pocket.id];
+      if (difference != null && difference != 0 && previousAggregate != null) {
+        aggregateById[pocket.id] = previousAggregate + difference / 100.0;
+        if (aggregateTotal != null) {
+          aggregateTotal = aggregateTotal! + difference / 100.0;
+        }
+      }
+    }
+    return cents == previousCents ? pocket : pocket.copyWith(spent: cents / 100.0);
+  }
+
+  final saved = state.saved.map(apply).toList(growable: false);
+  final editing = state.editing.map(apply).toList(growable: false);
+  return withoutIncludedUnassignedExpenses(
+    state.copyWith(
+      saved: saved,
+      editing: editing,
+      aggregateSpentByEnvelopeId: aggregateById,
+      aggregateTotalSpent: aggregateTotal,
+      assignments: assignments,
+    ),
+  );
+}
+
+/// Expenses of one cycle and scope that pending Pocket decisions refer to,
+/// read by id in any currency, so an explicit inclusion counts before it
+/// syncs even when the currency filter left it out.
+@foundation.visibleForTesting
+Future<List<ExpenseEntry>> loadPocketDecisionExpenses(
+  MonekoDatabase database, {
+  required List<PocketAssignment> pendingAssignments,
+  required Set<String> knownExpenseIds,
+  required String? householdId,
+  required DateTime monthStart,
+  required DateTime monthEnd,
+}) async {
+  final result = <ExpenseEntry>[];
+  final seen = {...knownExpenseIds};
+  for (final assignment in pendingAssignments) {
+    if (!seen.add(assignment.expenseId)) continue;
+    final expense = await database.getTransactionByIdOrClientRecordId(
+      assignment.expenseId,
+    );
+    if (expense == null) continue;
+    final expenseHouseholdId = expense.householdId?.trim();
+    final isOtherRow =
+        expense.id != assignment.expenseId && seen.contains(expense.id);
+    if (isOtherRow ||
+        (expense.type ?? 'expense').toLowerCase() != 'expense' ||
+        (expenseHouseholdId?.isEmpty ?? true ? null : expenseHouseholdId) !=
+            householdId ||
+        expense.date.isBefore(monthStart) ||
+        !expense.date.isBefore(monthEnd)) {
+      continue;
+    }
+    seen.add(expense.id);
+    result.add(expense);
+  }
+  return result;
+}
+
 @foundation.visibleForTesting
 Map<String, dynamic> buildPocketsMonthMutationPayload({
   required String userId,
@@ -3062,7 +3206,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         _scheduleSilentReload();
       },
     );
-    Future.microtask(load);
+    Future.microtask(() async {
+      await load();
+      // A persisted snapshot predates decisions queued since; show them.
+      if (mounted) await _applyLocalV2PocketSpendOverlay();
+    });
   }
 
   final Ref ref;
@@ -3390,7 +3538,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       _isFastLocalOverlayScheduled = true;
       Future.microtask(() {
         _isFastLocalOverlayScheduled = false;
-        if (mounted) unawaited(_applyFastLocalPocketExpenseOverlay());
+        if (mounted) unawaited(_applyFastLocalOverlays());
       });
     }
     final cacheKey = _lastCacheKey;
@@ -4535,6 +4683,20 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                   .map((row) => Map<String, dynamic>.from(row))
                   .toList(growable: false)
             : const <Map<String, dynamic>>[];
+        final v2NativeExpenses = hasV2Pockets
+            ? [
+                ...monthlyExpenses,
+                ...await _loadPocketDecisionExpenses(
+                  pendingAssignments,
+                  knownExpenseIds: {
+                    for (final expense in monthlyExpenses) expense.id,
+                  },
+                  householdId: householdId,
+                  monthStart: monthStart,
+                  financialMonthStartDay: cacheKey.financialMonthStartDay,
+                ),
+              ]
+            : monthlyExpenses;
         for (final envId in envIds) {
           final envRow = envRowById[envId];
           if (envRow != null && isV2Envelope(envRow)) {
@@ -4542,7 +4704,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               envelopeRow: envRow,
               categories: (categoriesByEnvelopeId[envId] ?? const <String>[])
                   .toSet(),
-              nativeExpenses: monthlyExpenses,
+              nativeExpenses: v2NativeExpenses,
               projectedRows: serverProjectedRows,
               pendingLocalExpenseIds: {
                 for (final expense in localOverlayExpenses) expense.id,
@@ -4674,6 +4836,9 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           fxEstimatedCount: (row['fx_estimated_count'] as num?)?.toInt() ?? 0,
           fxProvisionalCount:
               (row['fx_provisional_count'] as num?)?.toInt() ?? 0,
+          serverSpentCents: isV2Envelope(row)
+              ? (row['spent_cents'] as num?)?.toInt()
+              : null,
         );
       }).toList();
 
@@ -6694,6 +6859,115 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     } catch (_) {
       // Best effort: retried on the next load; never blocks Pockets.
       _capabilityRegisteredUsers.remove(userId);
+    }
+  }
+
+  Future<void> _applyFastLocalOverlays() async {
+    await _applyFastLocalPocketExpenseOverlay();
+    if (mounted) await _applyLocalV2PocketSpendOverlay();
+  }
+
+  Future<List<ExpenseEntry>> _loadPocketDecisionExpenses(
+    List<PocketAssignment> pendingAssignments, {
+    required Set<String> knownExpenseIds,
+    required String? householdId,
+    required DateTime monthStart,
+    required int financialMonthStartDay,
+  }) async {
+    if (pendingAssignments.isEmpty) return const [];
+    final database = ref.read(localDatabaseProvider).valueOrNull;
+    if (database == null) return const [];
+    try {
+      return await loadPocketDecisionExpenses(
+        database,
+        pendingAssignments: pendingAssignments,
+        knownExpenseIds: knownExpenseIds,
+        householdId: params.scope == PocketsScopeType.personal
+            ? null
+            : householdId,
+        monthStart: monthStart,
+        monthEnd: nextFinancialCycleStart(
+          monthStart,
+          startDay: financialMonthStartDay,
+        ),
+      );
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Pockets V2 counterpart of the fast local overlay
+  /// ([applyLocalV2PocketSpend]): explicit inclusions and offline saves show
+  /// in V2 Pockets before the next backend read, also offline and after a
+  /// restart from the persisted snapshot.
+  Future<void> _applyLocalV2PocketSpendOverlay() async {
+    if (!mounted || state.hasChanges || !state.hasDisplayData) return;
+    if (![...state.saved, ...state.editing].any(
+      (pocket) => pocket.usesV2Calculation && pocket.serverSpentCents != null,
+    )) {
+      return;
+    }
+    final householdId = params.scope == PocketsScopeType.personal
+        ? null
+        : params.householdId?.trim();
+    if (params.scope != PocketsScopeType.personal &&
+        householdId?.isNotEmpty != true) {
+      return;
+    }
+    final userId = ref.read(authProvider).uid;
+    if (userId.trim().isEmpty) return;
+    final refreshRevision = _refreshRevision;
+    final monthStart = state.periodMonth;
+    final startDay = state.financialMonthStartDay;
+    try {
+      final database = await ref.read(localDatabaseProvider.future);
+      final pending = pendingPocketAssignmentsFromOutbox(
+        await database.getOutboxMutations(),
+        userId: userId,
+      );
+      final monthEnd = nextFinancialCycleStart(monthStart, startDay: startDay);
+      // Pending local rows under the backend read's currency filter;
+      // explicit inclusions are read by id below, in any currency.
+      final localRows = await database.getTransactionsFeedItems(
+        LocalTransactionsFeedQuery(
+          userId: userId,
+          householdId: householdId,
+          currency: state.currency,
+          currencies: params.normalizedSelectedCurrencies,
+          type: 'expense',
+          startDate: monthStart,
+          endDate: monthEnd.subtract(const Duration(days: 1)),
+          pageSize: 500,
+        ),
+        syncStatus: localSyncStatusLocal,
+      );
+      final decisionRows = await loadPocketDecisionExpenses(
+        database,
+        pendingAssignments: pending,
+        knownExpenseIds: {for (final row in localRows) row.id},
+        householdId: householdId,
+        monthStart: monthStart,
+        monthEnd: monthEnd,
+      );
+      final rates =
+          ref.read(currencyRateTableProvider).valueOrNull?.rates ??
+          const <String, double>{};
+      if (!mounted ||
+          state.hasChanges ||
+          refreshRevision != _refreshRevision ||
+          monthStart != state.periodMonth ||
+          userId != ref.read(authProvider).uid) {
+        return;
+      }
+      final updated = applyLocalV2PocketSpend(
+        state: state,
+        expenses: [...localRows, ...decisionRows],
+        pendingAssignments: pending,
+        rates: rates,
+      );
+      if (!identical(updated, state)) state = updated;
+    } catch (_) {
+      // Retain the visible snapshot if SQLite cannot be read.
     }
   }
 
