@@ -77,6 +77,7 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
     required String scopeKey,
     required LocalSyncScopeKind kind,
     required bool isComplete,
+    DateTime? verifiedAt,
   }) {
     _db.execute(
       '''
@@ -92,7 +93,7 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
         kind.name,
         scopeKey,
         isComplete ? 1 : 0,
-        _instant(DateTime.now().toUtc()),
+        _instant(verifiedAt ?? DateTime.now().toUtc()),
       ],
     );
   }

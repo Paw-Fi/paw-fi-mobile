@@ -220,7 +220,7 @@ class MobileScopeSyncService {
         removed += kind == LocalSyncScopeKind.transfers
             ? await database.deleteSyncedTransfersByIds(ids)
             : await database.deleteSyncedTransactions(ids);
-        database.markSyncScope(
+        _mark(
           userId: userId,
           scopeKey: scopeKey,
           kind: kind,
@@ -241,7 +241,7 @@ class MobileScopeSyncService {
       );
       if (syncScopeDigestOf(local) != wanted) {
         // Readers fall back to the server while the copy is being repaired.
-        database.markSyncScope(
+        _mark(
           userId: userId,
           scopeKey: scopeKey,
           kind: kind,
@@ -308,12 +308,7 @@ class MobileScopeSyncService {
           continue;
         }
       }
-      database.markSyncScope(
-        userId: userId,
-        scopeKey: scopeKey,
-        kind: kind,
-        isComplete: true,
-      );
+      _mark(userId: userId, scopeKey: scopeKey, kind: kind, isComplete: true);
       complete.add(scopeKey);
       await _refreshRecent(userId, scopeKey);
     }
@@ -387,7 +382,7 @@ class MobileScopeSyncService {
     var removed = 0;
     if (!expected.every(matches)) {
       for (final householdId in expected.where((id) => !matches(id))) {
-        database.markSyncScope(
+        _mark(
           userId: userId,
           scopeKey: scopeKeyOf(householdId),
           kind: kind,
@@ -412,7 +407,7 @@ class MobileScopeSyncService {
       }
     }
     for (final householdId in expected) {
-      database.markSyncScope(
+      _mark(
         userId: userId,
         scopeKey: scopeKeyOf(householdId),
         kind: kind,
@@ -420,6 +415,23 @@ class MobileScopeSyncService {
       );
     }
     return removed;
+  }
+
+  /// Records a comparison result, stamped with this service's clock so that
+  /// [isVerificationDue] measures against the same clock.
+  void _mark({
+    required String userId,
+    required String scopeKey,
+    required LocalSyncScopeKind kind,
+    required bool isComplete,
+  }) {
+    database.markSyncScope(
+      userId: userId,
+      scopeKey: scopeKey,
+      kind: kind,
+      isComplete: isComplete,
+      verifiedAt: _now().toUtc(),
+    );
   }
 
   /// The comparison may change local rows only while they still belong to the
