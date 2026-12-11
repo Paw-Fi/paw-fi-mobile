@@ -7,8 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 extension PocketsV2L10nX on AppLocalizations {
   String get pocketCategoriesOptionalHint =>
       'Tap to choose categories (optional)';
-  String get pocketIncludeOtherCurrencies => 'Auto-add other currencies';
-  String pocketIncludeOtherCurrenciesHint(String currency) =>
+  String get pocketAutoAddOtherCurrencies => 'Auto-add other currencies';
+  String pocketAutoAddOtherCurrenciesHint(String currency) =>
       'Category matches in other currencies are added automatically, '
       'converted to $currency at each expense date\'s rate. Expenses you '
       'add yourself count in any currency.';

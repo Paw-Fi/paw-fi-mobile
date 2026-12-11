@@ -55,7 +55,7 @@ class PocketCurrencyTrackingSwitch extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                l10n.pocketIncludeOtherCurrencies,
+                                l10n.pocketAutoAddOtherCurrencies,
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
@@ -64,7 +64,7 @@ class PocketCurrencyTrackingSwitch extends StatelessWidget {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                l10n.pocketIncludeOtherCurrenciesHint(
+                                l10n.pocketAutoAddOtherCurrenciesHint(
                                   currency.trim().toUpperCase(),
                                 ),
                                 style: TextStyle(
