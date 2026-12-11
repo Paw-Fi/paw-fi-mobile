@@ -16,6 +16,7 @@ import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/pockets/presentation/pocket_picker_labels.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_style_constants.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
@@ -287,17 +288,25 @@ AiInputPocketOptions? aiInputPocketOptions(
         ? const AiInputPocketOptions(isLoading: true, pockets: [])
         : null;
   }
+  // One choice per Pocket, named so that Pockets of different currencies or
+  // with the same name can be told apart.
+  final seen = <String>{};
+  final pockets = [
+    for (final pocket in state.saved)
+      if (pocket.rolloverGroupId != null && seen.add(pocket.rolloverGroupId!))
+        pocket,
+  ];
+  final labels = pocketPickerLabels(pockets);
   return AiInputPocketOptions(
     isLoading: state.isLoading && state.saved.isEmpty,
     pockets: [
-      for (final pocket in state.saved)
-        if (pocket.rolloverGroupId != null)
-          AiInputPocket(
-            id: pocket.rolloverGroupId!,
-            name: pocket.name,
-            icon: pocket.icon,
-            color: pocket.color,
-          ),
+      for (final pocket in pockets)
+        AiInputPocket(
+          id: pocket.rolloverGroupId!,
+          name: labels[pocket.id] ?? pocket.name,
+          icon: pocket.icon,
+          color: pocket.color,
+        ),
     ],
   );
 }

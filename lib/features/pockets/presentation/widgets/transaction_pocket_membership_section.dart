@@ -13,6 +13,7 @@ import 'package:moneko/features/home/presentation/state/home_filter_provider.dar
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+import 'package:moneko/features/pockets/presentation/pocket_picker_labels.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -104,6 +105,7 @@ class TransactionPocketPicker extends HookConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final state = ref.watch(pocketsProvider(params));
     final pockets = assignablePocketsFor(state, expense);
+    final labels = pocketPickerLabels(pockets);
     final initial = useMemoized(
       () => {
         for (final pocket in pockets)
@@ -180,7 +182,7 @@ class TransactionPocketPicker extends HookConsumerWidget {
               ),
             for (final pocket in pockets)
               _PocketChoiceTile(
-                name: pocket.name,
+                name: labels[pocket.id] ?? pocket.name,
                 isSelected: selected.value.contains(pocket.rolloverGroupId),
                 checkColor: colorScheme.primary,
                 idleColor: colorScheme.mutedForeground,
@@ -270,9 +272,15 @@ class _PocketChoiceTile extends StatelessWidget {
 List<PocketEnvelope> assignablePocketsFor(
   PocketsState state,
   ExpenseEntry expense,
-) => state.saved
-    .where((pocket) => pocket.rolloverGroupId != null)
-    .toList(growable: false);
+) {
+  final seen = <String>{};
+  return state.saved
+      .where(
+        (pocket) =>
+            pocket.rolloverGroupId != null && seen.add(pocket.rolloverGroupId!),
+      )
+      .toList(growable: false);
+}
 
 /// Current membership of [expense] in [pocket] under the loaded state.
 PocketMembership? transactionPocketMembership(
@@ -345,10 +353,11 @@ String _memberNames(
   List<PocketEnvelope> pockets,
   ExpenseEntry expense,
 ) {
+  final labels = pocketPickerLabels(pockets);
   final names = [
     for (final pocket in pockets)
       if (transactionPocketMembership(state, pocket, expense) != null)
-        pocket.name,
+        labels[pocket.id] ?? pocket.name,
   ];
   return names.isEmpty ? context.l10n.transactionPocketsNone : names.join(', ');
 }
