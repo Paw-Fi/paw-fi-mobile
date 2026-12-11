@@ -179,6 +179,33 @@ void main() {
       expect(backend.calls, 0);
     });
 
+    test('a refresh pulls server changes instead of re-reading pages', () async {
+      final pulled = <String>[];
+      final refreshing = LocalFirstTransactionsFeedService(
+        database: database,
+        remote: backend,
+        pullChanges: (userId) async => pulled.add(userId),
+      );
+      await refreshing.refreshFromRemote(_query());
+      expect(pulled, [_user]);
+      expect(backend.calls, 0);
+
+      // An unverified Space is still reconciled page by page.
+      await refreshing.refreshFromRemote(_query(householdId: 'space-1'));
+      expect(pulled, [_user]);
+      expect(backend.calls, greaterThan(0));
+
+      // Offline, nothing is asked at all.
+      final offline = LocalFirstTransactionsFeedService(
+        database: database,
+        remote: backend,
+        remoteEnabled: false,
+        pullChanges: (userId) async => pulled.add(userId),
+      );
+      await offline.refreshFromRemote(_query());
+      expect(pulled, [_user]);
+    });
+
     test('still asks the server about another Space', () async {
       await open(_query(householdId: 'space-1'));
       expect(backend.calls, greaterThan(0));

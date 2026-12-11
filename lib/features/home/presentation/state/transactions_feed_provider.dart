@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' as foundation;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_sync_provider.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/monitoring/performance_trace.dart';
 import 'package:moneko/core/utils/in_flight_requests.dart';
@@ -828,13 +829,18 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     required MonekoDatabase database,
     required TransactionsFeedService remote,
     bool remoteEnabled = true,
+    Future<void> Function(String userId)? pullChanges,
   })  : _database = database,
         _remote = remote,
-        _remoteEnabled = remoteEnabled;
+        _remoteEnabled = remoteEnabled,
+        _pullChanges = pullChanges;
 
   final MonekoDatabase _database;
   final TransactionsFeedService _remote;
   final bool _remoteEnabled;
+
+  /// Brings the local copy up to date with the server's changes.
+  final Future<void> Function(String userId)? _pullChanges;
   final _remoteRefreshRequests =
       InFlightRequests<(TransactionsFeedQuery, int), void>();
 
@@ -1034,7 +1040,13 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
 
   @override
   Future<void> refreshFromRemote(TransactionsFeedQuery query) async {
-    if (!_remoteEnabled || _isScopeComplete(query)) return;
+    if (!_remoteEnabled) return;
+    if (_isScopeComplete(query)) {
+      // A verified Space is not read again page by page. A refresh means
+      // "apply what changed on the server since the last sync".
+      await _pullChanges?.call(query.userId);
+      return;
+    }
     final revision = reconciliationRevision;
     PerformanceTrace.event('feed.reconcile-request',
         () => describeTransactionsFeedRequest(query)..['revision'] = revision);
@@ -1347,11 +1359,17 @@ final transactionsFeedServiceProvider =
       database: database,
       remote: remote,
       remoteEnabled: hasNetworkAccess,
+      pullChanges: (userId) => _pullServerChanges(ref, userId),
     ),
     error: (_, __) => remote,
     loading: () => const OpeningDatabaseTransactionsFeedService(),
   );
 });
+
+Future<void> _pullServerChanges(Ref ref, String userId) async {
+  final sync = await ref.read(mobileSyncServiceProvider.future);
+  await sync.sync(userId: userId);
+}
 
 final transactionsFeedRefreshSignalProvider = StateProvider<int>((ref) => 0);
 
@@ -1398,7 +1416,10 @@ final transactionsFeedReadyServiceProvider =
   try {
     final database = await opening;
     return LocalFirstTransactionsFeedService(
-        database: database, remote: remote, remoteEnabled: online);
+        database: database,
+        remote: remote,
+        remoteEnabled: online,
+        pullChanges: (userId) => _pullServerChanges(ref, userId));
   } catch (_) {
     return remote;
   }
