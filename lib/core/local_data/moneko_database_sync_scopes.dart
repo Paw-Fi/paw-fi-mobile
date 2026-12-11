@@ -297,3 +297,114 @@ LocalSyncScopeDigest syncScopeDigestOf(Iterable<String> ids) {
   }
   return LocalSyncScopeDigest(count: count, checksum: checksum);
 }
+
+/// How many changed rows a reader applies one by one before a full re-read is
+/// the cheaper way to catch up.
+const int _maxLoggedTransactionChanges = 2000;
+const int _retainedTransactionChanges = 5000;
+
+/// A session-only record of which transaction rows changed, so an in-memory
+/// view can apply just those rows instead of reading the whole Space again.
+///
+/// The record lives in temporary tables and triggers on this connection. It
+/// covers every write path, costs one small insert per changed row, and is
+/// gone when the database closes; a reader then starts from a full read.
+extension MonekoDatabaseTransactionChangeLog on MonekoDatabase {
+  /// Starts recording. Safe to call more than once.
+  void startTransactionChangeLog() {
+    _db.execute('PRAGMA temp_store = MEMORY');
+    _db.execute('''
+      CREATE TEMP TABLE IF NOT EXISTS local_transaction_changes (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL
+      )
+    ''');
+    for (final (name, event, id) in const [
+      ('insert', 'INSERT', 'NEW.id'),
+      ('update', 'UPDATE', 'NEW.id'),
+      ('delete', 'DELETE', 'OLD.id'),
+    ]) {
+      _db.execute('''
+        CREATE TEMP TRIGGER IF NOT EXISTS log_local_transaction_$name
+        AFTER $event ON main.local_transactions
+        BEGIN
+          INSERT INTO local_transaction_changes (id) VALUES ($id);
+        END
+      ''');
+    }
+    _db.execute('''
+      CREATE TEMP TRIGGER IF NOT EXISTS log_local_transaction_rename
+      AFTER UPDATE OF id ON main.local_transactions
+      WHEN OLD.id IS NOT NEW.id
+      BEGIN
+        INSERT INTO local_transaction_changes (id) VALUES (OLD.id);
+      END
+    ''');
+  }
+
+  /// The position after the latest recorded change.
+  int get transactionChangeSequence {
+    final row = _db
+        .select('SELECT MAX(seq) AS latest FROM local_transaction_changes')
+        .first;
+    return (row['latest'] as int?) ?? 0;
+  }
+
+  /// Ids of rows changed after [sequence], or null when the record no longer
+  /// reaches back that far or holds more changes than are worth applying one
+  /// by one. A null result means: read the Space again in full.
+  List<String>? transactionIdsChangedSince(int sequence) {
+    final bounds = _db.select('''
+      SELECT MIN(seq) AS oldest, MAX(seq) AS latest
+      FROM local_transaction_changes
+      ''').first;
+    final oldest = bounds['oldest'] as int?;
+    final latest = bounds['latest'] as int?;
+    if (oldest == null || latest == null || latest <= sequence) {
+      return const <String>[];
+    }
+    if (oldest > sequence + 1) return null;
+    final rows = _db.select(
+      '''
+      SELECT DISTINCT id FROM local_transaction_changes
+      WHERE seq > ?
+      LIMIT ?
+      ''',
+      [sequence, _maxLoggedTransactionChanges + 1],
+    );
+    if (latest - oldest > _retainedTransactionChanges * 2) {
+      _db.execute('DELETE FROM local_transaction_changes WHERE seq <= ?', [
+        latest - _retainedTransactionChanges,
+      ]);
+    }
+    if (rows.length > _maxLoggedTransactionChanges) return null;
+    return [for (final row in rows) row['id'] as String];
+  }
+
+  /// The rows among [ids] that [query] would show, in no particular order.
+  Future<List<ExpenseEntry>> getTransactionsFeedItemsByIds(
+    LocalTransactionsFeedQuery query,
+    List<String> ids,
+  ) async {
+    final filter = _localFeedFilter(query, includeCursor: false);
+    final items = <ExpenseEntry>[];
+    const batchSize = 400;
+    for (var start = 0; start < ids.length; start += batchSize) {
+      final batch = ids.sublist(
+        start,
+        start + batchSize > ids.length ? ids.length : start + batchSize,
+      );
+      final rows = _db.select(
+        '''
+        SELECT *
+        FROM local_transactions
+        WHERE ${filter.whereSql} AND sync_status != ?
+          AND id IN (${List.filled(batch.length, '?').join(', ')})
+        ''',
+        [...filter.args, localSyncStatusFailed, ...batch],
+      );
+      items.addAll(rows.map(_entryFromTransactionRow));
+    }
+    return items;
+  }
+}

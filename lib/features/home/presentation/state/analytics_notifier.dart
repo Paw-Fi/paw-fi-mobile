@@ -45,6 +45,13 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
   int _loadOperationId = 0;
   String? _activeLoadUserId;
 
+  /// Set while the transaction list mirrors the device's verified copy of the
+  /// Personal Space: whose copy, and how far its changes have been applied.
+  String? _localMirrorUserId;
+  int? _localMirrorSequence;
+
+  static const int _localMirrorPageSize = 500;
+
   /// Load all analytics data for a user.
   /// Always fetches ALL transactions (no date filtering) - local filtering is done in UI.
   ///
@@ -87,6 +94,17 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
     // Increment operation ID to track this specific load
     final currentOperationId = ++_loadOperationId;
     _activeLoadUserId = userId;
+
+    // A verified local copy of the Personal Space holds everything the server
+    // would return. Read it instead of downloading the whole history again.
+    if (await _loadFromVerifiedLocalCopy(userId, currentOperationId)) {
+      return;
+    }
+    if (_loadOperationId != currentOperationId) {
+      return;
+    }
+    _localMirrorUserId = null;
+    _localMirrorSequence = null;
 
     final hydratedFromLocal = await hydrateFromLocalCache(userId);
     if (_loadOperationId != currentOperationId) {
@@ -389,6 +407,230 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
   /// Refresh analytics data - simply reloads all data
   void refresh(String userId) {
     loadData(userId, forceReload: true);
+  }
+
+  /// Serves the transaction list from the device when its copy of the
+  /// Personal Space is verified. Returns false when it is not, so the caller
+  /// loads from the server as before.
+  ///
+  /// The first load reads the Space in pages, letting frames render between
+  /// them. Later loads apply only the rows that changed since.
+  Future<bool> _loadFromVerifiedLocalCopy(
+    String userId,
+    int currentOperationId,
+  ) async {
+    if (userId.trim().isEmpty) return false;
+    final database = await _localDatabaseOrNull();
+    if (database == null ||
+        !database.isSyncScopeComplete(userId: userId, householdId: null)) {
+      return false;
+    }
+    if (_loadOperationId != currentOperationId) return true;
+
+    var handled = true;
+    try {
+      final alreadyMirrored =
+          _localMirrorUserId == userId && _localMirrorSequence != null;
+      if (!alreadyMirrored) {
+        // Show the newest rows at once; the rest follows below.
+        if (state.allExpenses.isEmpty) {
+          await hydrateFromLocalCache(userId);
+          if (_loadOperationId != currentOperationId) return true;
+        }
+        state = state.copyWith(
+          isLoading: state.allExpenses.isEmpty,
+          clearError: true,
+        );
+      }
+
+      final online = ref.read(networkReachabilityProvider).valueOrNull != false;
+      final profile = online ? _loadContactAndBudgets(userId) : null;
+
+      final changedIds = alreadyMirrored
+          ? database.transactionIdsChangedSince(_localMirrorSequence!)
+          : null;
+      List<ExpenseEntry> expenses;
+      final int sequence;
+      if (changedIds == null) {
+        database.startTransactionChangeLog();
+        sequence = database.transactionChangeSequence;
+        expenses = await _readPersonalTransactions(
+          database,
+          userId,
+          isCurrent: () => _loadOperationId == currentOperationId,
+        );
+      } else {
+        sequence = database.transactionChangeSequence;
+        expenses = changedIds.isEmpty
+            ? state.allExpenses
+            : await _applyLocalChanges(database, userId, changedIds);
+      }
+      if (!mounted || _loadOperationId != currentOperationId) return true;
+
+      final loaded = await profile;
+      if (!mounted || _loadOperationId != currentOperationId) return true;
+
+      final unchanged = identical(expenses, state.allExpenses);
+      _localMirrorUserId = userId;
+      _localMirrorSequence = sequence;
+      // Nothing new on the device or the profile: leave the state object as
+      // it is, so nothing that watches it rebuilds.
+      if (unchanged &&
+          state.hasLoadedOnce == true &&
+          !state.isLoading &&
+          state.error == null &&
+          (loaded == null || _sameProfile(loaded))) {
+        return true;
+      }
+      final merged = unchanged
+          ? expenses
+          : _mergeWithLocalExpenses(serverExpenses: expenses, current: state);
+      state = state.copyWith(
+        contact: loaded?.contact ?? state.contact,
+        expenses: merged,
+        allExpenses: merged,
+        budgets: loaded?.budgets ?? state.budgets,
+        allBudgets: loaded?.budgets ?? state.allBudgets,
+        preferredCurrency:
+            (loaded?.contact?.preferredCurrency ?? state.preferredCurrency)
+                ?.toUpperCase(),
+        isLoading: false,
+        hasLoadedOnce: true,
+        clearError: true,
+      );
+      await reconcileOptimisticTransactionsFromLocalCache(userId);
+      return true;
+    } catch (_) {
+      // Any local failure falls back to the server load.
+      handled = false;
+      return false;
+    } finally {
+      if (handled && _loadOperationId == currentOperationId) {
+        _activeLoadUserId = null;
+      }
+    }
+  }
+
+  bool _sameProfile(
+    ({UserContact? contact, List<DailyBudgetEntry> budgets}) loaded,
+  ) {
+    final contact = loaded.contact;
+    final shown = state.contact;
+    if (contact != null &&
+        (shown == null ||
+            shown.id != contact.id ||
+            shown.verified != contact.verified ||
+            shown.phoneE164 != contact.phoneE164 ||
+            shown.preferredCurrency != contact.preferredCurrency ||
+            shown.preferredTimezone != contact.preferredTimezone ||
+            shown.financialMonthStartDay != contact.financialMonthStartDay)) {
+      return false;
+    }
+    final budgets = loaded.budgets;
+    final shownBudgets = state.allBudgets;
+    if (budgets.length != shownBudgets.length) return false;
+    for (var index = 0; index < budgets.length; index++) {
+      final a = budgets[index];
+      final b = shownBudgets[index];
+      if (a.id != b.id ||
+          a.amountCents != b.amountCents ||
+          a.currency != b.currency ||
+          a.date != b.date) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// What the server returns as a user's analytics transactions: Personal
+  /// Space rows that are posted, not part of a split and not a transfer.
+  static bool _isAnalyticsTransaction(ExpenseEntry entry) =>
+      !entry.id.startsWith('transfer:') &&
+      entry.splitGroupId?.trim().isNotEmpty != true;
+
+  Future<List<ExpenseEntry>> _readPersonalTransactions(
+    MonekoDatabase database,
+    String userId, {
+    required bool Function() isCurrent,
+  }) async {
+    final query = LocalTransactionsFeedQuery(
+      userId: userId,
+      householdId: null,
+      pageSize: _localMirrorPageSize,
+    );
+    final items = <ExpenseEntry>[];
+    LocalTransactionFeedCursor? cursor;
+    while (isCurrent()) {
+      final page = await database.getTransactionsFeedPage(
+        query.copyWith(cursor: cursor),
+      );
+      items.addAll(page.items.where(_isAnalyticsTransaction));
+      if (!page.hasMore || page.items.isEmpty) break;
+      cursor = page.nextCursor;
+      // SQLite reads run on this isolate. Give the frame a turn per page.
+      await Future<void>.delayed(Duration.zero);
+    }
+    return items;
+  }
+
+  /// The current list with [changedIds] replaced by what the device now
+  /// holds for them: a row that is gone or no longer qualifies is removed.
+  Future<List<ExpenseEntry>> _applyLocalChanges(
+    MonekoDatabase database,
+    String userId,
+    List<String> changedIds,
+  ) async {
+    final changed = changedIds.toSet();
+    final current = await database.getTransactionsFeedItemsByIds(
+      LocalTransactionsFeedQuery(userId: userId, householdId: null),
+      changedIds,
+    );
+    return [
+      for (final entry in state.allExpenses)
+        if (!changed.contains(entry.id)) entry,
+      ...current.where(_isAnalyticsTransaction),
+    ];
+  }
+
+  /// The profile half of the analytics read, for when transactions come from
+  /// the device. Null leaves the values already shown untouched.
+  Future<({UserContact? contact, List<DailyBudgetEntry> budgets})?>
+      _loadContactAndBudgets(String userId) async {
+    try {
+      final contacts = ((await supabase
+              .from('user_contacts')
+              .select(
+                  'id,user_id,phone_e164,verified,preferred_currency,preferred_timezone,financial_month_start_day,created_at,updated_at')
+              .eq('user_id', userId)
+              .order('updated_at', ascending: false)
+              .order('created_at', ascending: false)
+              .timeout(const Duration(seconds: 5))) as List)
+          .cast<Map<String, dynamic>>();
+      final contactIds = [
+        for (final contact in contacts)
+          if ((contact['id'] as String?)?.isNotEmpty == true)
+            contact['id'] as String,
+      ];
+      final budgets = contactIds.isEmpty
+          ? const <DailyBudgetEntry>[]
+          : ((await supabase
+                  .from('daily_budgets')
+                  .select('id,contact_id,date,amount_cents,currency')
+                  .inFilter('contact_id', contactIds)
+                  .order('date', ascending: true)
+                  .limit(10000)
+                  .timeout(const Duration(seconds: 5))) as List)
+              .map((row) =>
+                  DailyBudgetEntry.fromJson(row as Map<String, dynamic>))
+              .toList();
+      return (
+        contact:
+            contacts.isEmpty ? null : UserContact.fromJson(contacts.first),
+        budgets: budgets,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<bool> hydrateFromLocalCache(
@@ -862,6 +1104,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
 
   /// Clear all user data (on logout)
   void clear() {
+    _localMirrorUserId = null;
+    _localMirrorSequence = null;
     state = AnalyticsData();
     _pendingServerExpenseIds.clear();
     _connectionWarmedUp = false; // Reset warmup flag on logout
