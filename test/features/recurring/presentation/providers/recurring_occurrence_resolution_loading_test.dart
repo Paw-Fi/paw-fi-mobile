@@ -34,7 +34,7 @@ void main() {
     endDate: DateTime(2026, 3, 31),
   );
 
-  test('series are read a few at a time, each exactly once', () async {
+  test('every series is asked for at once, each exactly once', () async {
     final series = [
       for (var index = 0; index < 11; index++) _series('s$index'),
     ];
@@ -58,17 +58,16 @@ void main() {
       },
     );
 
-    while (requested.length < series.length) {
-      await pumpEventQueue();
-      for (final gate in gates.values) {
-        if (!gate.isCompleted) gate.complete();
-      }
+    await pumpEventQueue();
+    for (final gate in gates.values) {
+      gate.complete();
     }
     await resolution;
 
     expect(requested.toSet(), {for (final item in series) item.id});
     expect(requested, hasLength(series.length));
-    expect(mostAtOnce, 4);
+    // The ledger loader turns requests made together into one request.
+    expect(mostAtOnce, series.length);
   });
 
   test('nothing is requested for an empty window or an empty user', () async {
@@ -115,5 +114,106 @@ void main() {
       ),
       throwsStateError,
     );
+  });
+
+  group('the ledger loader', () {
+    const window = Duration(milliseconds: 5);
+    late List<Map<String, dynamic>> requests;
+    late RecurringOccurrenceLedgerLoader loader;
+
+    Map<String, dynamic> ledgerOf(String id) => {
+      'items': [
+        {'recurring_id': id, 'scheduled_occurrence_date': '2026-03-01'},
+      ],
+    };
+
+    setUp(() {
+      requests = [];
+      loader = RecurringOccurrenceLedgerLoader((body) async {
+        requests.add(body);
+        final ids = body['recurringIds'] as List?;
+        if (ids == null) {
+          return {'success': true, 'data': ledgerOf(body['recurringId'] as String)};
+        }
+        return {
+          'success': true,
+          'data': {
+            'series': {
+              for (final id in ids.cast<String>())
+                id: id == 'denied'
+                    ? {'success': false, 'code': 'OCCURRENCE_UNAUTHORIZED'}
+                    : {'success': true, 'data': ledgerOf(id)},
+            },
+          },
+        };
+      }, window: window);
+    });
+
+    test('series asked for together travel in one request', () async {
+      final ids = [for (var index = 0; index < 11; index++) 's$index', 'denied'];
+      final ledgers = await Future.wait([
+        for (final id in ids) loader.load(userId: 'user-1', recurringId: id),
+        // The same series asked for twice is read once.
+        loader.load(userId: 'user-1', recurringId: 's0'),
+      ]);
+
+      expect(requests, hasLength(1));
+      expect(requests.single['recurringIds'], ids);
+      expect(requests.single['userId'], 'user-1');
+      expect(requests.single['reminderHistoryVersion'], 1);
+      expect(requests.single.containsKey('recurringId'), isFalse);
+      for (var index = 0; index < 11; index++) {
+        expect(
+          (ledgers[index]!['items'] as List).single['recurring_id'],
+          ids[index],
+        );
+      }
+      // A series the server refused fails alone.
+      expect(ledgers[11], isNull);
+      expect(ledgers[12], same(ledgers[0]));
+    });
+
+    test('one series keeps the single-series request', () async {
+      final ledger = await loader.load(userId: 'user-1', recurringId: 's1');
+      expect(requests.single['recurringId'], 's1');
+      expect(requests.single.containsKey('recurringIds'), isFalse);
+      expect((ledger!['items'] as List).single['recurring_id'], 's1');
+    });
+
+    test('more series than one request holds are split', () async {
+      final ids = [for (var index = 0; index < 120; index++) 's$index'];
+      final ledgers = await Future.wait([
+        for (final id in ids) loader.load(userId: 'user-1', recurringId: id),
+      ]);
+      expect(
+        [for (final request in requests) (request['recurringIds'] as List).length],
+        [50, 50, 20],
+      );
+      expect(ledgers.whereType<Map<String, dynamic>>(), hasLength(120));
+    });
+
+    test('later requests and other accounts get their own request', () async {
+      await Future.wait([
+        loader.load(userId: 'user-1', recurringId: 's1'),
+        loader.load(userId: 'user-2', recurringId: 's2'),
+      ]);
+      expect({for (final request in requests) request['userId']}, {
+        'user-1',
+        'user-2',
+      });
+      await loader.load(userId: 'user-1', recurringId: 's1');
+      expect(requests, hasLength(3));
+    });
+
+    test('a failed request fails every series that was in it', () async {
+      final failing = RecurringOccurrenceLedgerLoader(
+        (body) async => throw StateError('offline'),
+        window: window,
+      );
+      final first = failing.load(userId: 'user-1', recurringId: 's1');
+      final second = failing.load(userId: 'user-1', recurringId: 's2');
+      await expectLater(first, throwsStateError);
+      await expectLater(second, throwsStateError);
+    });
   });
 }

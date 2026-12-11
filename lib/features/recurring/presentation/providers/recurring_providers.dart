@@ -653,19 +653,113 @@ final recurringOccurrenceLedgerPageProvider =
       ({String userId, String recurringId})
     >((ref, series) async {
       ref.watch(transactionsFeedRefreshSignalProvider);
-      final response = await supabase.functions.invoke(
-        'list-recurring-occurrences',
-        body: {
-          'userId': series.userId,
-          'recurringId': series.recurringId,
-          'reminderHistoryVersion': 1,
-          'limit': 100,
-        },
-      );
-      final payload = response.data;
-      if (payload is! Map || payload['success'] != true) return null;
-      return Map<String, dynamic>.from(payload['data'] as Map);
+      return ref
+          .watch(recurringOccurrenceLedgerLoaderProvider)
+          .load(userId: series.userId, recurringId: series.recurringId);
     });
+
+final recurringOccurrenceLedgerLoaderProvider =
+    Provider<RecurringOccurrenceLedgerLoader>(
+      (ref) => RecurringOccurrenceLedgerLoader(
+        (body) async => (await supabase.functions.invoke(
+          'list-recurring-occurrences',
+          body: body,
+        )).data,
+      ),
+    );
+
+/// Reads occurrence ledgers from the server.
+///
+/// A screen that needs every series of an account asks for them all at the
+/// same moment. Series asked for within [window] travel in one request
+/// instead of one request each.
+class RecurringOccurrenceLedgerLoader {
+  RecurringOccurrenceLedgerLoader(
+    this._invoke, {
+    this.window = const Duration(milliseconds: 10),
+  });
+
+  final Future<Object?> Function(Map<String, dynamic> body) _invoke;
+  final Duration window;
+
+  /// The server reads at most this many series per request.
+  static const int maxSeriesPerRequest = 50;
+
+  final _waiting = <String, Map<String, Completer<Map<String, dynamic>?>>>{};
+  Timer? _timer;
+
+  Future<Map<String, dynamic>?> load({
+    required String userId,
+    required String recurringId,
+  }) {
+    final completer = (_waiting[userId] ??= {}).putIfAbsent(
+      recurringId,
+      Completer<Map<String, dynamic>?>.new,
+    );
+    _timer ??= Timer(window, _send);
+    return completer.future;
+  }
+
+  void _send() {
+    _timer = null;
+    final waiting = Map.of(_waiting);
+    _waiting.clear();
+    waiting.forEach((userId, series) {
+      final ids = series.keys.toList(growable: false);
+      for (
+        var start = 0;
+        start < ids.length;
+        start += maxSeriesPerRequest
+      ) {
+        final end = start + maxSeriesPerRequest;
+        unawaited(
+          _request(userId, {
+            for (final id in ids.sublist(
+              start,
+              end > ids.length ? ids.length : end,
+            ))
+              id: series[id]!,
+          }),
+        );
+      }
+    });
+  }
+
+  Future<void> _request(
+    String userId,
+    Map<String, Completer<Map<String, dynamic>?>> series,
+  ) async {
+    try {
+      final ids = series.keys.toList(growable: false);
+      final payload = await _invoke({
+        'userId': userId,
+        if (ids.length == 1) 'recurringId': ids.single else 'recurringIds': ids,
+        'reminderHistoryVersion': 1,
+        'limit': 100,
+      });
+      Map<dynamic, dynamic>? replies;
+      if (ids.length == 1) {
+        replies = {ids.single: payload};
+      } else if (payload is Map && payload['success'] == true) {
+        final data = payload['data'];
+        final series = data is Map ? data['series'] : null;
+        if (series is Map) replies = series;
+      }
+      series.forEach((id, completer) {
+        final reply = replies?[id];
+        completer.complete(
+          reply is Map && reply['success'] == true && reply['data'] is Map
+              ? Map<String, dynamic>.from(reply['data'] as Map)
+              : null,
+        );
+      });
+    } catch (error, stackTrace) {
+      for (final completer in series.values) {
+        if (!completer.isCompleted) completer.completeError(error, stackTrace);
+      }
+    }
+  }
+}
 
 final recurringOccurrenceTimelineProvider =
     FutureProvider.family<
@@ -789,8 +883,6 @@ final recurringOccurrenceProjectionResolutionProvider =
       );
     });
 
-const int _occurrenceLoadConcurrency = 4;
-
 /// Resolves the same occurrence-ledger identity for non-reactive consumers
 /// that already have their recurring templates. Keeping this beside the
 /// reactive provider prevents wallet snapshots and background aggregates from
@@ -808,19 +900,12 @@ loadRecurringOccurrenceProjectionResolution({
     return const RecurringOccurrenceProjectionResolution();
   }
 
-  // Each series is its own request. Read a few at a time rather than one
-  // after another, and keep the caller's series order in the result.
+  // Ask for every series at once: the ledger loader sends them to the server
+  // together. The caller's series order is kept in the result.
   final series = recurringTransactions.toList(growable: false);
-  final loaded = List<List<RecurringOccurrenceTimelineItem>>.filled(
-    series.length,
-    const <RecurringOccurrenceTimelineItem>[],
-  );
-  var next = 0;
-  Future<void> loadNext() async {
-    while (next < series.length) {
-      final index = next++;
-      final transaction = series[index];
-      loaded[index] = await loadOccurrences(
+  final loaded = await Future.wait([
+    for (final transaction in series)
+      loadOccurrences(
         RecurringOccurrenceTimelineQuery(
           userId: query.userId,
           householdId: transaction.householdId,
@@ -828,17 +913,7 @@ loadRecurringOccurrenceProjectionResolution({
           startDate: query.startDate,
           endDate: query.endDate,
         ),
-      );
-    }
-  }
-
-  await Future.wait([
-    for (
-      var worker = 0;
-      worker < _occurrenceLoadConcurrency && worker < series.length;
-      worker++
-    )
-      loadNext(),
+      ),
   ]);
   final occurrencesByRecurringId =
       <String, List<RecurringOccurrenceTimelineItem>>{
