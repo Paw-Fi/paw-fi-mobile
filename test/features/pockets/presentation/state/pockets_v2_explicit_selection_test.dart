@@ -343,4 +343,211 @@ void main() {
       },
     );
   });
+
+  group('exclusive membership (explicit-only policies)', () {
+    PocketEnvelope legacy(String id, String lineage, {double spent = 0}) =>
+        PocketEnvelope(
+          id: id,
+          name: id,
+          budgetAmountCents: 10000,
+          spent: spent,
+          currency: 'EUR',
+          rolloverGroupId: lineage,
+          lastUpdated: month,
+          serverSpentCents: (spent * 100).round(),
+        );
+    final policy = PocketMembershipPolicy(
+      expenseId: 'optimistic_new',
+      isExplicitOnly: true,
+      isPending: true,
+      date: DateTime(2026, 12, 10),
+    );
+    PocketsState foodState() => PocketsState.initial().copyWith(
+      isLoading: false,
+      periodMonth: month,
+      currency: 'EUR',
+      saved: [
+        legacy('food', 'lineage-f', spent: 20),
+        legacy('life', 'lineage-l', spent: 20),
+        legacy('holiday', 'lineage-h'),
+      ],
+      envelopeCategories: const {
+        'food': ['food'],
+        'life': ['food', 'shopping'],
+        'holiday': [],
+      },
+      aggregateSpentByEnvelopeId: const {'food': 20, 'life': 20, 'holiday': 0},
+    );
+
+    test('an explicit-only expense never matches by category', () {
+      final index = PocketAssignmentIndex.from(
+        [include('e1', pocketId: 'lineage-h')],
+        policies: [
+          const PocketMembershipPolicy(expenseId: 'e1', isExplicitOnly: true),
+        ],
+      );
+      PocketMembership? member(String pocketId, Set<String> categories) =>
+          resolvePocketMembership(
+            expenseId: 'e1',
+            isProjected: false,
+            category: 'food',
+            expenseCurrency: 'EUR',
+            pocketId: pocketId,
+            pocketCurrency: 'EUR',
+            tracksAllCurrencies: true,
+            pocketCategories: categories,
+            assignments: index,
+          );
+      expect(member('lineage-f', {'food'}), isNull);
+      expect(member('lineage-h', const {}), PocketMembership.manual);
+      // A later restore (pending) brings automatic matching back.
+      final restored = PocketAssignmentIndex.from(
+        const [],
+        policies: [
+          const PocketMembershipPolicy(expenseId: 'e1', isExplicitOnly: true),
+          const PocketMembershipPolicy(
+            expenseId: 'e1',
+            isExplicitOnly: false,
+            isPending: true,
+          ),
+        ],
+      );
+      expect(restored.isExplicitOnly('e1'), isFalse);
+      expect(
+        additionStateFor(
+          categoryMatches: true,
+          current: PocketAssignmentState.exclude,
+          isExplicitOnly: true,
+        ),
+        PocketAssignmentState.include,
+        reason:
+            'clearing an exclusion is not enough without automatic matching',
+      );
+    });
+
+    test('queued saves with a Pocket are explicit-only; a queued restore '
+        'ends it', () {
+      final create = createRow(localMutationStatusQueued, {
+        'userId': 'u1',
+        'pocketId': 'lineage-h',
+        'date': '2026-12-10',
+        'householdId': 'space-1',
+      });
+      final restore = LocalMutationOutboxData(
+        id: 2,
+        clientMutationId: pocketPolicyOutboxId(userId: 'u1', expenseRef: 'e9'),
+        entityType: pocketAssignmentEntityType,
+        entityId: 'e9:policy',
+        operation: pocketAssignmentOperation,
+        payloadJson: jsonEncode(
+          buildPocketPolicyRestorePayload(
+            userId: 'u1',
+            expenseId: 'e9',
+            localRevision: 3,
+          ),
+        ),
+        createdAt: month,
+        updatedAt: month,
+        attemptCount: 0,
+        status: localMutationStatusQueued,
+        lastError: null,
+        retryAfter: null,
+      );
+      final policies = pendingPocketPoliciesFromOutbox([
+        create,
+        restore,
+      ], userId: 'u1');
+      expect(policies, hasLength(2));
+      expect(policies.first.isExplicitOnly, isTrue);
+      expect(
+        policies.first.belongsTo(
+          householdId: 'space-1',
+          start: month,
+          end: DateTime(2027, 1, 1),
+        ),
+        isTrue,
+      );
+      expect(policies.last.isExplicitOnly, isFalse);
+      expect(
+        pendingPocketAssignmentsFromOutbox([restore], userId: 'u1'),
+        isEmpty,
+        reason: 'a restore is not a Pocket decision',
+      );
+    });
+
+    test('a restore is sent as a policy change', () async {
+      Map<String, dynamic>? sent;
+      await dispatchPocketAssignmentRequest(
+        (params) async {
+          sent = params;
+          return {'success': true};
+        },
+        buildPocketPolicyRestorePayload(
+          userId: 'u1',
+          expenseId: 'e9',
+          localRevision: 3,
+        ),
+      );
+      expect((sent!['p_changes'] as List).single, {
+        'expenseId': 'e9',
+        'membershipPolicy': 'automatic',
+      });
+    });
+
+    test('a pending save with a Pocket counts only there, at once', () {
+      var state = foodState();
+      for (var run = 0; run < 3; run++) {
+        state = applyLocalV2PocketSpend(
+          state: state,
+          expenses: [expense('optimistic_new', 1500, category: 'food')],
+          pendingAssignments: [
+            include('optimistic_new', pocketId: 'lineage-h'),
+          ],
+          pendingPolicies: [policy],
+          promoteEveryPocket: true,
+          rates: const {'EUR': 1.0},
+        );
+      }
+      final spent = {for (final p in state.saved) p.id: p.spent};
+      expect(spent, {'food': 20, 'life': 20, 'holiday': 15});
+      expect(
+        state.assignments,
+        hasLength(1),
+        reason: 'repeated overlays never accumulate pending entries',
+      );
+      expect(state.membershipPolicies, hasLength(1));
+    });
+
+    test('a pending foreign expense without a rate stays a member and is '
+        'reported, never counted', () {
+      final state = applyLocalV2PocketSpend(
+        state: foodState(),
+        expenses: [
+          expense('optimistic_new', 1500, currency: 'JPY', category: 'food'),
+          expense('optimistic_myr', 4000, currency: 'MYR', category: 'travel'),
+        ],
+        pendingAssignments: [
+          include('optimistic_new', pocketId: 'lineage-h'),
+          include('optimistic_myr', pocketId: 'lineage-h'),
+        ],
+        pendingPolicies: [policy],
+        promoteEveryPocket: true,
+        rates: const {'EUR': 1.0, 'MYR': 4.0},
+      );
+      final holiday = state.saved.singleWhere((p) => p.id == 'holiday');
+      expect(holiday.spent, 10, reason: 'MYR 40.00 at 1/4 only');
+      expect(holiday.pendingFxMissingCount, 1);
+      expect(holiday.pendingFxEstimatedCount, 1);
+      expect(holiday.hasIncompleteConversion, isTrue);
+      expect(holiday.missingConversionCount, 1);
+    });
+
+    test('policies survive the state cache', () {
+      final restored = PocketsState.fromCacheJson(
+        foodState().copyWith(membershipPolicies: [policy]).toCacheJson(),
+      );
+      expect(restored.assignmentIndex.isExplicitOnly('optimistic_new'), isTrue);
+      expect(restored.membershipPolicies.single.isPending, isTrue);
+    });
+  });
 }

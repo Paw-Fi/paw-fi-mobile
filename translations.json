@@ -967,5 +967,39 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "pocketExplicitOnlyHint": {
+    "en": "Counts only in the Pockets you choose here.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
+  "pocketTrackAutomatically": {
+    "en": "Track automatically",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }

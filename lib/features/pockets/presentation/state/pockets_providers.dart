@@ -1864,6 +1864,12 @@ int resolveV2PocketSpend({
   required PocketAssignmentIndex assignments,
   required PocketAssignmentIndex serverAssignments,
   required Map<String, double> rates,
+  // Server value plus pending changes even for a base Pocket without
+  // inclusions (an incomplete local feed, or a locally promoted Pocket).
+  bool deltaOnly = false,
+  // Reports each pending foreign contribution: estimated with today's rates,
+  // or missing (still a member, not counted).
+  void Function({required bool missing})? onPendingConversion,
 }) {
   final pocketId =
       envelopeRow['rollover_group_id']?.toString() ??
@@ -1900,7 +1906,7 @@ int resolveV2PocketSpend({
       pocketId != null &&
       (assignments.pocketIdsWithInclusions.contains(pocketId) ||
           serverAssignments.pocketIdsWithInclusions.contains(pocketId));
-  if (!tracksAll && !hasInclusions) {
+  if (!deltaOnly && !tracksAll && !hasInclusions) {
     var total = 0;
     for (final expense in nativeExpenses) {
       if (membership(expense, assignments) != null) {
@@ -1940,12 +1946,18 @@ int resolveV2PocketSpend({
         ? false
         : membership(expense, serverAssignments) != null;
     if (after == before) continue;
+    final fromCurrency = (expense.currency ?? pocketCurrency)
+        .trim()
+        .toUpperCase();
     final estimate = estimatePocketContributionCents(
       amountCents: signedCents(expense),
-      fromCurrency: expense.currency ?? pocketCurrency,
+      fromCurrency: fromCurrency,
       toCurrency: pocketCurrency,
       rates: rates,
     );
+    if (fromCurrency != pocketCurrency && after) {
+      onPendingConversion?.call(missing: estimate == null);
+    }
     if (estimate == null) continue;
     total += after ? estimate : -estimate;
   }
@@ -1966,6 +1978,10 @@ PocketsState applyLocalV2PocketSpend({
   required List<ExpenseEntry> expenses,
   required List<PocketAssignment> pendingAssignments,
   required Map<String, double> rates,
+  List<PocketMembershipPolicy> pendingPolicies = const [],
+  // The cycle contains an explicit-only expense: every Pocket is computed
+  // with the membership rules, like the server.
+  bool promoteEveryPocket = false,
 }) {
   final confirmed = [
     for (final assignment in state.assignments)
@@ -1974,17 +1990,40 @@ PocketsState applyLocalV2PocketSpend({
   String key(PocketAssignment assignment) =>
       '${assignment.expenseId}|${assignment.pocketId}';
   final pendingKeys = {for (final item in pendingAssignments) key(item)};
-  final settlingPocketIds = {
+  final settling = [
     for (final assignment in state.assignments)
       if (assignment.isPending && !pendingKeys.contains(key(assignment)))
-        assignment.pocketId,
-  };
-  final assignments = [...state.assignments, ...pendingAssignments];
-  final index = PocketAssignmentIndex.from([
-    ...confirmed,
-    ...pendingAssignments,
-  ]);
-  final serverIndex = PocketAssignmentIndex.from(confirmed);
+        assignment,
+  ];
+  final settlingPocketIds = {for (final item in settling) item.pocketId};
+  final confirmedPolicies = [
+    for (final policy in state.membershipPolicies)
+      if (!policy.isPending) policy,
+  ];
+  final pendingPolicyIds = {for (final item in pendingPolicies) item.expenseId};
+  final settlingPolicies = [
+    for (final policy in state.membershipPolicies)
+      if (policy.isPending && !pendingPolicyIds.contains(policy.expenseId))
+        policy,
+  ];
+  // Settling entries stay until the backend read that follows replaces the
+  // whole list; nothing accumulates across overlays.
+  final assignments = [...confirmed, ...settling, ...pendingAssignments];
+  final policies = [
+    ...confirmedPolicies,
+    ...settlingPolicies,
+    ...pendingPolicies,
+  ];
+  final index = PocketAssignmentIndex.from(
+    [...confirmed, ...pendingAssignments],
+    policies: [...confirmedPolicies, ...pendingPolicies],
+  );
+  final serverIndex = PocketAssignmentIndex.from(
+    confirmed,
+    policies: confirmedPolicies,
+  );
+  // A policy that just settled may still change automatic membership.
+  final hasSettlingPolicy = settlingPolicies.isNotEmpty;
   final displayCurrency = state.currency.trim().toUpperCase();
   final expenseIds = {for (final expense in expenses) expense.id};
   final aggregateById = Map<String, double>.of(
@@ -1992,22 +2031,27 @@ PocketsState applyLocalV2PocketSpend({
   );
   var aggregateTotal = state.aggregateTotalSpent;
   final spentCentsById = <String, int>{};
+  final pendingFxById = <String, ({int missing, int estimated})>{};
 
   int? localSpendCents(PocketEnvelope pocket) {
     final pocketId = pocket.rolloverGroupId;
     final base = pocket.serverSpentCents;
-    if (!pocket.usesV2Calculation ||
-        pocketId == null ||
+    if (pocketId == null ||
         base == null ||
+        hasSettlingPolicy ||
         settlingPocketIds.contains(pocketId)) {
       return null;
     }
-    if (!pocket.tracksAllCurrencies &&
-        !index.pocketIdsWithInclusions.contains(pocketId) &&
-        !serverIndex.pocketIdsWithInclusions.contains(pocketId)) {
+    if (!promoteEveryPocket &&
+        (!pocket.usesV2Calculation ||
+            (!pocket.tracksAllCurrencies &&
+                !index.pocketIdsWithInclusions.contains(pocketId) &&
+                !serverIndex.pocketIdsWithInclusions.contains(pocketId)))) {
       return null;
     }
-    return resolveV2PocketSpend(
+    var missingCount = 0;
+    var estimatedCount = 0;
+    final cents = resolveV2PocketSpend(
       envelopeRow: {
         'rollover_group_id': pocketId,
         'currency': pocket.currency,
@@ -2020,7 +2064,17 @@ PocketsState applyLocalV2PocketSpend({
       assignments: index,
       serverAssignments: serverIndex,
       rates: rates,
+      deltaOnly: true,
+      onPendingConversion: ({required bool missing}) {
+        if (missing) {
+          missingCount++;
+        } else {
+          estimatedCount++;
+        }
+      },
     );
+    pendingFxById[pocket.id] = (missing: missingCount, estimated: estimatedCount);
+    return cents;
   }
 
   PocketEnvelope apply(PocketEnvelope pocket) {
@@ -2043,7 +2097,19 @@ PocketsState applyLocalV2PocketSpend({
         }
       }
     }
-    return cents == previousCents ? pocket : pocket.copyWith(spent: cents / 100.0);
+    final fx = pendingFxById[pocket.id];
+    final unchanged =
+        cents == previousCents &&
+        (fx == null ||
+            (fx.missing == pocket.pendingFxMissingCount &&
+                fx.estimated == pocket.pendingFxEstimatedCount));
+    return unchanged
+        ? pocket
+        : pocket.copyWith(
+            spent: cents / 100.0,
+            pendingFxMissingCount: fx?.missing,
+            pendingFxEstimatedCount: fx?.estimated,
+          );
   }
 
   final saved = state.saved.map(apply).toList(growable: false);
@@ -2055,6 +2121,7 @@ PocketsState applyLocalV2PocketSpend({
       aggregateSpentByEnvelopeId: aggregateById,
       aggregateTotalSpent: aggregateTotal,
       assignments: assignments,
+      membershipPolicies: policies,
     ),
   );
 }
@@ -2405,6 +2472,7 @@ class PocketsState {
     this.pendingCarryPocketIds = const {},
     this.features = PocketFeatures.none,
     this.assignments = const [],
+    this.membershipPolicies = const [],
   });
 
   final bool isLoading;
@@ -2439,8 +2507,12 @@ class PocketsState {
   /// followed by pending local decisions (later entries win).
   final List<PocketAssignment> assignments;
 
+  /// Membership policies of this cycle's expenses: confirmed server rows
+  /// followed by pending local changes (later entries win).
+  final List<PocketMembershipPolicy> membershipPolicies;
+
   PocketAssignmentIndex get assignmentIndex =>
-      PocketAssignmentIndex.from(assignments);
+      PocketAssignmentIndex.from(assignments, policies: membershipPolicies);
 
   bool get hasChanges {
     // Check if budget has changed
@@ -2512,11 +2584,13 @@ class PocketsState {
     Set<String>? pendingCarryPocketIds,
     PocketFeatures? features,
     List<PocketAssignment>? assignments,
+    List<PocketMembershipPolicy>? membershipPolicies,
     bool clearError = false,
   }) {
     return PocketsState(
       features: features ?? this.features,
       assignments: assignments ?? this.assignments,
+      membershipPolicies: membershipPolicies ?? this.membershipPolicies,
       isLoading: isLoading ?? this.isLoading,
       error: clearError ? null : (error ?? this.error),
       saved: saved ?? this.saved,
@@ -2614,6 +2688,9 @@ class PocketsState {
       'pocket_assignments': assignments
           .map((assignment) => assignment.toJson())
           .toList(growable: false),
+      'pocket_membership_policies': membershipPolicies
+          .map((policy) => policy.toJson())
+          .toList(growable: false),
     };
   }
 
@@ -2695,6 +2772,9 @@ class PocketsState {
               .toSet(),
       features: PocketFeatures.fromJson(json['pocket_features']),
       assignments: parsePocketAssignments(json['pocket_assignments']),
+      membershipPolicies: parsePocketMembershipPolicies(
+        json['pocket_membership_policies'],
+      ),
     );
   }
 }
@@ -3635,8 +3715,24 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       );
       final localRevision = database.transactionRevision;
       final isComplete = await database.isTransactionsFeedCacheComplete(query);
-      final localExpenses = await database.getTransactionsFeedItems(query,
-          syncStatus: isComplete ? null : localSyncStatusLocal);
+      // Expenses saved with an explicit Pocket never count by category; the
+      // V2 overlay that follows adds them where they were added.
+      final explicitOnly = PocketAssignmentIndex.from(
+        const [],
+        policies: [
+          for (final policy in state.membershipPolicies)
+            if (!policy.isPending) policy,
+          ...pendingPocketPoliciesFromOutbox(
+            await database.getOutboxMutations(),
+            userId: authUser.uid,
+          ),
+        ],
+      ).explicitOnlyExpenseIds;
+      final localExpenses = [
+        for (final expense in await database.getTransactionsFeedItems(query,
+            syncStatus: isComplete ? null : localSyncStatusLocal))
+          if (!explicitOnly.contains(expense.id)) expense,
+      ];
       final recurringTransactions =
           isComplete && params.includeUpcomingRecurring
               ? await loadScopedRecurringTransactions(
@@ -4456,15 +4552,59 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         ...serverAssignments,
         ...pendingAssignments,
       ];
-      final assignmentIndex = PocketAssignmentIndex.from(effectiveAssignments);
+      // Expenses saved with an explicit Pocket count only where they were
+      // added: confirmed policies of this cycle, then pending local changes.
+      final serverPolicies = {
+        for (final item in payloads)
+          for (final policy in parsePocketMembershipPolicies(
+            item['pocket_membership_policies'],
+          ))
+            policy.expenseId: policy,
+      }.values.toList(growable: false);
+      final pendingPolicies = await _loadPendingPocketPolicies(authUser.uid);
+      final effectivePolicies = [...serverPolicies, ...pendingPolicies];
+      final assignmentIndex = PocketAssignmentIndex.from(
+        effectiveAssignments,
+        policies: effectivePolicies,
+      );
       final serverAssignmentIndex = PocketAssignmentIndex.from(
         serverAssignments,
+        policies: serverPolicies,
       );
       final decidedPocketIds = assignmentIndex.pocketIdsWithDecisions;
       final envRowById = <String, Map<String, dynamic>>{
         for (final row in envRows) row['id'] as String: row,
       };
+      final serverSpentByEnvelopeId = <String, int>{
+        for (final item in payloads)
+          for (final row in ((item['spent_by_envelope'] as List?) ?? const [])
+              .whereType<Map>())
+            if (row['envelope_id'] != null &&
+                (row['spent_cents'] as num?) != null)
+              row['envelope_id'].toString():
+                  (row['spent_cents'] as num).round(),
+      };
+      // Like the server, a cycle containing an explicit-only expense (also a
+      // pending one) computes every Pocket with the membership rules.
+      final policyScopeId = scopeType == PocketsScopeType.personal
+          ? null
+          : householdId;
+      final promotesEveryPocket =
+          serverPolicies.isNotEmpty ||
+          pendingPolicies.any(
+            (policy) =>
+                policy.isExplicitOnly &&
+                policy.belongsTo(
+                  householdId: policyScopeId,
+                  start: monthStart,
+                  end: nextFinancialCycleStart(
+                    monthStart,
+                    startDay: cacheKey.financialMonthStartDay,
+                  ),
+                ),
+          );
       bool isV2Envelope(Map<String, dynamic> row) =>
+          promotesEveryPocket ||
           row['calculation_mode'] == 'v2' ||
           row['currency_tracking'] == 'all' ||
           decidedPocketIds.contains(row['rollover_group_id']?.toString());
@@ -4658,6 +4798,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           actualExpensesWithPending.isNotEmpty;
       final spentById = <String, double>{};
       final aggregateSpentById = <String, double>{};
+      // Pending foreign contributions per V2 Pocket: estimated or missing.
+      final pendingFxByEnvelopeId = <String, ({int missing, int estimated})>{};
       final totalMonthlySpend = resolvePocketMonthTotalSpend(
         hasTransactionData: shouldComputeSpendFromTransactions,
         transactionExpenses: spendExpenses,
@@ -4701,7 +4843,12 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           final envRow = envRowById[envId];
           if (envRow != null && isV2Envelope(envRow)) {
             final v2Spend = resolveV2PocketSpend(
-              envelopeRow: envRow,
+              // A Pocket promoted locally keeps the server's legacy spend as
+              // the base of its pending changes.
+              envelopeRow: envRow['spent_cents'] == null &&
+                      serverSpentByEnvelopeId[envId] != null
+                  ? {...envRow, 'spent_cents': serverSpentByEnvelopeId[envId]}
+                  : envRow,
               categories: (categoriesByEnvelopeId[envId] ?? const <String>[])
                   .toSet(),
               nativeExpenses: v2NativeExpenses,
@@ -4712,6 +4859,13 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               assignments: assignmentIndex,
               serverAssignments: serverAssignmentIndex,
               rates: rateTable?.rates ?? const <String, double>{},
+              onPendingConversion: ({required bool missing}) {
+                final current =
+                    pendingFxByEnvelopeId[envId] ?? (missing: 0, estimated: 0);
+                pendingFxByEnvelopeId[envId] = missing
+                    ? (missing: current.missing + 1, estimated: current.estimated)
+                    : (missing: current.missing, estimated: current.estimated + 1);
+              },
             );
             spentById[envId] = v2Spend / 100.0;
             aggregateSpentById[envId] =
@@ -4836,9 +4990,13 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           fxEstimatedCount: (row['fx_estimated_count'] as num?)?.toInt() ?? 0,
           fxProvisionalCount:
               (row['fx_provisional_count'] as num?)?.toInt() ?? 0,
-          serverSpentCents: isV2Envelope(row)
-              ? (row['spent_cents'] as num?)?.toInt()
-              : null,
+          // The server's spend of this instance: the base local pending
+          // changes are estimated on (any Pocket can be promoted locally).
+          serverSpentCents:
+              (row['spent_cents'] as num?)?.toInt() ??
+              serverSpentByEnvelopeId[id],
+          pendingFxMissingCount: pendingFxByEnvelopeId[id]?.missing ?? 0,
+          pendingFxEstimatedCount: pendingFxByEnvelopeId[id]?.estimated ?? 0,
         );
       }).toList();
 
@@ -4992,6 +5150,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       final loadedState = PocketsState(
         features: pocketFeatures,
         assignments: effectiveAssignments,
+        membershipPolicies: effectivePolicies,
         isLoading: false,
         error: null,
         saved: normalizedPockets,
@@ -6903,7 +7062,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   Future<void> _applyLocalV2PocketSpendOverlay() async {
     if (!mounted || state.hasChanges || !state.hasDisplayData) return;
     if (![...state.saved, ...state.editing].any(
-      (pocket) => pocket.usesV2Calculation && pocket.serverSpentCents != null,
+      (pocket) => pocket.serverSpentCents != null,
     )) {
       return;
     }
@@ -6921,11 +7080,29 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     final startDay = state.financialMonthStartDay;
     try {
       final database = await ref.read(localDatabaseProvider.future);
+      final mutations = await database.getOutboxMutations();
       final pending = pendingPocketAssignmentsFromOutbox(
-        await database.getOutboxMutations(),
+        mutations,
+        userId: userId,
+      );
+      final pendingPolicies = pendingPocketPoliciesFromOutbox(
+        mutations,
         userId: userId,
       );
       final monthEnd = nextFinancialCycleStart(monthStart, startDay: startDay);
+      final promoteEveryPocket =
+          state.membershipPolicies.any(
+            (policy) => !policy.isPending && policy.isExplicitOnly,
+          ) ||
+          pendingPolicies.any(
+            (policy) =>
+                policy.isExplicitOnly &&
+                policy.belongsTo(
+                  householdId: householdId,
+                  start: monthStart,
+                  end: monthEnd,
+                ),
+          );
       // Pending local rows under the backend read's currency filter;
       // explicit inclusions are read by id below, in any currency.
       final localRows = await database.getTransactionsFeedItems(
@@ -6963,11 +7140,28 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         state: state,
         expenses: [...localRows, ...decisionRows],
         pendingAssignments: pending,
+        pendingPolicies: pendingPolicies,
+        promoteEveryPocket: promoteEveryPocket,
         rates: rates,
       );
       if (!identical(updated, state)) state = updated;
     } catch (_) {
       // Retain the visible snapshot if SQLite cannot be read.
+    }
+  }
+
+  Future<List<PocketMembershipPolicy>> _loadPendingPocketPolicies(
+    String userId,
+  ) async {
+    final database = ref.read(localDatabaseProvider).valueOrNull;
+    if (database == null) return const [];
+    try {
+      return pendingPocketPoliciesFromOutbox(
+        await database.getOutboxMutations(),
+        userId: userId,
+      );
+    } catch (_) {
+      return const [];
     }
   }
 
@@ -7065,6 +7259,60 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   }
 
   int _assignmentMutationSequence = 0;
+
+  /// Restores automatic category tracking for an expense saved with an
+  /// explicit Pocket. Its explicit decisions stay. Written to the outbox
+  /// first, shown immediately, then dispatched; a terminal rejection drops
+  /// the pending change, restoring exclusive membership exactly.
+  Future<bool> restoreAutomaticPocketTracking({
+    required ExpenseEntry expense,
+  }) async {
+    if (_isPreview) {
+      _showPreviewModeToast();
+      return false;
+    }
+    if (!state.features.canAssignTransactions) return false;
+    final userId = ref.read(authProvider).uid;
+    if (userId.isEmpty || expense.id.isEmpty) return false;
+    if (!state.assignmentIndex.isExplicitOnly(expense.id)) return true;
+    final database = await _readMutationDatabase();
+    final localRevision =
+        DateTime.now().microsecondsSinceEpoch + ++_assignmentMutationSequence;
+    final payload = buildPocketPolicyRestorePayload(
+      userId: userId,
+      expenseId: expense.id,
+      clientSaveKey: _isOptimisticPocketExpenseId(expense.id)
+          ? expense.idempotencyKey
+          : null,
+      localRevision: localRevision,
+    );
+    final outboxId = pocketPolicyOutboxId(
+      userId: userId,
+      expenseRef: expense.id,
+    );
+    await database.enqueueMutation(
+      clientMutationId: outboxId,
+      entityType: pocketAssignmentEntityType,
+      entityId: '${expense.id}:policy',
+      operation: pocketAssignmentOperation,
+      payload: payload,
+    );
+    if (mounted) {
+      state = state.copyWith(
+        membershipPolicies: [
+          ...state.membershipPolicies,
+          PocketMembershipPolicy(
+            expenseId: expense.id,
+            isExplicitOnly: false,
+            isPending: true,
+          ),
+        ],
+      );
+    }
+    ref.read(pocketsRefreshSignalProvider.notifier).state++;
+    unawaited(_dispatchQueuedPocketAssignment(database, outboxId, payload));
+    return true;
+  }
 
   Future<void> _dispatchQueuedPocketAssignment(
     MonekoDatabase database,

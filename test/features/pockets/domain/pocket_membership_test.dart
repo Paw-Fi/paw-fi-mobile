@@ -276,10 +276,19 @@ void main() {
         PocketFeatures.fromJson(capable.toJson()).canAssignTransactions,
         isTrue,
       );
+      // This client implements capability 2 (membership policies).
+      expect(
+        PocketFeatures.fromJson({
+          'transaction_assignments': true,
+          'members_capable': true,
+          'required_client_capability': 2,
+        }).canAssignTransactions,
+        isTrue,
+      );
       final future = PocketFeatures.fromJson({
         'transaction_assignments': true,
         'members_capable': true,
-        'required_client_capability': 2,
+        'required_client_capability': 3,
       });
       expect(
         future.canAssignTransactions,

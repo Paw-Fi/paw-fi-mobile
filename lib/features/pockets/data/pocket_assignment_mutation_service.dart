@@ -57,6 +57,85 @@ Map<String, dynamic> buildPocketAssignmentPayload({
   };
 }
 
+/// One durable slot per (user, transaction) for restoring automatic tracking
+/// of an expense saved with an explicit Pocket.
+String pocketPolicyOutboxId({
+  required String userId,
+  required String expenseRef,
+}) => 'pocket-policy:$userId:$expenseRef';
+
+/// Queued "track automatically again" change for an explicit-only expense.
+/// Its explicit decisions stay; only automatic category matching returns.
+Map<String, dynamic> buildPocketPolicyRestorePayload({
+  required String userId,
+  required String expenseId,
+  String? clientSaveKey,
+  required int localRevision,
+}) {
+  final slot = pocketPolicyOutboxId(userId: userId, expenseRef: expenseId);
+  return {
+    'userId': userId,
+    'expenseId': expenseId,
+    if (clientSaveKey != null && clientSaveKey.trim().isNotEmpty)
+      'clientSaveKey': clientSaveKey.trim(),
+    'membershipPolicy': 'automatic',
+    'localRevision': localRevision,
+    'requestMutationId': '$slot:$localRevision',
+  };
+}
+
+/// Pending membership policies for [userId], oldest first: a queued keyed
+/// expense save with a Pocket is explicit-only from the moment it is queued;
+/// a queued restore makes an expense automatic again.
+List<PocketMembershipPolicy> pendingPocketPoliciesFromOutbox(
+  Iterable<LocalMutationOutboxData> mutations, {
+  required String userId,
+}) {
+  final result = <PocketMembershipPolicy>[];
+  for (final mutation in mutations) {
+    if (!_pendingStatuses.contains(mutation.status)) continue;
+    final payload = _decode(mutation.payloadJson);
+    if (mutation.entityType == 'transaction' &&
+        mutation.operation == 'create') {
+      final body = payload['requestBody'];
+      if (payload['functionName'] != 'save-expense' ||
+          body is! Map ||
+          body['userId'] != userId ||
+          (body['pocketId']?.toString().trim() ?? '').isEmpty) {
+        continue;
+      }
+      final household = body['householdId']?.toString().trim();
+      result.add(
+        PocketMembershipPolicy(
+          expenseId: mutation.entityId,
+          isExplicitOnly: true,
+          isPending: true,
+          date: DateTime.tryParse(body['date']?.toString() ?? ''),
+          householdId: household == null || household.isEmpty
+              ? null
+              : household,
+        ),
+      );
+      continue;
+    }
+    if (mutation.operation != pocketAssignmentOperation ||
+        payload['userId'] != userId ||
+        payload['membershipPolicy'] != 'automatic') {
+      continue;
+    }
+    final expenseId = payload['expenseId']?.toString();
+    if (expenseId == null || expenseId.isEmpty) continue;
+    result.add(
+      PocketMembershipPolicy(
+        expenseId: expenseId,
+        isExplicitOnly: false,
+        isPending: true,
+      ),
+    );
+  }
+  return result;
+}
+
 /// Pending local decisions for [userId], oldest first, as assignments that
 /// override confirmed server rows.
 List<PocketAssignment> pendingPocketAssignmentsFromOutbox(
@@ -117,10 +196,10 @@ Future<void> dispatchPocketAssignmentRequest(
   final requestMutationId = payload['requestMutationId']?.toString();
   final pocketId = payload['pocketId']?.toString();
   final state = parsePocketAssignmentState(payload['state']);
+  final restoresAutomatic = payload['membershipPolicy'] == 'automatic';
   if (userId == null ||
       requestMutationId == null ||
-      pocketId == null ||
-      state == null) {
+      (!restoresAutomatic && (pocketId == null || state == null))) {
     throw const NonRetryableLocalMutationException(
       'POCKET_ASSIGNMENT_INVALID_PAYLOAD',
     );
@@ -132,8 +211,12 @@ Future<void> dispatchPocketAssignmentRequest(
       'clientSaveKey': clientSaveKey
     else
       'expenseId': expenseId,
-    'pocketId': pocketId,
-    'state': state.name,
+    if (restoresAutomatic)
+      'membershipPolicy': 'automatic'
+    else ...{
+      'pocketId': pocketId,
+      'state': state!.name,
+    },
   };
   final Object? response;
   try {

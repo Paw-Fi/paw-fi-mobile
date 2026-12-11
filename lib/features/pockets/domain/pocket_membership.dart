@@ -80,10 +80,91 @@ String pocketAssignmentKey(String expenseId, String pocketId) =>
 
 /// Effective decisions. Later entries win, so pass confirmed server rows
 /// first and pending local decisions last.
-class PocketAssignmentIndex {
-  PocketAssignmentIndex._(this._states, this._pending);
+/// Transaction-level membership policy (Pockets V2). An explicit-only
+/// expense, saved with an explicitly selected Pocket, counts only in the
+/// Pockets it was explicitly added to: automatic category matching never
+/// applies to it, whatever Pockets or rules exist later, until the user
+/// restores automatic tracking.
+class PocketMembershipPolicy {
+  const PocketMembershipPolicy({
+    required this.expenseId,
+    required this.isExplicitOnly,
+    this.isPending = false,
+    this.date,
+    this.householdId,
+  });
 
-  factory PocketAssignmentIndex.from(Iterable<PocketAssignment> assignments) {
+  final String expenseId;
+
+  /// False for a pending "track automatically again" change.
+  final bool isExplicitOnly;
+  final bool isPending;
+
+  /// Pending creates only: the expense's own date and Space, so a cycle can
+  /// tell whether the expense belongs to it before the server knows it.
+  final DateTime? date;
+  final String? householdId;
+
+  /// True when a pending create belongs to the cycle [start, end) of the
+  /// Space [householdId] (null = personal).
+  bool belongsTo({
+    required String? householdId,
+    required DateTime start,
+    required DateTime end,
+  }) {
+    final date = this.date;
+    return date != null &&
+        this.householdId == householdId &&
+        !date.isBefore(start) &&
+        date.isBefore(end);
+  }
+
+  static PocketMembershipPolicy? fromJson(Map<String, dynamic> json) {
+    final expenseId = json['expense_id']?.toString();
+    final mode = json['mode'];
+    if (expenseId == null || expenseId.isEmpty) return null;
+    if (mode != 'explicit' && mode != 'automatic') return null;
+    return PocketMembershipPolicy(
+      expenseId: expenseId,
+      isExplicitOnly: mode == 'explicit',
+      isPending: json['pending'] == true,
+      date: DateTime.tryParse(json['date']?.toString() ?? ''),
+      householdId: json['household_id']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'expense_id': expenseId,
+    'mode': isExplicitOnly ? 'explicit' : 'automatic',
+    if (isPending) 'pending': true,
+    if (date != null) 'date': date!.toIso8601String(),
+    if (householdId != null) 'household_id': householdId,
+  };
+}
+
+/// Confirmed policies from a month payload (`pocket_membership_policies`).
+List<PocketMembershipPolicy> parsePocketMembershipPolicies(Object? raw) {
+  if (raw is! List) return const [];
+  return raw
+      .whereType<Map>()
+      .map(
+        (row) => PocketMembershipPolicy.fromJson(
+          Map<String, dynamic>.from(row),
+        ),
+      )
+      .whereType<PocketMembershipPolicy>()
+      .toList(growable: false);
+}
+
+class PocketAssignmentIndex {
+  PocketAssignmentIndex._(this._states, this._pending, this._explicitOnly);
+
+  /// [policies] are applied in order (later entries win), like
+  /// [assignments]: confirmed rows first, pending local changes last.
+  factory PocketAssignmentIndex.from(
+    Iterable<PocketAssignment> assignments, {
+    Iterable<PocketMembershipPolicy> policies = const [],
+  }) {
     final states = <String, PocketAssignmentState>{};
     final pending = <String>{};
     for (final assignment in assignments) {
@@ -94,16 +175,32 @@ class PocketAssignmentIndex {
         pending.remove(assignment.key);
       }
     }
-    return PocketAssignmentIndex._(states, pending);
+    final explicitOnly = <String>{};
+    for (final policy in policies) {
+      if (policy.isExplicitOnly) {
+        explicitOnly.add(policy.expenseId);
+      } else {
+        explicitOnly.remove(policy.expenseId);
+      }
+    }
+    return PocketAssignmentIndex._(states, pending, explicitOnly);
   }
 
   static final PocketAssignmentIndex empty = PocketAssignmentIndex._(
+    const {},
     const {},
     const {},
   );
 
   final Map<String, PocketAssignmentState> _states;
   final Set<String> _pending;
+  final Set<String> _explicitOnly;
+
+  /// The expense counts only where it was explicitly added.
+  bool isExplicitOnly(String? expenseId) =>
+      expenseId != null && _explicitOnly.contains(expenseId);
+
+  Set<String> get explicitOnlyExpenseIds => Set.unmodifiable(_explicitOnly);
 
   bool get isEmpty =>
       !_states.values.any((state) => state != PocketAssignmentState.automatic);
@@ -176,7 +273,9 @@ PocketMembership? resolvePocketMembership({
       : assignments.stateFor(expenseId, pocketId);
   if (state == PocketAssignmentState.exclude) return null;
   final key = normalizePocketCategory(category, nullKey: nullCategoryKey);
-  if (key.isNotEmpty &&
+  // An explicit-only expense never matches automatically.
+  if (!(!isProjected && assignments.isExplicitOnly(expenseId)) &&
+      key.isNotEmpty &&
       pocketCategories.contains(key) &&
       pocketAcceptsCurrency(
         expenseCurrency: expenseCurrency,
@@ -196,11 +295,16 @@ PocketAssignmentState removalStateFor(PocketMembership membership) =>
     : PocketAssignmentState.automatic;
 
 /// Decision that adds a non-member to a Pocket. Clearing an exclusion is
-/// enough when the category already matches.
+/// enough when the category already matches, except for an explicit-only
+/// expense, which only ever counts through an explicit inclusion.
 PocketAssignmentState additionStateFor({
   required bool categoryMatches,
   required PocketAssignmentState current,
-}) => current == PocketAssignmentState.exclude && categoryMatches
+  bool isExplicitOnly = false,
+}) =>
+    current == PocketAssignmentState.exclude &&
+        categoryMatches &&
+        !isExplicitOnly
     ? PocketAssignmentState.automatic
     : PocketAssignmentState.include;
 
@@ -238,8 +342,9 @@ class PocketFeatures {
 
   static const PocketFeatures none = PocketFeatures();
 
-  /// Capability this client implements.
-  static const int clientCapability = 1;
+  /// Capability this client implements. 2: membership policies (expenses
+  /// saved with an explicit Pocket count only where they were added).
+  static const int clientCapability = 2;
 
   final bool persistentPockets;
   final bool transactionAssignments;

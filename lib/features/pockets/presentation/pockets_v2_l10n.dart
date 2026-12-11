@@ -45,6 +45,9 @@ extension PocketsV2L10nX on AppLocalizations {
     _ => "The expense couldn't be added to the Pocket, so it wasn't saved.",
   };
   String get aiPocketOptional => 'Pocket (optional)';
+  String get pocketExplicitOnlyHint =>
+      'Counts only in the Pockets you choose here.';
+  String get pocketTrackAutomatically => 'Track automatically';
   String get transactionPocketLabel => 'Pocket';
   String get aiNoPockets => 'No Pockets';
   String aiPocketChipSemantics(String pocket) => 'Pocket: $pocket';

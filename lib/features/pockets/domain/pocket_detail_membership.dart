@@ -480,6 +480,7 @@ Map<String, PocketAssignmentState> pocketMembershipChanges({
         ? additionStateFor(
             categoryMatches: categoryMatchByPocketId[pocketId] ?? false,
             current: assignments.stateFor(expense.id, pocketId),
+            isExplicitOnly: assignments.isExplicitOnly(expense.id),
           )
         : removalStateFor(current!);
   }
