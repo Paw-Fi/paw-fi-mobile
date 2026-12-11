@@ -10,7 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show SupabaseClient;
 /// A verified Space is read from the device instead of the server, so the two
 /// must agree. The fixture was produced by the production SQL running in real
 /// PostgreSQL (moneko-web: tests/support/write-mobile-feed-parity-fixture.mjs):
-/// `rows` is what get_mobile_delta_v7 delivers to a device, and each case holds
+/// `rows` is what mobile_sync_pull_v1 delivers to a device, and each case holds
 /// what get_user_transactions_summary_v2 and get_user_transactions_page_v6
 /// return for one query. This test stores the rows in SQLite and must
 /// reproduce every case from them.

@@ -8,7 +8,9 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 
 /// The local feed summary must return exactly what it returned before it was
 /// rewritten as one grouped read. The expected values were recorded from the
-/// previous eight-statement implementation over the same seeded rows:
+/// previous eight-statement implementation over the same seeded rows, with one
+/// later correction: `hasMultipleCurrencies` counts the currencies of spending
+/// rows, as the server summary does, so an income-only query no longer sets it.
 ///
 ///   flutter test test/core/local_data/local_feed_summary_parity_test.dart \
 ///     --dart-define=RECORD_SUMMARY_GOLDEN=true

@@ -640,6 +640,14 @@ class _PendingCreateReceipt {
 
 class MonekoDatabase {
   MonekoDatabase._(this._db) {
+    // SQLite folds case for ASCII only. Category and search matching use this
+    // instead, so text in any script compares the way the server compares it.
+    _db.createFunction(
+      functionName: 'moneko_fold',
+      argumentCount: const AllowedArgumentCount(1),
+      deterministic: true,
+      function: (arguments) => (arguments[0] as String?)?.toLowerCase(),
+    );
     _createSchema();
     _ensureLogoutJournal();
     // Deliberately outside clearAllLocalData: the fence must outlive purge.
@@ -4041,7 +4049,7 @@ class MonekoDatabase {
       FROM (
         SELECT
           UPPER(COALESCE(currency, '')) AS currency_key,
-          LOWER(COALESCE(NULLIF(TRIM(category), ''), 'uncategorized'))
+          moneko_fold(COALESCE(NULLIF(TRIM(category), ''), 'uncategorized'))
             AS category_key,
           SUBSTR(date, 1, 4) || '-01-01' AS year_bucket,
           ${_periodBucketExpression(query.intervalGranularity)}
@@ -4071,6 +4079,7 @@ class MonekoDatabase {
     final currencyYears = <(String, String), _SummaryRollup>{};
     final currencyPeriods = <(String, String), _SummaryRollup>{};
     final currencyTypes = <String, _SummaryRollup>{};
+    final spendCurrencies = <String>{};
 
     for (final row in groups) {
       final currency = row['currency_key']?.toString() ?? '';
@@ -4091,6 +4100,7 @@ class MonekoDatabase {
         ..count += rowCount;
       // Only rows that count as spending appear in the spending rollups.
       if (spendCount == 0) continue;
+      spendCurrencies.add(currency);
       for (final rollup in [
         categories[category] ??= _SummaryRollup(),
         currencyCategories[(category, currency)] ??= _SummaryRollup(),
@@ -4163,7 +4173,8 @@ class MonekoDatabase {
       transactionCount: transactionCount,
       expenseTotalCents: expenseTotalCents,
       incomeTotalCents: incomeTotalCents,
-      hasMultipleCurrencies: currencyTypes.length > 1,
+      // As on the server: more than one currency among the spending rows.
+      hasMultipleCurrencies: spendCurrencies.length > 1,
       categorySummaries: [
         for (final key in categoryKeys)
           LocalTransactionCategorySummary(
@@ -7103,7 +7114,7 @@ DateTime? _parseNullableDate(String? value) {
 // The category a row is filtered by: its own, or 'uncategorized' when it has
 // none. This is the server's rule, so a filter lists the same rows on both.
 const String _localCategoryKeySql =
-    "LOWER(COALESCE(category, 'uncategorized'))";
+    "moneko_fold(COALESCE(category, 'uncategorized'))";
 
 class _LocalFeedFilter {
   const _LocalFeedFilter({required this.whereSql, required this.args});
@@ -7242,20 +7253,23 @@ _LocalFeedFilter _localFeedFilter(
     ''');
   }
 
+  // The server's search rule (transaction_matches_search): the typed text,
+  // taken literally and without regard to case, anywhere in the category,
+  // the description, the merchant, or the amount written with two decimals.
   final search = query.searchQuery?.trim().toLowerCase();
   if (search != null && search.isNotEmpty) {
-    final like = '%$search%';
     conditions.add('''
       (
-        LOWER(COALESCE(merchant, '')) LIKE ?
-        OR LOWER(COALESCE(raw_text, '')) LIKE ?
-        OR LOWER(COALESCE(category, '')) LIKE ?
-        OR LOWER(COALESCE(account_name, '')) LIKE ?
-        OR date LIKE ?
-        OR CAST(ABS(amount_cents) AS TEXT) LIKE ?
+        instr($_localCategoryKeySql, ?) > 0
+        OR instr(moneko_fold(COALESCE(raw_text, '')), ?) > 0
+        OR instr(moneko_fold(COALESCE(merchant, '')), ?) > 0
+        OR instr(
+          printf('%d.%02d', ABS(amount_cents) / 100, ABS(amount_cents) % 100),
+          ?
+        ) > 0
       )
     ''');
-    args.addAll([like, like, like, like, like, like]);
+    args.addAll([search, search, search, search]);
   }
 
   if (query.startDate != null) {

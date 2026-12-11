@@ -2301,7 +2301,7 @@
   "transactionCount": 112,
   "expenseTotalCents": 0,
   "incomeTotalCents": 2562536,
-  "hasMultipleCurrencies": true,
+  "hasMultipleCurrencies": false,
   "categorySummaries": [],
   "yearlyPeriodTotalsCents": {},
   "periodTotalsCents": {},
