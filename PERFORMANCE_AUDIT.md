@@ -460,3 +460,44 @@ Inventory: **59 page files + 8 screen files**. Supporting sheets, cards, provide
 | wallets | `lib/features/wallets/presentation/pages/wallet_details_page.dart` | Focused main/read/render path plus pattern screening; see findings. |
 | wallets | `lib/features/wallets/presentation/pages/wallets_history_page.dart` | Supporting path / scoped pattern screening; no device certification. |
 | wallets | `lib/features/wallets/presentation/pages/wallets_page.dart` | Focused main/read/render path plus pattern screening; see findings. |
+
+## Fourth pass: sync by revision, no in-memory history (2026-12-11)
+
+What changed is described in the architecture notes (`synchronization-and-mutation-reliability`, section "Verified Spaces and Local-Only Reads"). This section records the measurements.
+
+### Local store, synthetic
+
+`flutter test benchmark/local_transactions_benchmark.dart`, on-disk SQLite, Dart VM on a Mac, 30 runs per operation after one warm-up. "Before" is `main` at `774aaec6`; "after" is this branch. These are not device timings: a phone is slower. Milliseconds, p50 / p95 / slowest run.
+
+| Operation | Rows | Before | After |
+|---|---|---|---|
+| Re-write one unchanged page of 500 | 50,000 | 49.1 / 51.9 / 53.3 | 3.6 / 6.7 / 9.9 |
+| Re-write one unchanged page of 500 | 100,000 | 60.6 / 171.1 / 268.4 | 3.7 / 4.2 / 4.2 |
+| Re-write every row unchanged | 50,000 | 3,590 / 3,859 / 4,110 | 375 / 427 / 444 |
+| Re-write every row unchanged | 100,000 | 7,199 / 7,511 / 7,571 | 812 / 1,010 / 1,067 |
+| Initial sync write (single run) | 50,000 | 4,458 | 2,181 |
+| Initial sync write (single run) | 100,000 | 10,152 | 5,038 |
+| Summary, all time | 10,000 | 39.7 / 43.5 / 44.1 | 12.3 / 13.5 / 14.7 |
+| Summary, all time | 50,000 | 316 / 339 / 350 | 76.9 / 81.2 / 81.3 |
+| Summary, all time | 100,000 | 615 / 634 / 635 | 206 / 232 / 245 |
+| Summary, one month | 100,000 | 2.4 / 2.6 / 2.6 | 1.5 / 1.7 / 1.8 |
+| First feed page | 100,000 | 0.41 / 0.52 / 0.52 | 0.48 / 0.61 / 0.64 |
+| Search, first page of matches | 100,000 | 2.4 / 2.5 / 2.6 | 6.1 / 6.4 / 6.5 |
+| Search with no match (10 runs) | 50,000 | 22.1 / 23.3 / 23.3 | 58.9 / 78.8 / 78.8 |
+| Search with no match (10 runs) | 100,000 | 44.9 / 45.7 / 45.7 | 107.6 / 111.1 / 111.1 |
+| Read every row into memory | 50,000 | 767 / 859 / 870 | 744 / 827 / 848 |
+| Read every row into memory | 100,000 | 2,384 / 2,725 / 2,960 | 2,487 / 2,590 / 2,669 |
+
+Change notifications for 31 unchanged writes: 31 before, 0 after, at every size.
+
+- **Reading every row did not regress.** An earlier single run each showed 739 ms before and 784 ms after at 50,000 rows. Over 30 runs the two distributions overlap (720–870 ms before, 727–848 ms after). That difference was run-to-run variation.
+- **Search is slower.** Case folding now goes through a Dart function so text in every script matches as it does on the server; SQLite folds ASCII only. A search that scans the whole history without a match costs about 2.4 times what it did.
+- **Reading every row is the one operation that grows faster than the history** (2.4 s at 100,000 rows here). After this pass no startup path does it. It remains in the Wallets ledger read and, while it is open, the import wizard.
+
+### Server, PostgreSQL (PGlite), plans only
+
+- A pull with nothing new reads `expenses_sync_user_idx` from the cursor and touches 0 rows with 20,000 rows of history (asserted in `tests/mobile-sync-revisions-postgres.test.mjs`).
+- The first page of a 30,000-row history reads `expenses_user_feed_v1_idx` in feed order and stops before 1,000 rows (asserted in `tests/transaction-read-contract-postgres.test.mjs`).
+
+No timing was taken on PostgreSQL proper, on a device, or in production. `supabase/scripts/mobile_read_diagnostics/05_read_timings.sql` produces the server numbers for one account.
+
