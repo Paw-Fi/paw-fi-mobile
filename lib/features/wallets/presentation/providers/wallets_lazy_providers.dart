@@ -146,6 +146,45 @@ class LocalWalletsLegacyDataLoader implements WalletsLegacyDataLoader {
   final Ref ref;
   final _inputs = InFlightRequests<Object, _WalletRecurringAwareData>();
 
+  // History and each month snapshot need the same wallet list and the same
+  // ledger; only the date up to which the ledger counts differs. Loads that
+  // overlap share one request and one read.
+  final _wallets = InFlightRequests<Object, List<WalletEntity>>();
+  final _ledger = InFlightRequests<Object, List<ExpenseEntry>>();
+
+  Future<List<WalletEntity>> _sharedWallets(WalletsScopeQuery query) {
+    return _wallets.run(
+      (
+        query.userId,
+        query.householdId,
+        query.selectedCurrency,
+        query.normalizedSelectedCurrencies?.join(','),
+        ref.read(walletAuthHeadersProvider),
+        ref.read(walletsRefreshSignalProvider),
+        ref.read(networkReachabilityProvider).valueOrNull,
+      ),
+      () => _fetchScopedWallets(ref, query),
+    );
+  }
+
+  Future<List<ExpenseEntry>> _sharedLedger(WalletsScopeQuery query) {
+    final database = ref.read(localDatabaseProvider).valueOrNull;
+    return _ledger.run(
+      (
+        query.userId,
+        query.householdId,
+        query.selectedCurrency,
+        query.normalizedSelectedCurrencies?.join(','),
+        database,
+        database?.transactionRevision ?? 0,
+        ref.read(householdScopeProvider),
+        ref.read(transactionsFeedRefreshSignalProvider),
+        ref.read(transactionsFeedServiceProvider),
+      ),
+      () => _fetchWalletLedger(ref, query),
+    );
+  }
+
   Future<_WalletRecurringAwareData> _loadInputs(
       WalletsScopeQuery query, DateTime endInclusive) {
     final database = ref.read(localDatabaseProvider).valueOrNull;
@@ -180,7 +219,9 @@ class LocalWalletsLegacyDataLoader implements WalletsLegacyDataLoader {
         () => PerformanceTrace.measureAsync(
             'wallet.legacy-inputs',
             () => _loadWalletRecurringAwareData(ref, query,
-                endInclusive: endInclusive),
+                endInclusive: endInclusive,
+                fetchWallets: _sharedWallets,
+                fetchLedger: _sharedLedger),
             identity: () => _walletsScopeDebugFields(query)
               ..addAll({
                 'endInclusive': endInclusive,
@@ -613,12 +654,9 @@ class WalletsPageStateNotifier
     }
 
     try {
-      await ref.read(transactionsFeedServiceProvider).refreshFromRemote(
-            _walletActualTransactionsQuery(
-              _query,
-              endInclusive: _walletProjectionNow(ref),
-            ),
-          );
+      await ref
+          .read(transactionsFeedServiceProvider)
+          .refreshFromRemote(_walletLedgerQuery(_query));
     } catch (_) {
       // Keep the existing cached/offline-friendly refresh behavior. The
       // wallet snapshot refresh below can still resolve from local data.
@@ -1279,13 +1317,16 @@ Future<_WalletRecurringAwareData> _loadWalletRecurringAwareData(
   Ref ref,
   WalletsScopeQuery query, {
   required DateTime endInclusive,
+  required Future<List<WalletEntity>> Function(WalletsScopeQuery) fetchWallets,
+  required Future<List<ExpenseEntry>> Function(WalletsScopeQuery) fetchLedger,
 }) async {
-  final wallets = await _fetchScopedWallets(ref, query);
-
-  final actualTransactions = await _fetchWalletActualTransactions(
-    ref,
-    query,
-    endInclusive: endInclusive,
+  // The wallet list and the ledger do not depend on each other.
+  final walletsFuture = fetchWallets(query);
+  final ledgerFuture = fetchLedger(query);
+  final wallets = await walletsFuture;
+  final actualTransactions = _walletTransactionsThrough(
+    await ledgerFuture,
+    endInclusive,
   );
 
   final isOffline = ref.read(networkReachabilityProvider).valueOrNull == false;
@@ -1309,17 +1350,22 @@ Future<_WalletRecurringAwareData> _loadWalletRecurringAwareData(
     ),
     financialMonthStartDay: query.financialMonthStartDay,
   );
-  await loadRecurringOccurrenceProjectionResolution(
-    query: RecurringOccurrenceProjectionResolutionQuery(
-      userId: query.userId,
-      householdId: query.householdId,
-      startDate: projectionRangeStart,
-      endDate: endInclusive,
-    ),
-    recurringTransactions: recurringTransactions,
-    loadOccurrences: (occurrenceQuery) => ref.read(
-      recurringOccurrenceTimelineProvider(occurrenceQuery).future,
-    ),
+  // The balances below use posted transactions only. The occurrence ledger
+  // is still read for what it stores on the device (a confirmed occurrence's
+  // identity on its posted row); nothing here waits for it.
+  unawaited(
+    loadRecurringOccurrenceProjectionResolution(
+      query: RecurringOccurrenceProjectionResolutionQuery(
+        userId: query.userId,
+        householdId: query.householdId,
+        startDate: projectionRangeStart,
+        endDate: endInclusive,
+      ),
+      recurringTransactions: recurringTransactions,
+      loadOccurrences: (occurrenceQuery) => ref.read(
+        recurringOccurrenceTimelineProvider(occurrenceQuery).future,
+      ),
+    ).then<void>((_) {}, onError: (Object _) {}),
   );
 
   return _WalletRecurringAwareData(
@@ -1440,15 +1486,34 @@ List<WalletEntity> _cachedScopedWalletsForConversion(
   );
 }
 
-Future<List<ExpenseEntry>> _fetchWalletActualTransactions(
+/// Rows of [ledger] dated on or before [endInclusive].
+List<ExpenseEntry> _walletTransactionsThrough(
+  List<ExpenseEntry> ledger,
+  DateTime endInclusive,
+) {
+  final end = DateTime(endInclusive.year, endInclusive.month, endInclusive.day);
+  return ledger
+      .where((entry) => !DateTime(
+            entry.date.year,
+            entry.date.month,
+            entry.date.day,
+          ).isAfter(end))
+      .toList(growable: false);
+}
+
+/// Every posted transaction of the scope, whatever its date.
+///
+/// The read has no end date on purpose. A dated read is a different cache
+/// entry for every day and every past month, and each new entry used to be
+/// downloaded in full; one undated read is reused for all of them.
+Future<List<ExpenseEntry>> _fetchWalletLedger(
   Ref ref,
-  WalletsScopeQuery query, {
-  required DateTime endInclusive,
-}) async {
+  WalletsScopeQuery query,
+) async {
   final service = ref.read(transactionsFeedServiceProvider);
   final scope = ref.read(householdScopeProvider);
   final transactions = await service.fetchAllPages(
-    _walletActualTransactionsQuery(query, endInclusive: endInclusive),
+    _walletLedgerQuery(query),
   );
 
   final filtered = PerformanceTrace.measureSync(
@@ -1465,10 +1530,7 @@ Future<List<ExpenseEntry>> _fetchWalletActualTransactions(
   return filtered;
 }
 
-TransactionsFeedQuery _walletActualTransactionsQuery(
-  WalletsScopeQuery query, {
-  required DateTime endInclusive,
-}) {
+TransactionsFeedQuery _walletLedgerQuery(WalletsScopeQuery query) {
   return TransactionsFeedQuery(
     userId: query.userId,
     householdId: query.householdId,
@@ -1480,7 +1542,8 @@ TransactionsFeedQuery _walletActualTransactionsQuery(
     selectedType: 'all',
     searchQuery: '',
     startDate: null,
-    endDate: endInclusive,
+    endDate: null,
+    pageSize: 500,
   );
 }
 

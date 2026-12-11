@@ -143,21 +143,39 @@ void main() {
     await subsequent;
   });
 
-  test('historical snapshot keeps its distinct transaction date range',
+  test('a historical snapshot shares the ledger read and keeps its own dates',
       () async {
     final loader = container.read(walletsLegacyDataLoaderProvider);
-    final history = loader.fetchHistory(scope);
-    final snapshot = loader.fetchMonthSnapshot(WalletsMonthQuery(
+    final previousMonth = DateTime(
+        scope.currentMonthStart.year, scope.currentMonthStart.month - 1, 1);
+    ExpenseEntry spend(String id, DateTime date, int cents) => ExpenseEntry(
+          id: id,
+          userId: scope.userId,
+          amountCents: cents,
+          currency: 'USD',
+          category: 'food',
+          type: 'expense',
+          date: date,
+          createdAt: date,
+        );
+    final current = loader.fetchMonthSnapshot(WalletsMonthQuery(
       scope: scope,
-      monthStart: DateTime(
-          scope.currentMonthStart.year, scope.currentMonthStart.month - 1, 1),
+      monthStart: scope.currentMonthStart,
+    ));
+    final historical = loader.fetchMonthSnapshot(WalletsMonthQuery(
+      scope: scope,
+      monthStart: previousMonth,
     ));
     await pumpEventQueue();
-    expect(feed.gates.length, 2);
-    for (final gate in feed.gates) {
-      gate.complete(const []);
-    }
-    await Future.wait([history, snapshot]);
+    // One undated ledger read serves both; each counts up to its own end.
+    expect(feed.gates.length, 1);
+    feed.gates.single.complete([
+      spend('this-month', scope.currentMonthStart, 700),
+      spend('last-month', previousMonth, 300),
+    ]);
+    final snapshots = await Future.wait([current, historical]);
+    expect(snapshots[0].spentTotalCents, 700);
+    expect(snapshots[1].spentTotalCents, 300);
   });
 
   test('a committed transaction revision cannot join older wallet inputs',
