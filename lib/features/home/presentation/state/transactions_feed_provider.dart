@@ -652,7 +652,12 @@ class SupabaseTransactionsFeedService extends TransactionsFeedService {
       params: params,
     );
 
-    final payload = Map<String, dynamic>.from(response as Map);
+    return summaryFromPayload(Map<String, dynamic>.from(response as Map));
+  }
+
+  /// The summary as the server payload describes it.
+  @foundation.visibleForTesting
+  TransactionsFeedSummary summaryFromPayload(Map<String, dynamic> payload) {
     final categoryMap = <String, TransactionsFeedCategorySummary>{};
     for (final row
         in ((payload['category_summaries'] as List?) ?? const []).cast<Map>()) {

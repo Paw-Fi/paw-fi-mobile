@@ -7046,6 +7046,11 @@ DateTime? _parseNullableDate(String? value) {
   return DateTime.tryParse(value);
 }
 
+// The category a row is filtered by: its own, or 'uncategorized' when it has
+// none. This is the server's rule, so a filter lists the same rows on both.
+const String _localCategoryKeySql =
+    "LOWER(COALESCE(category, 'uncategorized'))";
+
 class _LocalFeedFilter {
   const _LocalFeedFilter({required this.whereSql, required this.args});
 
@@ -7132,7 +7137,7 @@ _LocalFeedFilter _localFeedFilter(
 
   final category = _normalizeTextFilter(query.category);
   if (category != null && category != 'all') {
-    conditions.add("LOWER(COALESCE(category, '')) = ?");
+    conditions.add("$_localCategoryKeySql = ?");
     args.add(category);
   }
 
@@ -7145,7 +7150,7 @@ _LocalFeedFilter _localFeedFilter(
   if (categories != null && categories.isNotEmpty) {
     categories.sort();
     conditions.add(
-      "LOWER(COALESCE(category, '')) IN (${List.filled(categories.length, '?').join(', ')})",
+      "$_localCategoryKeySql IN (${List.filled(categories.length, '?').join(', ')})",
     );
     args.addAll(categories);
   }
@@ -7159,8 +7164,6 @@ _LocalFeedFilter _localFeedFilter(
           OR bank_account_id = ?
           OR wallet_id IS NULL
           OR TRIM(wallet_id) = ''
-          OR bank_account_id IS NULL
-          OR TRIM(bank_account_id) = ''
         )
       ''');
       args.addAll([accountId, accountId]);

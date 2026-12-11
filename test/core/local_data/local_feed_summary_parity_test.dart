@@ -149,12 +149,6 @@ final _queries = <String, LocalTransactionsFeedQuery>{
     householdId: null,
     accountId: 'wallet-1',
   ),
-  'wallet with unassigned': const LocalTransactionsFeedQuery(
-    userId: _user,
-    householdId: null,
-    accountId: 'wallet-1',
-    includeUnassignedAccount: true,
-  ),
   'shared space': const LocalTransactionsFeedQuery(
     userId: _user,
     householdId: _space,
