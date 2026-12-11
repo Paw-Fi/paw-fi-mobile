@@ -11338,4 +11338,73 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get createSpacePlusSharingHelp => 'สมาชิกที่เข้าเงื่อนไขจะได้รับสิทธิ์ Plus ที่คุณใช้งานอยู่โดยอัตโนมัติเมื่อเข้าร่วมพื้นที่ แม้สิทธิ์การแชร์จะเต็มแล้ว คนอื่นก็ยังเข้าร่วมได้ด้วยแพ็กเกจของตัวเอง';
+
+  @override
+  String get pocketCategoriesOptionalHint => 'แตะเพื่อเลือกหมวดหมู่ (ไม่บังคับ)';
+
+  @override
+  String get pocketIncludeOtherCurrencies => 'รวมสกุลเงินอื่นด้วย';
+
+  @override
+  String pocketIncludeOtherCurrenciesHint(Object currency) {
+    return 'แปลงเป็น $currency ตามอัตราแลกเปลี่ยน ณ วันที่ของแต่ละรายการ';
+  }
+
+  @override
+  String get pocketFeatureNotActiveError => 'ตัวเลือกนี้ยังไม่พร้อมใช้งานในพื้นที่นี้';
+
+  @override
+  String get pocketClientUpgradeRequiredError => 'สมาชิกทุกคนในพื้นที่นี้ต้องอัปเดต Moneko เป็นเวอร์ชันล่าสุดเพื่อใช้ฟีเจอร์นี้';
+
+  @override
+  String get pocketAddExpenses => 'เพิ่มรายจ่าย';
+
+  @override
+  String get pocketAddExpensesEmpty => 'ไม่มีรายจ่ายอื่นในช่วงนี้';
+
+  @override
+  String get pocketRemoveFromPocket => 'นำออกจากงบประมาณ';
+
+  @override
+  String pocketRemovedCount(Object count) {
+    return 'นำออกแล้ว ($count)';
+  }
+
+  @override
+  String get pocketAddBack => 'เพิ่มกลับ';
+
+  @override
+  String get pocketNoExchangeRate => 'ยังไม่รวมในยอด — ไม่มีอัตราแลกเปลี่ยน';
+
+  @override
+  String pocketApproximateAmount(Object amount) {
+    return 'ประมาณ $amount';
+  }
+
+  @override
+  String pocketTrackCategoryInPocket(Object category) {
+    return 'ติดตามรายจ่ายทั้งหมดในหมวดหมู่ $category ด้วยงบประมาณ';
+  }
+
+  @override
+  String get pocketAddToPocket => 'เพิ่มในงบประมาณ';
+
+  @override
+  String pocketAddedToPocket(Object pocket) {
+    return 'เพิ่มใน $pocket แล้ว';
+  }
+
+  @override
+  String get transactionPocketsNone => 'ไม่เลือก';
+
+  @override
+  String get transactionPocketsUnavailable => 'ไม่มีงบประมาณสำหรับสกุลเงินนี้';
+
+  @override
+  String pocketConversionMissing(num count) {
+    return 'ยังไม่รวมรายจ่าย $count รายการในยอด — ไม่มีอัตราแลกเปลี่ยน';
+  }
+
+  @override
+  String get pocketConversionEstimated => 'รวมยอดที่แปลงสกุลเงินโดยประมาณ';
 }
