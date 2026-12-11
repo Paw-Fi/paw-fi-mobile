@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
@@ -637,5 +639,95 @@ void main() {
       DateTime(2026, 3, 1),
       DateTime(2026, 2, 1),
     ]);
+  });
+
+  test('the net worth series equals a snapshot per month, for any history', () {
+    final random = Random(20261211);
+    T pick<T>(List<T> values) => values[random.nextInt(values.length)];
+    const currencies = ['USD', 'EUR', 'SGD'];
+    const rates = CurrencyRateTable(
+      baseCurrency: 'USD',
+      rates: {'USD': 1, 'EUR': 0.853, 'SGD': 1.347},
+    );
+
+    for (var round = 0; round < 40; round++) {
+      final wallets = [
+        for (var index = 0; index < 1 + random.nextInt(5); index++)
+          WalletEntity(
+            id: 'wallet-$index',
+            userId: 'user-1',
+            householdId: null,
+            name: 'Wallet $index',
+            icon: 'wallet',
+            color: '#6B7280',
+            currency: pick(currencies),
+            openingBalanceCents: random.nextInt(200000) - 50000,
+            goalAmountCents: null,
+            isDefault: index == 0,
+            isSystem: false,
+            isArchived: false,
+            currentBalanceCents: random.nextInt(200000),
+            hasProviderBalance: random.nextInt(4) == 0,
+            excludeFromAnalytics: random.nextInt(4) == 0,
+          ),
+      ];
+      final transactions = [
+        for (var index = 0; index < random.nextInt(400); index++)
+          ExpenseEntry(
+            id: 'tx-$index',
+            userId: 'user-1',
+            date: DateTime(2024, 1, 1).add(
+              Duration(days: random.nextInt(900)),
+            ),
+            amountCents: random.nextInt(90000) * (random.nextInt(9) == 0 ? -1 : 1),
+            // Null, a wallet's own currency, or one that does not match it.
+            currency: pick<String?>([null, ...currencies]),
+            createdAt: DateTime(2024),
+            // No wallet, an unknown wallet, or one of the wallets.
+            walletId: pick<String?>([
+              null,
+              'unknown',
+              ...wallets.map((wallet) => wallet.id),
+              ...wallets.map((wallet) => wallet.id),
+            ]),
+            type: pick<String?>(['expense', 'income', 'Income', null]),
+            analyticsIsFinal: random.nextInt(10) != 0,
+          ),
+      ];
+      // Ends in no particular order, with repeats and ends outside the data.
+      final ends = [
+        for (var index = 0; index < 1 + random.nextInt(40); index++)
+          DateTime(2023, 12, 1).add(Duration(days: random.nextInt(1000))),
+      ];
+      if (ends.length > 2) ends.add(ends.first);
+
+      for (final target in [null, 'EUR']) {
+        final series = buildWalletNetWorthSeries(
+          wallets: wallets,
+          transactions: transactions,
+          endsExclusive: ends,
+          targetCurrency: target,
+          rates: target == null ? null : rates,
+        );
+        expect(series, [
+          for (final end in ends)
+            buildWalletSnapshot(
+              wallets: wallets,
+              transactions: transactions,
+              endExclusive: end,
+              targetCurrency: target,
+              rates: target == null ? null : rates,
+            ).netWorthCents,
+        ], reason: 'round $round, target $target');
+      }
+    }
+    expect(
+      buildWalletNetWorthSeries(
+        wallets: const [],
+        transactions: const [],
+        endsExclusive: const [],
+      ),
+      isEmpty,
+    );
   });
 }

@@ -267,40 +267,56 @@ class LocalWalletsLegacyDataLoader implements WalletsLegacyDataLoader {
       transactions: recurringAwareData.transactions,
       financialMonthStartDay: query.financialMonthStartDay,
     );
-    final netWorthSeries = availableMonths.reversed.map((monthStart) {
-      final isCurrentCycle = normalizeWalletMonthStart(
-            monthStart,
-            financialMonthStartDay: query.financialMonthStartDay,
-          ) ==
-          financialCycleStartForDate(
-            now,
-            startDay: query.financialMonthStartDay,
-          );
-      final snapshot = buildWalletSnapshot(
-        wallets: recurringAwareData.wallets,
-        transactions: recurringAwareData.transactions,
-        endExclusive: _walletSnapshotEndExclusive(
+    // Past months come from one pass over the ledger. The current cycle keeps
+    // its own snapshot: it alone uses bank-reported balances and pending rows.
+    final historyMonths = availableMonths.reversed.toList(growable: false);
+    DateTime endOf(DateTime monthStart) => _walletSnapshotEndExclusive(
           monthStart: monthStart,
           now: now,
           financialMonthStartDay: query.financialMonthStartDay,
-        ),
-        targetCurrency: query.selectedCurrency,
-        rates: rates,
-        useAuthoritativeCurrentBalances: isCurrentCycle,
-        authoritativeBalancePendingTransactions: pendingCreates,
-      );
+        );
+    final currentCycleStart = financialCycleStartForDate(
+      now,
+      startDay: query.financialMonthStartDay,
+    );
+    bool isCurrent(DateTime monthStart) =>
+        normalizeWalletMonthStart(
+          monthStart,
+          financialMonthStartDay: query.financialMonthStartDay,
+        ) ==
+        currentCycleStart;
+    final pastMonths = [
+      for (final monthStart in historyMonths)
+        if (!isCurrent(monthStart)) monthStart,
+    ];
+    final pastNetWorth = buildWalletNetWorthSeries(
+      wallets: recurringAwareData.wallets,
+      transactions: recurringAwareData.transactions,
+      endsExclusive: pastMonths.map(endOf).toList(growable: false),
+      targetCurrency: query.selectedCurrency,
+      rates: rates,
+    );
+    final netWorthByMonth = <DateTime, int>{
+      for (var index = 0; index < pastMonths.length; index++)
+        pastMonths[index]: pastNetWorth[index],
+    };
+    final netWorthSeries = historyMonths.map((monthStart) {
+      final netWorthCents = netWorthByMonth[monthStart] ??
+          buildWalletSnapshot(
+            wallets: recurringAwareData.wallets,
+            transactions: recurringAwareData.transactions,
+            endExclusive: endOf(monthStart),
+            targetCurrency: query.selectedCurrency,
+            rates: rates,
+            useAuthoritativeCurrentBalances: true,
+            authoritativeBalancePendingTransactions: pendingCreates,
+          ).netWorthCents;
       return WalletNetWorthPoint(
         monthStart: monthStart,
-        netWorthCents: snapshot.netWorthCents,
+        netWorthCents: netWorthCents,
         appliedPendingTransactionKeys: {
           for (final transaction in pendingTransactions)
-            if (transaction.date.isBefore(
-                  _walletSnapshotEndExclusive(
-                    monthStart: monthStart,
-                    now: now,
-                    financialMonthStartDay: query.financialMonthStartDay,
-                  ),
-                ) &&
+            if (transaction.date.isBefore(endOf(monthStart)) &&
                 _walletSnapshotIncludesTransactionBalance(
                   transaction,
                   recurringAwareData.wallets,
