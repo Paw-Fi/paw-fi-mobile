@@ -97,14 +97,11 @@ List<PocketAssignment> pendingPocketAssignmentsFromOutbox(
 Future<void> dispatchPocketAssignmentMutation(
   SupabaseClient client,
   Map<String, dynamic> payload,
-) =>
-    dispatchPocketAssignmentRequest(
-      (params) => client.rpc(
-        'set_pocket_transaction_assignments_v1',
-        params: params,
-      ),
-      payload,
-    );
+) => dispatchPocketAssignmentRequest(
+  (params) =>
+      client.rpc('set_pocket_transaction_assignments_v1', params: params),
+  payload,
+);
 
 /// Transport-independent dispatch used by [dispatchPocketAssignmentMutation]
 /// and tests.
