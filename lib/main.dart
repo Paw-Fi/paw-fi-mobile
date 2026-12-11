@@ -38,6 +38,44 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   // Note: Don't do heavy processing here, just handle the notification
 }
 
+/// Preserves compatible regional formatting, with a supported UI fallback.
+Future<void> _initializeDateFormatting() async {
+  final deviceLocale = ui.PlatformDispatcher.instance.locale;
+  try {
+    await initializeAppDateFormatting(deviceLocale);
+  } catch (e, s) {
+    if (!kIsWeb) {
+      FirebaseCrashlytics.instance.recordError(
+        e,
+        s,
+        reason: 'initializeDateFormatting',
+        fatal: false,
+      );
+    }
+    try {
+      await initializeAppDateFormatting(const Locale('en'));
+    } catch (_) {}
+  }
+}
+
+Future<void> _readPackageInfo() async {
+  try {
+    final packageInfo = await PackageInfo.fromPlatform();
+    AuthLogoutDebugTelemetry.setAppVersion(
+      '${packageInfo.version}+${packageInfo.buildNumber}',
+    );
+  } catch (error, stackTrace) {
+    if (!kIsWeb) {
+      FirebaseCrashlytics.instance.recordError(
+        error,
+        stackTrace,
+        reason: 'package_info_for_auth_debug',
+        fatal: false,
+      );
+    }
+  }
+}
+
 void main() {
   runZonedGuarded(
     () async {
@@ -47,7 +85,37 @@ void main() {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       );
-      await WidgetTextStyles.initializeRoundedNumbers();
+      // Fonts, date data, stored preferences and package info do not depend
+      // on each other or on the backend client. Start them now and collect
+      // them just before the first frame, instead of one after another.
+      final roundedNumbers = WidgetTextStyles.initializeRoundedNumbers();
+      final sharedPreferencesStep = runStartupStep(
+        label: 'shared_preferences',
+        timeout: const Duration(seconds: 10),
+        action: SharedPreferences.getInstance,
+        onError: (error, stack) {
+          if (!kIsWeb) {
+            try {
+              FirebaseCrashlytics.instance.recordError(
+                error,
+                stack,
+                reason: 'shared_preferences_init',
+                fatal: false,
+              );
+            } catch (_) {}
+          }
+        },
+      );
+      final dateFormatting = _initializeDateFormatting();
+      final packageInfoStep = _readPackageInfo();
+      // A failure surfaces where each step is awaited below, exactly as when
+      // the steps ran in sequence; until then it must not count as unhandled.
+      for (final step in <Future<Object?>>[
+        roundedNumbers,
+        sharedPreferencesStep,
+      ]) {
+        unawaited(step.then<void>((_) {}, onError: (Object _) {}));
+      }
 
       // Only initialize Crashlytics on non-web platforms
       if (!kIsWeb) {
@@ -248,61 +316,13 @@ void main() {
       await NotificationCaptureService.instance.waitForForegroundHost();
       traceForegroundStartupToFirstFrame();
 
-      // Preserve compatible regional formatting, with a supported UI fallback.
-      final deviceLocale = ui.PlatformDispatcher.instance.locale;
-      try {
-        await initializeAppDateFormatting(deviceLocale);
-      } catch (e, s) {
-        if (!kIsWeb) {
-          FirebaseCrashlytics.instance.recordError(
-            e,
-            s,
-            reason: 'initializeDateFormatting',
-            fatal: false,
-          );
-        }
-        try {
-          await initializeAppDateFormatting(const Locale('en'));
-        } catch (_) {}
-      }
-
-      // Initialize SharedPreferences for persistent state
-      final sharedPreferences = await runStartupStep(
-        label: 'shared_preferences',
-        timeout: const Duration(seconds: 10),
-        action: SharedPreferences.getInstance,
-        onError: (error, stack) {
-          if (!kIsWeb) {
-            try {
-              FirebaseCrashlytics.instance.recordError(
-                error,
-                stack,
-                reason: 'shared_preferences_init',
-                fatal: false,
-              );
-            } catch (_) {}
-          }
-        },
-      );
+      await roundedNumbers;
+      await dateFormatting;
+      final sharedPreferences = await sharedPreferencesStep;
       if (!kIsWeb) {
         FirebaseCrashlytics.instance.log('startup: shared_prefs_ready');
       }
-
-      try {
-        final packageInfo = await PackageInfo.fromPlatform();
-        AuthLogoutDebugTelemetry.setAppVersion(
-          '${packageInfo.version}+${packageInfo.buildNumber}',
-        );
-      } catch (error, stackTrace) {
-        if (!kIsWeb) {
-          FirebaseCrashlytics.instance.recordError(
-            error,
-            stackTrace,
-            reason: 'package_info_for_auth_debug',
-            fatal: false,
-          );
-        }
-      }
+      await packageInfoStep;
 
       runApp(
         ProviderScope(
