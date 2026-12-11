@@ -17,16 +17,23 @@ import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/ai_receipt_confirmation_provider.dart';
 import 'package:moneko/features/utils/currency.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 
 typedef AiReceiptItem = ({ExpenseEntry entry, String space});
 
+/// The Pocket selected for the logged expenses. The receipt names it only
+/// once the server confirms the expenses were added to it.
+typedef AiReceiptPocket = ({String id, String name});
+
 void showAiTransactionReceipt(
   BuildContext context, {
   required String actorId,
   required List<AiReceiptItem> items,
+  AiReceiptPocket? pocket,
   Rect? anchor,
   VoidCallback? onRemoved,
 }) {
@@ -93,6 +100,7 @@ void showAiTransactionReceipt(
       (_, dismiss) => _AiTransactionReceipt(
             actorId: actorId,
             items: items,
+            pocket: pocket,
             onDismiss: dismiss,
             onDetails: openDetails,
             anchor: anchor,
@@ -113,12 +121,14 @@ class _AiTransactionReceipt extends HookConsumerWidget {
     required this.items,
     required this.onDismiss,
     required this.onDetails,
+    this.pocket,
     this.anchor,
     this.onRemoved,
   });
 
   final String actorId;
   final List<AiReceiptItem> items;
+  final AiReceiptPocket? pocket;
   final VoidCallback onDismiss;
   final Future<void> Function() onDetails;
   final Rect? anchor;
@@ -199,9 +209,41 @@ class _AiTransactionReceipt extends HookConsumerWidget {
     final l10n = context.l10n;
     final single = items.length == 1 ? items.single : null;
     final spaces = items.map((item) => item.space).toSet().join(', ');
-    final summary = single == null
-        ? spaces
-        : '${_category(context, single.entry)} · $spaces';
+    // Pocket and wallet appear only as the server saved them.
+    final confirmations = [
+      for (final item in items)
+        ref.watch(aiReceiptConfirmationProvider(item.entry.id)).valueOrNull,
+    ];
+    final pocket = this.pocket;
+    final pocketConfirmations = [
+      for (var i = 0; i < items.length; i++)
+        if (items[i].entry.type != 'income') confirmations[i],
+    ];
+    final isPocketConfirmed =
+        pocket != null &&
+        pocketConfirmations.isNotEmpty &&
+        pocketConfirmations.every(
+          (confirmation) => confirmation?.pocketId == pocket.id,
+        );
+    final savedWalletId = single == null ? null : confirmations.single?.walletId;
+    final walletName = savedWalletId == null
+        ? null
+        : ref
+              .watch(walletsByHouseholdIdProvider(single!.entry.householdId))
+              .valueOrNull
+              ?.where((wallet) => wallet.id == savedWalletId)
+              .map((wallet) => wallet.name.trim())
+              .where((name) => name.isNotEmpty)
+              .firstOrNull;
+    final summary = [
+      if (single != null) _category(context, single.entry),
+      spaces,
+      if (isPocketConfirmed) pocket.name,
+      ?walletName,
+    ].join(' · ');
+    final summaryMotion = media.disableAnimations
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
     final title = single == null
         ? '${l10n.transactions} (${items.length})'
         : _amount(context, single.entry);
@@ -286,10 +328,28 @@ class _AiTransactionReceipt extends HookConsumerWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
-                                  Text(summary,
-                                      maxLines: showActionLabel ? 1 : 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: secondaryStyle),
+                                  AnimatedSize(
+                                    duration: summaryMotion,
+                                    curve: Curves.easeOutCubic,
+                                    alignment: AlignmentDirectional.topStart,
+                                    child: AnimatedSwitcher(
+                                      duration: summaryMotion,
+                                      layoutBuilder: (current, previous) =>
+                                          Stack(
+                                            alignment:
+                                                AlignmentDirectional.topStart,
+                                            children: [
+                                              ...previous,
+                                              ?current,
+                                            ],
+                                          ),
+                                      child: Text(summary,
+                                          key: ValueKey(summary),
+                                          maxLines: showActionLabel ? 1 : 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: secondaryStyle),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),

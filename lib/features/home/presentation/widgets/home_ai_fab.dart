@@ -3441,10 +3441,14 @@ Future<void> _processExpense(
               parsed.every((item) => !resolveAiIsRecurring(item.raw))) {
             executionOwner!.presentWhenAllowed(() {
               if (!canPresent() || !ownsCapture()) return;
+              final selectedPocket = inputTarget.pocket;
               showAiTransactionReceipt(
                 context,
                 actorId: user.uid,
                 anchor: null,
+                pocket: selectedPocket == null
+                    ? null
+                    : (id: selectedPocket.id, name: selectedPocket.name),
                 items: [
                   for (final item in parsed)
                     (

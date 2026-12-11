@@ -20,6 +20,7 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_cancellation_provider.dart';
+import 'package:moneko/features/home/presentation/state/ai_receipt_confirmation_provider.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
@@ -761,6 +762,18 @@ Future<void> _dispatchMobileMutation(
               mutation.clientMutationId,
         );
         checkManualSession();
+        // The explicit Pocket as the server confirmed it, for the receipt.
+        final confirmedPocketId = confirmedSavePocketId(
+          responseBody,
+          queuedBody?['pocketId'],
+        );
+        if (confirmedPocketId != null) {
+          recordConfirmedSavePocket(
+            ref,
+            localId: mutation.entityId,
+            pocketId: confirmedPocketId,
+          );
+        }
         final reconciledEntry = await database.replaceOptimisticTransaction(
           optimisticId: mutation.entityId,
           savedEntry: savedEntry,
