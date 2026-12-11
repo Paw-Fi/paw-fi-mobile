@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 part 'moneko_database_category_learning.dart';
+part 'moneko_database_sync_scopes.dart';
 
 const String localSyncStatusSynced = 'synced';
 const String localSyncStatusLocal = 'local';
@@ -4740,6 +4741,7 @@ class MonekoDatabase {
     _db.execute('DELETE FROM local_transactions');
     _db.execute('DELETE FROM local_mutation_outbox');
     _db.execute('DELETE FROM local_sync_cursors');
+    _db.execute('DELETE FROM local_sync_scopes');
     _db.execute('DELETE FROM monthly_summaries');
     _db.execute('DELETE FROM category_monthly_summaries');
     _db.execute('DELETE FROM wallet_balance_snapshots');
@@ -6106,6 +6108,17 @@ class MonekoDatabase {
         match_key TEXT NOT NULL,
         category_name TEXT NOT NULL,
         PRIMARY KEY (user_id, transaction_type, match_key)
+      );
+    ''');
+    // Which Spaces hold a verified complete copy for the signed-in user.
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS local_sync_scopes (
+        owner_user_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        scope_key TEXT NOT NULL,
+        is_complete INTEGER NOT NULL DEFAULT 0,
+        verified_at TEXT,
+        PRIMARY KEY (owner_user_id, kind, scope_key)
       );
     ''');
     _db.execute(
