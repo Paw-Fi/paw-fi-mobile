@@ -1723,6 +1723,71 @@ PocketsState applyLocalPocketExpenseOverlay({
   );
 }
 
+/// Pockets V2: an expense with an explicit include decision belongs to a
+/// Pocket, so it leaves the unassigned list as soon as the decision is made;
+/// the server list catches up after sync. Its category total drops by the
+/// row's `amount_cents` (exactly what the server summed) and a category with
+/// nothing left disappears. A removal that leaves an expense in no Pocket
+/// shows after sync, because only the server sees every Pocket of the Space
+/// in every currency.
+/// Client-derived key on V2 unassigned rows: the row amount in the view's
+/// display currency, converted exactly like the category totals.
+const pocketUnassignedDisplayCentsKey = 'pocket_display_amount_cents';
+
+@foundation.visibleForTesting
+PocketsState withoutIncludedUnassignedExpenses(PocketsState state) {
+  if (state.uncategorizedExpenses.isEmpty || state.assignments.isEmpty) {
+    return state;
+  }
+  final index = state.assignmentIndex;
+  final included = <String>{
+    for (final assignment in state.assignments)
+      if (index.stateFor(assignment.expenseId, assignment.pocketId) ==
+          PocketAssignmentState.include)
+        assignment.expenseId,
+  };
+  if (included.isEmpty) return state;
+  final removedCentsByCategory = <String, double>{};
+  final remaining = <String, List<Map<String, dynamic>>>{};
+  for (final entry in state.uncategorizedExpenses.entries) {
+    final kept = <Map<String, dynamic>>[];
+    for (final row in entry.value) {
+      if (included.contains(row['id']?.toString())) {
+        final cents = (row[pocketUnassignedDisplayCentsKey] as num?) ??
+            (row['amount_cents'] as num?) ??
+            0;
+        removedCentsByCategory[entry.key] =
+            (removedCentsByCategory[entry.key] ?? 0) + cents.toDouble();
+      } else {
+        kept.add(row);
+      }
+    }
+    if (kept.isNotEmpty) remaining[entry.key] = kept;
+  }
+  if (removedCentsByCategory.isEmpty) return state;
+  final removedTotalCents = removedCentsByCategory.values.fold<double>(
+    0,
+    (sum, cents) => sum + cents,
+  );
+  return state.copyWith(
+    uncategorized: [
+      for (final total in state.uncategorized)
+        if (!removedCentsByCategory.containsKey(total.category))
+          total
+        else if (remaining.containsKey(total.category))
+          UncategorizedCategory(
+            category: total.category,
+            amount: (total.amount * 100 -
+                    removedCentsByCategory[total.category]!) /
+                100.0,
+          ),
+    ],
+    uncategorizedExpenses: remaining,
+    unallocatedSpend:
+        math.max(0.0, state.unallocatedSpend - removedTotalCents / 100.0),
+  );
+}
+
 @foundation.visibleForTesting
 PocketsState rebuildPocketSpendingFromLocalFeed({
   required PocketsState state,
@@ -4247,8 +4312,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           row['currency_tracking'] == 'all' ||
           decidedPocketIds.contains(row['rollover_group_id']?.toString());
       final hasV2Pockets = envRows.any(isV2Envelope);
-      if (pocketFeatures.transactionAssignments ||
-          pocketFeatures.multiCurrencyPockets) {
+      // Register as soon as the backend knows Pockets V2, before any scope is
+      // activated, so adoption can be measured ahead of activation (Desktop
+      // registers at session start in the same way).
+      if (payload.containsKey('pocket_features')) {
         unawaited(_registerPocketClientCapability(authUser.uid));
       }
 
@@ -4609,8 +4676,9 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         // Pockets V2: the server's unassigned lists are authoritative. They
         // contain every eligible row (including forecasts) that belongs to no
         // Pocket of the scope in any currency, never total minus overlapping
-        // Pocket totals. Pending local changes reach them after sync; Pocket
-        // spending above already reflects them.
+        // Pocket totals. Pending includes leave them at once
+        // (withoutIncludedUnassignedExpenses); other pending changes reach
+        // them after sync. Pocket spending above already reflects them.
         for (final item in payloads) {
           final sourceCurrency = (item['selected_currency'] as String?)
               ?.toUpperCase();
@@ -4649,7 +4717,15 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                 .toLowerCase();
             final expenses = ((group['expenses'] as List?) ?? const [])
                 .whereType<Map>()
-                .map((row) => Map<String, dynamic>.from(row))
+                .map(
+                  (row) => <String, dynamic>{
+                    ...Map<String, dynamic>.from(row),
+                    pocketUnassignedDisplayCentsKey: centsInSelectedCurrency(
+                      row['amount_cents'] as num?,
+                      sourceCurrency,
+                    ),
+                  },
+                )
                 .toList(growable: false);
             if (expenses.isEmpty) continue;
             uncategorizedExpensesMap
@@ -4739,7 +4815,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         ref.read(pocketAssignmentsAvailableHintProvider.notifier).state = true;
       }
 
-      return PocketsState(
+      final loadedState = PocketsState(
         features: pocketFeatures,
         assignments: effectiveAssignments,
         isLoading: false,
@@ -4770,6 +4846,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         localOverlayExpenseIds:
             actualExpensesWithPending.expand(_pocketExpenseAppliedKeys).toSet(),
       );
+      return withoutIncludedUnassignedExpenses(loadedState);
     }
 
     final now = DateTime.now();
@@ -6689,8 +6766,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     }
     if (queued.isEmpty) return true;
     if (mounted) {
-      state = state.copyWith(
-        assignments: [...state.assignments, ...optimistic],
+      state = withoutIncludedUnassignedExpenses(
+        state.copyWith(
+          assignments: [...state.assignments, ...optimistic],
+        ),
       );
     }
     ref.read(pocketsRefreshSignalProvider.notifier).state++;
