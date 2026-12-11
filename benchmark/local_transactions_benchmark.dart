@@ -2,7 +2,12 @@
 //
 //   flutter test benchmark/local_transactions_benchmark.dart
 //   flutter test benchmark/local_transactions_benchmark.dart \
-//     --dart-define=BENCH_ROWS=100,1000,10000,50000
+//     --dart-define=BENCH_ROWS=100,1000,10000,50000,100000 \
+//     --dart-define=BENCH_ITERATIONS=30
+//
+// Every operation is run BENCH_ITERATIONS times after one warm-up run and
+// reported as p50 / p95 / p99 with the fastest and slowest run. With 30
+// samples p99 is the slowest run; raise the iteration count for a finer tail.
 //
 // It drives the real MonekoDatabase against an on-disk SQLite file, on the
 // host machine's Dart VM. A phone is slower and has slower storage, so read
@@ -19,6 +24,7 @@ const _rowsArgument = String.fromEnvironment(
   'BENCH_ROWS',
   defaultValue: '100,1000,10000,50000',
 );
+const _iterations = int.fromEnvironment('BENCH_ITERATIONS', defaultValue: 30);
 const _userId = 'bench-user';
 
 ExpenseEntry _entry(int index, DateTime newest) {
@@ -54,16 +60,27 @@ ExpenseEntry _entry(int index, DateTime newest) {
 
 double _milliseconds(Stopwatch watch) => watch.elapsedMicroseconds / 1000;
 
-Future<double> _median(Future<void> Function() run, {int repeats = 5}) async {
+/// Nearest-rank percentile of sorted [samples].
+double _percentile(List<double> samples, double fraction) {
+  final rank = (fraction * samples.length).ceil().clamp(1, samples.length);
+  return samples[rank - 1];
+}
+
+Future<String> _distribution(Future<void> Function() run) async {
   await run();
   final samples = <double>[];
-  for (var index = 0; index < repeats; index++) {
+  for (var index = 0; index < _iterations; index++) {
     final watch = Stopwatch()..start();
     await run();
     samples.add(_milliseconds(watch));
   }
   samples.sort();
-  return samples[repeats ~/ 2];
+  String ms(double value) => value.toStringAsFixed(2).padLeft(9);
+  return 'p50${ms(_percentile(samples, 0.50))}  '
+      'p95${ms(_percentile(samples, 0.95))}  '
+      'p99${ms(_percentile(samples, 0.99))}  '
+      'min${ms(samples.first)}  max${ms(samples.last)}  ms'
+      '  (n=${samples.length})';
 }
 
 void main() {
@@ -96,9 +113,6 @@ void main() {
       ];
 
       final results = <String, String>{};
-      void record(String label, double value, [String note = '']) {
-        results[label] = '${value.toStringAsFixed(2)} ms$note';
-      }
 
       var slowestPage = 0.0;
       final initial = Stopwatch()..start();
@@ -108,25 +122,22 @@ void main() {
         final elapsed = _milliseconds(watch);
         if (elapsed > slowestPage) slowestPage = elapsed;
       }
-      record(
-        'initial sync write, ${pages.length} pages',
-        _milliseconds(initial),
-        ' (slowest page ${slowestPage.toStringAsFixed(1)} ms)',
-      );
+      // Written once per database, so this one is a single run.
+      results['initial sync write, ${pages.length} pages'] =
+          '${_milliseconds(initial).toStringAsFixed(2)} ms once '
+          '(slowest page ${slowestPage.toStringAsFixed(1)} ms)';
 
       final firstPage = pages.first;
       await Future<void>.delayed(Duration.zero);
       notifications = 0;
-      record(
-        're-write one unchanged page (${firstPage.length} rows)',
-        await _median(() => database.upsertTransactions(firstPage)),
-      );
+      results['re-write one unchanged page (${firstPage.length} rows)'] =
+          await _distribution(() => database.upsertTransactions(firstPage));
       await Future<void>.delayed(Duration.zero);
-      results['change notifications for 6 unchanged writes'] = '$notifications';
+      results['change notifications for those unchanged writes'] =
+          '$notifications';
 
-      record(
-        're-write every row unchanged',
-        await _median(() => database.upsertTransactions(entries), repeats: 3),
+      results['re-write every row unchanged'] = await _distribution(
+        () => database.upsertTransactions(entries),
       );
 
       const allTime = LocalTransactionsFeedQuery(
@@ -140,45 +151,43 @@ void main() {
         endDate: DateTime(2026, 11, 30),
         intervalGranularity: 'daily',
       );
-      record(
-        'first feed page (60 rows)',
-        await _median(() => database.getTransactionsFeedPage(allTime)),
+      results['first feed page (60 rows)'] = await _distribution(
+        () => database.getTransactionsFeedPage(allTime),
       );
-      record(
-        'summary, one month',
-        await _median(() => database.getTransactionsFeedSummary(month)),
+      results['summary, one month'] = await _distribution(
+        () => database.getTransactionsFeedSummary(month),
       );
-      record(
-        'summary, all time',
-        await _median(() => database.getTransactionsFeedSummary(allTime)),
+      results['summary, all time'] = await _distribution(
+        () => database.getTransactionsFeedSummary(allTime),
       );
-      record(
-        'read every row into memory',
-        await _median(
-          () => database.getTransactionsFeedItems(
-            allTime.copyWith(pageSize: 500),
-          ),
-          repeats: 3,
-        ),
-      );
-      record(
-        'read newest 5000 rows into memory',
-        await _median(
-          () => database.getRecentTransactions(
+      results['search, all time, first page'] = await _distribution(
+        () => database.getTransactionsFeedPage(
+          const LocalTransactionsFeedQuery(
             userId: _userId,
             householdId: null,
-            limit: 5000,
+            searchQuery: 'number 42',
           ),
-          repeats: 3,
+        ),
+      );
+      results['read every row into memory'] = await _distribution(
+        () => database.getTransactionsFeedItems(
+          allTime.copyWith(pageSize: 500),
+        ),
+      );
+      results['read newest 5000 rows into memory'] = await _distribution(
+        () => database.getRecentTransactions(
+          userId: _userId,
+          householdId: null,
+          limit: 5000,
         ),
       );
 
       final buffer = StringBuffer('\n== $size rows ==\n');
       results.forEach((label, value) {
-        buffer.writeln('${label.padRight(50)} $value');
+        buffer.writeln('${label.padRight(48)} $value');
       });
       // ignore: avoid_print
       print(buffer);
-    }, timeout: const Timeout(Duration(minutes: 10)));
+    }, timeout: const Timeout(Duration(minutes: 30)));
   }
 }
