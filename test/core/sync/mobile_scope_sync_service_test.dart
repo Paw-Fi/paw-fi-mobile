@@ -131,11 +131,43 @@ void main() {
     expect(complete(), isTrue);
     expect(complete(transfers: true), isTrue);
     expect(server.idCalls, 0);
-    expect(server.fetchCalls, 0);
+    // One read of the newest rows, for fields that come from other records.
+    expect(server.fetchCalls, 1);
     expect(service.isVerificationDue(_user), isFalse);
     now = now.add(const Duration(hours: 13));
     expect(service.isVerificationDue(_user), isTrue);
   });
+
+  test(
+    'a verified Space picks up fields that changed on other records',
+    () async {
+      server.transactions[null] = {_id(1)};
+      await database.upsertTransactions([_entry(_id(1))]);
+      service = MobileScopeSyncService(
+        database: database,
+        fetchManifest: server.manifest,
+        fetchScopeIds: server.ids,
+        // The same transaction, same version, now with a merchant logo.
+        fetchTransactions: ({required userId, required ids}) async => [
+          _entry(_id(1)).copyWith(
+            merchantId: 'merchant-1',
+            merchantLogoUrl: 'https://plaid-merchant-logos.plaid.com/a.png',
+          ),
+        ],
+        now: () => now,
+      );
+
+      await service.verify(userId: _user);
+
+      expect(
+        (await database.getTransactionByIdOrClientRecordId(
+          _id(1),
+        ))?.merchantLogoUrl,
+        'https://plaid-merchant-logos.plaid.com/a.png',
+      );
+      expect(complete(), isTrue);
+    },
+  );
 
   test('an empty account is complete', () async {
     final result = await service.verify(userId: _user);

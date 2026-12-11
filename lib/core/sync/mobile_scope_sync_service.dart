@@ -116,6 +116,7 @@ class MobileScopeSyncService {
     required this.fetchTransactions,
     this.pullAllTransfers,
     this.maxRepairBatches = 20,
+    this.recentRefreshCount = 200,
     this.verificationInterval = const Duration(hours: 12),
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
@@ -129,6 +130,11 @@ class MobileScopeSyncService {
   /// Missing transactions are fetched 500 at a time; a pass stops after this
   /// many requests and the next pass continues.
   final int maxRepairBatches;
+
+  /// How many of a Space's newest transactions are read again after it
+  /// passes, to pick up fields that come from other records. See
+  /// [_refreshRecent].
+  final int recentRefreshCount;
   final Duration verificationInterval;
   final DateTime Function() _now;
 
@@ -309,6 +315,7 @@ class MobileScopeSyncService {
         isComplete: true,
       );
       complete.add(scopeKey);
+      await _refreshRecent(userId, scopeKey);
     }
 
     removed += await _verifyTransfers(
@@ -332,6 +339,31 @@ class MobileScopeSyncService {
       fetchedTransactions: fetched,
       removedTransactions: removed,
     );
+  }
+
+  /// Reads a verified Space's newest transactions again.
+  ///
+  /// A few fields a row shows come from other records: a merchant's logo, or
+  /// whether a bank marked the payment as recurring. They can change without
+  /// the transaction itself changing, so the delta never mentions them. While
+  /// a Space was reconciled with the server on every visit, its first page
+  /// picked such changes up; this keeps the rows people look at as current.
+  Future<void> _refreshRecent(String userId, String scopeKey) async {
+    if (recentRefreshCount <= 0) return;
+    try {
+      final ids = database.newestSyncedTransactionIds(
+        scopeKey: scopeKey,
+        limit: recentRefreshCount,
+      );
+      if (ids.isEmpty) return;
+      final rows = attributableSyncEntries(
+        await fetchTransactions(userId: userId, ids: ids),
+        userId,
+      );
+      if (_mayWrite(userId)) await database.upsertTransactions(rows);
+    } catch (_) {
+      // The Space is verified either way; the next pass reads them again.
+    }
   }
 
   /// Transfers are few, so a mismatch is repaired by reading them all again.

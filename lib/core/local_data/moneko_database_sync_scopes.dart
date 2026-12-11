@@ -158,6 +158,27 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
     localSyncScopeRecordIds(scopeKey: scopeKey, kind: kind),
   );
 
+  /// The newest confirmed transaction ids of a Space, newest first.
+  List<String> newestSyncedTransactionIds({
+    required String scopeKey,
+    required int limit,
+  }) {
+    return [
+      for (final row in _db.select(
+        '''
+        SELECT id
+        FROM local_transactions
+        WHERE scope_key = ? AND sync_status = ? AND id NOT LIKE 'transfer:%'
+        ORDER BY date DESC, created_at DESC
+        LIMIT ?
+        ''',
+        [scopeKey, localSyncStatusSynced, limit],
+      ))
+        if (syncRecordIdChecksum(row['id'] as String) != null)
+          row['id'] as String,
+    ];
+  }
+
   /// Shared-Space scope keys that hold at least one confirmed row.
   Set<String> localHouseholdSyncScopeKeys() {
     return {
