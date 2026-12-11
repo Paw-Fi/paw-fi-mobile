@@ -65,7 +65,11 @@ class _VersionCheckWrapperState extends ConsumerState<VersionCheckWrapper>
     _isCheckingVersion = true;
 
     try {
-      // Check if update is required
+      // Ask again on every check: the required version can be raised while
+      // the app stays open, and a check that failed offline must not stand
+      // for the rest of the session.
+      ref.invalidate(versionConfigProvider);
+      ref.invalidate(isUpdateRequiredProvider);
       final updateRequired = await ref.read(isUpdateRequiredProvider.future);
 
       if (updateRequired && mounted) {
