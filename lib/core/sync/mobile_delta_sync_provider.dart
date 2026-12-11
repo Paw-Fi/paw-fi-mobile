@@ -7,7 +7,12 @@ final mobileDeltaSyncServiceProvider =
   final database = await ref.watch(localDatabaseProvider.future);
   return MobileDeltaSyncService(
     database: database,
-    fetchDelta: supabaseMobileDeltaFetcher(),
+    fetchDelta: mobileDeltaFetcherWithFallback(
+      preferred:
+          supabaseMobileDeltaFetcher(rpcName: mobileDeltaPreferredRpcName),
+      fallback: supabaseMobileDeltaFetcher(),
+    ),
+    overlap: const Duration(minutes: 2),
     fetchTransferDelta:
         supabaseMobileDeltaFetcher(rpcName: mobileTransferDeltaRpcName),
   );
