@@ -1699,7 +1699,7 @@ PocketsState applyLocalPocketExpenseOverlay({
         .add(expense.toJson());
   }
 
-  return state.copyWith(
+  final overlaid = state.copyWith(
     saved: addOverlaySpend(state.saved),
     editing: addOverlaySpend(state.editing),
     aggregateTotalSpent: state.aggregateTotalSpent == null
@@ -1721,6 +1721,9 @@ PocketsState applyLocalPocketExpenseOverlay({
       ...overlay.expand(_pocketExpenseAppliedKeys),
     },
   );
+  // A just-included pending create must not rejoin the unassigned rows
+  // before the reload marks its Pocket as V2.
+  return withoutIncludedUnassignedExpenses(overlaid);
 }
 
 /// Pockets V2: an expense with an explicit include decision belongs to a
