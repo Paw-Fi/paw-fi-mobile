@@ -312,13 +312,13 @@ PocketDetailMembership resolvePocketDetailMembership({
 
   for (final expense in rows) {
     if (!_isEligibleActualRow(expense) || !seen.add(expense.id)) continue;
-    if (!pocketAcceptsCurrency(
+    // Explicit inclusions count in any currency; other rows of a currency the
+    // Pocket does not auto-add are neither members nor removed rows.
+    final autoCurrency = pocketAcceptsCurrency(
       expenseCurrency: expense.currency ?? currency,
       pocketCurrency: currency,
       tracksAllCurrencies: tracksAllCurrencies,
-    )) {
-      continue;
-    }
+    );
     final isPendingDecision =
         pocketId != null && assignments.isPending(expense.id, pocketId);
     final useLocal =
@@ -344,6 +344,7 @@ PocketDetailMembership resolvePocketDetailMembership({
       );
       continue;
     }
+    if (!autoCurrency) continue;
     final isExcluded = useLocal
         ? assignments.stateFor(expense.id, pocketId) ==
               PocketAssignmentState.exclude
@@ -415,8 +416,8 @@ PocketDetailMembership resolvePocketDetailMembership({
   );
 }
 
-/// Rows that "Add expenses" can offer: eligible rows of the cycle in a
-/// currency the Pocket accepts that are neither members nor removed.
+/// Rows that "Add expenses" can offer: eligible rows of the cycle, in any
+/// currency (manual adds convert), that are neither members nor removed.
 List<ExpenseEntry> selectPocketCandidateExpenses({
   required List<ExpenseEntry> rows,
   required String? pocketId,
@@ -433,13 +434,6 @@ List<ExpenseEntry> selectPocketCandidateExpenses({
   for (final expense in rows) {
     if (!_isEligibleActualRow(expense) || !seen.add(expense.id)) continue;
     if (excludedIds.contains(expense.id)) continue;
-    if (!pocketAcceptsCurrency(
-      expenseCurrency: expense.currency ?? currency,
-      pocketCurrency: currency,
-      tracksAllCurrencies: tracksAllCurrencies,
-    )) {
-      continue;
-    }
     if (assignments.stateFor(expense.id, pocketId) ==
         PocketAssignmentState.exclude) {
       continue;

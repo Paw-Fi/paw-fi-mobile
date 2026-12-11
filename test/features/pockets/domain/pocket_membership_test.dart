@@ -134,13 +134,34 @@ void main() {
   });
 
   group('currency policy', () {
-    test('base Pockets ignore other currencies, even when included', () {
+    test('base Pockets do not auto-add other currencies', () {
       expect(member(currency: 'EUR'), isNull);
+    });
+
+    test('an explicit inclusion counts in any currency', () {
       expect(
         member(
           currency: 'EUR',
           category: 'travel',
           assignments: [decision(PocketAssignmentState.include)],
+        ),
+        PocketMembership.manual,
+      );
+      expect(
+        member(
+          currency: 'EUR',
+          assignments: [decision(PocketAssignmentState.include)],
+        ),
+        PocketMembership.manual,
+        reason: 'a matching category in another currency is still manual',
+      );
+    });
+
+    test('an explicit exclusion still wins in any currency', () {
+      expect(
+        member(
+          currency: 'EUR',
+          assignments: [decision(PocketAssignmentState.exclude)],
         ),
         isNull,
       );

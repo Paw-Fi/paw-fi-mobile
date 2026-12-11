@@ -374,7 +374,7 @@
     "vi": ""
   },
   "pocketIncludeOtherCurrencies": {
-    "en": "Include other currencies",
+    "en": "Auto-add other currencies",
     "de": "",
     "es": "",
     "fr": "",
@@ -391,7 +391,7 @@
     "vi": ""
   },
   "pocketIncludeOtherCurrenciesHint": {
-    "en": "Converted to {currency} at the rate of each expense date.",
+    "en": "Category matches in other currencies are added automatically, converted to {currency} at each expense date's rate. Expenses you add yourself count in any currency.",
     "de": "",
     "es": "",
     "fr": "",

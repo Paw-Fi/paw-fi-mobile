@@ -2,10 +2,12 @@
 ///
 /// Mirrors the authoritative SQL definition (`pocket_envelope_members_v1`):
 ///   1. eligibility (scope, cycle, final spending effect) is decided by the
-///      caller's row source; this layer applies the currency policy;
+///      caller's row source;
 ///   2. an explicit exclusion removes the row;
-///   3. an automatic category match includes it (counted once);
-///   4. an explicit inclusion includes it (projected rows never use it);
+///   3. an automatic category match includes it (counted once) when the
+///      Pocket's currency policy accepts the row's currency;
+///   4. an explicit inclusion includes it in any currency, converted into the
+///      Pocket's base currency (projected rows never use it);
 ///   5. otherwise the row is not a member.
 library;
 
@@ -123,6 +125,13 @@ class PocketAssignmentIndex {
       if (entry.value != PocketAssignmentState.automatic)
         entry.key.split('|').last,
   };
+
+  /// Pocket identities with at least one explicit inclusion.
+  Set<String> get pocketIdsWithInclusions => {
+    for (final entry in _states.entries)
+      if (entry.value == PocketAssignmentState.include)
+        entry.key.split('|').last,
+  };
 }
 
 enum PocketMembership { category, manual }
@@ -132,8 +141,9 @@ String normalizePocketCategory(String? category, {String nullKey = ''}) {
   return normalized.isEmpty && category == null ? nullKey : normalized;
 }
 
-/// Currency policy: base Pockets only take their own currency; Pockets that
-/// track all currencies take every currency (converted for spending).
+/// Automatic currency policy: base Pockets automatically take only their own
+/// currency; Pockets that auto-add other currencies take every currency
+/// (converted for spending). Explicit inclusions ignore this policy.
 bool pocketAcceptsCurrency({
   required String? expenseCurrency,
   required String pocketCurrency,
@@ -161,19 +171,18 @@ PocketMembership? resolvePocketMembership({
   required PocketAssignmentIndex assignments,
   String nullCategoryKey = '',
 }) {
-  if (!pocketAcceptsCurrency(
-    expenseCurrency: expenseCurrency,
-    pocketCurrency: pocketCurrency,
-    tracksAllCurrencies: tracksAllCurrencies,
-  )) {
-    return null;
-  }
   final state = isProjected
       ? PocketAssignmentState.automatic
       : assignments.stateFor(expenseId, pocketId);
   if (state == PocketAssignmentState.exclude) return null;
   final key = normalizePocketCategory(category, nullKey: nullCategoryKey);
-  if (key.isNotEmpty && pocketCategories.contains(key)) {
+  if (key.isNotEmpty &&
+      pocketCategories.contains(key) &&
+      pocketAcceptsCurrency(
+        expenseCurrency: expenseCurrency,
+        pocketCurrency: pocketCurrency,
+        tracksAllCurrencies: tracksAllCurrencies,
+      )) {
     return PocketMembership.category;
   }
   if (state == PocketAssignmentState.include) return PocketMembership.manual;

@@ -1846,12 +1846,14 @@ PocketsState rebuildPocketSpendingFromLocalFeed({
 
 /// Pockets V2 spending of one Pocket instance, in its native cents.
 ///
-/// Base-currency Pockets are recomputed exactly like the server (explicit
-/// exclusion, automatic category match, explicit inclusion) over the same
-/// actual rows plus pending local rows and the server forecast rows, so
-/// offline edits and pending decisions show immediately. Pockets that track
-/// all currencies keep the server's transaction-date conversion as the base
-/// and only add local estimates for pending decisions and offline creates.
+/// Base-currency Pockets without explicit inclusions are recomputed exactly
+/// like the server (explicit exclusion, automatic category match) over the
+/// same actual rows plus pending local rows and the server forecast rows, so
+/// offline edits and pending decisions show immediately. Pockets that auto-add
+/// all currencies, or that have explicit inclusions (which count in any
+/// currency, and may not be loaded locally), keep the server's
+/// transaction-date conversion as the base and only add local estimates for
+/// pending decisions and offline creates; a missing rate adds nothing.
 @foundation.visibleForTesting
 int resolveV2PocketSpend({
   required Map<String, dynamic> envelopeRow,
@@ -1894,7 +1896,11 @@ int resolveV2PocketSpend({
   int signedCents(ExpenseEntry expense) =>
       (expense.spendingEffect * 100).round();
 
-  if (!tracksAll) {
+  final hasInclusions =
+      pocketId != null &&
+      (assignments.pocketIdsWithInclusions.contains(pocketId) ||
+          serverAssignments.pocketIdsWithInclusions.contains(pocketId));
+  if (!tracksAll && !hasInclusions) {
     var total = 0;
     for (final expense in nativeExpenses) {
       if (membership(expense, assignments) != null) {

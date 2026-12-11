@@ -224,22 +224,14 @@ class _PocketChoiceTile extends StatelessWidget {
   }
 }
 
-/// Pockets that can hold [expense] under their currency policy. Base-currency
-/// Pockets of another currency are never offered (the server would reject
-/// the decision with CURRENCY_POLICY).
+/// Pockets that can hold [expense]. Explicit inclusions count in any
+/// currency (converted into the Pocket's base currency), so every saved
+/// Pocket of the cycle is offered.
 List<PocketEnvelope> assignablePocketsFor(
   PocketsState state,
   ExpenseEntry expense,
 ) => state.saved
-    .where(
-      (pocket) =>
-          pocket.rolloverGroupId != null &&
-          pocketAcceptsCurrency(
-            expenseCurrency: expense.currency ?? pocket.currency,
-            pocketCurrency: pocket.currency,
-            tracksAllCurrencies: pocket.tracksAllCurrencies,
-          ),
-    )
+    .where((pocket) => pocket.rolloverGroupId != null)
     .toList(growable: false);
 
 /// Current membership of [expense] in [pocket] under the loaded state.
