@@ -823,6 +823,7 @@ class PocketDetailsPage extends HookConsumerWidget {
                                 allowance: limit,
                                 currency: effectiveCurrency,
                               ),
+                              PocketConversionNotice(pocket: pocket),
                               if (detailsData.categorySpending.isNotEmpty) ...[
                                 const SizedBox(height: 24),
                                 _SpendingBreakdownCard(

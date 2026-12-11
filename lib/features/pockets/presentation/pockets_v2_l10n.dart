@@ -20,6 +20,11 @@ extension PocketsV2L10nX on AppLocalizations {
   String pocketRemovedCount(int count) => 'Removed ($count)';
   String get pocketAddBack => 'Add back';
   String get pocketNoExchangeRate => 'Not included — no exchange rate';
+  String pocketConversionMissing(int count) => count == 1
+      ? "1 expense isn't counted — no exchange rate"
+      : "$count expenses aren't counted — no exchange rate";
+  String get pocketConversionEstimated =>
+      'Includes estimated currency conversions';
   String pocketApproximateAmount(String amount) => 'About $amount';
   String pocketTrackCategoryInPocket(String category) =>
       'Track all $category in a Pocket';

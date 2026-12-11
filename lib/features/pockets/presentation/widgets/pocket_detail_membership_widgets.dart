@@ -6,6 +6,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/pocket_detail_membership.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
@@ -54,6 +55,71 @@ class PocketTransactionsHeader extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Pocket-level note under the spending total of a multi-currency Pocket:
+/// expenses without an exchange rate are not counted, and estimated or
+/// provisional conversions are flagged. Hidden when every amount is exact.
+class PocketConversionNotice extends StatelessWidget {
+  const PocketConversionNotice({super.key, required this.pocket});
+
+  final PocketEnvelope? pocket;
+
+  /// The note for [pocket], or null when its total is exact.
+  static String? messageFor(BuildContext context, PocketEnvelope? pocket) {
+    if (pocket == null || !pocket.hasIncompleteConversion) return null;
+    final l10n = context.l10n;
+    if (pocket.fxMissingCount > 0) {
+      return l10n.pocketConversionMissing(pocket.fxMissingCount);
+    }
+    return l10n.pocketConversionEstimated;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final message = messageFor(context, pocket);
+    final isMissing = (pocket?.fxMissingCount ?? 0) > 0;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeInOut,
+      alignment: Alignment.topCenter,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        child: message == null
+            ? const SizedBox(
+                key: ValueKey('pocket-conversion-exact'),
+                width: double.infinity,
+              )
+            : Padding(
+                key: ValueKey(message),
+                padding: const EdgeInsets.only(top: 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 16,
+                      color: isMissing
+                          ? colorScheme.warning
+                          : colorScheme.mutedForeground,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        message,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: colorScheme.mutedForeground,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+      ),
     );
   }
 }

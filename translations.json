@@ -644,5 +644,39 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "pocketConversionMissing": {
+    "en": "{count, plural, =1 {1 expense isn't counted — no exchange rate} other {{count} expenses aren't counted — no exchange rate}}",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
+  "pocketConversionEstimated": {
+    "en": "Includes estimated currency conversions",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }
