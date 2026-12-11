@@ -171,6 +171,44 @@ void main() {
     expect(await database.getTransactionByIdOrClientRecordId(_id(2)), isNull);
   });
 
+  test('a row stored while the server list was being read is kept', () async {
+    server.transactions[null] = {_id(1)};
+    await database.upsertTransactions([_entry(_id(1)), _entry(_id(2))]);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    service = MobileScopeSyncService(
+      database: database,
+      fetchManifest: server.manifest,
+      fetchScopeIds:
+          ({
+            required userId,
+            required householdId,
+            required afterId,
+            required limit,
+          }) async {
+            // Another sync delivers a brand-new row mid-comparison.
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+            await database.upsertTransactions([_entry(_id(3))]);
+            return server.ids(
+              userId: userId,
+              householdId: householdId,
+              afterId: afterId,
+              limit: limit,
+            );
+          },
+      fetchTransactions: server.rows,
+      now: () => now,
+    );
+
+    await service.verify(userId: _user);
+
+    expect(await database.getTransactionByIdOrClientRecordId(_id(2)), isNull);
+    expect(
+      await database.getTransactionByIdOrClientRecordId(_id(3)),
+      isNotNull,
+    );
+    expect(complete(), isTrue);
+  });
+
   test(
     'same count with different rows is not complete until repaired',
     () async {

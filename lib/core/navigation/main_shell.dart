@@ -11,6 +11,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/monitoring/performance_trace.dart';
 import 'package:moneko/core/analytics/use_foreground_app_activity.dart';
 import 'package:moneko/core/sync/foreground_reconciler.dart';
@@ -194,16 +195,20 @@ Future<void> _syncThenRefreshMainShellData(
             () => _refreshActiveHouseholdSettlementData(ref, guard),
             identity: traceIdentity,
           ),
-          () => PerformanceTrace.measureAsync(
-            'shell.fx',
-            () => _syncCurrencyRates(ref, guard),
-            identity: traceIdentity,
-          ),
-          () => PerformanceTrace.measureAsync(
-            'shell.active-tab',
-            () => _refreshActiveMainShellTab(ref, userId, currentIndex, guard),
-            identity: traceIdentity,
-          ),
+          // Exchange rates and the visible tab do not depend on each other.
+          () => Future.wait([
+            PerformanceTrace.measureAsync(
+              'shell.fx',
+              () => _syncCurrencyRates(ref, guard),
+              identity: traceIdentity,
+            ),
+            PerformanceTrace.measureAsync(
+              'shell.active-tab',
+              () =>
+                  _refreshActiveMainShellTab(ref, userId, currentIndex, guard),
+              identity: traceIdentity,
+            ),
+          ]),
           () => PerformanceTrace.measureAsync(
             'shell.deferred-tabs',
             () =>
@@ -298,12 +303,23 @@ Future<void> _refreshActiveTransactionsWindow(
   if (!guard.isActive) return;
   if (userId.isEmpty || ref.read(previewModeProvider).isActive) return;
 
+  final householdId = _activeMainShellHouseholdId(ref);
+  // A verified Space is kept current by the delta, which already announced
+  // anything it changed. There is nothing left to ask the server here.
+  if (ref
+          .read(localDatabaseProvider)
+          .valueOrNull
+          ?.isSyncScopeComplete(userId: userId, householdId: householdId) ==
+      true) {
+    return;
+  }
+
   final filterState = ref.read(homeFilterProvider);
   final selectedCurrency = filterState.selectedCurrency?.trim().toUpperCase();
   final query = dashboardTransactionsQuery(
     DashboardScopeQuery(
       userId: userId,
-      householdId: _activeMainShellHouseholdId(ref),
+      householdId: householdId,
       selectedCurrency: selectedCurrency == null || selectedCurrency.isEmpty
           ? null
           : selectedCurrency,
@@ -373,8 +389,36 @@ Future<void> _pullMobileDelta(
     if (!guard.isActive) return;
     final delta = await service.pullAndApply(userId: userId);
     if (!guard.isActive) return;
-    if (delta.transactions.isNotEmpty ||
-        delta.deletedTransactionIds.isNotEmpty) {
+    if (delta.changedLocally) {
+      ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+      ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+    }
+    // Only a pull that reached the end of the change stream can be compared.
+    if (!delta.hasMore) unawaited(_verifySyncScopes(ref, userId, guard));
+  } catch (_) {}
+}
+
+/// Compares each Space's local copy with the server when a comparison is due.
+/// Runs beside the rest of the resync; readers switch to local-only reads for
+/// a Space once it passes.
+Future<void> _verifySyncScopes(
+  WidgetRef ref,
+  String userId,
+  _MainShellAsyncGuard guard,
+) async {
+  try {
+    final service = await ref.read(mobileScopeSyncServiceProvider.future);
+    if (!guard.isActive || !service.isVerificationDue(userId)) return;
+    final database = await ref.read(localDatabaseProvider.future);
+    if (!guard.isActive) return;
+    final revision = database.transactionRevision;
+    final verifiedBefore = database.completeSyncScopeKeys(userId);
+    await service.verify(userId: userId);
+    if (!guard.isActive) return;
+    final verifiedAfter = database.completeSyncScopeKeys(userId);
+    if (database.transactionRevision != revision ||
+        verifiedAfter.length != verifiedBefore.length ||
+        !verifiedAfter.containsAll(verifiedBefore)) {
       ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
     }
@@ -459,9 +503,13 @@ Future<void> _syncMobileTransactions(
               // Native queues retain retryable captures; still pull already saved rows.
             }
           },
-          () => _syncCategoryRemaps(ref, userId, guard),
-          () => _syncCategoryPreferences(ref, userId, guard),
-          () => _pullMobileDelta(ref, userId, guard),
+          // Category reads and the delta touch different local tables. The
+          // delta still starts only after the outbox has drained.
+          () => Future.wait([
+            _syncCategoryRemaps(ref, userId, guard),
+            _syncCategoryPreferences(ref, userId, guard),
+            _pullMobileDelta(ref, userId, guard),
+          ]),
         ],
       );
 }
@@ -484,9 +532,16 @@ Future<void> _syncCurrencyRates(
     if (!guard.isActive) return;
     final repository = await ref.read(currencyRateRepositoryProvider.future);
     if (!guard.isActive) return;
-    await repository.getRates(forceRefresh: true);
+    // The repository refreshes rates once its local copy is two hours old.
+    final shown = ref.read(currencyRateTableProvider).valueOrNull;
+    final rates = await repository.getRates();
     if (!guard.isActive) return;
-    ref.invalidate(currencyRateTableProvider);
+    if (shown == null ||
+        shown.fetchedAt != rates.fetchedAt ||
+        shown.isStale != rates.isStale ||
+        shown.source != rates.source) {
+      ref.invalidate(currencyRateTableProvider);
+    }
   } catch (_) {}
 }
 

@@ -180,7 +180,7 @@ class MobileScopeSyncService {
         outcome: MobileScopeVerificationOutcome.unsupported,
       );
     }
-    if (database.hasUnsettledTransactionWrites()) return pending;
+    if (!_mayWrite(userId)) return pending;
 
     final personalScope = localScopeKey(userId: userId, householdId: null);
     String scopeKeyOf(String? householdId) =>
@@ -211,12 +211,9 @@ class MobileScopeSyncService {
           scopeKey: scopeKey,
           kind: kind,
         );
-        if (kind == LocalSyncScopeKind.transfers) {
-          await database.deleteSyncedTransfersByIds(ids);
-        } else {
-          await database.deleteTransactionsByIds(ids.toList());
-        }
-        removed += ids.length;
+        removed += kind == LocalSyncScopeKind.transfers
+            ? await database.deleteSyncedTransfersByIds(ids)
+            : await database.deleteSyncedTransactions(ids);
         database.markSyncScope(
           userId: userId,
           scopeKey: scopeKey,
@@ -244,8 +241,10 @@ class MobileScopeSyncService {
           kind: kind,
           isComplete: false,
         );
+        // The listing describes this moment; rows stored later are newer.
+        final listedAt = DateTime.now().toUtc();
         final server = await _serverIds(userId, householdId);
-        if (server == null || database.hasUnsettledTransactionWrites()) {
+        if (server == null || !_mayWrite(userId)) {
           incomplete.add(scopeKey);
           continue;
         }
@@ -262,10 +261,10 @@ class MobileScopeSyncService {
           incomplete.add(scopeKey);
           continue;
         }
-        if (extra.isNotEmpty) {
-          await database.deleteTransactionsByIds(extra.toList());
-          removed += extra.length;
-        }
+        removed += await database.deleteSyncedTransactions(
+          extra,
+          writtenBefore: listedAt,
+        );
         final missing = server.difference(local).toList()..sort();
         for (
           var start = 0;
@@ -283,6 +282,7 @@ class MobileScopeSyncService {
             await fetchTransactions(userId: userId, ids: batch),
             userId,
           );
+          if (!_mayWrite(userId)) break;
           await database.upsertTransactions(rows);
           fetched += rows.length;
         }
@@ -290,7 +290,14 @@ class MobileScopeSyncService {
           scopeKey: scopeKey,
           kind: kind,
         );
-        if (repaired.length != server.length || !repaired.containsAll(server)) {
+        final unlisted = repaired.difference(server);
+        final newer = unlisted.isEmpty
+            ? const <String>{}
+            : database.syncedRecordIdsWrittenSince(
+                scopeKey: scopeKey,
+                since: listedAt,
+              );
+        if (!repaired.containsAll(server) || !newer.containsAll(unlisted)) {
           incomplete.add(scopeKey);
           continue;
         }
@@ -355,8 +362,9 @@ class MobileScopeSyncService {
           isComplete: false,
         );
       }
+      final listedAt = DateTime.now().toUtc();
       final listed = await pullAllTransfers?.call(userId: userId);
-      if (listed != null && !database.hasUnsettledTransactionWrites()) {
+      if (listed != null && _mayWrite(userId)) {
         for (final householdId in expected) {
           final stale = database
               .localSyncScopeRecordIds(
@@ -364,8 +372,10 @@ class MobileScopeSyncService {
                 kind: kind,
               )
               .difference(listed);
-          await database.deleteSyncedTransfersByIds(stale);
-          removed += stale.length;
+          removed += await database.deleteSyncedTransfersByIds(
+            stale,
+            writtenBefore: listedAt,
+          );
         }
       }
     }
@@ -378,6 +388,14 @@ class MobileScopeSyncService {
       );
     }
     return removed;
+  }
+
+  /// The comparison may change local rows only while they still belong to the
+  /// caller and no local change is waiting for the server.
+  bool _mayWrite(String userId) {
+    final owner = database.activeTransactionOwner;
+    return (owner == null || owner.isEmpty || owner == userId) &&
+        !database.hasUnsettledTransactionWrites();
   }
 
   Future<Set<String>?> _serverIds(String userId, String? householdId) async {

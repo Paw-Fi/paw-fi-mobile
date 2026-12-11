@@ -218,10 +218,71 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
 
   /// Removes confirmed transfer rows whose transfer the server no longer
   /// lists. Pending rows are never touched.
-  Future<void> deleteSyncedTransfersByIds(Iterable<String> transferIds) {
-    return deleteTransactionsByIds([
+  Future<int> deleteSyncedTransfersByIds(
+    Iterable<String> transferIds, {
+    DateTime? writtenBefore,
+  }) {
+    return deleteSyncedTransactions([
       for (final id in transferIds) ...['transfer:$id:in', 'transfer:$id:out'],
-    ]);
+    ], writtenBefore: writtenBefore);
+  }
+
+  /// Removes confirmed rows the server no longer lists and returns how many
+  /// were removed.
+  ///
+  /// A server listing describes one moment. A row stored after that moment
+  /// ([writtenBefore]) is newer than the listing and is never judged by it.
+  Future<int> deleteSyncedTransactions(
+    Iterable<String> ids, {
+    DateTime? writtenBefore,
+  }) async {
+    final candidates = ids.toList(growable: false);
+    if (candidates.isEmpty) return 0;
+    if (writtenBefore == null) {
+      await deleteTransactionsByIds(candidates);
+      return candidates.length;
+    }
+    final cutoff = _instant(writtenBefore);
+    final removable = <String>[];
+    const batchSize = 400;
+    for (var start = 0; start < candidates.length; start += batchSize) {
+      final batch = candidates.sublist(
+        start,
+        start + batchSize > candidates.length
+            ? candidates.length
+            : start + batchSize,
+      );
+      final rows = _db.select(
+        '''
+        SELECT id FROM local_transactions
+        WHERE sync_status = ?
+          AND rtrim(local_updated_at, 'Z') < rtrim(?, 'Z')
+          AND id IN (${List.filled(batch.length, '?').join(', ')})
+        ''',
+        [localSyncStatusSynced, cutoff, ...batch],
+      );
+      removable.addAll(rows.map((row) => row['id'] as String));
+    }
+    await deleteTransactionsByIds(removable);
+    return removable.length;
+  }
+
+  /// Confirmed record ids of a Space stored at or after [since].
+  Set<String> syncedRecordIdsWrittenSince({
+    required String scopeKey,
+    required DateTime since,
+  }) {
+    return {
+      for (final row in _db.select(
+        '''
+        SELECT id FROM local_transactions
+        WHERE scope_key = ? AND sync_status = ?
+          AND rtrim(local_updated_at, 'Z') >= rtrim(?, 'Z')
+        ''',
+        [scopeKey, localSyncStatusSynced, _instant(since)],
+      ))
+        row['id'] as String,
+    };
   }
 }
 

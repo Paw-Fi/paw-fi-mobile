@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' as foundation;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_delta_sync_service.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/monitoring/performance_trace.dart';
 import 'package:moneko/core/utils/in_flight_requests.dart';
@@ -471,6 +472,11 @@ abstract class TransactionsFeedService {
 
   bool get supportsBackgroundRefresh => false;
 
+  /// Whether a snapshot read from the device still has to be reconciled with
+  /// the server before it can be trusted.
+  bool needsReconciliation(TransactionsFeedQuery query) =>
+      supportsBackgroundRefresh;
+
   Future<TransactionsFeedPageResult> fetchPage(
     TransactionsFeedQuery query, {
     TransactionsFeedCursor? cursor,
@@ -828,6 +834,25 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
   final _remoteRefreshRequests =
       InFlightRequests<(TransactionsFeedQuery, int), void>();
 
+  /// The summary a reconciliation just read, handed to the reload that
+  /// follows it so the same request is not sent twice.
+  final _reconciledSummaries =
+      <TransactionsFeedQuery, (DateTime, TransactionsFeedSummary)>{};
+  static const _reconciledSummaryLifetime = Duration(seconds: 10);
+
+  /// Local and server counts that a full re-read could not bring together.
+  /// The same difference is not chased again in this session.
+  final _unreconciledCounts = <TransactionsFeedQuery, (int, int)>{};
+
+  /// A Space whose local copy was verified against the server is kept
+  /// current by the delta; its reads need no request.
+  bool _isScopeComplete(TransactionsFeedQuery query) =>
+      _database.isSyncScopeComplete(
+        userId: query.userId,
+        householdId: query.householdId,
+        includeTransfers: query.normalizedAccountId != null,
+      );
+
   @override
   int get reconciliationRevision => _database.transactionRevision;
 
@@ -835,11 +860,16 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
   bool get supportsBackgroundRefresh => _remoteEnabled;
 
   @override
+  bool needsReconciliation(TransactionsFeedQuery query) =>
+      _remoteEnabled && !_isScopeComplete(query);
+
+  @override
   Future<TransactionsFeedState?> fetchCachedSnapshot(
     TransactionsFeedQuery query,
   ) async {
     final localQuery = _localQuery(query);
-    if (!await _database.isTransactionsFeedCacheComplete(localQuery)) {
+    if (!_isScopeComplete(query) &&
+        !await _database.isTransactionsFeedCacheComplete(localQuery)) {
       return null;
     }
     final page = await _database.getTransactionsFeedPage(localQuery);
@@ -863,9 +893,10 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     final localPage = await _database.getTransactionsFeedPage(
       localQuery,
     );
-    final isComplete = await _database.isTransactionsFeedCacheComplete(
-      _localQuery(query),
-    );
+    final isComplete = _isScopeComplete(query) ||
+        await _database.isTransactionsFeedCacheComplete(
+          _localQuery(query),
+        );
     if (!_remoteEnabled) {
       return _pageFromLocal(localPage, query);
     }
@@ -880,7 +911,7 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
         hasMore: rawRemotePage.hasMore,
         nextCursor: rawRemotePage.nextCursor,
       );
-      await _cacheRemoteItems(remotePage.items);
+      await _cacheRemoteItems(remotePage.items, query);
       if (cursor == null || !remotePage.hasMore) {
         await _database.markTransactionsFeedCacheComplete(
           _localQuery(query),
@@ -915,11 +946,12 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     if (!_remoteEnabled) {
       return _summaryFromLocal(localSummary);
     }
-    if (hasPendingUpdatesOrDeletes) {
+    if (hasPendingUpdatesOrDeletes || _isScopeComplete(query)) {
       return _summaryFromLocal(localSummary);
     }
     try {
-      var remoteSummary = await _remote.fetchSummary(query);
+      var remoteSummary = _takeReconciledSummary(query) ??
+          await _remote.fetchSummary(query);
       if (hasPendingLocalRows) {
         final pendingUpdateIds =
             await _database.getPendingTransactionUpdateIds();
@@ -942,9 +974,10 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
   Future<List<ExpenseEntry>> fetchAllPages(TransactionsFeedQuery query) async {
     final localQuery = _localQuery(query, pageSize: query.pageSize);
     final localItems = await _database.getTransactionsFeedItems(localQuery);
-    final isComplete = await _database.isTransactionsFeedCacheComplete(
-      _localQuery(query),
-    );
+    final isComplete = _isScopeComplete(query) ||
+        await _database.isTransactionsFeedCacheComplete(
+          _localQuery(query),
+        );
     if (!_remoteEnabled) {
       return localItems;
     }
@@ -957,7 +990,7 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
       final remoteItems = postedTransactionFeedEntries(
         await _remote.fetchAllPages(query),
       );
-      await _cacheRemoteItems(remoteItems);
+      await _cacheRemoteItems(remoteItems, query);
       await _database.reconcileTransactionsFeedPage(
         query: _localQuery(query),
         authoritativeItems: remoteItems,
@@ -997,7 +1030,7 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
 
   @override
   Future<void> refreshFromRemote(TransactionsFeedQuery query) async {
-    if (!_remoteEnabled) return;
+    if (!_remoteEnabled || _isScopeComplete(query)) return;
     final revision = reconciliationRevision;
     PerformanceTrace.event('feed.reconcile-request',
         () => describeTransactionsFeedRequest(query)..['revision'] = revision);
@@ -1025,7 +1058,8 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
       hasMore: rawPage.hasMore,
       nextCursor: rawPage.nextCursor,
     );
-    await _cacheRemoteItems(page.items);
+    _reconciledSummaries[query] = (DateTime.now(), summary);
+    await _cacheRemoteItems(page.items, query);
     await _database.reconcileTransactionsFeedPage(
       query: localQuery,
       authoritativeItems: page.items,
@@ -1045,12 +1079,19 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     final cacheIsComplete = await _database.isTransactionsFeedCacheComplete(
       localQuery,
     );
-    if (!cacheIsComplete || syncedLocalCount != summary.transactionCount) {
+    final counts = (syncedLocalCount, summary.transactionCount);
+    final countsDiffer = syncedLocalCount != summary.transactionCount;
+    if (!countsDiffer) _unreconciledCounts.remove(query);
+    // A full re-read repairs a cache that drifted from the server. When it
+    // already ran for this exact difference and the counts still disagree,
+    // the two sides count differently and another full read changes nothing.
+    if (!cacheIsComplete ||
+        (countsDiffer && _unreconciledCounts[query] != counts)) {
       final historyRequestStartedAt = DateTime.now().toUtc();
       final authoritativeItems = postedTransactionFeedEntries(
         await _remote.fetchAllPages(query),
       );
-      await _cacheRemoteItems(authoritativeItems);
+      await _cacheRemoteItems(authoritativeItems, query);
       await _database.reconcileTransactionsFeedPage(
         query: localQuery,
         authoritativeItems: authoritativeItems,
@@ -1061,13 +1102,37 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
         localQuery,
         isComplete: true,
       );
+      if (countsDiffer) {
+        final repairedCount = await _database.getTransactionsFeedCount(
+          localQuery,
+          syncStatus: localSyncStatusSynced,
+          excludeWalletTransferFeedRows: true,
+        );
+        if (repairedCount == summary.transactionCount) {
+          _unreconciledCounts.remove(query);
+        } else {
+          _unreconciledCounts[query] =
+              (repairedCount, summary.transactionCount);
+        }
+      }
     }
   }
 
-  Future<void> _cacheRemoteItems(List<ExpenseEntry> items) async {
-    final cacheable = items
-        .where((entry) => entry.userId?.trim().isNotEmpty == true)
-        .toList(growable: false);
+  TransactionsFeedSummary? _takeReconciledSummary(TransactionsFeedQuery query) {
+    final handed = _reconciledSummaries.remove(query);
+    if (handed == null) return null;
+    final age = DateTime.now().difference(handed.$1);
+    return age <= _reconciledSummaryLifetime ? handed.$2 : null;
+  }
+
+  Future<void> _cacheRemoteItems(
+    List<ExpenseEntry> items,
+    TransactionsFeedQuery query,
+  ) async {
+    // A row saved through the caller's contact has no owner of its own; in
+    // their Personal Space it is theirs. Left out, it would be counted by the
+    // server and never by the device.
+    final cacheable = attributableSyncEntries(items, query.userId);
     if (cacheable.isEmpty) return;
     await _database.upsertTransactions(cacheable);
   }
@@ -1629,7 +1694,7 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
       }
       if (cached != null) {
         state = cached;
-        if (service.supportsBackgroundRefresh) _startBackgroundRefresh();
+        if (service.needsReconciliation(_query)) _startBackgroundRefresh();
         return;
       }
       final results = await Future.wait<dynamic>([

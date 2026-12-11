@@ -169,6 +169,7 @@ class MobileDeltaSyncService {
         sinceId: cursor.id,
         limit: limit,
       );
+      if (!_ownsLocalData(userId)) return null;
       final entries = attributableSyncEntries(delta.transactions, userId);
       await database.upsertTransactions(entries);
       await database.deleteTransactionsByIds(delta.deletedTransactionIds);
@@ -225,6 +226,9 @@ class MobileDeltaSyncService {
         sinceId: pageCursor.id,
         limit: limit,
       );
+      // The reply belongs to [userId]; never store it in another account's
+      // local data after an account change.
+      if (!_ownsLocalData(userId)) break;
       final entries = attributableSyncEntries(delta.transactions, userId);
       await database.upsertTransactions(entries);
       await database.deleteTransactionsByIds(delta.deletedTransactionIds);
@@ -260,6 +264,11 @@ class MobileDeltaSyncService {
       nextCursorId: lastDelta.nextCursorId,
       hasMore: lastDelta.hasMore,
     );
+  }
+
+  bool _ownsLocalData(String userId) {
+    final owner = database.activeTransactionOwner;
+    return owner == null || owner.isEmpty || owner == userId;
   }
 
   String _cursorScopeKey(String userId) => '$userId:all';
