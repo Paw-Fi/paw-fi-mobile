@@ -2,6 +2,50 @@
 
 Date: 2026-10-01. Scope: the Flutter app, its startup/read ownership, local-first hydration, mutation propagation, provider lifecycle, scrolling, images, and rendering architecture.
 
+## Third pass (2026-12-11): work proportional to what changed
+
+Branch `perf/transaction-loading` (mobile and web), not merged or deployed. The first two passes below made individual reads cheaper. This pass removes the reads that grew with a user's whole history. Where it contradicts the passes below, this section is current; in particular the local summary is one SQL statement now, not eight.
+
+### What changed
+
+- **A Space is read from the device once its local copy is verified.** After a delta pull reaches the end of the change stream, `MobileScopeSyncService` compares each Space's confirmed local rows with the server's count and id checksum for the signed-in user (`get_mobile_sync_manifest_v1`). A difference is repaired by fetching the missing rows by id and removing rows the server no longer lists. Only a Space that passes is marked in `local_sync_scopes`; while it is marked, feed pages, summaries and full reads for any month, category, wallet or search term come from SQLite and its server reconciliation is skipped. Nothing is compared while a local change awaits the server. A backend without the manifest leaves every Space unverified and the app behaves as before.
+- **Analytics no longer downloads every personal transaction.** `get_user_analytics_v2` returned the full history on every launch and resume. With a verified Personal Space the list is read from SQLite: in pages on the first load, then only the rows a session change log names. A load that finds nothing new leaves the state object untouched.
+- **The delta can use an index and no longer stalls on a row without an owner.** `get_mobile_delta_v7` keeps the v6 cursor, ordering and payload. Each pull re-reads two minutes before the stored cursor so a late commit is still delivered. A contact-saved row without `user_id` used to throw while being stored, which rolled the page back and left the cursor in place for good; it is now attributed or skipped.
+- **Unchanged server rows are not rewritten and not announced.** The upsert statement compares values, is compiled once, and carries the pending-edit, pending-delete and version guards itself. A refresh that brings nothing new causes no change notification.
+- **The resync does less.** Exchange rates honour their two-hour cache; category reads run beside the delta; the all-time shell reconciliation is skipped for a verified Space; refresh signals fire only when local data changed.
+- **Unverified Spaces keep reconciling, with three fixes.** One summary request per reconciliation instead of two; a count difference that a full re-read could not close is not chased again; contact-saved Personal rows are cached under the caller.
+- **Wallets read one undated ledger** shared by history and every month snapshot, instead of one full read per end date. The recurring occurrence read no longer holds balances back, is shared across date windows, and loads four series at a time.
+- **The local summary is one grouped statement.**
+
+### Measurements
+
+Synthetic, host machine, real `MonekoDatabase` on an on-disk file (`benchmark/local_transactions_benchmark.dart`). These are not device timings.
+
+| Operation, 50,000 rows | Before | After |
+| --- | --- | --- |
+| Cache one unchanged 500-row page | 48 ms | 3.3 ms |
+| Cache every row unchanged (the analytics snapshot's write) | 3,410 ms | 373 ms, and no longer run on launch or resume |
+| Initial sync write, 100 pages | 4,249 ms | 2,097 ms |
+| Change notifications for six unchanged writes | 6 | 0 |
+| Summary, all time | 274 ms | 66 ms |
+| Summary, one month | 2.7 ms | 1.2 ms |
+| Read every row into memory | 739 ms | 784 ms (unchanged; now paged with frame breaks, once per cold start) |
+
+Not measured: anything on a phone, frame times, memory, production request counts or latencies. `moneko-web/supabase/scripts/mobile_read_diagnostics/` holds read-only SQL for the production side.
+
+### Correctness evidence
+
+- `test/features/home/presentation/state/transactions_feed_server_parity_test.dart` stores the rows a device receives through `get_mobile_delta_v7` and reproduces what the production summary and page functions return in real PostgreSQL, for nineteen query shapes. It found and fixed two local filters that disagreed with the server (`uncategorized`, and the unused include-unassigned wallet flag).
+- `test/core/local_data/local_feed_summary_parity_test.dart` holds the one-statement summary to the recorded output of the eight-statement one.
+- `test/core/sync/mobile_scope_sync_service_test.dart` covers matching, missing, extra and same-count-different-rows copies, a Space the user left, a repair spanning passes, a row arriving mid-comparison, pending local writes, an unsupported backend and account isolation.
+
+### Known limits
+
+- The analytics list still holds every personal transaction in memory, because twelve consumers read it whole. It is now built from SQLite once per cold start; moving those consumers to bounded queries is the next step.
+- SQLite still runs on the UI isolate. No isolate was introduced: the remaining full reads are paged, and no device profile yet shows a need.
+- The monthly report keeps its rule of ignoring its saved snapshot after a refresh signal. It benefits from local reads and from fewer signals, but still recomputes whole periods.
+- Pockets is untouched by request and keeps its own network waterfall.
+
 ## Outcome and evidence limits
 
 The first pass implemented four focused optimization areas: transaction-feed hydration, unused feed diagnostics, shared transaction-row dependencies, and recurring-group rendering. Existing financial formulas, native/aggregate currency rules, routes, mutation ownership, outbox payloads, retry/rollback, bank authority, and visual tokens were retained. No dependency, schema, backend, or generated localization changes were made.
