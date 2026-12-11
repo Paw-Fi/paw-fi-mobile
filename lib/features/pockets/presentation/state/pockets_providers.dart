@@ -1349,6 +1349,16 @@ List<Map<String, dynamic>> applySplitPayerToRecurringRows({
   }).toList(growable: false);
 }
 
+/// Recurring forecast rows the app itself adds to a Pocket month: none.
+///
+/// A scheduled occurrence is not an actual, so the client projection
+/// ([projectRecurringTransactionsAsExpenseEntries] without unconfirmed
+/// occurrences) is empty for every input. The Pocket month and detail reads
+/// use this value directly instead of loading recurring series and their
+/// occurrence ledgers to produce it. Forecasts that count toward a Pocket come
+/// from the server (`projected_recurring_expenses` and the period members).
+const List<ExpenseEntry> clientProjectedPocketMonthExpenses = <ExpenseEntry>[];
+
 Future<List<ExpenseEntry>> loadProjectedPocketMonthExpenses({
   required String userId,
   required PocketsScopeType scope,
@@ -3011,6 +3021,13 @@ bool shouldRestoreOptimisticPockets({
   }
 }
 
+/// How long a Pocket month waits for further change signals before it
+/// reloads. One save raises several signals in separate event-loop turns (the
+/// refresh signals first, the SQLite revision after), and this window lets
+/// them share a single reload.
+@foundation.visibleForTesting
+const Duration pocketsSilentReloadDebounce = Duration(milliseconds: 120);
+
 class PocketsNotifier extends StateNotifier<PocketsState> {
   PocketsNotifier(this.ref, this.params) : super(PocketsState.initial()) {
     // Auto-load once when the notifier is created.
@@ -3076,7 +3093,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   bool _hasLoadedOnce = false;
   bool _hasPendingSilentReload = false;
   bool _isDrainingSilentReload = false;
-  bool _isSilentReloadScheduled = false;
+  Timer? _silentReloadTimer;
   bool _isFastLocalOverlayScheduled = false;
   int _refreshRevision = 0;
   int _pocketsMutationSequence = 0;
@@ -3375,6 +3392,13 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     ref.read(pocketsRefreshSignalProvider.notifier).state++;
   }
 
+  @override
+  void dispose() {
+    _silentReloadTimer?.cancel();
+    _silentReloadTimer = null;
+    super.dispose();
+  }
+
   void _scheduleSilentReload() {
     if (!mounted || state.hasChanges) return;
     _refreshRevision++;
@@ -3392,10 +3416,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       _pocketsMonthCache.clearInFlight(cacheKey);
     }
     if (state.isLoading && _hasLoadedOnce) return;
-    if (_isSilentReloadScheduled || _isDrainingSilentReload) return;
-    _isSilentReloadScheduled = true;
-    Future.microtask(() {
-      _isSilentReloadScheduled = false;
+    // Trailing debounce: every signal of one burst restarts the wait, so the
+    // burst ends in a single reload. The local overlay above is not delayed.
+    _silentReloadTimer?.cancel();
+    _silentReloadTimer = Timer(pocketsSilentReloadDebounce, () {
+      _silentReloadTimer = null;
       if (mounted) unawaited(_drainPendingSilentReload());
     });
   }
@@ -3438,7 +3463,12 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     if (_isDrainingSilentReload) return;
     _isDrainingSilentReload = true;
     try {
-      while (mounted && _hasPendingSilentReload && !state.hasChanges) {
+      // A running debounce owns the next reload: a burst that is still
+      // arriving when a load ends must not be split into two loads.
+      while (mounted &&
+          _hasPendingSilentReload &&
+          !state.hasChanges &&
+          _silentReloadTimer == null) {
         _hasPendingSilentReload = false;
         await _load(bypassCache: true);
       }
@@ -3483,44 +3513,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       final isComplete = await database.isTransactionsFeedCacheComplete(query);
       final localExpenses = await database.getTransactionsFeedItems(query,
           syncStatus: isComplete ? null : localSyncStatusLocal);
-      final recurringTransactions =
-          isComplete && params.includeUpcomingRecurring
-              ? await loadScopedRecurringTransactions(
-                  userId: authUser.uid,
-                  scope: params.scope,
-                  householdId: query.householdId,
-                  localDatabase: database,
-                )
-              : const <RecurringTransaction>[];
-      final occurrenceResolution = recurringTransactions.isEmpty
-          ? const RecurringOccurrenceProjectionResolution()
-          : await loadRecurringOccurrenceProjectionResolution(
-              query: RecurringOccurrenceProjectionResolutionQuery(
-                userId: authUser.uid,
-                householdId: query.householdId,
-                startDate: monthStart,
-                endDate: query.endDate!,
-              ),
-              recurringTransactions: recurringTransactions,
-              loadOccurrences: (query) => ref.read(
-                recurringOccurrenceTimelineProvider(query).future,
-              ),
-            );
-      final projectedExpenses = await loadProjectedPocketMonthExpenses(
-        userId: authUser.uid,
-        scope: params.scope,
-        householdId: query.householdId,
-        monthStart: monthStart,
-        financialMonthStartDay: state.financialMonthStartDay,
-        selectedCurrency: state.currency,
-        selectedCurrencies: params.normalizedSelectedCurrencies,
-        includeUpcomingRecurring: isComplete && params.includeUpcomingRecurring,
-        actualExpenses: localExpenses,
-        localDatabase: database,
-        scopedRecurringTransactions: recurringTransactions,
-        confirmedOccurrenceSuppressionEntries:
-            occurrenceResolution.suppressionEntries,
-      );
+      const projectedExpenses = clientProjectedPocketMonthExpenses;
       if (!mounted ||
           state.hasChanges ||
           (!isComplete && localExpenses.isEmpty) ||
@@ -4378,46 +4371,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         localOverlayExpenses,
       );
 
-      final recurringTransactions = params.includeUpcomingRecurring
-          ? await loadScopedRecurringTransactions(
-              userId: authUser.uid,
-              scope: scopeType,
-              householdId: householdId,
-              localDatabase: ref.read(localDatabaseProvider).valueOrNull,
-            )
-          : const <RecurringTransaction>[];
-      final occurrenceResolution = recurringTransactions.isEmpty
-          ? const RecurringOccurrenceProjectionResolution()
-          : await loadRecurringOccurrenceProjectionResolution(
-              query: RecurringOccurrenceProjectionResolutionQuery(
-                userId: authUser.uid,
-                householdId: householdId,
-                startDate: monthStart,
-                endDate: nextFinancialCycleStart(
-                  monthStart,
-                  startDay: cacheKey.financialMonthStartDay,
-                ).subtract(const Duration(days: 1)),
-              ),
-              recurringTransactions: recurringTransactions,
-              loadOccurrences: (query) => ref.read(
-                recurringOccurrenceTimelineProvider(query).future,
-              ),
-            );
-      final projectedRecurringExpenses = await loadProjectedPocketMonthExpenses(
-        userId: authUser.uid,
-        scope: scopeType,
-        householdId: householdId,
-        monthStart: monthStart,
-        financialMonthStartDay: cacheKey.financialMonthStartDay,
-        selectedCurrency: selectedCurrency,
-        selectedCurrencies: selectedCurrencies,
-        includeUpcomingRecurring: params.includeUpcomingRecurring,
-        actualExpenses: actualExpensesWithPending,
-        localDatabase: ref.read(localDatabaseProvider).valueOrNull,
-        scopedRecurringTransactions: recurringTransactions,
-        confirmedOccurrenceSuppressionEntries:
-            occurrenceResolution.suppressionEntries,
-      );
+      const projectedRecurringExpenses = clientProjectedPocketMonthExpenses;
 
       // CRITICAL: keep projected recurring expenses in the monthly pocket
       // calculation.

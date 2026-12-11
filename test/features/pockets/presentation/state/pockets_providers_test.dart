@@ -793,6 +793,49 @@ void main() {
     expect(projected, isEmpty);
   });
 
+  test('the app adds no forecast rows for an unconfirmed occurrence', () async {
+    // Pocket month and detail reads use clientProjectedPocketMonthExpenses
+    // instead of fetching recurring series. If this projection ever returns
+    // rows, those reads must load the series again.
+    final scheduledDate = DateTime(2026, 8, 12);
+    final projected = await loadProjectedPocketMonthExpenses(
+      userId: 'user-1',
+      scope: PocketsScopeType.personal,
+      householdId: null,
+      monthStart: DateTime(2026, 8, 1),
+      selectedCurrency: 'USD',
+      includeUpcomingRecurring: true,
+      actualExpenses: const [],
+      scopedRecurringTransactions: [
+        RecurringTransaction(
+          id: 'recurring-1',
+          userId: 'user-1',
+          date: scheduledDate,
+          category: 'housing',
+          description: 'Rent',
+          source: null,
+          amount: 500,
+          currency: 'USD',
+          ownerType: 'me',
+          privacyScope: 'full',
+          householdId: null,
+          payerUserId: null,
+          recurrenceRule: RecurrenceRule(
+            frequency: 'monthly',
+            anchorDate: scheduledDate,
+          ),
+          type: 'expense',
+          attachments: const [],
+          createdAt: scheduledDate,
+          updatedAt: null,
+        ),
+      ],
+    );
+
+    expect(projected, isEmpty);
+    expect(clientProjectedPocketMonthExpenses, isEmpty);
+  });
+
   group('pocket rollover math', () {
     test('keeps disabled rollover identical to base budget', () {
       final breakdown = calculatePocketRolloverBreakdownCents(

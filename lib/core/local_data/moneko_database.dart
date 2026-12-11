@@ -3039,12 +3039,13 @@ class MonekoDatabase {
     required List<ExpenseEntry> entries,
   }) async {
     final scope = localScopeKey(userId: userId, householdId: householdId);
+    final incomingIds = <String>{for (final entry in entries) entry.id};
     final touched = <_SummaryKey>{};
 
     _runInTransaction(() {
       final existingRows = _db.select(
         '''
-        SELECT user_id, household_id, date, currency
+        SELECT id, date, currency
         FROM local_transactions
         WHERE scope_key = ?
           AND is_recurring = 1
@@ -3052,29 +3053,42 @@ class MonekoDatabase {
         ''',
         [scope, localSyncStatusSynced],
       );
-      for (final row in existingRows) {
-        touched.add(
-          _SummaryKey(
+      final existingKeys = <String, _SummaryKey>{
+        for (final row in existingRows)
+          row['id'] as String: _SummaryKey(
             scopeKey: scope,
             month: localMonthBucket(DateTime.parse(row['date'] as String)),
             currency: (row['currency'] as String).toUpperCase(),
           ),
+      };
+
+      // Stored series the server list no longer has.
+      for (final stale in existingKeys.entries) {
+        if (incomingIds.contains(stale.key)) continue;
+        _db.execute(
+          '''
+          DELETE FROM local_transactions
+          WHERE id = ?
+            AND scope_key = ?
+            AND is_recurring = 1
+            AND sync_status = ?
+          ''',
+          [stale.key, scope, localSyncStatusSynced],
         );
+        if (_db.updatedRows > 0) touched.add(stale.value);
       }
 
-      _db.execute(
-        '''
-        DELETE FROM local_transactions
-        WHERE scope_key = ?
-          AND is_recurring = 1
-          AND sync_status = ?
-        ''',
-        [scope, localSyncStatusSynced],
-      );
-
+      // A series identical to the stored one writes nothing, as in
+      // [upsertTransactions].
       for (final entry in entries) {
-        _upsertTransaction(entry, syncStatus: localSyncStatusSynced);
+        final didUpsert = _upsertTransaction(
+          entry,
+          syncStatus: localSyncStatusSynced,
+        );
+        if (!didUpsert) continue;
         touched.add(_SummaryKey.fromEntry(entry));
+        final previousKey = existingKeys[entry.id];
+        if (previousKey != null) touched.add(previousKey);
       }
 
       for (final key in touched) {
@@ -3082,7 +3096,8 @@ class MonekoDatabase {
       }
     });
 
-    _notifyChanged();
+    // A list equal to the stored rows changes nothing a reader can see.
+    if (touched.isNotEmpty) _notifyChanged();
   }
 
   Future<List<ExpenseEntry>> getRecentTransactions({
