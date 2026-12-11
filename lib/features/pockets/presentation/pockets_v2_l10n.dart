@@ -44,9 +44,11 @@ extension PocketsV2L10nX on AppLocalizations {
       "This transaction can't be added to a Pocket, so it wasn't saved.",
     _ => "The expense couldn't be added to the Pocket, so it wasn't saved.",
   };
-  String aiPocketOptional() => 'Pocket (optional)';
+  String get aiPocketOptional => 'Pocket (optional)';
+  String get transactionPocketLabel => 'Pocket';
+  String get aiNoPockets => 'No Pockets';
+  String aiPocketChipSemantics(String pocket) => 'Pocket: $pocket';
   String get aiPocketNone => 'No Pocket';
-  String aiAddingToPocket(String pocket) => 'Adding to $pocket';
   String aiDestinationConflictWallet(String selected, String requested) =>
       'You selected $selected, but your input mentions $requested. Which wallet should this use?';
   String aiDestinationConflictSpace(String selected, String requested) =>

@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
+import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
+import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -197,6 +200,29 @@ class PocketDetailsPage extends HookConsumerWidget {
                 assignments: writeState.assignmentIndex,
               )
             : null;
+    // Logging from this Pocket: the shared FAB with the Pocket's Space and
+    // the Pocket fixed, offered only where explicit inclusions are admitted.
+    // Entries keep their own date; the server resolves the Pocket in that
+    // date's cycle and rejects the save if it does not exist there.
+    final fabPocketContext = membershipActions == null
+        ? null
+        : AiInputPocketContext(
+            pocket: AiInputPocket(
+              id: writePocketId!,
+              name: pocket.name,
+              icon: pocket.icon,
+              color: pocket.color,
+              isFixed: true,
+            ),
+            accountType: switch (scopeParams.scope) {
+              PocketsScopeType.personal => ActiveWalletType.personal,
+              PocketsScopeType.portfolio => ActiveWalletType.portfolio,
+              PocketsScopeType.household => ActiveWalletType.household,
+            },
+            householdId: scopeParams.scope == PocketsScopeType.personal
+                ? null
+                : scopeParams.householdId,
+          );
     final canEditCarry = state.periodMonth == activeCycleStart &&
         writeState.periodMonth == activeCycleStart &&
         writePocket?.automaticIncomingCents != null &&
@@ -989,13 +1015,22 @@ class PocketDetailsPage extends HookConsumerWidget {
                     hasScrollBody: false,
                     child: ColoredBox(
                       color: colorScheme.sheetBackground,
-                      child: const SizedBox(height: 40),
+                      // Keeps the last row clear of the logging button.
+                      child: SizedBox(
+                        height: fabPocketContext == null ? 40 : 120,
+                      ),
                     ),
                   ),
                 ],
               ],
             ),
           ),
+          if (fabPocketContext != null)
+            Positioned(
+              bottom: MediaQuery.paddingOf(context).bottom + 24,
+              right: 16,
+              child: HomeAiExpandableFab(pocketContext: fabPocketContext),
+            ),
         ],
       ),
     );

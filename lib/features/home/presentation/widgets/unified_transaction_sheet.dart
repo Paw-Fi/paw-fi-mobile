@@ -43,6 +43,11 @@ import 'package:moneko/features/home/presentation/widgets/remember_category_prom
 import 'package:moneko/features/home/presentation/widgets/transaction_receipt_image.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_input_target_selector.dart';
+import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
+import 'package:moneko/features/pockets/presentation/constants/pocket_style_constants.dart';
+import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/destructive_text_button.dart';
@@ -148,6 +153,7 @@ Future<bool?> showUnifiedTransactionSheet(
   ParsedExpense? newExpense,
   UserContact? contact,
   String? localImagePath,
+  AiInputPocketContext? pocketContext,
 }) {
   assert(
     existingExpense != null || newExpense != null,
@@ -166,6 +172,7 @@ Future<bool?> showUnifiedTransactionSheet(
       newExpense: newExpense,
       contact: contact,
       localImagePath: localImagePath,
+      pocketContext: pocketContext,
     ),
   );
 }
@@ -176,11 +183,15 @@ class _UnifiedTransactionSheetV2 extends ConsumerStatefulWidget {
   final UserContact? contact;
   final String? localImagePath;
 
+  /// New entry started from a Pocket: its Space and the Pocket are fixed.
+  final AiInputPocketContext? pocketContext;
+
   const _UnifiedTransactionSheetV2({
     this.existingExpense,
     this.newExpense,
     this.contact,
     this.localImagePath,
+    this.pocketContext,
   });
 
   @override
@@ -221,6 +232,10 @@ class _UnifiedTransactionSheetV2State
   bool _hasManuallySelectedFinancialAccount = false;
   bool _hasManuallyChangedAccountSelection = false;
   bool _allowCloseWithUnsavedChanges = false;
+
+  // New expenses only: the Pocket picked in this sheet (Pockets V2). Never
+  // remembered; a Space change clears it.
+  AiInputPocket? _selectedPocket;
 
   // Local edits (accumulated until save)
   double? _editedAmount;
@@ -424,10 +439,21 @@ class _UnifiedTransactionSheetV2State
         }
       }();
 
-      _setAccountSelectionDefaults(
-        defaultAccountType,
-        scope.activeAccountHouseholdId,
-      );
+      final pocketContext = widget.pocketContext;
+      if (pocketContext != null) {
+        // Logging from a Pocket: the Pocket's Space is fixed.
+        _setAccountSelectionDefaults(
+          pocketContext.accountType,
+          pocketContext.accountType == ActiveWalletType.personal
+              ? null
+              : pocketContext.householdId,
+        );
+      } else {
+        _setAccountSelectionDefaults(
+          defaultAccountType,
+          scope.activeAccountHouseholdId,
+        );
+      }
 
       // Seed the dropdown with the main menu's currently selected household (if any)
       // BEFORE build to avoid the first-household fallback firing.
@@ -871,6 +897,7 @@ class _UnifiedTransactionSheetV2State
       _isSharedWithHousehold = isHouseholdSelection;
       _selectedFinancialAccountId = null;
       _hasManuallySelectedFinancialAccount = false;
+      _selectedPocket = null;
       if (!isHouseholdSelection) {
         _lastNonHouseholdAccountType = option.type;
         _lastNonHouseholdHouseholdId = option.householdId;
@@ -902,6 +929,7 @@ class _UnifiedTransactionSheetV2State
   }
 
   Future<void> _handleEditSpace({required List<Household> households}) async {
+    if (widget.pocketContext != null) return;
     final options = _accountOptions(context, households);
     if (options.length <= 1) return;
     final current = _currentAccountOption();
@@ -1716,6 +1744,7 @@ class _UnifiedTransactionSheetV2State
     final value = _accountDisplayValue(context, households);
     final canSelectFinancialAccount =
         scopedAccountsAsync.hasValue && scopedAccounts.isNotEmpty;
+    final pocketRow = _buildPocketRow(colorScheme);
 
     return MonekoInput(
       child: Column(
@@ -1723,7 +1752,9 @@ class _UnifiedTransactionSheetV2State
           MonekoDisclosureRow(
             label: context.l10n.space,
             value: value,
-            onTap: () => _handleEditSpace(households: households),
+            onTap: widget.pocketContext != null
+                ? null
+                : () => _handleEditSpace(households: households),
             isFirst: true,
           ),
           _buildDivider(colorScheme),
@@ -1740,11 +1771,131 @@ class _UnifiedTransactionSheetV2State
                 ? () => _handleEditFinancialAccount(scopedAccounts)
                 : null,
             isValuePlaceholder: scopedAccounts.isEmpty,
-            isLast: true,
+            isLast: pocketRow == null,
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeInOut,
+            alignment: Alignment.topCenter,
+            child: pocketRow == null
+                ? const SizedBox(width: double.infinity)
+                : Column(children: [_buildDivider(colorScheme), pocketRow]),
           ),
         ],
       ),
     );
+  }
+
+  /// The Space of this entry, as the FAB selection describes it.
+  AiInputSpace _entrySpace() {
+    final householdId = _resolveAccountTarget().householdId;
+    return (
+      accountType: householdId == null
+          ? ActiveWalletType.personal
+          : _selectedAccountType,
+      householdId: householdId,
+    );
+  }
+
+  /// The picked Pocket while the entry's Space still offers it.
+  AiInputPocket? _currentPocket(AiInputPocketOptions options) {
+    final selected = _selectedPocket;
+    if (selected == null) return null;
+    for (final pocket in options.pockets) {
+      if (pocket.id == selected.id) return pocket;
+    }
+    return null;
+  }
+
+  /// Pockets V2: the Pocket a new expense is explicitly added to. Fixed when
+  /// logging from a Pocket; otherwise optional and offered only where the
+  /// Space admits explicit inclusions. Never for income.
+  Widget? _buildPocketRow(ColorScheme colorScheme) {
+    if (!isNewExpense) return null;
+    final pending = ref.watch(pendingExpenseProvider);
+    if (pending?.isIncome ?? widget.newExpense!.isIncome) return null;
+    final l10n = context.l10n;
+    final fixed = widget.pocketContext?.pocket;
+    if (fixed != null) {
+      return Semantics(
+        label: l10n.aiPocketChipSemantics(fixed.name),
+        excludeSemantics: true,
+        child: MonekoDisclosureRow(
+          label: l10n.transactionPocketLabel,
+          value: fixed.name,
+          onTap: null,
+          isLast: true,
+          valueContent: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Icon(
+                getPocketIconData(fixed.icon),
+                size: 16,
+                color: getPocketColor(fixed.color, colorScheme.primary),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  fixed.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w400,
+                    color: colorScheme.onSurface.withValues(alpha: 0.6),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final options = aiInputPocketOptions(ref, _entrySpace());
+    if (options == null) return null;
+    final selected = _currentPocket(options);
+    return MonekoDisclosureRow(
+      label: l10n.aiPocketOptional,
+      value: options.pockets.isEmpty
+          ? (options.isLoading ? l10n.loading : l10n.aiNoPockets)
+          : selected?.name ?? l10n.aiPocketNone,
+      onTap: options.pockets.isEmpty
+          ? null
+          : () => _handleEditPocket(options.pockets),
+      isValuePlaceholder: selected == null,
+      isLast: true,
+    );
+  }
+
+  Future<void> _handleEditPocket(List<AiInputPocket> pockets) async {
+    final none = AiInputPocket(id: '', name: context.l10n.aiPocketNone);
+    final items = [none, ...pockets];
+    final currentId = _selectedPocket?.id ?? '';
+    final selected = await showTransactionSelectionSheet<AiInputPocket>(
+      context: context,
+      items: items,
+      getLabel: (pocket) => pocket.name,
+      initial: items.firstWhere(
+        (pocket) => pocket.id == currentId,
+        orElse: () => none,
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() => _selectedPocket = selected.id.isEmpty ? null : selected);
+  }
+
+  /// The Pocket this save explicitly adds the expense to, if any.
+  String? _explicitPocketId() {
+    final space = _entrySpace();
+    final fixed = widget.pocketContext;
+    if (fixed != null) {
+      final fixedHouseholdId = fixed.accountType == ActiveWalletType.personal
+          ? null
+          : fixed.householdId;
+      return space.householdId == fixedHouseholdId ? fixed.pocket.id : null;
+    }
+    final options = aiInputPocketOptions(ref, space, listen: false);
+    return options == null ? null : _currentPocket(options)?.id;
   }
 
   String? _resolveDefaultFinancialAccountId(List<WalletEntity> accounts) {
@@ -3519,6 +3670,7 @@ class _UnifiedTransactionSheetV2State
     required String? payerUserId,
     required String? localImagePath,
     required String categorySource,
+    String? pocketId,
   }) async {
     File? queuedReceipt;
     try {
@@ -3585,6 +3737,9 @@ class _UnifiedTransactionSheetV2State
           'customSplits': _customSplitsPayload(customSplitType, customSplits),
         // Push confirmation to the saving user only once the server stores it.
         'actorNotification': const {'version': 1},
+        // Explicit Pocket: saved with the expense in one transaction, or the
+        // whole save is rejected.
+        if (pocketId != null && !expense.isIncome) 'pocketId': pocketId,
       };
       await database.writeOptimisticTransaction(
         entry: localEntry,
@@ -3807,6 +3962,7 @@ class _UnifiedTransactionSheetV2State
           _localImagePath ??
           widget.localImagePath,
       categorySource: categorySource,
+      pocketId: expenseWithTime.isIncome ? null : _explicitPocketId(),
     );
     if (localEntry == null) {
       if (mounted) {

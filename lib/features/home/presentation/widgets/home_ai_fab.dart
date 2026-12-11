@@ -1648,6 +1648,7 @@ Future<void> handleAiCameraCapture(
   BuildContext context,
   WidgetRef ref, {
   AiInputTarget? inputTarget,
+  AiInputPocketContext? pocketContext,
   void Function(AiLogSuccess success)? onSuccess,
   bool isOnboarding = false,
 }) async {
@@ -1659,7 +1660,8 @@ Future<void> handleAiCameraCapture(
     final cameraRoute = MaterialPageRoute<AiCameraCaptureResult>(
       fullscreenDialog: true,
       builder: (_) => AiCameraCaptureView(
-        initialTarget: inputTarget ?? resolveDefaultAiInputTarget(ref),
+        initialTarget: inputTarget,
+        pocketContext: pocketContext,
       ),
     );
     final captured = await Navigator.of(
@@ -1697,6 +1699,7 @@ Future<void> handleAiLibraryCapture(
   BuildContext context,
   WidgetRef ref, {
   AiInputTarget? inputTarget,
+  AiInputPocketContext? pocketContext,
   void Function(AiLogSuccess success)? onSuccess,
 }) async {
   if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
@@ -1718,7 +1721,9 @@ Future<void> handleAiLibraryCapture(
       context,
       ref,
       imagePath: image.path,
-      inputTarget: inputTarget ?? resolveDefaultAiInputTarget(ref),
+      inputTarget:
+          inputTarget ??
+          resolveDefaultAiInputTarget(ref, pocketContext: pocketContext),
       onSuccess: onSuccess,
     );
   } catch (e) {
@@ -1740,6 +1745,7 @@ Future<void> handleAiAudioBytes(
   required Uint8List audioBytes,
   String contentType = 'audio/aac',
   AiInputTarget? inputTarget,
+  AiInputPocketContext? pocketContext,
   void Function(AiLogSuccess success)? onSuccess,
 }) async {
   if (!context.mounted) return;
@@ -1748,7 +1754,9 @@ Future<void> handleAiAudioBytes(
     ref,
     audioBytes: audioBytes,
     audioContentType: contentType,
-    inputTarget: inputTarget ?? resolveDefaultAiInputTarget(ref),
+    inputTarget:
+        inputTarget ??
+        resolveDefaultAiInputTarget(ref, pocketContext: pocketContext),
     onSuccess: onSuccess,
   );
 }
@@ -1902,6 +1910,7 @@ Future<void> handleAiFreeFormText(
   WidgetRef ref, {
   void Function(AiLogSuccess success)? onSuccess,
   bool isOnboarding = false,
+  AiInputPocketContext? pocketContext,
 }) async {
   if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
     return;
@@ -1923,6 +1932,7 @@ Future<void> handleAiFreeFormText(
       );
     },
     onExitTransition: (transition) => inputExit = transition,
+    pocketContext: pocketContext,
     onSubmitAudio: (audioBytes, contentType, target) async {
       if (!context.mounted || !consentOwner.isCurrentActor) return;
       await _processExpense(
@@ -1943,6 +1953,7 @@ Future<void> handleAiFileUpload(
   BuildContext context,
   WidgetRef ref, {
   void Function(AiLogSuccess success)? onSuccess,
+  AiInputPocketContext? pocketContext,
 }) async {
   if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
     return;
@@ -2000,7 +2011,10 @@ Future<void> handleAiFileUpload(
         context,
         ref,
         attachments: attachments,
-        inputTarget: resolveDefaultAiInputTarget(ref),
+        inputTarget: resolveDefaultAiInputTarget(
+          ref,
+          pocketContext: pocketContext,
+        ),
         onSuccess: onSuccess,
       );
     }
@@ -2021,6 +2035,7 @@ Future<void> handleAiFileOrGallery(
   BuildContext context,
   WidgetRef ref, {
   void Function(AiLogSuccess success)? onSuccess,
+  AiInputPocketContext? pocketContext,
 }) async {
   if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
     return;
@@ -2035,14 +2050,24 @@ Future<void> handleAiFileOrGallery(
         style: AlertActionStyle.primary,
         onPressed: () async {
           if (!context.mounted) return;
-          await handleAiFileUpload(context, ref, onSuccess: onSuccess);
+          await handleAiFileUpload(
+            context,
+            ref,
+            onSuccess: onSuccess,
+            pocketContext: pocketContext,
+          );
         },
       ),
       AlertAction(
         title: context.l10n.gallery,
         style: AlertActionStyle.primary,
         onPressed: () async {
-          await handleAiLibraryCapture(context, ref, onSuccess: onSuccess);
+          await handleAiLibraryCapture(
+            context,
+            ref,
+            onSuccess: onSuccess,
+            pocketContext: pocketContext,
+          );
         },
       ),
       AlertAction(
@@ -3617,7 +3642,11 @@ bool shouldShowHomeFab(
 }
 
 class HomeAiExpandableFab extends ConsumerStatefulWidget {
-  const HomeAiExpandableFab({super.key});
+  const HomeAiExpandableFab({super.key, this.pocketContext});
+
+  /// Logging from a Pocket: every entry saves into the Pocket's Space and
+  /// adds eligible expenses to the Pocket.
+  final AiInputPocketContext? pocketContext;
 
   @override
   ConsumerState<HomeAiExpandableFab> createState() =>
@@ -3691,17 +3720,30 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
         date: effectiveToday(preferredTimezone: contact?.preferredTimezone),
         description: null,
       ),
+      pocketContext: widget.pocketContext,
     );
   }
 
   Future<void> _handleEntryAction(HomeAiEntryAction action) async {
     switch (action) {
       case HomeAiEntryAction.textAudio:
-        await handleAiFreeFormText(context, ref);
+        await handleAiFreeFormText(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
       case HomeAiEntryAction.camera:
-        await handleAiCameraCapture(context, ref);
+        await handleAiCameraCapture(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
       case HomeAiEntryAction.files:
-        await handleAiFileOrGallery(context, ref);
+        await handleAiFileOrGallery(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
       case HomeAiEntryAction.manual:
         await _openManualEntrySheet();
     }
@@ -3716,17 +3758,29 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
       case AiHoldQuickAction.camera:
         await _playQuickActionDualNudge();
         if (!mounted) return;
-        await handleAiCameraCapture(context, ref);
+        await handleAiCameraCapture(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
         return;
       case AiHoldQuickAction.photoLibrary:
         await _playQuickActionDualNudge();
         if (!mounted) return;
-        await handleAiLibraryCapture(context, ref);
+        await handleAiLibraryCapture(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
         return;
       case AiHoldQuickAction.textInputDrawer:
         await _playQuickActionDualNudge();
         if (!mounted) return;
-        await handleAiFreeFormText(context, ref);
+        await handleAiFreeFormText(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
         return;
       case AiHoldQuickAction.manualEntry:
         await _playQuickActionDualNudge();
@@ -3983,6 +4037,7 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
         ref,
         audioBytes: bytes,
         contentType: 'audio/aac',
+        pocketContext: widget.pocketContext,
       );
     } catch (error) {
       if (mounted) {

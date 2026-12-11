@@ -9,9 +9,6 @@ import 'package:moneko/features/households/presentation/providers/selected_house
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 
-const String aiInputTargetSpaceTypePreferenceKey = 'ai_input_target.space_type';
-const String aiInputTargetSpaceHouseholdPreferenceKey =
-    'ai_input_target.space_household_id';
 const String aiInputTargetWalletPreferencePrefix = 'ai_input_target.wallet';
 
 String aiInputTargetAccountTypeToStorage(ActiveWalletType type) => type.name;
@@ -164,48 +161,6 @@ class AiInputTarget {
       );
 }
 
-class AiInputTargetSelection {
-  const AiInputTargetSelection({
-    required this.accountType,
-    required this.householdId,
-    required this.walletId,
-    required this.hasManuallySelectedWallet,
-  });
-
-  final ActiveWalletType accountType;
-  final String? householdId;
-  final String? walletId;
-  final bool hasManuallySelectedWallet;
-}
-
-AiInputTargetSelection resolveInitialAiInputTargetSelection(
-  WidgetRef ref, {
-  AiInputTarget? initialTarget,
-}) {
-  if (initialTarget != null) {
-    return AiInputTargetSelection(
-      accountType: initialTarget.accountType,
-      householdId: initialTarget.accountType == ActiveWalletType.personal
-          ? null
-          : initialTarget.householdId,
-      walletId: initialTarget.accountId,
-      hasManuallySelectedWallet: initialTarget.accountId != null,
-    );
-  }
-
-  // The Home header's Space is authoritative for every FAB submission.
-  final scope = ref.read(householdScopeProvider);
-  final accountType = scope.activeAccountType;
-  return AiInputTargetSelection(
-    accountType: accountType,
-    householdId: accountType == ActiveWalletType.personal
-        ? null
-        : scope.activeAccountHouseholdId,
-    walletId: null,
-    hasManuallySelectedWallet: false,
-  );
-}
-
 String? resolveAiInputTargetSavedWalletId(
   WidgetRef ref, {
   required ActiveWalletType accountType,
@@ -313,20 +268,14 @@ AiInputTarget resolveDefaultAiInputTarget(
   WidgetRef ref, {
   AiInputPocketContext? pocketContext,
 }) {
-  final initial = resolveInitialAiInputTargetSelection(ref);
-  final selection = pocketContext == null
-      ? initial
-      : AiInputTargetSelection(
-          accountType: pocketContext.accountType,
-          householdId: pocketContext.accountType == ActiveWalletType.personal
-              ? null
-              : pocketContext.householdId,
-          walletId: null,
-          hasManuallySelectedWallet: false,
-        );
-  final targetHouseholdId = selection.accountType == ActiveWalletType.personal
+  // The Home header's Space is authoritative unless logging from a Pocket.
+  final scope = ref.read(householdScopeProvider);
+  final accountType = pocketContext?.accountType ?? scope.activeAccountType;
+  final targetHouseholdId = accountType == ActiveWalletType.personal
       ? null
-      : selection.householdId;
+      : pocketContext == null
+          ? scope.activeAccountHouseholdId
+          : pocketContext.householdId;
   final wallets = filterAiInputTargetWallets(
     ref.read(walletsByHouseholdIdProvider(targetHouseholdId)).valueOrNull ??
         const <WalletEntity>[],
@@ -340,9 +289,9 @@ AiInputTarget resolveDefaultAiInputTarget(
 
   return buildAiInputTargetFromSelection(
     ref,
-    accountType: selection.accountType,
-    householdId: selection.householdId,
-    selectedWalletId: selection.walletId,
+    accountType: accountType,
+    householdId: targetHouseholdId,
+    selectedWalletId: null,
     households: households,
     wallets: wallets,
     pocket: pocketContext?.pocket,

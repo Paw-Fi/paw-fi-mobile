@@ -4,8 +4,10 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 
-/// "Include other currencies" for one Pocket. Hidden (zero height) until the
-/// Space can track every currency in a Pocket.
+/// "Auto-add other currencies" for one Pocket: whether automatic category
+/// matching also adds other-currency expenses. Expenses added explicitly
+/// count in any currency either way. Hidden (zero height) until the Space can
+/// track every currency in a Pocket.
 class PocketCurrencyTrackingSwitch extends StatelessWidget {
   const PocketCurrencyTrackingSwitch({
     super.key,
