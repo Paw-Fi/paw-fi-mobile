@@ -152,6 +152,22 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
             kinds.contains(LocalSyncScopeKind.transfers.name));
   }
 
+  /// Whether every Space of [userId] holds a verified complete copy, so a
+  /// question about all of the account's transactions can be answered here.
+  bool isEverySyncScopeComplete(String userId) =>
+      userId.isNotEmpty && lastSyncScopeVerification(userId) != null;
+
+  /// Whether the device holds any transaction at all, in any Space.
+  bool hasAnyTransaction() => _db
+      .select(
+        '''
+        SELECT 1 FROM local_transactions
+        WHERE deleted_at IS NULL AND id NOT LIKE 'transfer:%'
+        LIMIT 1
+        ''',
+      )
+      .isNotEmpty;
+
   /// Scopes with at least one kind marked complete for [userId].
   Set<String> completeSyncScopeKeys(String userId) {
     return {
