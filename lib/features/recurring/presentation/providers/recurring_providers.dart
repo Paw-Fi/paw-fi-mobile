@@ -642,6 +642,31 @@ DateTime? _nullableOccurrenceDate(Object? value) {
   return text == null || text.isEmpty ? null : DateTime.tryParse(text);
 }
 
+/// One series' occurrence ledger as the server returns it.
+///
+/// The request carries no date range, so every window a surface asks about
+/// (a month, a wallet history, a calendar week) is answered by the same
+/// reply. Reading it here once per refresh lets those windows share it.
+final recurringOccurrenceLedgerPageProvider =
+    FutureProvider.family<
+      Map<String, dynamic>?,
+      ({String userId, String recurringId})
+    >((ref, series) async {
+      ref.watch(transactionsFeedRefreshSignalProvider);
+      final response = await supabase.functions.invoke(
+        'list-recurring-occurrences',
+        body: {
+          'userId': series.userId,
+          'recurringId': series.recurringId,
+          'reminderHistoryVersion': 1,
+          'limit': 100,
+        },
+      );
+      final payload = response.data;
+      if (payload is! Map || payload['success'] != true) return null;
+      return Map<String, dynamic>.from(payload['data'] as Map);
+    });
+
 final recurringOccurrenceTimelineProvider =
     FutureProvider.family<
       List<RecurringOccurrenceTimelineItem>,
@@ -662,20 +687,13 @@ final recurringOccurrenceTimelineProvider =
           .toList(growable: false);
 
       try {
-        final response = await supabase.functions.invoke(
-          'list-recurring-occurrences',
-          body: {
-            'userId': query.userId,
-            'recurringId': query.recurringId,
-            'reminderHistoryVersion': 1,
-            'limit': 100,
-          },
+        final occurrencePage = await ref.watch(
+          recurringOccurrenceLedgerPageProvider((
+            userId: query.userId,
+            recurringId: query.recurringId,
+          )).future,
         );
-        final payload = response.data;
-        if (payload is! Map || payload['success'] != true) return localItems;
-        final occurrencePage = Map<String, dynamic>.from(
-          payload['data'] as Map,
-        );
+        if (occurrencePage == null) return localItems;
         final persistedItems = <RecurringOccurrenceTimelineItem>[];
         for (final rawItem
             in (occurrencePage['items'] as List? ?? const <dynamic>[])
@@ -771,6 +789,8 @@ final recurringOccurrenceProjectionResolutionProvider =
       );
     });
 
+const int _occurrenceLoadConcurrency = 4;
+
 /// Resolves the same occurrence-ledger identity for non-reactive consumers
 /// that already have their recurring templates. Keeping this beside the
 /// reactive provider prevents wallet snapshots and background aggregates from
@@ -788,19 +808,43 @@ loadRecurringOccurrenceProjectionResolution({
     return const RecurringOccurrenceProjectionResolution();
   }
 
-  final occurrencesByRecurringId =
-      <String, List<RecurringOccurrenceTimelineItem>>{};
-  for (final transaction in recurringTransactions) {
-    occurrencesByRecurringId[transaction.id] = await loadOccurrences(
-      RecurringOccurrenceTimelineQuery(
-        userId: query.userId,
-        householdId: transaction.householdId,
-        recurringId: transaction.id,
-        startDate: query.startDate,
-        endDate: query.endDate,
-      ),
-    );
+  // Each series is its own request. Read a few at a time rather than one
+  // after another, and keep the caller's series order in the result.
+  final series = recurringTransactions.toList(growable: false);
+  final loaded = List<List<RecurringOccurrenceTimelineItem>>.filled(
+    series.length,
+    const <RecurringOccurrenceTimelineItem>[],
+  );
+  var next = 0;
+  Future<void> loadNext() async {
+    while (next < series.length) {
+      final index = next++;
+      final transaction = series[index];
+      loaded[index] = await loadOccurrences(
+        RecurringOccurrenceTimelineQuery(
+          userId: query.userId,
+          householdId: transaction.householdId,
+          recurringId: transaction.id,
+          startDate: query.startDate,
+          endDate: query.endDate,
+        ),
+      );
+    }
   }
+
+  await Future.wait([
+    for (
+      var worker = 0;
+      worker < _occurrenceLoadConcurrency && worker < series.length;
+      worker++
+    )
+      loadNext(),
+  ]);
+  final occurrencesByRecurringId =
+      <String, List<RecurringOccurrenceTimelineItem>>{
+        for (var index = 0; index < series.length; index++)
+          series[index].id: loaded[index],
+      };
 
   return buildRecurringOccurrenceProjectionResolution(
     recurringTransactions: recurringTransactions,
