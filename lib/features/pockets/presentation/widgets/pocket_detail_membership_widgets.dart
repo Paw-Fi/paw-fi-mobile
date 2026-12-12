@@ -71,8 +71,8 @@ class PocketConversionNotice extends StatelessWidget {
   static String? messageFor(BuildContext context, PocketEnvelope? pocket) {
     if (pocket == null || !pocket.hasIncompleteConversion) return null;
     final l10n = context.l10n;
-    if (pocket.fxMissingCount > 0) {
-      return l10n.pocketConversionMissing(pocket.fxMissingCount);
+    if (pocket.missingConversionCount > 0) {
+      return l10n.pocketConversionMissing(pocket.missingConversionCount);
     }
     return l10n.pocketConversionEstimated;
   }
@@ -81,7 +81,7 @@ class PocketConversionNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final message = messageFor(context, pocket);
-    final isMissing = (pocket?.fxMissingCount ?? 0) > 0;
+    final isMissing = (pocket?.missingConversionCount ?? 0) > 0;
     return AnimatedSize(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeInOut,

@@ -72,37 +72,6 @@ String resolveAiPersonalSpaceLabel(
   return _emailLocalPart(user.email);
 }
 
-String formatAiHouseholdSpaceOptionLabel(
-  BuildContext context,
-  Household household,
-) {
-  return household.isPortfolio
-      ? '${household.name} · ${context.l10n.privateSpace}'
-      : '${household.name} · ${context.l10n.sharedSpace}';
-}
-
-List<AiInputSpaceOption> buildAiInputSpaceOptions(
-  BuildContext context, {
-  required List<Household> households,
-  required String personalLabel,
-}) {
-  return <AiInputSpaceOption>[
-    AiInputSpaceOption(
-      accountType: ActiveWalletType.personal,
-      label: personalLabel,
-    ),
-    for (final household in households)
-      AiInputSpaceOption(
-        accountType: household.isPortfolio
-            ? ActiveWalletType.portfolio
-            : ActiveWalletType.household,
-        householdId: household.id,
-        isPortfolio: household.isPortfolio,
-        label: formatAiHouseholdSpaceOptionLabel(context, household),
-      ),
-  ];
-}
-
 String resolveAiSelectedSpaceLabel(
   BuildContext context, {
   required ActiveWalletType accountType,

@@ -62,7 +62,14 @@ final transactionSyncStatesProvider =
       final mutations = await database.getActiveManualTransactionMutations(
         userId,
       );
-      return transactionSyncStatesFor(mutations);
+      return {
+        ...transactionSyncStatesFor(mutations),
+        // Held for review: kept locally, not saved until corrected.
+        for (final mutation in await database.getReviewedTransactionCreates(
+          userId,
+        ))
+          mutation.entityId: TransactionSyncState.notSynced,
+      };
     });
 
 /// Folds the queued writes for each row; a row that needs attention for any

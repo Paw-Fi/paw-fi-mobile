@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -17,20 +16,11 @@ import 'package:record/record.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
-import 'package:moneko/features/auth/auth.dart';
-import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
-import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
-import 'package:moneko/features/households/domain/entities/household.dart';
-import 'package:moneko/features/households/presentation/providers/household_providers.dart';
-import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
-import 'package:moneko/features/home/presentation/utils/ai_input_wallet_filter.dart';
-import 'package:moneko/features/wallets/domain/entities/wallet.dart';
-import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/modal_sheet_handle.dart';
 
-import 'package:moneko/features/home/presentation/widgets/ai_space_label_utils.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_input_target_selector.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/widgets/hold_recording_indicator.dart';
 import 'package:moneko/features/home/presentation/widgets/microphone_access_sheet.dart';
@@ -76,6 +66,7 @@ Future<void> showTextInputDrawer(
   AiTextInputSubmit onSubmit, {
   AiAudioInputSubmit? onSubmitAudio,
   ValueChanged<Future<void>>? onExitTransition,
+  AiInputPocketContext? pocketContext,
 }) {
   final colorScheme = Theme.of(parentContext).colorScheme;
 
@@ -94,6 +85,7 @@ Future<void> showTextInputDrawer(
         colorScheme: colorScheme,
         onSubmit: onSubmit,
         onSubmitAudio: onSubmitAudio,
+        pocketContext: pocketContext,
       );
     },
   );
@@ -104,12 +96,14 @@ class _TextInputContent extends ConsumerStatefulWidget {
   final ColorScheme colorScheme;
   final AiTextInputSubmit onSubmit;
   final AiAudioInputSubmit? onSubmitAudio;
+  final AiInputPocketContext? pocketContext;
 
   const _TextInputContent({
     required this.parentContext,
     required this.colorScheme,
     required this.onSubmit,
     this.onSubmitAudio,
+    this.pocketContext,
   });
 
   @override
@@ -146,10 +140,7 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
   bool _isRecordCancelled = false;
   bool _isCancelFeedbackVisible = false;
   Timer? _cancelFeedbackTimer;
-  ActiveWalletType _selectedAccountType = ActiveWalletType.personal;
-  String? _selectedHouseholdId;
-  String? _selectedWalletId;
-  bool _hasManuallySelectedWallet = false;
+  late final AiInputSelectionController _selection;
 
   // Animation for the mic button scale
   late AnimationController _micScaleController;
@@ -159,11 +150,9 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
   void initState() {
     super.initState();
     _textController = TextEditingController();
-    final initialSelection = resolveInitialAiInputTargetSelection(ref);
-    _selectedAccountType = initialSelection.accountType;
-    _selectedHouseholdId = initialSelection.householdId;
-    _selectedWalletId = initialSelection.walletId;
-    _hasManuallySelectedWallet = initialSelection.hasManuallySelectedWallet;
+    _selection = AiInputSelectionController(
+      pocketContext: widget.pocketContext,
+    );
     _micScaleController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 200));
     _micScaleAnimation = Tween<double>(begin: 1.0, end: 1.2).animate(
@@ -185,260 +174,8 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     _recordingLevels.dispose();
     _recorder.dispose();
     _textFocusNode.dispose();
+    _selection.dispose();
     super.dispose();
-  }
-
-  List<AiInputSpaceOption> _spaceOptions(List<Household> households) {
-    final personalLabel = _personalLabel();
-    return buildAiInputSpaceOptions(
-      context,
-      households: households,
-      personalLabel: personalLabel,
-    );
-  }
-
-  String _spaceLabel(List<Household> households) {
-    return resolveAiSelectedSpaceLabel(
-      context,
-      accountType: _selectedAccountType,
-      selectedHouseholdId: _selectedHouseholdId,
-      households: households,
-      personalLabel: _personalLabel(),
-    );
-  }
-
-  String _personalLabel() {
-    final user = ref.read(authProvider);
-    final profileFullName = user.uid.isEmpty
-        ? null
-        : ref.read(userProfileProvider(user.uid)).valueOrNull?.fullName;
-    return resolveAiPersonalSpaceLabel(
-      user,
-      profileFullName: profileFullName,
-    );
-  }
-
-  Future<void> _applySpaceSelection(AiInputSpaceOption selected) async {
-    if (selected.accountType == _selectedAccountType &&
-        selected.householdId == _selectedHouseholdId) {
-      return;
-    }
-    setState(() {
-      _selectedAccountType = selected.accountType;
-      _selectedHouseholdId = selected.accountType == ActiveWalletType.personal
-          ? null
-          : selected.householdId;
-      _selectedWalletId = null;
-      _hasManuallySelectedWallet = false;
-    });
-    final prefs = ref.read(sharedPreferencesProvider);
-    await prefs.setString(
-      aiInputTargetSpaceTypePreferenceKey,
-      aiInputTargetAccountTypeToStorage(selected.accountType),
-    );
-    if (selected.householdId == null) {
-      await prefs.remove(aiInputTargetSpaceHouseholdPreferenceKey);
-    } else {
-      await prefs.setString(
-        aiInputTargetSpaceHouseholdPreferenceKey,
-        selected.householdId!,
-      );
-    }
-  }
-
-  String? _savedWalletId() {
-    return resolveAiInputTargetSavedWalletId(
-      ref,
-      accountType: _selectedAccountType,
-      householdId: _selectedHouseholdId,
-    );
-  }
-
-  String _walletLabel(List<WalletEntity> wallets) {
-    if (wallets.isEmpty) return context.l10n.noWallet;
-    final selectedId = _selectedWalletId;
-    if (selectedId != null) {
-      for (final wallet in wallets) {
-        if (wallet.id == selectedId) return wallet.name;
-      }
-    }
-    final savedId = _savedWalletId();
-    if (savedId != null) {
-      for (final wallet in wallets) {
-        if (wallet.id == savedId) return wallet.name;
-      }
-    }
-    final defaultId = resolveAiInputTargetDefaultWalletId(wallets);
-    if (defaultId != null) {
-      for (final wallet in wallets) {
-        if (wallet.id == defaultId) return wallet.name;
-      }
-    }
-    return context.l10n.tapToSet;
-  }
-
-  Future<void> _applyWalletSelection(WalletEntity selected) async {
-    if (selected.id == _selectedWalletId) return;
-    setState(() {
-      _selectedWalletId = selected.id;
-      _hasManuallySelectedWallet = true;
-    });
-    await ref.read(sharedPreferencesProvider).setString(
-          aiInputTargetWalletPreferenceKey(
-            accountType: _selectedAccountType,
-            householdId: _selectedHouseholdId,
-            currency: ref.read(selectedHomeCurrencyCodeProvider),
-          ),
-          selected.id,
-        );
-  }
-
-  void _syncWalletSelection(List<WalletEntity> wallets) {
-    final desiredId = () {
-      if (wallets.isEmpty) return null;
-      final currentId = _selectedWalletId;
-      final currentExists =
-          currentId != null && wallets.any((wallet) => wallet.id == currentId);
-      if (_hasManuallySelectedWallet && currentExists) return currentId;
-      return resolveAiInputTargetWalletId(
-        ref,
-        accountType: _selectedAccountType,
-        householdId: _selectedHouseholdId,
-        wallets: wallets,
-        selectedWalletId: _hasManuallySelectedWallet ? currentId : null,
-      );
-    }();
-
-    if (desiredId == _selectedWalletId) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _selectedWalletId == desiredId) return;
-      setState(() {
-        _selectedWalletId = desiredId;
-      });
-    });
-  }
-
-  void _syncSpaceSelectionWithHeader(List<Household> households) {
-    if (_selectedAccountType == ActiveWalletType.personal) return;
-    final hasSelectedSpace = _selectedHouseholdId != null &&
-        households.any((household) => household.id == _selectedHouseholdId);
-    if (hasSelectedSpace) return;
-
-    final scope = ref.read(householdScopeProvider);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      setState(() {
-        _selectedAccountType = scope.activeAccountType;
-        _selectedHouseholdId = scope.activeAccountHouseholdId;
-        _selectedWalletId = null;
-        _hasManuallySelectedWallet = false;
-      });
-    });
-  }
-
-  AiInputTarget _targetFromSelection(
-    List<Household> households,
-    List<WalletEntity> wallets,
-  ) {
-    return buildAiInputTargetFromSelection(
-      ref,
-      accountType: _selectedAccountType,
-      householdId: _selectedHouseholdId,
-      selectedWalletId: _selectedWalletId,
-      households: households,
-      wallets: wallets,
-      spaceLabel: _spaceLabel(households),
-    );
-  }
-
-  List<WalletEntity> _currentWallets() {
-    final wallets = ref
-            .read(walletsByHouseholdIdProvider(
-              _selectedAccountType == ActiveWalletType.personal
-                  ? null
-                  : _selectedHouseholdId,
-            ))
-            .valueOrNull ??
-        const <WalletEntity>[];
-    return filterAiInputTargetWallets(wallets, ref.read(homeFilterProvider));
-  }
-
-  Widget _buildTargetSelector({
-    required ColorScheme scheme,
-    required List<Household> households,
-    required AsyncValue<List<WalletEntity>> walletsAsync,
-    required List<WalletEntity> wallets,
-  }) {
-    final spaceOptions = _spaceOptions(households);
-    return Row(
-      children: [
-        Expanded(
-          child: AdaptivePopupMenuButton.widget(
-            child: _TargetPickerPill(
-              icon: Icons.grid_view_rounded,
-              value: _spaceLabel(households),
-            ),
-            items: spaceOptions.reversed
-                .map(
-                  (option) => AdaptivePopupMenuItem(
-                    label: option.label,
-                    icon: option.accountType == ActiveWalletType.personal
-                        ? Icons.person_outline
-                        : Icons.people_outline,
-                    value: option,
-                  ),
-                )
-                .toList(growable: false),
-            onSelected: (index, item) async {
-              final selected = item.value;
-              if (selected is! AiInputSpaceOption) return;
-              HapticFeedback.selectionClick();
-              await _applySpaceSelection(selected);
-            },
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: wallets.isEmpty
-              ? _TargetPickerPill(
-                  icon: Icons.account_balance_wallet_rounded,
-                  value: walletsAsync.when(
-                    data: (_) => context.l10n.noWallet,
-                    loading: () => context.l10n.loading,
-                    error: (_, __) => context.l10n.tapToSet,
-                  ),
-                  isPlaceholder: true,
-                  isEnabled: false,
-                )
-              : AdaptivePopupMenuButton.widget(
-                  child: _TargetPickerPill(
-                    icon: Icons.account_balance_wallet_rounded,
-                    value: walletsAsync.when(
-                      data: (_) => _walletLabel(wallets),
-                      loading: () => context.l10n.loading,
-                      error: (_, __) => context.l10n.tapToSet,
-                    ),
-                    isPlaceholder: wallets.isEmpty,
-                  ),
-                  items: wallets.reversed
-                      .map(
-                        (wallet) => AdaptivePopupMenuItem(
-                          label: wallet.name,
-                          icon: Icons.account_balance_wallet_rounded,
-                          value: wallet,
-                        ),
-                      )
-                      .toList(growable: false),
-                  onSelected: (index, item) async {
-                    final selected = item.value;
-                    if (selected is! WalletEntity) return;
-                    HapticFeedback.selectionClick();
-                    await _applyWalletSelection(selected);
-                  },
-                ),
-        ),
-      ],
-    );
   }
 
   Future<void> _processExpense() async {
@@ -452,11 +189,7 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     }
 
     if (mounted) {
-      final households = ref
-              .read(userHouseholdsProvider(ref.read(authProvider).uid))
-              .valueOrNull ??
-          const <Household>[];
-      final target = _targetFromSelection(households, _currentWallets());
+      final target = _selection.resolveTarget(context, ref);
 
       // The Home AI flow now owns its progress in a non-blocking top banner.
       // Close this input surface first so the two loading experiences never
@@ -866,15 +599,11 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     }
 
     if (widget.onSubmitAudio != null) {
-      final households = ref
-              .read(userHouseholdsProvider(ref.read(authProvider).uid))
-              .valueOrNull ??
-          const <Household>[];
-      final target = _targetFromSelection(households, _currentWallets());
+      if (!mounted) return;
+      final target = _selection.resolveTarget(context, ref);
 
       // Keep one continuous loading story: input closes, then the persistent
       // Home AI progress banner takes over.
-      if (!mounted) return;
       setState(() => _isProcessing = true);
       Navigator.of(context).pop();
       await widget.onSubmitAudio!(bytes, 'audio/aac', target);
@@ -893,29 +622,6 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     final isSnapAnimating = _isCancelArmed ||
         (snapCatchUpUntil != null && DateTime.now().isBefore(snapCatchUpUntil));
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
-    final userId = ref.watch(authProvider).uid;
-    if (userId.isNotEmpty) {
-      ref.watch(userProfileProvider(userId));
-    }
-    final householdsAsync = userId.isEmpty
-        ? const AsyncValue<List<Household>>.data([])
-        : ref.watch(userHouseholdsProvider(userId));
-    final households = householdsAsync.valueOrNull ?? const <Household>[];
-    if (householdsAsync.hasValue) {
-      _syncSpaceSelectionWithHeader(households);
-    }
-    final homeFilter = ref.watch(homeFilterProvider);
-    final targetHouseholdId = _selectedAccountType == ActiveWalletType.personal
-        ? null
-        : _selectedHouseholdId;
-    final walletsAsync = ref.watch(walletsByHouseholdIdProvider(
-      targetHouseholdId,
-    ));
-    final wallets = filterAiInputTargetWallets(
-      walletsAsync.valueOrNull ?? const <WalletEntity>[],
-      homeFilter,
-    );
-    _syncWalletSelection(wallets);
     final rawBottomInset = MediaQuery.of(context).viewInsets.bottom;
     final safeBottomInset = MediaQuery.of(context).viewPadding.bottom;
     final minimumBottomPadding = max(20.0, safeBottomInset + 12);
@@ -988,11 +694,16 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
 
             const SizedBox(height: 16),
 
-            _buildTargetSelector(
-              scheme: scheme,
-              households: households,
-              walletsAsync: walletsAsync,
-              wallets: wallets,
+            AiInputTargetSelector(
+              controller: _selection,
+              chipBuilder: (context, data) => _TargetPickerPill(
+                icon: data.icon,
+                iconColor: data.iconColor,
+                value: data.value,
+                isPlaceholder: data.isPlaceholder,
+                isEnabled: data.isEnabled,
+                showsChevron: data.showsChevron,
+              ),
             ),
 
             const SizedBox(height: 16),
@@ -1276,6 +987,8 @@ class _TargetPickerPill extends StatelessWidget {
     this.onTap,
     this.isPlaceholder = false,
     this.isEnabled = true,
+    this.iconColor,
+    this.showsChevron = true,
   });
 
   final String value;
@@ -1283,6 +996,8 @@ class _TargetPickerPill extends StatelessWidget {
   final IconData icon;
   final bool isPlaceholder;
   final bool isEnabled;
+  final Color? iconColor;
+  final bool showsChevron;
 
   @override
   Widget build(BuildContext context) {
@@ -1309,8 +1024,10 @@ class _TargetPickerPill extends StatelessWidget {
               Icon(
                 icon,
                 size: 14,
-                color: scheme.onSurfaceVariant
-                    .withValues(alpha: isEnabled ? 0.8 : 0.4),
+                color: isEnabled && iconColor != null
+                    ? iconColor
+                    : scheme.onSurfaceVariant
+                        .withValues(alpha: isEnabled ? 0.8 : 0.4),
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -1327,7 +1044,7 @@ class _TargetPickerPill extends StatelessWidget {
                   ),
                 ),
               ),
-              if (isEnabled) ...[
+              if (isEnabled && showsChevron) ...[
                 const SizedBox(width: 2),
                 Icon(
                   Icons.keyboard_arrow_down_rounded,

@@ -43,6 +43,7 @@ class PocketMembershipActions {
           pocketId: additionStateFor(
             categoryMatches: row.categoryMatches,
             current: PocketAssignmentState.exclude,
+            isExplicitOnly: assignments.isExplicitOnly(row.expense.id),
           ),
         },
       );
@@ -56,6 +57,7 @@ class PocketMembershipActions {
           pocketId: additionStateFor(
             categoryMatches: categoryMatches(expense),
             current: assignments.stateFor(expense.id, pocketId),
+            isExplicitOnly: assignments.isExplicitOnly(expense.id),
           ),
         },
       );

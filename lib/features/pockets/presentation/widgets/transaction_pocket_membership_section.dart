@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -8,9 +9,11 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
+import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+import 'package:moneko/features/pockets/presentation/pocket_picker_labels.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -102,6 +105,7 @@ class TransactionPocketPicker extends HookConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final state = ref.watch(pocketsProvider(params));
     final pockets = assignablePocketsFor(state, expense);
+    final labels = pocketPickerLabels(pockets);
     final initial = useMemoized(
       () => {
         for (final pocket in pockets)
@@ -111,6 +115,22 @@ class TransactionPocketPicker extends HookConsumerWidget {
     );
     final selected = useState<Set<String>>({...initial});
     final isSaving = useState(false);
+    final isExplicitOnly = state.assignmentIndex.isExplicitOnly(expense.id);
+
+    Future<void> trackAutomatically() async {
+      if (isSaving.value) return;
+      isSaving.value = true;
+      try {
+        await ref
+            .read(pocketsProvider(params).notifier)
+            .restoreAutomaticPocketTracking(expense: expense);
+      } finally {
+        if (context.mounted) {
+          isSaving.value = false;
+          Navigator.of(context).maybePop();
+        }
+      }
+    }
 
     Future<void> save() async {
       if (isSaving.value) return;
@@ -148,9 +168,21 @@ class TransactionPocketPicker extends HookConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Saved with an explicit Pocket: automatic matching is off.
+            if (isExplicitOnly)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: Text(
+                  context.l10n.pocketExplicitOnlyHint,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colorScheme.mutedForeground,
+                  ),
+                ),
+              ),
             for (final pocket in pockets)
               _PocketChoiceTile(
-                name: pocket.name,
+                name: labels[pocket.id] ?? pocket.name,
                 isSelected: selected.value.contains(pocket.rolloverGroupId),
                 checkColor: colorScheme.primary,
                 idleColor: colorScheme.mutedForeground,
@@ -166,6 +198,16 @@ class TransactionPocketPicker extends HookConsumerWidget {
               onPressed: isSaving.value ? null : () => unawaited(save()),
               child: Text(context.l10n.done),
             ),
+            if (isExplicitOnly) ...[
+              const SizedBox(height: 4),
+              AdaptiveButton(
+                onPressed: isSaving.value
+                    ? null
+                    : () => unawaited(trackAutomatically()),
+                style: AdaptiveButtonStyle.plain,
+                label: context.l10n.pocketTrackAutomatically,
+              ),
+            ],
           ],
         ),
       ),
@@ -224,23 +266,21 @@ class _PocketChoiceTile extends StatelessWidget {
   }
 }
 
-/// Pockets that can hold [expense] under their currency policy. Base-currency
-/// Pockets of another currency are never offered (the server would reject
-/// the decision with CURRENCY_POLICY).
+/// Pockets that can hold [expense]. Explicit inclusions count in any
+/// currency (converted into the Pocket's base currency), so every saved
+/// Pocket of the cycle is offered.
 List<PocketEnvelope> assignablePocketsFor(
   PocketsState state,
   ExpenseEntry expense,
-) => state.saved
-    .where(
-      (pocket) =>
-          pocket.rolloverGroupId != null &&
-          pocketAcceptsCurrency(
-            expenseCurrency: expense.currency ?? pocket.currency,
-            pocketCurrency: pocket.currency,
-            tracksAllCurrencies: pocket.tracksAllCurrencies,
-          ),
-    )
-    .toList(growable: false);
+) {
+  final seen = <String>{};
+  return state.saved
+      .where(
+        (pocket) =>
+            pocket.rolloverGroupId != null && seen.add(pocket.rolloverGroupId!),
+      )
+      .toList(growable: false);
+}
 
 /// Current membership of [expense] in [pocket] under the loaded state.
 PocketMembership? transactionPocketMembership(
@@ -293,6 +333,7 @@ Map<String, PocketAssignmentState> transactionPocketMembershipChanges({
       changes[pocketId] = additionStateFor(
         categoryMatches: key.isNotEmpty && categories.contains(key),
         current: state.assignmentIndex.stateFor(expense.id, pocketId),
+        isExplicitOnly: state.assignmentIndex.isExplicitOnly(expense.id),
       );
     } else if (!wantsMember && membership != null) {
       changes[pocketId] = removalStateFor(membership);
@@ -312,10 +353,11 @@ String _memberNames(
   List<PocketEnvelope> pockets,
   ExpenseEntry expense,
 ) {
+  final labels = pocketPickerLabels(pockets);
   final names = [
     for (final pocket in pockets)
       if (transactionPocketMembership(state, pocket, expense) != null)
-        pocket.name,
+        labels[pocket.id] ?? pocket.name,
   ];
   return names.isEmpty ? context.l10n.transactionPocketsNone : names.join(', ');
 }
@@ -331,12 +373,24 @@ PocketsScopeParams _scopeParamsFor(WidgetRef ref, ExpenseEntry expense) {
             householdScope.activeAccountHouseholdId == householdId
       ? PocketsScopeType.portfolio
       : PocketsScopeType.household;
+  // Pockets of the Home budget currencies (the selection, or the Home
+  // currency without one) and of the expense's own currency: an explicit
+  // inclusion can sit in a Pocket of another currency.
+  final expenseCurrency = (expense.currency ?? '').trim().toUpperCase();
+  final homeCurrencies =
+      ref.watch(homeFilterProvider).normalizedSelectedCurrencies ??
+      [ref.watch(selectedHomeCurrencyCodeProvider).trim().toUpperCase()];
+  final currencies = <String>{
+    for (final currency in homeCurrencies)
+      if (currency.isNotEmpty) currency,
+    if (expenseCurrency.isNotEmpty) expenseCurrency,
+  }.toList()..sort();
   return PocketsScopeParams(
     scope: scope,
     householdId: householdId,
     periodMonth: financialCycleStartForDate(expense.date, startDay: startDay),
-    currency: (expense.currency ?? '').trim().toUpperCase(),
-    selectedCurrencies: null,
+    currency: expenseCurrency,
+    selectedCurrencies: currencies.length > 1 ? currencies : null,
     financialMonthStartDay: startDay,
     isBootstrapCurrency: false,
     includeUpcomingRecurring: includeRecurring,

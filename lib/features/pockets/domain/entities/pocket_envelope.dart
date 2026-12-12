@@ -33,6 +33,9 @@ class PocketEnvelope {
     this.fxMissingCount = 0,
     this.fxEstimatedCount = 0,
     this.fxProvisionalCount = 0,
+    this.serverSpentCents,
+    this.pendingFxMissingCount = 0,
+    this.pendingFxEstimatedCount = 0,
   })  : hasCarryOverrideFields = hasCarryOverrideFields ||
             automaticIncomingCents != null ||
             carryOverrideCents != null,
@@ -87,6 +90,11 @@ class PocketEnvelope {
       fxEstimatedCount: (json['fx_estimated_count'] as num?)?.toInt() ?? 0,
       fxProvisionalCount:
           (json['fx_provisional_count'] as num?)?.toInt() ?? 0,
+      serverSpentCents: (json['server_spent_cents'] as num?)?.toInt(),
+      pendingFxMissingCount:
+          (json['pending_fx_missing_count'] as num?)?.toInt() ?? 0,
+      pendingFxEstimatedCount:
+          (json['pending_fx_estimated_count'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -122,13 +130,29 @@ class PocketEnvelope {
   final int fxEstimatedCount;
   final int fxProvisionalCount;
 
+  /// Pockets V2: the server's spending for this instance (native cents),
+  /// the base local pending changes are estimated on until the next read.
+  /// Null for legacy Pockets.
+  final int? serverSpentCents;
+
+  /// Pending local changes converted with today's cached rates (estimated)
+  /// or without any rate (missing: still a member, not counted yet).
+  final int pendingFxMissingCount;
+  final int pendingFxEstimatedCount;
+
+  int get missingConversionCount => fxMissingCount + pendingFxMissingCount;
+  int get estimatedConversionCount =>
+      fxEstimatedCount + pendingFxEstimatedCount;
+
   bool get tracksAllCurrencies => currencyTracking == 'all';
 
   bool get usesV2Calculation => calculationMode == 'v2';
 
   /// True when the spending total excludes or estimates a converted amount.
   bool get hasIncompleteConversion =>
-      fxMissingCount > 0 || fxEstimatedCount > 0 || fxProvisionalCount > 0;
+      missingConversionCount > 0 ||
+      estimatedConversionCount > 0 ||
+      fxProvisionalCount > 0;
 
   int get inheritedCarryCents =>
       automaticIncomingCents ?? rolloverFromPreviousCents;
@@ -232,6 +256,11 @@ class PocketEnvelope {
       if (fxMissingCount != 0) 'fx_missing_count': fxMissingCount,
       if (fxEstimatedCount != 0) 'fx_estimated_count': fxEstimatedCount,
       if (fxProvisionalCount != 0) 'fx_provisional_count': fxProvisionalCount,
+      if (serverSpentCents != null) 'server_spent_cents': serverSpentCents,
+      if (pendingFxMissingCount != 0)
+        'pending_fx_missing_count': pendingFxMissingCount,
+      if (pendingFxEstimatedCount != 0)
+        'pending_fx_estimated_count': pendingFxEstimatedCount,
     };
   }
 
@@ -259,6 +288,8 @@ class PocketEnvelope {
     int? availableBudgetCents,
     int? remainingCents,
     String? currencyTracking,
+    int? pendingFxMissingCount,
+    int? pendingFxEstimatedCount,
   }) {
     final nextBudgetAmountCents = budgetAmountCents ?? this.budgetAmountCents;
     final nextRolloverEnabled = rolloverEnabled ?? this.rolloverEnabled;
@@ -319,6 +350,11 @@ class PocketEnvelope {
       fxMissingCount: fxMissingCount,
       fxEstimatedCount: fxEstimatedCount,
       fxProvisionalCount: fxProvisionalCount,
+      serverSpentCents: serverSpentCents,
+      pendingFxMissingCount:
+          pendingFxMissingCount ?? this.pendingFxMissingCount,
+      pendingFxEstimatedCount:
+          pendingFxEstimatedCount ?? this.pendingFxEstimatedCount,
     );
   }
 }

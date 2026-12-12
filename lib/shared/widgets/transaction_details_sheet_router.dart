@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/user_contact.dart';
+import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/features/home/presentation/widgets/unified_transaction_sheet.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
@@ -24,6 +25,17 @@ Future<bool?> showTransactionDetailsSheet(
   ValueChanged<WalletTransfer>? onTransferUpdated,
   ValueChanged<WalletTransfer>? onTransferDeleted,
 }) async {
+  // A save held because its explicit Pocket could not accept it opens its
+  // review: the draft is corrected and saved again, or discarded.
+  if (expense.id.startsWith('optimistic_') &&
+      await PocketSaveReviewSheet.showIfHeld(
+        context,
+        transactionId: expense.id,
+      )) {
+    return false;
+  }
+  if (!context.mounted) return false;
+
   final recurringId =
       extractRecurringTransactionIdFromProjectedExpenseId(expense.id);
   final projectedRecurringTransaction =

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -70,6 +72,13 @@ class ExpenseActivityPill extends ConsumerWidget {
     final id = result.captureId;
     if (id == null) {
       onAdd();
+      return;
+    }
+    // A save of this capture held because its Pocket refused it.
+    final held = await ref.read(pocketSaveReviewProvider).findForCapture(id);
+    if (!context.mounted || ref.read(authProvider).uid != userId) return;
+    if (held != null) {
+      await PocketSaveReviewSheet.show(context, held);
     } else {
       await onResolve(id);
     }

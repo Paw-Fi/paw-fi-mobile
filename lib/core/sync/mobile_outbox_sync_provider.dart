@@ -14,10 +14,13 @@ import 'package:moneko/core/sync/outbox_session_recovery.dart';
 import 'package:moneko/features/households/data/services/shared_budget_identity.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
+import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/core/utils/image_compressor.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_cancellation_provider.dart';
+import 'package:moneko/features/home/presentation/state/ai_receipt_confirmation_provider.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
@@ -216,9 +219,24 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
         );
       }
     },
-    onMutationCancelled: (mutation, _) =>
-        _handleCancelledMobileMutation(ref, database, mutation),
-    onMutationNeedsReview: (mutation, _) async {
+    onMutationCancelled: (mutation, error) =>
+        _handleCancelledMobileMutation(ref, database, mutation, error: error),
+    onMutationNeedsReview: (mutation, error) async {
+      if (mutation.entityType == 'transaction' &&
+          mutation.operation == 'create') {
+        final code = error.toString();
+        // The draft stays local and queued for review; it no longer counts
+        // as a pending Pocket inclusion.
+        ref.read(transactionsFeedRefreshSignalProvider.notifier).state++;
+        ref.read(dashboardRefreshSignalProvider.notifier).state++;
+        ref.read(pocketsRefreshSignalProvider.notifier).state++;
+        ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+          id: mutation.clientMutationId,
+          feature: pocketSaveRejectedFeature,
+          code: isPocketSaveRejectionCode(code) ? code : null,
+        );
+        return;
+      }
       if (mutation.entityType != 'pockets_month' &&
           mutation.entityType != 'pocket_category') {
         return;
@@ -231,6 +249,139 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
     },
   );
 });
+
+/// Saves held for review because their explicitly selected Pocket could not
+/// accept them. Nothing the user entered or captured is lost: the draft is
+/// corrected (date or Pocket) and queued again, or discarded.
+final pocketSaveReviewProvider = Provider<PocketSaveReview>(
+  PocketSaveReview.new,
+);
+
+class PocketSaveReview {
+  PocketSaveReview(this._ref);
+
+  final Ref _ref;
+
+  /// A held save of an AI capture, so its activity row opens the review.
+  Future<LocalMutationOutboxData?> findForCapture(String captureId) async {
+    final userId = _ref.read(authProvider).uid;
+    if (userId.isEmpty) return null;
+    final database = await _ref.read(localDatabaseProvider.future);
+    for (final mutation in await database.getReviewedTransactionCreates(
+      userId,
+    )) {
+      if (_decodePayload(mutation.payloadJson)['aiCaptureId'] == captureId) {
+        return mutation;
+      }
+    }
+    return null;
+  }
+
+  Future<LocalMutationOutboxData?> find({
+    String? transactionId,
+    String? clientMutationId,
+  }) async {
+    final userId = _ref.read(authProvider).uid;
+    if (userId.isEmpty) return null;
+    final database = await _ref.read(localDatabaseProvider.future);
+    for (final mutation in await database.getReviewedTransactionCreates(
+      userId,
+    )) {
+      if (mutation.clientMutationId == clientMutationId ||
+          (transactionId != null && mutation.entityId == transactionId)) {
+        return mutation;
+      }
+    }
+    return null;
+  }
+
+  /// Queues the corrected draft again with the same save key (the rejected
+  /// attempt stored nothing). [pocket] null saves it without a Pocket:
+  /// automatic tracking, as if none had been chosen.
+  Future<bool> retry(
+    LocalMutationOutboxData mutation, {
+    required DateTime date,
+    required AiInputPocket? pocket,
+  }) async {
+    final database = await _ref.read(localDatabaseProvider.future);
+    final payload = _decodePayload(mutation.payloadJson);
+    final body = Map<String, dynamic>.from(
+      _mapValue(payload['requestBody']) ?? const <String, dynamic>{},
+    );
+    final day = DateTime(date.year, date.month, date.day);
+    final previous = DateTime.tryParse(body['date']?.toString() ?? '');
+    final shift = previous == null
+        ? Duration.zero
+        : Duration(
+            days: day
+                .difference(
+                  DateTime(previous.year, previous.month, previous.day),
+                )
+                .inDays,
+          );
+    body['date'] = formatDateOnlyYmd(day);
+    final createdAt = DateTime.tryParse(body['clientCreatedAt']?.toString() ?? '');
+    if (createdAt != null) {
+      body['clientCreatedAt'] = createdAt.add(shift).toUtc().toIso8601String();
+    }
+    if (pocket == null) {
+      body.remove('pocketId');
+    } else {
+      body['pocketId'] = pocket.id;
+    }
+    final transaction = _mapValue(payload['transaction']);
+    final entry = transaction == null
+        ? null
+        : ExpenseEntry.fromJson(Map<String, dynamic>.from(transaction));
+    if (entry == null) return false;
+    final corrected = entry.copyWith(
+      date: day,
+      createdAt: entry.createdAt.add(shift),
+    );
+    final next = <String, dynamic>{
+      ...payload,
+      'requestBody': body,
+      'transaction': corrected.toJson(),
+    }..remove('pocketSelection');
+    if (pocket != null) next['pocketSelection'] = pocket.toJson();
+    final requeued = await database.requeueReviewedTransactionCreate(
+      clientMutationId: mutation.clientMutationId,
+      expectedPayloadJson: mutation.payloadJson,
+      payload: next,
+      entry: corrected,
+    );
+    if (requeued) _publish();
+    return requeued;
+  }
+
+  Future<bool> discard(LocalMutationOutboxData mutation) async {
+    final current = await find(clientMutationId: mutation.clientMutationId);
+    if (current == null || current.payloadJson != mutation.payloadJson) {
+      return false;
+    }
+    final database = await _ref.read(localDatabaseProvider.future);
+    await database.rollbackOptimisticTransaction(
+      optimisticId: mutation.entityId,
+      clientMutationId: mutation.clientMutationId,
+      error: 'Discarded by the user',
+    );
+    await _handleCancelledMobileMutation(
+      _ref,
+      database,
+      mutation,
+      silent: true,
+    );
+    _publish();
+    return true;
+  }
+
+  void _publish() {
+    _ref.read(transactionsFeedRefreshSignalProvider.notifier).state++;
+    _ref.read(dashboardRefreshSignalProvider.notifier).state++;
+    _ref.read(pocketsRefreshSignalProvider.notifier).state++;
+    _ref.read(widgetSyncVersionProvider.notifier).state++;
+  }
+}
 
 bool _isMobileOutboxDrainScheduled = false;
 bool _mobileOutboxDrainRequested = false;
@@ -626,6 +777,18 @@ Future<void> _dispatchMobileMutation(
               mutation.clientMutationId,
         );
         checkManualSession();
+        // The explicit Pocket as the server confirmed it, for the receipt.
+        final confirmedPocketId = confirmedSavePocketId(
+          responseBody,
+          queuedBody?['pocketId'],
+        );
+        if (confirmedPocketId != null) {
+          recordConfirmedSavePocket(
+            ref,
+            localId: mutation.entityId,
+            pocketId: confirmedPocketId,
+          );
+        }
         final reconciledEntry = await database.replaceOptimisticTransaction(
           optimisticId: mutation.entityId,
           savedEntry: savedEntry,
@@ -769,6 +932,17 @@ Future<void> _dispatchMobileMutation(
       await _savePocketsMonth(payload, mutation, database);
       return;
     case pocketAssignmentOperation:
+      // A decision for an expense whose create was cancelled can never be
+      // applied; the server would answer TRANSACTION_PENDING forever.
+      final pocketExpenseId = payload['expenseId']?.toString();
+      if (payload['clientSaveKey'] != null &&
+          pocketExpenseId != null &&
+          await database.transactionCreateStatus(pocketExpenseId) ==
+              localMutationStatusCancelled) {
+        throw const NonRetryableLocalMutationException(
+          'POCKET_ASSIGNMENT_NOT_FOUND',
+        );
+      }
       await dispatchPocketAssignmentMutation(
         ref.read(mobileOutboxSupabaseClientProvider),
         payload,
@@ -1101,8 +1275,11 @@ Future<void> _reconcileSyncedWalletMutation(
 Future<void> _handleCancelledMobileMutation(
   Ref ref,
   MonekoDatabase database,
-  LocalMutationOutboxData mutation,
-) async {
+  LocalMutationOutboxData mutation, {
+  Object? error,
+  // A cancellation the user asked for (discarding a held save): no error.
+  bool silent = false,
+}) async {
   if (isCategoryLearningMutation(mutation)) {
     await handleCancelledCategoryLearningMutation(ref, database, mutation);
     return;
@@ -1213,13 +1390,26 @@ Future<void> _handleCancelledMobileMutation(
       ref.invalidate(recurringTransactionsProvider);
     }
     _publishRecurringMutationSurfaces(ref);
+    final pocketRejection =
+        error is NonRetryableLocalMutationException &&
+            isPocketSaveRejectionCode(error.message)
+        ? error.message
+        : null;
+    if (pocketRejection != null || silent) {
+      ref.read(pocketsRefreshSignalProvider.notifier).state += 1;
+    }
+    if (silent) return;
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: mutation.clientMutationId,
-      feature: switch (mutation.operation) {
-        'update_transaction' => transactionEditErrorFeature,
-        final operation when operation.contains('recurring') => 'recurring',
-        _ => 'transaction',
-      },
+      feature: pocketRejection != null
+          ? pocketSaveRejectedFeature
+          : switch (mutation.operation) {
+              'update_transaction' => transactionEditErrorFeature,
+              final operation when operation.contains('recurring') =>
+                'recurring',
+              _ => 'transaction',
+            },
+      code: pocketRejection,
     );
     return;
   }
@@ -1444,6 +1634,11 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     }
     if ((isAiCapture || isKeyedCreate) &&
         isTerminalTransactionSaveRejection(error.status, details)) {
+      // Nothing was saved. A Pocket the expense cannot join is the user's to
+      // correct: keep the draft for review rather than discarding it.
+      if (isPocketSaveRejectionCode(code)) {
+        throw ManualReviewLocalMutationException(code);
+      }
       throw NonRetryableLocalMutationException(
         details?['error']?.toString() ?? '$functionName failed',
       );
@@ -1606,6 +1801,9 @@ bool isTerminalTransactionSaveRejection(
   if (body?['success'] != false) return false;
   return switch (body?['code']) {
     'VALIDATION_ERROR' => status == 400 || status == 409 || status == 422,
+    // An explicitly selected Pocket could not accept the expense; nothing
+    // was saved (the database rolled the whole save back).
+    final String code when isPocketSaveRejectionCode(code) => status == 409,
     'UNAUTHORIZED' => status == 403,
     'TRANSACTION_DELETED' => status == 410,
     // Historical ambiguous keys and unknown gateway errors are not evidence
