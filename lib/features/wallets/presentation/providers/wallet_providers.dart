@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -1252,6 +1253,18 @@ class WalletActions {
         'date': formatDateOnlyYmd(date),
         'time': updatedTransfer.time,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        // The stored transfer this edit was made from: a late or repeated
+        // edit then leaves a transfer someone changed since as it is.
+        if (!_isOptimisticTransferId(existingTransfer.id))
+          'baseline': {
+            'from_account_id': existingTransfer.fromAccountId,
+            'to_account_id': existingTransfer.toAccountId,
+            'amount_cents': existingTransfer.amountCents,
+            'currency': existingTransfer.currency,
+            'date': formatDateOnlyYmd(existingTransfer.date),
+            'time': existingTransfer.time,
+            'note': existingTransfer.note,
+          },
       };
       await localDatabase.writeOptimisticWalletTransferUpdate(
         originalEntries: originalEntries,
@@ -1296,6 +1309,15 @@ class WalletActions {
         ),
       );
       _invalidateAll();
+      if (response.data is Map && response.data['applied'] == false) {
+        // The transfer changed elsewhere first; its stored values are shown.
+        ref.read(appMutationErrorProvider.notifier).state =
+            AppMutationErrorEvent(
+              id: '${_walletMutationId(mutationEntityId)}:kept-newer',
+              feature: transactionEditKeptNewerFeature,
+              ownerId: ref.read(authProvider).uid,
+            );
+      }
     } catch (error) {
       if (_shouldKeepQueuedLocalMutation(error)) {
         _invalidateAll();

@@ -1017,6 +1017,12 @@ Future<void> _dispatchMobileMutation(
           responseBody,
         );
       }
+      // A transfer edit that arrived after the transfer changed elsewhere
+      // leaves the newer transfer, which the reconciliation above stored.
+      if (functionName == 'update-wallet-transfer' &&
+          responseBody['applied'] == false) {
+        _noticeKeptNewerValues(ref, mutation, payload);
+      }
       return;
     case 'save_pockets_month':
       await _savePocketsMonth(payload, mutation, database);

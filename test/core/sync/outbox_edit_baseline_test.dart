@@ -24,6 +24,7 @@ class _Auth extends Auth {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final server = <String, Map<String, dynamic>>{};
+  final transfers = <String, Map<String, dynamic>>{};
   final bodies = <Map<String, dynamic>>[];
 
   http.Response json(http.Request request, Object body) => http.Response(
@@ -98,6 +99,24 @@ void main() {
             if (conflictsById.isNotEmpty) 'conflictsById': conflictsById,
           });
         }
+        if (path.endsWith('/update-wallet-transfer')) {
+          // A transfer is one unit: a baseline that no longer matches keeps
+          // the stored transfer.
+          final stored = transfers[body['transferId']]!;
+          final baseline = body['baseline'] as Map<String, dynamic>?;
+          if (baseline != null &&
+              stored['amount_cents'] != body['amountCents'] &&
+              stored['amount_cents'] != baseline['amount_cents']) {
+            return json(request, {
+              'success': true,
+              'applied': false,
+              'data': stored,
+              'conflicts': ['amount_cents'],
+            });
+          }
+          stored['amount_cents'] = body['amountCents'];
+          return json(request, {'success': true, 'data': stored});
+        }
         return http.Response('{}', 404, request: request);
       }),
     );
@@ -109,6 +128,7 @@ void main() {
 
   Future<void> start() async {
     server.clear();
+    transfers.clear();
     bodies.clear();
     db = MonekoDatabase.inMemory();
     container = ProviderContainer(
@@ -257,6 +277,84 @@ void main() {
     expect((await local('t2')).category, 'transport');
     expect(
       container.read(appMutationErrorProvider)!.feature,
+      transactionEditKeptNewerFeature,
+    );
+  });
+
+  test('a late transfer edit keeps the newer transfer and says so', () async {
+    await start();
+    const transferId = '00000000-0000-4000-8000-000000000001';
+    List<ExpenseEntry> legs(int amountCents) => [
+      for (final direction in ['out', 'in'])
+        ExpenseEntry.fromJson({
+          'id': 'transfer:$transferId:$direction',
+          'user_id': 'owner',
+          'date': '2026-10-01',
+          'amount_cents': amountCents,
+          'currency': 'USD',
+          'category': 'transfers',
+          'account_id': direction == 'out' ? 'from' : 'to',
+          'type': direction == 'out' ? 'expense' : 'income',
+          'created_at': '2026-10-01T01:00:00Z',
+          'analytics_class': 'transfer_$direction',
+          'analytics_is_final': true,
+          'analytics_spending_multiplier': 0,
+          'analytics_counts_toward_income': false,
+        }),
+    ];
+    await db.upsertTransactions(legs(1000));
+    // Another device changed the amount after this device saw 10.00.
+    transfers[transferId] = {
+      'id': transferId,
+      'from_account_id': 'from',
+      'to_account_id': 'to',
+      'amount_cents': 1500,
+      'currency': 'USD',
+      'date': '2026-10-01',
+      'time': null,
+      'note': null,
+      'created_by_user_id': 'owner',
+      'created_at': '2026-10-01T01:00:00Z',
+    };
+    await db.writeOptimisticWalletTransferUpdate(
+      originalEntries: legs(1000),
+      updatedEntries: legs(1200),
+      clientMutationId: 'tr1',
+      transferId: transferId,
+      payload: {
+        'functionName': 'update-wallet-transfer',
+        'userId': 'owner',
+        'requestBody': {
+          'transferId': transferId,
+          'fromAccountId': 'from',
+          'toAccountId': 'to',
+          'amountCents': 1200,
+          'currency': 'USD',
+          'date': '2026-10-01',
+          'time': null,
+          'baseline': {
+            'from_account_id': 'from',
+            'to_account_id': 'to',
+            'amount_cents': 1000,
+            'currency': 'USD',
+            'date': '2026-10-01',
+            'time': null,
+            'note': null,
+          },
+        },
+        'affectedWalletIds': ['from', 'to'],
+      },
+    );
+
+    await coordinator.drainOutbox();
+
+    expect(bodies.single['baseline'], isA<Map>());
+    final out = await db.getTransactionByIdOrClientRecordId(
+      'transfer:$transferId:out',
+    );
+    expect(out?.amountCents, 1500);
+    expect(
+      container.read(appMutationErrorProvider)?.feature,
       transactionEditKeptNewerFeature,
     );
   });
