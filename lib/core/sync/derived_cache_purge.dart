@@ -19,6 +19,9 @@ const List<String> transactionDerivedCachePrefixes = <String>[
   'households:expenses:',
   'households:splits:',
   'households:summary:',
+  // Settlement history: since the settlement privacy migration only the two
+  // members of a pair can read its events.
+  'households:settlement-payments:',
 ];
 
 /// Removes every stored cache derived from transactions.
