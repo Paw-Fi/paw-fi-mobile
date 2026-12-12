@@ -7,8 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import 'package:moneko/core/local_data/local_database_provider.dart';
-import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
 export 'package:moneko/features/import/data/import_preparation.dart'
@@ -22,6 +20,8 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/services/ai_background_execution.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/features/import/data/import_batch_results.dart';
+import 'package:moneko/features/import/data/import_dedupe.dart';
+import 'package:moneko/features/import/data/import_existing_rows.dart';
 import 'package:moneko/features/import/data/import_excel_parser.dart';
 import 'package:moneko/features/import/data/import_local_parser.dart';
 import 'package:moneko/features/import/data/import_mapping.dart';
@@ -61,14 +61,21 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   final Ref _ref;
   static const int _maxPdfImportBytes = 20 * 1024 * 1024;
   static const int _batchSize = 250;
-  static const int _existingRowsPageSize = 500;
 
-  /// The Personal Space rows on this device, for duplicate marking and
-  /// recurring inference. Read from SQLite once per wizard session; null
-  /// until that read finishes.
-  List<ExpenseEntry>? _personalExisting;
-  Future<void>? _personalExistingLoad;
-  int _personalExistingGeneration = 0;
+  /// The target Space's rows dated within the file's dates, read from
+  /// SQLite for duplicate marking. Null until a read finishes.
+  ({_DuplicateRange range, List<ExpenseEntry> rows})? _comparisonRows;
+  _ComparisonLoad? _comparisonLoad;
+
+  /// The Personal Space history, for recurring inference only. Read from
+  /// SQLite once per wizard session, after the duplicate check; null until
+  /// that read finishes.
+  List<ExpenseEntry>? _personalHistory;
+  Future<void>? _personalHistoryLoad;
+  int _personalHistoryGeneration = 0;
+
+  /// The duplicates shown when the user chose to import duplicates.
+  Set<int>? _keptDuplicateRows;
 
   static ImportWizardState _initialStateFromRef(Ref ref) {
     final scope = ref.read(householdScopeProvider);
@@ -101,7 +108,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   }
 
   void reset() {
-    _forgetPersonalExisting();
+    _forgetExistingRows();
     state = _initialStateFromScope();
   }
 
@@ -188,12 +195,17 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         table.headers,
         sampleRows: sampleRows,
       );
-      await _loadPersonalExistingIfNeeded();
+      final rows = _parseRows(table, mappingResult.mapping,
+          deletedRowIndices: const {});
+      // The preview opens once the rows are compared against the Space's
+      // rows for the file's dates.
+      final range = _comparisonRangeNeeded(rows, state.targetHouseholdId);
+      if (range != null) await _loadComparisonRows(range);
       if (!mounted) return;
-      final parsedRows = _parseAndDedupe(
-        table,
-        mappingResult.mapping,
-        deletedRowIndices: const {},
+      final parsedRows = _markRows(
+        rows,
+        householdId: state.targetHouseholdId,
+        targetAccountId: state.targetAccountId,
         nonRecurringRowIndices: const {},
       );
 
@@ -206,7 +218,9 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       final nextStep = autoSkip ? ImportStep.preview : ImportStep.mapColumns;
       if (!mounted) return;
 
-      state = state.copyWith(
+      // A new file: no duplicate in it has been shown yet.
+      _keptDuplicateRows = null;
+      _publish(state.copyWith(
         isParsing: false,
         clearParsingStatusMessage: true,
         fileName: file.name,
@@ -220,7 +234,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         selectedSheetIndex: selectedSheetIndex,
         clearDeletedRowIndices: true,
         clearNonRecurringRowIndices: true,
-      );
+      ));
     } catch (e) {
       if (!mounted) return;
       state = state.copyWith(
@@ -760,8 +774,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     }
     final newMapping = current.copyWithField(field, columnIndex);
     final parsedRows = _parseAndDedupe(table, newMapping);
-    state = state.copyWith(
-        table: table, mapping: newMapping, parsedRows: parsedRows);
+    _publish(state.copyWith(
+        table: table, mapping: newMapping, parsedRows: parsedRows));
   }
 
   void toggleSplitDebitCredit(bool value) {
@@ -771,7 +785,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
     final newMapping = current.copyWithSplitDebitCredit(value);
     final parsedRows = _parseAndDedupe(table, newMapping);
-    state = state.copyWith(mapping: newMapping, parsedRows: parsedRows);
+    _publish(state.copyWith(mapping: newMapping, parsedRows: parsedRows));
   }
 
   /// Switch to a different sheet in a multi-sheet Excel file.
@@ -793,7 +807,9 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       nonRecurringRowIndices: const {},
     );
 
-    state = state.copyWith(
+    // Another sheet: no duplicate in it has been shown yet.
+    _keptDuplicateRows = null;
+    _publish(state.copyWith(
       selectedSheetIndex: sheetIndex,
       table: table,
       mapping: mappingResult.mapping,
@@ -801,10 +817,18 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       parsedRows: parsedRows,
       clearDeletedRowIndices: true,
       clearNonRecurringRowIndices: true,
-    );
+    ));
   }
 
   void setSkipDuplicates(bool value) {
+    // Importing duplicates is a choice made on the final marking only.
+    if (!value && state.isCheckingDuplicates) return;
+    _keptDuplicateRows = value
+        ? null
+        : {
+            for (final row in state.parsedRows)
+              if (row.isDuplicate) row.index,
+          };
     state = state.copyWith(skipDuplicates: value);
   }
 
@@ -816,21 +840,21 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         previous == null || previous.isEmpty ? null : previous;
     if (normalized != previousTarget) {
       // A new target reads its existing rows again.
-      _forgetPersonalExisting();
+      _forgetExistingRows();
     }
-    final updatedRows = _inferAndDedupeRows(
+    final updatedRows = _markRows(
       state.parsedRows,
-      _existingExpensesForTarget(normalized),
+      householdId: normalized,
       targetAccountId: null,
     );
-    state = state.copyWith(
+    _publish(state.copyWith(
       targetHouseholdId: normalized,
       targetIsPortfolio: normalized == null ? false : isPortfolio,
       clearTargetHouseholdId: normalized == null,
       clearTargetAccountId: true,
       clearTargetAccountCurrency: true,
       parsedRows: updatedRows,
-    );
+    ));
     if (normalized != null) {
       _prefetchHouseholdExpensesForDedupe(normalized);
     }
@@ -843,19 +867,19 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     final normalized =
         (accountId?.trim().isEmpty ?? true) ? null : accountId!.trim();
     final normalizedCurrency = currency?.trim().toUpperCase();
-    final updatedRows = _inferAndDedupeRows(
+    final updatedRows = _markRows(
       state.parsedRows,
-      _existingExpensesForTarget(state.targetHouseholdId),
+      householdId: state.targetHouseholdId,
       targetAccountId: normalized,
     );
-    state = state.copyWith(
+    _publish(state.copyWith(
       targetAccountId: normalized,
       targetAccountCurrency: normalizedCurrency,
       clearTargetAccountId: normalized == null,
       clearTargetAccountCurrency:
           normalized == null || normalizedCurrency == null,
       parsedRows: updatedRows,
-    );
+    ));
     final householdId = state.targetHouseholdId;
     if (householdId != null && householdId.isNotEmpty) {
       _prefetchHouseholdExpensesForDedupe(householdId);
@@ -922,7 +946,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
   void resetAfterImport() {
     // The import added rows; the next file must be compared against them.
-    _forgetPersonalExisting();
+    _forgetExistingRows();
     state = _initialStateForTarget(
       householdId: state.targetHouseholdId,
       isPortfolio: state.targetIsPortfolio,
@@ -939,9 +963,9 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       updated = updated.copyWith(merchantAutoResolutionBlocked: false);
     }
     rows[pos] = applyImportDefaults(updated, _fallbackImportCurrency());
-    final deduped = _inferAndDedupeRows(
+    final deduped = _markRows(
       rows,
-      _existingExpensesForTarget(state.targetHouseholdId),
+      householdId: state.targetHouseholdId,
       targetAccountId: state.targetAccountId,
     );
     final table = state.table;
@@ -960,21 +984,21 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
             ),
           )
         : table;
-    state = state.copyWith(table: updatedTable, parsedRows: deduped);
+    _publish(state.copyWith(table: updatedTable, parsedRows: deduped));
   }
 
   void deleteParsedRow(int index) {
     final rows = [...state.parsedRows];
     if (!rows.any((r) => r.index == index)) return;
     final updatedRows = rows.where((r) => r.index != index).toList();
-    final deduped = _inferAndDedupeRows(
+    final deduped = _markRows(
       updatedRows,
-      _existingExpensesForTarget(state.targetHouseholdId),
+      householdId: state.targetHouseholdId,
       targetAccountId: state.targetAccountId,
     );
 
     final deleted = {...state.deletedRowIndices, index};
-    state = state.copyWith(parsedRows: deduped, deletedRowIndices: deleted);
+    _publish(state.copyWith(parsedRows: deduped, deletedRowIndices: deleted));
   }
 
   void releaseRecurringSeries(int rowIndex) {
@@ -1005,15 +1029,15 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       ...state.nonRecurringRowIndices,
       ...releasedIndices,
     };
-    state = state.copyWith(
+    _publish(state.copyWith(
       nonRecurringRowIndices: nonRecurringRowIndices,
-      parsedRows: _inferAndDedupeRows(
+      parsedRows: _markRows(
         state.parsedRows,
-        _existingExpensesForTarget(state.targetHouseholdId),
+        householdId: state.targetHouseholdId,
         targetAccountId: state.targetAccountId,
         nonRecurringRowIndices: nonRecurringRowIndices,
       ),
-    );
+    ));
   }
 
   /// Apply a new category to all parsed rows that currently have [fromCategory].
@@ -1044,12 +1068,12 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
     if (changedCount == 0) return;
 
-    final deduped = _inferAndDedupeRows(
+    final deduped = _markRows(
       rows,
-      _existingExpensesForTarget(state.targetHouseholdId),
+      householdId: state.targetHouseholdId,
       targetAccountId: state.targetAccountId,
     );
-    state = state.copyWith(parsedRows: deduped);
+    _publish(state.copyWith(parsedRows: deduped));
   }
 
   Future<void> importRows() async {
@@ -1066,6 +1090,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       return;
     }
 
+    // What the preview showed when the user confirmed.
+    final shownRows = state.parsedRows;
     state = state.copyWith(
       isImporting: true,
       importedCount: 0,
@@ -1074,9 +1100,9 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       clearErrorMessage: true,
     );
 
-    // Duplicates must be marked against every existing row before any row
-    // is sent.
-    await _loadPersonalExistingIfNeeded();
+    // No row is sent before its duplicate check is final and, in the
+    // Personal Space, before recurring series are inferred from its history.
+    await _settleExistingRows();
     if (!mounted) return;
 
     final filterState = _ref.read(homeFilterProvider);
@@ -1088,7 +1114,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     final selectedAccountId = state.targetAccountId?.trim();
     final selectedAccountCurrency = state.targetAccountCurrency;
 
-    final plan = prepareImportTransactions(state.parsedRows,
+    final plan = prepareImportTransactions(_rowsToImport(shownRows),
         skipDuplicates: state.skipDuplicates,
         defaultCurrency: defaultCurrency,
         selectedAccountId: selectedAccountId,
@@ -1195,155 +1221,296 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     );
   }
 
+  List<ImportParsedRow> _parseRows(ImportTable table, ImportMapping mapping,
+      {Set<int>? deletedRowIndices}) {
+    return parseImportTableRows(table, mapping,
+        defaultCurrency: _fallbackImportCurrency(),
+        deletedRowIndices: deletedRowIndices ?? state.deletedRowIndices);
+  }
+
   List<ImportParsedRow> _parseAndDedupe(
       ImportTable table, ImportMapping mapping,
       {Set<int>? deletedRowIndices, Set<int>? nonRecurringRowIndices}) {
-    return parseImportRows(table, mapping,
-        defaultCurrency: _fallbackImportCurrency(),
-        existing: _existingExpensesForTarget(state.targetHouseholdId),
-        targetAccountId: state.targetAccountId,
-        deletedRowIndices: deletedRowIndices ?? state.deletedRowIndices,
-        nonRecurringRowIndices:
-            nonRecurringRowIndices ?? state.nonRecurringRowIndices);
+    return _markRows(
+      _parseRows(table, mapping, deletedRowIndices: deletedRowIndices),
+      householdId: state.targetHouseholdId,
+      targetAccountId: state.targetAccountId,
+      nonRecurringRowIndices: nonRecurringRowIndices,
+    );
   }
 
-  List<ImportParsedRow> _inferAndDedupeRows(
-    List<ImportParsedRow> rows,
-    List<ExpenseEntry> existingExpenses, {
-    String? targetAccountId,
+  /// Marks duplicates against the rows known for the target Space and, once
+  /// the history recurring series come from is known, infers those series.
+  List<ImportParsedRow> _markRows(
+    List<ImportParsedRow> rows, {
+    required String? householdId,
+    required String? targetAccountId,
     Set<int>? nonRecurringRowIndices,
   }) {
-    return inferAndDedupeImportRows(rows, existingExpenses,
+    final target = _normalizedHouseholdId(householdId);
+    final duplicateCandidates = _duplicateCandidatesFor(target);
+    final history = _recurringHistoryFor(target);
+    if (history == null) {
+      // Recurring series wait for the Personal Space history. Duplicates
+      // do not need it.
+      return markDuplicates(rows, duplicateCandidates,
+          targetAccountId: targetAccountId);
+    }
+    return inferAndDedupeImportRows(rows, history,
+        duplicateCandidates: duplicateCandidates,
         targetAccountId: targetAccountId,
         nonRecurringRowIndices:
             nonRecurringRowIndices ?? state.nonRecurringRowIndices);
   }
 
-  List<ExpenseEntry> _existingExpensesForTarget(String? householdId) {
-    if (householdId != null && householdId.isNotEmpty) {
-      final cached = _ref
-          .read(
-            cachedHouseholdExpensesProvider(
-              HouseholdExpensesParams(householdId: householdId),
-            ),
-          )
-          .valueOrNull;
-      if (cached != null && cached.isNotEmpty) {
-        return cached;
-      }
+  /// Publishes [next]. Until its rows are compared against the Space's rows
+  /// for their dates it is marked as checking and that read runs; after
+  /// that, the Personal Space history is read for recurring series.
+  void _publish(ImportWizardState next) {
+    final range =
+        _comparisonRangeNeeded(next.parsedRows, next.targetHouseholdId);
+    state = _honourDuplicateChoice(
+      next.copyWith(isCheckingDuplicates: range != null),
+    );
+    if (range != null) {
+      unawaited(_loadComparisonRows(range).then((loaded) {
+        if (loaded && mounted) _remarkRows();
+      }));
+    } else if (_targetIsPersonal &&
+        state.parsedRows.isNotEmpty &&
+        _personalHistory == null) {
+      unawaited(_loadPersonalHistory());
     }
+  }
 
-    // Rows this device wrote that SQLite may not hold yet.
-    final pending = _ref.read(analyticsProvider).pendingExpenses;
-    if (householdId == null || householdId.isEmpty) {
-      final personalPending = pending
-          .where(
-            (expense) =>
-                expense.householdId == null ||
-                (expense.householdId?.isEmpty ?? false),
-          )
-          .toList();
-      final stored = _personalExisting;
-      if (stored == null) {
-        // Not read yet: the rows are marked again when the read finishes.
-        unawaited(_loadPersonalExisting());
-        return personalPending;
-      }
-      if (personalPending.isEmpty) return stored;
-      final pendingIds = {for (final expense in personalPending) expense.id};
-      return [
-        ...personalPending,
-        for (final expense in stored)
-          if (!pendingIds.contains(expense.id)) expense,
-      ];
+  void _remarkRows() {
+    _publish(state.copyWith(
+      parsedRows: _markRows(
+        state.parsedRows,
+        householdId: state.targetHouseholdId,
+        targetAccountId: state.targetAccountId,
+      ),
+    ));
+  }
+
+  /// Duplicates are imported only by a choice made on the marking the user
+  /// saw. When a row not shown as a duplicate at that choice becomes one,
+  /// duplicates are skipped again until the user chooses again.
+  ImportWizardState _honourDuplicateChoice(ImportWizardState next) {
+    if (next.skipDuplicates) return next;
+    final kept = _keptDuplicateRows ?? const <int>{};
+    final hasUnseenDuplicate = next.parsedRows
+        .any((row) => row.isDuplicate && !kept.contains(row.index));
+    if (!hasUnseenDuplicate) return next;
+    _keptDuplicateRows = null;
+    return next.copyWith(skipDuplicates: true);
+  }
+
+  /// Waits until the duplicate marking is final and, in the Personal Space,
+  /// until recurring series are inferred from its history.
+  Future<void> _settleExistingRows() async {
+    var range =
+        _comparisonRangeNeeded(state.parsedRows, state.targetHouseholdId);
+    while (range != null) {
+      if (await _loadComparisonRows(range) && mounted) _remarkRows();
+      if (!mounted) return;
+      range = _comparisonRangeNeeded(state.parsedRows, state.targetHouseholdId);
     }
-    return pending
-        .where((expense) => expense.householdId == householdId)
+    if (_targetIsPersonal) await _loadPersonalHistory();
+  }
+
+  /// The rows marked once more against the rows read. A row the preview
+  /// showed as a duplicate stays one. A duplicate the preview did not show
+  /// is left out: only a duplicate the user saw can be imported.
+  List<ImportParsedRow> _rowsToImport(List<ImportParsedRow> shownRows) {
+    final shownDuplicates = {
+      for (final row in shownRows)
+        if (row.isDuplicate) row.index: row.duplicateReason,
+    };
+    final marked = markDuplicates(
+      state.parsedRows,
+      _duplicateCandidatesFor(_normalizedHouseholdId(state.targetHouseholdId)),
+      targetAccountId: state.targetAccountId,
+    );
+    final rows = <ImportParsedRow>[];
+    for (final row in marked) {
+      final shownReason = shownDuplicates[row.index];
+      if (shownReason == null) {
+        if (!row.isDuplicate) rows.add(row);
+      } else if (row.isDuplicate) {
+        rows.add(row);
+      } else {
+        rows.add(row.copyWith(isDuplicate: true, duplicateReason: shownReason));
+      }
+    }
+    return rows;
+  }
+
+  /// Every row known so far that an imported row can duplicate: this
+  /// device's pending rows, the rows read for the file's dates and, in a
+  /// shared Space, the rows its transaction list holds.
+  List<ExpenseEntry> _duplicateCandidatesFor(String? householdId) {
+    final loaded = _comparisonRows;
+    final stored = loaded != null && loaded.range.householdId == householdId
+        ? loaded.rows
+        : const <ExpenseEntry>[];
+    final known = _preferById(_pendingRowsFor(householdId), stored);
+    if (householdId == null) return known;
+    return _preferById(known, _cachedHouseholdRows(householdId) ?? const []);
+  }
+
+  /// The rows recurring series are inferred from: a shared Space's
+  /// transaction list (or, while it is empty, its pending rows), or the
+  /// Personal Space history. Null until that history is read.
+  List<ExpenseEntry>? _recurringHistoryFor(String? householdId) {
+    if (householdId != null) {
+      final cached = _cachedHouseholdRows(householdId);
+      if (cached != null && cached.isNotEmpty) return cached;
+      return _pendingRowsFor(householdId);
+    }
+    final history = _personalHistory;
+    if (history == null) return null;
+    return _preferById(_pendingRowsFor(null), history);
+  }
+
+  /// Rows this device wrote that SQLite may not hold yet.
+  List<ExpenseEntry> _pendingRowsFor(String? householdId) {
+    return _ref
+        .read(analyticsProvider)
+        .pendingExpenses
+        .where(
+          (expense) => householdId == null
+              ? (expense.householdId?.isEmpty ?? true)
+              : expense.householdId == householdId,
+        )
         .toList();
+  }
+
+  List<ExpenseEntry>? _cachedHouseholdRows(String householdId) {
+    return _ref
+        .read(
+          cachedHouseholdExpensesProvider(
+            HouseholdExpensesParams(householdId: householdId),
+          ),
+        )
+        .valueOrNull;
+  }
+
+  static List<ExpenseEntry> _preferById(
+    List<ExpenseEntry> preferred,
+    List<ExpenseEntry> others,
+  ) {
+    if (preferred.isEmpty) return others;
+    final ids = {for (final expense in preferred) expense.id};
+    return [
+      ...preferred,
+      for (final expense in others)
+        if (!ids.contains(expense.id)) expense,
+    ];
+  }
+
+  static String? _normalizedHouseholdId(String? householdId) {
+    final trimmed = householdId?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
 
   bool get _targetIsPersonal => state.targetHouseholdId?.isEmpty ?? true;
 
-  Future<void> _loadPersonalExistingIfNeeded() async {
-    if (_targetIsPersonal && _personalExisting == null) {
-      await _loadPersonalExisting();
+  /// The dates the rows still have to be compared over, or null when the
+  /// rows read so far cover them. The duplicate key includes the date, so
+  /// only the Space's rows dated from the rows' first to last date can match.
+  _DuplicateRange? _comparisonRangeNeeded(
+    List<ImportParsedRow> rows,
+    String? householdId,
+  ) {
+    DateTime? first;
+    DateTime? last;
+    for (final row in rows) {
+      final date = row.date;
+      if (date == null) continue;
+      final day = DateTime(date.year, date.month, date.day);
+      if (first == null || day.isBefore(first)) first = day;
+      if (last == null || day.isAfter(last)) last = day;
     }
+    if (first == null || last == null) return null;
+    final needed = (
+      householdId: _normalizedHouseholdId(householdId),
+      first: first,
+      last: last,
+    );
+    final loaded = _comparisonRows?.range;
+    final isCovered = loaded != null &&
+        loaded.householdId == needed.householdId &&
+        !needed.first.isBefore(loaded.first) &&
+        !needed.last.isAfter(loaded.last);
+    return isCovered ? null : needed;
   }
 
-  void _forgetPersonalExisting() {
-    _personalExistingGeneration++;
-    _personalExisting = null;
-    _personalExistingLoad = null;
-  }
-
-  /// Reads every Personal Space transaction from SQLite, then marks the
-  /// parsed rows again. This is the one full read of the history left in the
-  /// app, and it only happens while the import wizard is open.
-  Future<void> _loadPersonalExisting() {
-    return _personalExistingLoad ??= () async {
-      final generation = _personalExistingGeneration;
+  /// Reads the Space's rows dated within [range] from SQLite. True when they
+  /// are now the rows duplicates are marked against; false when a newer read
+  /// or a new target replaced this one.
+  Future<bool> _loadComparisonRows(_DuplicateRange range) {
+    final current = _comparisonLoad;
+    if (current != null && current.range == range) return current.done;
+    final load = _ComparisonLoad(range);
+    _comparisonLoad = load;
+    return load.done = () async {
       var rows = const <ExpenseEntry>[];
       try {
         final userId = _ref.read(authProvider).uid;
         if (userId.isNotEmpty) {
-          final database = await _ref.read(localDatabaseProvider.future);
-          rows = await _readPersonalTransactions(
-            database,
-            userId,
-            isCurrent: () =>
-                mounted && generation == _personalExistingGeneration,
-          );
+          rows = await _ref.read(importExistingRowsProvider).datedBetween(
+                userId: userId,
+                householdId: range.householdId,
+                first: range.first,
+                last: range.last,
+              );
         }
       } catch (_) {
         // SQLite is unavailable: only the pending rows are known.
         rows = const <ExpenseEntry>[];
       }
-      if (!mounted || generation != _personalExistingGeneration) return;
-      _personalExisting = rows;
-      if (_targetIsPersonal && state.parsedRows.isNotEmpty) {
-        state = state.copyWith(
-          parsedRows: _inferAndDedupeRows(
-            state.parsedRows,
-            _existingExpensesForTarget(null),
-            targetAccountId: state.targetAccountId,
-          ),
-        );
-      }
+      if (!mounted || !identical(_comparisonLoad, load)) return false;
+      _comparisonLoad = null;
+      _comparisonRows = (range: range, rows: rows);
+      return true;
     }();
   }
 
-  /// Posted Personal Space rows, newest first: no recurring templates (the
-  /// feed leaves them out), no split rows and no transfers. The same set the
-  /// analytics state used to hold.
-  Future<List<ExpenseEntry>> _readPersonalTransactions(
-    MonekoDatabase database,
-    String userId, {
-    required bool Function() isCurrent,
-  }) async {
-    final query = LocalTransactionsFeedQuery(
-      userId: userId,
-      householdId: null,
-      pageSize: _existingRowsPageSize,
-    );
-    final items = <ExpenseEntry>[];
-    LocalTransactionFeedCursor? cursor;
-    while (isCurrent()) {
-      final page = await database.getTransactionsFeedPage(
-        query.copyWith(cursor: cursor),
-      );
-      items.addAll(
-        page.items.where(
-          (entry) =>
-              !entry.id.startsWith('transfer:') &&
-              entry.splitGroupId?.trim().isNotEmpty != true,
-        ),
-      );
-      if (!page.hasMore || page.items.isEmpty) break;
-      cursor = page.nextCursor;
-      // SQLite reads run on this isolate. Give the frame a turn per page.
-      await Future<void>.delayed(Duration.zero);
-    }
-    return items;
+  void _forgetExistingRows() {
+    _comparisonRows = null;
+    _comparisonLoad = null;
+    _personalHistoryGeneration++;
+    _personalHistory = null;
+    _personalHistoryLoad = null;
+    _keptDuplicateRows = null;
+  }
+
+  /// Reads the Personal Space history from SQLite, then marks the rows again
+  /// with their recurring series. This is the one full read of the history
+  /// left in the app. It only runs while the import wizard has rows, after
+  /// their duplicate check.
+  Future<void> _loadPersonalHistory() {
+    return _personalHistoryLoad ??= () async {
+      final generation = _personalHistoryGeneration;
+      var rows = const <ExpenseEntry>[];
+      try {
+        final userId = _ref.read(authProvider).uid;
+        if (userId.isNotEmpty) {
+          rows = await _ref.read(importExistingRowsProvider).personalHistory(
+                userId: userId,
+                isCurrent: () =>
+                    mounted && generation == _personalHistoryGeneration,
+              );
+        }
+      } catch (_) {
+        // SQLite is unavailable: only the pending rows are known.
+        rows = const <ExpenseEntry>[];
+      }
+      if (!mounted || generation != _personalHistoryGeneration) return;
+      _personalHistory = rows;
+      if (_targetIsPersonal && state.parsedRows.isNotEmpty) _remarkRows();
+    }();
   }
 
   void _prefetchHouseholdExpensesForDedupe(String householdId) {
@@ -1354,15 +1521,9 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
           HouseholdExpensesParams(householdId: householdId),
         ).future,
       )
-          .then((expenses) {
-        if (state.targetHouseholdId != householdId) return;
-        state = state.copyWith(
-          parsedRows: _inferAndDedupeRows(
-            state.parsedRows,
-            expenses,
-            targetAccountId: state.targetAccountId,
-          ),
-        );
+          .then((_) {
+        if (!mounted || state.targetHouseholdId != householdId) return;
+        _remarkRows();
       }).catchError((_) {}),
     );
   }
@@ -1397,6 +1558,20 @@ class _ImportBackendException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// A Space and the first and last dates of the rows compared against it.
+typedef _DuplicateRange = ({
+  String? householdId,
+  DateTime first,
+  DateTime last,
+});
+
+class _ComparisonLoad {
+  _ComparisonLoad(this.range);
+
+  final _DuplicateRange range;
+  late final Future<bool> done;
 }
 
 /// Top-level function so [compute] can dispatch it to an isolate.

@@ -15,6 +15,7 @@ import 'package:moneko/features/wallets/presentation/widgets/create_edit_wallet_
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
+import 'package:moneko/features/import/presentation/import_l10n.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
 import 'package:moneko/features/import/presentation/widgets/import_category_apply_helper.dart';
@@ -54,7 +55,10 @@ class PreviewStep extends ConsumerWidget {
           row.recurringSeriesKey == null ||
           row.isRecurringSeriesAnchor;
     }).length;
-    final canImport = importableRows > 0 && !state.isImporting;
+    // Nothing imports until every row is compared against the Space's rows.
+    final canImport = importableRows > 0 &&
+        !state.isImporting &&
+        !state.isCheckingDuplicates;
 
     final rowsToDisplay = state.parsedRows;
     final recurringSeriesCounts = <int, int>{};
@@ -135,6 +139,9 @@ class PreviewStep extends ConsumerWidget {
                 row: row,
                 isFirst: isFirst,
                 isLast: isLast,
+                isAwaitingDuplicateCheck: state.isCheckingDuplicates &&
+                    row.isValid &&
+                    !row.isDuplicate,
                 onTap: state.isImporting
                     ? null
                     : () => _openEditRowSheet(context, ref, row),
@@ -177,7 +184,9 @@ class PreviewStep extends ConsumerWidget {
                     child: Text(
                       state.isImporting
                           ? context.l10n.importing
-                          : '${context.l10n.importConfirm} ($importableRows)',
+                          : state.isCheckingDuplicates
+                              ? context.l10n.importCheckingDuplicates
+                              : '${context.l10n.importConfirm} ($importableRows)',
                     ),
                   ),
                 ),
@@ -212,7 +221,9 @@ class PreviewStep extends ConsumerWidget {
           leftLabel: context.l10n.errors,
           leftValue: '${state.errorRows}',
           rightLabel: context.l10n.duplicates,
-          rightValue: '${state.duplicateRows}',
+          // Not a count yet while the rows are being compared.
+          rightValue:
+              state.isCheckingDuplicates ? '…' : '${state.duplicateRows}',
         ),
       ],
     );
@@ -680,7 +691,10 @@ class PreviewStep extends ConsumerWidget {
               title: context.l10n.skipDuplicates,
               trailing: AdaptiveSwitch(
                 value: state.skipDuplicates,
-                onChanged: (value) => notifier.setSkipDuplicates(value),
+                // Chosen on the final duplicate marking only.
+                onChanged: state.isCheckingDuplicates
+                    ? null
+                    : (value) => notifier.setSkipDuplicates(value),
               ),
             ),
           ],
@@ -908,6 +922,7 @@ class TransactionPreviewTile extends StatelessWidget {
     required this.isFirst,
     required this.isLast,
     required this.onTap,
+    this.isAwaitingDuplicateCheck = false,
     this.showReleaseAction = false,
     this.recurringSeriesCount = 0,
     this.onReleaseSeries,
@@ -917,6 +932,9 @@ class TransactionPreviewTile extends StatelessWidget {
   final bool isFirst;
   final bool isLast;
   final VoidCallback? onTap;
+
+  /// Not yet compared against the Space's rows: shown dimmed, not as new.
+  final bool isAwaitingDuplicateCheck;
   final bool showReleaseAction;
   final int recurringSeriesCount;
   final VoidCallback? onReleaseSeries;
@@ -958,36 +976,43 @@ class TransactionPreviewTile extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 0),
-            child: TransactionListTile(
-              category: row.category ?? 'uncategorized',
-              title: row.merchant?.isNotEmpty == true
-                  ? row.merchant!
-                  : row.description?.isNotEmpty == true
-                      ? row.description!
-                      : localizedCategory,
-              date: row.date,
-              amount: amount,
-              currency: row.currency ?? 'USD',
-              isIncome: isIncome,
-              onTap: onTap,
-              dense: true,
-              merchantName: row.merchant,
-              showRecurringChip: row.isRecurring,
-              trailingWidget: isError
-                  ? StatusBadge(
-                      label: _issueLabel(row),
-                      color: scheme.errorAccent,
-                      backgroundColor: scheme.errorSurface,
-                    )
-                  : isDuplicate
-                      ? StatusBadge(
-                          label: _duplicateLabel(row),
-                          color: scheme.warning,
-                          backgroundColor: scheme.warningSurface,
-                        )
-                      : null,
+          AnimatedOpacity(
+            opacity: isAwaitingDuplicateCheck ? 0.5 : 1,
+            duration: MediaQuery.of(context).disableAnimations
+                ? Duration.zero
+                : const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 0),
+              child: TransactionListTile(
+                category: row.category ?? 'uncategorized',
+                title: row.merchant?.isNotEmpty == true
+                    ? row.merchant!
+                    : row.description?.isNotEmpty == true
+                        ? row.description!
+                        : localizedCategory,
+                date: row.date,
+                amount: amount,
+                currency: row.currency ?? 'USD',
+                isIncome: isIncome,
+                onTap: onTap,
+                dense: true,
+                merchantName: row.merchant,
+                showRecurringChip: row.isRecurring,
+                trailingWidget: isError
+                    ? StatusBadge(
+                        label: _issueLabel(row),
+                        color: scheme.errorAccent,
+                        backgroundColor: scheme.errorSurface,
+                      )
+                    : isDuplicate
+                        ? StatusBadge(
+                            label: _duplicateLabel(row),
+                            color: scheme.warning,
+                            backgroundColor: scheme.warningSurface,
+                          )
+                        : null,
+              ),
             ),
           ),
           AnimatedSize(

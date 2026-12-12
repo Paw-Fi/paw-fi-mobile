@@ -16,6 +16,11 @@ class ImportWizardState {
   final MappingResult? mappingResult;
 
   final List<ImportParsedRow> parsedRows;
+
+  /// True while the rows are compared against the target Space's rows for
+  /// their dates. Until then no row is confirmed as new and nothing imports.
+  final bool isCheckingDuplicates;
+
   final bool skipDuplicates;
   final bool isParsing;
   final String? parsingStatusMessage;
@@ -47,6 +52,7 @@ class ImportWizardState {
     this.mapping,
     this.mappingResult,
     this.parsedRows = const [],
+    this.isCheckingDuplicates = false,
     this.skipDuplicates = true,
     this.isParsing = false,
     this.parsingStatusMessage,
@@ -74,6 +80,7 @@ class ImportWizardState {
     MappingResult? mappingResult,
     bool clearMappingResult = false,
     List<ImportParsedRow>? parsedRows,
+    bool? isCheckingDuplicates,
     bool? skipDuplicates,
     bool? isParsing,
     String? parsingStatusMessage,
@@ -108,6 +115,7 @@ class ImportWizardState {
       mappingResult:
           clearMappingResult ? null : (mappingResult ?? this.mappingResult),
       parsedRows: parsedRows ?? this.parsedRows,
+      isCheckingDuplicates: isCheckingDuplicates ?? this.isCheckingDuplicates,
       skipDuplicates: skipDuplicates ?? this.skipDuplicates,
       isParsing: isParsing ?? this.isParsing,
       parsingStatusMessage: clearParsingStatusMessage

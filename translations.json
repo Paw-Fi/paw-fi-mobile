@@ -678,5 +678,22 @@
     "zh": "包含按估算汇率换算的金额",
     "zh_TW": "包含依估算匯率換算的金額",
     "vi": "Bao gồm các khoản quy đổi tiền tệ ước tính"
+  },
+  "importCheckingDuplicates": {
+    "en": "Checking for duplicates…",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }
