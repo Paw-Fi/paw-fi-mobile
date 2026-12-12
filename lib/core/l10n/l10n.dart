@@ -360,6 +360,15 @@ extension HouseholdGroupInviteL10nX on AppLocalizations {
       'Admins can add expenses, view balances, and manage space settings and members.\n\nMembers can only add expenses and view balances.';
   String get inviteNeverExpires => 'Never expires';
   String get shareInviteLink => 'Share link';
+  String get showInvitationQr => 'Show QR code';
+  String get invitationQrCode => 'Invitation QR code';
+  String get invitationQrScanHint =>
+      'Scan with your camera to open the invite.';
+  String get shareInvitationQr => 'Share QR image';
+  String get downloadInvitationQr => 'Download QR image';
+  String get invitationQrSaved => 'QR image saved';
+  String get invitationQrExportFailed =>
+      'Could not export the QR image. Please try again.';
 }
 
 /// English fallback until these translation-catalog entries are exported.

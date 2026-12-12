@@ -12,6 +12,7 @@ import 'package:moneko/features/auth/auth.dart';
 import '../../domain/entities/household.dart';
 import '../providers/household_providers.dart';
 import '../widgets/household_invite_composer.dart';
+import '../widgets/household_invite_qr_sheet.dart';
 import '../utils/invite_link_utils.dart';
 import '../utils/household_member_permissions.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -34,6 +35,7 @@ class HouseholdInvitesPage extends ConsumerStatefulWidget {
 
 class _HouseholdInvitesPageState extends ConsumerState<HouseholdInvitesPage> {
   List<HouseholdInvite> _invites = [];
+  String? _invitesActorId;
   bool _isLoading = false;
 
   @override
@@ -45,10 +47,13 @@ class _HouseholdInvitesPageState extends ConsumerState<HouseholdInvitesPage> {
   Future<void> _loadInvites() async {
     setState(() => _isLoading = true);
     try {
+      final userId = ref.read(currentUserIdProvider);
       final repository = ref.read(householdRepositoryProvider);
       final invites = await repository.getHouseholdInvites(widget.householdId);
+      if (!mounted) return;
       setState(() {
         _invites = invites;
+        _invitesActorId = userId;
         _isLoading = false;
       });
     } catch (e) {
@@ -146,6 +151,21 @@ class _HouseholdInvitesPageState extends ConsumerState<HouseholdInvitesPage> {
                         .map((invite) => _InviteCard(
                               invite: invite,
                               onCopy: () => _copyInviteLink(invite),
+                              onShowQr: currentUserId == null ||
+                                      currentUserId != _invitesActorId
+                                  ? null
+                                  : () {
+                                      if (ref.read(currentUserIdProvider) !=
+                                          currentUserId) {
+                                        return;
+                                      }
+                                      showHouseholdInviteQr(
+                                        context,
+                                        url: buildInviteLink(invite.token),
+                                        userId: currentUserId,
+                                        expiresAt: invite.expiresAt,
+                                      );
+                                    },
                               onRevoke: canRevokeHouseholdInvite(
                                 canManageMembers: canManageMembers,
                                 invite: invite,
@@ -249,11 +269,13 @@ class _HouseholdInvitesPageState extends ConsumerState<HouseholdInvitesPage> {
 class _InviteCard extends StatelessWidget {
   final HouseholdInvite invite;
   final VoidCallback? onCopy;
+  final VoidCallback? onShowQr;
   final VoidCallback? onRevoke;
 
   const _InviteCard({
     required this.invite,
     this.onCopy,
+    this.onShowQr,
     this.onRevoke,
   });
 
@@ -286,6 +308,15 @@ class _InviteCard extends StatelessWidget {
                   ),
                 ),
                 _StatusBadge(status: invite.status, isExpired: isExpired),
+                if (isPending && !isExpired && onShowQr != null)
+                  IconButton(
+                    onPressed: onShowQr,
+                    tooltip: context.l10n.showInvitationQr,
+                    style: IconButton.styleFrom(
+                        minimumSize: const Size.square(48),
+                        foregroundColor: colorScheme.primary),
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 22),
+                  ),
               ],
             ),
             if (invite.personalMessage != null) ...[

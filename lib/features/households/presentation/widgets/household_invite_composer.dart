@@ -15,6 +15,7 @@ import 'package:moneko/shared/widgets/moneko_text_form_field.dart';
 import '../../domain/entities/household.dart';
 import '../providers/household_invite_composer_provider.dart';
 import 'household_invite_links.dart';
+import 'household_invite_qr_sheet.dart';
 
 Future<void> showHouseholdInviteComposer(
   BuildContext context, {
@@ -311,6 +312,20 @@ class HouseholdInviteComposer extends ConsumerWidget {
                             }
                           },
                           child: Text(context.l10n.shareInviteLink),
+                        ),
+                        const SizedBox(height: 12),
+                        PrimaryAdaptiveButton.outlined(
+                          compact: true,
+                          onPressed: () {
+                            if (ref.read(currentUserIdProvider) != userId) {
+                              return;
+                            }
+                            showHouseholdInviteQr(context,
+                                url: link, userId: userId);
+                          },
+                          prefixIcon:
+                              const Icon(Icons.qr_code_2_rounded, size: 20),
+                          child: Text(context.l10n.showInvitationQr),
                         ),
                       ]),
           ),
