@@ -373,11 +373,16 @@ PocketsScopeParams _scopeParamsFor(WidgetRef ref, ExpenseEntry expense) {
             householdScope.activeAccountHouseholdId == householdId
       ? PocketsScopeType.portfolio
       : PocketsScopeType.household;
-  // Pockets of the selected budget currencies and of the expense's own
-  // currency: an explicit inclusion can sit in a Pocket of another currency.
+  // Pockets of the Home budget currencies (the selection, or the Home
+  // currency without one) and of the expense's own currency: an explicit
+  // inclusion can sit in a Pocket of another currency.
   final expenseCurrency = (expense.currency ?? '').trim().toUpperCase();
+  final homeCurrencies =
+      ref.watch(homeFilterProvider).normalizedSelectedCurrencies ??
+      [ref.watch(selectedHomeCurrencyCodeProvider).trim().toUpperCase()];
   final currencies = <String>{
-    ...?ref.watch(homeFilterProvider).normalizedSelectedCurrencies,
+    for (final currency in homeCurrencies)
+      if (currency.isNotEmpty) currency,
     if (expenseCurrency.isNotEmpty) expenseCurrency,
   }.toList()..sort();
   return PocketsScopeParams(

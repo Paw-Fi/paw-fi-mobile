@@ -550,4 +550,143 @@ void main() {
       expect(restored.membershipPolicies.single.isPending, isTrue);
     });
   });
+
+  group('membership policy changes (review follow-up)', () {
+    PocketEnvelope pocket(
+      String id, {
+      double spent = 0,
+      int? serverCents,
+      String mode = 'legacy',
+    }) => PocketEnvelope(
+      id: id,
+      name: id,
+      budgetAmountCents: 10000,
+      spent: spent,
+      currency: 'EUR',
+      rolloverGroupId: 'lineage-$id',
+      lastUpdated: month,
+      serverSpentCents: serverCents ?? (spent * 100).round(),
+      calculationMode: mode,
+    );
+    const explicitE1 = PocketMembershipPolicy(
+      expenseId: 'e1',
+      isExplicitOnly: true,
+    );
+    const restoreE1 = PocketMembershipPolicy(
+      expenseId: 'e1',
+      isExplicitOnly: false,
+      isPending: true,
+    );
+
+    test('a pending restore counts the expense by category at once', () {
+      int spend(List<PocketMembershipPolicy> local) => resolveV2PocketSpend(
+        envelopeRow: const {
+          'rollover_group_id': 'lineage-food',
+          'currency': 'EUR',
+          'spent_cents': 2000,
+        },
+        categories: const {'food'},
+        nativeExpenses: [expense('e1', 1500, category: 'food')],
+        pendingLocalExpenseIds: const {},
+        assignments: PocketAssignmentIndex.from(const [], policies: local),
+        serverAssignments: PocketAssignmentIndex.from(
+          const [],
+          policies: const [explicitE1],
+        ),
+        rates: const {'EUR': 1.0},
+        deltaOnly: true,
+      );
+      expect(spend(const [explicitE1]), 2000);
+      expect(spend(const [explicitE1, restoreE1]), 3500);
+    });
+
+    test('promotion leaves a locally legacy Pocket to the local feed', () {
+      // The feed recomputation already counted a pending edit (25.00); the
+      // server value (20.00) predates it.
+      final state = PocketsState.initial().copyWith(
+        isLoading: false,
+        periodMonth: month,
+        currency: 'EUR',
+        saved: [
+          pocket('food', spent: 25, serverCents: 2000),
+          pocket('holiday', serverCents: 0),
+        ],
+        envelopeCategories: const {
+          'food': ['food'],
+          'holiday': [],
+        },
+      );
+      final updated = applyLocalV2PocketSpend(
+        state: state,
+        expenses: [expense('optimistic_new', 1200, category: 'food')],
+        pendingAssignments: [
+          include('optimistic_new', pocketId: 'lineage-holiday'),
+        ],
+        pendingPolicies: [
+          PocketMembershipPolicy(
+            expenseId: 'optimistic_new',
+            isExplicitOnly: true,
+            isPending: true,
+            date: DateTime(2026, 12, 10),
+          ),
+        ],
+        promoteEveryPocket: true,
+        rates: const {'EUR': 1.0},
+      );
+      final spent = {for (final p in updated.saved) p.id: p.spent};
+      expect(spent, {'food': 25, 'holiday': 12});
+    });
+
+    test('a settling restore holds only the Pockets its expense can join', () {
+      final state = PocketsState.initial().copyWith(
+        isLoading: false,
+        periodMonth: month,
+        currency: 'EUR',
+        saved: [
+          pocket('food', spent: 20, mode: 'v2'),
+          pocket('travel', spent: 10, mode: 'v2'),
+        ],
+        envelopeCategories: const {
+          'food': ['food'],
+          'travel': ['travel'],
+        },
+        // The restore just left the outbox; the next read confirms it.
+        membershipPolicies: const [explicitE1, restoreE1],
+      );
+      final updated = applyLocalV2PocketSpend(
+        state: state,
+        expenses: [
+          expense('e1', 1500, category: 'food'),
+          expense('optimistic_trip', 1000, category: 'travel'),
+        ],
+        pendingAssignments: const [],
+        promoteEveryPocket: true,
+        rates: const {'EUR': 1.0},
+      );
+      final spent = {for (final p in updated.saved) p.id: p.spent};
+      expect(spent, {'food': 20, 'travel': 20});
+    });
+
+    test('a held save stays explicit-only but is marked held', () {
+      final policies = pendingPocketPoliciesFromOutbox([
+        createRow(localMutationStatusNeedsReview, {
+          'userId': 'u1',
+          'pocketId': 'lineage-g',
+          'date': '2026-12-10',
+        }),
+        createRow(localMutationStatusQueued, {
+          'userId': 'u1',
+          'pocketId': 'lineage-g',
+          'date': '2026-12-11',
+        }, entityId: 'optimistic_other'),
+      ], userId: 'u1');
+      expect(
+        [for (final p in policies) (p.isExplicitOnly, p.isHeld)],
+        [(true, true), (true, false)],
+      );
+      final cached = PocketMembershipPolicy.fromJson(policies.first.toJson())!;
+      expect(cached.isHeld, isTrue);
+      expect(cached.isPending, isTrue);
+    });
+  });
 }

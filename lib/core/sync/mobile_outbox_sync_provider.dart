@@ -262,6 +262,21 @@ class PocketSaveReview {
 
   final Ref _ref;
 
+  /// A held save of an AI capture, so its activity row opens the review.
+  Future<LocalMutationOutboxData?> findForCapture(String captureId) async {
+    final userId = _ref.read(authProvider).uid;
+    if (userId.isEmpty) return null;
+    final database = await _ref.read(localDatabaseProvider.future);
+    for (final mutation in await database.getReviewedTransactionCreates(
+      userId,
+    )) {
+      if (_decodePayload(mutation.payloadJson)['aiCaptureId'] == captureId) {
+        return mutation;
+      }
+    }
+    return null;
+  }
+
   Future<LocalMutationOutboxData?> find({
     String? transactionId,
     String? clientMutationId,
@@ -917,6 +932,17 @@ Future<void> _dispatchMobileMutation(
       await _savePocketsMonth(payload, mutation, database);
       return;
     case pocketAssignmentOperation:
+      // A decision for an expense whose create was cancelled can never be
+      // applied; the server would answer TRANSACTION_PENDING forever.
+      final pocketExpenseId = payload['expenseId']?.toString();
+      if (payload['clientSaveKey'] != null &&
+          pocketExpenseId != null &&
+          await database.transactionCreateStatus(pocketExpenseId) ==
+              localMutationStatusCancelled) {
+        throw const NonRetryableLocalMutationException(
+          'POCKET_ASSIGNMENT_NOT_FOUND',
+        );
+      }
       await dispatchPocketAssignmentMutation(
         ref.read(mobileOutboxSupabaseClientProvider),
         payload,

@@ -9,6 +9,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/widgets/transaction_date_picker.dart';
 import 'package:moneko/core/ui/widgets/transaction_selection_sheet.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
@@ -130,19 +131,42 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
     if (_isBusy) return;
     setState(() => _isBusy = true);
     final container = ProviderScope.containerOf(context, listen: false);
-    final saved = await ref
-        .read(pocketSaveReviewProvider)
-        .retry(widget.mutation, date: _date, pocket: _pocket);
-    if (!mounted) return;
-    Navigator.of(context).maybePop();
-    if (saved) scheduleMobileOutboxDrain(container, maxMutations: 5);
+    try {
+      final saved = await ref
+          .read(pocketSaveReviewProvider)
+          .retry(widget.mutation, date: _date, pocket: _pocket);
+      if (!mounted) return;
+      Navigator.of(context).maybePop();
+      if (saved) {
+        scheduleMobileOutboxDrain(container, maxMutations: 5);
+      } else {
+        // Another correction or a discard already replaced this review.
+        AppToast.info(context, context.l10n.pocketSaveReviewStale);
+      }
+    } catch (_) {
+      if (mounted) AppToast.error(context, context.l10n.errorLoadingData);
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
   }
 
   Future<void> _discard() async {
     if (_isBusy) return;
     setState(() => _isBusy = true);
-    await ref.read(pocketSaveReviewProvider).discard(widget.mutation);
-    if (mounted) Navigator.of(context).maybePop();
+    try {
+      final discarded = await ref
+          .read(pocketSaveReviewProvider)
+          .discard(widget.mutation);
+      if (!mounted) return;
+      Navigator.of(context).maybePop();
+      if (!discarded) {
+        AppToast.info(context, context.l10n.pocketSaveReviewStale);
+      }
+    } catch (_) {
+      if (mounted) AppToast.error(context, context.l10n.errorLoadingData);
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
   }
 
   @override
@@ -158,7 +182,9 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
     final requested = _requestedPocket;
     final pockets = _isFixed && requested != null
         ? [requested]
-        : aiInputPocketOptions(ref, _space)?.pockets ?? const <AiInputPocket>[];
+        // The Pockets of the (corrected) date's cycle.
+        : aiInputPocketOptions(ref, _space, at: _date)?.pockets ??
+              const <AiInputPocket>[];
     final pocketName = _pocket?.name.isNotEmpty == true
         ? _pocket!.name
         : pockets

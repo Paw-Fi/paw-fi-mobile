@@ -90,11 +90,17 @@ class PocketMembershipPolicy {
     required this.expenseId,
     required this.isExplicitOnly,
     this.isPending = false,
+    this.isHeld = false,
     this.date,
     this.householdId,
   });
 
   final String expenseId;
+
+  /// A save held for review (its Pocket refused it): explicit-only here, but
+  /// unknown to the server, so it never makes a cycle compute every Pocket
+  /// with the membership rules.
+  final bool isHeld;
 
   /// False for a pending "track automatically again" change.
   final bool isExplicitOnly;
@@ -128,6 +134,7 @@ class PocketMembershipPolicy {
       expenseId: expenseId,
       isExplicitOnly: mode == 'explicit',
       isPending: json['pending'] == true,
+      isHeld: json['held'] == true,
       date: DateTime.tryParse(json['date']?.toString() ?? ''),
       householdId: json['household_id']?.toString(),
     );
@@ -137,6 +144,7 @@ class PocketMembershipPolicy {
     'expense_id': expenseId,
     'mode': isExplicitOnly ? 'explicit' : 'automatic',
     if (isPending) 'pending': true,
+    if (isHeld) 'held': true,
     if (date != null) 'date': date!.toIso8601String(),
     if (householdId != null) 'household_id': householdId,
   };
@@ -148,9 +156,8 @@ List<PocketMembershipPolicy> parsePocketMembershipPolicies(Object? raw) {
   return raw
       .whereType<Map>()
       .map(
-        (row) => PocketMembershipPolicy.fromJson(
-          Map<String, dynamic>.from(row),
-        ),
+        (row) =>
+            PocketMembershipPolicy.fromJson(Map<String, dynamic>.from(row)),
       )
       .whereType<PocketMembershipPolicy>()
       .toList(growable: false);

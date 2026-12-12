@@ -227,9 +227,11 @@ PocketsScopeParams aiInputPocketsScopeParams(
   WidgetRef ref,
   AiInputSpace space, {
   bool listen = true,
+  // The cycle of this date instead of the current one.
+  DateTime? at,
 }) {
   final startDay = _get(ref, homePeriodFinancialMonthStartDayProvider, listen);
-  final now = _get(ref, homePeriodNowProvider, listen);
+  final DateTime now = at ?? _get(ref, homePeriodNowProvider, listen);
   final scopeType = switch (space.accountType) {
     ActiveWalletType.personal => PocketsScopeType.personal,
     ActiveWalletType.portfolio => PocketsScopeType.portfolio,
@@ -274,10 +276,13 @@ AiInputPocketOptions? aiInputPocketOptions(
   WidgetRef ref,
   AiInputSpace space, {
   bool listen = true,
+  DateTime? at,
 }) {
   final state = _get(
     ref,
-    pocketsProvider(aiInputPocketsScopeParams(ref, space, listen: listen)),
+    pocketsProvider(
+      aiInputPocketsScopeParams(ref, space, listen: listen, at: at),
+    ),
     listen,
   );
   if (!state.features.canAssignTransactions) {

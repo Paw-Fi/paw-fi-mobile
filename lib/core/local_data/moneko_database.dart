@@ -617,6 +617,7 @@ class MonekoDatabase {
     ({
       LocalMutationOutboxData capture,
       int pending,
+      int held,
       int saved,
       int failed,
       DateTime? lastChildUpdate,
@@ -628,7 +629,8 @@ class MonekoDatabase {
       '''
       WITH children AS (
         SELECT json_extract(payload_json, '\$.aiCaptureId') AS capture_id,
-          SUM(status NOT IN ('synced', 'cancelled')) AS pending,
+          SUM(status NOT IN ('synced', 'cancelled', 'needs_review')) AS pending,
+          SUM(status = 'needs_review') AS held,
           SUM(status = 'synced') AS saved,
           SUM(status = 'cancelled') AS failed,
           MAX(updated_at) AS last_update,
@@ -641,7 +643,7 @@ class MonekoDatabase {
           AND json_extract(payload_json, '\$.requestBody.userId') = ?
         GROUP BY capture_id
       )
-      SELECT source.*, child.pending, child.saved, child.failed,
+      SELECT source.*, child.pending, child.held, child.saved, child.failed,
         child.last_update, child.transaction_json
       FROM local_mutation_outbox source
       LEFT JOIN children child ON child.capture_id = source.entity_id
@@ -650,7 +652,8 @@ class MonekoDatabase {
         AND json_extract(source.payload_json, '\$.userId') = ?
         AND COALESCE(json_extract(source.payload_json, '\$.isOnboarding'), 0) = 0
         AND COALESCE(json_extract(source.payload_json, '\$.activityDismissed'), 0) = 0
-        AND (source.status != 'synced' OR child.pending > 0 OR child.failed > 0
+        AND (source.status != 'synced' OR child.pending > 0 OR child.held > 0
+          OR child.failed > 0
           OR child.last_update >= ?)
       ORDER BY source.created_at DESC
       ''',
@@ -661,6 +664,7 @@ class MonekoDatabase {
         (
           capture: _mutationFromRow(row),
           pending: (row['pending'] as int?) ?? 0,
+          held: (row['held'] as int?) ?? 0,
           saved: (row['saved'] as int?) ?? 0,
           failed: (row['failed'] as int?) ?? 0,
           lastChildUpdate: DateTime.tryParse(
@@ -2440,6 +2444,7 @@ class MonekoDatabase {
         clientMutationId: clientMutationId,
         error: error,
       );
+      _cancelPocketMutationsOfExpense(optimisticId, error);
 
       for (final key in touched) {
         _rebuildSummary(key);
@@ -2447,6 +2452,45 @@ class MonekoDatabase {
     });
 
     _notifyChanged();
+  }
+
+  /// Pocket decisions and policy changes queued for an expense that will
+  /// never reach the server: they could only wait forever.
+  void _cancelPocketMutationsOfExpense(String expenseId, Object error) {
+    _db.execute(
+      '''
+      UPDATE local_mutation_outbox
+      SET status = ?, last_error = ?, retry_after = NULL, updated_at = ?
+      WHERE entity_type = 'pocket_assignment'
+        AND status IN (?, ?, ?)
+        AND json_valid(payload_json)
+        AND json_extract(payload_json, '\$.expenseId') = ?
+      ''',
+      [
+        localMutationStatusCancelled,
+        error.toString(),
+        _instant(DateTime.now()),
+        localMutationStatusQueued,
+        localMutationStatusFailed,
+        localMutationStatusSyncing,
+        expenseId,
+      ],
+    );
+  }
+
+  /// Status of the local create of [transactionId], if one was queued.
+  Future<String?> transactionCreateStatus(String transactionId) async {
+    final rows = _db.select(
+      '''
+      SELECT status FROM local_mutation_outbox
+      WHERE entity_type = 'transaction' AND operation = 'create'
+        AND entity_id = ?
+      ORDER BY id DESC
+      LIMIT 1
+      ''',
+      [transactionId],
+    );
+    return rows.isEmpty ? null : rows.first['status'] as String?;
   }
 
   Future<bool> cancelQueuedOptimisticTransactions({
@@ -2493,9 +2537,11 @@ class MonekoDatabase {
 
         final mutation = mutationRows.first;
         final status = mutation['status'] as String?;
+        // A create held for review was never stored either.
         final isQueuedOrFailed =
             status == localMutationStatusQueued ||
-            status == localMutationStatusFailed;
+            status == localMutationStatusFailed ||
+            status == localMutationStatusNeedsReview;
         final isMatchingCreate =
             mutation['entity_type'] == 'transaction' &&
             mutation['entity_id'] == transactionId &&
@@ -2523,6 +2569,7 @@ class MonekoDatabase {
           clientMutationId: clientMutationId,
           error: error,
         );
+        _cancelPocketMutationsOfExpense(transactionId, error);
       }
 
       for (final key in touched) {
@@ -3392,7 +3439,12 @@ class MonekoDatabase {
         ],
       );
       changed = _lastStatementChangedRow();
-      if (changed) _upsertTransaction(entry, syncStatus: localSyncStatusLocal);
+      if (!changed) return;
+      final previousKey = _summaryKeyForTransactionId(entry.id);
+      _upsertTransaction(entry, syncStatus: localSyncStatusLocal);
+      for (final key in {?previousKey, _SummaryKey.fromEntry(entry)}) {
+        _rebuildSummary(key);
+      }
     });
     if (changed) _notifyChanged();
     return changed;
@@ -5297,6 +5349,23 @@ class MonekoDatabase {
      ))
   ''';
 
+  // A Pocket decision or policy change for an expense created offline waits
+  // until its create is stored. A create held for review keeps it waiting
+  // without blocking unrelated work behind it.
+  static const _hasSettledPocketParent =
+      '''
+    (q.entity_type != 'pocket_assignment'
+     OR NOT json_valid(q.payload_json)
+     OR json_extract(q.payload_json, '\$.clientSaveKey') IS NULL
+     OR NOT EXISTS (
+       SELECT 1 FROM local_mutation_outbox AS parent
+       WHERE parent.entity_type = 'transaction' AND parent.operation = 'create'
+         AND parent.status IN ('$localMutationStatusQueued', '$localMutationStatusFailed',
+                               '$localMutationStatusSyncing', '$localMutationStatusNeedsReview')
+         AND parent.entity_id = json_extract(q.payload_json, '\$.expenseId')
+     ))
+  ''';
+
   // `set_preference` reads the category stored on the transaction, so it must
   // follow that transaction's own queued create or edit instead of racing it.
   static const _hasSettledPreferenceTransaction =
@@ -5360,7 +5429,8 @@ class MonekoDatabase {
       '''
       SELECT q.*, ($_hasResolvedCreate
         AND $_hasSettledPreferenceTransaction
-        AND $_hasSettledEarlierTransactionUpdate) AS dependencies_settled
+        AND $_hasSettledEarlierTransactionUpdate
+        AND $_hasSettledPocketParent) AS dependencies_settled
       FROM local_mutation_outbox AS q
       WHERE q.status IN (?, ?, ?)
       ORDER BY q.created_at, q.id
@@ -5596,7 +5666,12 @@ class MonekoDatabase {
         localMutationStatusSyncing,
       ],
     );
-    return _lastStatementChangedRow();
+    final changed = _lastStatementChangedRow();
+    // AI activity and sync badges follow a held write at once.
+    if (changed && !_outboxAttemptChanges.isClosed) {
+      _outboxAttemptChanges.add(null);
+    }
+    return changed;
   }
 
   Future<void> markMutationCancelled({

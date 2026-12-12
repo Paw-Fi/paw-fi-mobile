@@ -116,6 +116,7 @@ List<PocketMembershipPolicy> pendingPocketPoliciesFromOutbox(
           expenseId: mutation.entityId,
           isExplicitOnly: true,
           isPending: true,
+          isHeld: mutation.status == localMutationStatusNeedsReview,
           date: DateTime.tryParse(body['date']?.toString() ?? ''),
           householdId: household == null || household.isEmpty
               ? null

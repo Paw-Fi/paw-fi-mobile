@@ -59,6 +59,8 @@ extension PocketsV2L10nX on AppLocalizations {
   };
   String get pocketSaveReviewFix => 'Fix';
   String get pocketSaveReviewDiscard => 'Discard';
+  String get pocketSaveReviewStale =>
+      'This expense was already changed. Open it again to review it.';
   String get aiPocketOptional => 'Pocket (optional)';
   String get pocketExplicitOnlyHint =>
       'Counts only in the Pockets you choose here.';
