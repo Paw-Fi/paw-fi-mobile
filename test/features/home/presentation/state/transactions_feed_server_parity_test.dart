@@ -128,12 +128,8 @@ void main() {
 
     test('$name: the device lists the transactions the server lists', () async {
       final local = await service.fetchAllPages(query);
-      // The device also lists a Space's transfers, which reach it through
-      // their own change stream; the server page lists them for a wallet only.
-      final showsTransfers = query.selectedAccountId != null;
       expect([
-        for (final entry in local)
-          if (showsTransfers || !entry.id.startsWith('transfer:')) entry.id,
+        for (final entry in local) entry.id,
       ], (recorded['ids'] as List).cast<String>());
     });
 

@@ -624,6 +624,9 @@ class SupabaseTransactionsFeedService extends TransactionsFeedService {
       'p_cursor_date': cursor == null ? null : formatDateOnlyYmd(cursor.date),
       'p_cursor_created_at': cursor?.createdAt.toUtc().toIso8601String(),
       'p_cursor_id': cursor?.id,
+      // The device lists a Space's transfers from its local copy; the server
+      // page must list the same rows. They never count in a summary.
+      'p_include_transfers': true,
     };
   }
 
