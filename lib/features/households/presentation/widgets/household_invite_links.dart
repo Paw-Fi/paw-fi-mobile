@@ -12,6 +12,8 @@ import '../../domain/entities/household.dart';
 import '../providers/household_providers.dart';
 import '../utils/invite_link_utils.dart';
 
+import 'household_invite_qr_sheet.dart';
+
 class HouseholdInviteLinks extends ConsumerStatefulWidget {
   const HouseholdInviteLinks({
     super.key,
@@ -240,7 +242,21 @@ class _InviteLinkCard extends ConsumerWidget {
                         color: scheme.onSurface,
                         fontSize: 14,
                         fontWeight: FontWeight.w400))),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
+            IconButton(
+              tooltip: context.l10n.showInvitationQr,
+              style: IconButton.styleFrom(
+                  minimumSize: const Size.square(48),
+                  foregroundColor: scheme.primary),
+              onPressed: !isActorActive
+                  ? null
+                  : () {
+                      if (ref.read(currentUserIdProvider) != userId) return;
+                      showHouseholdInviteQr(context,
+                          url: url, userId: userId, expiresAt: row?.expiresAt);
+                    },
+              icon: const Icon(Icons.qr_code_2_rounded, size: 22),
+            ),
             IconButton(
               tooltip: context.l10n.copyLink,
               style: IconButton.styleFrom(

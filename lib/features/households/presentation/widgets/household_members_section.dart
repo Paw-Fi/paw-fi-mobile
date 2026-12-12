@@ -14,6 +14,7 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/households/presentation/utils/invite_link_utils.dart';
 import 'package:moneko/features/households/presentation/utils/household_ui_utils.dart';
 import 'household_invite_composer.dart';
+import 'household_invite_qr_sheet.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
 class HouseholdMembersSection extends ConsumerStatefulWidget {
@@ -658,6 +659,7 @@ class _HouseholdMembersSectionState
   }
 
   void _showInviteActionSheet(HouseholdInvite invite) {
+    final userId = ref.read(currentUserIdProvider);
     showCupertinoModalPopup(
       context: context,
       builder: (ctx) => CupertinoActionSheet(
@@ -673,6 +675,22 @@ class _HouseholdMembersSectionState
             },
             child: Text(context.l10n.copyLink),
           ),
+          if (userId != null &&
+              invite.status == InviteStatus.pending &&
+              (invite.expiresAt?.isAfter(DateTime.now()) ?? true))
+            CupertinoActionSheetAction(
+              onPressed: () {
+                Navigator.pop(ctx);
+                if (ref.read(currentUserIdProvider) != userId) return;
+                showHouseholdInviteQr(
+                  context,
+                  url: buildInviteLink(invite.token),
+                  userId: userId,
+                  expiresAt: invite.expiresAt,
+                );
+              },
+              child: Text(context.l10n.showInvitationQr),
+            ),
           CupertinoActionSheetAction(
             isDestructiveAction: true,
             onPressed: () async {
