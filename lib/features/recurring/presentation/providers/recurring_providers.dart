@@ -33,6 +33,7 @@ import 'package:moneko/features/households/presentation/utils/optimistic_split_g
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
 import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/preview/preview_data.dart';
@@ -700,6 +701,12 @@ class RecurringOccurrenceLedgerLoader {
     required String userId,
     required String recurringId,
   }) {
+    // A series that has not synced yet has a temporary ID, and the server
+    // refuses a whole request when one ID is not a UUID. Such a series has no
+    // server ledger yet, so its local rows are all there is.
+    if (!Uuid.isValidUUID(fromString: recurringId)) {
+      return Future<Map<String, dynamic>?>.value();
+    }
     final completer = (_waiting[userId] ??= {}).putIfAbsent(
       recurringId,
       Completer<Map<String, dynamic>?>.new,
