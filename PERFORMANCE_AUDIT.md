@@ -501,3 +501,35 @@ Change notifications for 31 unchanged writes: 31 before, 0 after, at every size.
 
 No timing was taken on PostgreSQL proper, on a device, or in production. `supabase/scripts/mobile_read_diagnostics/05_read_timings.sql` produces the server numbers for one account.
 
+## Fifth pass: release hardening (2026-12-12)
+
+This pass closed the release's correctness and privacy issues: sync recovery after pruned removal notes, transfers in the server page, settlement privacy, the import duplicate race and the Pockets forecasts. The architecture notes describe them. On performance it added the narrow wallet ledger read and an ASCII fast path for search folding, and removed dead reads: the empty currency-count provider, the month-over-month path, and the 10,000-row currency download.
+
+### Local store, synthetic
+
+Same benchmark and machine as the fourth pass. "Before" is `main` at `b3ab277d`, with the benchmark file copied in; "after" is this branch after merging that `main`. 30 runs per operation, milliseconds, p50 / p95 / slowest run. These are not device timings.
+
+| Operation | Rows | Before | After |
+|---|---|---|---|
+| Re-write one unchanged page of 500 | 50,000 | 67.6 / 93.3 / 214 | 3.6 / 4.2 / 4.3 |
+| Re-write one unchanged page of 500 | 100,000 | 55.7 / 74.3 / 75.6 | 3.4 / 16.8 / 20.4 |
+| Re-write every row unchanged | 100,000 | 8,749 / 12,392 / 16,507 | 709 / 763 / 773 |
+| Initial sync write (single run) | 100,000 | 10,726 | 7,100 |
+| Summary, all time | 50,000 | 326 / 386 / 465 | 75 / 88 / 91 |
+| Summary, all time | 100,000 | 683 / 735 / 740 | 174 / 204 / 249 |
+| Summary, one month | 100,000 | 3.1 / 3.8 / 3.8 | 1.3 / 1.5 / 1.5 |
+| First feed page | 100,000 | 0.49 / 0.64 / 0.65 | 0.45 / 0.57 / 0.59 |
+| Search, first page of matches | 100,000 | 2.8 / 3.0 / 3.3 | 4.5 / 4.7 / 4.8 |
+| Search with no match | 50,000 | 23.3 / 24.3 / 24.5 | 43.8 / 55.8 / 57.9 |
+| Search with no match | 100,000 | 48.7 / 59.3 / 72.3 | 84.9 / 98.3 / 100 |
+| Read every row into memory | 100,000 | 2,706 / 3,022 / 4,556 | 2,642 / 3,315 / 3,580 |
+| Wallet ledger read (new; the wallet page used the row above) | 100,000 | | 403 / 465 / 476 |
+| Read newest 5,000 rows | 100,000 | 27.4 / 36.8 / 38.7 | 30.9 / 48.9 / 56.1 |
+
+Change notifications for 31 unchanged writes: 31 before, 0 after, at every size.
+
+- **The fourth pass's gains hold** against the current `main`: unchanged writes are 10-19 times cheaper and the all-time summary 4-6 times. The first page is unchanged.
+- **Wallet pages of a verified Space** read only the ledger fields. At 100,000 rows that is 6.5 times less work than reading every row.
+- **Search remains slower than `main`, by design.** `main` folds ASCII only and misses matches in other scripts. Text that is all ASCII now skips the Unicode fold. This cut the no-match search over 100,000 rows from 107.6 ms (fourth pass) to 84.9 ms, about 1.7 times `main`. Kept: correctness in every script outweighs this cost on a search that scans the whole history.
+- **Reading the newest 5,000 rows** moves in both directions across sizes (10,000 rows: 39.6 to 29.2; 50,000 rows: 27.8 to 34.8). That is run-to-run variation, not a trend.
+

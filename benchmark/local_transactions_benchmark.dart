@@ -183,6 +183,11 @@ void main() {
           allTime.copyWith(pageSize: 500),
         ),
       );
+      // What a wallet page of a locally verified Space reads instead: the
+      // same rows, carrying only the ledger fields.
+      results['wallet ledger read, every row'] = await _distribution(
+        () => database.getTransactionsLedgerItems(allTime),
+      );
       results['read newest 5000 rows into memory'] = await _distribution(
         () => database.getRecentTransactions(
           userId: _userId,
