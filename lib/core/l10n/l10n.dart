@@ -13,6 +13,14 @@ extension L10nX on BuildContext {
   }
 }
 
+/// English fallback until the error-report translation catalog is exported.
+extension IssueReportL10n on AppLocalizations {
+  String get reportIssue => 'Report issue';
+  String get issueReportSending => 'Sending diagnostic report...';
+  String get issueReportSent => 'Issue reported. Thank you.';
+  String get issueReportFailed => 'Report was not confirmed. Please try again.';
+}
+
 extension ExpenseActivityL10n on AppLocalizations {
   String get expenseActivityTitle => 'Expense activity';
   String expenseActivityProcessing(int count) => 'Processing $count';
@@ -390,22 +398,16 @@ extension PocketCarryL10n on AppLocalizations {
 
 /// English fallback until the Space creation strings are exported.
 extension CreateSpaceL10nX on AppLocalizations {
-  String get createSpacePrivateSubtitle =>
-      'Manage money on your own';
-  String get createSpaceSharedSubtitle =>
-      'Manage money together';
-  String get createSpaceAutoSplitSubtitle =>
-      'Automatically split new expenses';
-  String get createSpaceSharePlusTitle =>
-      'Share your Plus';
+  String get createSpacePrivateSubtitle => 'Manage money on your own';
+  String get createSpaceSharedSubtitle => 'Manage money together';
+  String get createSpaceAutoSplitSubtitle => 'Automatically split new expenses';
+  String get createSpaceSharePlusTitle => 'Share your Plus';
   String get createSpaceSharePlusSummary =>
       'One subscription for multiple members';
   String createSpaceSharePlusLimit(String limit) =>
       'One subscription, up to $limit others';
-  String get createSpaceSeatsAvailable =>
-      'Seats available';
-  String get createSpaceSeatsFull =>
-      'All seats filled';
+  String get createSpaceSeatsAvailable => 'Seats available';
+  String get createSpaceSeatsFull => 'All seats filled';
   String get createSpacePlusSharingHelp =>
       'Eligible members who join automatically share your active Plus subscription. When all shared seats are occupied, additional members can still join using their own plan.';
   String createSpaceSharePlusWithMembers(String limit) =>

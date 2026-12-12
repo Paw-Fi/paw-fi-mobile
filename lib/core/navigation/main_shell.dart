@@ -1361,9 +1361,18 @@ class MainShell extends HookConsumerWidget {
           scopeId: selectedScopeNotifier.value,
           currency: currencyCode,
         );
-      } catch (error) {
+      } catch (error, stackTrace) {
         if (context.mounted) {
-          AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+          AppToast.error(
+            context,
+            ErrorHandler.getUserFriendlyMessage(error),
+            originalError: error,
+            stackTrace: stackTrace,
+            diagnostics: const {
+              'feature': 'widget',
+              'operation': 'save_configuration',
+            },
+          );
         }
       }
     }

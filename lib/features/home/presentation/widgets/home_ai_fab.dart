@@ -2495,7 +2495,7 @@ Future<void> _processExpense(
     }
   }
 
-  void showDeferredAnalysisError(Object error) {
+  void showDeferredAnalysisError(Object error, {StackTrace? stackTrace}) {
     if (!canPresent()) return;
     final isOffline =
         ref.read(networkReachabilityProvider).valueOrNull == false;
@@ -2516,7 +2516,18 @@ Future<void> _processExpense(
     } else if (isOffline && !anchored) {
       AppToast.info(context, message);
     } else if (!isOffline) {
-      AppToast.error(context, message);
+      AppToast.error(
+        context,
+        message,
+        originalError: error,
+        originalActorId: user.uid,
+        stackTrace: stackTrace,
+        diagnostics: {
+          'feature': 'ai_capture',
+          'operation': diagnosticStage,
+          'functionName': 'analyze-expense',
+        },
+      );
     }
   }
 
@@ -3551,6 +3562,12 @@ Future<void> _processExpense(
             errorPayload,
             context: BackendErrorContext.analyzeExpense,
           ),
+          originalError: errorPayload,
+          originalActorId: user.uid,
+          diagnostics: const {
+            'feature': 'ai_capture',
+            'functionName': 'analyze-expense',
+          },
         );
       }
     }
@@ -3574,7 +3591,7 @@ Future<void> _processExpense(
             processingOverlay?.dismiss();
             return;
           }
-          showDeferredAnalysisError(e);
+          showDeferredAnalysisError(e, stackTrace: stackTrace);
           return;
         }
       } catch (queueError) {}
@@ -3594,6 +3611,10 @@ Future<void> _processExpense(
           e,
           context: BackendErrorContext.analyzeExpense,
         ),
+        originalError: e,
+        originalActorId: user.uid,
+        stackTrace: stackTrace,
+        diagnostics: {'feature': 'ai_capture', 'operation': diagnosticStage},
       );
     }
   } finally {

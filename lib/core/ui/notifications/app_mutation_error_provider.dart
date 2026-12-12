@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart'
@@ -38,6 +37,9 @@ class AppMutationErrorEvent {
     this.ownerId,
     this.transactionLabel,
     this.code,
+    this.originalError,
+    this.stackTrace,
+    this.diagnostics = const {},
   });
 
   final String id;
@@ -45,6 +47,9 @@ class AppMutationErrorEvent {
   final String? ownerId;
   final String? transactionLabel;
   final String? code;
+  final Object? originalError;
+  final StackTrace? stackTrace;
+  final Map<String, dynamic> diagnostics;
 }
 
 final appMutationErrorProvider = StateProvider<AppMutationErrorEvent?>(
@@ -94,7 +99,19 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
           '${next.transactionLabel}\n${l10n.failedToLoadImage}. ${l10n.addReceiptPhoto}',
         _ => l10n.errorLoadingData,
       };
-      AppToast.error(context, message);
+      AppToast.error(
+        context,
+        message,
+        originalError: next.originalError ?? next.code ?? message,
+        originalActorId: next.ownerId,
+        stackTrace: next.stackTrace,
+        diagnostics: {
+          'feature': next.feature,
+          'clientMutationId': next.id,
+          if (next.code != null) 'code': next.code,
+          ...next.diagnostics,
+        },
+      );
       if (notifier.state?.id == next.id) notifier.state = null;
     });
   });

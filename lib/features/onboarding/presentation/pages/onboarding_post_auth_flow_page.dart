@@ -13,6 +13,7 @@ import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_log_motion.dart';
@@ -70,8 +71,9 @@ Future<bool> _ensurePostAuthTrial(ProviderContainer container) async {
         .refresh()
         .timeout(_kSubscriptionRefreshTimeout, onTimeout: () {});
 
-    final subscriptionDetails =
-        container.read(subscriptionManagementProvider).valueOrNull;
+    final subscriptionDetails = container
+        .read(subscriptionManagementProvider)
+        .valueOrNull;
     if (subscriptionDetails?.hasActiveSubscription ?? false) {
       return true;
     }
@@ -105,10 +107,7 @@ Future<bool> _ensurePostAuthTrial(ProviderContainer container) async {
 }
 
 class OnboardingPostAuthFlowPage extends HookConsumerWidget {
-  const OnboardingPostAuthFlowPage({
-    super.key,
-    this.fromSettings = false,
-  });
+  const OnboardingPostAuthFlowPage({super.key, this.fromSettings = false});
 
   final bool fromSettings;
 
@@ -120,15 +119,16 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
     final subscriptionAsync = ref.watch(subscriptionManagementProvider);
     final showSubscriptionStep =
         subscriptionAsync.valueOrNull?.subscription?.status?.toLowerCase() ==
-            'trialing';
+        'trialing';
     final totalSteps = _kBaseTotalSteps + (showSubscriptionStep ? 1 : 0);
     final notificationFlowStarted = useState(false);
     final notificationFlowCompleted = useState(false);
     final selectedImportApp = useState<String>('YNAB');
     final recordedImportApp = useState<String?>(null);
     final selectedExpenseSource = useState(_ExpenseCaptureSource.textAudio);
-    final loggedExpensePreview =
-        useState<OnboardingLoggedExpensePreview?>(null);
+    final loggedExpensePreview = useState<OnboardingLoggedExpensePreview?>(
+      null,
+    );
     final isPrimaryBusy = useState(false);
     final hasShownLoggedExpenseResult = useRef(false);
 
@@ -188,8 +188,9 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
       notificationFlowStarted.value = true;
       final uid = ref.read(authProvider).uid;
       try {
-        final notificationsAction =
-            ref.read(onboardingPostAuthNotificationsActionProvider);
+        final notificationsAction = ref.read(
+          onboardingPostAuthNotificationsActionProvider,
+        );
         unawaited(
           notificationsAction(ref, uid).catchError((error, stackTrace) {}),
         );
@@ -209,20 +210,21 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
       );
       if (!context.mounted) return;
 
-      final subscription =
-          ref.read(subscriptionManagementProvider).valueOrNull?.subscription;
+      final subscription = ref
+          .read(subscriptionManagementProvider)
+          .valueOrNull
+          ?.subscription;
       if ((subscription?.isSubscribed ?? false) &&
           subscription?.status?.toLowerCase() == 'active') {
         await showFinishPage();
       }
     }
 
-    void showLoggedExpenseResult(
-      OnboardingLoggedExpensePreview preview,
-    ) {
+    void showLoggedExpenseResult(OnboardingLoggedExpensePreview preview) {
       if (!context.mounted ||
           currentPage.value != 0 ||
-          hasShownLoggedExpenseResult.value) return;
+          hasShownLoggedExpenseResult.value)
+        return;
       hasShownLoggedExpenseResult.value = true;
       loggedExpensePreview.value = preview;
       ref.read(onboardingPostAuthLogExpenseSuccessProvider.notifier).state =
@@ -232,12 +234,9 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
     Future<void> handleLogExpense() async {
       ref.read(onboardingPostAuthLogExpenseSuccessProvider.notifier).state =
           showLoggedExpenseResult;
-      final preview =
-          await ref.read(onboardingPostAuthLogExpenseActionProvider)(
-        context,
-        ref,
-        selectedExpenseSource.value.getLabel(context),
-      );
+      final preview = await ref.read(
+        onboardingPostAuthLogExpenseActionProvider,
+      )(context, ref, selectedExpenseSource.value.getLabel(context));
       if (!context.mounted) return;
       if (preview != null) {
         showLoggedExpenseResult(preview);
@@ -319,137 +318,148 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
       await primary();
     }
 
-    final aiStatus = ref.watch(aiLogStatusProvider((
-      userId: ref.watch(authProvider.select((user) => user.uid)),
-      onboarding: true,
-    )));
+    final aiStatus = ref.watch(
+      aiLogStatusProvider((
+        userId: ref.watch(authProvider.select((user) => user.uid)),
+        onboarding: true,
+      )),
+    );
     final onAiStep =
         currentPage.value == 0 && loggedExpensePreview.value == null;
     final aiWorking = onAiStep && aiStatus.phase == AiLogPhase.working;
     final primaryLabel = switch (currentPage.value) {
-      0 => loggedExpensePreview.value == null
-          ? (aiStatus.captureId == null
-              ? context.l10n.addExpense
-              : aiLogPhaseLabel(context, aiStatus.phase))
-          : context.l10n.continueAction,
-      1 => selectedImportApp.value == context.l10n.notUsingAnApp
-          ? context.l10n.continueAction
-          : context.l10n.importExpenses,
+      0 =>
+        loggedExpensePreview.value == null
+            ? (aiStatus.captureId == null
+                  ? context.l10n.addExpense
+                  : aiLogPhaseLabel(context, aiStatus.phase))
+            : context.l10n.continueAction,
+      1 =>
+        selectedImportApp.value == context.l10n.notUsingAnApp
+            ? context.l10n.continueAction
+            : context.l10n.importExpenses,
       2 => context.l10n.turnOnNotifications,
       3 => context.l10n.viewPlans,
       _ => context.l10n.continueAction,
     };
 
     return StatusBarOverlayRegion(
-        child: AdaptiveScaffold(
-      appBar: null,
-      body: SafeArea(
-        child: Material(
-          color: colorScheme.appBackground,
-          child: Column(
-            children: [
-              Expanded(
-                child: PageView(
-                  controller: pageController,
-                  physics: const NeverScrollableScrollPhysics(),
-                  onPageChanged: (i) => currentPage.value = i,
-                  children: [
-                    _LogExpenseStep(
-                      selectedSource: selectedExpenseSource.value,
-                      onSourceChanged: (value) =>
-                          unawaited(handleSourceSelection(value)),
-                      loggedExpensePreview: loggedExpensePreview.value,
-                      onViewResult: loggedExpensePreview.value == null
-                          ? null
-                          : () => unawaited(
+      child: AdaptiveScaffold(
+        appBar: null,
+        body: SafeArea(
+          child: Material(
+            color: colorScheme.appBackground,
+            child: Column(
+              children: [
+                Expanded(
+                  child: PageView(
+                    controller: pageController,
+                    physics: const NeverScrollableScrollPhysics(),
+                    onPageChanged: (i) => currentPage.value = i,
+                    children: [
+                      _LogExpenseStep(
+                        selectedSource: selectedExpenseSource.value,
+                        onSourceChanged: (value) =>
+                            unawaited(handleSourceSelection(value)),
+                        loggedExpensePreview: loggedExpensePreview.value,
+                        onViewResult: loggedExpensePreview.value == null
+                            ? null
+                            : () => unawaited(
                                 _showLoggedExpenseResultSheet(
                                   context,
                                   loggedExpensePreview.value!,
                                 ),
                               ),
-                    ),
-                    _ImportExpensesStep(
-                      selectedApp: selectedImportApp.value,
-                      onAppChanged: (value) {
-                        selectedImportApp.value = value;
-                      },
-                    ),
-                    const _NotificationsStep(),
-                    if (showSubscriptionStep) const _SubscriptionStep(),
-                  ],
+                      ),
+                      _ImportExpensesStep(
+                        selectedApp: selectedImportApp.value,
+                        onAppChanged: (value) {
+                          selectedImportApp.value = value;
+                        },
+                      ),
+                      const _NotificationsStep(),
+                      if (showSubscriptionStep) const _SubscriptionStep(),
+                    ],
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(totalSteps, (i) {
-                        final active = currentPage.value == i;
-                        return Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          height: 8,
-                          width: active ? 18 : 8,
-                          decoration: BoxDecoration(
-                            color: active
-                                ? colorScheme.primary
-                                : colorScheme.mutedForeground
-                                    .withValues(alpha: 0.3),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        );
-                      }),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      height: MediaQuery.textScalerOf(context).scale(16) > 20
-                          ? null
-                          : 52,
-                      child: PrimaryAdaptiveButton(
-                        onPressed: isPrimaryBusy.value ||
-                                aiWorking ||
-                                (onAiStep &&
-                                    aiStatus.phase == AiLogPhase.waiting)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(totalSteps, (i) {
+                          final active = currentPage.value == i;
+                          return Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            height: 8,
+                            width: active ? 18 : 8,
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? colorScheme.primary
+                                  : colorScheme.mutedForeground.withValues(
+                                      alpha: 0.3,
+                                    ),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          );
+                        }),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        height: MediaQuery.textScalerOf(context).scale(16) > 20
                             ? null
-                            : () => unawaited(primary()),
-                        child: AnimatedSwitcher(
-                          duration: MediaQuery.disableAnimationsOf(context)
-                              ? Duration.zero
-                              : const Duration(milliseconds: 220),
-                          child: aiWorking
-                              ? AiLogProgressRing(
-                                  color: colorScheme.primaryForeground)
-                              : isPrimaryBusy.value && currentPage.value != 0
-                                  ? const SizedBox(
-                                      height: 20,
-                                      width: 20,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2),
-                                    )
-                                  : Text(primaryLabel,
-                                      key: ValueKey(primaryLabel)),
+                            : 52,
+                        child: PrimaryAdaptiveButton(
+                          onPressed:
+                              isPrimaryBusy.value ||
+                                  aiWorking ||
+                                  (onAiStep &&
+                                      aiStatus.phase == AiLogPhase.waiting)
+                              ? null
+                              : () => unawaited(primary()),
+                          child: AnimatedSwitcher(
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 220),
+                            child: aiWorking
+                                ? AiLogProgressRing(
+                                    color: colorScheme.primaryForeground,
+                                  )
+                                : isPrimaryBusy.value && currentPage.value != 0
+                                ? const SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Text(
+                                    primaryLabel,
+                                    key: ValueKey(primaryLabel),
+                                  ),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    PlainAdaptiveButton(
-                      onPressed: skip,
-                      child: Text(
-                        context.l10n.onboardingPostAuthSkipLater,
-                        style: TextStyle(color: colorScheme.mutedForeground),
+                      const SizedBox(height: 8),
+                      PlainAdaptiveButton(
+                        onPressed: skip,
+                        child: Text(
+                          context.l10n.onboardingPostAuthSkipLater,
+                          style: TextStyle(color: colorScheme.mutedForeground),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ));
+    );
   }
 
   Future<void> _markOnboardingCompleted(WidgetRef ref) async {
@@ -462,11 +472,14 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
     final container = ProviderScope.containerOf(context, listen: false);
     try {
       await _markOnboardingCompleted(ref);
-    } catch (error) {
+    } catch (error, stackTrace) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(context.l10n.onboardingPreparingBodyErrorRetry)),
+        AppToast.error(
+          context,
+          context.l10n.onboardingPreparingBodyErrorRetry,
+          originalError: error,
+          stackTrace: stackTrace,
+          diagnostics: const {'feature': 'onboarding', 'operation': 'complete'},
         );
       }
       return;
@@ -544,7 +557,8 @@ Future<void> _showLoggedExpenseResultSheet(
       ? l10n.onboardingPostAuthExpenseExtractedMultiple(items.length)
       : (merchantName ?? preview.description);
   final descriptionText = preview.description.trim();
-  final showDescriptionRow = descriptionText.isNotEmpty &&
+  final showDescriptionRow =
+      descriptionText.isNotEmpty &&
       descriptionText != subtitle &&
       descriptionText != preview.sourceLabel;
 
@@ -578,9 +592,7 @@ Future<void> _showLoggedExpenseResultSheet(
         ),
         if (firstItem != null)
           _ResultDetailRow(
-            leading: const _ResultIconBadge(
-              icon: Icons.calendar_today_rounded,
-            ),
+            leading: const _ResultIconBadge(icon: Icons.calendar_today_rounded),
             label: l10n.date,
             value: DateFormat.yMMMd(localeName).format(firstItem.date),
           ),
@@ -707,8 +719,9 @@ Future<void> _showLoggedExpenseResultSheet(
                       child: ListView.separated(
                         shrinkWrap: true,
                         padding: EdgeInsets.zero,
-                        itemCount:
-                            items.length > 1 ? items.length : detailRows.length,
+                        itemCount: items.length > 1
+                            ? items.length
+                            : detailRows.length,
                         separatorBuilder: (context, index) => Divider(
                           height: 1,
                           indent: 64,
@@ -754,10 +767,7 @@ String _capitalize(String s) {
 }
 
 class _SheetReveal extends StatefulWidget {
-  const _SheetReveal({
-    required this.child,
-    this.delay = Duration.zero,
-  });
+  const _SheetReveal({required this.child, this.delay = Duration.zero});
 
   final Widget child;
   final Duration delay;
@@ -808,10 +818,7 @@ class _SheetRevealState extends State<_SheetReveal>
     if (MediaQuery.of(context).disableAnimations) return widget.child;
     return FadeTransition(
       opacity: _opacity,
-      child: SlideTransition(
-        position: _offset,
-        child: widget.child,
-      ),
+      child: SlideTransition(position: _offset, child: widget.child),
     );
   }
 }
@@ -905,10 +912,7 @@ class _CategoryIconBadge extends StatelessWidget {
 }
 
 class _MerchantLogoBadge extends StatelessWidget {
-  const _MerchantLogoBadge({
-    required this.item,
-    required this.fallbackIcon,
-  });
+  const _MerchantLogoBadge({required this.item, required this.fallbackIcon});
 
   final ParsedExpense item;
   final Widget fallbackIcon;
@@ -937,10 +941,7 @@ class _MerchantLogoBadge extends StatelessWidget {
 }
 
 class _LoggedItemRow extends StatelessWidget {
-  const _LoggedItemRow({
-    required this.item,
-    required this.localeName,
-  });
+  const _LoggedItemRow({required this.item, required this.localeName});
 
   final ParsedExpense item;
   final String localeName;
@@ -1071,14 +1072,16 @@ class _LogExpenseStep extends StatelessWidget {
               crossAxisSpacing: 12,
               mainAxisSpacing: 12,
               childAspectRatio: 1.55,
-              children: _ExpenseCaptureSource.values.map((source) {
-                return _SourceOptionTile(
-                  label: source.getLabel(context),
-                  icon: source.icon,
-                  selected: source == selectedSource,
-                  onTap: () => onSourceChanged(source),
-                );
-              }).toList(growable: false),
+              children: _ExpenseCaptureSource.values
+                  .map((source) {
+                    return _SourceOptionTile(
+                      label: source.getLabel(context),
+                      icon: source.icon,
+                      selected: source == selectedSource,
+                      onTap: () => onSourceChanged(source),
+                    );
+                  })
+                  .toList(growable: false),
             ),
             const SizedBox(height: 20),
           ],
@@ -1165,8 +1168,11 @@ class _LoggedExpenseInlineSummary extends StatelessWidget {
                   color: colorScheme.success.withValues(alpha: 0.15),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.check_circle_rounded,
-                    size: 16, color: colorScheme.success),
+                child: Icon(
+                  Icons.check_circle_rounded,
+                  size: 16,
+                  color: colorScheme.success,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1425,7 +1431,8 @@ class _NotificationsStep extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         context
-                            .l10n.onboardingPostAuthNotificationExampleSubtitle,
+                            .l10n
+                            .onboardingPostAuthNotificationExampleSubtitle,
                         style: TextStyle(color: colorScheme.mutedForeground),
                       ),
                     ],
@@ -1532,10 +1539,7 @@ class _SubscriptionStep extends StatelessWidget {
 }
 
 class _SubscriptionBenefitTile extends StatelessWidget {
-  const _SubscriptionBenefitTile({
-    required this.leading,
-    required this.label,
-  });
+  const _SubscriptionBenefitTile({required this.leading, required this.label});
 
   final Widget leading;
   final String label;
@@ -1549,9 +1553,7 @@ class _SubscriptionBenefitTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: colorScheme.card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: colorScheme.border.withValues(alpha: 0.2),
-        ),
+        border: Border.all(color: colorScheme.border.withValues(alpha: 0.2)),
       ),
       child: Row(
         children: [
@@ -1634,11 +1636,11 @@ class _SourceOptionTile extends StatelessWidget {
 }
 
 List<String> _kImportApps(BuildContext context) => <String>[
-      'YNAB',
-      'Monarch',
-      'Copilot',
-      'PocketGuard',
-      'Splitwise',
-      context.l10n.other,
-      context.l10n.notUsingAnApp,
-    ];
+  'YNAB',
+  'Monarch',
+  'Copilot',
+  'PocketGuard',
+  'Splitwise',
+  context.l10n.other,
+  context.l10n.notUsingAnApp,
+];

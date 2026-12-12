@@ -2327,13 +2327,14 @@ class _SupportSheet extends HookConsumerWidget {
         }
       } on SupportTicketException catch (error) {
         if (context.mounted) {
-          AppToast.error(context, error.message);
+          AppToast.error(context, error.message, offerReport: false);
         }
       } catch (error) {
         if (context.mounted) {
           AppToast.error(
             context,
             context.l10n.somethingWentWrongWhileSubmittingTicket,
+            offerReport: false,
           );
         }
       } finally {

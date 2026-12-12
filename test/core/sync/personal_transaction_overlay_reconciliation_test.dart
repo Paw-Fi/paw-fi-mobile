@@ -8,6 +8,8 @@ import 'package:http/testing.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
+import 'package:moneko/core/ui/notifications/issue_report.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
@@ -137,6 +139,7 @@ void main() {
           'success': false,
           'code': 'VALIDATION_ERROR',
           'error': 'Invalid transaction',
+          'requestId': 'original-request-id',
         }),
         400,
         headers: {'content-type': 'application/json'},
@@ -152,6 +155,16 @@ void main() {
         (await database.getOutboxMutations()).single.status,
         localMutationStatusCancelled,
       );
+      final event = container.read(appMutationErrorProvider)!;
+      expect(event.originalError, isA<FunctionException>());
+      expect(event.stackTrace.toString(), contains('sync_coordinator.dart'));
+      expect(event.ownerId, 'user-1');
+      expect(
+        issueErrorDetails(event.originalError!),
+        containsPair('requestId', 'original-request-id'),
+      );
+      expect(event.diagnostics['operation'], 'create');
+      expect(event.diagnostics, isNot(contains('requestBody')));
     },
   );
 
