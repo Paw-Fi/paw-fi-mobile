@@ -10,6 +10,7 @@ const String mobileSyncRowsRpcName = 'mobile_sync_rows_v1';
 class MobileSyncPage {
   const MobileSyncPage({
     required this.horizon,
+    this.resync = false,
     this.epoch,
     this.access,
     this.households = const <String>{},
@@ -29,6 +30,7 @@ class MobileSyncPage {
     final manifest = json['manifest'];
     return MobileSyncPage(
       horizon: (json['horizon'] as num).toInt(),
+      resync: json['resync'] == true,
       epoch: (json['epoch'] as num?)?.toInt(),
       access: json['access'] as String?,
       households: {
@@ -50,6 +52,10 @@ class MobileSyncPage {
 
   /// Every change below this revision is finished on the server.
   final int horizon;
+
+  /// Removal notes this device still needed were pruned: nothing else in the
+  /// reply is set, and the device must recover (see [MobileSyncService]).
+  final bool resync;
   final int? epoch;
   final String? access;
 
@@ -141,6 +147,7 @@ class MobileSyncResult {
     this.verified = false,
     this.purged = false,
     this.incompleteScopes = const <String>{},
+    this.affectedHouseholds = const <String>{},
   });
 
   /// The pull reached the end of the change stream.
@@ -155,6 +162,12 @@ class MobileSyncResult {
   /// Copies held on behalf of other people were dropped in this pass.
   final bool purged;
   final Set<String> incompleteScopes;
+
+  /// Shared Spaces the caller left, or in which another member's row was
+  /// removed or restricted. Whatever was derived from their rows (dashboard
+  /// snapshots, reports, Pocket months) is stale and may show a row the
+  /// caller can no longer see.
+  final Set<String> affectedHouseholds;
 }
 
 /// Keeps the device's transactions and transfers equal to what the server
@@ -169,6 +182,12 @@ class MobileSyncResult {
 /// complete and read without the network from then on. A Space that does not
 /// match is repaired from the server's index of that Space and compared
 /// again; it is only ever marked from a digest, never from the repair itself.
+///
+/// Removal notes are kept for a limited time. A device that was away longer
+/// gets `resync` instead of changes: it forgets every mark, reads everything
+/// again from the start, and then removes every confirmed row the server no
+/// longer lists. Pending local work is never touched. Until that sweep has
+/// finished the recovery stays recorded and resumes on the next pass.
 class MobileSyncService {
   MobileSyncService({
     required this.database,
@@ -235,19 +254,39 @@ class MobileSyncService {
     final revision = database.transactionRevision;
     final marksBefore = database.completeSyncScopeKeys(userId);
     var purged = false;
+    final affected = <String>{};
 
-    var pull = await _pull(userId, verify: isVerificationDue(userId));
+    var pull = await _pull(
+      userId,
+      verify: isVerificationDue(userId),
+      affected: affected,
+    );
+    if (pull.resync) {
+      await _startRecovery(userId);
+      pull = await _pull(userId, verify: true, affected: affected);
+    }
+    if (pull.finished &&
+        database.mobileSyncState(userId).recovering &&
+        _ownsLocalData(userId)) {
+      if (await _sweepUnlisted(userId, pull.households)) {
+        final state = database.mobileSyncState(userId);
+        await database.setMobileSyncState(
+          userId,
+          state.copyWith(recovering: false),
+        );
+      }
+    }
     if (pull.epochChanged) {
       // The server asked every device to drop what it holds for other people.
       await database.purgeSharedCopies(ownerUserId: userId);
       purged = true;
-      pull = await _pull(userId, verify: true);
+      pull = await _pull(userId, verify: true, affected: affected);
     }
     var verified = false;
     final incomplete = <String>{};
     if (pull.finished && pull.accessChanged && pull.manifest == null) {
       // What the caller may hold changed; compare now instead of when due.
-      pull = await _pull(userId, verify: true);
+      pull = await _pull(userId, verify: true, affected: affected);
     }
     final manifest = pull.manifest;
     if (pull.finished && manifest != null && _mayCompare(userId)) {
@@ -262,7 +301,7 @@ class MobileSyncService {
         // The repair read rows at other moments than the digest. Only a
         // digest that arrives with a pull can mark a Space complete.
         incomplete.clear();
-        final confirm = await _pull(userId, verify: true);
+        final confirm = await _pull(userId, verify: true, affected: affected);
         final confirmed = confirm.manifest;
         if (confirm.finished && confirmed != null && _mayCompare(userId)) {
           await _compare(
@@ -283,21 +322,77 @@ class MobileSyncService {
           : _now().add(const Duration(minutes: 10));
     }
 
+    for (final householdId in affected) {
+      await database.deleteDerivedCachesForHousehold(householdId);
+    }
+
     final marksAfter = database.completeSyncScopeKeys(userId);
     return MobileSyncResult(
       finished: pull.finished,
       changedLocally:
           purged ||
+          affected.isNotEmpty ||
           database.transactionRevision != revision ||
           marksAfter.length != marksBefore.length ||
           !marksAfter.containsAll(marksBefore),
       verified: verified,
       purged: purged,
       incompleteScopes: incomplete,
+      affectedHouseholds: affected,
     );
   }
 
-  Future<_PullOutcome> _pull(String userId, {required bool verify}) async {
+  /// Forgets every mark and the cursor, keeping the Spaces and the access the
+  /// copy was built for, and records that a removal sweep is owed.
+  Future<void> _startRecovery(String userId) async {
+    database.clearSyncScopes();
+    final state = database.mobileSyncState(userId);
+    await database.setMobileSyncState(
+      userId,
+      MobileSyncState(
+        epoch: state.epoch,
+        access: state.access,
+        households: state.households,
+        recovering: true,
+      ),
+    );
+  }
+
+  /// Removes every confirmed row and transfer the server no longer lists for
+  /// any of the caller's Spaces. Rows with pending local work are never
+  /// touched. Returns whether every Space was swept.
+  Future<bool> _sweepUnlisted(String userId, Set<String> households) async {
+    for (final householdId in <String?>{null, ...households}) {
+      final scopeKey = localScopeKey(userId: userId, householdId: householdId);
+      for (final kind in LocalSyncScopeKind.values) {
+        final listedAt = DateTime.now().toUtc();
+        final server = await _serverIndex(userId, kind, householdId);
+        if (server == null || !_ownsLocalData(userId)) return false;
+        final extra = database
+            .localSyncScopeRecords(scopeKey: scopeKey, kind: kind)
+            .keys
+            .where((id) => !server.containsKey(id));
+        if (kind == LocalSyncScopeKind.transfers) {
+          await database.deleteSyncedTransfersByIds(
+            extra,
+            writtenBefore: listedAt,
+          );
+        } else {
+          await database.deleteSyncedTransactions(
+            extra,
+            writtenBefore: listedAt,
+          );
+        }
+      }
+    }
+    return true;
+  }
+
+  Future<_PullOutcome> _pull(
+    String userId, {
+    required bool verify,
+    required Set<String> affected,
+  }) async {
     var state = database.mobileSyncState(userId);
     final resume = state.resume;
     int? afterRevision = resume?.revision;
@@ -319,6 +414,7 @@ class MobileSyncService {
       // The reply belongs to [userId]; never store it in another account's
       // local data after an account change.
       if (!_ownsLocalData(userId)) return const _PullOutcome();
+      if (reply.resync) return const _PullOutcome(resync: true);
 
       if (state.epoch != null &&
           reply.epoch != null &&
@@ -335,19 +431,26 @@ class MobileSyncService {
           await database.deleteSyncedScope(
             localScopeKey(userId: userId, householdId: left),
           );
+          affected.add(left);
         }
-        state = MobileSyncState(
-          cursor: state.cursor,
+        state = state.copyWith(
           epoch: reply.epoch,
           access: reply.access,
           households: reply.households,
-          resume: state.resume,
         );
         await database.setMobileSyncState(userId, state);
       }
       households = reply.households;
 
       await database.upsertTransactions(_storable(reply.transactions));
+      // Another member's row that disappears was deleted or restricted;
+      // what was derived from it has to go too.
+      affected.addAll(
+        database.householdsOfOtherMembersRows(
+          ownerUserId: userId,
+          ids: reply.removedTransactionIds,
+        ),
+      );
       await database.deleteTransactionsByIds(reply.removedTransactionIds);
       await database.upsertTransactions(_storable(reply.transfers));
       await database.deleteTransactionsByIds([
@@ -366,6 +469,7 @@ class MobileSyncService {
         epoch: state.epoch,
         access: state.access,
         households: state.households,
+        recovering: state.recovering,
         resume: done
             ? null
             : MobileSyncResume(
@@ -564,6 +668,7 @@ class MobileSyncService {
 class _PullOutcome {
   const _PullOutcome({
     this.finished = false,
+    this.resync = false,
     this.epochChanged = false,
     this.accessChanged = false,
     this.households = const <String>{},
@@ -571,6 +676,7 @@ class _PullOutcome {
   });
 
   final bool finished;
+  final bool resync;
   final bool epochChanged;
   final bool accessChanged;
   final Set<String> households;

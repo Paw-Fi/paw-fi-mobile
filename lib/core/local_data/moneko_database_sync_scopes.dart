@@ -48,6 +48,7 @@ class MobileSyncState {
     this.access,
     this.households = const <String>{},
     this.resume,
+    this.recovering = false,
   });
 
   /// Every server change below this revision has been applied.
@@ -63,11 +64,30 @@ class MobileSyncState {
   /// Where an unfinished pull continues.
   final MobileSyncResume? resume;
 
+  /// The device was told to recover and has not yet removed every row the
+  /// server no longer lists.
+  final bool recovering;
+
+  MobileSyncState copyWith({
+    String? access,
+    int? epoch,
+    Set<String>? households,
+    bool? recovering,
+  }) => MobileSyncState(
+    cursor: cursor,
+    epoch: epoch ?? this.epoch,
+    access: access ?? this.access,
+    households: households ?? this.households,
+    resume: resume,
+    recovering: recovering ?? this.recovering,
+  );
+
   Map<String, dynamic> toJson() => {
     'cursor': cursor,
     'epoch': epoch,
     'access': access,
     'households': households.toList()..sort(),
+    if (recovering) 'recovering': true,
     if (resume != null)
       'resume': {
         'horizon': resume!.horizon,
@@ -87,6 +107,7 @@ class MobileSyncState {
         if (households is List)
           for (final id in households) id.toString(),
       },
+      recovering: json['recovering'] == true,
       resume: resume is Map && resume['id'] != null
           ? MobileSyncResume(
               horizon: (resume['horizon'] as num).toInt(),
@@ -312,6 +333,7 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
         scopeKey,
       ]);
       _rebuildScopeSummaries(scopeKey);
+      _deleteDerivedJsonCaches(scopeKey);
     });
     if (removed > 0) _notifyChanged();
     return removed;
@@ -365,6 +387,62 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
       [_keptJsonCacheNamespaces.first, _keptJsonCacheNamespaces.last],
     );
     return removed;
+  }
+
+  /// Shared Spaces in which [ids] include rows another member owns.
+  Set<String> householdsOfOtherMembersRows({
+    required String ownerUserId,
+    required List<String> ids,
+  }) {
+    final households = <String>{};
+    const batchSize = 400;
+    for (var start = 0; start < ids.length; start += batchSize) {
+      final batch = ids.sublist(
+        start,
+        start + batchSize > ids.length ? ids.length : start + batchSize,
+      );
+      for (final row in _db.select(
+        '''
+        SELECT DISTINCT household_id FROM local_transactions
+        WHERE household_id IS NOT NULL AND household_id != ''
+          AND user_id IS NOT ?
+          AND id IN (${List.filled(batch.length, '?').join(', ')})
+        ''',
+        [ownerUserId, ...batch],
+      )) {
+        households.add(row['household_id'] as String);
+      }
+    }
+    return households;
+  }
+
+  /// Deletes the stored views computed from a Shared Space's transactions.
+  Future<void> deleteDerivedCachesForHousehold(String householdId) async {
+    _deleteDerivedJsonCaches(
+      localScopeKey(userId: '', householdId: householdId),
+    );
+  }
+
+  /// Every JSON cache entry whose key names the Space. Keys embed the Space
+  /// id; currency rates and settlement acknowledgements are not derived from
+  /// transactions and stay.
+  void _deleteDerivedJsonCaches(String scopeKey) {
+    const prefix = 'household:';
+    if (!scopeKey.startsWith(prefix)) return;
+    final householdId = scopeKey.substring(prefix.length);
+    if (householdId.isEmpty) return;
+    _db.execute(
+      '''
+      DELETE FROM local_json_cache
+      WHERE instr(cache_key, ?) > 0
+        AND namespace NOT IN (?, ?)
+      ''',
+      [
+        householdId,
+        _keptJsonCacheNamespaces.first,
+        _keptJsonCacheNamespaces.last,
+      ],
+    );
   }
 
   /// Recomputes a Space's month summaries from the rows it still holds.
@@ -559,7 +637,7 @@ LocalSyncScopeDigest syncScopeDigestOf(Map<String, int?> records) {
 /// Local caches that hold no transaction data and survive a purge.
 const List<String> _keptJsonCacheNamespaces = [
   'currency_rates',
-  'household_settlement_acknowledgement',
+  localHouseholdSettlementAcknowledgementNamespace,
 ];
 
 /// A session-only record of which Spaces had transactions change, and from

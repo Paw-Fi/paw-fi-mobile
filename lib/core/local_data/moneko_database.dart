@@ -565,16 +565,23 @@ final String _localTransactionUpsertSql =
         $_transactionUpsertAssignments
       ''';
 
-/// Whether a server row may replace the stored one. When both carry a server
-/// revision the higher one is newer; otherwise the last-modified times decide.
+/// Whether a server row may replace the stored one.
+///
+/// A row the sync delivered carries a server revision, and only a copy with
+/// an equal or higher revision replaces it. A copy without one comes from a
+/// read that is not the sync (a recurring list, a lookup by id, a wallet
+/// refresh): it may be filtered, shaped differently or older, and the sync
+/// brings any newer version anyway. Save replies use the local write path and
+/// are not affected. Between two rows without revisions the last-modified
+/// times decide.
 String _remoteRowIsNotOlder({
   required String revision,
   required String updatedAt,
 }) =>
     '''CASE
-          WHEN $revision IS NOT NULL
-            AND local_transactions.server_revision IS NOT NULL
-            THEN $revision >= local_transactions.server_revision
+          WHEN local_transactions.server_revision IS NOT NULL
+            THEN $revision IS NOT NULL
+              AND $revision >= local_transactions.server_revision
           ELSE $updatedAt IS NULL OR local_transactions.updated_at IS NULL
             OR rtrim($updatedAt, 'Z') >= rtrim(local_transactions.updated_at, 'Z')
         END''';
@@ -582,9 +589,7 @@ String _remoteRowIsNotOlder({
 /// A confirmed server row. It never replaces a row with a pending local change
 /// or a pending local delete, never moves a row back to an older server
 /// version, and leaves an identical row untouched. The last parameter is the
-/// row's server revision; a row that arrives without one and changes the
-/// stored content clears the stored revision, so the next comparison with the
-/// server reads that row again.
+/// row's server revision; see [_remoteRowIsNotOlder].
 final String _remoteTransactionUpsertSql =
     '''
       INSERT INTO local_transactions (
@@ -3062,7 +3067,10 @@ class MonekoDatabase {
           ),
       };
 
-      // Stored series the server list no longer has.
+      // Stored series the list no longer has. A series the sync delivered
+      // (it carries a server revision) is removed only by the sync: the list
+      // may be filtered, and a list that leaves a series out must not delete
+      // it. Otherwise the sync and the list would undo each other.
       for (final stale in existingKeys.entries) {
         if (incomingIds.contains(stale.key)) continue;
         _db.execute(
@@ -3072,6 +3080,7 @@ class MonekoDatabase {
             AND scope_key = ?
             AND is_recurring = 1
             AND sync_status = ?
+            AND server_revision IS NULL
           ''',
           [stale.key, scope, localSyncStatusSynced],
         );

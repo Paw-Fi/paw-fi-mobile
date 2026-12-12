@@ -32,6 +32,26 @@ Future<void> purgeTransactionDerivedCaches(SharedPreferences preferences) async 
   }
 }
 
+/// Removes the stored caches derived from one Shared Space's transactions.
+/// Their keys name the Space.
+Future<void> purgeTransactionDerivedCachesForHousehold(
+  SharedPreferences preferences,
+  String householdId,
+) async {
+  if (householdId.isEmpty) return;
+  final keys = preferences
+      .getKeys()
+      .where(
+        (key) =>
+            key.contains(householdId) &&
+            transactionDerivedCachePrefixes.any(key.startsWith),
+      )
+      .toList(growable: false);
+  for (final key in keys) {
+    await preferences.remove(key);
+  }
+}
+
 /// Runs [purgeTransactionDerivedCaches] once per cache revision. Call it
 /// before anything reads a stored cache.
 Future<void> applyTransactionDerivedCacheRevision(
