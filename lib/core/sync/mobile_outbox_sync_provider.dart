@@ -612,18 +612,35 @@ Map<String, Map<String, dynamic>>? transactionBatchEditBaselines(
   return baselines.isEmpty ? null : baselines;
 }
 
+/// Fields the server keeps or drops together. A baseline names the partner
+/// of a field the edit writes, so an amount edit is not applied after the
+/// currency changed elsewhere (the server ignores an unchanged requested
+/// value, so a partner never blocks an edit by itself).
+const _editBaselinePartners = <String, List<String>>{
+  'amount_cents': ['currency'],
+  'currency': ['amount_cents'],
+  'date': ['created_at'],
+  'created_at': ['date'],
+};
+
 Map<String, dynamic>? _editBaselineFrom(
   Map<String, dynamic>? original,
   Map<String, dynamic> updates,
 ) {
   if (original == null) return null;
-  final baseline = <String, dynamic>{};
+  final columns = <String>{};
   for (final key in updates.keys) {
     final column = switch (key) {
       'householdId' => 'household_id',
       'accountId' => 'account_id',
       _ => key,
     };
+    columns
+      ..add(column)
+      ..addAll(_editBaselinePartners[column] ?? const <String>[]);
+  }
+  final baseline = <String, dynamic>{};
+  for (final column in columns) {
     if (!original.containsKey(column)) continue;
     final value = original[column];
     // An instant is compared as one; send it with its offset.

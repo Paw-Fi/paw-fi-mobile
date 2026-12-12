@@ -409,6 +409,25 @@ void main() {
       );
     });
 
+    test('names the field that goes with an edited amount or date', () {
+      const confirmedRow = {
+        'id': 't1',
+        'amount_cents': 1200,
+        'currency': 'MYR',
+        'date': '2026-11-21',
+        'created_at': '2026-11-21T16:00:00.000+08:00',
+      };
+      final payload = {'originalEntry': confirmedRow, 'baselineConfirmed': true};
+      expect(transactionEditBaseline(payload, {'amount_cents': 1500}), {
+        'amount_cents': 1200,
+        'currency': 'MYR',
+      });
+      expect(transactionEditBaseline(payload, {'date': '2026-11-22'}), {
+        'date': '2026-11-21',
+        'created_at': '2026-11-21T08:00:00.000Z',
+      });
+    });
+
     test('is null when the edit changes nothing the original describes', () {
       expect(
         transactionEditBaseline(
