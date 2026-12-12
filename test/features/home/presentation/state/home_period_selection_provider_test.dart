@@ -140,6 +140,7 @@ void main() {
           homePeriodFinancialMonthStartDayProvider.overrideWith(
             (ref) => ref.watch(startDay),
           ),
+          homePeriodActiveUserIdProvider.overrideWithValue('user'),
         ],
       );
       addTearDown(container.dispose);

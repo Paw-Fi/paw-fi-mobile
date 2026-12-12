@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:moneko/core/preview/preview_data.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection.dart';
 
@@ -89,6 +91,15 @@ final homePeriodClockProvider = Provider<DateTime Function()>(
 final homePeriodFinancialMonthStartDayProvider = Provider<int>(
   (ref) => ref.watch(financialMonthStartDayProvider),
 );
+
+/// The account whose preference [homePeriodFinancialMonthStartDayProvider]
+/// currently reports.
+final homePeriodActiveUserIdProvider = Provider<String>((ref) {
+  if (ref.watch(previewModeProvider.select((mode) => mode.isActive))) {
+    return PreviewMockData.contact.userId ?? 'preview-user';
+  }
+  return ref.watch(authProvider.select((user) => user.uid));
+});
 
 class HomePeriodSelectionNotifier
     extends StateNotifier<HomePeriodSelectionState> {
@@ -219,6 +230,8 @@ final homePeriodSelectionProvider =
         ),
       );
       ref.listen(homePeriodFinancialMonthStartDayProvider, (_, startDay) {
+        // A kept-alive selection must not adopt another account's calendar.
+        if (ref.read(homePeriodActiveUserIdProvider) != userId) return;
         notifier._updateFinancialMonthStartDay(startDay);
       });
       return notifier;
