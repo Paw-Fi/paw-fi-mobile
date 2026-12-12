@@ -265,6 +265,16 @@ String recurringOccurrenceIdempotencyKey({
       '${formatDateOnlyYmd(scheduledOccurrenceDate)}';
 }
 
+/// Receipt ID for a reminder completion. `recurring-lifecycle` stores receipts
+/// per series and rejects IDs over 128 characters, so the ID names only the
+/// series and the slot, like the edit and undo receipts. The timestamp gives a
+/// completion after an undo a fresh receipt.
+String recurringReminderRequestId({
+  required String recurringId,
+  required String scheduledDate,
+}) =>
+    'reminder:$recurringId:$scheduledDate:${DateTime.now().microsecondsSinceEpoch}';
+
 @immutable
 class RecurringOccurrenceConfirmationCommand {
   const RecurringOccurrenceConfirmationCommand({
@@ -1325,14 +1335,20 @@ class RecurringOccurrenceConfirmationController {
             'Unable to queue reminder completion.',
           );
         }
+        final seriesId = command.recurringTransaction.id;
+        final scheduledDate = formatDateOnlyYmd(
+          command.scheduledOccurrenceDate,
+        );
         final queued = await db.enqueueReminderCompletion(
           actorId: command.userId,
-          seriesId: command.recurringTransaction.id,
-          scheduledDate: formatDateOnlyYmd(command.scheduledOccurrenceDate),
+          seriesId: seriesId,
+          scheduledDate: scheduledDate,
           completionDate: formatDateOnlyYmd(command.paidDate),
           notes: command.description ?? '',
-          requestId:
-              'reminder:${command.idempotencyKey}:${DateTime.now().microsecondsSinceEpoch}',
+          requestId: recurringReminderRequestId(
+            recurringId: seriesId,
+            scheduledDate: scheduledDate,
+          ),
         );
         if (_ref.read(authProvider).uid != command.userId) {
           return const RecurringOccurrenceConfirmationResult.failure(
