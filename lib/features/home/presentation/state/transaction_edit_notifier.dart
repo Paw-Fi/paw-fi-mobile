@@ -134,6 +134,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           await localDatabase.writeOptimisticTransactionUpdate(
             originalEntry: storageOriginal,
             updatedEntry: optimisticExpense,
+            displayedEntry: originalExpense,
             clientMutationId: mutationMetadata.clientMutationId,
             payload: {
               ...mutationMetadata.toRequestJson(),
@@ -151,6 +152,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           localDatabase = await _writeOptimisticUpdateToLocalStore(
             originalEntry: storageOriginal,
             updatedEntry: optimisticExpense,
+            displayedEntry: originalExpense,
             mutationMetadata: mutationMetadata,
             payload: {
               ...mutationMetadata.toRequestJson(),
@@ -614,12 +616,14 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     required ExpenseEntry updatedEntry,
     required TransactionMutationMetadata mutationMetadata,
     required Map<String, dynamic> payload,
+    ExpenseEntry? displayedEntry,
   }) async {
     try {
       final database = await ref.read(localDatabaseProvider.future);
       await database.writeOptimisticTransactionUpdate(
         originalEntry: originalEntry,
         updatedEntry: updatedEntry,
+        displayedEntry: displayedEntry,
         clientMutationId: mutationMetadata.clientMutationId,
         payload: payload,
       );

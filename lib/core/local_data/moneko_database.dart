@@ -1790,6 +1790,10 @@ class MonekoDatabase {
     _notifyChanged();
   }
 
+  /// [displayedEntry]: the row as the edit screen showed it, when that may
+  /// differ from the stored [originalEntry] (a sync, or this device's previous
+  /// edit settling, while the screen was open). The edit's baseline is what
+  /// the user saw.
   Future<void> writeOptimisticTransactionUpdate({
     required ExpenseEntry originalEntry,
     required ExpenseEntry updatedEntry,
@@ -1798,6 +1802,7 @@ class MonekoDatabase {
     String operation = 'update_transaction',
     ExpenseEntry? relatedOriginalEntry,
     ExpenseEntry? relatedUpdatedEntry,
+    ExpenseEntry? displayedEntry,
   }) async {
     final outboxPayload = <String, dynamic>{
       ...payload,
@@ -1815,13 +1820,20 @@ class MonekoDatabase {
     };
 
     _runInTransaction(() {
-      // Made from a synced row, the edit's originalEntry is the server's
-      // confirmed state: the server can then keep a field someone changed
-      // since (see transactionEditBaseline).
+      // Made from a synced row, the edit's baseline is a confirmed server
+      // state: the server can then keep a field someone changed since (see
+      // transactionEditBaseline).
       // A recurring series' local copy is rebuilt from the recurring model,
       // not stored as the server row, so it cannot serve as a baseline.
+      final displayed =
+          displayedEntry != null && displayedEntry.id == originalEntry.id
+          ? displayedEntry
+          : originalEntry;
       final baselineConfirmed =
-          !originalEntry.isRecurring && _transactionIsConfirmed(originalEntry.id);
+          !originalEntry.isRecurring &&
+          !displayed.isRecurring &&
+          _transactionIsConfirmed(originalEntry.id);
+      final baselineEntry = _editBaselineFor(displayed);
       _upsertTransaction(
         updatedEntry.copyWith(clientMutationId: clientMutationId),
         syncStatus: localSyncStatusLocal,
@@ -1844,7 +1856,7 @@ class MonekoDatabase {
           // follows the confirmed row), it only moves forward for the fields
           // an earlier queued edit actually applied (see
           // _rebaseNextTransactionUpdate).
-          'baselineEntry': originalEntry.toJson(),
+          'baselineEntry': baselineEntry,
         },
       );
 
@@ -1953,6 +1965,13 @@ class MonekoDatabase {
     bool applied = true,
   }) async {
     _runInTransaction(() {
+      final appliedColumns = applied
+          ? _appliedEditColumns(clientMutationId, keptColumns)
+          : const <String>{};
+      _settledTransactionEdits[entry.id] = (
+        columns: appliedColumns,
+        confirmed: entry.toJson(),
+      );
       if (_transactionMutationStillOwnsEntry(entry.id, clientMutationId)) {
         _upsertTransaction(
           entry,
@@ -1964,9 +1983,7 @@ class MonekoDatabase {
         _rebaseNextTransactionUpdate(
           clientMutationId,
           entry,
-          appliedColumns: applied
-              ? _appliedEditColumns(clientMutationId, keptColumns)
-              : const <String>{},
+          appliedColumns: appliedColumns,
         );
       }
       _markMutationStatus(
@@ -2284,7 +2301,69 @@ class MonekoDatabase {
         rows.first['client_mutation_id']?.toString() == clientMutationId;
   }
 
-  /// The columns an edit wrote, in server form, minus [keptColumns].
+  /// Server field groups (kept or dropped together), as in
+  /// shared/transaction-edit-baseline.ts.
+  static const List<List<String>> _editColumnGroups = [
+    ['amount_cents', 'currency'],
+    ['date', 'created_at'],
+    ['merchant', 'merchant_id', 'merchant_structured_name'],
+    ['category', 'category_icon_key'],
+    ['raw_text'],
+    ['account_id'],
+    ['household_id'],
+    ['receipt_image_url'],
+    ['is_recurring', 'recurrence_rule'],
+    ['source'],
+  ];
+
+  /// Columns the server may change when it applies a column: the rest of its
+  /// group, and what it derives from it (the merchant-identity trigger clears
+  /// merchant_id when the merchant text or note changes; update-expense fills
+  /// merchant_structured_name from merchant and re-resolves account_id after
+  /// a Space or currency change).
+  static const Map<String, List<String>> _editColumnEffects = {
+    'raw_text': ['merchant_id', 'merchant_structured_name'],
+    'merchant': ['merchant_id', 'merchant_structured_name'],
+    'merchant_structured_name': ['merchant_id'],
+    'household_id': ['account_id'],
+    'currency': ['account_id'],
+  };
+
+  /// The last edit of each transaction confirmed in this session: the
+  /// columns its application could have changed, and the row as stored.
+  /// [_editBaselineFor] uses it while an edit screen opened before that
+  /// confirmation is still showing the edit's preview.
+  final Map<String, ({Set<String> columns, Map<String, dynamic> confirmed})>
+  _settledTransactionEdits = {};
+
+  /// The baseline of an edit made on [displayed]: the values the user saw.
+  /// Where the screen still shows a preview of this device's previous edit,
+  /// which has since been confirmed, the confirmed values replace the preview
+  /// for the columns that edit applied (the server may have normalized them
+  /// or changed them as a side effect). Every other difference from the
+  /// stored row (another device's change that arrived while the screen was
+  /// open) stays as shown, so that change is protected.
+  Map<String, dynamic> _editBaselineFor(ExpenseEntry displayed) {
+    final baseline = displayed.toJson();
+    final settled = _settledTransactionEdits[displayed.id];
+    if (settled == null || settled.columns.isEmpty) return baseline;
+    final rows = _db.select(
+      'SELECT * FROM local_transactions WHERE id = ? LIMIT 1',
+      [displayed.id],
+    );
+    if (rows.isEmpty) return baseline;
+    final stored = _entryFromTransactionRow(rows.first).toJson();
+    for (final column in settled.columns) {
+      if (!settled.confirmed.containsKey(column)) continue;
+      if (jsonEncode(baseline[column]) == jsonEncode(stored[column])) continue;
+      baseline[column] = settled.confirmed[column];
+    }
+    return baseline;
+  }
+
+  /// The columns an edit's application could have changed, in server form:
+  /// the columns it wrote and their effects, minus every group in which the
+  /// server kept a column ([keptColumns], the reply's conflicts).
   Set<String> _appliedEditColumns(
     String clientMutationId,
     Iterable<String> keptColumns,
@@ -2309,10 +2388,23 @@ class MonekoDatabase {
       _ => '$key',
     };
     final kept = {for (final key in keptColumns) column(key)};
-    return {
+    final keptGroups = {
+      for (final group in _editColumnGroups)
+        if (group.any(kept.contains)) ...group,
+      ...kept,
+    };
+    final written = {
       for (final key in updates.keys)
         if (!kept.contains(column(key))) column(key),
     };
+    return {
+      for (final written in written) ...{
+        written,
+        for (final group in _editColumnGroups)
+          if (group.contains(written)) ...group,
+        ...?_editColumnEffects[written],
+      },
+    }.difference(keptGroups);
   }
 
   /// The next queued edit of the same transaction after [settledMutationId]
@@ -2332,7 +2424,7 @@ class MonekoDatabase {
     final pendingEdits = _db.select(
       '''
         SELECT next.id, next.client_mutation_id, next.payload_json,
-          settled.payload_json AS settled_payload
+          settled.payload_json AS settled_payload, settled.id AS settled_id
         FROM local_mutation_outbox AS settled
         JOIN local_mutation_outbox AS next
           ON next.entity_type = settled.entity_type
@@ -2375,8 +2467,34 @@ class MonekoDatabase {
       for (final column in appliedColumns)
         if (confirmedJson.containsKey(column)) column: confirmedJson[column],
     };
+    // Another queued write of the same transaction between the two (a batch
+    // edit, an occurrence change) may have changed what the next edit saw.
+    final interveningWrite = _db.select(
+      '''
+      SELECT 1 FROM local_mutation_outbox AS other
+      WHERE other.id > ? AND other.id < ?
+        AND other.entity_type = 'transaction'
+        AND other.operation != 'update_transaction'
+        AND (other.entity_id = ?
+          OR (other.operation = 'batch_update_transaction'
+            AND json_valid(other.payload_json)
+            AND EXISTS (
+              SELECT 1 FROM json_each(other.payload_json, '\$.transactionIds')
+              WHERE json_each.value = ?
+            )))
+      LIMIT 1
+      ''',
+      [
+        pendingEdits.first['settled_id'],
+        pendingEdits.first['id'],
+        confirmedEntry.id,
+        confirmedEntry.id,
+      ],
+    ).isNotEmpty;
     final nextConfirmed =
-        settled['baselineConfirmed'] == true && settledBaseline != null;
+        settled['baselineConfirmed'] == true &&
+        settledBaseline != null &&
+        !interveningWrite;
 
     // The next edit may have captured the previous edit's unconfirmed row.
     // Its rollback row is now the last confirmed row.

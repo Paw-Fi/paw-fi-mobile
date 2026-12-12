@@ -83,6 +83,12 @@ void main() {
           for (final entry in updates.entries) {
             if (!conflicts.contains(entry.key)) row[entry.key] = entry.value;
           }
+          // As clear_stale_merchant_identity does when the note changes.
+          if (updates.containsKey('raw_text') &&
+              !conflicts.contains('raw_text') &&
+              !updates.containsKey('merchant_id')) {
+            row['merchant_id'] = null;
+          }
           return json(request, {
             'success': true,
             'data': row,
@@ -163,7 +169,7 @@ void main() {
     );
   }
 
-  Future<ExpenseEntry> confirmed(String id) async {
+  Future<ExpenseEntry> confirmed(String id, {String? merchantId}) async {
     final entry = ExpenseEntry(
       id: id,
       userId: 'owner',
@@ -173,6 +179,7 @@ void main() {
       date: DateTime(2026, 11, 21),
       createdAt: DateTime.utc(2026, 11, 21, 8),
       type: 'expense',
+      merchantId: merchantId,
     );
     server[id] = {...entry.toJson(), 'id': id, 'user_id': 'owner'};
     await db.upsertTransactions([entry]);
@@ -451,6 +458,132 @@ void main() {
       // unconfirmed baseline is not passed on as confirmed.
       expect(sent.map((body) => body.containsKey('baseline')), [false, false]);
       expect((await local('s1')).rawText, 'note');
+    },
+  );
+
+  test(
+    'what the first edit changed as a side effect is not a conflict for the next',
+    () async {
+      await start();
+      await confirmed('t1', merchantId: 'm-old');
+      // A note edit (the server then clears the merchant identity), and a
+      // merchant pick queued behind it.
+      await editFields(
+        't1',
+        'n1',
+        {'raw_text': 'note'},
+        (row) => row.copyWith(rawText: 'note'),
+      );
+      await editFields(
+        't1',
+        'n2',
+        {'merchant_id': 'm-new'},
+        (row) => row.copyWith(merchantId: 'm-new'),
+      );
+
+      await coordinator.drainOutbox();
+
+      expect(server['t1']!['merchant_id'], 'm-new');
+      expect((await local('t1')).merchantId, 'm-new');
+      expect(container.read(appMutationErrorProvider), isNull);
+    },
+  );
+
+  test(
+    'an edit queued behind a batch that touched the row sends no baseline',
+    () async {
+      await start();
+      await confirmed('t1');
+      await edit('t1', 'e1', 'groceries');
+      await batch(['t1'], 'b1', 'snacks');
+      await editFields(
+        't1',
+        'e2',
+        {'raw_text': 'note'},
+        (row) => row.copyWith(rawText: 'note'),
+      );
+
+      await coordinator.drainOutbox();
+
+      final second = bodies.lastWhere(
+        (body) => (body['updates'] as Map?)?.containsKey('raw_text') == true,
+      );
+      expect(second.containsKey('baseline'), isFalse);
+      expect((await local('t1')).rawText, 'note');
+    },
+  );
+
+  test(
+    'a change synced while the edit screen was open is not overwritten',
+    () async {
+      await start();
+      final shown = await confirmed('t1');
+      // Another device's date change arrives through sync while the screen
+      // still shows the old row.
+      server['t1']!['date'] = '2026-11-25';
+      await db.upsertTransactions([shown.copyWith(date: DateTime(2026, 11, 25))]);
+      final stored = await local('t1');
+      // The screen re-sends the date it shows with the category the user
+      // changed.
+      await db.writeOptimisticTransactionUpdate(
+        originalEntry: stored,
+        updatedEntry: stored.copyWith(category: 'groceries'),
+        displayedEntry: shown,
+        clientMutationId: 's1',
+        payload: {
+          'userId': 'owner',
+          'expenseId': 't1',
+          'updates': {'category': 'groceries', 'date': '2026-11-21'},
+        },
+      );
+
+      await coordinator.drainOutbox();
+
+      expect(bodies.single['baseline'], {
+        'category': 'food',
+        'date': '2026-11-21',
+        'created_at': '2026-11-21T08:00:00.000Z',
+      });
+      expect(server['t1']!['date'], '2026-11-25');
+      expect(server['t1']!['category'], 'groceries');
+    },
+  );
+
+  test(
+    "the screen's preview of an edit confirmed meanwhile is no conflict",
+    () async {
+      await start();
+      await confirmed('t1', merchantId: 'm-old');
+      await editFields(
+        't1',
+        'p1',
+        {'raw_text': 'note'},
+        (row) => row.copyWith(rawText: 'note'),
+      );
+      // The edit screen opens on the preview of that pending edit...
+      final shown = await local('t1');
+      expect(shown.merchantId, 'm-old');
+      // ...which is confirmed while it is open (the server cleared the
+      // merchant identity as the note changed).
+      await coordinator.drainOutbox();
+      final stored = await local('t1');
+      expect(stored.merchantId, isNull);
+
+      await db.writeOptimisticTransactionUpdate(
+        originalEntry: stored,
+        updatedEntry: stored.copyWith(merchantId: 'm-new'),
+        displayedEntry: shown,
+        clientMutationId: 'p2',
+        payload: {
+          'userId': 'owner',
+          'expenseId': 't1',
+          'updates': {'merchant_id': 'm-new'},
+        },
+      );
+      await coordinator.drainOutbox();
+
+      expect(server['t1']!['merchant_id'], 'm-new');
+      expect(container.read(appMutationErrorProvider), isNull);
     },
   );
 
