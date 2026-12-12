@@ -384,6 +384,7 @@ final dashboardCurrencyTransactionCountsProvider =
 
   try {
     final counts = await _fetchDashboardCurrencyTransactionCounts(
+      ref,
       userId: userId,
       householdId: activeHouseholdId,
       usePersonalScope: scope.activeAccountType == ActiveWalletType.personal,
@@ -405,11 +406,30 @@ final dashboardCurrencyTransactionCountsProvider =
   }
 });
 
-Future<Map<String, int>> _fetchDashboardCurrencyTransactionCounts({
+Future<Map<String, int>> _fetchDashboardCurrencyTransactionCounts(
+  Ref ref, {
   required String userId,
   required String? householdId,
   required bool usePersonalScope,
 }) async {
+  // A Space whose local copy is verified complete is counted on the device,
+  // with the meaning of the server read below: every row that is not
+  // deleted, recurring templates included. Transfers are another table.
+  try {
+    final database = await ref.read(localDatabaseProvider.future);
+    final isVerified = database.isSyncScopeComplete(
+      userId: userId,
+      householdId: householdId,
+    );
+    if (isVerified) {
+      return database.transactionCountsByCurrency(
+        scopeKey: localScopeKey(userId: userId, householdId: householdId),
+      );
+    }
+  } catch (_) {
+    // Without a local database the server answers.
+  }
+
   // This provider is opened with the currency selector rather than the Home
   // critical path. Preserve its existing PostgREST-capped row semantics: an
   // unordered capped sample cannot be grouped in a new RPC with a factual

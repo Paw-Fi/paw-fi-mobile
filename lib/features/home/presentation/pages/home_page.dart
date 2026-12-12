@@ -505,9 +505,6 @@ class _HomePageState extends ConsumerState<HomePage> {
               ref.read(transactionsFeedRefreshSignalProvider.notifier).state +=
                   1;
               ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-
-              // Keep other tabs and selectors consistent.
-              ref.invalidate(currencyTransactionCountsProvider);
             },
             child: scrollView,
           ),

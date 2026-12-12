@@ -13,7 +13,6 @@ import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_state.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -721,7 +720,6 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     ref.invalidate(householdSettlementBreakdownV2Provider);
     ref.read(cacheInvalidatorProvider).invalidateAll();
 
-    ref.invalidate(currencyTransactionCountsProvider);
     ref.read(dashboardCurrencySummariesRefreshSignalProvider.notifier).state +=
         1;
     ref.read(walletActionsProvider).refreshAccountData();

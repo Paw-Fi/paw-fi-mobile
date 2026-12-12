@@ -23,7 +23,6 @@ import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers
 import 'package:moneko/features/home/presentation/state/state.dart'
     show widgetSyncVersionProvider;
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -996,7 +995,6 @@ void _publishRecurringMutationSurfaces(Ref ref) {
   ref.read(widgetSyncVersionProvider.notifier).state += 1;
   ref.invalidate(pocketsProvider);
   ref.invalidate(pocketDetailsProvider);
-  ref.invalidate(currencyTransactionCountsProvider);
 }
 
 Future<void> _cacheRecurringLifecycleSeries(

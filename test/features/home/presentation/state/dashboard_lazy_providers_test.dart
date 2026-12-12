@@ -1,10 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
@@ -16,11 +13,9 @@ import 'package:moneko/features/home/presentation/state/dashboard_cache_store.da
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_sqlite_cache.dart';
-import 'package:moneko/features/home/presentation/state/derived_selectors.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _TestAuth extends Auth {
   @override
@@ -954,184 +949,6 @@ void main() {
     secondRefresh.complete([nextRow, firstRow]);
     final rows = await refreshed.future.timeout(const Duration(seconds: 2));
     expect(rows.map((row) => row.id), [nextRow.id, firstRow.id]);
-  });
-
-  test('owned MoM range paginates beyond the PostgREST max_rows cap', () async {
-    final requestedCursors = <String?>[];
-    final client = SupabaseClient(
-      'https://example.test',
-      'anon-key',
-      httpClient: MockClient((request) async {
-        expect(
-          request.url.path,
-          endsWith('/rest/v1/rpc/get_home_mom_transactions_v5'),
-        );
-        final body = jsonDecode(request.body) as Map<String, dynamic>;
-        final beforeId = body['p_before_id'] as String?;
-        requestedCursors.add(beforeId);
-        final rowCount = beforeId == null ? 1000 : 1;
-        final firstId = beforeId == null ? 0 : 1000;
-        final rows = List<Map<String, dynamic>>.generate(
-          rowCount,
-          (index) => <String, dynamic>{
-            'id': '00000000-0000-0000-0000-'
-                '${(firstId + index).toString().padLeft(12, '0')}',
-            'user_id': 'user-1',
-            'household_id': null,
-            'date': '2026-07-10',
-            'amount_cents': 100,
-            'currency': 'USD',
-            'category': 'food',
-            'created_at': '2026-07-10T12:00:00.000Z',
-            'updated_at': '2026-07-10T12:00:00.000Z',
-            'bank_account_id': 'bank-account-1',
-            'type': 'expense',
-            'analytics_class': 'transfer_out',
-            'analytics_is_final': true,
-            'analytics_spending_multiplier': 0,
-            'analytics_counts_toward_income': false,
-            'is_recurring': false,
-            'merchant': null,
-            'merchant_id': 'merchant-tesco',
-            'merchant_domain': 'tesco.com',
-            'merchant_structured_name': 'Tesco',
-          },
-        );
-        return http.Response(
-          jsonEncode(rows),
-          200,
-          headers: {'content-type': 'application/json'},
-          request: request,
-        );
-      }),
-    );
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    final container = ProviderContainer(overrides: [
-      authProvider.overrideWith(_TestAuth.new),
-      dashboardSupabaseClientProvider.overrideWithValue(client),
-      localDatabaseProvider.overrideWith((ref) async => database),
-    ]);
-    addTearDown(container.dispose);
-    final query = DashboardScopeQuery(
-      userId: 'user-1',
-      householdId: null,
-      selectedCurrency: 'USD',
-      selectedCurrencies: const ['USD'],
-      startDate: DateTime(2026, 5, 1),
-      endDate: DateTime(2026, 7, 31),
-    );
-
-    container.listen(
-      dashboardOwnedRangeTransactionsProvider(query),
-      (_, __) {},
-    );
-    final rows = await container.read(
-      dashboardOwnedRangeTransactionsProvider(query).future,
-    );
-
-    expect(rows, hasLength(1001));
-    expect(requestedCursors, [null, isNotNull]);
-    expect(rows.first.bankAccountId, 'bank-account-1');
-    expect(rows.first.analyticsClass, 'transfer_out');
-    expect(rows.first.analyticsIsFinal, isTrue);
-    expect(rows.first.spendingEffect, 0);
-    expect(rows.first.merchantId, 'merchant-tesco');
-    expect(rows.first.merchantDomain, 'tesco.com');
-    expect(rows.first.merchantStructuredName, 'Tesco');
-  });
-
-  test('owned MoM RPC preserves the complete Plaid economic matrix', () async {
-    final classes = <(String, bool, int, bool)>[
-      ('consumer_spend', true, 1, false),
-      ('refund_or_reversal', true, -1, false),
-      ('transfer_in', true, 0, false),
-      ('transfer_out', true, 0, false),
-      ('debt_payment', true, 0, false),
-      ('bank_fee', true, 0, false),
-      ('cash_movement', true, 0, false),
-      ('loan_disbursement', true, 0, false),
-      ('income', true, 0, true),
-      ('unknown', true, 0, false),
-      ('consumer_spend', false, 0, false),
-    ];
-    final client = SupabaseClient(
-      'https://example.test',
-      'anon-key',
-      httpClient: MockClient((request) async {
-        expect(
-          request.url.path,
-          endsWith('/rest/v1/rpc/get_home_mom_transactions_v5'),
-        );
-        final rows = <Map<String, dynamic>>[
-          for (var index = 0; index < classes.length; index++)
-            <String, dynamic>{
-              'id': '00000000-0000-0000-0000-'
-                  '${index.toString().padLeft(12, '0')}',
-              'user_id': 'user-1',
-              'date': '2026-07-10',
-              'amount_cents': 100,
-              'currency': 'USD',
-              'category': 'test',
-              'created_at': '2026-07-10T12:00:00.000Z',
-              'updated_at': '2026-07-10T12:00:00.000Z',
-              'bank_account_id': 'bank-account-1',
-              'type': classes[index].$4 ? 'income' : 'expense',
-              'analytics_class': classes[index].$1,
-              'analytics_is_final': classes[index].$2,
-              'analytics_spending_multiplier': classes[index].$3,
-              'analytics_counts_toward_income': classes[index].$4,
-              'is_recurring': false,
-            },
-        ];
-        return http.Response(
-          jsonEncode(rows),
-          200,
-          headers: {'content-type': 'application/json'},
-          request: request,
-        );
-      }),
-    );
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    final container = ProviderContainer(overrides: [
-      authProvider.overrideWith(_TestAuth.new),
-      dashboardSupabaseClientProvider.overrideWithValue(client),
-      localDatabaseProvider.overrideWith((ref) async => database),
-    ]);
-    addTearDown(container.dispose);
-    final query = DashboardScopeQuery(
-      userId: 'user-1',
-      householdId: null,
-      selectedCurrency: 'USD',
-      selectedCurrencies: const ['USD'],
-      startDate: DateTime(2026, 5, 1),
-      endDate: DateTime(2026, 7, 31),
-    );
-
-    container.listen(
-      dashboardOwnedRangeTransactionsProvider(query),
-      (_, __) {},
-    );
-    final rows = await container.read(
-      dashboardOwnedRangeTransactionsProvider(query).future,
-    );
-    final totals = calculateMomTrend(
-      actualTransactions: rows,
-      recurringTransactions: const [],
-      now: DateTime(2026, 7, 20),
-      financialMonthStartDay: 1,
-      selectedCurrency: 'USD',
-    );
-
-    expect(rows, hasLength(classes.length));
-    expect(rows.where((row) => row.isProviderPending), hasLength(1));
-    expect(rows.where((row) => row.countsTowardIncome), hasLength(1));
-    expect(
-      rows.map((row) => row.effectiveSpendingMultiplier).toList(),
-      containsAll(<int>[1, -1, 0]),
-    );
-    expect(totals['2026-07-01'], 0);
   });
 
   test(

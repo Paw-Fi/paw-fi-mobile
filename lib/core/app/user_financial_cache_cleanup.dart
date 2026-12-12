@@ -5,7 +5,6 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/sync/derived_cache_purge.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_cache_store.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -195,7 +194,6 @@ class UserFinancialCacheCleanup {
     ref.read(walletsRefreshSignalProvider.notifier).state++;
 
     ref.invalidate(analyticsProvider);
-    ref.invalidate(currencyTransactionCountsProvider);
     ref.invalidate(recurringTransactionsProvider);
     ref.invalidate(recurringOccurrenceTimelineProvider);
     ref.invalidate(pocketsProvider);

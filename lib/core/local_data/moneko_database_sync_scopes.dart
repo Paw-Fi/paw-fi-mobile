@@ -189,6 +189,28 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
       )
       .isNotEmpty;
 
+  /// How many rows of a Space use each currency code (trimmed, upper case):
+  /// every row that is not deleted, recurring templates included. Transfers
+  /// and rows whose save failed are not counted.
+  Map<String, int> transactionCountsByCurrency({required String scopeKey}) {
+    final counts = <String, int>{};
+    for (final row in _db.select(
+      '''
+      SELECT UPPER(TRIM(currency)) AS code, COUNT(*) AS row_count
+      FROM local_transactions
+      WHERE scope_key = ? AND deleted_at IS NULL
+        AND id NOT LIKE 'transfer:%' AND sync_status != ?
+      GROUP BY code
+      ''',
+      [scopeKey, localSyncStatusFailed],
+    )) {
+      final code = row['code'] as String? ?? '';
+      if (code.isEmpty) continue;
+      counts[code] = row['row_count'] as int;
+    }
+    return counts;
+  }
+
   /// Scopes with at least one kind marked complete for [userId].
   Set<String> completeSyncScopeKeys(String userId) {
     return {

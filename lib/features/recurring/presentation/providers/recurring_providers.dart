@@ -12,7 +12,6 @@ import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
     show analyticsProvider, widgetSyncVersionProvider;
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
@@ -47,7 +46,6 @@ void _publishRecurringMutation(Ref ref) {
   ref.read(walletsRecurringMutationSignalProvider.notifier).state += 1;
   ref.read(widgetSyncVersionProvider.notifier).state += 1;
   ref.invalidate(pocketsProvider);
-  ref.invalidate(currencyTransactionCountsProvider);
 }
 
 String _buildAnchorDateYmd(DateTime startDate) {
@@ -1151,7 +1149,6 @@ class RecurringOccurrenceUpdateController {
         recurringTransactionsProvider(command.recurringTransaction.householdId),
       );
       _ref.invalidate(pocketsProvider);
-      _ref.invalidate(currencyTransactionCountsProvider);
       unawaited(drainMobileOutbox(_ref));
       return RecurringOccurrenceConfirmationResult.queued(
         optimisticId: command.recurringTransaction.id,
@@ -1271,7 +1268,6 @@ class RecurringOccurrenceUnconfirmController {
         recurringTransactionsProvider(command.recurringTransaction.householdId),
       );
       _ref.invalidate(pocketsProvider);
-      _ref.invalidate(currencyTransactionCountsProvider);
       unawaited(drainMobileOutbox(_ref));
       return RecurringOccurrenceConfirmationResult.queued(
         optimisticId: command.recurringTransaction.id,
@@ -1599,7 +1595,6 @@ class RecurringOccurrenceConfirmationController {
         recurringTransactionsProvider(command.recurringTransaction.householdId),
       );
       _ref.invalidate(pocketsProvider);
-      _ref.invalidate(currencyTransactionCountsProvider);
       unawaited(drainMobileOutbox(_ref));
       return RecurringOccurrenceConfirmationResult.queued(
         optimisticId: command.optimisticId,
@@ -2328,10 +2323,9 @@ class RecurringTransactionsNotifier
         await localDatabase?.markOptimisticTransactionDeleteSynced(
           clientMutationId: mutationMetadata.clientMutationId,
         );
-        // Keep other tabs (pockets + currency selector) in sync with the
+        // Keep other tabs (pockets) in sync with the
         // underlying `expenses` table mutation.
         ref.invalidate(pocketsProvider);
-        ref.invalidate(currencyTransactionCountsProvider);
 
         return const DeleteRecurringResult.success();
       }
@@ -2362,7 +2356,6 @@ class RecurringTransactionsNotifier
     } catch (e) {
       if (localDatabase != null && _shouldKeepQueuedLocalMutation(e)) {
         ref.invalidate(pocketsProvider);
-        ref.invalidate(currencyTransactionCountsProvider);
         return const DeleteRecurringResult.success();
       }
       if (deletedEntries.isNotEmpty) {
@@ -3034,7 +3027,6 @@ class RecurringTransactionSaveNotifier
         state = AsyncValue.data(expense);
 
         ref.invalidate(pocketsProvider);
-        ref.invalidate(currencyTransactionCountsProvider);
 
         return expense;
       } else {
@@ -3068,7 +3060,6 @@ class RecurringTransactionSaveNotifier
                 committedTransaction,
               );
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -3081,7 +3072,6 @@ class RecurringTransactionSaveNotifier
             _shouldKeepQueuedLocalMutation(e)) {
           state = AsyncValue.data(optimistic);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
           return optimistic;
         }
         if (optimistic != null) {
@@ -3317,7 +3307,6 @@ class RecurringTransactionSaveNotifier
         state = AsyncValue.data(income);
 
         ref.invalidate(pocketsProvider);
-        ref.invalidate(currencyTransactionCountsProvider);
 
         return income;
       } else {
@@ -3350,7 +3339,6 @@ class RecurringTransactionSaveNotifier
                 committedTransaction,
               );
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -3363,7 +3351,6 @@ class RecurringTransactionSaveNotifier
             _shouldKeepQueuedLocalMutation(e)) {
           state = AsyncValue.data(optimistic);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
           return optimistic;
         }
         if (optimistic != null) {
@@ -3922,7 +3909,6 @@ class RecurringTransactionSaveNotifier
               )
               .updateRecurring(committedTransaction);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -3937,7 +3923,6 @@ class RecurringTransactionSaveNotifier
         if (queued != null) {
           state = AsyncValue.data(queued);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
           return queued;
         }
       }
@@ -4304,7 +4289,6 @@ class RecurringTransactionSaveNotifier
               .read(recurringTransactionsProvider(householdId).notifier)
               .updateRecurring(committedTransaction);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -4319,7 +4303,6 @@ class RecurringTransactionSaveNotifier
         if (queued != null) {
           state = AsyncValue.data(queued);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
           return queued;
         }
       }

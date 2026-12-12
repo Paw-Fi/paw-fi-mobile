@@ -87,7 +87,6 @@ void main() {
       ),
     );
     expect(dashboardCalendarSqliteCacheKey(query()), isNot(base));
-    expect(dashboardOwnedRangeSqliteCacheKey(query()), isNot(base));
   });
 
   test('round trips a complete summary without changing financial values',

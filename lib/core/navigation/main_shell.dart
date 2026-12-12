@@ -50,7 +50,6 @@ import 'package:moneko/features/home/presentation/state/home_filter_provider.dar
 import 'package:moneko/features/home/presentation/state/home_page_command_provider.dart';
 
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -351,7 +350,6 @@ Future<void> _refreshDeferredMainShellData(
     ref.invalidate(userHouseholdsProvider(userId));
     ref.invalidate(householdProvider);
     ref.invalidate(householdInvitesProvider);
-    ref.invalidate(currencyTransactionCountsProvider);
 
     if (currentIndex != 1) {
       await Future<void>.delayed(_foregroundDeferredResyncSpacing);
@@ -883,7 +881,6 @@ class MainShell extends HookConsumerWidget {
       ref.invalidate(householdSplitsProvider);
       ref.invalidate(homeFilterProvider);
       ref.invalidate(analyticsProvider);
-      ref.invalidate(currencyTransactionCountsProvider);
       ref.invalidate(recurringTransactionsProvider);
       ref.invalidate(pocketsProvider);
       ref.invalidate(scopedWalletsProvider);

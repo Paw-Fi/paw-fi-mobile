@@ -321,7 +321,6 @@ class HomeHeaderSliver extends HookConsumerWidget {
     }) async {
       if (!context.mounted) return;
       if (refreshCurrenciesNow) {
-        ref.invalidate(currencyTransactionCountsProvider);
         ref.invalidate(dashboardCurrencySummariesProvider);
         ref
             .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)

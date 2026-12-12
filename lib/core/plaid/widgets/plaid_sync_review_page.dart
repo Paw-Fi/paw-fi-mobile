@@ -18,7 +18,6 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_sync_result_provider.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/import/presentation/widgets/import_category_apply_helper.dart';
 import 'package:moneko/features/import/presentation/widgets/import_edit_row_sheet.dart';
@@ -381,7 +380,6 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
 
     ref.invalidate(bankConnectionsProvider);
     ref.read(walletActionsProvider).refreshAccountData();
-    ref.invalidate(currencyTransactionCountsProvider);
     ref.invalidate(pocketsProvider);
     if (widget.session.targetHouseholdId != null) {
       ref.invalidate(userHouseholdsProvider(user.uid));

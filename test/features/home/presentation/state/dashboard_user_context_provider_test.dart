@@ -114,6 +114,41 @@ void main() {
       );
     });
 
+    test('currency counts are taken from local rows', () async {
+      await database.upsertTransactions([
+        _row('00000000-0000-4000-8000-000000000001', 1250, 'EUR'),
+        _row('00000000-0000-4000-8000-000000000002', 750, 'EUR'),
+        // A currency used only by a recurring template still counts.
+        _row('00000000-0000-4000-8000-000000000003', 900, 'GBP')
+            .copyWith(isRecurring: true),
+        // Transfers are not transactions.
+        _row('transfer:00000000-0000-4000-8000-000000000004:out', 500, 'JPY'),
+      ]);
+      await database.upsertTransactions(
+        [_row('00000000-0000-4000-8000-000000000005', 300, 'CHF')],
+        syncStatus: localSyncStatusFailed,
+      );
+      markComplete();
+
+      expect(
+        await container().read(
+          dashboardCurrencyTransactionCountsProvider.future,
+        ),
+        {'EUR': 2, 'GBP': 1},
+      );
+    });
+
+    test('currency counts of an unverified Space still ask the server',
+        () async {
+      await database.upsertTransactions([
+        _row('00000000-0000-4000-8000-000000000001', 1250, 'EUR'),
+      ]);
+      await expectLater(
+        container().read(dashboardCurrencyTransactionCountsProvider.future),
+        throwsA(anything),
+      );
+    });
+
     test('an account with no transactions is known to have none', () async {
       markComplete();
       expect(
