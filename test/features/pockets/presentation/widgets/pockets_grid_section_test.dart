@@ -18,8 +18,8 @@ class _TestPockets extends PocketsNotifier {
       isLoading: false,
       currency: 'EUR',
       periodMonth: params.periodMonth,
-      totalBudget: 150,
-      savedTotalBudget: 150,
+      totalBudget: budget,
+      savedTotalBudget: budget,
     );
   }
 
@@ -129,7 +129,8 @@ void main() {
       'empty budget guides the $layout Add Pocket tap to Edit Budget',
       (tester) async {
         await pumpPockets(tester, scope, layout: layout, budget: 0);
-        final add = find.byKey(const ValueKey('add_button'));
+        // ReorderableGridView repeats an item's key on its wrapper.
+        final add = find.byKey(const ValueKey('add_button')).last;
         await tester.ensureVisible(add);
         await tester.tap(add);
         await tester.pumpAndSettle();

@@ -2,6 +2,50 @@
 
 Date: 2026-10-01. Scope: the Flutter app, its startup/read ownership, local-first hydration, mutation propagation, provider lifecycle, scrolling, images, and rendering architecture.
 
+## Third pass (2026-12-11): work proportional to what changed
+
+Branch `perf/transaction-loading` (mobile and web), not merged or deployed. The first two passes below made individual reads cheaper. This pass removes the reads that grew with a user's whole history. Where it contradicts the passes below, this section is current; in particular the local summary is one SQL statement now, not eight.
+
+### What changed
+
+- **A Space is read from the device once its local copy is verified.** After a delta pull reaches the end of the change stream, `MobileScopeSyncService` compares each Space's confirmed local rows with the server's count and id checksum for the signed-in user (`get_mobile_sync_manifest_v1`). A difference is repaired by fetching the missing rows by id and removing rows the server no longer lists. Only a Space that passes is marked in `local_sync_scopes`; while it is marked, feed pages, summaries and full reads for any month, category, wallet or search term come from SQLite and its server reconciliation is skipped. Nothing is compared while a local change awaits the server. A backend without the manifest leaves every Space unverified and the app behaves as before.
+- **Analytics no longer downloads every personal transaction.** `get_user_analytics_v2` returned the full history on every launch and resume. With a verified Personal Space the list is read from SQLite: in pages on the first load, then only the rows a session change log names. A load that finds nothing new leaves the state object untouched.
+- **The delta can use an index and no longer stalls on a row without an owner.** `get_mobile_delta_v7` keeps the v6 cursor, ordering and payload. Each pull re-reads two minutes before the stored cursor so a late commit is still delivered. A contact-saved row without `user_id` used to throw while being stored, which rolled the page back and left the cursor in place for good; it is now attributed or skipped.
+- **Unchanged server rows are not rewritten and not announced.** The upsert statement compares values, is compiled once, and carries the pending-edit, pending-delete and version guards itself. A refresh that brings nothing new causes no change notification.
+- **The resync does less.** Exchange rates honour their two-hour cache; category reads run beside the delta; the all-time shell reconciliation is skipped for a verified Space; refresh signals fire only when local data changed.
+- **Unverified Spaces keep reconciling, with three fixes.** One summary request per reconciliation instead of two; a count difference that a full re-read could not close is not chased again; contact-saved Personal rows are cached under the caller.
+- **Wallets read one undated ledger** shared by history and every month snapshot, instead of one full read per end date. The recurring occurrence read no longer holds balances back, is shared across date windows, and loads four series at a time.
+- **The local summary is one grouped statement.**
+
+### Measurements
+
+Synthetic, host machine, real `MonekoDatabase` on an on-disk file (`benchmark/local_transactions_benchmark.dart`). These are not device timings.
+
+| Operation, 50,000 rows | Before | After |
+| --- | --- | --- |
+| Cache one unchanged 500-row page | 48 ms | 3.3 ms |
+| Cache every row unchanged (the analytics snapshot's write) | 3,410 ms | 373 ms, and no longer run on launch or resume |
+| Initial sync write, 100 pages | 4,249 ms | 2,097 ms |
+| Change notifications for six unchanged writes | 6 | 0 |
+| Summary, all time | 274 ms | 66 ms |
+| Summary, one month | 2.7 ms | 1.2 ms |
+| Read every row into memory | 739 ms | 784 ms (unchanged; now paged with frame breaks, once per cold start) |
+
+Not measured: anything on a phone, frame times, memory, production request counts or latencies. `moneko-web/supabase/scripts/mobile_read_diagnostics/` holds read-only SQL for the production side.
+
+### Correctness evidence
+
+- `test/features/home/presentation/state/transactions_feed_server_parity_test.dart` stores the rows a device receives through `get_mobile_delta_v7` and reproduces what the production summary and page functions return in real PostgreSQL, for nineteen query shapes. It found and fixed two local filters that disagreed with the server (`uncategorized`, and the unused include-unassigned wallet flag).
+- `test/core/local_data/local_feed_summary_parity_test.dart` holds the one-statement summary to the recorded output of the eight-statement one.
+- `test/core/sync/mobile_scope_sync_service_test.dart` covers matching, missing, extra and same-count-different-rows copies, a Space the user left, a repair spanning passes, a row arriving mid-comparison, pending local writes, an unsupported backend and account isolation.
+
+### Known limits
+
+- The analytics list still holds every personal transaction in memory, because twelve consumers read it whole. It is now built from SQLite once per cold start; moving those consumers to bounded queries is the next step.
+- SQLite still runs on the UI isolate. No isolate was introduced: the remaining full reads are paged, and no device profile yet shows a need.
+- The monthly report keeps its rule of ignoring its saved snapshot after a refresh signal. It benefits from local reads and from fewer signals, but still recomputes whole periods.
+- Pockets is untouched by request and keeps its own network waterfall.
+
 ## Outcome and evidence limits
 
 The first pass implemented four focused optimization areas: transaction-feed hydration, unused feed diagnostics, shared transaction-row dependencies, and recurring-group rendering. Existing financial formulas, native/aggregate currency rules, routes, mutation ownership, outbox payloads, retry/rollback, bank authority, and visual tokens were retained. No dependency, schema, backend, or generated localization changes were made.
@@ -416,3 +460,76 @@ Inventory: **59 page files + 8 screen files**. Supporting sheets, cards, provide
 | wallets | `lib/features/wallets/presentation/pages/wallet_details_page.dart` | Focused main/read/render path plus pattern screening; see findings. |
 | wallets | `lib/features/wallets/presentation/pages/wallets_history_page.dart` | Supporting path / scoped pattern screening; no device certification. |
 | wallets | `lib/features/wallets/presentation/pages/wallets_page.dart` | Focused main/read/render path plus pattern screening; see findings. |
+
+## Fourth pass: sync by revision, no in-memory history (2026-12-11)
+
+What changed is described in the architecture notes (`synchronization-and-mutation-reliability`, section "Verified Spaces and Local-Only Reads"). This section records the measurements.
+
+### Local store, synthetic
+
+`flutter test benchmark/local_transactions_benchmark.dart`, on-disk SQLite, Dart VM on a Mac, 30 runs per operation after one warm-up. "Before" is `main` at `774aaec6`; "after" is this branch. These are not device timings: a phone is slower. Milliseconds, p50 / p95 / slowest run.
+
+| Operation | Rows | Before | After |
+|---|---|---|---|
+| Re-write one unchanged page of 500 | 50,000 | 49.1 / 51.9 / 53.3 | 3.6 / 6.7 / 9.9 |
+| Re-write one unchanged page of 500 | 100,000 | 60.6 / 171.1 / 268.4 | 3.7 / 4.2 / 4.2 |
+| Re-write every row unchanged | 50,000 | 3,590 / 3,859 / 4,110 | 375 / 427 / 444 |
+| Re-write every row unchanged | 100,000 | 7,199 / 7,511 / 7,571 | 812 / 1,010 / 1,067 |
+| Initial sync write (single run) | 50,000 | 4,458 | 2,181 |
+| Initial sync write (single run) | 100,000 | 10,152 | 5,038 |
+| Summary, all time | 10,000 | 39.7 / 43.5 / 44.1 | 12.3 / 13.5 / 14.7 |
+| Summary, all time | 50,000 | 316 / 339 / 350 | 76.9 / 81.2 / 81.3 |
+| Summary, all time | 100,000 | 615 / 634 / 635 | 206 / 232 / 245 |
+| Summary, one month | 100,000 | 2.4 / 2.6 / 2.6 | 1.5 / 1.7 / 1.8 |
+| First feed page | 100,000 | 0.41 / 0.52 / 0.52 | 0.48 / 0.61 / 0.64 |
+| Search, first page of matches | 100,000 | 2.4 / 2.5 / 2.6 | 6.1 / 6.4 / 6.5 |
+| Search with no match (10 runs) | 50,000 | 22.1 / 23.3 / 23.3 | 58.9 / 78.8 / 78.8 |
+| Search with no match (10 runs) | 100,000 | 44.9 / 45.7 / 45.7 | 107.6 / 111.1 / 111.1 |
+| Read every row into memory | 50,000 | 767 / 859 / 870 | 744 / 827 / 848 |
+| Read every row into memory | 100,000 | 2,384 / 2,725 / 2,960 | 2,487 / 2,590 / 2,669 |
+
+Change notifications for 31 unchanged writes: 31 before, 0 after, at every size.
+
+- **Reading every row did not regress.** An earlier single run each showed 739 ms before and 784 ms after at 50,000 rows. Over 30 runs the two distributions overlap (720–870 ms before, 727–848 ms after). That difference was run-to-run variation.
+- **Search is slower.** Case folding now goes through a Dart function so text in every script matches as it does on the server; SQLite folds ASCII only. A search that scans the whole history without a match costs about 2.4 times what it did.
+- **Reading every row is the one operation that grows faster than the history** (2.4 s at 100,000 rows here). After this pass no startup path does it. It remains in the Wallets ledger read and, while it is open, the import wizard.
+
+### Server, PostgreSQL (PGlite), plans only
+
+- A pull with nothing new reads `expenses_sync_user_idx` from the cursor and touches 0 rows with 20,000 rows of history (asserted in `tests/mobile-sync-revisions-postgres.test.mjs`).
+- The first page of a 30,000-row history reads `expenses_user_feed_v1_idx` in feed order and stops before 1,000 rows (asserted in `tests/transaction-read-contract-postgres.test.mjs`).
+
+No timing was taken on PostgreSQL proper, on a device, or in production. `supabase/scripts/mobile_read_diagnostics/05_read_timings.sql` produces the server numbers for one account.
+
+## Fifth pass: release hardening (2026-12-12)
+
+This pass closed the release's correctness and privacy issues: sync recovery after pruned removal notes, transfers in the server page, settlement privacy, the import duplicate race and the Pockets forecasts. The architecture notes describe them. On performance it added the narrow wallet ledger read and an ASCII fast path for search folding, and removed dead reads: the empty currency-count provider, the month-over-month path, and the 10,000-row currency download.
+
+### Local store, synthetic
+
+Same benchmark and machine as the fourth pass. "Before" is `main` at `b3ab277d`, with the benchmark file copied in; "after" is this branch after merging that `main`. 30 runs per operation, milliseconds, p50 / p95 / slowest run. These are not device timings.
+
+| Operation | Rows | Before | After |
+|---|---|---|---|
+| Re-write one unchanged page of 500 | 50,000 | 67.6 / 93.3 / 214 | 3.6 / 4.2 / 4.3 |
+| Re-write one unchanged page of 500 | 100,000 | 55.7 / 74.3 / 75.6 | 3.4 / 16.8 / 20.4 |
+| Re-write every row unchanged | 100,000 | 8,749 / 12,392 / 16,507 | 709 / 763 / 773 |
+| Initial sync write (single run) | 100,000 | 10,726 | 7,100 |
+| Summary, all time | 50,000 | 326 / 386 / 465 | 75 / 88 / 91 |
+| Summary, all time | 100,000 | 683 / 735 / 740 | 174 / 204 / 249 |
+| Summary, one month | 100,000 | 3.1 / 3.8 / 3.8 | 1.3 / 1.5 / 1.5 |
+| First feed page | 100,000 | 0.49 / 0.64 / 0.65 | 0.45 / 0.57 / 0.59 |
+| Search, first page of matches | 100,000 | 2.8 / 3.0 / 3.3 | 4.5 / 4.7 / 4.8 |
+| Search with no match | 50,000 | 23.3 / 24.3 / 24.5 | 43.8 / 55.8 / 57.9 |
+| Search with no match | 100,000 | 48.7 / 59.3 / 72.3 | 84.9 / 98.3 / 100 |
+| Read every row into memory | 100,000 | 2,706 / 3,022 / 4,556 | 2,642 / 3,315 / 3,580 |
+| Wallet ledger read (new; the wallet page used the row above) | 100,000 | | 403 / 465 / 476 |
+| Read newest 5,000 rows | 100,000 | 27.4 / 36.8 / 38.7 | 30.9 / 48.9 / 56.1 |
+
+Change notifications for 31 unchanged writes: 31 before, 0 after, at every size.
+
+- **The fourth pass's gains hold** against the current `main`: unchanged writes are 10-19 times cheaper and the all-time summary 4-6 times. The first page is unchanged.
+- **Wallet pages of a verified Space** read only the ledger fields. At 100,000 rows that is 6.5 times less work than reading every row.
+- **Search remains slower than `main`, by design.** `main` folds ASCII only and misses matches in other scripts. Text that is all ASCII now skips the Unicode fold. This cut the no-match search over 100,000 rows from 107.6 ms (fourth pass) to 84.9 ms, about 1.7 times `main`. Kept: correctness in every script outweighs this cost on a search that scans the whole history.
+- **Reading the newest 5,000 rows** moves in both directions across sizes (10,000 rows: 39.6 to 29.2; 50,000 rows: 27.8 to 34.8). That is run-to-run variation, not a trend.
+

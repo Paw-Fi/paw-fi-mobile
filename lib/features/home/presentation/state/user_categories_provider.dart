@@ -11,7 +11,6 @@ import 'package:moneko/features/home/presentation/constants/category_constants.d
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -116,7 +115,6 @@ void _refreshCategoryDependentState({
 
   container.read(analyticsProvider.notifier).refresh(userId);
   container.invalidate(pocketsProvider);
-  container.invalidate(currencyTransactionCountsProvider);
   container.invalidate(recurringTransactionsProvider);
   container.invalidate(recurringExpensesProvider);
   container.invalidate(recurringIncomesProvider);

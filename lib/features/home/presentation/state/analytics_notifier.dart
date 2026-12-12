@@ -1,7 +1,3 @@
-import 'dart:async';
-
-import 'package:flutter/foundation.dart' show visibleForTesting;
-
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
@@ -12,10 +8,10 @@ import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/state/analytics_data.dart';
 
-/// Analytics data provider with robust error handling and retry logic.
+/// Loads the user's profile (contact and budgets) and keeps the short list of
+/// Personal Space rows this device wrote that are not confirmed yet.
 ///
-/// Uses a server-side RPC function for optimal performance (single round-trip),
-/// with fallback to client-side batched queries if RPC is unavailable.
+/// It does not load transactions. Screens read those from SQLite.
 class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
   AnalyticsNotifier(this.ref) : super(AnalyticsData());
 
@@ -23,33 +19,17 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
   final Set<String> _pendingServerExpenseIds = <String>{};
   int _optimisticRevision = 0;
 
-  static const int _maxRetries = 3;
-  static const Duration _baseRetryDelay = Duration(seconds: 2);
-  // RPC timeout - should complete quickly with small dataset
   static const Duration _rpcTimeout = Duration(seconds: 15);
-  // Fallback batched query timeouts (only used if RPC fails)
-  static const Duration _primaryQueryTimeout = Duration(seconds: 10);
-  static const Duration _fallbackQueryTimeout = Duration(seconds: 15);
-  static const Duration _warmupTimeout = Duration(seconds: 10);
-  // Overall timeout for entire fallback process
-  static const Duration _fallbackProcessTimeout = Duration(seconds: 20);
-  static const int _primaryExpenseBatchSize = 1000;
-  static const int _fallbackExpenseBatchSize = 400;
-  static const int _maxExpenseBatches = 30;
-  static const Duration _batchYieldDelay = Duration(milliseconds: 20);
-
-  /// Track if connection has been warmed up this session (only for fallback)
-  bool _connectionWarmedUp = false;
 
   /// Track current load operation to prevent race conditions
   int _loadOperationId = 0;
   String? _activeLoadUserId;
 
-  /// Load all analytics data for a user.
-  /// Always fetches ALL transactions (no date filtering) - local filtering is done in UI.
+  /// Loads contact and budgets, and retires pending rows the device has
+  /// confirmed since. Values already shown stay when the server is
+  /// unreachable.
   ///
-  /// Uses RPC function for optimal performance (single round-trip), with automatic
-  /// fallback to batched queries if RPC is unavailable.
+  /// [retryCount] is unused; it stays for subclasses that override this.
   Future<void> loadData(
     String userId, {
     int retryCount = 0,
@@ -57,12 +37,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
   }) async {
     final previewMode = ref.read(previewModeProvider);
     if (previewMode.isActive) {
-      final mockExpenses = PreviewMockData.expenses;
       final mockBudgets = PreviewMockData.budgets;
       state = state.copyWith(
         contact: PreviewMockData.contact,
-        expenses: mockExpenses,
-        allExpenses: mockExpenses,
         budgets: mockBudgets,
         allBudgets: mockBudgets,
         preferredCurrency:
@@ -75,28 +52,13 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
     }
 
     // Prevent concurrent cold-start loads for the same user.
-    // Retrying within the same logical load still flows through this method,
-    // but external callers should not supersede an in-flight request.
-    if (state.isLoading &&
-        retryCount == 0 &&
-        !forceReload &&
-        _activeLoadUserId == userId) {
+    if (state.isLoading && !forceReload && _activeLoadUserId == userId) {
       return;
     }
 
     // Increment operation ID to track this specific load
     final currentOperationId = ++_loadOperationId;
     _activeLoadUserId = userId;
-
-    final hydratedFromLocal = await hydrateFromLocalCache(userId);
-    if (_loadOperationId != currentOperationId) {
-      return;
-    }
-
-    final hasVisibleData = hydratedFromLocal ||
-        state.expenses.isNotEmpty ||
-        state.allExpenses.isNotEmpty;
-    state = state.copyWith(isLoading: !hasVisibleData, clearError: true);
 
     try {
       if (userId.isEmpty) {
@@ -106,163 +68,41 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
           hasLoadedOnce:
               true, // Mark as loaded so other providers don't wait forever
         );
-
         return;
       }
 
-      if (ref.read(networkReachabilityProvider).valueOrNull == false) {
-        state = state.copyWith(
-          isLoading: false,
-          hasLoadedOnce: true,
-          clearError: true,
-        );
-        return;
+      // Only the first load shows a loading state. A refresh keeps what is
+      // shown, and leaves the state object alone when nothing changes.
+      final firstLoad = state.hasLoadedOnce != true;
+      if (firstLoad || state.error != null) {
+        state = state.copyWith(isLoading: firstLoad, clearError: true);
       }
 
-      // Try RPC first (faster, more reliable, single round-trip)
-      bool rpcSucceeded = false;
-      UserContact? fetchedContact;
-      List<ExpenseEntry> allExpenses = [];
-      List<ExpenseEntry> rpcExpenses = [];
-      List<DailyBudgetEntry> allBudgets = [];
-
-      try {
-        final rpcResponse = await supabase.rpc('get_user_analytics_v2',
-            params: {'p_user_id': userId}).timeout(_rpcTimeout);
-
-        if (rpcResponse != null) {
-          final data = rpcResponse as Map<String, dynamic>;
-
-          // Parse contact
-          final contactData = data['contact'] as Map<String, dynamic>?;
-          if (contactData != null) {
-            fetchedContact = UserContact.fromJson(contactData);
-          }
-
-          // Parse expenses
-          final expensesData = data['expenses'] as List<dynamic>?;
-          if (expensesData != null) {
-            rpcExpenses = expensesData
-                .map((e) => ExpenseEntry.fromJson(e as Map<String, dynamic>))
-                .toList();
-          }
-
-          // Parse budgets
-          final budgetsData = data['budgets'] as List<dynamic>?;
-          if (budgetsData != null) {
-            allBudgets = budgetsData
-                .map(
-                    (b) => DailyBudgetEntry.fromJson(b as Map<String, dynamic>))
-                .toList();
-          }
-
-          rpcSucceeded = true;
-        }
-      } catch (rpcError) {
-        // RPC might not be deployed yet - fall back to batched queries
-      }
-
-      // Use RPC data directly when available — eliminates redundant DB round-trip
-      if (rpcSucceeded) {
-        allExpenses = rpcExpenses;
-      } else {
-        // RPC failed — try direct DB fetch before falling back to batched queries
-        try {
-          final dbExpenses = await _loadExpensesFromDb(
-            userId: userId,
-            currentOperationId: currentOperationId,
-          );
-          allExpenses = dbExpenses;
-        } catch (e) {}
-      }
-
-      // Fallback to batched queries if RPC failed
-      if (!rpcSucceeded && allExpenses.isEmpty) {
-        try {
-          final fallbackResult =
-              await _loadDataWithBatchedQueries(userId, currentOperationId)
-                  .timeout(_fallbackProcessTimeout);
-
-          if (fallbackResult == null) {
-            if (_loadOperationId == currentOperationId) {
-              state = state.copyWith(
-                error: 'Failed to load analytics data',
-                isLoading: false,
-                hasLoadedOnce: true,
-              );
-            }
-            return;
-          }
-
-          fetchedContact = fallbackResult.contact;
-          if (allExpenses.isEmpty) {
-            allExpenses = fallbackResult.expenses;
-          }
-          allBudgets = fallbackResult.budgets;
-        } on TimeoutException {
-          // Continue with empty data rather than hanging forever
-          fetchedContact = null;
-          allExpenses = [];
-          allBudgets = [];
-        } catch (e) {
-          fetchedContact = null;
-          allExpenses = [];
-          allBudgets = [];
-        }
-      }
-
-      // Check if this operation is still current
-      if (_loadOperationId != currentOperationId) {
-        return;
-      }
-
-      // Store ALL data in both allExpenses/allBudgets AND expenses/budgets
-      // Filtering will be done locally in the home page
-      await _cacheServerExpenses(allExpenses);
-      allExpenses = await overlayQueuedLocalChanges(allExpenses, userId);
       await reconcileOptimisticTransactionsFromLocalCache(userId);
       if (!mounted || _loadOperationId != currentOperationId) return;
-      final currentState = state;
-      final mergedExpenses = _mergeWithLocalExpenses(
-        serverExpenses: allExpenses,
-        current: currentState,
-      );
-      final resolvedContact = fetchedContact ?? currentState.contact;
-      final resolvedPreferredCurrency =
-          (fetchedContact?.preferredCurrency ?? currentState.preferredCurrency)
-              ?.toUpperCase();
-      state = state.copyWith(
-        contact: resolvedContact,
-        expenses: mergedExpenses,
-        allExpenses: mergedExpenses,
-        budgets: allBudgets,
-        allBudgets: allBudgets,
-        preferredCurrency: resolvedPreferredCurrency,
-        isLoading: false,
-        hasLoadedOnce: true,
-      );
-    } catch (e) {
-      // Check if this operation is still current
-      if (_loadOperationId != currentOperationId) {
+      await _retireSyncedPendingRows();
+      if (!mounted || _loadOperationId != currentOperationId) return;
+
+      final online = ref.read(networkReachabilityProvider).valueOrNull != false;
+      final loaded = online ? await _loadProfile(userId) : null;
+      if (!mounted || _loadOperationId != currentOperationId) return;
+
+      if (state.hasLoadedOnce == true &&
+          !state.isLoading &&
+          state.error == null &&
+          (loaded == null || _sameProfile(loaded))) {
         return;
       }
-
-      // If we haven't exhausted retries, try again with exponential backoff
-      if (retryCount < _maxRetries) {
-        final backoffDelay = _baseRetryDelay * (1 << retryCount);
-
-        await Future.delayed(backoffDelay);
-        if (_loadOperationId != currentOperationId) {
-          return;
-        }
-        return loadData(userId, retryCount: retryCount + 1);
-      }
-
-      // All retries exhausted - set error state
       state = state.copyWith(
-        error: 'Failed to load data: $e',
+        contact: loaded?.contact ?? state.contact,
+        budgets: loaded?.budgets ?? state.budgets,
+        allBudgets: loaded?.budgets ?? state.allBudgets,
+        preferredCurrency:
+            (loaded?.contact?.preferredCurrency ?? state.preferredCurrency)
+                ?.toUpperCase(),
         isLoading: false,
         hasLoadedOnce: true,
+        clearError: true,
       );
     } finally {
       if (_loadOperationId == currentOperationId) {
@@ -271,217 +111,147 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
     }
   }
 
-  /// Fallback method using batched queries (used when RPC is unavailable)
-  Future<_BatchedQueryResult?> _loadDataWithBatchedQueries(
-    String userId,
-    int currentOperationId,
-  ) async {
-    // Fetch contacts with timeout
-
-    final contactsResponse = await supabase
-        .from('user_contacts')
-        .select(
-            'id,user_id,phone_e164,verified,preferred_currency,preferred_timezone,financial_month_start_day,created_at,updated_at')
-        .eq('user_id', userId)
-        .order('updated_at', ascending: false)
-        .order('created_at', ascending: false)
-        .timeout(const Duration(seconds: 5));
-
-    final contactsList =
-        (contactsResponse as List).cast<Map<String, dynamic>>();
-    final contactResponse = contactsList.isNotEmpty ? contactsList.first : null;
-
-    // If there is no user_contacts row yet (typical for app-only users
-    // who never used WhatsApp), we still want to proceed and load
-    // expenses via user_id only. In that case, contact stays null but
-    // expenses/budgets can still be populated.
-    final fetchedContact =
-        contactResponse != null ? UserContact.fromJson(contactResponse) : null;
-
-    // Warm up connection if needed
-    if (!_connectionWarmedUp) {
-      await _warmupConnection(userId);
-    }
-
-    // Build contact IDs list (may be empty when user has no contact row)
-    final contactIds = contactsList
-        .map((c) => c['id'] as String?)
-        .where((id) => id != null && id.isNotEmpty)
-        .cast<String>()
-        .toList();
-
-    // Fetch expenses
-    List<ExpenseEntry> allExpenses = [];
-    try {
-      final rawExpenses = await _fetchExpensesInBatches(
-        userId: userId,
-        contactIds: contactIds,
-        applyPersonalFiltersInQuery: false,
-        batchSize: _primaryExpenseBatchSize,
-        perBatchTimeout: _primaryQueryTimeout,
-      );
-      allExpenses = rawExpenses.map(ExpenseEntry.fromJson).toList();
-    } catch (primaryError) {
-      try {
-        final fallbackRaw = await _fetchExpensesInBatches(
-          userId: userId,
-          contactIds: contactIds,
-          applyPersonalFiltersInQuery: false,
-          batchSize: _fallbackExpenseBatchSize,
-          perBatchTimeout: _fallbackQueryTimeout,
-        );
-        allExpenses = fallbackRaw.map(ExpenseEntry.fromJson).toList();
-      } catch (fallbackError) {
-        allExpenses = [];
-      }
-    }
-
-    // Fetch budgets with timeout
-
-    List<DailyBudgetEntry> allBudgets = [];
-    try {
-      // If we have no contact IDs and no fetchedContact, we cannot
-      // associate budgets with this user yet, so skip the query and
-      // leave budgets empty.
-      if (contactIds.isEmpty && fetchedContact == null) {
-        allBudgets = [];
-      } else {
-        dynamic budgetsResponse;
-        if (contactIds.length <= 1) {
-          final contactId =
-              contactIds.isNotEmpty ? contactIds.first : fetchedContact!.id;
-          budgetsResponse = await supabase
-              .from('daily_budgets')
-              .select('id,contact_id,date,amount_cents,currency')
-              .eq('contact_id', contactId)
-              .limit(5000)
-              .order('date', ascending: true)
-              .timeout(const Duration(seconds: 5));
-        } else {
-          budgetsResponse = await supabase
-              .from('daily_budgets')
-              .select('id,contact_id,date,amount_cents,currency')
-              .inFilter('contact_id', contactIds)
-              .limit(5000)
-              .order('date', ascending: true)
-              .timeout(const Duration(seconds: 5));
-        }
-        allBudgets = (budgetsResponse as List)
-            .map((b) => DailyBudgetEntry.fromJson(b as Map<String, dynamic>))
-            .toList();
-      }
-    } catch (budgetError) {
-      allBudgets = [];
-    }
-
-    // Check if operation is still current
-    if (_loadOperationId != currentOperationId) {
-      return null;
-    }
-
-    return _BatchedQueryResult(
-      contact: fetchedContact,
-      expenses: allExpenses,
-      budgets: allBudgets,
-    );
-  }
-
-  /// Refresh analytics data - simply reloads all data
+  /// Refresh the profile - simply reloads it
   void refresh(String userId) {
     loadData(userId, forceReload: true);
   }
 
-  Future<bool> hydrateFromLocalCache(
-    String userId, {
-    String? householdId,
-  }) async {
-    if (userId.trim().isEmpty) return false;
-
-    final database = await _localDatabaseOrNull();
-    if (database == null) return false;
-
+  /// Contact and budgets in one round-trip. Null when the server cannot be
+  /// reached, which leaves the values already shown untouched.
+  Future<({UserContact? contact, List<DailyBudgetEntry> budgets})?>
+      _loadProfile(String userId) async {
     try {
-      await reconcileOptimisticTransactionsFromLocalCache(userId);
-      if (!mounted) return false;
-      final localExpenses = await database.getRecentTransactions(
-        userId: userId,
-        householdId: householdId,
-        limit: 5000,
-      );
-      if (localExpenses.isEmpty) return false;
+      final response = await supabase.rpc('get_user_profile_snapshot_v1',
+          params: {'p_user_id': userId}).timeout(_rpcTimeout);
+      if (response is Map) {
+        final contact = response['contact'];
+        final budgets = response['budgets'];
+        return (
+          contact: contact is Map
+              ? UserContact.fromJson(Map<String, dynamic>.from(contact))
+              : null,
+          budgets: [
+            if (budgets is List)
+              for (final budget in budgets)
+                DailyBudgetEntry.fromJson(
+                    Map<String, dynamic>.from(budget as Map)),
+          ],
+        );
+      }
+    } catch (_) {
+      // The RPC may not be deployed yet. Read the two tables instead.
+    }
+    return _loadContactAndBudgets(userId);
+  }
 
-      final mergedExpenses = _mergeWithLocalExpenses(
-        serverExpenses: localExpenses,
-        current: state,
-      );
-      state = state.copyWith(
-        expenses: mergedExpenses,
-        allExpenses: mergedExpenses,
-        isLoading: false,
-        hasLoadedOnce: true,
-        clearError: true,
-      );
-      return true;
-    } catch (error) {
+  bool _sameProfile(
+    ({UserContact? contact, List<DailyBudgetEntry> budgets}) loaded,
+  ) {
+    final contact = loaded.contact;
+    final shown = state.contact;
+    if (contact != null &&
+        (shown == null ||
+            shown.id != contact.id ||
+            shown.verified != contact.verified ||
+            shown.phoneE164 != contact.phoneE164 ||
+            shown.preferredCurrency != contact.preferredCurrency ||
+            shown.preferredTimezone != contact.preferredTimezone ||
+            shown.financialMonthStartDay != contact.financialMonthStartDay)) {
       return false;
+    }
+    final budgets = loaded.budgets;
+    final shownBudgets = state.allBudgets;
+    if (budgets.length != shownBudgets.length) return false;
+    for (var index = 0; index < budgets.length; index++) {
+      final a = budgets[index];
+      final b = shownBudgets[index];
+      if (a.id != b.id ||
+          a.amountCents != b.amountCents ||
+          a.currency != b.currency ||
+          a.date != b.date) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// The same profile read straight from its tables, for when the RPC is
+  /// unavailable. Null leaves the values already shown untouched.
+  Future<({UserContact? contact, List<DailyBudgetEntry> budgets})?>
+      _loadContactAndBudgets(String userId) async {
+    try {
+      final contacts = ((await supabase
+              .from('user_contacts')
+              .select(
+                  'id,user_id,phone_e164,verified,preferred_currency,preferred_timezone,financial_month_start_day,created_at,updated_at')
+              .eq('user_id', userId)
+              .order('updated_at', ascending: false)
+              .order('created_at', ascending: false)
+              .timeout(const Duration(seconds: 5))) as List)
+          .cast<Map<String, dynamic>>();
+      final contactIds = [
+        for (final contact in contacts)
+          if ((contact['id'] as String?)?.isNotEmpty == true)
+            contact['id'] as String,
+      ];
+      final budgets = contactIds.isEmpty
+          ? const <DailyBudgetEntry>[]
+          : ((await supabase
+                  .from('daily_budgets')
+                  .select('id,contact_id,date,amount_cents,currency')
+                  .inFilter('contact_id', contactIds)
+                  .order('date', ascending: true)
+                  .limit(10000)
+                  .timeout(const Duration(seconds: 5))) as List)
+              .map((row) =>
+                  DailyBudgetEntry.fromJson(row as Map<String, dynamic>))
+              .toList();
+      return (
+        contact:
+            contacts.isEmpty ? null : UserContact.fromJson(contacts.first),
+        budgets: budgets,
+      );
+    } catch (_) {
+      return null;
     }
   }
 
-  Future<void> _cacheServerExpenses(List<ExpenseEntry> expenses) async {
-    if (expenses.isEmpty) return;
-
-    final cacheable = expenses
-        .where((entry) => entry.userId?.trim().isNotEmpty == true)
-        .toList(growable: false);
-    if (cacheable.isEmpty) return;
-
+  /// Drops pending rows the device now holds as synced. Every screen reads
+  /// those from SQLite, and a copy kept here would go stale and hide later
+  /// changes to the same row.
+  Future<void> _retireSyncedPendingRows() async {
+    final pending = state.pendingExpenses;
+    if (pending.isEmpty) return;
     final database = await _localDatabaseOrNull();
-    if (database == null) return;
-
+    if (database == null || !mounted) return;
     try {
-      await database.upsertTransactions(
-        cacheable,
-        syncStatus: localSyncStatusSynced,
-      );
-    } catch (error) {}
-  }
-
-  /// A server read cannot see this device's queued edits and deletes. Keep the
-  /// local version until the outbox confirms or rejects it, as the
-  /// transaction feed does.
-  @visibleForTesting
-  Future<List<ExpenseEntry>> overlayQueuedLocalChanges(
-    List<ExpenseEntry> serverExpenses,
-    String userId,
-  ) async {
-    if (serverExpenses.isEmpty) return serverExpenses;
-    final database = await _localDatabaseOrNull();
-    if (database == null) return serverExpenses;
-    try {
-      final deletedIds = await database.getActiveTransactionTombstoneIds(
-        userId: userId,
-        includeAllHouseholds: true,
-      );
-      final localEdits = <String, ExpenseEntry>{};
-      for (final mutation in await database.getActiveManualTransactionMutations(
-        userId,
-      )) {
-        if (mutation.operation == 'create') continue;
-        for (final id in MonekoDatabase.transactionMutationTargetIds(
-          mutation,
-        )) {
-          final row = await database.getTransactionByIdOrClientRecordId(id);
-          if (row != null) localEdits[row.id] = row;
+      final synced = Set<ExpenseEntry>.identity();
+      for (final entry in pending) {
+        final row = await database.getTransactionByIdOrClientRecordId(
+          entry.id,
+          syncStatus: localSyncStatusSynced,
+        );
+        if (row?.id == entry.id) synced.add(entry);
+      }
+      if (synced.isEmpty || !mounted) return;
+      // Only the exact objects checked are dropped: a row that was edited or
+      // replaced while SQLite was being read stays pending.
+      final current = state.pendingExpenses;
+      final remaining = [
+        for (final entry in current)
+          if (!synced.contains(entry)) entry,
+      ];
+      if (remaining.length == current.length) return;
+      final remainingIds = {for (final entry in remaining) entry.id};
+      for (final entry in synced) {
+        if (!remainingIds.contains(entry.id)) {
+          _pendingServerExpenseIds.remove(entry.id);
         }
       }
-      if (deletedIds.isEmpty && localEdits.isEmpty) return serverExpenses;
-      return [
-        for (final entry in serverExpenses)
-          if (!deletedIds.contains(entry.id)) localEdits[entry.id] ?? entry,
-      ];
+      _optimisticRevision++;
+      state = state.copyWith(pendingExpenses: remaining);
     } catch (_) {
-      // An unavailable local read keeps the server snapshot.
-      return serverExpenses;
+      // An unavailable local read must not erase pending user input.
     }
   }
 
@@ -521,18 +291,11 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
 
   void addOptimisticTransaction(ExpenseEntry entry) {
     _optimisticRevision++;
-    final updatedExpenses = _prependDedupedById(
-      nextEntry: entry,
-      existing: state.expenses,
-    );
-    final updatedAllExpenses = _prependDedupedById(
-      nextEntry: entry,
-      existing: state.allExpenses,
-    );
-
     state = state.copyWith(
-      expenses: updatedExpenses,
-      allExpenses: updatedAllExpenses,
+      pendingExpenses: _prependDedupedById(
+        nextEntry: entry,
+        existing: state.pendingExpenses,
+      ),
     );
   }
 
@@ -542,8 +305,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
       _pendingServerExpenseIds.remove(id);
     }
     state = state.copyWith(
-      expenses: state.expenses.where((e) => e.id != id).toList(),
-      allExpenses: state.allExpenses.where((e) => e.id != id).toList(),
+      pendingExpenses: state.pendingExpenses.where((e) => e.id != id).toList(),
     );
   }
 
@@ -558,14 +320,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
     }
 
     state = state.copyWith(
-      expenses: _prependDedupedById(
+      pendingExpenses: _prependDedupedById(
         nextEntry: entry,
-        existing: state.expenses,
-        dropId: optimisticId,
-      ),
-      allExpenses: _prependDedupedById(
-        nextEntry: entry,
-        existing: state.allExpenses,
+        existing: state.pendingExpenses,
         dropId: optimisticId,
       ),
     );
@@ -577,7 +334,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
       String userId) async {
     if (_activeLoadUserId != null && _activeLoadUserId != userId) return;
     final revision = _optimisticRevision;
-    final aliases = state.allExpenses
+    final aliases = state.pendingExpenses
         .where((entry) =>
             (entry.id.startsWith('optimistic_') ||
                 _pendingServerExpenseIds.contains(entry.id)) &&
@@ -653,8 +410,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
 
       _optimisticRevision++;
       state = state.copyWith(
-        expenses: reconcile(state.expenses),
-        allExpenses: reconcile(state.allExpenses),
+        pendingExpenses: reconcile(state.pendingExpenses),
       );
     } catch (_) {
       // An unavailable local read must not erase pending user input.
@@ -687,49 +443,6 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
 
     return merged;
   }
-
-  List<ExpenseEntry> _mergeWithLocalExpenses({
-    required List<ExpenseEntry> serverExpenses,
-    required AnalyticsData current,
-  }) {
-    final merged = <ExpenseEntry>[];
-    final seen = <String>{};
-
-    void addIfNew(ExpenseEntry entry) {
-      if (entry.id.isEmpty) return;
-      if (seen.add(entry.id)) merged.add(entry);
-    }
-
-    for (final entry in serverExpenses) {
-      addIfNew(entry);
-    }
-
-    final localKeep = current.allExpenses.where((entry) {
-      final id = entry.id;
-      if (id.isEmpty) return false;
-      if (id.startsWith('optimistic_')) return true;
-      return _pendingServerExpenseIds.contains(id);
-    });
-
-    for (final entry in localKeep) {
-      addIfNew(entry);
-    }
-
-    for (final entry in serverExpenses) {
-      _pendingServerExpenseIds.remove(entry.id);
-    }
-
-    merged.sort((a, b) {
-      final byDate = b.date.compareTo(a.date);
-      if (byDate != 0) return byDate;
-      return b.createdAt.compareTo(a.createdAt);
-    });
-
-    return merged;
-  }
-
-  // Removed setDateRangeFilter - filtering is now done locally in home page
-  // This keeps the provider data unfiltered for insights page
 
   void setBudgetAmount(double amount) {
     final newAmountCents = (amount * 100).round();
@@ -864,173 +577,5 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
   void clear() {
     state = AnalyticsData();
     _pendingServerExpenseIds.clear();
-    _connectionWarmedUp = false; // Reset warmup flag on logout
   }
-
-  /// Warm up the Supabase connection before making expensive queries.
-  /// This helps avoid cold-start timeouts by establishing the connection pool.
-  ///
-  /// IMPORTANT: We warm up BOTH user_contacts AND expenses tables because
-  /// each table may use different connection paths. The main expense query
-  /// was timing out on cold start because only user_contacts was warmed up.
-  Future<void> _warmupConnection(String userId) async {
-    try {
-      // Warmup both tables in parallel - this establishes connection paths
-      // for both tables and primes the query planner
-      await Future.wait([
-        // Warmup 1: user_contacts table
-        supabase
-            .from('user_contacts')
-            .select('id')
-            .eq('user_id', userId)
-            .limit(1)
-            .timeout(_warmupTimeout),
-        // Warmup 2: expenses table - critical for the main batch query
-        // This primes the connection path that was causing cold-start timeouts
-        supabase
-            .from('expenses')
-            .select('id')
-            .eq('user_id', userId)
-            .isFilter('deleted_at', null)
-            .limit(1)
-            .timeout(_warmupTimeout),
-      ]);
-
-      // Small delay to let connection pool fully stabilize
-      // This helps prevent race conditions on the first real query
-      await Future.delayed(const Duration(milliseconds: 50));
-
-      _connectionWarmedUp = true;
-    } catch (e) {
-      // If warmup fails, we'll still try the main query
-      // The increased timeouts should handle it
-
-      _connectionWarmedUp =
-          true; // Mark as attempted to avoid repeated warmup failures
-    }
-  }
-
-  Future<List<Map<String, dynamic>>> _fetchExpensesInBatches({
-    required String userId,
-    required List<String> contactIds,
-    required bool applyPersonalFiltersInQuery,
-    required int batchSize,
-    required Duration perBatchTimeout,
-  }) async {
-    final results = <Map<String, dynamic>>[];
-    int offset = 0;
-    int batchNumber = 0;
-
-    while (true) {
-      if (batchNumber >= _maxExpenseBatches) {
-        break;
-      }
-
-      final batch = await _fetchExpenseBatch(
-        userId: userId,
-        contactIds: contactIds,
-        applyPersonalFiltersInQuery: applyPersonalFiltersInQuery,
-        from: offset,
-        to: offset + batchSize - 1,
-        timeout: perBatchTimeout,
-      );
-
-      results.addAll(batch);
-      batchNumber += 1;
-
-      if (batch.length < batchSize) {
-        break; // Finished fetching all pages
-      }
-
-      offset += batchSize;
-      // Give the event loop a moment to breathe before the next network call
-      await Future.delayed(_batchYieldDelay);
-    }
-
-    return results;
-  }
-
-  Future<List<Map<String, dynamic>>> _fetchExpenseBatch({
-    required String userId,
-    required List<String> contactIds,
-    required bool applyPersonalFiltersInQuery,
-    required int from,
-    required int to,
-    required Duration timeout,
-  }) async {
-    var query = supabase.from('expenses').select(
-        'id,contact_id,user_id,date,amount_cents,currency,category,category_icon_key,created_at,raw_text,merchant,merchant_id,merchant_structured_name,merchants(domain, logo_identifier),breakdown,receipt_image_url,household_id,split_group_id,parent_recurring_id,scheduled_occurrence_date,recurring_confirmed_at,recurring_confirmation_source,account_id,type,is_recurring');
-
-    if (contactIds.isNotEmpty) {
-      final orFilter =
-          'contact_id.in.(${contactIds.join(',')}),user_id.eq.$userId';
-      query = query.or(orFilter);
-    } else {
-      query = query.eq('user_id', userId);
-    }
-
-    final response = await query
-        .isFilter('deleted_at', null)
-        // Match get_user_analytics_v2: a recurring row is a template, not a
-        // posted transaction for analytics or aggregate fallback data.
-        .eq('is_recurring', false)
-        .order('date', ascending: false)
-        .range(from, to)
-        .timeout(timeout);
-    final results = (response as List).cast<Map<String, dynamic>>();
-
-    return results;
-  }
-
-  Future<List<ExpenseEntry>> _loadExpensesFromDb({
-    required String userId,
-    required int currentOperationId,
-  }) async {
-    final contactsResponse = await supabase
-        .from('user_contacts')
-        .select('id,user_id')
-        .eq('user_id', userId)
-        .order('updated_at', ascending: false)
-        .order('created_at', ascending: false)
-        .timeout(const Duration(seconds: 5));
-
-    if (_loadOperationId != currentOperationId) {
-      throw Exception('Operation superseded');
-    }
-
-    final contactsList =
-        (contactsResponse as List).cast<Map<String, dynamic>>();
-    final contactIds = contactsList
-        .map((c) => c['id'] as String?)
-        .where((id) => id != null && id.isNotEmpty)
-        .cast<String>()
-        .toList();
-
-    final rawExpenses = await _fetchExpensesInBatches(
-      userId: userId,
-      contactIds: contactIds,
-      applyPersonalFiltersInQuery: false,
-      batchSize: _primaryExpenseBatchSize,
-      perBatchTimeout: _primaryQueryTimeout,
-    );
-
-    if (_loadOperationId != currentOperationId) {
-      throw Exception('Operation superseded');
-    }
-
-    return rawExpenses.map(ExpenseEntry.fromJson).toList();
-  }
-}
-
-/// Internal result type for batched query fallback
-class _BatchedQueryResult {
-  final UserContact? contact;
-  final List<ExpenseEntry> expenses;
-  final List<DailyBudgetEntry> budgets;
-
-  _BatchedQueryResult({
-    required this.contact,
-    required this.expenses,
-    required this.budgets,
-  });
 }

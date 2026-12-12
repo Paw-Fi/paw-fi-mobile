@@ -11,8 +11,6 @@ export 'bank_connections_provider.dart';
 export 'home_card_filter_provider.dart';
 export 'home_period_selection.dart';
 export 'home_period_selection_provider.dart';
-export 'derived_selectors.dart';
-export 'currency_transaction_counts_provider.dart';
 export 'currency_preference_service_provider.dart';
 export 'dashboard_user_context_provider.dart';
 export 'financial_month_start_provider.dart';

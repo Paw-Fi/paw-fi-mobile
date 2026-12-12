@@ -30,7 +30,6 @@ import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
@@ -3649,7 +3648,6 @@ class _UnifiedTransactionSheetV2State
     ref.read(walletActionsProvider).refreshAccountData();
 
     // Keep currency selector counts up-to-date.
-    ref.invalidate(currencyTransactionCountsProvider);
     ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
     ref.read(dashboardCurrencySummariesRefreshSignalProvider.notifier).state +=
         1;

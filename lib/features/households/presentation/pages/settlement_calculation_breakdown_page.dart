@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
+import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_display_datetime.dart';
@@ -14,6 +16,7 @@ import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/utils/settlement_breakdown_display.dart';
+import 'package:moneko/features/households/presentation/utils/settlement_privacy_l10n.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/utils/currency.dart';
@@ -723,6 +726,7 @@ class _BreakdownRowTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final isAdjustment = row.isAdjustment;
+    final isPrivate = row.isPrivate;
     final sourceTransaction = isAdjustment ? null : transaction;
     final displayDate = sourceTransaction == null
         ? row.expenseDate
@@ -731,12 +735,15 @@ class _BreakdownRowTile extends StatelessWidget {
             createdAt: sourceTransaction.createdAt,
             preferredTimezone: currentUserContact?.preferredTimezone,
           );
+    final totalCents =
+        sourceTransaction?.amountCents.abs() ?? row.totalAmountCents.abs();
     final totalAmount = formatCurrency(
-      (sourceTransaction?.amountCents.abs() ?? row.totalAmountCents.abs()) /
-          100.0,
+      totalCents / 100.0,
       currencyCode,
       context: context,
     );
+    // A private row carries only the caller's share, never a total.
+    final showsTotal = !isPrivate && totalCents != row.remainingAmountCents;
 
     return Container(
       key: ValueKey(
@@ -757,14 +764,23 @@ class _BreakdownRowTile extends StatelessWidget {
             : row.expenseCategory ?? context.l10n.other,
         title: isAdjustment
             ? context.l10n.adjustment
-            : row.expenseRawText ??
-                row.expenseDescription ??
-                row.expenseCategory ??
-                context.l10n.expense,
+            : isPrivate
+                ? context.l10n.settlementPrivateTransaction
+                : row.expenseRawText ??
+                    row.expenseDescription ??
+                    row.expenseCategory ??
+                    context.l10n.expense,
         description: isAdjustment
             ? context.l10n.settlement
             : row.expenseRawText ?? row.expenseDescription,
-        date: displayDate,
+        // A private row is dated by its day only.
+        date: isPrivate ? null : displayDate,
+        subtitleWidget: isPrivate
+            ? Text(
+                _formatSettlementDay(context, row.expenseDate),
+                style: TextStyle(fontSize: 13, color: scheme.mutedForeground),
+              )
+            : null,
         amount: row.remainingAmountCents / 100.0,
         currency: currencyCode,
         isIncome: row.direction == _Direction.theyOweYou,
@@ -777,17 +793,29 @@ class _BreakdownRowTile extends StatelessWidget {
         onTap: sourceTransaction == null || onShowTransaction == null
             ? null
             : () => onShowTransaction!(sourceTransaction),
-        trailingWidget: Text(
-          context.l10n.ofTotalAmount(totalAmount),
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            color: scheme.mutedForeground,
-          ),
-        ),
+        trailingWidget: showsTotal
+            ? Text(
+                context.l10n.ofTotalAmount(totalAmount),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.mutedForeground,
+                ),
+              )
+            : null,
       ),
     );
   }
+}
+
+/// The calendar day of a date-only row (sent as midnight UTC).
+String _formatSettlementDay(BuildContext context, DateTime date) {
+  final utc = date.toUtc();
+  final day = DateTime(utc.year, utc.month, utc.day);
+  final localeName = intlSafeLocaleName(Localizations.localeOf(context));
+  return day.year == DateTime.now().year
+      ? DateFormat.MMMd(localeName).format(day)
+      : DateFormat.yMMMd(localeName).format(day);
 }
 
 class _BreakdownSectionFooter extends StatelessWidget {

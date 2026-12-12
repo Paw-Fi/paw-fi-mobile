@@ -305,6 +305,5 @@ class _ImportWizardPageState extends ConsumerState<ImportWizardPage> {
 
     if (!mounted) return;
     ref.invalidate(pocketsProvider);
-    ref.invalidate(currencyTransactionCountsProvider);
   }
 }

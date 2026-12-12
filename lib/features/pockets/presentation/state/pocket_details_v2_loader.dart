@@ -142,19 +142,7 @@ Future<PocketDetailsV2Rows> loadPocketDetailsV2Rows(
     monthEnd: monthEnd,
     currency: tracksAll ? null : pocketCurrency,
   );
-  final projectedRows = scopeParams.includeUpcomingRecurring
-      ? await loadProjectedPocketMonthExpenses(
-          userId: userId,
-          scope: scopeParams.scope,
-          householdId: scopeParams.householdId,
-          monthStart: monthStart,
-          financialMonthStartDay: scopeParams.normalizedFinancialMonthStartDay,
-          selectedCurrency: tracksAll ? '' : pocketCurrency,
-          includeUpcomingRecurring: true,
-          actualExpenses: rows,
-          localDatabase: ref.read(localDatabaseProvider).valueOrNull,
-        )
-      : const <ExpenseEntry>[];
+  const projectedRows = clientProjectedPocketMonthExpenses;
   final pocketId = pocket.rolloverGroupId;
   final read = pocketId == null || userId.isEmpty
       ? const PocketPeriodMembersRead(

@@ -1,9 +1,10 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/sync/derived_cache_purge.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_cache_store.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -68,6 +69,17 @@ class UserFinancialCacheCleanup {
         rethrow;
       }
     });
+  }
+
+  /// Drops every cache computed from transactions, keeping the local rows
+  /// and the outbox. Used after the sync dropped copies held for other people.
+  Future<void> clearDerivedCaches({required String userId}) async {
+    if (userId.trim().isEmpty) return;
+    clearDashboardSessionCache();
+    clearDashboardProviderMemoryForUser(ref, userId);
+    await clearPocketsCachesForUser(ref, userId: userId);
+    await purgeTransactionDerivedCaches(await SharedPreferences.getInstance());
+    _refreshMainShellProviders();
   }
 
   Future<void> _withMainShellSuspended(
@@ -182,7 +194,6 @@ class UserFinancialCacheCleanup {
     ref.read(walletsRefreshSignalProvider.notifier).state++;
 
     ref.invalidate(analyticsProvider);
-    ref.invalidate(currencyTransactionCountsProvider);
     ref.invalidate(recurringTransactionsProvider);
     ref.invalidate(recurringOccurrenceTimelineProvider);
     ref.invalidate(pocketsProvider);

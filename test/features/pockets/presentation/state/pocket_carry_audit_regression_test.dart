@@ -465,7 +465,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final edit = find.text('Edit this month’s carry-over');
+    // The exported English string (88b90edb) shadows the earlier fallback.
+    final edit = find.text(
+        lookupAppLocalizations(const Locale('en')).pocketEditCurrentCarry);
     await tester.ensureVisible(edit);
     await tester.tap(edit);
     await tester.pumpAndSettle();

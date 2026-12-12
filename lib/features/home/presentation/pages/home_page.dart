@@ -248,7 +248,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     final previewAnalyticsState = ref.watch(
       analyticsProvider.select(
         (state) => (
-          hasExpenses: state.allExpenses.isNotEmpty,
+          hasPreviewProfile: state.contact?.id == PreviewMockData.contact.id,
           isLoading: state.isLoading,
         ),
       ),
@@ -263,7 +263,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     _scheduleThaiLanguagePromptCheck(initUserContact);
 
     if (previewMode.isActive &&
-        !previewAnalyticsState.hasExpenses &&
+        !previewAnalyticsState.hasPreviewProfile &&
         !previewAnalyticsState.isLoading) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -505,9 +505,6 @@ class _HomePageState extends ConsumerState<HomePage> {
               ref.read(transactionsFeedRefreshSignalProvider.notifier).state +=
                   1;
               ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-
-              // Keep other tabs and selectors consistent.
-              ref.invalidate(currencyTransactionCountsProvider);
             },
             child: scrollView,
           ),

@@ -300,27 +300,8 @@ void main() {
     expect(input.recurringId, 'rent-template');
   });
 
-  test('mutation refresh signals bypass cached report snapshots', () {
-    expect(
-      shouldReadMonthlyReportCache(
-        dashboardRefreshSignal: 0,
-        transactionsRefreshSignal: 0,
-      ),
-      isTrue,
-    );
-    expect(
-      shouldReadMonthlyReportCache(
-        dashboardRefreshSignal: 1,
-        transactionsRefreshSignal: 0,
-      ),
-      isFalse,
-    );
-    expect(
-      shouldReadMonthlyReportCache(
-        dashboardRefreshSignal: 0,
-        transactionsRefreshSignal: 1,
-      ),
-      isFalse,
-    );
+  test('a relevant change bypasses cached report snapshots', () {
+    expect(shouldReadMonthlyReportCache(relevantChanges: 0), isTrue);
+    expect(shouldReadMonthlyReportCache(relevantChanges: 1), isFalse);
   });
 }

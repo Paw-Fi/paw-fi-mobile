@@ -298,7 +298,9 @@ void main() {
                       Consumer(
                         builder: (context, ref, _) {
                           listenForAppMutationErrors(context, ref);
-                          final rows = ref.watch(analyticsProvider).allExpenses;
+                          final rows = ref
+                              .watch(analyticsProvider)
+                              .pendingExpenses;
                           return Column(
                             children: [
                               for (final row in rows)
@@ -475,7 +477,7 @@ void main() {
         final local = (await database.getOutboxMutations()).single;
         expect(local.status, localMutationStatusSyncing);
         expect(
-          container.read(analyticsProvider).allExpenses.single.id,
+          container.read(analyticsProvider).pendingExpenses.single.id,
           local.entityId,
         );
         if (income) {
@@ -656,7 +658,7 @@ void main() {
         final local = (await database.getOutboxMutations()).single;
         expect(local.status, localMutationStatusQueued);
         expect(
-          container.read(analyticsProvider).allExpenses.single.id,
+          container.read(analyticsProvider).pendingExpenses.single.id,
           local.entityId,
         );
         if (income) {

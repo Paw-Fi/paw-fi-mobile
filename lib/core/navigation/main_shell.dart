@@ -11,6 +11,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/monitoring/performance_trace.dart';
 import 'package:moneko/core/analytics/use_foreground_app_activity.dart';
 import 'package:moneko/core/sync/foreground_reconciler.dart';
@@ -49,7 +50,6 @@ import 'package:moneko/features/home/presentation/state/home_filter_provider.dar
 import 'package:moneko/features/home/presentation/state/home_page_command_provider.dart';
 
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -60,7 +60,8 @@ import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/navigation/navigation_ready_provider.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
-import 'package:moneko/core/sync/mobile_delta_sync_provider.dart';
+import 'package:moneko/core/sync/derived_cache_purge.dart';
+import 'package:moneko/core/sync/mobile_sync_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -194,16 +195,20 @@ Future<void> _syncThenRefreshMainShellData(
             () => _refreshActiveHouseholdSettlementData(ref, guard),
             identity: traceIdentity,
           ),
-          () => PerformanceTrace.measureAsync(
-            'shell.fx',
-            () => _syncCurrencyRates(ref, guard),
-            identity: traceIdentity,
-          ),
-          () => PerformanceTrace.measureAsync(
-            'shell.active-tab',
-            () => _refreshActiveMainShellTab(ref, userId, currentIndex, guard),
-            identity: traceIdentity,
-          ),
+          // Exchange rates and the visible tab do not depend on each other.
+          () => Future.wait([
+            PerformanceTrace.measureAsync(
+              'shell.fx',
+              () => _syncCurrencyRates(ref, guard),
+              identity: traceIdentity,
+            ),
+            PerformanceTrace.measureAsync(
+              'shell.active-tab',
+              () =>
+                  _refreshActiveMainShellTab(ref, userId, currentIndex, guard),
+              identity: traceIdentity,
+            ),
+          ]),
           () => PerformanceTrace.measureAsync(
             'shell.deferred-tabs',
             () =>
@@ -298,12 +303,23 @@ Future<void> _refreshActiveTransactionsWindow(
   if (!guard.isActive) return;
   if (userId.isEmpty || ref.read(previewModeProvider).isActive) return;
 
+  final householdId = _activeMainShellHouseholdId(ref);
+  // A verified Space is kept current by the delta, which already announced
+  // anything it changed. There is nothing left to ask the server here.
+  if (ref
+          .read(localDatabaseProvider)
+          .valueOrNull
+          ?.isSyncScopeComplete(userId: userId, householdId: householdId) ==
+      true) {
+    return;
+  }
+
   final filterState = ref.read(homeFilterProvider);
   final selectedCurrency = filterState.selectedCurrency?.trim().toUpperCase();
   final query = dashboardTransactionsQuery(
     DashboardScopeQuery(
       userId: userId,
-      householdId: _activeMainShellHouseholdId(ref),
+      householdId: householdId,
       selectedCurrency: selectedCurrency == null || selectedCurrency.isEmpty
           ? null
           : selectedCurrency,
@@ -334,7 +350,6 @@ Future<void> _refreshDeferredMainShellData(
     ref.invalidate(userHouseholdsProvider(userId));
     ref.invalidate(householdProvider);
     ref.invalidate(householdInvitesProvider);
-    ref.invalidate(currencyTransactionCountsProvider);
 
     if (currentIndex != 1) {
       await Future<void>.delayed(_foregroundDeferredResyncSpacing);
@@ -369,12 +384,30 @@ Future<void> _pullMobileDelta(
 ) async {
   try {
     if (!guard.isActive) return;
-    final service = await ref.read(mobileDeltaSyncServiceProvider.future);
+    final service = await ref.read(mobileSyncServiceProvider.future);
     if (!guard.isActive) return;
-    final delta = await service.pullAndApply(userId: userId);
+    final result = await service.sync(userId: userId);
     if (!guard.isActive) return;
-    if (delta.transactions.isNotEmpty ||
-        delta.deletedTransactionIds.isNotEmpty) {
+    if (result.purged) {
+      // Whatever was derived from other members' rows goes with them.
+      await ref
+          .read(userFinancialCacheCleanupProvider)
+          .clearDerivedCaches(userId: userId);
+      if (!guard.isActive) return;
+    } else if (result.affectedHouseholds.isNotEmpty) {
+      // A Space was left, or a row another member owned was deleted or
+      // restricted: stored views of those Spaces may still show it.
+      final preferences = ref.read(sharedPreferencesProvider);
+      for (final householdId in result.affectedHouseholds) {
+        await purgeTransactionDerivedCachesForHousehold(
+          preferences,
+          householdId,
+        );
+        await clearHouseholdTransactionPersistentCacheForHousehold(householdId);
+      }
+      if (!guard.isActive) return;
+    }
+    if (result.changedLocally) {
       ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
     }
@@ -459,9 +492,13 @@ Future<void> _syncMobileTransactions(
               // Native queues retain retryable captures; still pull already saved rows.
             }
           },
-          () => _syncCategoryRemaps(ref, userId, guard),
-          () => _syncCategoryPreferences(ref, userId, guard),
-          () => _pullMobileDelta(ref, userId, guard),
+          // Category reads and the delta touch different local tables. The
+          // delta still starts only after the outbox has drained.
+          () => Future.wait([
+            _syncCategoryRemaps(ref, userId, guard),
+            _syncCategoryPreferences(ref, userId, guard),
+            _pullMobileDelta(ref, userId, guard),
+          ]),
         ],
       );
 }
@@ -484,9 +521,16 @@ Future<void> _syncCurrencyRates(
     if (!guard.isActive) return;
     final repository = await ref.read(currencyRateRepositoryProvider.future);
     if (!guard.isActive) return;
-    await repository.getRates(forceRefresh: true);
+    // The repository refreshes rates once its local copy is two hours old.
+    final shown = ref.read(currencyRateTableProvider).valueOrNull;
+    final rates = await repository.getRates();
     if (!guard.isActive) return;
-    ref.invalidate(currencyRateTableProvider);
+    if (shown == null ||
+        shown.fetchedAt != rates.fetchedAt ||
+        shown.isStale != rates.isStale ||
+        shown.source != rates.source) {
+      ref.invalidate(currencyRateTableProvider);
+    }
   } catch (_) {}
 }
 
@@ -837,7 +881,6 @@ class MainShell extends HookConsumerWidget {
       ref.invalidate(householdSplitsProvider);
       ref.invalidate(homeFilterProvider);
       ref.invalidate(analyticsProvider);
-      ref.invalidate(currencyTransactionCountsProvider);
       ref.invalidate(recurringTransactionsProvider);
       ref.invalidate(pocketsProvider);
       ref.invalidate(scopedWalletsProvider);

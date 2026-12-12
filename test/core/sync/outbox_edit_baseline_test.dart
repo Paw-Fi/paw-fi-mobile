@@ -1,0 +1,422 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _Auth extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: 'owner', email: 'o@x.test');
+}
+
+/// Queued edits carry the values they were made from, and a late edit shows
+/// the newer server values instead of overwriting them.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final server = <String, Map<String, dynamic>>{};
+  final transfers = <String, Map<String, dynamic>>{};
+  final bodies = <Map<String, dynamic>>[];
+
+  http.Response json(http.Request request, Object body) => http.Response(
+    jsonEncode(body),
+    200,
+    request: request,
+    headers: {'content-type': 'application/json'},
+  );
+
+  // The server's rule, for one field: a baseline that no longer matches,
+  // with a stored value other than the requested one, keeps the stored value.
+  bool stale(
+    Map<String, dynamic> stored,
+    Map<String, dynamic>? baseline,
+    String field,
+    Object? requested,
+  ) =>
+      baseline != null &&
+      baseline.containsKey(field) &&
+      stored[field] != requested &&
+      stored[field] != baseline[field];
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'http://localhost',
+      anonKey: 'fixture',
+      authOptions: const FlutterAuthClientOptions(
+        localStorage: EmptyLocalStorage(),
+        detectSessionInUri: false,
+      ),
+      httpClient: MockClient((request) async {
+        final path = request.url.path;
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        bodies.add(body);
+        if (path.endsWith('/update-expense')) {
+          final updates = Map<String, dynamic>.from(body['updates'] as Map);
+          final baseline = body['baseline'] as Map<String, dynamic>?;
+          final row = server[body['expenseId']]!;
+          final conflicts = [
+            for (final entry in updates.entries)
+              if (stale(row, baseline, entry.key, entry.value)) entry.key,
+          ];
+          for (final entry in updates.entries) {
+            if (!conflicts.contains(entry.key)) row[entry.key] = entry.value;
+          }
+          return json(request, {
+            'success': true,
+            'data': row,
+            if (conflicts.isNotEmpty) 'conflicts': conflicts,
+          });
+        }
+        if (path.endsWith('/update-transactions-batch')) {
+          final ids = List<String>.from(body['transactionIds'] as List);
+          final updates = Map<String, dynamic>.from(body['updates'] as Map);
+          final baselines = body['baselinesById'] as Map<String, dynamic>?;
+          final conflictsById = <String, List<String>>{};
+          for (final id in ids) {
+            final row = server[id]!;
+            final baseline = baselines?[id] as Map<String, dynamic>?;
+            for (final entry in updates.entries) {
+              if (stale(row, baseline, entry.key, entry.value)) {
+                (conflictsById[id] ??= []).add(entry.key);
+              } else {
+                row[entry.key] = entry.value;
+              }
+            }
+          }
+          return json(request, {
+            'success': true,
+            'data': [for (final id in ids) server[id]!],
+            if (conflictsById.isNotEmpty) 'conflictsById': conflictsById,
+          });
+        }
+        if (path.endsWith('/update-wallet-transfer')) {
+          // A transfer is one unit: a baseline that no longer matches keeps
+          // the stored transfer.
+          final stored = transfers[body['transferId']]!;
+          final baseline = body['baseline'] as Map<String, dynamic>?;
+          if (baseline != null &&
+              stored['amount_cents'] != body['amountCents'] &&
+              stored['amount_cents'] != baseline['amount_cents']) {
+            return json(request, {
+              'success': true,
+              'applied': false,
+              'data': stored,
+              'conflicts': ['amount_cents'],
+            });
+          }
+          stored['amount_cents'] = body['amountCents'];
+          return json(request, {'success': true, 'data': stored});
+        }
+        return http.Response('{}', 404, request: request);
+      }),
+    );
+  });
+
+  late MonekoDatabase db;
+  late SyncCoordinator coordinator;
+  late ProviderContainer container;
+
+  Future<void> start() async {
+    server.clear();
+    transfers.clear();
+    bodies.clear();
+    db = MonekoDatabase.inMemory();
+    container = ProviderContainer(
+      overrides: [
+        localDatabaseProvider.overrideWith((_) async => db),
+        authProvider.overrideWith(_Auth.new),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+    final live = await container.read(
+      mobileOutboxSyncCoordinatorProvider.future,
+    );
+    coordinator = SyncCoordinator(
+      database: db,
+      dispatchMutation: live.dispatchMutation,
+      onMutationCancelled: live.onMutationCancelled,
+    );
+  }
+
+  Future<ExpenseEntry> confirmed(String id) async {
+    final entry = ExpenseEntry(
+      id: id,
+      userId: 'owner',
+      amountCents: 14600,
+      currency: 'INR',
+      category: 'food',
+      date: DateTime(2026, 11, 21),
+      createdAt: DateTime.utc(2026, 11, 21, 8),
+      type: 'expense',
+    );
+    server[id] = {...entry.toJson(), 'id': id, 'user_id': 'owner'};
+    await db.upsertTransactions([entry]);
+    return entry;
+  }
+
+  Future<ExpenseEntry> local(String id) async =>
+      (await db.getRecentTransactions(
+        userId: 'owner',
+        householdId: null,
+      )).singleWhere((row) => row.id == id);
+
+  Future<void> edit(String id, String key, String category) async {
+    final current = await local(id);
+    await db.writeOptimisticTransactionUpdate(
+      originalEntry: current,
+      updatedEntry: current.copyWith(category: category),
+      clientMutationId: key,
+      payload: {
+        'userId': 'owner',
+        'expenseId': id,
+        'updates': {'category': category},
+      },
+    );
+  }
+
+  Future<void> batch(List<String> ids, String key, String category) async {
+    final originals = [for (final id in ids) await local(id)];
+    await db.writeOptimisticTransactionBatchUpdate(
+      originalEntries: originals,
+      updatedEntries: [
+        for (final entry in originals) entry.copyWith(category: category),
+      ],
+      clientMutationId: key,
+      payload: {
+        'userId': 'owner',
+        'transactionIds': ids,
+        'updates': {'category': category},
+      },
+    );
+  }
+
+  test('an edit of a synced row sends the values it was made from', () async {
+    await start();
+    await confirmed('t1');
+    await edit('t1', 'm1', 'groceries');
+    await coordinator.drainOutbox();
+
+    expect(bodies.single['baseline'], {'category': 'food'});
+    expect((await local('t1')).category, 'groceries');
+    expect(container.read(appMutationErrorProvider), isNull);
+  });
+
+  test(
+    'an edit queued behind another sends the confirmed result of the first',
+    () async {
+      await start();
+      await confirmed('t1');
+      await edit('t1', 'm1', 'groceries');
+      await edit('t1', 'm2', 'snacks');
+      final queued = await db.getOutboxMutations();
+      expect(
+        (jsonDecode(queued.last.payloadJson) as Map)['baselineConfirmed'],
+        isFalse,
+        reason: 'made from a row that was not confirmed yet',
+      );
+
+      await coordinator.drainOutbox();
+
+      expect(bodies.map((body) => body['baseline']), [
+        {'category': 'food'},
+        {'category': 'groceries'},
+      ]);
+      expect((await local('t1')).category, 'snacks');
+      expect(container.read(appMutationErrorProvider), isNull);
+    },
+  );
+
+  test('a late edit keeps the newer server value and says so', () async {
+    await start();
+    await confirmed('t1');
+    await edit('t1', 'm1', 'groceries');
+    // Another device recategorized the transaction before this edit arrived.
+    server['t1']!['category'] = 'transport';
+
+    await coordinator.drainOutbox();
+
+    final row = await local('t1');
+    expect(row.category, 'transport');
+    expect(
+      (await db.getOutboxMutations()).map((mutation) => mutation.status),
+      [localMutationStatusSynced],
+      reason: 'settled, not retried',
+    );
+    final notice = container.read(appMutationErrorProvider)!;
+    expect(notice.feature, transactionEditKeptNewerFeature);
+    expect(notice.ownerId, 'owner');
+  });
+
+  test('a batch edit sends each row\'s values and shows kept rows', () async {
+    await start();
+    await confirmed('t1');
+    await confirmed('t2');
+    await batch(['t1', 't2'], 'b1', 'groceries');
+    server['t2']!['category'] = 'transport';
+
+    await coordinator.drainOutbox();
+
+    expect(bodies.single['baselinesById'], {
+      't1': {'category': 'food'},
+      't2': {'category': 'food'},
+    });
+    expect((await local('t1')).category, 'groceries');
+    expect((await local('t2')).category, 'transport');
+    expect(
+      container.read(appMutationErrorProvider)!.feature,
+      transactionEditKeptNewerFeature,
+    );
+  });
+
+  test('a late transfer edit keeps the newer transfer and says so', () async {
+    await start();
+    const transferId = '00000000-0000-4000-8000-000000000001';
+    List<ExpenseEntry> legs(int amountCents) => [
+      for (final direction in ['out', 'in'])
+        ExpenseEntry.fromJson({
+          'id': 'transfer:$transferId:$direction',
+          'user_id': 'owner',
+          'date': '2026-10-01',
+          'amount_cents': amountCents,
+          'currency': 'USD',
+          'category': 'transfers',
+          'account_id': direction == 'out' ? 'from' : 'to',
+          'type': direction == 'out' ? 'expense' : 'income',
+          'created_at': '2026-10-01T01:00:00Z',
+          'analytics_class': 'transfer_$direction',
+          'analytics_is_final': true,
+          'analytics_spending_multiplier': 0,
+          'analytics_counts_toward_income': false,
+        }),
+    ];
+    await db.upsertTransactions(legs(1000));
+    // Another device changed the amount after this device saw 10.00.
+    transfers[transferId] = {
+      'id': transferId,
+      'from_account_id': 'from',
+      'to_account_id': 'to',
+      'amount_cents': 1500,
+      'currency': 'USD',
+      'date': '2026-10-01',
+      'time': null,
+      'note': null,
+      'created_by_user_id': 'owner',
+      'created_at': '2026-10-01T01:00:00Z',
+    };
+    await db.writeOptimisticWalletTransferUpdate(
+      originalEntries: legs(1000),
+      updatedEntries: legs(1200),
+      clientMutationId: 'tr1',
+      transferId: transferId,
+      payload: {
+        'functionName': 'update-wallet-transfer',
+        'userId': 'owner',
+        'requestBody': {
+          'transferId': transferId,
+          'fromAccountId': 'from',
+          'toAccountId': 'to',
+          'amountCents': 1200,
+          'currency': 'USD',
+          'date': '2026-10-01',
+          'time': null,
+          'baseline': {
+            'from_account_id': 'from',
+            'to_account_id': 'to',
+            'amount_cents': 1000,
+            'currency': 'USD',
+            'date': '2026-10-01',
+            'time': null,
+            'note': null,
+          },
+        },
+        'affectedWalletIds': ['from', 'to'],
+      },
+    );
+
+    await coordinator.drainOutbox();
+
+    expect(bodies.single['baseline'], isA<Map>());
+    final out = await db.getTransactionByIdOrClientRecordId(
+      'transfer:$transferId:out',
+    );
+    expect(out?.amountCents, 1500);
+    expect(
+      container.read(appMutationErrorProvider)?.feature,
+      transactionEditKeptNewerFeature,
+    );
+  });
+
+  group('transactionEditBaseline', () {
+    final original = {
+      'id': 't1',
+      'category': 'food',
+      'household_id': 'h1',
+      'account_id': null,
+      'created_at': '2026-11-21T16:00:00.000+08:00',
+    };
+
+    test('is sent only for a confirmed original', () {
+      final updates = {'category': 'groceries'};
+      expect(
+        transactionEditBaseline({'originalEntry': original}, updates),
+        isNull,
+      );
+      expect(
+        transactionEditBaseline({
+          'originalEntry': original,
+          'baselineConfirmed': false,
+        }, updates),
+        isNull,
+      );
+      expect(
+        transactionEditBaseline({
+          'originalEntry': original,
+          'baselineConfirmed': true,
+        }, updates),
+        {'category': 'food'},
+      );
+    });
+
+    test('names columns, keeps nulls and sends instants with an offset', () {
+      expect(
+        transactionEditBaseline(
+          {'originalEntry': original, 'baselineConfirmed': true},
+          {
+            'householdId': 'h2',
+            'accountId': 'a1',
+            'created_at': '2026-11-22T09:00:00Z',
+            'payer_user_id': 'u2',
+          },
+        ),
+        {
+          'household_id': 'h1',
+          'account_id': null,
+          'created_at': '2026-11-21T08:00:00.000Z',
+        },
+      );
+    });
+
+    test('is null when the edit changes nothing the original describes', () {
+      expect(
+        transactionEditBaseline(
+          {'originalEntry': original, 'baselineConfirmed': true},
+          {'payer_user_id': 'u2'},
+        ),
+        isNull,
+      );
+    });
+  });
+}

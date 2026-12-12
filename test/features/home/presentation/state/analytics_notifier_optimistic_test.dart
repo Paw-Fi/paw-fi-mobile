@@ -35,7 +35,8 @@ void main() {
     pending.complete(database);
     await cleanup;
     expect(
-        container.read(analyticsProvider).allExpenses.single.amountCents, 2000);
+        container.read(analyticsProvider).pendingExpenses.single.amountCents,
+        2000);
   });
 
   test('completed canonical rows are retired after deletion too', () async {
@@ -62,7 +63,7 @@ void main() {
     notifier.replaceOptimisticTransaction(optimistic.id, saved!);
     await database.deleteTransactionsByIds([saved.id]);
     await notifier.reconcileOptimisticTransactionsFromLocalCache('user-1');
-    expect(container.read(analyticsProvider).allExpenses, isEmpty);
+    expect(container.read(analyticsProvider).pendingExpenses, isEmpty);
   });
 
   test('the durable row wins when an older canonical copy precedes its alias',
@@ -89,90 +90,10 @@ void main() {
     notifier.addOptimisticTransaction(optimistic);
     notifier.addOptimisticTransaction(saved!.copyWith(amountCents: 1000));
     await notifier.reconcileOptimisticTransactionsFromLocalCache('user-1');
-    final rows = container.read(analyticsProvider).allExpenses;
+    final rows = container.read(analyticsProvider).pendingExpenses;
     expect(rows.single.id, saved.id);
     expect(rows.single.amountCents, 2000);
   });
-  test(
-    'a server analytics read keeps queued local edits and deletes',
-    () async {
-      final database = MonekoDatabase.inMemory();
-      addTearDown(database.close);
-      final edited = _entry(
-        'edited',
-        userId: 'user-1',
-      ).copyWith(category: 'savings');
-      final deleted = _entry('deleted', userId: 'user-1');
-      final untouched = _entry('untouched', userId: 'user-1');
-      final batched = _entry('batched', userId: 'user-1');
-      final theirs = _entry('theirs', userId: 'user-2');
-      await database.upsertTransactions([
-        edited,
-        deleted,
-        untouched,
-        batched,
-        theirs,
-      ]);
-      await database.writeOptimisticTransactionBatchUpdate(
-        originalEntries: [batched],
-        updatedEntries: [batched.copyWith(category: 'travel')],
-        clientMutationId: 'mobile:batch',
-        payload: {
-          'userId': 'user-1',
-          'transactionIds': [batched.id],
-        },
-      );
-      await database.writeOptimisticTransactionUpdate(
-        originalEntry: theirs,
-        updatedEntry: theirs.copyWith(category: 'gifts'),
-        clientMutationId: 'other:edit',
-        payload: {'userId': 'user-2', 'expenseId': theirs.id},
-      );
-      await database.writeOptimisticTransactionUpdate(
-        originalEntry: edited,
-        updatedEntry: edited.copyWith(category: 'taxes'),
-        clientMutationId: 'mobile:edit',
-        payload: {'userId': 'user-1', 'expenseId': edited.id},
-      );
-      // The server keeps failing; the edit is still only on this device.
-      await database.markMutationFailed(
-        clientMutationId: 'mobile:edit',
-        error: 'FunctionException(status: 500)',
-        retryAfter: DateTime.now().add(const Duration(minutes: 5)),
-      );
-      await database.writeOptimisticTransactionDelete(
-        entries: [deleted],
-        clientMutationId: 'mobile:delete',
-        payload: {'userId': 'user-1', 'expenseIds': deleted.id},
-        actingUserId: 'user-1',
-      );
-      final container = ProviderContainer(
-        overrides: [
-          localDatabaseProvider.overrideWith((ref) async => database),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final rows = await container
-          .read(analyticsProvider.notifier)
-          .overlayQueuedLocalChanges(
-            [edited, deleted, untouched, batched, theirs],
-            'user-1',
-          );
-
-      expect(
-        rows.map((row) => row.id),
-        ['edited', 'untouched', 'batched', 'theirs'],
-      );
-      expect(rows.map((row) => row.category), [
-        'taxes',
-        untouched.category,
-        'travel',
-        // Another account's queued edit never replaces this account's read.
-        theirs.category,
-      ]);
-    },
-  );
 
   test('addOptimisticTransaction keeps only one row per id', () {
     final container = ProviderContainer();
@@ -185,8 +106,7 @@ void main() {
     notifier.addOptimisticTransaction(saved);
 
     final state = container.read(analyticsProvider);
-    expect(state.expenses.where((e) => e.id == 'server-1').length, 1);
-    expect(state.allExpenses.where((e) => e.id == 'server-1').length, 1);
+    expect(state.pendingExpenses.where((e) => e.id == 'server-1').length, 1);
   });
 
   test(
@@ -206,36 +126,11 @@ void main() {
     notifier.replaceOptimisticTransaction(optimistic.id, saved);
 
     final state = container.read(analyticsProvider);
-    expect(state.expenses.where((e) => e.id == optimistic.id), isEmpty);
-    expect(state.allExpenses.where((e) => e.id == optimistic.id), isEmpty);
-    expect(state.expenses.where((e) => e.id == saved.id).length, 1);
-    expect(state.allExpenses.where((e) => e.id == saved.id).length, 1);
+    expect(state.pendingExpenses.where((e) => e.id == optimistic.id), isEmpty);
+    expect(state.pendingExpenses.where((e) => e.id == saved.id).length, 1);
   });
 
-  test('hydrateFromLocalCache renders cached rows before network refresh',
-      () async {
-    final database = MonekoDatabase.inMemory();
-    addTearDown(database.close);
-    await database.upsertTransactions([
-      _entry('cached-1', userId: 'user-1'),
-    ]);
-
-    final container = ProviderContainer(overrides: [
-      localDatabaseProvider.overrideWith((ref) async => database),
-    ]);
-    addTearDown(container.dispose);
-
-    final notifier = container.read(analyticsProvider.notifier);
-    final hydrated = await notifier.hydrateFromLocalCache('user-1');
-
-    final state = container.read(analyticsProvider);
-    expect(hydrated, isTrue);
-    expect(state.hasLoadedOnce, isTrue);
-    expect(state.isLoading, isFalse);
-    expect(state.allExpenses.map((entry) => entry.id), ['cached-1']);
-  });
-
-  test('hydration retires a synced alias whose canonical row was deleted',
+  test('a synced alias whose canonical row was deleted is retired',
       () async {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
@@ -260,13 +155,13 @@ void main() {
     final notifier = container.read(analyticsProvider.notifier);
     notifier.addOptimisticTransaction(optimistic);
 
-    await notifier.hydrateFromLocalCache('user-1');
+    await notifier.reconcileOptimisticTransactionsFromLocalCache('user-1');
 
-    expect(container.read(analyticsProvider).allExpenses.map((e) => e.id),
-        ['kept']);
+    // The other row on the device is not pending, so it is never copied in.
+    expect(container.read(analyticsProvider).pendingExpenses, isEmpty);
   });
 
-  test('hydration replaces a synced alias with its latest durable row',
+  test('a synced alias is replaced with its latest durable row',
       () async {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
@@ -289,13 +184,13 @@ void main() {
     final notifier = container.read(analyticsProvider.notifier);
     notifier.addOptimisticTransaction(optimistic);
 
-    await notifier.hydrateFromLocalCache('user-1');
+    await notifier.reconcileOptimisticTransactionsFromLocalCache('user-1');
 
-    expect(container.read(analyticsProvider).allExpenses.map((e) => e.id),
+    expect(container.read(analyticsProvider).pendingExpenses.map((e) => e.id),
         ['server-synced']);
   });
 
-  test('hydration preserves queued and not-yet-persisted optimistic rows',
+  test('queued and not-yet-persisted optimistic rows stay pending',
       () async {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
@@ -320,10 +215,14 @@ void main() {
     notifier.addOptimisticTransaction(queued);
     notifier.addOptimisticTransaction(preparing);
 
-    await notifier.hydrateFromLocalCache('user-1');
+    await notifier.reconcileOptimisticTransactionsFromLocalCache('user-1');
 
     expect(
-        container.read(analyticsProvider).allExpenses.map((e) => e.id).toSet(),
+        container
+            .read(analyticsProvider)
+            .pendingExpenses
+            .map((e) => e.id)
+            .toSet(),
         {queued.id, preparing.id});
   });
 }

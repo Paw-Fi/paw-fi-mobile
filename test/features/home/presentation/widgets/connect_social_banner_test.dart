@@ -36,7 +36,7 @@ class _TestAuth extends Auth {
 
 class _FakeAnalyticsNotifier extends AnalyticsNotifier {
   _FakeAnalyticsNotifier(super.ref, this.initialExpenses) {
-    state = AnalyticsData(allExpenses: initialExpenses);
+    state = AnalyticsData(pendingExpenses: initialExpenses);
   }
 
   final List<ExpenseEntry> initialExpenses;

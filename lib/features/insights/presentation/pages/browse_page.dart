@@ -929,7 +929,6 @@ class _ScenarioToolPageState extends ConsumerState<_ScenarioToolPage> {
     final auth = ref.watch(authProvider);
 
     if (auth.uid.isNotEmpty &&
-        analyticsData.allExpenses.isEmpty &&
         !analyticsData.isLoading &&
         analyticsData.hasLoadedOnce != true) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

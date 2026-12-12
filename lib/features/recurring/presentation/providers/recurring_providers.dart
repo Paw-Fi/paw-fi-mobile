@@ -12,7 +12,6 @@ import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
     show analyticsProvider, widgetSyncVersionProvider;
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
@@ -47,7 +46,6 @@ void _publishRecurringMutation(Ref ref) {
   ref.read(walletsRecurringMutationSignalProvider.notifier).state += 1;
   ref.read(widgetSyncVersionProvider.notifier).state += 1;
   ref.invalidate(pocketsProvider);
-  ref.invalidate(currencyTransactionCountsProvider);
 }
 
 String _buildAnchorDateYmd(DateTime startDate) {
@@ -642,6 +640,125 @@ DateTime? _nullableOccurrenceDate(Object? value) {
   return text == null || text.isEmpty ? null : DateTime.tryParse(text);
 }
 
+/// One series' occurrence ledger as the server returns it.
+///
+/// The request carries no date range, so every window a surface asks about
+/// (a month, a wallet history, a calendar week) is answered by the same
+/// reply. Reading it here once per refresh lets those windows share it.
+final recurringOccurrenceLedgerPageProvider =
+    FutureProvider.family<
+      Map<String, dynamic>?,
+      ({String userId, String recurringId})
+    >((ref, series) async {
+      ref.watch(transactionsFeedRefreshSignalProvider);
+      return ref
+          .watch(recurringOccurrenceLedgerLoaderProvider)
+          .load(userId: series.userId, recurringId: series.recurringId);
+    });
+
+final recurringOccurrenceLedgerLoaderProvider =
+    Provider<RecurringOccurrenceLedgerLoader>(
+      (ref) => RecurringOccurrenceLedgerLoader(
+        (body) async => (await supabase.functions.invoke(
+          'list-recurring-occurrences',
+          body: body,
+        )).data,
+      ),
+    );
+
+/// Reads occurrence ledgers from the server.
+///
+/// A screen that needs every series of an account asks for them all at the
+/// same moment. Series asked for within [window] travel in one request
+/// instead of one request each.
+class RecurringOccurrenceLedgerLoader {
+  RecurringOccurrenceLedgerLoader(
+    this._invoke, {
+    this.window = const Duration(milliseconds: 10),
+  });
+
+  final Future<Object?> Function(Map<String, dynamic> body) _invoke;
+  final Duration window;
+
+  /// The server reads at most this many series per request.
+  static const int maxSeriesPerRequest = 50;
+
+  final _waiting = <String, Map<String, Completer<Map<String, dynamic>?>>>{};
+  Timer? _timer;
+
+  Future<Map<String, dynamic>?> load({
+    required String userId,
+    required String recurringId,
+  }) {
+    final completer = (_waiting[userId] ??= {}).putIfAbsent(
+      recurringId,
+      Completer<Map<String, dynamic>?>.new,
+    );
+    _timer ??= Timer(window, _send);
+    return completer.future;
+  }
+
+  void _send() {
+    _timer = null;
+    final waiting = Map.of(_waiting);
+    _waiting.clear();
+    waiting.forEach((userId, series) {
+      final ids = series.keys.toList(growable: false);
+      for (
+        var start = 0;
+        start < ids.length;
+        start += maxSeriesPerRequest
+      ) {
+        final end = start + maxSeriesPerRequest;
+        unawaited(
+          _request(userId, {
+            for (final id in ids.sublist(
+              start,
+              end > ids.length ? ids.length : end,
+            ))
+              id: series[id]!,
+          }),
+        );
+      }
+    });
+  }
+
+  Future<void> _request(
+    String userId,
+    Map<String, Completer<Map<String, dynamic>?>> series,
+  ) async {
+    try {
+      final ids = series.keys.toList(growable: false);
+      final payload = await _invoke({
+        'userId': userId,
+        if (ids.length == 1) 'recurringId': ids.single else 'recurringIds': ids,
+        'reminderHistoryVersion': 1,
+        'limit': 100,
+      });
+      Map<dynamic, dynamic>? replies;
+      if (ids.length == 1) {
+        replies = {ids.single: payload};
+      } else if (payload is Map && payload['success'] == true) {
+        final data = payload['data'];
+        final series = data is Map ? data['series'] : null;
+        if (series is Map) replies = series;
+      }
+      series.forEach((id, completer) {
+        final reply = replies?[id];
+        completer.complete(
+          reply is Map && reply['success'] == true && reply['data'] is Map
+              ? Map<String, dynamic>.from(reply['data'] as Map)
+              : null,
+        );
+      });
+    } catch (error, stackTrace) {
+      for (final completer in series.values) {
+        if (!completer.isCompleted) completer.completeError(error, stackTrace);
+      }
+    }
+  }
+}
+
 final recurringOccurrenceTimelineProvider =
     FutureProvider.family<
       List<RecurringOccurrenceTimelineItem>,
@@ -662,20 +779,13 @@ final recurringOccurrenceTimelineProvider =
           .toList(growable: false);
 
       try {
-        final response = await supabase.functions.invoke(
-          'list-recurring-occurrences',
-          body: {
-            'userId': query.userId,
-            'recurringId': query.recurringId,
-            'reminderHistoryVersion': 1,
-            'limit': 100,
-          },
+        final occurrencePage = await ref.watch(
+          recurringOccurrenceLedgerPageProvider((
+            userId: query.userId,
+            recurringId: query.recurringId,
+          )).future,
         );
-        final payload = response.data;
-        if (payload is! Map || payload['success'] != true) return localItems;
-        final occurrencePage = Map<String, dynamic>.from(
-          payload['data'] as Map,
-        );
+        if (occurrencePage == null) return localItems;
         final persistedItems = <RecurringOccurrenceTimelineItem>[];
         for (final rawItem
             in (occurrencePage['items'] as List? ?? const <dynamic>[])
@@ -788,19 +898,26 @@ loadRecurringOccurrenceProjectionResolution({
     return const RecurringOccurrenceProjectionResolution();
   }
 
-  final occurrencesByRecurringId =
-      <String, List<RecurringOccurrenceTimelineItem>>{};
-  for (final transaction in recurringTransactions) {
-    occurrencesByRecurringId[transaction.id] = await loadOccurrences(
-      RecurringOccurrenceTimelineQuery(
-        userId: query.userId,
-        householdId: transaction.householdId,
-        recurringId: transaction.id,
-        startDate: query.startDate,
-        endDate: query.endDate,
+  // Ask for every series at once: the ledger loader sends them to the server
+  // together. The caller's series order is kept in the result.
+  final series = recurringTransactions.toList(growable: false);
+  final loaded = await Future.wait([
+    for (final transaction in series)
+      loadOccurrences(
+        RecurringOccurrenceTimelineQuery(
+          userId: query.userId,
+          householdId: transaction.householdId,
+          recurringId: transaction.id,
+          startDate: query.startDate,
+          endDate: query.endDate,
+        ),
       ),
-    );
-  }
+  ]);
+  final occurrencesByRecurringId =
+      <String, List<RecurringOccurrenceTimelineItem>>{
+        for (var index = 0; index < series.length; index++)
+          series[index].id: loaded[index],
+      };
 
   return buildRecurringOccurrenceProjectionResolution(
     recurringTransactions: recurringTransactions,
@@ -1032,7 +1149,6 @@ class RecurringOccurrenceUpdateController {
         recurringTransactionsProvider(command.recurringTransaction.householdId),
       );
       _ref.invalidate(pocketsProvider);
-      _ref.invalidate(currencyTransactionCountsProvider);
       unawaited(drainMobileOutbox(_ref));
       return RecurringOccurrenceConfirmationResult.queued(
         optimisticId: command.recurringTransaction.id,
@@ -1152,7 +1268,6 @@ class RecurringOccurrenceUnconfirmController {
         recurringTransactionsProvider(command.recurringTransaction.householdId),
       );
       _ref.invalidate(pocketsProvider);
-      _ref.invalidate(currencyTransactionCountsProvider);
       unawaited(drainMobileOutbox(_ref));
       return RecurringOccurrenceConfirmationResult.queued(
         optimisticId: command.recurringTransaction.id,
@@ -1480,7 +1595,6 @@ class RecurringOccurrenceConfirmationController {
         recurringTransactionsProvider(command.recurringTransaction.householdId),
       );
       _ref.invalidate(pocketsProvider);
-      _ref.invalidate(currencyTransactionCountsProvider);
       unawaited(drainMobileOutbox(_ref));
       return RecurringOccurrenceConfirmationResult.queued(
         optimisticId: command.optimisticId,
@@ -2209,10 +2323,9 @@ class RecurringTransactionsNotifier
         await localDatabase?.markOptimisticTransactionDeleteSynced(
           clientMutationId: mutationMetadata.clientMutationId,
         );
-        // Keep other tabs (pockets + currency selector) in sync with the
+        // Keep other tabs (pockets) in sync with the
         // underlying `expenses` table mutation.
         ref.invalidate(pocketsProvider);
-        ref.invalidate(currencyTransactionCountsProvider);
 
         return const DeleteRecurringResult.success();
       }
@@ -2243,7 +2356,6 @@ class RecurringTransactionsNotifier
     } catch (e) {
       if (localDatabase != null && _shouldKeepQueuedLocalMutation(e)) {
         ref.invalidate(pocketsProvider);
-        ref.invalidate(currencyTransactionCountsProvider);
         return const DeleteRecurringResult.success();
       }
       if (deletedEntries.isNotEmpty) {
@@ -2915,7 +3027,6 @@ class RecurringTransactionSaveNotifier
         state = AsyncValue.data(expense);
 
         ref.invalidate(pocketsProvider);
-        ref.invalidate(currencyTransactionCountsProvider);
 
         return expense;
       } else {
@@ -2949,7 +3060,6 @@ class RecurringTransactionSaveNotifier
                 committedTransaction,
               );
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -2962,7 +3072,6 @@ class RecurringTransactionSaveNotifier
             _shouldKeepQueuedLocalMutation(e)) {
           state = AsyncValue.data(optimistic);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
           return optimistic;
         }
         if (optimistic != null) {
@@ -3198,7 +3307,6 @@ class RecurringTransactionSaveNotifier
         state = AsyncValue.data(income);
 
         ref.invalidate(pocketsProvider);
-        ref.invalidate(currencyTransactionCountsProvider);
 
         return income;
       } else {
@@ -3231,7 +3339,6 @@ class RecurringTransactionSaveNotifier
                 committedTransaction,
               );
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -3244,7 +3351,6 @@ class RecurringTransactionSaveNotifier
             _shouldKeepQueuedLocalMutation(e)) {
           state = AsyncValue.data(optimistic);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
           return optimistic;
         }
         if (optimistic != null) {
@@ -3803,7 +3909,6 @@ class RecurringTransactionSaveNotifier
               )
               .updateRecurring(committedTransaction);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -3818,7 +3923,6 @@ class RecurringTransactionSaveNotifier
         if (queued != null) {
           state = AsyncValue.data(queued);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
           return queued;
         }
       }
@@ -4185,7 +4289,6 @@ class RecurringTransactionSaveNotifier
               .read(recurringTransactionsProvider(householdId).notifier)
               .updateRecurring(committedTransaction);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -4200,7 +4303,6 @@ class RecurringTransactionSaveNotifier
         if (queued != null) {
           state = AsyncValue.data(queued);
           ref.invalidate(pocketsProvider);
-          ref.invalidate(currencyTransactionCountsProvider);
           return queued;
         }
       }

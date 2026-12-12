@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
@@ -149,22 +148,6 @@ class _AiTransactionReceipt extends HookConsumerWidget {
     final media = MediaQuery.of(context);
     final motion = useAnimationController();
     final closing = useRef(false);
-
-    useEffect(() {
-      if (!ownsReceipt) return null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final lifecycle = WidgetsBinding.instance.lifecycleState;
-        if (!context.mounted ||
-            closing.value ||
-            (lifecycle != null && lifecycle != AppLifecycleState.resumed) ||
-            ref.read(authProvider).uid != actorId ||
-            ref.read(appLockControllerProvider).shouldBlockApp) {
-          return;
-        }
-        unawaited(HapticFeedback.lightImpact());
-      });
-      return null;
-    }, const []);
 
     void close() {
       if (closing.value) return;

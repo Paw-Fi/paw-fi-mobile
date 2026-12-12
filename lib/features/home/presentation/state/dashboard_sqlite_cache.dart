@@ -27,10 +27,6 @@ String dashboardCalendarSqliteCacheKey(DashboardScopeQuery query) {
   return '${_dashboardScopeCachePrefix(query)}:calendar';
 }
 
-String dashboardOwnedRangeSqliteCacheKey(DashboardScopeQuery query) {
-  return '${_dashboardScopeCachePrefix(query)}:owned-range';
-}
-
 String dashboardRecentSqliteCacheKey(
   DashboardRecentTransactionsRequest request,
 ) {
@@ -130,23 +126,6 @@ class DashboardSqliteCache {
   ) {
     return _writePayload(
       key: dashboardCalendarSqliteCacheKey(query),
-      query: query,
-      value: entries.map((entry) => entry.toJson()).toList(growable: false),
-    );
-  }
-
-  Future<DashboardCachedValue<List<ExpenseEntry>>?> readOwnedRange(
-    DashboardScopeQuery query,
-  ) {
-    return _readTransactions(dashboardOwnedRangeSqliteCacheKey(query), query);
-  }
-
-  Future<void> writeOwnedRange(
-    DashboardScopeQuery query,
-    List<ExpenseEntry> entries,
-  ) {
-    return _writePayload(
-      key: dashboardOwnedRangeSqliteCacheKey(query),
       query: query,
       value: entries.map((entry) => entry.toJson()).toList(growable: false),
     );

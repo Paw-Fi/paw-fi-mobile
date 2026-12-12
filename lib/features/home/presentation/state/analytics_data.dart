@@ -1,11 +1,15 @@
 import 'package:moneko/features/home/presentation/models/models.dart';
 
-/// Analytics data state - stores ALL unfiltered data
-/// Filtering is done locally in home page, keeping insights page data intact
+/// The user's profile (contact, budgets) plus the Personal Space rows this
+/// device wrote that SQLite or the server has not confirmed yet.
+///
+/// The transaction history is not kept here. Read it from SQLite.
 class AnalyticsData {
   final UserContact? contact;
-  final List<ExpenseEntry> expenses;
-  final List<ExpenseEntry> allExpenses;
+
+  /// Personal rows added, replaced or edited on this device this session and
+  /// not yet retired. Never the history: expect a handful of rows.
+  final List<ExpenseEntry> pendingExpenses;
   final List<DailyBudgetEntry> budgets;
   final List<DailyBudgetEntry> allBudgets;
   final bool isLoading;
@@ -16,8 +20,7 @@ class AnalyticsData {
 
   AnalyticsData({
     this.contact,
-    this.expenses = const [],
-    this.allExpenses = const [],
+    this.pendingExpenses = const [],
     this.budgets = const [],
     this.allBudgets = const [],
     this.isLoading = false, // Changed default to false
@@ -28,8 +31,7 @@ class AnalyticsData {
 
   AnalyticsData copyWith({
     UserContact? contact,
-    List<ExpenseEntry>? expenses,
-    List<ExpenseEntry>? allExpenses,
+    List<ExpenseEntry>? pendingExpenses,
     List<DailyBudgetEntry>? budgets,
     List<DailyBudgetEntry>? allBudgets,
     bool? isLoading,
@@ -40,8 +42,7 @@ class AnalyticsData {
   }) {
     return AnalyticsData(
       contact: contact ?? this.contact,
-      expenses: expenses ?? this.expenses,
-      allExpenses: allExpenses ?? this.allExpenses,
+      pendingExpenses: pendingExpenses ?? this.pendingExpenses,
       budgets: budgets ?? this.budgets,
       allBudgets: allBudgets ?? this.allBudgets,
       isLoading: isLoading ?? this.isLoading,

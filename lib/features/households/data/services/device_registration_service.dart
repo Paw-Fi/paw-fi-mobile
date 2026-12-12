@@ -24,6 +24,7 @@ List<String> householdTransactionCachePrefixes(String householdId) => [
       'households:expenses:v1:$householdId:',
       'households:expenses:v2:$householdId:',
       'households:summary:v1:$householdId:',
+      'households:summary:v2:$householdId:',
       'households:settlement-payments:v1:$householdId:',
       'households:settlement-payments:v2:$householdId:',
     ];

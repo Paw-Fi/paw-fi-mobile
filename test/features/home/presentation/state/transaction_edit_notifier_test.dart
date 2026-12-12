@@ -36,7 +36,7 @@ class _TestAuth extends Auth {
 
 class _FakeAnalyticsNotifier extends AnalyticsNotifier {
   _FakeAnalyticsNotifier(super.ref) : super() {
-    state = AnalyticsData(allExpenses: const []);
+    state = AnalyticsData();
   }
 
   String? loadedUserId;
@@ -336,8 +336,7 @@ void main() {
           createdAt: DateTime(2026, 4, 29, 12),
         );
         analyticsNotifier!.state = AnalyticsData(
-          expenses: [original],
-          allExpenses: [original],
+          pendingExpenses: [original],
         );
         final analyticsReload = Completer<void>();
         analyticsNotifier!.loadCompleter = analyticsReload;
@@ -351,7 +350,7 @@ void main() {
         expect(analyticsNotifier!.loadedUserId, 'user-1');
         expect(analyticsReload.isCompleted, isFalse);
         expect(
-          container.read(analyticsProvider).allExpenses.single.category,
+          container.read(analyticsProvider).pendingExpenses.single.category,
           'groceries',
         );
 
@@ -385,16 +384,7 @@ void main() {
 
         container.read(analyticsProvider);
         analyticsNotifier!.state = AnalyticsData(
-          expenses: [
-            ExpenseEntry(
-              id: 'expense-1',
-              date: DateTime(2026, 4, 29),
-              amountCents: 1299,
-              createdAt: DateTime(2026, 4, 29, 12),
-              receiptImageUrl: 'https://example.com/old.jpg',
-            ),
-          ],
-          allExpenses: [
+          pendingExpenses: [
             ExpenseEntry(
               id: 'expense-1',
               date: DateTime(2026, 4, 29),
@@ -418,7 +408,11 @@ void main() {
 
         expect(result, TransactionEditResult.saved);
         expect(
-          container.read(analyticsProvider).allExpenses.single.receiptImageUrl,
+          container
+              .read(analyticsProvider)
+              .pendingExpenses
+              .single
+              .receiptImageUrl,
           'https://example.com/new.jpg',
         );
         expect(
@@ -512,7 +506,7 @@ void main() {
         addTearDown(container.dispose);
         container.read(analyticsProvider);
         analyticsNotifier!.state =
-            AnalyticsData(expenses: [original], allExpenses: [original]);
+            AnalyticsData(pendingExpenses: [original]);
         expect(
           await container
               .read(transactionEditProvider.notifier)
@@ -522,7 +516,8 @@ void main() {
         final persisted = (await database.getRecentTransactions(
                 userId: 'user-1', householdId: null))
             .single;
-        final displayed = container.read(analyticsProvider).allExpenses.single;
+        final displayed =
+            container.read(analyticsProvider).pendingExpenses.single;
         for (final entry in [persisted, displayed]) {
           expect(entry.category, 'transfers');
           expect(entry.currency, 'THB');
@@ -564,8 +559,7 @@ void main() {
 
       container.read(analyticsProvider);
       analyticsNotifier!.state = AnalyticsData(
-        expenses: [original],
-        allExpenses: [original],
+        pendingExpenses: [original],
       );
       final originalFeedSignal =
           container.read(transactionsFeedRefreshSignalProvider);
@@ -632,8 +626,7 @@ void main() {
       addTearDown(container.dispose);
       container.read(analyticsProvider);
       analyticsNotifier!.state = AnalyticsData(
-        expenses: [optimistic],
-        allExpenses: [optimistic],
+        pendingExpenses: [optimistic],
       );
 
       final result = await container
@@ -652,7 +645,7 @@ void main() {
       expect(row.amountCents, 1500);
       expect(payload['expenseId'], 'server_1');
       expect(
-        container.read(analyticsProvider).allExpenses.single.id,
+        container.read(analyticsProvider).pendingExpenses.single.id,
         'server_1',
       );
     });
@@ -686,8 +679,7 @@ void main() {
       addTearDown(container.dispose);
       container.read(analyticsProvider);
       analyticsNotifier!.state = AnalyticsData(
-        expenses: [optimistic],
-        allExpenses: [optimistic],
+        pendingExpenses: [optimistic],
       );
 
       final result = await container
@@ -734,8 +726,7 @@ void main() {
       addTearDown(container.dispose);
       container.read(analyticsProvider);
       analyticsNotifier!.state = AnalyticsData(
-        expenses: [optimistic],
-        allExpenses: [optimistic],
+        pendingExpenses: [optimistic],
       );
 
       final result = await container
@@ -800,8 +791,7 @@ void main() {
 
       container.read(analyticsProvider);
       analyticsNotifier!.state = AnalyticsData(
-        expenses: [original],
-        allExpenses: [original],
+        pendingExpenses: [original],
       );
 
       final deleteFuture = container
@@ -809,12 +799,12 @@ void main() {
           .deleteExpensesOptimistically([original]);
 
       await Future<void>.delayed(Duration.zero);
-      expect(container.read(analyticsProvider).allExpenses, isEmpty);
+      expect(container.read(analyticsProvider).pendingExpenses, isEmpty);
 
       responseCompleter.complete(failedResponse);
       expect(await deleteFuture, isFalse);
       expect(
-        container.read(analyticsProvider).allExpenses.single.id,
+        container.read(analyticsProvider).pendingExpenses.single.id,
         expenseId,
       );
     });
@@ -864,8 +854,7 @@ void main() {
       addTearDown(container.dispose);
       container.read(analyticsProvider);
       analyticsNotifier!.state = AnalyticsData(
-        expenses: [original],
-        allExpenses: [original],
+        pendingExpenses: [original],
       );
       final originalFeedSignal =
           container.read(transactionsFeedRefreshSignalProvider);
@@ -900,6 +889,228 @@ void main() {
         isEmpty,
       );
       expect(preferences.getString('unrelated'), 'keep');
+    });
+
+    group('a row that only SQLite holds', () {
+      const expenseId = '44444444-4444-4444-8444-444444444444';
+      final original = ExpenseEntry(
+        id: expenseId,
+        userId: 'user-1',
+        date: DateTime(2026, 5, 7),
+        amountCents: 1200,
+        currency: 'TRY',
+        category: 'food',
+        rawText: 'akşam yemeği',
+        createdAt: DateTime(2026, 5, 7, 10),
+        type: 'expense',
+      );
+      late MonekoDatabase database;
+      late ProviderContainer container;
+
+      Future<List<ExpenseEntry>> storedRows() =>
+          database.getTransactionsFeedItems(
+            const LocalTransactionsFeedQuery(
+                userId: 'user-1', householdId: null),
+          );
+
+      List<ExpenseEntry> pendingRows() =>
+          container.read(analyticsProvider).pendingExpenses;
+
+      setUp(() async {
+        database = MonekoDatabase.inMemory();
+        await database.upsertTransactions([original]);
+        container = createContainer(
+          supabaseClient: supabaseClient,
+          onAnalyticsNotifierCreated: (notifier) =>
+              analyticsNotifier = notifier,
+          database: database,
+        );
+        container.read(analyticsProvider);
+      });
+
+      tearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+
+      test('is edited from SQLite and queued', () async {
+        expect(pendingRows(), isEmpty);
+
+        final result = await container
+            .read(transactionEditProvider.notifier)
+            .updateExpense(expenseId, {'amount_cents': 1500});
+
+        expect(result, TransactionEditResult.queued);
+        // The edited row is the only one held in memory.
+        expect(pendingRows().single.id, expenseId);
+        expect(pendingRows().single.amountCents, 1500);
+        expect(pendingRows().single.rawText, 'akşam yemeği');
+        expect((await storedRows()).single.amountCents, 1500);
+        final mutation = (await database.getOutboxMutations()).single;
+        expect(mutation.operation, 'update_transaction');
+        expect(mutation.entityId, expenseId);
+      });
+
+      test('is restored exactly when its edit cannot be stored', () async {
+        final result = await container
+            .read(transactionEditProvider.notifier)
+            .updateExpense(
+          expenseId,
+          {'amount_cents': 1500},
+          // Not JSON: the local write fails after the optimistic update.
+          extraBody: {'unencodable': Object()},
+        );
+
+        expect(result, TransactionEditResult.failed);
+        expect(container.read(transactionEditProvider).error, isNotNull);
+        // It was not pending before the edit, so it is not pending after.
+        expect(pendingRows(), isEmpty);
+        final stored = (await storedRows()).single;
+        expect(stored.id, expenseId);
+        expect(stored.amountCents, 1200);
+        expect(
+          await database.getTransactionByIdOrClientRecordId(
+            expenseId,
+            syncStatus: localSyncStatusSynced,
+          ),
+          isNotNull,
+        );
+        expect(await database.hasPendingTransactionUpdatesOrDeletes(), isFalse);
+        verifyNever(() =>
+            functionsClient.invoke('update-expense', body: any(named: 'body')));
+      });
+
+      test('is hidden while its delete is sent and stays deleted on success',
+          () async {
+        final response = _MockFunctionResponse();
+        when(() => response.data).thenReturn({'success': true});
+        final requestStarted = Completer<void>();
+        final responseCompleter = Completer<FunctionResponse>();
+        when(
+          () => functionsClient.invoke(
+            'delete-expense',
+            body: any(named: 'body'),
+          ),
+        ).thenAnswer((_) {
+          requestStarted.complete();
+          return responseCompleter.future;
+        });
+
+        final deleteFuture = container
+            .read(transactionEditProvider.notifier)
+            .deleteExpensesOptimistically([original]);
+        await requestStarted.future;
+        expect(pendingRows(), isEmpty);
+        expect(await storedRows(), isEmpty);
+
+        responseCompleter.complete(response);
+        expect(await deleteFuture, isTrue);
+        expect(pendingRows(), isEmpty);
+        expect(await storedRows(), isEmpty);
+      });
+
+      test('comes back in SQLite only when its delete is rejected', () async {
+        final rejected = _MockFunctionResponse();
+        when(() => rejected.data).thenReturn({
+          'success': false,
+          'error': 'This transaction is locked',
+        });
+        final requestStarted = Completer<void>();
+        final responseCompleter = Completer<FunctionResponse>();
+        when(
+          () => functionsClient.invoke(
+            'delete-expense',
+            body: any(named: 'body'),
+          ),
+        ).thenAnswer((_) {
+          requestStarted.complete();
+          return responseCompleter.future;
+        });
+
+        final deleteFuture = container
+            .read(transactionEditProvider.notifier)
+            .deleteExpensesOptimistically([original]);
+        await requestStarted.future;
+        expect(await storedRows(), isEmpty);
+
+        responseCompleter.complete(rejected);
+        expect(await deleteFuture, isFalse);
+        expect(container.read(transactionEditProvider).error, isNotNull);
+        final stored = (await storedRows()).single;
+        expect(stored.id, expenseId);
+        expect(stored.amountCents, 1200);
+        // It was not pending before the delete, so it is not pending after.
+        expect(pendingRows(), isEmpty);
+        expect(await database.hasPendingTransactionUpdatesOrDeletes(), isFalse);
+      });
+    });
+
+    test('a failed edit puts back the pending row it replaced', () async {
+      final rejected = _MockFunctionResponse();
+      when(() => rejected.data).thenReturn({
+        'success': false,
+        'error': 'Invalid category',
+        'code': 'VALIDATION_ERROR',
+      });
+      final requestStarted = Completer<void>();
+      final responseCompleter = Completer<FunctionResponse>();
+      when(
+        () => functionsClient.invoke(
+          'update-expense',
+          body: any(named: 'body'),
+        ),
+      ).thenAnswer((_) {
+        requestStarted.complete();
+        return responseCompleter.future;
+      });
+      final container = createContainer(
+        supabaseClient: supabaseClient,
+        onAnalyticsNotifierCreated: (notifier) => analyticsNotifier = notifier,
+      );
+      addTearDown(container.dispose);
+      container.read(analyticsProvider);
+      final other = ExpenseEntry(
+        id: 'optimistic_other',
+        userId: 'user-1',
+        date: DateTime(2026, 5, 6),
+        amountCents: 300,
+        createdAt: DateTime(2026, 5, 6, 9),
+      );
+      final original = ExpenseEntry(
+        id: 'optimistic_edited',
+        userId: 'user-1',
+        date: DateTime(2026, 5, 7),
+        amountCents: 1200,
+        category: 'food',
+        createdAt: DateTime(2026, 5, 7, 10),
+      );
+      final later = ExpenseEntry(
+        id: 'optimistic_later',
+        userId: 'user-1',
+        date: DateTime(2026, 5, 8),
+        amountCents: 900,
+        createdAt: DateTime(2026, 5, 8, 9),
+      );
+      analyticsNotifier!.state = AnalyticsData(
+        pendingExpenses: [other, original, later],
+      );
+
+      final editFuture = container
+          .read(transactionEditProvider.notifier)
+          .updateExpense(original.id, {'category': 'groceries'});
+      await requestStarted.future;
+      final optimistic = container.read(analyticsProvider).pendingExpenses;
+      expect(optimistic.map((entry) => entry.id),
+          [other.id, original.id, later.id]);
+      expect(optimistic[1].category, 'groceries');
+
+      responseCompleter.complete(rejected);
+      expect(await editFuture, TransactionEditResult.failed);
+      final restored = container.read(analyticsProvider).pendingExpenses;
+      expect(restored, hasLength(3));
+      expect(identical(restored[0], other), isTrue);
+      expect(identical(restored[1], original), isTrue);
+      expect(identical(restored[2], later), isTrue);
     });
   });
 }

@@ -225,6 +225,9 @@ void main() {
     final request = container.read(budgetCompanionRequestProvider)!;
     expect(request.query.userId, 'user-2');
     expect(request.query.startDate, DateTime(2026, 9, 15));
+    // The previous account's kept-alive selection keeps its own cycle.
+    expect(container.read(homePeriodSelectionProvider('user-1')).selectedDate,
+        DateTime(2026, 10, 2));
   });
 
   test('preview preference resolves without initialization or contact reads',

@@ -247,9 +247,6 @@ void main() {
           sharedPreferencesProvider.overrideWithValue(prefs),
           authProvider.overrideWith(() => MockAuth()),
           currentUserIdProvider.overrideWithValue('u1'),
-          currencyTransactionCountsProvider.overrideWith(
-            (ref) => const <String, int>{},
-          ),
           householdRepositoryProvider.overrideWithValue(householdRepository),
           dashboardRepositoryFutureProvider
               .overrideWith((ref) async => dashboardRepo),
@@ -387,7 +384,6 @@ void main() {
             householdId: _householdId,
           ),
         ));
-        container.invalidate(currencyTransactionCountsProvider);
 
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));

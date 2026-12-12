@@ -130,9 +130,9 @@ void main() {
     await notifier.loadInitial();
     backend.gate.complete();
     await pumpEventQueue();
-    // One summary validates reconciliation and one reads the final visible
-    // summary with current pending overlays; no network summary precedes cache.
-    expect(backend.summaryCalls, 2);
+    // No network summary precedes the cache. The reconciliation reads one and
+    // hands it to the reload that follows, which adds pending overlays.
+    expect(backend.summaryCalls, 1);
     expect(backend.pageCalls, 1);
   });
 
@@ -159,7 +159,8 @@ void main() {
     backend.gate.complete();
     await Future.wait([first, second]);
     await pumpEventQueue();
-    expect(backend.summaryCalls, 2);
+    // The reconciliation hands its summary to the reload that follows.
+    expect(backend.summaryCalls, 1);
     expect(notifier.state.items.single.amount, 30);
   });
 

@@ -300,7 +300,8 @@ class _SummaryValues extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                   height: 1.25,
                 ),
-                math.max(1, bubbleWidth - 22),
+                // The bubble insets its text by 11px padding and a 0.8px border.
+                math.max(1, bubbleWidth - 2 * (11 + 0.8)),
               ).height,
             )
             .reduce(math.max);

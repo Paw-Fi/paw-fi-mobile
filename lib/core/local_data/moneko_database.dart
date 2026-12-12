@@ -11,6 +11,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 part 'moneko_database_category_learning.dart';
+part 'moneko_database_import_lookup.dart';
+part 'moneko_database_sync_scopes.dart';
 
 const String localSyncStatusSynced = 'synced';
 const String localSyncStatusLocal = 'local';
@@ -37,7 +39,9 @@ bool _isTransactionUpdateOperation(String operation) =>
 bool _isTransactionDeleteOperation(String operation) =>
     operation == 'unconfirm_recurring_occurrence';
 
-const int _localDatabaseSchemaVersion = 15; // Adds held category rules.
+// 16: transactions sync by server revision. The upgrade drops every copy held
+// on behalf of other people, so nothing a member restricted stays on a device.
+const int _localDatabaseSchemaVersion = 16;
 const Duration localMutationSyncLease = Duration(minutes: 10);
 
 String localScopeKey({required String userId, required String? householdId}) {
@@ -457,8 +461,199 @@ class LocalRecurringMutationOverlay {
   final Set<String> deletedIds;
 }
 
+/// Columns written by a transaction upsert, in bind order.
+const List<String> _transactionUpsertColumns = <String>[
+  'id',
+  'user_id',
+  'contact_id',
+  'household_id',
+  'scope_key',
+  'date',
+  'amount_cents',
+  'currency',
+  'category',
+  'created_at',
+  'updated_at',
+  'local_updated_at',
+  'raw_text',
+  'merchant',
+  'breakdown_json',
+  'receipt_image_url',
+  'local_receipt_image_path',
+  'shared_member_ids_json',
+  'split_group_id',
+  'parent_recurring_id',
+  'scheduled_occurrence_date',
+  'recurring_confirmed_at',
+  'recurring_confirmation_source',
+  'bank_account_id',
+  'wallet_id',
+  'account_name',
+  'account_icon',
+  'account_color',
+  'type',
+  'analytics_class',
+  'analytics_is_final',
+  'analytics_spending_multiplier',
+  'analytics_counts_toward_income',
+  'is_recurring',
+  'provider_recurring',
+  'recurrence_rule_json',
+  'client_record_id',
+  'client_mutation_id',
+  'idempotency_key',
+  'sync_status',
+  'merchant_id',
+  'merchant_domain',
+  'merchant_logo_url',
+  'merchant_structured_name',
+  'transfer_time',
+  'category_icon_key',
+];
+
+/// Columns whose stored value is not simply the incoming one.
+const Map<String, String> _transactionUpsertExpressions = <String, String>{
+  'merchant_domain':
+      'CASE WHEN excluded.merchant_id IS NOT NULL AND excluded.merchant_id = local_transactions.merchant_id AND excluded.merchant_domain IS NULL THEN local_transactions.merchant_domain ELSE excluded.merchant_domain END',
+  'merchant_logo_url':
+      'CASE WHEN excluded.merchant_id IS NOT NULL AND excluded.merchant_id = local_transactions.merchant_id AND excluded.merchant_logo_url IS NULL THEN local_transactions.merchant_logo_url ELSE excluded.merchant_logo_url END',
+  'merchant_structured_name':
+      'CASE WHEN excluded.merchant_id IS NOT NULL AND excluded.merchant_id = local_transactions.merchant_id AND excluded.merchant_structured_name IS NULL THEN local_transactions.merchant_structured_name ELSE excluded.merchant_structured_name END',
+  'parent_recurring_id':
+      'COALESCE( excluded.parent_recurring_id, local_transactions.parent_recurring_id )',
+  'scheduled_occurrence_date':
+      'COALESCE( excluded.scheduled_occurrence_date, local_transactions.scheduled_occurrence_date )',
+  'recurring_confirmed_at':
+      'COALESCE( excluded.recurring_confirmed_at, local_transactions.recurring_confirmed_at )',
+  'recurring_confirmation_source':
+      'COALESCE( excluded.recurring_confirmation_source, local_transactions.recurring_confirmation_source )',
+  'recurrence_rule_json':
+      'CASE WHEN excluded.recurrence_rule_json IS NOT NULL THEN excluded.recurrence_rule_json WHEN excluded.is_recurring = 1 THEN local_transactions.recurrence_rule_json ELSE NULL END',
+  'client_record_id':
+      'COALESCE( excluded.client_record_id, local_transactions.client_record_id )',
+  'client_mutation_id':
+      'COALESCE( excluded.client_mutation_id, local_transactions.client_mutation_id )',
+  'idempotency_key':
+      'COALESCE( excluded.idempotency_key, local_transactions.idempotency_key )',
+};
+
+String _transactionUpsertExpression(String column) =>
+    _transactionUpsertExpressions[column] ?? 'excluded.$column';
+
+final String _transactionUpsertAssignments = _transactionUpsertColumns
+    .where((column) => column != 'id')
+    .map((column) => '$column = ${_transactionUpsertExpression(column)}')
+    .join(',\n        ');
+
+/// True when the incoming row would change a stored value. `local_updated_at`
+/// records the write itself and is not part of the comparison.
+final String _transactionUpsertChangesRow = _transactionUpsertColumns
+    .where((column) => column != 'id' && column != 'local_updated_at')
+    .map(
+      (column) =>
+          'local_transactions.$column IS NOT '
+          '(${_transactionUpsertExpression(column)})',
+    )
+    .join('\n          OR ');
+
+/// A local write, applied unconditionally.
+final String _localTransactionUpsertSql =
+    '''
+      INSERT INTO local_transactions (
+        ${_transactionUpsertColumns.join(', ')}
+      ) VALUES (${List.filled(_transactionUpsertColumns.length, '?').join(', ')})
+      ON CONFLICT(id) DO UPDATE SET
+        $_transactionUpsertAssignments
+      ''';
+
+/// Whether a server row may replace the stored one.
+///
+/// A row the sync delivered carries a server revision, and only a copy with
+/// an equal or higher revision replaces it. A copy without one comes from a
+/// read that is not the sync (a recurring list, a lookup by id, a wallet
+/// refresh): it may be filtered, shaped differently or older, and the sync
+/// brings any newer version anyway. Save replies use the local write path and
+/// are not affected. Between two rows without revisions the last-modified
+/// times decide.
+String _remoteRowIsNotOlder({
+  required String revision,
+  required String updatedAt,
+}) =>
+    '''CASE
+          WHEN local_transactions.server_revision IS NOT NULL
+            THEN $revision IS NOT NULL
+              AND $revision >= local_transactions.server_revision
+          ELSE $updatedAt IS NULL OR local_transactions.updated_at IS NULL
+            OR rtrim($updatedAt, 'Z') >= rtrim(local_transactions.updated_at, 'Z')
+        END''';
+
+/// A confirmed server row. It never replaces a row with a pending local change
+/// or a pending local delete, never moves a row back to an older server
+/// version, and leaves an identical row untouched. The last parameter is the
+/// row's server revision; see [_remoteRowIsNotOlder].
+final String _remoteTransactionUpsertSql =
+    '''
+      INSERT INTO local_transactions (
+        ${_transactionUpsertColumns.join(', ')}, server_revision
+      )
+      SELECT ${List.generate(_transactionUpsertColumns.length + 1, (index) => '?${index + 1}').join(', ')}
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM local_transaction_tombstones
+        WHERE transaction_id = ?1
+          AND status IN (
+            '$localMutationStatusQueued', '$localMutationStatusFailed',
+            '$localMutationStatusSyncing', '$localMutationStatusSynced'
+          )
+      )
+      ON CONFLICT(id) DO UPDATE SET
+        $_transactionUpsertAssignments,
+        server_revision = excluded.server_revision
+      WHERE local_transactions.sync_status != '$localSyncStatusLocal'
+        AND ${_remoteRowIsNotOlder(revision: 'excluded.server_revision', updatedAt: 'excluded.updated_at')}
+        AND (
+          $_transactionUpsertChangesRow
+        )
+      ''';
+
+/// Records the server revision of a row whose content already matches. It
+/// runs only after [_remoteTransactionUpsertSql] wrote nothing, with the same
+/// conditions, so it can only reach a row that is identical to the server's.
+final String _remoteTransactionRevisionSql =
+    '''
+      UPDATE local_transactions
+      SET server_revision = ?2
+      WHERE id = ?1
+        AND sync_status != '$localSyncStatusLocal'
+        AND server_revision IS NOT ?2
+        AND ${_remoteRowIsNotOlder(revision: '?2', updatedAt: '?3')}
+      ''';
+
+/// A queued create whose server reply has not been reconciled yet.
+class _PendingCreateReceipt {
+  const _PendingCreateReceipt({
+    required this.entityId,
+    required this.clientMutationId,
+    required this.userId,
+    required this.idempotencyKey,
+  });
+
+  final String entityId;
+  final String clientMutationId;
+  final String? userId;
+  final String? idempotencyKey;
+}
+
 class MonekoDatabase {
   MonekoDatabase._(this._db) {
+    // SQLite folds case for ASCII only. Category and search matching use this
+    // instead, so text in any script compares the way the server compares it.
+    _db.createFunction(
+      functionName: 'moneko_fold',
+      argumentCount: const AllowedArgumentCount(1),
+      deterministic: true,
+      function: (arguments) => (arguments[0] as String?)?.toLowerCase(),
+    );
     _createSchema();
     _ensureLogoutJournal();
     // Deliberately outside clearAllLocalData: the fence must outlive purge.
@@ -534,6 +729,12 @@ class MonekoDatabase {
   }
 
   final Database _db;
+  final Map<String, PreparedStatement> _statements = {};
+
+  /// Hot statements are compiled once and reused for the life of the database.
+  PreparedStatement _statement(String sql) =>
+      _statements[sql] ??= _db.prepare(sql, persistent: true);
+
   int _transactionRevision = 0;
 
   /// Synchronous revision of committed writes, including canonical hydration.
@@ -563,6 +764,10 @@ class MonekoDatabase {
     await _transactionChanges.close();
     await _aiInputChanges.close();
     await _outboxAttemptChanges.close();
+    for (final statement in _statements.values) {
+      statement.dispose();
+    }
+    _statements.clear();
     _db.dispose();
   }
 
@@ -980,11 +1185,16 @@ class MonekoDatabase {
 
     final touched = <_SummaryKey>{};
     _runInTransaction(() {
+      final pendingCreates =
+          preserveLocalPending && syncStatus == localSyncStatusSynced
+          ? _pendingCreateReceipts()
+          : null;
       for (final entry in entries) {
         final didUpsert = _upsertTransaction(
           entry,
           syncStatus: syncStatus,
           preserveLocalPending: preserveLocalPending,
+          pendingCreates: pendingCreates,
         );
         if (didUpsert) {
           touched.add(_SummaryKey.fromEntry(entry));
@@ -996,7 +1206,8 @@ class MonekoDatabase {
       }
     });
 
-    _notifyChanged();
+    // Server rows identical to the stored ones change nothing a reader can see.
+    if (touched.isNotEmpty) _notifyChanged();
   }
 
   Future<ExpenseEntry?> getTransactionByIdOrClientRecordId(
@@ -1604,6 +1815,10 @@ class MonekoDatabase {
     };
 
     _runInTransaction(() {
+      // Made from a synced row, the edit's originalEntry is the server's
+      // confirmed state: the server can then keep a field someone changed
+      // since (see transactionEditBaseline).
+      final baselineConfirmed = _transactionIsConfirmed(originalEntry.id);
       _upsertTransaction(
         updatedEntry.copyWith(clientMutationId: clientMutationId),
         syncStatus: localSyncStatusLocal,
@@ -1619,7 +1834,7 @@ class MonekoDatabase {
         entityType: 'transaction',
         entityId: updatedEntry.id,
         operation: operation,
-        payload: outboxPayload,
+        payload: {...outboxPayload, 'baselineConfirmed': baselineConfirmed},
       );
 
       for (final key in touched) {
@@ -1645,6 +1860,9 @@ class MonekoDatabase {
       for (final entry in updatedEntries) _SummaryKey.fromEntry(entry),
     };
     _runInTransaction(() {
+      final baselineConfirmed = originalEntries.every(
+        (entry) => _transactionIsConfirmed(entry.id),
+      );
       for (final entry in updatedEntries) {
         _upsertTransaction(
           entry.copyWith(clientMutationId: clientMutationId),
@@ -1661,6 +1879,7 @@ class MonekoDatabase {
           'originalEntries': originalEntries
               .map((entry) => entry.toJson())
               .toList(),
+          'baselineConfirmed': baselineConfirmed,
         },
       );
       for (final key in touched) {
@@ -2011,6 +2230,17 @@ class MonekoDatabase {
     _notifyChanged();
   }
 
+  /// True when the stored row of [entryId] is the server's confirmed copy
+  /// (synced, with no local change waiting).
+  bool _transactionIsConfirmed(String entryId) {
+    final rows = _db.select(
+      'SELECT sync_status FROM local_transactions WHERE id = ? LIMIT 1',
+      [entryId],
+    );
+    return rows.isNotEmpty &&
+        rows.first['sync_status']?.toString() == localSyncStatusSynced;
+  }
+
   bool _transactionMutationStillOwnsEntry(
     String entryId,
     String clientMutationId,
@@ -2064,11 +2294,16 @@ class MonekoDatabase {
     if (pendingEdits.isEmpty) return;
 
     // The next edit may have captured the previous edit's unconfirmed row.
-    // Its rollback baseline is now the last confirmed row.
+    // Its rollback baseline is now the last confirmed row, which is also the
+    // state the server compares that edit with.
     _db.execute(
       '''
       UPDATE local_mutation_outbox
-      SET payload_json = json_set(payload_json, '\$.originalEntry', json(?))
+      SET payload_json = json_set(
+        payload_json,
+        '\$.originalEntry', json(?),
+        '\$.baselineConfirmed', json('true')
+      )
       WHERE id = ?
       ''',
       [jsonEncode(confirmedEntry.toJson()), pendingEdits.first['id']],
@@ -2615,10 +2850,11 @@ class MonekoDatabase {
     if (normalizedIds.isEmpty) return;
 
     final touched = <_SummaryKey>{};
+    var removed = 0;
     _runInTransaction(() {
       for (final id in normalizedIds) {
         final key = _summaryKeyForTransactionId(id);
-        if (key != null) touched.add(key);
+        if (key == null) continue;
         _db.execute(
           '''
           DELETE FROM local_transactions
@@ -2626,6 +2862,9 @@ class MonekoDatabase {
           ''',
           [id, localSyncStatusLocal],
         );
+        if (_db.updatedRows == 0) continue;
+        removed += 1;
+        touched.add(key);
       }
 
       for (final key in touched) {
@@ -2633,7 +2872,8 @@ class MonekoDatabase {
       }
     });
 
-    _notifyChanged();
+    // Removing ids the device never held changes nothing a reader can see.
+    if (removed > 0) _notifyChanged();
   }
 
   Future<void> deleteTransactionsForWallet({
@@ -2876,12 +3116,13 @@ class MonekoDatabase {
     required List<ExpenseEntry> entries,
   }) async {
     final scope = localScopeKey(userId: userId, householdId: householdId);
+    final incomingIds = <String>{for (final entry in entries) entry.id};
     final touched = <_SummaryKey>{};
 
     _runInTransaction(() {
       final existingRows = _db.select(
         '''
-        SELECT user_id, household_id, date, currency
+        SELECT id, date, currency
         FROM local_transactions
         WHERE scope_key = ?
           AND is_recurring = 1
@@ -2889,29 +3130,46 @@ class MonekoDatabase {
         ''',
         [scope, localSyncStatusSynced],
       );
-      for (final row in existingRows) {
-        touched.add(
-          _SummaryKey(
+      final existingKeys = <String, _SummaryKey>{
+        for (final row in existingRows)
+          row['id'] as String: _SummaryKey(
             scopeKey: scope,
             month: localMonthBucket(DateTime.parse(row['date'] as String)),
             currency: (row['currency'] as String).toUpperCase(),
           ),
+      };
+
+      // Stored series the list no longer has. A series the sync delivered
+      // (it carries a server revision) is removed only by the sync: the list
+      // may be filtered, and a list that leaves a series out must not delete
+      // it. Otherwise the sync and the list would undo each other.
+      for (final stale in existingKeys.entries) {
+        if (incomingIds.contains(stale.key)) continue;
+        _db.execute(
+          '''
+          DELETE FROM local_transactions
+          WHERE id = ?
+            AND scope_key = ?
+            AND is_recurring = 1
+            AND sync_status = ?
+            AND server_revision IS NULL
+          ''',
+          [stale.key, scope, localSyncStatusSynced],
         );
+        if (_db.updatedRows > 0) touched.add(stale.value);
       }
 
-      _db.execute(
-        '''
-        DELETE FROM local_transactions
-        WHERE scope_key = ?
-          AND is_recurring = 1
-          AND sync_status = ?
-        ''',
-        [scope, localSyncStatusSynced],
-      );
-
+      // A series identical to the stored one writes nothing, as in
+      // [upsertTransactions].
       for (final entry in entries) {
-        _upsertTransaction(entry, syncStatus: localSyncStatusSynced);
+        final didUpsert = _upsertTransaction(
+          entry,
+          syncStatus: localSyncStatusSynced,
+        );
+        if (!didUpsert) continue;
         touched.add(_SummaryKey.fromEntry(entry));
+        final previousKey = existingKeys[entry.id];
+        if (previousKey != null) touched.add(previousKey);
       }
 
       for (final key in touched) {
@@ -2919,7 +3177,8 @@ class MonekoDatabase {
       }
     });
 
-    _notifyChanged();
+    // A list equal to the stored rows changes nothing a reader can see.
+    if (touched.isNotEmpty) _notifyChanged();
   }
 
   Future<List<ExpenseEntry>> getRecentTransactions({
@@ -3179,6 +3438,54 @@ class MonekoDatabase {
       if (page.items.isEmpty) break;
     }
     return items;
+  }
+
+  /// Every row [query] would list, carrying only what ledger arithmetic reads
+  /// (wallet balances, period totals, net worth): date, amount, currency,
+  /// wallet, type, analytics flags, scope, recurring flag, category and the
+  /// mutation id. Same rows and order as [getTransactionsFeedItems], without
+  /// building the full row for each, which dominates the cost of a long
+  /// history.
+  Future<List<ExpenseEntry>> getTransactionsLedgerItems(
+    LocalTransactionsFeedQuery query,
+  ) async {
+    final filter = _localFeedFilter(query, includeCursor: false);
+    final rows = _db.select(
+      '''
+      SELECT id, user_id, household_id, date, created_at, amount_cents,
+        currency, category, wallet_id, type, analytics_is_final,
+        analytics_spending_multiplier, analytics_counts_toward_income,
+        is_recurring, client_mutation_id
+      FROM local_transactions
+      WHERE ${filter.whereSql} AND sync_status != ?
+      ORDER BY date DESC, created_at DESC, id DESC
+      ''',
+      [...filter.args, localSyncStatusFailed],
+    );
+    return [
+      for (final row in rows)
+        ExpenseEntry(
+          id: row['id'] as String,
+          userId: _nullIfEmpty(row['user_id'] as String?),
+          householdId: row['household_id'] as String?,
+          date: DateTime.parse(row['date'] as String),
+          createdAt: DateTime.parse(row['created_at'] as String),
+          amountCents: row['amount_cents'] as int,
+          currency: row['currency'] as String?,
+          category: row['category'] as String?,
+          walletId: row['wallet_id'] as String?,
+          type: row['type'] as String?,
+          analyticsIsFinal: (row['analytics_is_final'] as int? ?? 1) == 1,
+          analyticsSpendingMultiplier:
+              row['analytics_spending_multiplier'] as int?,
+          analyticsCountsTowardIncome:
+              row['analytics_counts_toward_income'] == null
+              ? null
+              : row['analytics_counts_toward_income'] as int == 1,
+          isRecurring: (row['is_recurring'] as int? ?? 0) == 1,
+          clientMutationId: row['client_mutation_id'] as String?,
+        ),
+    ];
   }
 
   Future<List<ExpenseEntry>> getPendingOwnedTransactions({
@@ -3932,208 +4239,177 @@ class MonekoDatabase {
     final args = <Object?>[...filter.args, localSyncStatusFailed];
     final summaryWhereSql = '$whereSql AND id NOT LIKE ?';
     final summaryArgs = <Object?>[...args, 'transfer:%'];
-    final totals = _selectFeed(query, 'sqlite.feed.summary.totals', '''
-      SELECT
-        COUNT(*) AS transaction_count,
-        SUM(CASE WHEN COALESCE(analytics_is_final, 1) = 1
-          AND COALESCE(analytics_counts_toward_income,
-            CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 1 ELSE 0 END) = 1
-          THEN ABS(amount_cents) ELSE 0 END) AS income_total_cents,
-        SUM(ABS(amount_cents) * CASE WHEN COALESCE(analytics_is_final, 1) = 1
-          THEN COALESCE(analytics_spending_multiplier,
-            CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)
-          ELSE 0 END) AS expense_total_cents,
-        COUNT(DISTINCT currency) AS currency_count
-      FROM local_transactions
-      WHERE $summaryWhereSql
-      ''', summaryArgs).first;
+    const spendingMultiplier =
+        "COALESCE(analytics_spending_multiplier, "
+        "CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' "
+        "THEN 0 ELSE 1 END)";
+    // One pass over the matching rows, grouped by every dimension a rollup
+    // needs. The rollups below are sums over these groups.
+    final groups = _selectFeed(query, 'sqlite.feed.summary', """
+      SELECT currency_key, category_key, year_bucket, period_bucket,
+        COUNT(*) AS row_count,
+        SUM(income_cents) AS income_cents,
+        SUM(spend_cents) AS spend_cents,
+        SUM(is_spend) AS spend_count
+      FROM (
+        SELECT
+          UPPER(COALESCE(currency, '')) AS currency_key,
+          ${_foldedSql("COALESCE(NULLIF(TRIM(category), ''), 'uncategorized')")}
+            AS category_key,
+          SUBSTR(date, 1, 4) || '-01-01' AS year_bucket,
+          ${_periodBucketExpression(query.intervalGranularity)}
+            AS period_bucket,
+          CASE WHEN COALESCE(analytics_is_final, 1) = 1
+            AND COALESCE(analytics_counts_toward_income,
+              CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income'
+                THEN 1 ELSE 0 END) = 1
+            THEN ABS(amount_cents) ELSE 0 END AS income_cents,
+          ABS(amount_cents) * CASE WHEN COALESCE(analytics_is_final, 1) = 1
+            THEN $spendingMultiplier ELSE 0 END AS spend_cents,
+          CASE WHEN COALESCE(analytics_is_final, 1) = 1
+            AND $spendingMultiplier != 0 THEN 1 ELSE 0 END AS is_spend
+        FROM local_transactions
+        WHERE $summaryWhereSql
+      )
+      GROUP BY currency_key, category_key, year_bucket, period_bucket
+      """, summaryArgs);
 
-    final categoryRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.categories',
-      '''
-      SELECT
-        LOWER(COALESCE(NULLIF(TRIM(category), ''), 'uncategorized')) AS category_key,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents,
-        COUNT(*) AS transaction_count
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY category_key
-      ORDER BY amount_cents DESC, category_key ASC
-      ''',
-      summaryArgs,
-    );
+    var transactionCount = 0;
+    var expenseTotalCents = 0;
+    var incomeTotalCents = 0;
+    final categories = <String, _SummaryRollup>{};
+    final currencyCategories = <(String, String), _SummaryRollup>{};
+    final years = <String, _SummaryRollup>{};
+    final periods = <String, _SummaryRollup>{};
+    final currencyYears = <(String, String), _SummaryRollup>{};
+    final currencyPeriods = <(String, String), _SummaryRollup>{};
+    final currencyTypes = <String, _SummaryRollup>{};
+    final spendCurrencies = <String>{};
 
-    final yearlyRows = _selectFeed(query, 'sqlite.feed.summary.yearly', '''
-      SELECT
-        SUBSTR(date, 1, 4) || '-01-01' AS bucket_start,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY bucket_start
-      ORDER BY bucket_start ASC
-      ''', summaryArgs);
+    for (final row in groups) {
+      final currency = row['currency_key']?.toString() ?? '';
+      final category = row['category_key']?.toString() ?? 'uncategorized';
+      final year = row['year_bucket']?.toString() ?? '';
+      final period = row['period_bucket']?.toString() ?? '';
+      final rowCount = _rowInt(row['row_count']);
+      final income = _rowInt(row['income_cents']);
+      final spend = _rowInt(row['spend_cents']);
+      final spendCount = _rowInt(row['spend_count']);
 
-    final periodRows = _selectFeed(query, 'sqlite.feed.summary.period', '''
-      SELECT
-        ${_periodBucketExpression(query.intervalGranularity)} AS bucket_start,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY bucket_start
-      ORDER BY bucket_start ASC
-      ''', summaryArgs);
+      transactionCount += rowCount;
+      expenseTotalCents += spend;
+      incomeTotalCents += income;
+      (currencyTypes[currency] ??= _SummaryRollup())
+        ..amountCents += spend
+        ..incomeCents += income
+        ..count += rowCount;
+      // Only rows that count as spending appear in the spending rollups.
+      if (spendCount == 0) continue;
+      spendCurrencies.add(currency);
+      for (final rollup in [
+        categories[category] ??= _SummaryRollup(),
+        currencyCategories[(category, currency)] ??= _SummaryRollup(),
+        years[year] ??= _SummaryRollup(),
+        periods[period] ??= _SummaryRollup(),
+        currencyYears[(year, currency)] ??= _SummaryRollup(),
+        currencyPeriods[(period, currency)] ??= _SummaryRollup(),
+      ]) {
+        rollup
+          ..amountCents += spend
+          ..count += spendCount;
+      }
+    }
 
-    final currencyCategoryRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.currency-categories',
-      '''
-      SELECT
-        LOWER(COALESCE(NULLIF(TRIM(category), ''), 'uncategorized')) AS category_key,
-        UPPER(COALESCE(currency, '')) AS currency_key,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents,
-        COUNT(*) AS transaction_count
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY category_key, currency_key
-      ORDER BY amount_cents DESC, category_key ASC, currency_key ASC
-      ''',
-      summaryArgs,
-    );
+    int byAmountThenName(int amountA, int amountB, int Function() byName) {
+      final byAmount = amountB.compareTo(amountA);
+      return byAmount != 0 ? byAmount : byName();
+    }
 
-    final currencyYearlyRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.currency-yearly',
-      '''
-      SELECT
-        SUBSTR(date, 1, 4) || '-01-01' AS bucket_start,
-        UPPER(COALESCE(currency, '')) AS currency_key,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY bucket_start, currency_key
-      ORDER BY bucket_start ASC, currency_key ASC
-      ''',
-      summaryArgs,
-    );
+    Map<DateTime, int> bucketTotals(Map<String, _SummaryRollup> buckets) {
+      final totals = <DateTime, int>{};
+      for (final bucket in buckets.keys.toList()..sort()) {
+        final parsed = DateTime.tryParse(bucket);
+        if (parsed == null) continue;
+        totals[DateTime(parsed.year, parsed.month, parsed.day)] =
+            buckets[bucket]!.amountCents;
+      }
+      return totals;
+    }
 
-    final currencyPeriodRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.currency-period',
-      '''
-      SELECT
-        ${_periodBucketExpression(query.intervalGranularity)} AS bucket_start,
-        UPPER(COALESCE(currency, '')) AS currency_key,
-        SUM(ABS(amount_cents) * COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)) AS amount_cents
-      FROM local_transactions
-      WHERE $summaryWhereSql
-        AND COALESCE(analytics_is_final, 1) = 1
-        AND COALESCE(analytics_spending_multiplier,
-          CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END) != 0
-      GROUP BY bucket_start, currency_key
-      ORDER BY bucket_start ASC, currency_key ASC
-      ''',
-      summaryArgs,
-    );
+    List<LocalTransactionCurrencyPeriodTotal> currencyBucketTotals(
+      Map<(String, String), _SummaryRollup> buckets,
+    ) {
+      final keys = buckets.keys.toList()
+        ..sort((a, b) {
+          final byBucket = a.$1.compareTo(b.$1);
+          return byBucket != 0 ? byBucket : a.$2.compareTo(b.$2);
+        });
+      return [
+        for (final key in keys)
+          LocalTransactionCurrencyPeriodTotal(
+            bucketStart: DateTime.parse(key.$1),
+            currency: key.$2,
+            amountCents: buckets[key]!.amountCents,
+          ),
+      ];
+    }
 
-    final currencyTypeRows = _selectFeed(
-      query,
-      'sqlite.feed.summary.currency-types',
-      '''
-      SELECT
-        UPPER(COALESCE(currency, '')) AS currency_key,
-        SUM(ABS(amount_cents) * CASE WHEN COALESCE(analytics_is_final, 1) = 1
-          THEN COALESCE(analytics_spending_multiplier,
-            CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 0 ELSE 1 END)
-          ELSE 0 END) AS expense_total_cents,
-        SUM(CASE WHEN COALESCE(analytics_is_final, 1) = 1
-          AND COALESCE(analytics_counts_toward_income,
-            CASE WHEN LOWER(COALESCE(type, 'expense')) = 'income' THEN 1 ELSE 0 END) = 1
-          THEN ABS(amount_cents) ELSE 0 END) AS income_total_cents,
-        COUNT(*) AS transaction_count
-      FROM local_transactions
-      WHERE $summaryWhereSql
-      GROUP BY currency_key
-      ORDER BY currency_key ASC
-      ''',
-      summaryArgs,
-    );
+    final categoryKeys = categories.keys.toList()
+      ..sort(
+        (a, b) => byAmountThenName(
+          categories[a]!.amountCents,
+          categories[b]!.amountCents,
+          () => a.compareTo(b),
+        ),
+      );
+    final currencyCategoryKeys = currencyCategories.keys.toList()
+      ..sort(
+        (a, b) => byAmountThenName(
+          currencyCategories[a]!.amountCents,
+          currencyCategories[b]!.amountCents,
+          () {
+            final byCategory = a.$1.compareTo(b.$1);
+            return byCategory != 0 ? byCategory : a.$2.compareTo(b.$2);
+          },
+        ),
+      );
 
     return LocalTransactionsFeedSummary(
-      transactionCount: _rowInt(totals['transaction_count']),
-      expenseTotalCents: _rowInt(totals['expense_total_cents']),
-      incomeTotalCents: _rowInt(totals['income_total_cents']),
-      hasMultipleCurrencies: _rowInt(totals['currency_count']) > 1,
-      categorySummaries: categoryRows
-          .map(
-            (row) => LocalTransactionCategorySummary(
-              category: row['category_key']?.toString() ?? 'uncategorized',
-              amountCents: _rowInt(row['amount_cents']),
-              transactionCount: _rowInt(row['transaction_count']),
-            ),
-          )
-          .toList(growable: false),
-      yearlyPeriodTotalsCents: _bucketMapFromRows(yearlyRows),
-      periodTotalsCents: _bucketMapFromRows(periodRows),
-      currencyCategorySummaries: currencyCategoryRows
-          .map(
-            (row) => LocalTransactionCurrencyCategorySummary(
-              category: row['category_key']?.toString() ?? 'uncategorized',
-              currency: row['currency_key']?.toString() ?? '',
-              amountCents: _rowInt(row['amount_cents']),
-              transactionCount: _rowInt(row['transaction_count']),
-            ),
-          )
-          .toList(growable: false),
-      currencyYearlyPeriodTotals: currencyYearlyRows
-          .map(
-            (row) => LocalTransactionCurrencyPeriodTotal(
-              bucketStart: DateTime.parse(row['bucket_start'] as String),
-              currency: row['currency_key']?.toString() ?? '',
-              amountCents: _rowInt(row['amount_cents']),
-            ),
-          )
-          .toList(growable: false),
-      currencyPeriodTotals: currencyPeriodRows
-          .map(
-            (row) => LocalTransactionCurrencyPeriodTotal(
-              bucketStart: DateTime.parse(row['bucket_start'] as String),
-              currency: row['currency_key']?.toString() ?? '',
-              amountCents: _rowInt(row['amount_cents']),
-            ),
-          )
-          .toList(growable: false),
-      currencyTypeTotals: currencyTypeRows
-          .map(
-            (row) => LocalTransactionCurrencyTypeTotal(
-              currency: row['currency_key']?.toString() ?? '',
-              expenseTotalCents: _rowInt(row['expense_total_cents']),
-              incomeTotalCents: _rowInt(row['income_total_cents']),
-              transactionCount: _rowInt(row['transaction_count']),
-            ),
-          )
-          .toList(growable: false),
+      transactionCount: transactionCount,
+      expenseTotalCents: expenseTotalCents,
+      incomeTotalCents: incomeTotalCents,
+      // As on the server: more than one currency among the spending rows.
+      hasMultipleCurrencies: spendCurrencies.length > 1,
+      categorySummaries: [
+        for (final key in categoryKeys)
+          LocalTransactionCategorySummary(
+            category: key,
+            amountCents: categories[key]!.amountCents,
+            transactionCount: categories[key]!.count,
+          ),
+      ],
+      yearlyPeriodTotalsCents: bucketTotals(years),
+      periodTotalsCents: bucketTotals(periods),
+      currencyCategorySummaries: [
+        for (final key in currencyCategoryKeys)
+          LocalTransactionCurrencyCategorySummary(
+            category: key.$1,
+            currency: key.$2,
+            amountCents: currencyCategories[key]!.amountCents,
+            transactionCount: currencyCategories[key]!.count,
+          ),
+      ],
+      currencyYearlyPeriodTotals: currencyBucketTotals(currencyYears),
+      currencyPeriodTotals: currencyBucketTotals(currencyPeriods),
+      currencyTypeTotals: [
+        for (final currency in currencyTypes.keys.toList()..sort())
+          LocalTransactionCurrencyTypeTotal(
+            currency: currency,
+            expenseTotalCents: currencyTypes[currency]!.amountCents,
+            incomeTotalCents: currencyTypes[currency]!.incomeCents,
+            transactionCount: currencyTypes[currency]!.count,
+          ),
+      ],
     );
   }
 
@@ -4682,6 +4958,7 @@ class MonekoDatabase {
     _db.execute('DELETE FROM local_transactions');
     _db.execute('DELETE FROM local_mutation_outbox');
     _db.execute('DELETE FROM local_sync_cursors');
+    _db.execute('DELETE FROM local_sync_scopes');
     _db.execute('DELETE FROM monthly_summaries');
     _db.execute('DELETE FROM category_monthly_summaries');
     _db.execute('DELETE FROM wallet_balance_snapshots');
@@ -6073,6 +6350,17 @@ class MonekoDatabase {
         PRIMARY KEY (user_id, transaction_type, match_key)
       );
     ''');
+    // Which Spaces hold a verified complete copy for the signed-in user.
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS local_sync_scopes (
+        owner_user_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        scope_key TEXT NOT NULL,
+        is_complete INTEGER NOT NULL DEFAULT 0,
+        verified_at TEXT,
+        PRIMARY KEY (owner_user_id, kind, scope_key)
+      );
+    ''');
     _db.execute(
       'CREATE INDEX IF NOT EXISTS idx_local_category_remaps_user_type '
       'ON local_category_remaps(user_id, transaction_type, last_used_at DESC);',
@@ -6291,6 +6579,10 @@ class MonekoDatabase {
         WHERE scope_key = ''
       ''');
       _db.execute('UPDATE local_transaction_feed_cache SET is_complete = 0');
+      if (version > 0 && version < 16) {
+        _ensureLogoutJournal();
+        _purgeSharedCopies(_boundTransactionOwner());
+      }
       _db.execute('PRAGMA user_version = $_localDatabaseSchemaVersion');
     });
   }
@@ -6318,11 +6610,51 @@ class MonekoDatabase {
     }
   }
 
+  /// Queued creates, read once for a batch of server rows.
+  List<_PendingCreateReceipt> _pendingCreateReceipts() {
+    return _statement('''
+      SELECT entity_id, client_mutation_id,
+        json_extract(payload_json, '\$.requestBody.userId') AS user_id,
+        json_extract(payload_json, '\$.requestBody.idempotencyKey')
+          AS idempotency_key
+      FROM local_mutation_outbox
+      WHERE entity_type = 'transaction' AND operation = 'create'
+        AND status IN (?, ?, ?)
+        AND json_valid(payload_json)
+      ''')
+        .select([
+          localMutationStatusQueued,
+          localMutationStatusSyncing,
+          localMutationStatusFailed,
+        ])
+        .map(
+          (row) => _PendingCreateReceipt(
+            entityId: row['entity_id'] as String,
+            clientMutationId: row['client_mutation_id'] as String,
+            userId: row['user_id']?.toString(),
+            idempotencyKey: row['idempotency_key']?.toString(),
+          ),
+        )
+        .toList(growable: false);
+  }
+
   /// A canonical copy of a create whose reply was never reconciled would sit
   /// beside its local alias and count twice; the replay reconciles them.
-  bool _hasUnreconciledCreateFor(ExpenseEntry entry, String userId) {
+  bool _hasUnreconciledCreateFor(
+    ExpenseEntry entry,
+    String userId, {
+    List<_PendingCreateReceipt>? pendingCreates,
+  }) {
     final key = entry.idempotencyKey?.trim();
     if (key == null || key.isEmpty) return false;
+    if (pendingCreates != null) {
+      return pendingCreates.any(
+        (receipt) =>
+            receipt.entityId != entry.id &&
+            receipt.userId == userId &&
+            (receipt.clientMutationId == key || receipt.idempotencyKey == key),
+      );
+    }
     return _db
         .select(
           '''
@@ -6352,9 +6684,12 @@ class MonekoDatabase {
     ExpenseEntry entry, {
     required String syncStatus,
     bool preserveLocalPending = true,
+    List<_PendingCreateReceipt>? pendingCreates,
   }) {
-    final userId = entry.userId?.trim();
-    if (userId == null || userId.isEmpty) {
+    // A Shared Space row can reach the device without an owner: it was saved
+    // through a contact that no account is linked to. Its Space places it.
+    final userId = entry.userId?.trim() ?? '';
+    if (userId.isEmpty && entry.householdId?.trim().isNotEmpty != true) {
       throw ArgumentError('Local transactions require userId');
     }
 
@@ -6364,193 +6699,87 @@ class MonekoDatabase {
                 : 'USD')
             .toUpperCase();
 
-    if (preserveLocalPending &&
-        syncStatus == localSyncStatusSynced &&
-        (_isLocalPendingTransaction(entry.id) ||
-            _hasActiveTransactionTombstone(entry.id) ||
-            _hasUnreconciledCreateFor(entry, userId))) {
-      return false;
-    }
-
-    // The UTC suffix follows variable-width fractional seconds in Dart.
-    // Strip it so equal-millisecond timestamps compare at microsecond precision.
+    // The UTC suffix follows variable-width fractional seconds in Dart. The
+    // statement strips it so equal-millisecond timestamps compare at
+    // microsecond precision.
     final remoteWrite =
         preserveLocalPending && syncStatus == localSyncStatusSynced;
-    final remoteVersionGuard = remoteWrite
-        ? '''
-          WHERE excluded.updated_at IS NULL OR local_transactions.updated_at IS NULL
-            OR rtrim(excluded.updated_at, 'Z') >= rtrim(local_transactions.updated_at, 'Z')
-          '''
-        : '';
-    _db.execute(
-      '''
-      INSERT INTO local_transactions (
-        id, user_id, contact_id, household_id, scope_key, date, amount_cents,
-        currency, category, created_at, updated_at, local_updated_at, raw_text, merchant,
-        breakdown_json, receipt_image_url, local_receipt_image_path,
-        shared_member_ids_json, split_group_id, parent_recurring_id,
-        scheduled_occurrence_date, recurring_confirmed_at,
-        recurring_confirmation_source,
-        bank_account_id, wallet_id,
-        account_name, account_icon, account_color, type, analytics_class,
-        analytics_is_final, analytics_spending_multiplier,
-        analytics_counts_toward_income, is_recurring, provider_recurring,
-        recurrence_rule_json, client_record_id, client_mutation_id,
-        idempotency_key, sync_status, merchant_id, merchant_domain,
-         merchant_logo_url, merchant_structured_name, transfer_time, category_icon_key
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        user_id = excluded.user_id,
-        contact_id = excluded.contact_id,
-        household_id = excluded.household_id,
-        scope_key = excluded.scope_key,
-        date = excluded.date,
-        transfer_time = excluded.transfer_time,
-        amount_cents = excluded.amount_cents,
-        currency = excluded.currency,
-        category = excluded.category,
-        category_icon_key = excluded.category_icon_key,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        local_updated_at = excluded.local_updated_at,
-        raw_text = excluded.raw_text,
-        merchant = excluded.merchant,
-        merchant_id = excluded.merchant_id,
-        merchant_domain = CASE
-          WHEN excluded.merchant_id IS NOT NULL
-            AND excluded.merchant_id = local_transactions.merchant_id
-            AND excluded.merchant_domain IS NULL
-          THEN local_transactions.merchant_domain
-          ELSE excluded.merchant_domain
-        END,
-        merchant_logo_url = CASE
-          WHEN excluded.merchant_id IS NOT NULL
-            AND excluded.merchant_id = local_transactions.merchant_id
-            AND excluded.merchant_logo_url IS NULL
-          THEN local_transactions.merchant_logo_url
-          ELSE excluded.merchant_logo_url
-        END,
-        merchant_structured_name = CASE
-          WHEN excluded.merchant_id IS NOT NULL
-            AND excluded.merchant_id = local_transactions.merchant_id
-            AND excluded.merchant_structured_name IS NULL
-          THEN local_transactions.merchant_structured_name
-          ELSE excluded.merchant_structured_name
-        END,
-        breakdown_json = excluded.breakdown_json,
-        receipt_image_url = excluded.receipt_image_url,
-        local_receipt_image_path = excluded.local_receipt_image_path,
-        shared_member_ids_json = excluded.shared_member_ids_json,
-        split_group_id = excluded.split_group_id,
-        parent_recurring_id = COALESCE(
-          excluded.parent_recurring_id,
-          local_transactions.parent_recurring_id
-        ),
-        scheduled_occurrence_date = COALESCE(
-          excluded.scheduled_occurrence_date,
-          local_transactions.scheduled_occurrence_date
-        ),
-        recurring_confirmed_at = COALESCE(
-          excluded.recurring_confirmed_at,
-          local_transactions.recurring_confirmed_at
-        ),
-        recurring_confirmation_source = COALESCE(
-          excluded.recurring_confirmation_source,
-          local_transactions.recurring_confirmation_source
-        ),
-        bank_account_id = excluded.bank_account_id,
-        wallet_id = excluded.wallet_id,
-        account_name = excluded.account_name,
-        account_icon = excluded.account_icon,
-        account_color = excluded.account_color,
-        type = excluded.type,
-        analytics_class = excluded.analytics_class,
-        analytics_is_final = excluded.analytics_is_final,
-        analytics_spending_multiplier = excluded.analytics_spending_multiplier,
-        analytics_counts_toward_income = excluded.analytics_counts_toward_income,
-        is_recurring = excluded.is_recurring,
-        provider_recurring = excluded.provider_recurring,
-        recurrence_rule_json = CASE
-          WHEN excluded.recurrence_rule_json IS NOT NULL
-            THEN excluded.recurrence_rule_json
-          WHEN excluded.is_recurring = 1
-            THEN local_transactions.recurrence_rule_json
-          ELSE NULL
-        END,
-        client_record_id = COALESCE(
-          excluded.client_record_id,
-          local_transactions.client_record_id
-        ),
-        client_mutation_id = COALESCE(
-          excluded.client_mutation_id,
-          local_transactions.client_mutation_id
-        ),
-        idempotency_key = COALESCE(
-          excluded.idempotency_key,
-          local_transactions.idempotency_key
-        ),
-        sync_status = excluded.sync_status
-      $remoteVersionGuard
-      ''',
-      [
-        entry.id,
-        userId,
-        entry.contactId,
-        entry.householdId,
-        localScopeKey(userId: userId, householdId: entry.householdId),
-        _dateOnly(entry.date),
-        entry.amountCents,
-        currency,
-        entry.category,
-        _instant(entry.createdAt),
-        entry.updatedAt == null ? null : _instant(entry.updatedAt!),
-        _instant(DateTime.now().toUtc()),
-        entry.rawText,
-        entry.merchant,
-        _encodeStringList(entry.breakdown),
-        entry.receiptImageUrl,
-        entry.localReceiptImagePath,
-        _encodeStringList(entry.sharedMemberIds),
-        entry.splitGroupId,
-        entry.parentRecurringId,
-        entry.scheduledOccurrenceDate == null
-            ? null
-            : _dateOnly(entry.scheduledOccurrenceDate!),
-        entry.recurringConfirmedAt == null
-            ? null
-            : _instant(entry.recurringConfirmedAt!),
-        entry.recurringConfirmationSource,
-        entry.bankAccountId,
-        entry.walletId,
-        entry.accountName,
-        entry.accountIcon,
-        entry.accountColor,
-        entry.type ?? 'expense',
-        entry.analyticsClass,
-        entry.analyticsIsFinal ? 1 : 0,
-        entry.analyticsSpendingMultiplier,
-        entry.analyticsCountsTowardIncome == null
-            ? null
-            : entry.analyticsCountsTowardIncome!
-            ? 1
-            : 0,
-        entry.isRecurring ? 1 : 0,
-        entry.providerRecurring ? 1 : 0,
-        _encodeJsonMap(entry.recurrenceRuleJson),
-        entry.clientRecordId,
-        entry.clientMutationId,
-        entry.idempotencyKey,
-        syncStatus,
-        entry.merchantId,
-        entry.merchantDomain,
-        entry.merchantLogoUrl,
-        entry.merchantStructuredName,
-        entry.transferTime,
-        entry.categoryIconKey,
-      ],
-    );
     if (remoteWrite &&
-        _db.select('SELECT changes() AS count').first['count'] == 0) {
+        _hasUnreconciledCreateFor(
+          entry,
+          userId,
+          pendingCreates: pendingCreates,
+        )) {
+      return false;
+    }
+    _statement(
+      remoteWrite ? _remoteTransactionUpsertSql : _localTransactionUpsertSql,
+    ).execute([
+      entry.id,
+      userId,
+      entry.contactId,
+      entry.householdId,
+      localScopeKey(userId: userId, householdId: entry.householdId),
+      _dateOnly(entry.date),
+      entry.amountCents,
+      currency,
+      entry.category,
+      _instant(entry.createdAt),
+      entry.updatedAt == null ? null : _instant(entry.updatedAt!),
+      _instant(DateTime.now().toUtc()),
+      entry.rawText,
+      entry.merchant,
+      _encodeStringList(entry.breakdown),
+      entry.receiptImageUrl,
+      entry.localReceiptImagePath,
+      _encodeStringList(entry.sharedMemberIds),
+      entry.splitGroupId,
+      entry.parentRecurringId,
+      entry.scheduledOccurrenceDate == null
+          ? null
+          : _dateOnly(entry.scheduledOccurrenceDate!),
+      entry.recurringConfirmedAt == null
+          ? null
+          : _instant(entry.recurringConfirmedAt!),
+      entry.recurringConfirmationSource,
+      entry.bankAccountId,
+      entry.walletId,
+      entry.accountName,
+      entry.accountIcon,
+      entry.accountColor,
+      entry.type ?? 'expense',
+      entry.analyticsClass,
+      entry.analyticsIsFinal ? 1 : 0,
+      entry.analyticsSpendingMultiplier,
+      entry.analyticsCountsTowardIncome == null
+          ? null
+          : entry.analyticsCountsTowardIncome!
+          ? 1
+          : 0,
+      entry.isRecurring ? 1 : 0,
+      entry.providerRecurring ? 1 : 0,
+      _encodeJsonMap(entry.recurrenceRuleJson),
+      entry.clientRecordId,
+      entry.clientMutationId,
+      entry.idempotencyKey,
+      syncStatus,
+      entry.merchantId,
+      entry.merchantDomain,
+      entry.merchantLogoUrl,
+      entry.merchantStructuredName,
+      entry.transferTime,
+      entry.categoryIconKey,
+      if (remoteWrite) entry.syncRevision,
+    ]);
+    if (remoteWrite && _db.updatedRows == 0) {
+      final revision = entry.syncRevision;
+      if (revision != null) {
+        _statement(_remoteTransactionRevisionSql).execute([
+          entry.id,
+          revision,
+          entry.updatedAt == null ? null : _instant(entry.updatedAt!),
+        ]);
+      }
       return false;
     }
     // A confirmed receipt resolves the missing-attachment notice for good.
@@ -6577,6 +6806,7 @@ class MonekoDatabase {
         SET date = ?, transfer_time = ?, updated_at = ?, local_updated_at = ?
         WHERE id = ? AND sync_status = ?
           AND (? IS NULL OR updated_at IS NULL OR rtrim(?, 'Z') >= rtrim(updated_at, 'Z'))
+          AND (date IS NOT ? OR transfer_time IS NOT ? OR updated_at IS NOT ?)
       ''',
         [
           _dateOnly(entry.date),
@@ -6586,6 +6816,9 @@ class MonekoDatabase {
           pairedId,
           localSyncStatusSynced,
           updatedAt,
+          updatedAt,
+          _dateOnly(entry.date),
+          entry.transferTime,
           updatedAt,
         ],
       );
@@ -6983,7 +7216,7 @@ ExpenseEntry _entryFromTransactionRow(Row row) {
   return ExpenseEntry(
     id: row['id'] as String,
     contactId: row['contact_id'] as String?,
-    userId: row['user_id'] as String?,
+    userId: _nullIfEmpty(row['user_id'] as String?),
     householdId: row['household_id'] as String?,
     date: DateTime.parse(row['date'] as String),
     transferTime: row['transfer_time'] as String?,
@@ -7033,8 +7266,12 @@ ExpenseEntry _entryFromTransactionRow(Row row) {
     clientRecordId: row['client_record_id'] as String?,
     clientMutationId: row['client_mutation_id'] as String?,
     idempotencyKey: row['idempotency_key'] as String?,
+    syncRevision: row['server_revision'] as int?,
   );
 }
+
+String? _nullIfEmpty(String? value) =>
+    value == null || value.isEmpty ? null : value;
 
 MonthlySummary _monthlySummaryFromRow(Row row) {
   return MonthlySummary(
@@ -7101,6 +7338,20 @@ DateTime? _parseNullableDate(String? value) {
   if (value == null || value.isEmpty) return null;
   return DateTime.tryParse(value);
 }
+
+// The category a row is filtered by: its own, or 'uncategorized' when it has
+// none. This is the server's rule, so a filter lists the same rows on both.
+/// [expression] folded to lower case the way Dart folds it, in every script.
+/// SQLite's lower() is exact for printable ASCII and is used for text that is
+/// only that; anything else goes through `moneko_fold`. Same result, without
+/// calling into Dart for most rows.
+String _foldedSql(String expression) =>
+    "CASE WHEN $expression GLOB '*[^ -~]*' "
+    'THEN moneko_fold($expression) ELSE lower($expression) END';
+
+final String _localCategoryKeySql = _foldedSql(
+  "COALESCE(category, 'uncategorized')",
+);
 
 class _LocalFeedFilter {
   const _LocalFeedFilter({required this.whereSql, required this.args});
@@ -7188,7 +7439,7 @@ _LocalFeedFilter _localFeedFilter(
 
   final category = _normalizeTextFilter(query.category);
   if (category != null && category != 'all') {
-    conditions.add("LOWER(COALESCE(category, '')) = ?");
+    conditions.add("$_localCategoryKeySql = ?");
     args.add(category);
   }
 
@@ -7201,7 +7452,7 @@ _LocalFeedFilter _localFeedFilter(
   if (categories != null && categories.isNotEmpty) {
     categories.sort();
     conditions.add(
-      "LOWER(COALESCE(category, '')) IN (${List.filled(categories.length, '?').join(', ')})",
+      "$_localCategoryKeySql IN (${List.filled(categories.length, '?').join(', ')})",
     );
     args.addAll(categories);
   }
@@ -7215,8 +7466,6 @@ _LocalFeedFilter _localFeedFilter(
           OR bank_account_id = ?
           OR wallet_id IS NULL
           OR TRIM(wallet_id) = ''
-          OR bank_account_id IS NULL
-          OR TRIM(bank_account_id) = ''
         )
       ''');
       args.addAll([accountId, accountId]);
@@ -7241,20 +7490,23 @@ _LocalFeedFilter _localFeedFilter(
     ''');
   }
 
+  // The server's search rule (transaction_matches_search): the typed text,
+  // taken literally and without regard to case, anywhere in the category,
+  // the description, the merchant, or the amount written with two decimals.
   final search = query.searchQuery?.trim().toLowerCase();
   if (search != null && search.isNotEmpty) {
-    final like = '%$search%';
     conditions.add('''
       (
-        LOWER(COALESCE(merchant, '')) LIKE ?
-        OR LOWER(COALESCE(raw_text, '')) LIKE ?
-        OR LOWER(COALESCE(category, '')) LIKE ?
-        OR LOWER(COALESCE(account_name, '')) LIKE ?
-        OR date LIKE ?
-        OR CAST(ABS(amount_cents) AS TEXT) LIKE ?
+        instr($_localCategoryKeySql, ?) > 0
+        OR instr(${_foldedSql("COALESCE(raw_text, '')")}, ?) > 0
+        OR instr(${_foldedSql("COALESCE(merchant, '')")}, ?) > 0
+        OR instr(
+          printf('%d.%02d', ABS(amount_cents) / 100, ABS(amount_cents) % 100),
+          ?
+        ) > 0
       )
     ''');
-    args.addAll([like, like, like, like, like, like]);
+    args.addAll([search, search, search, search]);
   }
 
   if (query.startDate != null) {
@@ -7332,18 +7584,11 @@ int _rowInt(Object? value) {
   return 0;
 }
 
-Map<DateTime, int> _bucketMapFromRows(ResultSet rows) {
-  final buckets = <DateTime, int>{};
-  for (final row in rows) {
-    final bucket = row['bucket_start']?.toString();
-    if (bucket == null || bucket.isEmpty) continue;
-    final parsed = DateTime.tryParse(bucket);
-    if (parsed == null) continue;
-    buckets[DateTime(parsed.year, parsed.month, parsed.day)] = _rowInt(
-      row['amount_cents'],
-    );
-  }
-  return buckets;
+/// Running totals of one summary rollup.
+class _SummaryRollup {
+  int amountCents = 0;
+  int incomeCents = 0;
+  int count = 0;
 }
 
 class _SummaryKey {
@@ -7354,8 +7599,8 @@ class _SummaryKey {
   });
 
   factory _SummaryKey.fromEntry(ExpenseEntry entry) {
-    final userId = entry.userId?.trim();
-    if (userId == null || userId.isEmpty) {
+    final userId = entry.userId?.trim() ?? '';
+    if (userId.isEmpty && entry.householdId?.trim().isNotEmpty != true) {
       throw ArgumentError('Local summary requires userId');
     }
     return _SummaryKey(

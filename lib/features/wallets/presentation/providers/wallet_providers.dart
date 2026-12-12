@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -1252,6 +1253,18 @@ class WalletActions {
         'date': formatDateOnlyYmd(date),
         'time': updatedTransfer.time,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        // The stored transfer this edit was made from: a late or repeated
+        // edit then leaves a transfer someone changed since as it is.
+        if (!_isOptimisticTransferId(existingTransfer.id))
+          'baseline': {
+            'from_account_id': existingTransfer.fromAccountId,
+            'to_account_id': existingTransfer.toAccountId,
+            'amount_cents': existingTransfer.amountCents,
+            'currency': existingTransfer.currency,
+            'date': formatDateOnlyYmd(existingTransfer.date),
+            'time': existingTransfer.time,
+            'note': existingTransfer.note,
+          },
       };
       await localDatabase.writeOptimisticWalletTransferUpdate(
         originalEntries: originalEntries,
@@ -1283,19 +1296,45 @@ class WalletActions {
       if (savedTransfer is! Map) {
         throw StateError('Transfer update succeeded without a saved transfer');
       }
+      // When the transfer changed elsewhere first, the server keeps it and
+      // returns it as stored: its wallets may differ from this edit's.
+      final keptNewer = response.data['applied'] == false;
+      final stored = Map<String, dynamic>.from(savedTransfer);
+      final storedFromId =
+          stored['from_account_id']?.toString() ?? fromAccountId;
+      final storedToId = stored['to_account_id']?.toString() ?? toAccountId;
       await localDatabase.markOptimisticWalletTransferMutationSynced(
         clientMutationId: _walletMutationId(mutationEntityId),
         isDelete: false,
         savedEntries: buildWalletTransferFeedEntries(
-          transferJson: Map<String, dynamic>.from(savedTransfer),
+          transferJson: stored,
           fallbackUserId: ref.read(authProvider).uid,
           fromWallet:
-              wallets.where((wallet) => wallet.id == fromAccountId).firstOrNull,
+              wallets.where((wallet) => wallet.id == storedFromId).firstOrNull,
           toWallet:
-              wallets.where((wallet) => wallet.id == toAccountId).firstOrNull,
+              wallets.where((wallet) => wallet.id == storedToId).firstOrNull,
         ),
       );
+      if (keptNewer) {
+        // The optimistic balances assumed this edit; the server's win.
+        for (final walletId in {
+          existingTransfer.fromAccountId,
+          existingTransfer.toAccountId,
+          fromAccountId,
+          toAccountId,
+        }) {
+          clearOptimisticWallet(walletId);
+        }
+      }
       _invalidateAll();
+      if (keptNewer) {
+        ref.read(appMutationErrorProvider.notifier).state =
+            AppMutationErrorEvent(
+              id: '${_walletMutationId(mutationEntityId)}:kept-newer',
+              feature: transactionEditKeptNewerFeature,
+              ownerId: ref.read(authProvider).uid,
+            );
+      }
     } catch (error) {
       if (_shouldKeepQueuedLocalMutation(error)) {
         _invalidateAll();

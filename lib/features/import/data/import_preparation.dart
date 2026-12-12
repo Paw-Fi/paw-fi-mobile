@@ -186,6 +186,21 @@ List<ImportParsedRow> parseImportRows(ImportTable table, ImportMapping mapping,
     String? targetAccountId,
     Set<int> deletedRowIndices = const {},
     Set<int> nonRecurringRowIndices = const {}}) {
+  return inferAndDedupeImportRows(
+    parseImportTableRows(table, mapping,
+        defaultCurrency: defaultCurrency,
+        deletedRowIndices: deletedRowIndices),
+    existing,
+    targetAccountId: targetAccountId,
+    nonRecurringRowIndices: nonRecurringRowIndices,
+  );
+}
+
+/// The table's rows parsed and validated, before recurring series and
+/// duplicates are marked.
+List<ImportParsedRow> parseImportTableRows(
+    ImportTable table, ImportMapping mapping,
+    {required String defaultCurrency, Set<int> deletedRowIndices = const {}}) {
   final rows = <ImportParsedRow>[];
   final dateOrderHint = inferDateOrderHint(
     table.rows,
@@ -212,23 +227,19 @@ List<ImportParsedRow> parseImportRows(ImportTable table, ImportMapping mapping,
 
   final effectiveDeletedRowIndices = deletedRowIndices;
 
-  final filteredRows = effectiveDeletedRowIndices.isEmpty
+  return effectiveDeletedRowIndices.isEmpty
       ? rows
       : rows
           .where((row) => !effectiveDeletedRowIndices.contains(row.index))
           .toList(growable: false);
-
-  return inferAndDedupeImportRows(
-    filteredRows,
-    existing,
-    targetAccountId: targetAccountId,
-    nonRecurringRowIndices: nonRecurringRowIndices,
-  );
 }
 
+/// Infers recurring series from [existingExpenses] and the rows, then marks
+/// duplicates against [duplicateCandidates], or [existingExpenses] when null.
 List<ImportParsedRow> inferAndDedupeImportRows(
   List<ImportParsedRow> rows,
   List<ExpenseEntry> existingExpenses, {
+  List<ExpenseEntry>? duplicateCandidates,
   String? targetAccountId,
   Set<int> nonRecurringRowIndices = const {},
 }) {
@@ -327,7 +338,7 @@ List<ImportParsedRow> inferAndDedupeImportRows(
 
   return markDuplicates(
     recurrenceAwareRows,
-    existingExpenses,
+    duplicateCandidates ?? existingExpenses,
     targetAccountId: targetAccountId,
   );
 }

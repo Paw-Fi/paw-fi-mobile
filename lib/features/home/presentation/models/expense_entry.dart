@@ -71,6 +71,10 @@ class ExpenseEntry {
   final String? clientMutationId;
   final String? idempotencyKey;
 
+  /// The server's revision of this record: it grows with every server write.
+  /// Null for a row that did not come from the server with one.
+  final int? syncRevision;
+
   ExpenseEntry({
     required this.id,
     this.contactId,
@@ -118,6 +122,7 @@ class ExpenseEntry {
     this.clientRecordId,
     this.clientMutationId,
     this.idempotencyKey,
+    this.syncRevision,
   });
 
   double get amount => amountCents / 100.0;
@@ -261,6 +266,7 @@ class ExpenseEntry {
           json['clientMutationId'] as String?,
       idempotencyKey: json['idempotency_key'] as String? ??
           json['idempotencyKey'] as String?,
+      syncRevision: (json['sync_revision'] as num?)?.toInt(),
     );
   }
 
@@ -314,6 +320,7 @@ class ExpenseEntry {
       'client_record_id': clientRecordId,
       'client_mutation_id': clientMutationId,
       'idempotency_key': idempotencyKey,
+      if (syncRevision != null) 'sync_revision': syncRevision,
     };
   }
 
@@ -366,6 +373,7 @@ class ExpenseEntry {
     String? clientRecordId,
     String? clientMutationId,
     String? idempotencyKey,
+    int? syncRevision,
   }) {
     return ExpenseEntry(
       id: id ?? this.id,
@@ -426,6 +434,7 @@ class ExpenseEntry {
       clientRecordId: clientRecordId ?? this.clientRecordId,
       clientMutationId: clientMutationId ?? this.clientMutationId,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
+      syncRevision: syncRevision ?? this.syncRevision,
     );
   }
 }

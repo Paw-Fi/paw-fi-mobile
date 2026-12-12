@@ -1,8 +1,92 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
+import 'package:moneko/features/households/presentation/utils/settlement_breakdown_display.dart';
 
 String _snapshotToken(String character) =>
     'v1:${List<String>.filled(64, character).join()}';
+
+// A households_get_settlement_calculation_v3 response for the pair (me, alex).
+Map<String, dynamic> _serverSnapshot({
+  String currency = 'EUR',
+  int splitToCents = 0,
+  int splitFromCents = 0,
+  int paidToCents = 0,
+  int paidFromCents = 0,
+  required int netCents,
+  required List<Map<String, dynamic>> rows,
+}) {
+  return {
+    'snapshot_version': 1,
+    'snapshot_token': _snapshotToken('c'),
+    'household_id': 'household-1',
+    'member_user_id': 'alex',
+    'currency': currency,
+    'split_to_cents': splitToCents,
+    'split_from_cents': splitFromCents,
+    'paid_to_cents': paidToCents,
+    'paid_from_cents': paidFromCents,
+    'net_cents': netCents,
+    'rows': rows,
+  };
+}
+
+// A transaction row as the server sends it since
+// 20260717100500_fix_settlement_breakdown_parent_metadata.sql: the parent
+// transaction total, and the share its split adds to the pair's balance.
+Map<String, dynamic> _transactionRow(
+  String expenseId,
+  String direction, {
+  required int total,
+  required int share,
+}) {
+  return {
+    'direction': direction,
+    'expense_id': expenseId,
+    'split_group_id': 'group-$expenseId',
+    'split_line_id': 'line-$expenseId',
+    'expense_date': '2026-12-01T18:30:00+00:00',
+    'expense_description': expenseId,
+    'expense_category': 'Other',
+    'expense_raw_text': expenseId,
+    'expense_type': 'expense',
+    'total_amount_cents': total,
+    'remaining_amount_cents': share,
+  };
+}
+
+// The source-free row with which the server reconciles payments with the
+// transaction shares.
+Map<String, dynamic> _adjustmentRow(String direction, int amountCents) {
+  return {
+    'direction': direction,
+    'expense_id': null,
+    'split_group_id': null,
+    'split_line_id': null,
+    'expense_date': '1970-01-01T00:00:00+00:00',
+    'expense_description': 'Settlement adjustment',
+    'expense_category': null,
+    'expense_raw_text': null,
+    'expense_type': 'adjustment',
+    'total_amount_cents': amountCents,
+    'remaining_amount_cents': amountCents,
+  };
+}
+
+// Every server snapshot reconciles its components to the net, and its signed
+// row shares add up to the net, so the breakdown page shows no unexplained
+// adjustment.
+void _expectServerConsistent(SettlementCalculationV3 calculation) {
+  final splitCents = calculation.splitToCents - calculation.splitFromCents;
+  final paidCents = calculation.paidToCents - calculation.paidFromCents;
+  expect(splitCents - paidCents, calculation.netCents);
+  expect(
+    calculateSettlementBreakdownAdjustmentCents(
+      fallbackNetCents: calculation.netCents,
+      rows: calculation.rows,
+    ),
+    0,
+  );
+}
 
 void main() {
   group('SettlementPairwiseBalance', () {
@@ -323,25 +407,31 @@ void main() {
     });
 
     test('deleting a partially paid row preserves the immutable payment', () {
-      final calculation = SettlementCalculationV3(
-        netCents: 2500,
-        rows: [
-          SettlementBreakdownRowV2(
-            direction: SettlementBreakdownDirectionV2.youOwe,
-            expenseId: 'partially-paid-expense',
-            expenseDate: DateTime(2026, 7, 16),
-            totalAmountCents: 5000,
-            remainingAmountCents: 2500,
-          ),
-        ],
+      // Alex paid a 100.00 dinner split 50/50 and I paid 20.00 of my 50.00
+      // share. The server never clips a share by payments: the payment is
+      // the source-free adjustment row.
+      final calculation = SettlementCalculationV3.fromJson(
+        _serverSnapshot(
+          splitToCents: 5000,
+          paidToCents: 2000,
+          netCents: 3000,
+          rows: [
+            _transactionRow('dinner', 'you_owe', total: 10000, share: 5000),
+            _adjustmentRow('they_owe_you', 2000),
+          ],
+        ),
       );
+      _expectServerConsistent(calculation);
 
-      final filtered = calculation.excludingExpenseIds({
-        'partially-paid-expense',
-      });
+      final filtered = calculation.excludingExpenseIds({'dinner'});
 
-      expect(filtered.netCents, -2500);
-      expect(filtered.rows, isEmpty);
+      // The 20.00 payment stays in the ledger and is now owed back to me.
+      expect(filtered.netCents, -2000);
+      expect(filtered.splitToCents, 0);
+      expect(filtered.paidToCents, 2000);
+      expect(filtered.rows.single.isAdjustment, isTrue);
+      expect(filtered.rows.single.remainingAmountCents, 2000);
+      _expectServerConsistent(filtered);
     });
 
     test('tombstone filtering preserves an unrelated backend adjustment', () {
@@ -371,6 +461,146 @@ void main() {
 
       expect(filtered.netCents, -4512);
       expect(filtered.rows.single.remainingAmountCents, 4612);
+    });
+
+    test('a delete removes the pair share, not the parent total', () {
+      // Three-way splits: Alex paid a 120.00 dinner (my share 40.00) and I
+      // paid 90.00 of groceries (Alex's share 30.00).
+      final calculation = SettlementCalculationV3.fromJson(
+        _serverSnapshot(
+          splitToCents: 4000,
+          splitFromCents: 3000,
+          netCents: 1000,
+          rows: [
+            _transactionRow('dinner', 'you_owe', total: 12000, share: 4000),
+            _transactionRow(
+              'groceries',
+              'they_owe_you',
+              total: 9000,
+              share: 3000,
+            ),
+          ],
+        ),
+      );
+      _expectServerConsistent(calculation);
+
+      final withoutDinner = calculation.excludingExpenseIds({'dinner'});
+      expect(withoutDinner.netCents, -3000);
+      expect(withoutDinner.splitToCents, 0);
+      expect(withoutDinner.splitFromCents, 3000);
+      expect(withoutDinner.rows.single.expenseId, 'groceries');
+
+      final withoutGroceries = calculation.excludingExpenseIds({'groceries'});
+      expect(withoutGroceries.netCents, 4000);
+      expect(withoutGroceries.splitToCents, 4000);
+      expect(withoutGroceries.splitFromCents, 0);
+      expect(withoutGroceries.rows.single.expenseId, 'dinner');
+
+      // With both transactions deleted and nothing paid the pair is settled.
+      const deletedIds = {'dinner', 'groceries'};
+      final withoutBoth = calculation.excludingExpenseIds(deletedIds);
+      expect(withoutBoth.netCents, 0);
+      expect(withoutBoth.splitToCents, 0);
+      expect(withoutBoth.splitFromCents, 0);
+      expect(withoutBoth.rows, isEmpty);
+
+      for (final projected in [withoutDinner, withoutGroceries, withoutBoth]) {
+        _expectServerConsistent(projected);
+        expect(projected.paidToCents, 0);
+        expect(projected.paidFromCents, 0);
+        expect(projected.householdId, 'household-1');
+        expect(projected.memberUserId, 'alex');
+        expect(projected.currency, 'EUR');
+        // The server token hashes the rows from before the delete.
+        expect(projected.hasAuthoritativeSnapshotToken, isFalse);
+      }
+    });
+
+    test('a partial repayment to me is owed back after the delete', () {
+      // I paid 90.00 of groceries split three ways and Alex repaid 10.00 of
+      // the 30.00 share.
+      final calculation = SettlementCalculationV3.fromJson(
+        _serverSnapshot(
+          splitFromCents: 3000,
+          paidFromCents: 1000,
+          netCents: -2000,
+          rows: [
+            _transactionRow(
+              'groceries',
+              'they_owe_you',
+              total: 9000,
+              share: 3000,
+            ),
+            _adjustmentRow('you_owe', 1000),
+          ],
+        ),
+      );
+      _expectServerConsistent(calculation);
+
+      final filtered = calculation.excludingExpenseIds({'groceries'});
+
+      expect(filtered.netCents, 1000);
+      expect(filtered.splitFromCents, 0);
+      expect(filtered.paidFromCents, 1000);
+      expect(filtered.rows.single.isAdjustment, isTrue);
+      expect(
+        filtered.rows.single.direction,
+        SettlementBreakdownDirectionV2.youOwe,
+      );
+      _expectServerConsistent(filtered);
+    });
+
+    test('each currency snapshot removes only its own deleted shares', () {
+      final eur = SettlementCalculationV3.fromJson(
+        _serverSnapshot(
+          splitToCents: 54000,
+          netCents: 54000,
+          rows: [
+            _transactionRow('dinner', 'you_owe', total: 8000, share: 4000),
+            _transactionRow('rent', 'you_owe', total: 100000, share: 50000),
+          ],
+        ),
+      );
+      final usd = SettlementCalculationV3.fromJson(
+        _serverSnapshot(
+          currency: 'USD',
+          splitFromCents: 30000,
+          netCents: -30000,
+          rows: [
+            _transactionRow(
+              'hotel',
+              'they_owe_you',
+              total: 30000,
+              share: 10000,
+            ),
+            _transactionRow(
+              'flight',
+              'they_owe_you',
+              total: 40000,
+              share: 20000,
+            ),
+          ],
+        ),
+      );
+      const deletedIds = {'dinner', 'hotel'};
+
+      final projectedEur = eur.excludingExpenseIds(deletedIds);
+      expect(projectedEur.currency, 'EUR');
+      expect(projectedEur.netCents, 50000);
+      expect(projectedEur.splitToCents, 50000);
+      expect(projectedEur.rows.single.expenseId, 'rent');
+      _expectServerConsistent(projectedEur);
+
+      final projectedUsd = usd.excludingExpenseIds(deletedIds);
+      expect(projectedUsd.currency, 'USD');
+      expect(projectedUsd.netCents, -20000);
+      expect(projectedUsd.splitFromCents, 20000);
+      expect(projectedUsd.rows.single.expenseId, 'flight');
+      _expectServerConsistent(projectedUsd);
+
+      // Deleting another currency's transaction leaves this snapshot, and
+      // its settlement token, untouched.
+      expect(usd.excludingExpenseIds({'dinner'}), same(usd));
     });
   });
 

@@ -26,7 +26,7 @@ class _Auth extends Auth {
 
 class _Analytics extends AnalyticsNotifier {
   _Analytics(super.ref) {
-    state = AnalyticsData(allExpenses: const []);
+    state = AnalyticsData();
   }
 }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/config/storage_config.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
@@ -26,7 +27,6 @@ import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers
 import 'package:moneko/features/home/presentation/state/state.dart'
     show widgetSyncVersionProvider;
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -575,6 +575,81 @@ Future<int> _drainMobileOutboxWithReader(
   return run;
 }
 
+/// The stored values a queued edit was made from, under the columns it
+/// changes. update-expense keeps a group of fields that someone changed since
+/// as it is instead of overwriting the newer value (see the backend's
+/// shared/transaction-edit-baseline.ts). Sent only when the edit's
+/// originalEntry is the server's confirmed row (`baselineConfirmed`): the row
+/// was synced when the edit was queued, or the previous queued edit of the
+/// same transaction has been confirmed since. Otherwise null, and the server
+/// applies the edit as before.
+@visibleForTesting
+Map<String, dynamic>? transactionEditBaseline(
+  Map<String, dynamic> payload,
+  Map<String, dynamic> updates,
+) {
+  if (payload['baselineConfirmed'] != true) return null;
+  return _editBaselineFrom(_mapValue(payload['originalEntry']), updates);
+}
+
+/// [transactionEditBaseline] for each row of a queued batch edit.
+@visibleForTesting
+Map<String, Map<String, dynamic>>? transactionBatchEditBaselines(
+  Map<String, dynamic> payload,
+  Map<String, dynamic> updates,
+) {
+  final originals = payload['originalEntries'];
+  if (payload['baselineConfirmed'] != true || originals is! List) return null;
+  final baselines = <String, Map<String, dynamic>>{};
+  for (final original in originals.whereType<Map>()) {
+    final id = original['id'];
+    final baseline = _editBaselineFrom(
+      Map<String, dynamic>.from(original),
+      updates,
+    );
+    if (id is String && baseline != null) baselines[id] = baseline;
+  }
+  return baselines.isEmpty ? null : baselines;
+}
+
+Map<String, dynamic>? _editBaselineFrom(
+  Map<String, dynamic>? original,
+  Map<String, dynamic> updates,
+) {
+  if (original == null) return null;
+  final baseline = <String, dynamic>{};
+  for (final key in updates.keys) {
+    final column = switch (key) {
+      'householdId' => 'household_id',
+      'accountId' => 'account_id',
+      _ => key,
+    };
+    if (!original.containsKey(column)) continue;
+    final value = original[column];
+    // An instant is compared as one; send it with its offset.
+    baseline[column] = column == 'created_at' && value is String
+        ? (DateTime.tryParse(value)?.toUtc().toIso8601String() ?? value)
+        : value;
+  }
+  return baseline.isEmpty ? null : baseline;
+}
+
+bool _hasEntries(Object? value) => value is List && value.isNotEmpty;
+
+/// Part of a queued edit was not applied because the transaction changed
+/// elsewhere after it was made; the stored row is now shown.
+void _noticeKeptNewerValues(
+  Ref ref,
+  LocalMutationOutboxData mutation,
+  Map<String, dynamic> payload,
+) {
+  ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+    id: '${mutation.clientMutationId}:kept-newer',
+    feature: transactionEditKeptNewerFeature,
+    ownerId: payload['userId'] as String?,
+  );
+}
+
 Future<void> _dispatchMobileMutation(
   Ref ref,
   MonekoDatabase database,
@@ -942,6 +1017,12 @@ Future<void> _dispatchMobileMutation(
           responseBody,
         );
       }
+      // A transfer edit that arrived after the transfer changed elsewhere
+      // leaves the newer transfer, which the reconciliation above stored.
+      if (functionName == 'update-wallet-transfer' &&
+          responseBody['applied'] == false) {
+        _noticeKeptNewerValues(ref, mutation, payload);
+      }
       return;
     case 'save_pockets_month':
       await _savePocketsMonth(payload, mutation, database);
@@ -999,13 +1080,17 @@ Future<void> _dispatchMobileMutation(
       return;
     case 'update_transaction':
       final expenseId = payload['expenseId'] ?? mutation.entityId;
+      final updates =
+          _mapValue(payload['updates']) ?? const <String, dynamic>{};
+      final baseline = transactionEditBaseline(payload, updates);
       final responseBody = await invokeManualFunction('update-expense', {
         ..._metadataFromPayload(payload),
         'userId': payload['userId'],
         'expenseId': expenseId,
-        'updates': _mapValue(payload['updates']) ?? const <String, dynamic>{},
+        'updates': updates,
         'clientTimezoneOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
         ...?_mapValue(payload['extraBody']),
+        if (baseline != null) 'baseline': baseline,
       });
       checkManualSession();
       final savedPayload = _extractSavedEntryPayload(responseBody);
@@ -1014,13 +1099,24 @@ Future<void> _dispatchMobileMutation(
           'Transaction update response did not identify the edited transaction',
         );
       }
+      // A field someone changed since this edit was made kept its newer
+      // value on the server; the returned row is what is stored.
       await database.markOptimisticTransactionUpdateSynced(
         entry: ExpenseEntry.fromJson(savedPayload),
         clientMutationId: mutation.clientMutationId,
       );
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
+      if (_hasEntries(responseBody['conflicts'])) {
+        _noticeKeptNewerValues(ref, mutation, payload);
+      }
       return;
     case 'batch_update_transaction':
+      final batchUpdates =
+          _mapValue(payload['updates']) ?? const <String, dynamic>{};
+      final baselinesById = transactionBatchEditBaselines(
+        payload,
+        batchUpdates,
+      );
       final responseBody = await invokeManualFunction(
         'update-transactions-batch',
         {
@@ -1028,8 +1124,9 @@ Future<void> _dispatchMobileMutation(
           'transactionIds': payload['transactionIds'],
           'householdId': payload['householdId'],
           'currencies': payload['currencies'],
-          'updates': _mapValue(payload['updates']) ?? const <String, dynamic>{},
+          'updates': batchUpdates,
           'descriptorsById': payload['descriptorsById'],
+          if (baselinesById != null) 'baselinesById': baselinesById,
         },
       );
       checkManualSession();
@@ -1059,6 +1156,10 @@ Future<void> _dispatchMobileMutation(
       );
       ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+      final conflictsById = responseBody['conflictsById'];
+      if (conflictsById is Map && conflictsById.isNotEmpty) {
+        _noticeKeptNewerValues(ref, mutation, payload);
+      }
       return;
     case 'skip_recurring_occurrence':
       await _invokeMutationFunction(
@@ -1185,7 +1286,6 @@ void _publishRecurringMutationSurfaces(Ref ref) {
   ref.read(widgetSyncVersionProvider.notifier).state += 1;
   ref.invalidate(pocketsProvider);
   ref.invalidate(pocketDetailsProvider);
-  ref.invalidate(currencyTransactionCountsProvider);
 }
 
 Future<void> _cacheRecurringLifecycleSeries(

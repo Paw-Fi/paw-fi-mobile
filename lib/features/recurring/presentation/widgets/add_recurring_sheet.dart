@@ -19,7 +19,6 @@ import 'package:moneko/features/recurring/presentation/providers/pending_reminde
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
-import 'package:moneko/features/home/presentation/state/currency_transaction_counts_provider.dart';
 import 'package:moneko/core/ui/widgets/transaction_category_picker.dart';
 import 'package:moneko/core/ui/widgets/transaction_currency_picker.dart';
 import 'package:moneko/core/ui/widgets/transaction_frequency_picker.dart';
@@ -1034,10 +1033,11 @@ class AddRecurringSheet extends HookConsumerWidget {
       final elapsed = count == savedCount
           ? existingTransaction?.scheduledElapsed ?? 0
           : (existingTransaction?.scheduledElapsed ?? 0).clamp(0, count);
+      // Generated placeholders are ordered (date, elapsed, total).
       return context.l10n.recurringOccurrenceProgress(
+        formatLocalizedDate(context, last, includeYear: true),
         elapsed,
         count,
-        formatLocalizedDate(context, last, includeYear: true),
       );
     }
 
@@ -1624,9 +1624,6 @@ class AddRecurringSheet extends HookConsumerWidget {
 
           ref.read(walletActionsProvider).refreshAccountData();
           ref.invalidate(pocketDetailsProvider);
-
-          // Keep currency selector counts up-to-date.
-          ref.invalidate(currencyTransactionCountsProvider);
 
           if (context.mounted) {
             closeDialog();

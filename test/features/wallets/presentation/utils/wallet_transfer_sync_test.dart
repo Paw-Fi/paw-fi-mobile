@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
-import 'package:moneko/core/sync/mobile_delta_sync_service.dart';
+import 'package:moneko/core/sync/mobile_sync_service.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -27,6 +27,34 @@ List<ExpenseEntry> _serverRows(String? time, {int revision = 1}) => [
           'analytics_counts_toward_income': false,
         }),
     ];
+
+const _transferId = '00000000-0000-4000-8000-000000000001';
+
+/// A sync service whose server answers every pull with [reply].
+MobileSyncService _transferSync(
+  MonekoDatabase database,
+  MobileSyncPage Function(int cursor, String? afterId) reply,
+) =>
+    MobileSyncService(
+      database: database,
+      fetchPage: (
+              {required userId,
+              required cursor,
+              required afterRevision,
+              required afterId,
+              required limit,
+              required verify}) async =>
+          reply(cursor, afterId),
+      fetchIndex: (
+              {required userId,
+              required kind,
+              required householdId,
+              required afterId,
+              required limit}) async =>
+          const MobileSyncIndexPage(revisions: {}, hasMore: false),
+      fetchRows: ({required userId, required kind, required ids}) async =>
+          const [],
+    );
 
 const _query = TransactionsFeedQuery(
   userId: 'user-1',
@@ -123,75 +151,44 @@ void main() {
     expect(pending?.transferTime, '18:00:00');
   });
 
-  test('transfer delta drains pages and applies both deletion directions',
+  test('transfer changes drain pages and a removal deletes both directions',
       () async {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
-    final cursors = <String?>[];
+    final positions = <String?>[];
     final rows = _serverRows('14:45:00', revision: 2);
-    final service = MobileDeltaSyncService(
-      database: database,
-      fetchDelta: (
-              {required userId,
-              required since,
-              required sinceId,
-              required limit}) async =>
-          const MobileDelta(),
-      fetchTransferDelta: (
-          {required userId,
-          required since,
-          required sinceId,
-          required limit}) async {
-        cursors.add(sinceId);
-        if (cursors.length == 1) {
-          return MobileDelta(
-              transactions: rows,
-              hasMore: true,
-              nextCursor: DateTime.utc(2026, 10, 1, 2),
-              nextCursorId: 'transfer-cursor-1');
-        }
-        return MobileDelta(
-            deletedTransactionIds: rows.map((row) => row.id).toList(),
-            nextCursor: DateTime.utc(2026, 10, 1, 3),
-            nextCursorId: 'transfer-cursor-2');
-      },
-    );
-    await service.pullAndApply(userId: 'user-1');
-    expect(cursors, [null, 'transfer-cursor-1']);
+    final service = _transferSync(database, (cursor, afterId) {
+      positions.add(afterId);
+      if (positions.length == 1) {
+        return MobileSyncPage(
+            horizon: 10,
+            transfers: rows,
+            hasMore: true,
+            nextRevision: 5,
+            nextId: _transferId);
+      }
+      return const MobileSyncPage(
+          horizon: 12, removedTransferIds: [_transferId]);
+    });
+    await service.sync(userId: 'user-1');
+    expect(positions, [null, _transferId]);
     for (final row in rows) {
       expect(await database.getTransactionByIdOrClientRecordId(row.id), isNull);
     }
   });
 
-  test('failed transfer page does not advance its persisted cursor', () async {
+  test('failed transfer page does not advance its persisted position',
+      () async {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
-    await database.setSyncCursorValue(
-        entityName: mobileTransferDeltaEntityName,
-        scopeKey: 'user-1:all',
-        cursor: '{"changedAt":"2026-10-01T02:00:00Z","id":"cursor-1"}');
-    final service = MobileDeltaSyncService(
-      database: database,
-      fetchDelta: (
-              {required userId,
-              required since,
-              required sinceId,
-              required limit}) async =>
-          const MobileDelta(),
-      fetchTransferDelta: (
-          {required userId,
-          required since,
-          required sinceId,
-          required limit}) async {
-        expect(sinceId, 'cursor-1');
-        throw StateError('offline');
-      },
-    );
-    await expectLater(service.pullAndApply(userId: 'user-1'), throwsStateError);
-    expect(
-        await database.getSyncCursorValue(
-            entityName: mobileTransferDeltaEntityName, scopeKey: 'user-1:all'),
-        contains('cursor-1'));
+    await database.setMobileSyncState(
+        'user-1', const MobileSyncState(cursor: 7));
+    final service = _transferSync(database, (cursor, afterId) {
+      expect(cursor, 7);
+      throw StateError('offline');
+    });
+    await expectLater(service.sync(userId: 'user-1'), throwsStateError);
+    expect(database.mobileSyncState('user-1').cursor, 7);
   });
 
   test('refresh of the receiving wallet also updates the paired outgoing clock',
@@ -251,7 +248,7 @@ void main() {
   });
 
   test(
-      'transfer delta updates both rows and reuses its own cursor after restart',
+      'transfer changes update both rows and the position survives a restart',
       () async {
     final directory = await Directory.systemTemp.createTemp('transfer-sync-');
     addTearDown(() => directory.delete(recursive: true));
@@ -259,35 +256,16 @@ void main() {
     var database =
         MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path));
     await database.upsertTransactions(_serverRows('09:30:00'));
-    await database.setSyncCursorValue(
-        entityName: mobileDeltaEntityName,
-        scopeKey: 'user-1:all',
-        cursor: '{"changedAt":"2026-10-01T08:00:00Z"}');
-    final capturedTransferCursors = <DateTime?>[];
-    MobileDeltaSyncService sync(
-            MonekoDatabase local, String? time, int revision) =>
-        MobileDeltaSyncService(
-          database: local,
-          fetchDelta: (
-                  {required userId,
-                  required since,
-                  required sinceId,
-                  required limit}) async =>
-              const MobileDelta(),
-          fetchTransferDelta: (
-              {required userId,
-              required since,
-              required sinceId,
-              required limit}) async {
-            capturedTransferCursors.add(since);
-            return MobileDelta(
-                transactions: _serverRows(time, revision: revision),
-                nextCursor: DateTime.utc(2026, 10, 1, revision),
-                nextCursorId: '00000000-0000-4000-8000-000000000001');
-          },
-        );
-    await sync(database, '14:45:00', 2).pullAndApply(userId: 'user-1');
-    expect(capturedTransferCursors.single, isNull);
+    final capturedCursors = <int>[];
+    MobileSyncService sync(MonekoDatabase local, String? time, int revision) =>
+        _transferSync(local, (cursor, afterId) {
+          capturedCursors.add(cursor);
+          return MobileSyncPage(
+              horizon: revision * 10,
+              transfers: _serverRows(time, revision: revision));
+        });
+    await sync(database, '14:45:00', 2).sync(userId: 'user-1');
+    expect(capturedCursors.single, 0);
     await database.close();
     database =
         MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path));
@@ -295,8 +273,8 @@ void main() {
         database: database, remote: _TransferRemote([]), remoteEnabled: false);
     expect((await offline.fetchPage(_query)).items.single.transferTime,
         '14:45:00');
-    await sync(database, null, 3).pullAndApply(userId: 'user-1');
-    expect(capturedTransferCursors.last, DateTime.utc(2026, 10, 1, 2));
+    await sync(database, null, 3).sync(userId: 'user-1');
+    expect(capturedCursors.last, 20);
     await database.close();
     database =
         MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path));

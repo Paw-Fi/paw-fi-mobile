@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/preview/preview_data.dart';
 import 'package:moneko/core/app/app_initialization_provider_v2.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -173,6 +174,10 @@ final dashboardHasLoggedTransactionsProvider =
     if (localRows.isNotEmpty) {
       return true;
     }
+    // A verified copy of every Space answers the question without the server.
+    if (database.isEverySyncScopeComplete(userId)) {
+      return database.hasAnyTransaction();
+    }
   } catch (_) {
     // Local cache is an optimization here; keep the checklist resilient when
     // the DB is unavailable in tests or early app startup.
@@ -257,16 +262,10 @@ final dashboardCurrencySummariesProvider =
         ? ref.watch(dashboardPersonalBudgetsProvider.future)
         : Future<List<DailyBudgetEntry>>.value(const <DailyBudgetEntry>[]);
     final results = await Future.wait<dynamic>([
-      supabase.rpc(
-        'get_dashboard_currency_summaries_v1',
-        params: <String, dynamic>{
-          'p_user_id': userId,
-          'p_household_id': activeHouseholdId,
-        },
-      ),
+      _currencySummaryRows(ref, userId: userId, householdId: activeHouseholdId),
       budgetsFuture,
     ]);
-    final response = results[0];
+    final rows = results[0] as List<Map>;
     final budgets = results[1] as List<DailyBudgetEntry>;
     final budgetTotals = <String, double>{};
     if (scope.activeAccountType == ActiveWalletType.personal) {
@@ -276,8 +275,6 @@ final dashboardCurrencySummariesProvider =
         budgetTotals[code] = (budgetTotals[code] ?? 0) + budget.amount;
       }
     }
-
-    final rows = (response as List? ?? const []).cast<Map>();
 
     final summaries = rows.map((row) {
       final code = (row['currency'] as String? ?? '').toUpperCase();
@@ -308,6 +305,43 @@ final dashboardCurrencySummariesProvider =
     rethrow;
   }
 });
+
+/// Per-currency totals of a Space, in the shape the server reply has. A Space
+/// whose local copy is verified complete is summed on the device.
+Future<List<Map>> _currencySummaryRows(
+  Ref ref, {
+  required String userId,
+  required String? householdId,
+}) async {
+  try {
+    final database = await ref.read(localDatabaseProvider.future);
+    if (database.isSyncScopeComplete(userId: userId, householdId: householdId)) {
+      final summary = await database.getTransactionsFeedSummary(
+        LocalTransactionsFeedQuery(userId: userId, householdId: householdId),
+      );
+      return [
+        for (final total in summary.currencyTypeTotals)
+          if (total.currency.isNotEmpty)
+            {
+              'currency': total.currency,
+              'expense_total_cents': total.expenseTotalCents,
+              'income_total_cents': total.incomeTotalCents,
+              'transaction_count': total.transactionCount,
+            },
+      ];
+    }
+  } catch (_) {
+    // Without a local database the server answers.
+  }
+  final response = await supabase.rpc(
+    'get_dashboard_currency_summaries_v1',
+    params: <String, dynamic>{
+      'p_user_id': userId,
+      'p_household_id': householdId,
+    },
+  );
+  return (response as List? ?? const []).cast<Map>();
+}
 
 final dashboardCurrencyTransactionCountsProvider =
     FutureProvider.autoDispose<Map<String, int>>((ref) async {
@@ -350,6 +384,7 @@ final dashboardCurrencyTransactionCountsProvider =
 
   try {
     final counts = await _fetchDashboardCurrencyTransactionCounts(
+      ref,
       userId: userId,
       householdId: activeHouseholdId,
       usePersonalScope: scope.activeAccountType == ActiveWalletType.personal,
@@ -371,11 +406,30 @@ final dashboardCurrencyTransactionCountsProvider =
   }
 });
 
-Future<Map<String, int>> _fetchDashboardCurrencyTransactionCounts({
+Future<Map<String, int>> _fetchDashboardCurrencyTransactionCounts(
+  Ref ref, {
   required String userId,
   required String? householdId,
   required bool usePersonalScope,
 }) async {
+  // A Space whose local copy is verified complete is counted on the device,
+  // with the meaning of the server read below: every row that is not
+  // deleted, recurring templates included. Transfers are another table.
+  try {
+    final database = await ref.read(localDatabaseProvider.future);
+    final isVerified = database.isSyncScopeComplete(
+      userId: userId,
+      householdId: householdId,
+    );
+    if (isVerified) {
+      return database.transactionCountsByCurrency(
+        scopeKey: localScopeKey(userId: userId, householdId: householdId),
+      );
+    }
+  } catch (_) {
+    // Without a local database the server answers.
+  }
+
   // This provider is opened with the currency selector rather than the Home
   // critical path. Preserve its existing PostgREST-capped row semantics: an
   // unordered capped sample cannot be grouped in a new RPC with a factual
