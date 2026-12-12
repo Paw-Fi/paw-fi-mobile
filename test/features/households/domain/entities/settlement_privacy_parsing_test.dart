@@ -3,7 +3,7 @@ import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 
 // Rows and groups exactly as the backend sends them for another member's
-// private transaction (supabase/migrations/20261211122000_settlement_privacy.sql).
+// private transaction (supabase/migrations/20261212122000_settlement_privacy.sql).
 Map<String, dynamic> _privateRow() => {
   'direction': 'you_owe',
   'expense_id': null,
