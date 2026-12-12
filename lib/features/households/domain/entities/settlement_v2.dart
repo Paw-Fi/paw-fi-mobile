@@ -150,6 +150,11 @@ class SettlementBreakdownRowV2 {
 
   bool get isSynthetic => kind != SettlementBreakdownKindV2.transaction;
 
+  /// A row of another member's private transaction. The server sends only the
+  /// caller's share and its day: no transaction id, description, category,
+  /// type or transaction total.
+  bool get isPrivate => !isSynthetic && expenseId == null;
+
   factory SettlementBreakdownRowV2.fromJson(Map<String, dynamic> json) {
     final totalAmountCents = _jsonInteger(
       json['total_amount_cents'],

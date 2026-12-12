@@ -105,8 +105,9 @@ String _householdExpensesCacheKey(
         HouseholdExpensesParams params, String userId) =>
     'households:expenses:v2:${params.householdId}:$userId:${params.limit}:${params.startDate?.toIso8601String() ?? '<none>'}:${params.endDate?.toIso8601String() ?? '<none>'}';
 
-String _householdSummaryCacheKey(HouseholdSummaryParams params) =>
-    'households:summary:v1:${params.householdId}:${params.currency}:${params.startDate}:${params.endDate}';
+String _householdSummaryCacheKey(
+        HouseholdSummaryParams params, String userId) =>
+    'households:summary:v2:${params.householdId}:$userId:${params.currency}:${params.startDate}:${params.endDate}';
 
 String _householdSettlementPaymentsCacheKey(
         String householdId, String userId) =>
@@ -991,10 +992,14 @@ final householdSummaryProvider =
     if (!isBackendHouseholdId(params.householdId)) {
       return null;
     }
+    // The summary includes the actor's own private rows: never share a
+    // device cache entry between accounts.
+    final userId = ref.watch(authProvider.select((user) => user.uid));
+    if (userId.isEmpty) return null;
 
     ref.watch(dashboardRefreshSignalProvider);
     final repository = ref.watch(householdRepositoryProvider);
-    final cacheKey = _householdSummaryCacheKey(params);
+    final cacheKey = _householdSummaryCacheKey(params, userId);
     final cached = await _readHouseholdCachedObject(
       cacheKey,
       HouseholdSummary.fromJson,
