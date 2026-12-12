@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:crypto/crypto.dart';
+import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -508,7 +509,9 @@ Future<void> _persistAiTransactions(
   AiInputCapture? capturedInput,
   String? captureDestinationKey,
   bool Function()? isCaptureActive,
+  AiInputPocket? pocket,
 }) async {
+  final pocketId = pocket?.id;
   if (transactions.isEmpty) return;
 
   final clientCreatedAtIso = DateTime.now().toUtc().toIso8601String();
@@ -971,6 +974,11 @@ Future<void> _persistAiTransactions(
             'customSplits': effectiveCustomSplits,
           // Income ownerType/privacyScope use backend defaults.
         };
+        // Explicit Pocket: saved with the expense in one transaction, or not
+        // at all. Income and recurring templates are never Pocket members.
+        final explicitPocketId = pocketId != null && !isIncome && !isRecurring
+            ? pocketId
+            : null;
 
         return _AiPreparedMutation(
           item: item,
@@ -979,6 +987,7 @@ Future<void> _persistAiTransactions(
           individualRequestBody: <String, dynamic>{
             'userId': userId,
             ...commonRequestBody,
+            if (explicitPocketId != null) 'pocketId': explicitPocketId,
             if (householdId != null && householdId.isNotEmpty)
               'householdId': householdId,
             if (householdId != null && householdId.isNotEmpty)
@@ -1029,6 +1038,11 @@ Future<void> _persistAiTransactions(
               'transaction': entryForLocalQueue.toJson(),
               'functionName': prepared.functionName,
               'requestBody': prepared.individualRequestBody,
+              // The selection behind an explicit Pocket, so a draft held for
+              // review reopens in the same context (fixed or chosen).
+              if (pocket != null &&
+                  prepared.individualRequestBody['pocketId'] != null)
+                'pocketSelection': pocket.toJson(),
               if (shouldDeferForReceiptUpload &&
                   !prepared.item.transaction.isIncome)
                 'localReceiptImagePath': durableReceiptImagePath,
@@ -1085,6 +1099,17 @@ Future<void> _persistAiTransactions(
       container,
       maxMutations: max(20, preparedMutations.length),
     );
+    return;
+  }
+
+  // The batch endpoint has no Pocket inclusion; keyed outbox saves do.
+  if (pocketId != null) {
+    if (queuedLocally) {
+      scheduleMobileOutboxDrain(
+        container,
+        maxMutations: max(20, preparedMutations.length),
+      );
+    }
     return;
   }
 
@@ -1629,6 +1654,7 @@ Future<void> handleAiCameraCapture(
   BuildContext context,
   WidgetRef ref, {
   AiInputTarget? inputTarget,
+  AiInputPocketContext? pocketContext,
   void Function(AiLogSuccess success)? onSuccess,
   bool isOnboarding = false,
 }) async {
@@ -1640,7 +1666,8 @@ Future<void> handleAiCameraCapture(
     final cameraRoute = MaterialPageRoute<AiCameraCaptureResult>(
       fullscreenDialog: true,
       builder: (_) => AiCameraCaptureView(
-        initialTarget: inputTarget ?? resolveDefaultAiInputTarget(ref),
+        initialTarget: inputTarget,
+        pocketContext: pocketContext,
       ),
     );
     final captured = await Navigator.of(
@@ -1678,6 +1705,7 @@ Future<void> handleAiLibraryCapture(
   BuildContext context,
   WidgetRef ref, {
   AiInputTarget? inputTarget,
+  AiInputPocketContext? pocketContext,
   void Function(AiLogSuccess success)? onSuccess,
 }) async {
   if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
@@ -1699,7 +1727,9 @@ Future<void> handleAiLibraryCapture(
       context,
       ref,
       imagePath: image.path,
-      inputTarget: inputTarget ?? resolveDefaultAiInputTarget(ref),
+      inputTarget:
+          inputTarget ??
+          resolveDefaultAiInputTarget(ref, pocketContext: pocketContext),
       onSuccess: onSuccess,
     );
   } catch (e) {
@@ -1721,6 +1751,7 @@ Future<void> handleAiAudioBytes(
   required Uint8List audioBytes,
   String contentType = 'audio/aac',
   AiInputTarget? inputTarget,
+  AiInputPocketContext? pocketContext,
   void Function(AiLogSuccess success)? onSuccess,
 }) async {
   if (!context.mounted) return;
@@ -1729,7 +1760,9 @@ Future<void> handleAiAudioBytes(
     ref,
     audioBytes: audioBytes,
     audioContentType: contentType,
-    inputTarget: inputTarget ?? resolveDefaultAiInputTarget(ref),
+    inputTarget:
+        inputTarget ??
+        resolveDefaultAiInputTarget(ref, pocketContext: pocketContext),
     onSuccess: onSuccess,
   );
 }
@@ -1883,6 +1916,7 @@ Future<void> handleAiFreeFormText(
   WidgetRef ref, {
   void Function(AiLogSuccess success)? onSuccess,
   bool isOnboarding = false,
+  AiInputPocketContext? pocketContext,
 }) async {
   if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
     return;
@@ -1904,6 +1938,7 @@ Future<void> handleAiFreeFormText(
       );
     },
     onExitTransition: (transition) => inputExit = transition,
+    pocketContext: pocketContext,
     onSubmitAudio: (audioBytes, contentType, target) async {
       if (!context.mounted || !consentOwner.isCurrentActor) return;
       await _processExpense(
@@ -1924,6 +1959,7 @@ Future<void> handleAiFileUpload(
   BuildContext context,
   WidgetRef ref, {
   void Function(AiLogSuccess success)? onSuccess,
+  AiInputPocketContext? pocketContext,
 }) async {
   if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
     return;
@@ -1981,7 +2017,10 @@ Future<void> handleAiFileUpload(
         context,
         ref,
         attachments: attachments,
-        inputTarget: resolveDefaultAiInputTarget(ref),
+        inputTarget: resolveDefaultAiInputTarget(
+          ref,
+          pocketContext: pocketContext,
+        ),
         onSuccess: onSuccess,
       );
     }
@@ -2002,6 +2041,7 @@ Future<void> handleAiFileOrGallery(
   BuildContext context,
   WidgetRef ref, {
   void Function(AiLogSuccess success)? onSuccess,
+  AiInputPocketContext? pocketContext,
 }) async {
   if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
     return;
@@ -2016,14 +2056,24 @@ Future<void> handleAiFileOrGallery(
         style: AlertActionStyle.primary,
         onPressed: () async {
           if (!context.mounted) return;
-          await handleAiFileUpload(context, ref, onSuccess: onSuccess);
+          await handleAiFileUpload(
+            context,
+            ref,
+            onSuccess: onSuccess,
+            pocketContext: pocketContext,
+          );
         },
       ),
       AlertAction(
         title: context.l10n.gallery,
         style: AlertActionStyle.primary,
         onPressed: () async {
-          await handleAiLibraryCapture(context, ref, onSuccess: onSuccess);
+          await handleAiLibraryCapture(
+            context,
+            ref,
+            onSuccess: onSuccess,
+            pocketContext: pocketContext,
+          );
         },
       ),
       AlertAction(
@@ -2196,18 +2246,7 @@ Future<void> resumePendingAiInputs(
     await _processExpense(
       context,
       ref,
-      inputTarget: AiInputTarget(
-        accountType:
-            aiInputTargetAccountTypeFromStorage(
-              target['accountType'] as String?,
-            ) ??
-            ActiveWalletType.personal,
-        householdId: target['householdId'] as String?,
-        isPortfolio: target['isPortfolio'] == true,
-        accountId: target['accountId'] as String?,
-        accountCurrency: target['accountCurrency'] as String?,
-        spaceLabel: target['spaceLabel'] as String?,
-      ),
+      inputTarget: AiInputTarget.fromCaptureJson(target),
       pendingCapture: capture,
       allowAttentionModal: interactive,
       isOnboarding: capture.payload['isOnboarding'] == true,
@@ -2219,6 +2258,43 @@ Future<void> resumePendingAiInputs(
       container.read(aiInputOpenRequestProvider.notifier).state = null;
     }
   }
+}
+
+/// The question as shown: destination conflicts use the app's localized copy
+/// with the same choices in the same order (wallet names are user data). Other questions are shown as the server phrased them.
+@foundation.visibleForTesting
+AiAnalysisQuestion localizedAiQuestion(
+  BuildContext context,
+  AiAnalysisQuestion question,
+) {
+  final conflict = question.destinationConflict;
+  if (conflict == null) return question;
+  final l10n = context.l10n;
+  final selected = conflict.selectedLabel ?? '';
+  final requested = conflict.requestedLabel ?? '';
+  final text = switch (conflict.kind) {
+    'wallet' => l10n.aiDestinationConflictWallet(selected, requested),
+    'currency' => l10n.aiDestinationConflictCurrency(
+      selected,
+      conflict.currency ?? '',
+    ),
+    _ => l10n.aiDestinationConflictUnavailable,
+  };
+  final labels = [
+    for (final choice in conflict.choices)
+      switch (choice.destination) {
+        null => l10n.cancel,
+        final destination when destination['walletId'] == null =>
+          conflict.kind == 'wallet' ? l10n.noWallet : l10n.aiSaveWithoutWallet,
+        _ => choice.label,
+      },
+  ];
+  if (labels.toSet().length != labels.length) return question;
+  return AiAnalysisQuestion(
+    question: text,
+    choices: labels,
+    destinationConflict: conflict,
+  );
 }
 
 Future<void> _processExpense(
@@ -2595,6 +2671,8 @@ Future<void> _processExpense(
         'language': languageTag,
         'typeHint': 'mixed',
         'accountId': inputTarget.accountId,
+        if (inputTarget.destinationPolicy != null)
+          'destinationPolicy': inputTarget.destinationPolicy,
         if (!preview.isActive)
           'captureContext': {
             'version': 1,
@@ -2675,16 +2753,7 @@ Future<void> _processExpense(
       capture ??= await captureRepository!.capture(
         userId: user.uid,
         body: analysisRequestBody,
-        target: {
-          'accountType': aiInputTargetAccountTypeToStorage(
-            inputTarget.accountType,
-          ),
-          'householdId': householdId,
-          'isPortfolio': isPortfolio,
-          'accountId': inputTarget.accountId,
-          'accountCurrency': inputTarget.accountCurrency,
-          'spaceLabel': inputTarget.spaceLabel,
-        },
+        target: inputTarget.toCaptureJson(),
         preferredTimezone: preferredTimezone,
         capturedAt: capturedAt,
         isOnboarding: isOnboarding,
@@ -2780,13 +2849,7 @@ Future<void> _processExpense(
           if (!ownsCapture()) throw StateError('AI capture owner changed');
           capture = await captureRepository!.checkpoint(capture!, {
             'answers': answers,
-            'question': question == null
-                ? null
-                : {
-                    'question': question.question,
-                    'choices': question.choices,
-                    'allowCustomResponse': true,
-                  },
+            'question': question?.toJson(),
             'clockIssue': clockIssue?.toJson(),
           });
         },
@@ -2822,17 +2885,35 @@ Future<void> _processExpense(
           if (!isOnboarding && !allowAttentionModal) return null;
           if (inputExit != null) await inputExit;
           if (!context.mounted || !isActive() || !canPresent()) return null;
-          final result = await showAiCorrectionSheet(context, question);
+          final display = localizedAiQuestion(context, question);
+          final result = await showAiCorrectionSheet(context, display);
           if (!ownsCapture()) return null;
-          if (result?.isCancelled == true && capture != null) {
+          var answer = result?.answer;
+          var cancelled = result?.isCancelled == true;
+          // A destination conflict choice maps back to the server's choice by
+          // position; its "Cancel" cancels the capture like the sheet's own.
+          final conflict = question.destinationConflict;
+          if (conflict != null && answer != null) {
+            final index = display.choices.indexOf(answer.trim());
+            if (index >= 0) {
+              final choice = conflict.choices[index];
+              if (choice.destination == null) {
+                cancelled = true;
+                answer = null;
+              } else {
+                answer = choice.label;
+              }
+            }
+          }
+          if (cancelled && capture != null) {
             await captureRepository!.cancel(capture!);
             await executionOwner?.revoke();
             executionOutcome = AiExecutionOutcome.cancelled;
           }
-          if (result?.answer != null && canPresent()) {
+          if (answer != null && canPresent()) {
             await acquireExecution(resumeProcessing: true);
           }
-          return result?.answer;
+          return answer;
         },
         onError: (error, stackTrace) => logAiCaptureStage(
           diagnosticStage,
@@ -3293,6 +3374,13 @@ Future<void> _processExpense(
                 accountCurrency: destination == null
                     ? inputTarget.accountCurrency
                     : destination.accountCurrency,
+                // A selected Pocket fixes the Space, so every destination of
+                // this capture is the Pocket's Space.
+                pocket:
+                    (destination?.householdId ?? householdId) ==
+                        inputTarget.householdId
+                    ? inputTarget.pocket
+                    : null,
                 autoSplitContext: destination == null
                     ? defaultAutoSplitContext
                     : resolvedSplitContexts[destination.householdId],
@@ -3353,10 +3441,14 @@ Future<void> _processExpense(
               parsed.every((item) => !resolveAiIsRecurring(item.raw))) {
             executionOwner!.presentWhenAllowed(() {
               if (!canPresent() || !ownsCapture()) return;
+              final selectedPocket = inputTarget.pocket;
               showAiTransactionReceipt(
                 context,
                 actorId: user.uid,
                 anchor: null,
+                pocket: selectedPocket == null
+                    ? null
+                    : (id: selectedPocket.id, name: selectedPocket.name),
                 items: [
                   for (final item in parsed)
                     (
@@ -3556,7 +3648,11 @@ bool shouldShowHomeFab(
 }
 
 class HomeAiExpandableFab extends ConsumerStatefulWidget {
-  const HomeAiExpandableFab({super.key});
+  const HomeAiExpandableFab({super.key, this.pocketContext});
+
+  /// Logging from a Pocket: every entry saves into the Pocket's Space and
+  /// adds eligible expenses to the Pocket.
+  final AiInputPocketContext? pocketContext;
 
   @override
   ConsumerState<HomeAiExpandableFab> createState() =>
@@ -3630,17 +3726,30 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
         date: effectiveToday(preferredTimezone: contact?.preferredTimezone),
         description: null,
       ),
+      pocketContext: widget.pocketContext,
     );
   }
 
   Future<void> _handleEntryAction(HomeAiEntryAction action) async {
     switch (action) {
       case HomeAiEntryAction.textAudio:
-        await handleAiFreeFormText(context, ref);
+        await handleAiFreeFormText(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
       case HomeAiEntryAction.camera:
-        await handleAiCameraCapture(context, ref);
+        await handleAiCameraCapture(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
       case HomeAiEntryAction.files:
-        await handleAiFileOrGallery(context, ref);
+        await handleAiFileOrGallery(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
       case HomeAiEntryAction.manual:
         await _openManualEntrySheet();
     }
@@ -3655,17 +3764,29 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
       case AiHoldQuickAction.camera:
         await _playQuickActionDualNudge();
         if (!mounted) return;
-        await handleAiCameraCapture(context, ref);
+        await handleAiCameraCapture(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
         return;
       case AiHoldQuickAction.photoLibrary:
         await _playQuickActionDualNudge();
         if (!mounted) return;
-        await handleAiLibraryCapture(context, ref);
+        await handleAiLibraryCapture(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
         return;
       case AiHoldQuickAction.textInputDrawer:
         await _playQuickActionDualNudge();
         if (!mounted) return;
-        await handleAiFreeFormText(context, ref);
+        await handleAiFreeFormText(
+          context,
+          ref,
+          pocketContext: widget.pocketContext,
+        );
         return;
       case AiHoldQuickAction.manualEntry:
         await _playQuickActionDualNudge();
@@ -3922,6 +4043,7 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
         ref,
         audioBytes: bytes,
         contentType: 'audio/aac',
+        pocketContext: widget.pocketContext,
       );
     } catch (error) {
       if (mounted) {

@@ -298,7 +298,7 @@ void main() {
   });
 
   group('selectPocketCandidateExpenses', () {
-    test('offers only eligible non-members in an accepted currency', () {
+    test('offers eligible non-members in any currency (manual adds convert)', () {
       final candidates = selectPocketCandidateExpenses(
         rows: [
           expense('member'),
@@ -318,7 +318,10 @@ void main() {
         ]),
         excludedIds: const {'listed'},
       );
-      expect(candidates.map((row) => row.id), ['travel']);
+      expect(
+        candidates.map((row) => row.id),
+        unorderedEquals(['travel', 'eur']),
+      );
     });
 
     test('all-currency Pockets offer every currency', () {

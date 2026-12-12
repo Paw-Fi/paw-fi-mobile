@@ -59,6 +59,61 @@ typedef DashboardTransactionsPeriod = ({
   String? householdId,
 });
 
+extension DashboardTransactionsRouteExtra on DashboardTransactionsPeriod {
+  Map<String, String?> toRouteExtra() => {
+    'start': start.toIso8601String(),
+    'end': end.toIso8601String(),
+    'householdId': householdId,
+  };
+}
+
+DashboardTransactionsPeriod? _dashboardTransactionsPeriodFromExtra(
+  Object? extra,
+) {
+  if (extra is DashboardTransactionsPeriod) return extra;
+  if (extra case {
+    'start': final String startValue,
+    'end': final String endValue,
+    'householdId': final String? householdId,
+  }) {
+    final start = DateTime.tryParse(startValue);
+    final end = DateTime.tryParse(endValue);
+    if (start != null && end != null && !end.isBefore(start)) {
+      return (start: start, end: end, householdId: householdId);
+    }
+  }
+  return null;
+}
+
+GoRoute dashboardTransactionsRoute() => GoRoute(
+  path: '/dashboard/transactions',
+  name: dashboardTransactionsRouteName,
+  redirect: (context, state) =>
+      _dashboardTransactionsPeriodFromExtra(state.extra) == null
+      ? '/dashboard'
+      : null,
+  builder: (context, state) {
+    final period = _dashboardTransactionsPeriodFromExtra(state.extra);
+    if (period == null) {
+      // Restored imperative matches can reach the builder without a redirect.
+      if (ModalRoute.isCurrentOf(context) == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted && ModalRoute.isCurrentOf(context) == true) {
+            context.go('/dashboard');
+          }
+        });
+      }
+      return const SizedBox.shrink();
+    }
+    return TransactionsPage(
+      householdId: period.householdId,
+      enableDateFilter: true,
+      initialStartDate: period.start,
+      initialEndDate: period.end,
+    );
+  },
+);
+
 @riverpod
 GoRouter router(RouterRef ref) {
   ref.keepAlive();
@@ -98,21 +153,7 @@ GoRouter router(RouterRef ref) {
         path: '/dashboard',
         builder: (context, state) => const MainShell(),
       ),
-      GoRoute(
-        path: '/dashboard/transactions',
-        name: dashboardTransactionsRouteName,
-        redirect: (context, state) =>
-            state.extra is DashboardTransactionsPeriod ? null : '/dashboard',
-        builder: (context, state) {
-          final period = state.extra as DashboardTransactionsPeriod;
-          return TransactionsPage(
-            householdId: period.householdId,
-            enableDateFilter: true,
-            initialStartDate: period.start,
-            initialEndDate: period.end,
-          );
-        },
-      ),
+      dashboardTransactionsRoute(),
       GoRoute(
         path: '/currency-rates',
         builder: (context, state) => const PlusFeatureGuard(

@@ -120,15 +120,28 @@ void main() {
   });
 
   test(
-    'only Pockets whose currency policy accepts the expense are offered',
+    'every Pocket of the cycle is offered; manual adds convert any currency',
     () {
       final offered = assignablePocketsFor(
         stateWith(const []),
         expense(),
       ).map((pocket) => pocket.id);
-      expect(offered, ['Groceries', 'Fun', 'Travel']);
+      expect(offered, ['Groceries', 'Fun', 'Travel', 'Rent']);
     },
   );
+
+  test('adding a USD expense to a EUR-only Pocket includes it explicitly', () {
+    final state = stateWith(const []);
+    expect(
+      transactionPocketMembershipChanges(
+        state: state,
+        pockets: [rentEur],
+        expense: expense(),
+        selectedPocketIds: {'r'},
+      ),
+      {'r': PocketAssignmentState.include},
+    );
+  });
 
   testWidgets('hidden without loading Pockets while decisions are inactive', (
     tester,

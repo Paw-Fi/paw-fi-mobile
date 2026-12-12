@@ -134,13 +134,34 @@ void main() {
   });
 
   group('currency policy', () {
-    test('base Pockets ignore other currencies, even when included', () {
+    test('base Pockets do not auto-add other currencies', () {
       expect(member(currency: 'EUR'), isNull);
+    });
+
+    test('an explicit inclusion counts in any currency', () {
       expect(
         member(
           currency: 'EUR',
           category: 'travel',
           assignments: [decision(PocketAssignmentState.include)],
+        ),
+        PocketMembership.manual,
+      );
+      expect(
+        member(
+          currency: 'EUR',
+          assignments: [decision(PocketAssignmentState.include)],
+        ),
+        PocketMembership.manual,
+        reason: 'a matching category in another currency is still manual',
+      );
+    });
+
+    test('an explicit exclusion still wins in any currency', () {
+      expect(
+        member(
+          currency: 'EUR',
+          assignments: [decision(PocketAssignmentState.exclude)],
         ),
         isNull,
       );
@@ -255,10 +276,19 @@ void main() {
         PocketFeatures.fromJson(capable.toJson()).canAssignTransactions,
         isTrue,
       );
+      // This client implements capability 2 (membership policies).
+      expect(
+        PocketFeatures.fromJson({
+          'transaction_assignments': true,
+          'members_capable': true,
+          'required_client_capability': 2,
+        }).canAssignTransactions,
+        isTrue,
+      );
       final future = PocketFeatures.fromJson({
         'transaction_assignments': true,
         'members_capable': true,
-        'required_client_capability': 2,
+        'required_client_capability': 3,
       });
       expect(
         future.canAssignTransactions,

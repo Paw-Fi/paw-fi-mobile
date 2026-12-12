@@ -7,9 +7,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 extension PocketsV2L10nX on AppLocalizations {
   String get pocketCategoriesOptionalHint =>
       'Tap to choose categories (optional)';
-  String get pocketIncludeOtherCurrencies => 'Include other currencies';
-  String pocketIncludeOtherCurrenciesHint(String currency) =>
-      'Converted to $currency at the rate of each expense date.';
+  String get pocketAutoAddOtherCurrencies => 'Auto-add other currencies';
+  String pocketAutoAddOtherCurrenciesHint(String currency) =>
+      'Category matches in other currencies are added automatically, '
+      'converted to $currency at each expense date\'s rate. Expenses you '
+      'add yourself count in any currency.';
   String get pocketFeatureNotActiveError =>
       "This option isn't available for this Space yet.";
   String get pocketClientUpgradeRequiredError =>
@@ -31,6 +33,49 @@ extension PocketsV2L10nX on AppLocalizations {
   String get pocketAddToPocket => 'Add to a Pocket';
   String pocketAddedToPocket(String pocket) => 'Added to $pocket';
   String get transactionPocketsNone => 'None';
+  String pocketSaveRejectedMessage(String? code) => switch (code) {
+    'POCKET_FEATURE_NOT_ACTIVE' =>
+      "Not saved yet: Pockets aren't available in this Space right now.",
+    'POCKET_CLIENT_UPGRADE_REQUIRED' =>
+      'Not saved yet: everyone in this Space needs the latest Moneko version.',
+    'POCKET_NOT_FOUND' =>
+      "Not saved yet: this Pocket doesn't exist for the expense's date.",
+    'POCKET_INELIGIBLE' =>
+      "Not saved yet: this transaction can't be added to a Pocket.",
+    _ => "Not saved yet: the expense couldn't be added to the Pocket.",
+  };
+  String get pocketSaveReviewTitle => 'Not saved yet';
+  String pocketSaveReviewMessage(String? code) => switch (code) {
+    'POCKET_FEATURE_NOT_ACTIVE' =>
+      "Adding expenses to a Pocket isn't available in this Space right now. Save it without a Pocket, or try again later.",
+    'POCKET_CLIENT_UPGRADE_REQUIRED' =>
+      'Everyone in this Space needs the latest Moneko version to add expenses to a Pocket. Save it without a Pocket, or try again later.',
+    'POCKET_NOT_FOUND' =>
+      "This Pocket doesn't exist for the expense's date. Change the date or the Pocket, then save.",
+    'POCKET_INELIGIBLE' =>
+      "This transaction can't be added to a Pocket. Save it without a Pocket.",
+    _ =>
+      "The expense couldn't be added to the Pocket. Change the Pocket, or save it without one.",
+  };
+  String get pocketSaveReviewFix => 'Fix';
+  String get pocketSaveReviewDiscard => 'Discard';
+  String get pocketSaveReviewStale =>
+      'This expense was already changed. Open it again to review it.';
+  String get aiPocketOptional => 'Pocket (optional)';
+  String get pocketExplicitOnlyHint =>
+      'Counts only in the Pockets you choose here.';
+  String get pocketTrackAutomatically => 'Track automatically';
+  String get transactionPocketLabel => 'Pocket';
+  String get aiNoPockets => 'No Pockets';
+  String aiPocketChipSemantics(String pocket) => 'Pocket: $pocket';
+  String get aiPocketNone => 'No Pocket';
+  String aiDestinationConflictWallet(String selected, String requested) =>
+      'You selected $selected, but your input mentions $requested. Which wallet should this use?';
+  String aiDestinationConflictCurrency(String wallet, String currency) =>
+      "$wallet can't hold $currency. Save without a wallet?";
+  String get aiDestinationConflictUnavailable =>
+      'The selected wallet is no longer available. Save without a wallet?';
+  String get aiSaveWithoutWallet => 'Save without a wallet';
   String get transactionPocketsUnavailable => 'No Pockets for this currency';
 }
 

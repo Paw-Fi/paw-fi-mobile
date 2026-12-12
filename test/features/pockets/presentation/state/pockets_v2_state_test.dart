@@ -76,8 +76,10 @@ void main() {
         decision('a', PocketAssignmentState.include, pending: true),
         decision('c', PocketAssignmentState.exclude, pending: true),
       ]);
+      // With an inclusion the server value (groceries 40.00 - refund 15.00)
+      // is the base and only pending decisions change it.
       final spent = resolveV2PocketSpend(
-        envelopeRow: baseRow,
+        envelopeRow: {...baseRow, 'spent_cents': 2500},
         categories: {'groceries'},
         nativeExpenses: rows,
         pendingLocalExpenseIds: const {},
@@ -86,6 +88,25 @@ void main() {
         rates: const {},
       );
       expect(spent, 4000 + 2500);
+    });
+
+    test('a foreign inclusion in a base Pocket adds its estimate, never an '
+        'invented value', () {
+      final index = PocketAssignmentIndex.from([
+        decision('d', PocketAssignmentState.include, pending: true),
+      ]);
+      int spentWith(Map<String, double> rates) => resolveV2PocketSpend(
+        envelopeRow: {...baseRow, 'spent_cents': 2500},
+        categories: {'groceries'},
+        nativeExpenses: rows,
+        pendingLocalExpenseIds: const {},
+        assignments: index,
+        serverAssignments: PocketAssignmentIndex.empty,
+        rates: rates,
+      );
+      // EUR 70.00 at 1 / 0.8 = USD 87.50.
+      expect(spentWith(const {'USD': 1.0, 'EUR': 0.8}), 2500 + 8750);
+      expect(spentWith(const {}), 2500, reason: 'no rate, no estimate');
     });
 
     test('server forecasts count by category in base Pockets', () {

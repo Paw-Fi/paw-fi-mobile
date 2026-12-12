@@ -195,7 +195,7 @@ void main() {
     tester,
   ) async {
     final notifier = await pumpSheet(tester, features: PocketFeatures.none);
-    expect(find.text(l10n.pocketIncludeOtherCurrencies), findsNothing);
+    expect(find.text(l10n.pocketAutoAddOtherCurrencies), findsNothing);
     expect(find.text(l10n.tapToSelectCategories), findsOneWidget);
 
     await enterNameAndAmount(tester);
@@ -229,7 +229,7 @@ void main() {
   ) async {
     final notifier = await pumpSheet(tester, features: allFeatures);
     await tester.ensureVisible(find.byType(PocketCurrencyTrackingSwitch));
-    await tester.tap(find.text(l10n.pocketIncludeOtherCurrencies));
+    await tester.tap(find.text(l10n.pocketAutoAddOtherCurrencies));
     await tester.pumpAndSettle();
     await enterNameAndAmount(tester);
     await confirm(tester);

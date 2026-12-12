@@ -72,7 +72,11 @@ final expenseActivityProvider = StreamProvider.autoDispose
               final complete =
                   row.capture.status == localMutationStatusSynced &&
                   row.pending == 0;
-              final status = complete
+              // A save held for review (its Pocket refused it) needs the
+              // user, before and after the other items finish.
+              final status = row.held > 0
+                  ? ExpenseActivityStatus.review
+                  : complete
                   ? (row.failed > 0
                         ? ExpenseActivityStatus.rejected
                         : ExpenseActivityStatus.added)

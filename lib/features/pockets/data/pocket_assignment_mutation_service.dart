@@ -57,6 +57,92 @@ Map<String, dynamic> buildPocketAssignmentPayload({
   };
 }
 
+/// One durable slot per (user, transaction) for restoring automatic tracking
+/// of an expense saved with an explicit Pocket.
+String pocketPolicyOutboxId({
+  required String userId,
+  required String expenseRef,
+}) => 'pocket-policy:$userId:$expenseRef';
+
+/// Queued "track automatically again" change for an explicit-only expense.
+/// Its explicit decisions stay; only automatic category matching returns.
+Map<String, dynamic> buildPocketPolicyRestorePayload({
+  required String userId,
+  required String expenseId,
+  String? clientSaveKey,
+  required int localRevision,
+}) {
+  final slot = pocketPolicyOutboxId(userId: userId, expenseRef: expenseId);
+  return {
+    'userId': userId,
+    'expenseId': expenseId,
+    if (clientSaveKey != null && clientSaveKey.trim().isNotEmpty)
+      'clientSaveKey': clientSaveKey.trim(),
+    'membershipPolicy': 'automatic',
+    'localRevision': localRevision,
+    'requestMutationId': '$slot:$localRevision',
+  };
+}
+
+/// Pending membership policies for [userId], oldest first: a queued keyed
+/// expense save with a Pocket is explicit-only from the moment it is queued;
+/// a queued restore makes an expense automatic again. A save held for review
+/// (its Pocket could not accept it) stays explicit-only but has no pending
+/// inclusion: it counts in no Pocket until corrected.
+List<PocketMembershipPolicy> pendingPocketPoliciesFromOutbox(
+  Iterable<LocalMutationOutboxData> mutations, {
+  required String userId,
+}) {
+  final result = <PocketMembershipPolicy>[];
+  for (final mutation in mutations) {
+    final isCreate =
+        mutation.entityType == 'transaction' && mutation.operation == 'create';
+    if (!_pendingStatuses.contains(mutation.status) &&
+        !(isCreate && mutation.status == localMutationStatusNeedsReview)) {
+      continue;
+    }
+    final payload = _decode(mutation.payloadJson);
+    if (isCreate) {
+      final body = payload['requestBody'];
+      if (payload['functionName'] != 'save-expense' ||
+          body is! Map ||
+          body['userId'] != userId ||
+          (body['pocketId']?.toString().trim() ?? '').isEmpty) {
+        continue;
+      }
+      final household = body['householdId']?.toString().trim();
+      result.add(
+        PocketMembershipPolicy(
+          expenseId: mutation.entityId,
+          isExplicitOnly: true,
+          isPending: true,
+          isHeld: mutation.status == localMutationStatusNeedsReview,
+          date: DateTime.tryParse(body['date']?.toString() ?? ''),
+          householdId: household == null || household.isEmpty
+              ? null
+              : household,
+        ),
+      );
+      continue;
+    }
+    if (mutation.operation != pocketAssignmentOperation ||
+        payload['userId'] != userId ||
+        payload['membershipPolicy'] != 'automatic') {
+      continue;
+    }
+    final expenseId = payload['expenseId']?.toString();
+    if (expenseId == null || expenseId.isEmpty) continue;
+    result.add(
+      PocketMembershipPolicy(
+        expenseId: expenseId,
+        isExplicitOnly: false,
+        isPending: true,
+      ),
+    );
+  }
+  return result;
+}
+
 /// Pending local decisions for [userId], oldest first, as assignments that
 /// override confirmed server rows.
 List<PocketAssignment> pendingPocketAssignmentsFromOutbox(
@@ -65,10 +151,14 @@ List<PocketAssignment> pendingPocketAssignmentsFromOutbox(
 }) {
   final result = <PocketAssignment>[];
   for (final mutation in mutations) {
-    if (mutation.operation != pocketAssignmentOperation ||
-        !_pendingStatuses.contains(mutation.status)) {
+    if (!_pendingStatuses.contains(mutation.status)) continue;
+    if (mutation.entityType == 'transaction' &&
+        mutation.operation == 'create') {
+      final pending = _pendingCreateInclusion(mutation, userId: userId);
+      if (pending != null) result.add(pending);
       continue;
     }
+    if (mutation.operation != pocketAssignmentOperation) continue;
     final payload = _decode(mutation.payloadJson);
     if (payload['userId'] != userId) continue;
     final state = parsePocketAssignmentState(payload['state']);
@@ -113,10 +203,10 @@ Future<void> dispatchPocketAssignmentRequest(
   final requestMutationId = payload['requestMutationId']?.toString();
   final pocketId = payload['pocketId']?.toString();
   final state = parsePocketAssignmentState(payload['state']);
+  final restoresAutomatic = payload['membershipPolicy'] == 'automatic';
   if (userId == null ||
       requestMutationId == null ||
-      pocketId == null ||
-      state == null) {
+      (!restoresAutomatic && (pocketId == null || state == null))) {
     throw const NonRetryableLocalMutationException(
       'POCKET_ASSIGNMENT_INVALID_PAYLOAD',
     );
@@ -128,8 +218,12 @@ Future<void> dispatchPocketAssignmentRequest(
       'clientSaveKey': clientSaveKey
     else
       'expenseId': expenseId,
-    'pocketId': pocketId,
-    'state': state.name,
+    if (restoresAutomatic)
+      'membershipPolicy': 'automatic'
+    else ...{
+      'pocketId': pocketId,
+      'state': state!.name,
+    },
   };
   final Object? response;
   try {
@@ -156,6 +250,25 @@ Future<void> dispatchPocketAssignmentRequest(
     throw const DeferredLocalMutationException();
   }
   throw NonRetryableLocalMutationException('POCKET_ASSIGNMENT_$code');
+}
+
+/// The explicit inclusion requested by a queued keyed expense create.
+PocketAssignment? _pendingCreateInclusion(
+  LocalMutationOutboxData mutation, {
+  required String userId,
+}) {
+  final payload = _decode(mutation.payloadJson);
+  if (payload['functionName'] != 'save-expense') return null;
+  final body = payload['requestBody'];
+  if (body is! Map || body['userId'] != userId) return null;
+  final pocketId = body['pocketId']?.toString().trim();
+  if (pocketId == null || pocketId.isEmpty) return null;
+  return PocketAssignment(
+    expenseId: mutation.entityId,
+    pocketId: pocketId,
+    state: PocketAssignmentState.include,
+    isPending: true,
+  );
 }
 
 Map<String, dynamic> _decode(String payloadJson) {
