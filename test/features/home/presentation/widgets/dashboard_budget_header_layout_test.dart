@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:moneko/core/app/router.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/pages/transactions_page.dart';
 import 'package:moneko/features/home/presentation/state/budget_companion_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection.dart';
@@ -145,19 +147,28 @@ void main() {
     );
     addTearDown(container.dispose);
     DashboardTransactionsPeriod? openedPeriod;
+    final transactionsRoute = dashboardTransactionsRoute();
     final router = GoRouter(
+      initialLocation: '/dashboard',
       routes: [
         GoRoute(
-          path: '/',
+          path: '/dashboard',
           builder: (_, _) => const Scaffold(
             body: SingleChildScrollView(child: LazyDashboardBudgetHeader()),
           ),
         ),
         GoRoute(
-          path: '/transactions',
-          name: dashboardTransactionsRouteName,
-          builder: (_, state) {
-            openedPeriod = state.extra as DashboardTransactionsPeriod;
+          path: transactionsRoute.path,
+          name: transactionsRoute.name,
+          redirect: transactionsRoute.redirect,
+          builder: (context, state) {
+            final page = transactionsRoute.builder!(context, state);
+            if (page is! TransactionsPage) return page;
+            openedPeriod = (
+              start: page.initialStartDate!,
+              end: page.initialEndDate!,
+              householdId: page.householdId,
+            );
             return const Scaffold();
           },
         ),
@@ -169,6 +180,7 @@ void main() {
         container: container,
         child: MaterialApp.router(
           routerConfig: router,
+          restorationScopeId: 'dashboard-budget-header',
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
         ),
@@ -180,8 +192,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(openedPeriod, period);
     expect(container.read(mainShellTabIndexProvider), 0);
+
+    openedPeriod = null;
+    await tester.restartAndRestore();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(openedPeriod, period);
+
     router.pop();
     await tester.pumpAndSettle();
+
+    // Older versions pushed an in-memory record that GoRouter restored as null.
+    unawaited(
+      router.pushNamed<void>(dashboardTransactionsRouteName, extra: period),
+    );
+    await tester.pumpAndSettle();
+    expect(openedPeriod, period);
+    openedPeriod = null;
+    await tester.restartAndRestore();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(openedPeriod, isNull);
+    expect(router.routerDelegate.currentConfiguration.uri.path, '/dashboard');
+    expect(router.canPop(), isFalse);
+
     await tester.ensureVisible(find.text('Budget'));
     await tester.tap(find.text('Budget'));
     expect(container.read(mainShellTabIndexProvider), 2);

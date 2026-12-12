@@ -86,7 +86,7 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
                 start: start,
                 end: end,
                 householdId: request?.query.householdId,
-              ),
+              ).toRouteExtra(),
             ),
       onBudgetSummaryTap: month == null
           ? null
