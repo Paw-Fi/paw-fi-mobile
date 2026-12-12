@@ -54,6 +54,42 @@ void main() {
     );
   });
 
+  test('only the owner can remove members', () {
+    expect(
+      canRemoveHouseholdMember(
+        currentUserRole: HouseholdRole.owner,
+        currentUserId: 'owner',
+        member: _member('member', HouseholdRole.member),
+      ),
+      isTrue,
+    );
+    expect(
+      canRemoveHouseholdMember(
+        currentUserRole: HouseholdRole.owner,
+        currentUserId: 'owner',
+        member: _member('admin', HouseholdRole.admin),
+      ),
+      isTrue,
+    );
+    // The database refuses an admin's delete without an error.
+    expect(
+      canRemoveHouseholdMember(
+        currentUserRole: HouseholdRole.admin,
+        currentUserId: 'admin',
+        member: _member('member', HouseholdRole.member),
+      ),
+      isFalse,
+    );
+    expect(
+      canRemoveHouseholdMember(
+        currentUserRole: HouseholdRole.owner,
+        currentUserId: 'owner',
+        member: _member('owner', HouseholdRole.owner),
+      ),
+      isFalse,
+    );
+  });
+
   test('an invite can be revoked by an admin or the original inviter', () {
     final invite = _invite(inviterId: 'inviter');
 

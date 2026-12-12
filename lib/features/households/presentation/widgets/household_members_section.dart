@@ -13,6 +13,7 @@ import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/utils/invite_link_utils.dart';
 import 'package:moneko/features/households/presentation/utils/household_ui_utils.dart';
+import 'package:moneko/features/households/presentation/utils/household_member_permissions.dart';
 import 'household_invite_composer.dart';
 import 'household_invite_qr_sheet.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
@@ -204,6 +205,11 @@ class _HouseholdMembersSectionState
                       member.role == HouseholdRole.member));
 
           final isActionable = canModifyThisUser && !isMe;
+          final canRemoveThisUser = canRemoveHouseholdMember(
+            currentUserRole: currentUserRole,
+            member: member,
+            currentUserId: currentUserId,
+          );
 
           return _buildSettingsTile(
             context: context,
@@ -262,7 +268,10 @@ class _HouseholdMembersSectionState
                 ],
               ],
             ),
-            onTap: isActionable ? () => _showMemberActionSheet(member) : null,
+            onTap: isActionable
+                ? () => _showMemberActionSheet(member,
+                    canRemove: canRemoveThisUser)
+                : null,
           );
         }),
         ...pendingInvites.map((invite) {
@@ -572,7 +581,8 @@ class _HouseholdMembersSectionState
 
   // --- Actions ---
 
-  void _showMemberActionSheet(HouseholdMember member) {
+  void _showMemberActionSheet(HouseholdMember member,
+      {required bool canRemove}) {
     showCupertinoModalPopup(
       context: context,
       builder: (ctx) => CupertinoActionSheet(
@@ -594,14 +604,15 @@ class _HouseholdMembersSectionState
               },
               child: Text(context.l10n.makeMember),
             ),
-          CupertinoActionSheetAction(
-            isDestructiveAction: true,
-            onPressed: () {
-              Navigator.pop(ctx);
-              _confirmRemoveMember(member);
-            },
-            child: Text(context.l10n.remove),
-          ),
+          if (canRemove)
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () {
+                Navigator.pop(ctx);
+                _confirmRemoveMember(member);
+              },
+              child: Text(context.l10n.remove),
+            ),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(ctx),
@@ -651,8 +662,13 @@ class _HouseholdMembersSectionState
         }
       } catch (e) {
         if (mounted) {
-          // ignore: use_build_context_synchronously
-          AppToast.error(context, '${context.l10n.failedToRemoveMember}: $e');
+          AppToast.error(
+            // ignore: use_build_context_synchronously
+            context,
+            e is HouseholdMemberNotRemovedException
+                ? context.l10n.failedToRemoveMember
+                : '${context.l10n.failedToRemoveMember}: $e',
+          );
         }
       }
     }

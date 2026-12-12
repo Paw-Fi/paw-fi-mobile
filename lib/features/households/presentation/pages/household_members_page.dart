@@ -90,6 +90,12 @@ class HouseholdMembersPage extends ConsumerWidget {
                   member: member,
                   householdId: householdId,
                   canManage: canManageThisMember,
+                  canRemove: currentUserRole != null &&
+                      canRemoveHouseholdMember(
+                        currentUserRole: currentUserRole,
+                        member: member,
+                        currentUserId: currentUserId,
+                      ),
                   onRemove: () => _confirmRemoveMember(context, ref, member),
                   onUpdateRole: (role) =>
                       _updateMemberRole(context, ref, member, role),
@@ -148,9 +154,20 @@ class HouseholdMembersPage extends ConsumerWidget {
       isDestructive: true,
     );
     if (confirmed?.confirmed == true) {
-      await ref
-          .read(householdMembersProvider(householdId).notifier)
-          .removeMember(member.id);
+      try {
+        await ref
+            .read(householdMembersProvider(householdId).notifier)
+            .removeMember(member.id);
+      } catch (e) {
+        if (context.mounted) {
+          AppToast.error(
+            context,
+            e is HouseholdMemberNotRemovedException
+                ? context.l10n.failedToRemoveMember
+                : '${context.l10n.failedToRemoveMember}: $e',
+          );
+        }
+      }
     }
   }
 
@@ -171,6 +188,7 @@ class _MemberCard extends StatelessWidget {
   final HouseholdMember member;
   final String householdId;
   final bool canManage;
+  final bool canRemove;
   final VoidCallback onRemove;
   final Function(HouseholdRole) onUpdateRole;
 
@@ -178,6 +196,7 @@ class _MemberCard extends StatelessWidget {
     required this.member,
     required this.householdId,
     required this.canManage,
+    required this.canRemove,
     required this.onRemove,
     required this.onUpdateRole,
   });
@@ -271,22 +290,23 @@ class _MemberCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                  PopupMenuItem(
-                    value: 'remove',
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.remove_circle_outline,
-                          color: colorScheme.destructive,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          context.l10n.remove,
-                          style: TextStyle(color: colorScheme.destructive),
-                        ),
-                      ],
+                  if (canRemove)
+                    PopupMenuItem(
+                      value: 'remove',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.remove_circle_outline,
+                            color: colorScheme.destructive,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            context.l10n.remove,
+                            style: TextStyle(color: colorScheme.destructive),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
                 ],
               ),
           ],

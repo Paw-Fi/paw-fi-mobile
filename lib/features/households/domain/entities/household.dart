@@ -336,6 +336,12 @@ class HouseholdMember {
   int get hashCode => id.hashCode;
 }
 
+/// A member removal that removed nothing. Row-level security answers a
+/// refused delete with no rows instead of an error.
+class HouseholdMemberNotRemovedException implements Exception {
+  const HouseholdMemberNotRemovedException();
+}
+
 /// Invite status enum
 enum InviteStatus {
   pending,

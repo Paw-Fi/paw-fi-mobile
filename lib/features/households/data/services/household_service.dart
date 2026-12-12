@@ -187,7 +187,12 @@ class HouseholdService {
   }
 
   Future<void> removeMember(String memberId) async {
-    await _supabase.from('household_members').delete().eq('id', memberId);
+    final removed = await _supabase
+        .from('household_members')
+        .delete()
+        .eq('id', memberId)
+        .select('id');
+    if (removed.isEmpty) throw const HouseholdMemberNotRemovedException();
   }
 
   Future<void> updateMemberRole(String memberId, String role) async {
