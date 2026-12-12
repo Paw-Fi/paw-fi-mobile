@@ -1815,6 +1815,10 @@ class MonekoDatabase {
     };
 
     _runInTransaction(() {
+      // Made from a synced row, the edit's originalEntry is the server's
+      // confirmed state: the server can then keep a field someone changed
+      // since (see transactionEditBaseline).
+      final baselineConfirmed = _transactionIsConfirmed(originalEntry.id);
       _upsertTransaction(
         updatedEntry.copyWith(clientMutationId: clientMutationId),
         syncStatus: localSyncStatusLocal,
@@ -1830,7 +1834,7 @@ class MonekoDatabase {
         entityType: 'transaction',
         entityId: updatedEntry.id,
         operation: operation,
-        payload: outboxPayload,
+        payload: {...outboxPayload, 'baselineConfirmed': baselineConfirmed},
       );
 
       for (final key in touched) {
@@ -1856,6 +1860,9 @@ class MonekoDatabase {
       for (final entry in updatedEntries) _SummaryKey.fromEntry(entry),
     };
     _runInTransaction(() {
+      final baselineConfirmed = originalEntries.every(
+        (entry) => _transactionIsConfirmed(entry.id),
+      );
       for (final entry in updatedEntries) {
         _upsertTransaction(
           entry.copyWith(clientMutationId: clientMutationId),
@@ -1872,6 +1879,7 @@ class MonekoDatabase {
           'originalEntries': originalEntries
               .map((entry) => entry.toJson())
               .toList(),
+          'baselineConfirmed': baselineConfirmed,
         },
       );
       for (final key in touched) {
@@ -2222,6 +2230,17 @@ class MonekoDatabase {
     _notifyChanged();
   }
 
+  /// True when the stored row of [entryId] is the server's confirmed copy
+  /// (synced, with no local change waiting).
+  bool _transactionIsConfirmed(String entryId) {
+    final rows = _db.select(
+      'SELECT sync_status FROM local_transactions WHERE id = ? LIMIT 1',
+      [entryId],
+    );
+    return rows.isNotEmpty &&
+        rows.first['sync_status']?.toString() == localSyncStatusSynced;
+  }
+
   bool _transactionMutationStillOwnsEntry(
     String entryId,
     String clientMutationId,
@@ -2275,11 +2294,16 @@ class MonekoDatabase {
     if (pendingEdits.isEmpty) return;
 
     // The next edit may have captured the previous edit's unconfirmed row.
-    // Its rollback baseline is now the last confirmed row.
+    // Its rollback baseline is now the last confirmed row, which is also the
+    // state the server compares that edit with.
     _db.execute(
       '''
       UPDATE local_mutation_outbox
-      SET payload_json = json_set(payload_json, '\$.originalEntry', json(?))
+      SET payload_json = json_set(
+        payload_json,
+        '\$.originalEntry', json(?),
+        '\$.baselineConfirmed', json('true')
+      )
       WHERE id = ?
       ''',
       [jsonEncode(confirmedEntry.toJson()), pendingEdits.first['id']],

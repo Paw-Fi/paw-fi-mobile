@@ -1358,5 +1358,22 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "transactionEditKeptNewer": {
+    "en": "This transaction was changed elsewhere, so some of your changes were not applied.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }

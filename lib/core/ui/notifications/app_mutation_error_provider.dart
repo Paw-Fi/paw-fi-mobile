@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/core/ui/notifications/transaction_edit_l10n.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart'
     show categoryLearningErrorFeature;
@@ -28,6 +29,11 @@ bool isPocketSaveRejectionCode(String? code) => const {
 /// A queued transaction change is still retrying after its normal budget. It
 /// remains saved locally, so this is a notice rather than a failure.
 const transactionSyncDelayedFeature = 'transaction_sync_delayed';
+
+/// A queued edit reached the server after the transaction had changed
+/// elsewhere; the newer values were kept and are now shown. A notice, not a
+/// failure: nothing that was confirmed is lost.
+const transactionEditKeptNewerFeature = 'transaction_edit_kept_newer';
 
 @immutable
 class AppMutationErrorEvent {
@@ -68,6 +74,11 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
       final notifier = ref.read(appMutationErrorProvider.notifier);
       if (next.feature == transactionSyncDelayedFeature) {
         AppToast.warning(context, l10n.transactionSyncDelayed);
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
+      if (next.feature == transactionEditKeptNewerFeature) {
+        AppToast.warning(context, l10n.transactionEditKeptNewer);
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }
