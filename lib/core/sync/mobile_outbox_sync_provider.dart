@@ -78,6 +78,17 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
     sessionResume?.cancel();
   });
   final settlementResults = <String, SettlementWriteStatusV2>{};
+  Future<void> onCancelled(
+    LocalMutationOutboxData mutation,
+    Object error, [
+    StackTrace? stackTrace,
+  ]) => _handleCancelledMobileMutation(
+    ref,
+    database,
+    mutation,
+    error: error,
+    stackTrace: stackTrace,
+  );
   return SyncCoordinator(
     database: database,
     recurringActorId: () => active ? ref.read(authProvider).uid : null,
@@ -218,8 +229,8 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
         );
       }
     },
-    onMutationCancelled: (mutation, error) =>
-        _handleCancelledMobileMutation(ref, database, mutation, error: error),
+    onMutationCancelled: onCancelled,
+    onMutationCancelledWithStack: onCancelled,
     onMutationNeedsReview: (mutation, error) async {
       if (mutation.entityType == 'transaction' &&
           mutation.operation == 'create') {
@@ -229,7 +240,9 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
         ref.read(transactionsFeedRefreshSignalProvider.notifier).state++;
         ref.read(dashboardRefreshSignalProvider.notifier).state++;
         ref.read(pocketsRefreshSignalProvider.notifier).state++;
-        ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+        ref
+            .read(appMutationErrorProvider.notifier)
+            .state = AppMutationErrorEvent(
           id: mutation.clientMutationId,
           feature: pocketSaveRejectedFeature,
           code: isPocketSaveRejectionCode(code) ? code : null,
@@ -319,7 +332,9 @@ class PocketSaveReview {
                 .inDays,
           );
     body['date'] = formatDateOnlyYmd(day);
-    final createdAt = DateTime.tryParse(body['clientCreatedAt']?.toString() ?? '');
+    final createdAt = DateTime.tryParse(
+      body['clientCreatedAt']?.toString() ?? '',
+    );
     if (createdAt != null) {
       body['clientCreatedAt'] = createdAt.add(shift).toUtc().toIso8601String();
     }
@@ -1275,9 +1290,16 @@ Future<void> _handleCancelledMobileMutation(
   MonekoDatabase database,
   LocalMutationOutboxData mutation, {
   Object? error,
+  StackTrace? stackTrace,
   // A cancellation the user asked for (discarding a held save): no error.
   bool silent = false,
 }) async {
+  final diagnosticError = error is NonRetryableLocalMutationException
+      ? error.originalError ?? error
+      : error;
+  if (error is NonRetryableLocalMutationException) {
+    stackTrace = error.originalStackTrace ?? stackTrace;
+  }
   if (isCategoryLearningMutation(mutation)) {
     await handleCancelledCategoryLearningMutation(ref, database, mutation);
     return;
@@ -1294,6 +1316,13 @@ Future<void> _handleCancelledMobileMutation(
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: mutation.clientMutationId,
       feature: 'pockets',
+      originalError: diagnosticError,
+      ownerId: payload['userId'] as String?,
+      stackTrace: stackTrace,
+      diagnostics: {
+        'operation': mutation.operation,
+        'entityType': mutation.entityType,
+      },
     );
     return;
   }
@@ -1321,6 +1350,13 @@ Future<void> _handleCancelledMobileMutation(
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: mutation.clientMutationId,
       feature: 'pockets',
+      originalError: diagnosticError,
+      ownerId: userId,
+      stackTrace: stackTrace,
+      diagnostics: {
+        'operation': mutation.operation,
+        'entityType': mutation.entityType,
+      },
     );
     return;
   }
@@ -1337,6 +1373,13 @@ Future<void> _handleCancelledMobileMutation(
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: mutation.clientMutationId,
       feature: 'recurring',
+      originalError: diagnosticError,
+      ownerId: recurringOutboxMutationActor(mutation),
+      stackTrace: stackTrace,
+      diagnostics: {
+        'operation': mutation.operation,
+        'entityType': mutation.entityType,
+      },
     );
     return;
   }
@@ -1408,6 +1451,19 @@ Future<void> _handleCancelledMobileMutation(
               _ => 'transaction',
             },
       code: pocketRejection,
+      ownerId: MonekoDatabase.transactionMutationOwner(payload),
+      originalError: diagnosticError,
+      stackTrace: stackTrace,
+      diagnostics: {
+        'operation': mutation.operation,
+        'entityType': mutation.entityType,
+        'functionName': payload['functionName'],
+        'attemptCount': mutation.attemptCount,
+        'householdId':
+            payload['householdId'] ??
+            _mapValue(payload['requestBody'])?['householdId'],
+        'scopeType': payload['scope'],
+      },
     );
     return;
   }
@@ -1628,6 +1684,8 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     if (_isProtectedSeriesDeleteError(functionName, code)) {
       throw NonRetryableLocalMutationException(
         details?['error']?.toString() ?? code,
+        originalError: error,
+        originalStackTrace: stackTrace,
       );
     }
     if ((isAiCapture || isKeyedCreate) &&
@@ -1639,6 +1697,8 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
       }
       throw NonRetryableLocalMutationException(
         details?['error']?.toString() ?? '$functionName failed',
+        originalError: error,
+        originalStackTrace: stackTrace,
       );
     }
     if (functionName == 'update-expense' &&
@@ -1650,6 +1710,8 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
         }.contains(code)) {
       throw NonRetryableLocalMutationException(
         details?['error']?.toString() ?? 'Transaction edit rejected',
+        originalError: error,
+        originalStackTrace: stackTrace,
       );
     }
     if (!isRecurringOccurrenceMutation ||
@@ -1659,6 +1721,8 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     }
     throw NonRetryableLocalMutationException(
       details?['error']?.toString() ?? '$functionName failed',
+      originalError: error,
+      originalStackTrace: stackTrace,
     );
   } catch (error, stackTrace) {
     if (isAiCapture) {
@@ -1677,6 +1741,7 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     if (_isProtectedSeriesDeleteError(functionName, code)) {
       throw NonRetryableLocalMutationException(
         responseBody?['error']?.toString() ?? code,
+        originalError: responseBody,
       );
     }
     if ((isAiCapture || isKeyedCreate) &&
@@ -1684,12 +1749,14 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
         isTerminalTransactionSaveRejection(status, responseBody)) {
       throw NonRetryableLocalMutationException(
         responseBody?['error']?.toString() ?? '$functionName failed',
+        originalError: responseBody,
       );
     }
     if (isRecurringOccurrenceMutation &&
         _isTerminalRecurringOccurrenceCode(code)) {
       throw NonRetryableLocalMutationException(
         responseBody?['error']?.toString() ?? '$functionName failed',
+        originalError: responseBody,
       );
     }
     throw Exception(

@@ -20,7 +20,13 @@ class SupportTicketService {
     String? appVersion,
     String? platform,
     String source = 'mobile',
+    String? expectedActorId,
   }) async {
+    final session = _supabase.auth.currentSession;
+    if (expectedActorId != null &&
+        (expectedActorId.isEmpty || session?.user.id != expectedActorId)) {
+      throw SupportTicketException('The original account must be signed in.');
+    }
     final payload = <String, dynamic>{
       'type': type.value,
       'message': message.trim(),
@@ -46,10 +52,17 @@ class SupportTicketService {
     final response = await _supabase.functions.invoke(
       'support-ticket-create',
       body: payload,
+      headers: expectedActorId == null
+          ? null
+          : {'Authorization': 'Bearer ${session!.accessToken}'},
     );
 
     final data = response.data;
-    if (response.status != 200 || data is! Map<String, dynamic>) {
+    if (response.status != 200 ||
+        data is! Map<String, dynamic> ||
+        data['success'] != true ||
+        data['ticketId'] is! String ||
+        (data['ticketId'] as String).trim().isEmpty) {
       final message = data is Map<String, dynamic> && data['error'] is String
           ? data['error'] as String
           : 'Failed to submit support ticket';

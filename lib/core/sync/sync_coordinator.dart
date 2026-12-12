@@ -21,9 +21,15 @@ bool isKeyedTransactionSave(Object? functionName, Object? body) =>
 
 /// Signals that replay reached the server but cannot ever succeed by retrying.
 class NonRetryableLocalMutationException implements Exception {
-  const NonRetryableLocalMutationException(this.message);
+  const NonRetryableLocalMutationException(
+    this.message, {
+    this.originalError,
+    this.originalStackTrace,
+  });
 
   final String message;
+  final Object? originalError;
+  final StackTrace? originalStackTrace;
 
   @override
   String toString() => message;
@@ -106,6 +112,7 @@ class SyncCoordinator {
     required this.database,
     required this.dispatchMutation,
     this.onMutationCancelled,
+    this.onMutationCancelledWithStack,
     this.onMutationNeedsReview,
     this.onMutationSynced,
     this.beforeNextMutation,
@@ -121,6 +128,8 @@ class SyncCoordinator {
   final MonekoDatabase database;
   final LocalMutationDispatcher dispatchMutation;
   final LocalMutationCancelledHandler? onMutationCancelled;
+  final Future<void> Function(LocalMutationOutboxData, Object, StackTrace)?
+  onMutationCancelledWithStack;
   final LocalMutationNeedsReviewHandler? onMutationNeedsReview;
   final Future<void> Function(LocalMutationOutboxData)? onMutationSynced;
   final Future<void> Function()? beforeNextMutation;
@@ -220,7 +229,7 @@ class SyncCoordinator {
           syncedCount += 1;
           await onMutationSynced?.call(mutation);
         }
-      } catch (error) {
+      } catch (error, stackTrace) {
         if (error is DeferredLocalMutationException) {
           await database.deferMutationIfPayloadMatches(
             clientMutationId: mutation.clientMutationId,
@@ -286,7 +295,11 @@ class SyncCoordinator {
                 error: error,
               );
           if (didCancel) {
-            await onMutationCancelled?.call(mutation, error);
+            if (onMutationCancelledWithStack != null) {
+              await onMutationCancelledWithStack!(mutation, error, stackTrace);
+            } else {
+              await onMutationCancelled?.call(mutation, error);
+            }
           }
         } else {
           final didMarkFailed = await database
