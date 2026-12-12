@@ -589,7 +589,10 @@ Map<String, dynamic>? transactionEditBaseline(
   Map<String, dynamic> updates,
 ) {
   if (payload['baselineConfirmed'] != true) return null;
-  return _editBaselineFrom(_mapValue(payload['originalEntry']), updates);
+  return _editBaselineFrom(
+    _mapValue(payload['baselineEntry']) ?? _mapValue(payload['originalEntry']),
+    updates,
+  );
 }
 
 /// [transactionEditBaseline] for each row of a queued batch edit.
@@ -1118,9 +1121,14 @@ Future<void> _dispatchMobileMutation(
       }
       // A field someone changed since this edit was made kept its newer
       // value on the server; the returned row is what is stored.
+      final keptColumns = responseBody['conflicts'];
       await database.markOptimisticTransactionUpdateSynced(
         entry: ExpenseEntry.fromJson(savedPayload),
         clientMutationId: mutation.clientMutationId,
+        keptColumns: keptColumns is List
+            ? keptColumns.map((column) => '$column')
+            : const <String>[],
+        applied: responseBody['applied'] != false,
       );
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
       if (_hasEntries(responseBody['conflicts'])) {

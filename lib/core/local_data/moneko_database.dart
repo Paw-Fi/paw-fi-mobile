@@ -1818,7 +1818,10 @@ class MonekoDatabase {
       // Made from a synced row, the edit's originalEntry is the server's
       // confirmed state: the server can then keep a field someone changed
       // since (see transactionEditBaseline).
-      final baselineConfirmed = _transactionIsConfirmed(originalEntry.id);
+      // A recurring series' local copy is rebuilt from the recurring model,
+      // not stored as the server row, so it cannot serve as a baseline.
+      final baselineConfirmed =
+          !originalEntry.isRecurring && _transactionIsConfirmed(originalEntry.id);
       _upsertTransaction(
         updatedEntry.copyWith(clientMutationId: clientMutationId),
         syncStatus: localSyncStatusLocal,
@@ -1834,7 +1837,15 @@ class MonekoDatabase {
         entityType: 'transaction',
         entityId: updatedEntry.id,
         operation: operation,
-        payload: {...outboxPayload, 'baselineConfirmed': baselineConfirmed},
+        payload: {
+          ...outboxPayload,
+          'baselineConfirmed': baselineConfirmed,
+          // What the user saw. Unlike originalEntry (the rollback row, which
+          // follows the confirmed row), it only moves forward for the fields
+          // an earlier queued edit actually applied (see
+          // _rebaseNextTransactionUpdate).
+          'baselineEntry': originalEntry.toJson(),
+        },
       );
 
       for (final key in touched) {
@@ -1861,7 +1872,7 @@ class MonekoDatabase {
     };
     _runInTransaction(() {
       final baselineConfirmed = originalEntries.every(
-        (entry) => _transactionIsConfirmed(entry.id),
+        (entry) => !entry.isRecurring && _transactionIsConfirmed(entry.id),
       );
       for (final entry in updatedEntries) {
         _upsertTransaction(
@@ -1932,9 +1943,14 @@ class MonekoDatabase {
     _notifyChanged();
   }
 
+  /// [keptColumns]: the columns the server kept as stored because they had
+  /// changed since this edit was made (its `conflicts`); [applied] is false
+  /// when the server wrote nothing.
   Future<void> markOptimisticTransactionUpdateSynced({
     required ExpenseEntry entry,
     required String clientMutationId,
+    Iterable<String> keptColumns = const <String>[],
+    bool applied = true,
   }) async {
     _runInTransaction(() {
       if (_transactionMutationStillOwnsEntry(entry.id, clientMutationId)) {
@@ -1945,7 +1961,13 @@ class MonekoDatabase {
         );
         _rebuildSummary(_SummaryKey.fromEntry(entry));
       } else {
-        _rebaseNextTransactionUpdate(clientMutationId, entry);
+        _rebaseNextTransactionUpdate(
+          clientMutationId,
+          entry,
+          appliedColumns: applied
+              ? _appliedEditColumns(clientMutationId, keptColumns)
+              : const <String>{},
+        );
       }
       _markMutationStatus(
         clientMutationId: clientMutationId,
@@ -2262,13 +2284,55 @@ class MonekoDatabase {
         rows.first['client_mutation_id']?.toString() == clientMutationId;
   }
 
+  /// The columns an edit wrote, in server form, minus [keptColumns].
+  Set<String> _appliedEditColumns(
+    String clientMutationId,
+    Iterable<String> keptColumns,
+  ) {
+    final rows = _db.select(
+      'SELECT payload_json FROM local_mutation_outbox WHERE client_mutation_id = ? LIMIT 1',
+      [clientMutationId],
+    );
+    if (rows.isEmpty) return const <String>{};
+    Map<String, dynamic>? payload;
+    try {
+      final decoded = jsonDecode(rows.first['payload_json'] as String);
+      if (decoded is Map<String, dynamic>) payload = decoded;
+    } catch (_) {
+      return const <String>{};
+    }
+    final updates = payload?['updates'];
+    if (updates is! Map) return const <String>{};
+    String column(Object? key) => switch (key) {
+      'householdId' => 'household_id',
+      'accountId' => 'account_id',
+      _ => '$key',
+    };
+    final kept = {for (final key in keptColumns) column(key)};
+    return {
+      for (final key in updates.keys)
+        if (!kept.contains(column(key))) column(key),
+    };
+  }
+
+  /// The next queued edit of the same transaction after [settledMutationId]
+  /// settled: its rollback row becomes [confirmedEntry], and its baseline
+  /// becomes the settled edit's baseline with the server's values for
+  /// [appliedColumns] (none when the settled edit was rejected or kept every
+  /// field). It was made from the settled edit's local preview, so for the
+  /// fields the server applied the confirmed values are what it saw; for the
+  /// others the settled edit's baseline is, and a field another device
+  /// changed since stays protected. The baseline counts as confirmed only if
+  /// the settled edit's did.
   void _rebaseNextTransactionUpdate(
     String settledMutationId,
-    ExpenseEntry confirmedEntry,
-  ) {
+    ExpenseEntry confirmedEntry, {
+    Set<String> appliedColumns = const <String>{},
+  }) {
     final pendingEdits = _db.select(
       '''
-        SELECT next.id, next.client_mutation_id, next.payload_json
+        SELECT next.id, next.client_mutation_id, next.payload_json,
+          settled.payload_json AS settled_payload
         FROM local_mutation_outbox AS settled
         JOIN local_mutation_outbox AS next
           ON next.entity_type = settled.entity_type
@@ -2293,20 +2357,46 @@ class MonekoDatabase {
     );
     if (pendingEdits.isEmpty) return;
 
+    Map<String, dynamic> settled = const <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(
+        pendingEdits.first['settled_payload'] as String,
+      );
+      if (decoded is Map<String, dynamic>) settled = decoded;
+    } catch (_) {}
+    final settledBaseline = settled['baselineEntry'] is Map
+        ? settled['baselineEntry'] as Map
+        : settled['originalEntry'] is Map
+        ? settled['originalEntry'] as Map
+        : null;
+    final confirmedJson = confirmedEntry.toJson();
+    final nextBaseline = <String, dynamic>{
+      ...?settledBaseline?.cast<String, dynamic>(),
+      for (final column in appliedColumns)
+        if (confirmedJson.containsKey(column)) column: confirmedJson[column],
+    };
+    final nextConfirmed =
+        settled['baselineConfirmed'] == true && settledBaseline != null;
+
     // The next edit may have captured the previous edit's unconfirmed row.
-    // Its rollback baseline is now the last confirmed row, which is also the
-    // state the server compares that edit with.
+    // Its rollback row is now the last confirmed row.
     _db.execute(
       '''
       UPDATE local_mutation_outbox
       SET payload_json = json_set(
         payload_json,
         '\$.originalEntry', json(?),
-        '\$.baselineConfirmed', json('true')
+        '\$.baselineEntry', json(?),
+        '\$.baselineConfirmed', json(?)
       )
       WHERE id = ?
       ''',
-      [jsonEncode(confirmedEntry.toJson()), pendingEdits.first['id']],
+      [
+        jsonEncode(confirmedJson),
+        jsonEncode(nextBaseline),
+        nextConfirmed ? 'true' : 'false',
+        pendingEdits.first['id'],
+      ],
     );
 
     final latestMutationId = pendingEdits.last['client_mutation_id'] as String;

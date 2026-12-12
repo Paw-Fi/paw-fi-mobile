@@ -62,6 +62,18 @@ void main() {
         bodies.add(body);
         if (path.endsWith('/update-expense')) {
           final updates = Map<String, dynamic>.from(body['updates'] as Map);
+          if (updates['category'] == 'invalid') {
+            return http.Response(
+              jsonEncode({
+                'success': false,
+                'code': 'VALIDATION_ERROR',
+                'error': 'Invalid category',
+              }),
+              400,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }
           final baseline = body['baseline'] as Map<String, dynamic>?;
           final row = server[body['expenseId']]!;
           final conflicts = [
@@ -167,11 +179,9 @@ void main() {
     return entry;
   }
 
+  // By id: the recent-transactions feed leaves recurring series out.
   Future<ExpenseEntry> local(String id) async =>
-      (await db.getRecentTransactions(
-        userId: 'owner',
-        householdId: null,
-      )).singleWhere((row) => row.id == id);
+      (await db.getTransactionByIdOrClientRecordId(id))!;
 
   Future<void> edit(String id, String key, String category) async {
     final current = await local(id);
@@ -184,6 +194,21 @@ void main() {
         'expenseId': id,
         'updates': {'category': category},
       },
+    );
+  }
+
+  Future<void> editFields(
+    String id,
+    String key,
+    Map<String, dynamic> updates,
+    ExpenseEntry Function(ExpenseEntry) apply,
+  ) async {
+    final current = await local(id);
+    await db.writeOptimisticTransactionUpdate(
+      originalEntry: current,
+      updatedEntry: apply(current),
+      clientMutationId: key,
+      payload: {'userId': 'owner', 'expenseId': id, 'updates': updates},
     );
   }
 
@@ -358,6 +383,76 @@ void main() {
       transactionEditKeptNewerFeature,
     );
   });
+
+  test(
+    'a second queued edit cannot undo what another device changed meanwhile',
+    () async {
+      await start();
+      await confirmed('t1');
+      // Offline: a category edit, then a note edit that, like the edit
+      // sheet, also sends the category it shows.
+      await edit('t1', 'm1', 'groceries');
+      await editFields(
+        't1',
+        'm2',
+        {'raw_text': 'note', 'category': 'groceries'},
+        (row) => row.copyWith(rawText: 'note', category: 'groceries'),
+      );
+      // Another device recategorizes before this device reconnects.
+      server['t1']!['category'] = 'transport';
+
+      await coordinator.drainOutbox();
+
+      // The second edit compares the category with what this device saw,
+      // not with the value the first edit's reply kept.
+      expect(bodies.last['baseline'], {'category': 'food', 'raw_text': null});
+      final row = await local('t1');
+      expect(row.category, 'transport');
+      expect(row.rawText, 'note');
+    },
+  );
+
+  test(
+    'a recurring series edit, and the edit queued behind a rejected one, '
+    'send no baseline',
+    () async {
+      await start();
+      final series = ExpenseEntry(
+        id: 's1',
+        userId: 'owner',
+        amountCents: 1500,
+        currency: 'INR',
+        category: 'food',
+        date: DateTime(2026, 11, 21),
+        createdAt: DateTime.utc(2026, 11, 21, 8),
+        type: 'expense',
+        isRecurring: true,
+      );
+      server['s1'] = {...series.toJson(), 'id': 's1', 'user_id': 'owner'};
+      await db.upsertTransactions([series]);
+      // The first edit is rejected by the server; the second was queued
+      // behind it.
+      await edit('s1', 'r1', 'invalid');
+      await editFields(
+        's1',
+        'r2',
+        {'raw_text': 'note'},
+        (row) => row.copyWith(rawText: 'note'),
+      );
+
+      await coordinator.drainOutbox();
+
+      final sent = [
+        for (final body in bodies)
+          if (body['expenseId'] == 's1') body,
+      ];
+      expect(sent, hasLength(2));
+      // A series' local copy is not the server row; a rejected edit's
+      // unconfirmed baseline is not passed on as confirmed.
+      expect(sent.map((body) => body.containsKey('baseline')), [false, false]);
+      expect((await local('s1')).rawText, 'note');
+    },
+  );
 
   group('transactionEditBaseline', () {
     final original = {
