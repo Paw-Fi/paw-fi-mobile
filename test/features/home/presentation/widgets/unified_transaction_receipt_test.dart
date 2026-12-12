@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
@@ -138,6 +139,7 @@ void main() {
     MonekoDatabase? database,
     ExpenseEntry? edited,
     bool useRealEditor = false,
+    List<WalletEntity> wallets = const [],
   }) async {
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(
@@ -165,7 +167,9 @@ void main() {
             portfolioHouseholdIds: {},
           ),
         ),
-        walletsByCurrencyProvider.overrideWith((ref, query) async => []),
+        walletsByCurrencyProvider.overrideWith(
+          (ref, query) async => wallets,
+        ),
         expenseSaveNotifierProvider.overrideWith(
           (ref) => save = _ReceiptSave(ref),
         ),
@@ -362,6 +366,41 @@ void main() {
     expect(await database.getOutboxMutations(), isEmpty);
     await tester.pump(const Duration(seconds: 8));
     expect(sheetClosed, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an edit of a transaction without a wallet does not bind one', (
+    tester,
+  ) async {
+    const defaultWallet = WalletEntity(
+      id: 'wallet-default',
+      userId: 'owner',
+      householdId: null,
+      name: 'Everyday',
+      icon: 'wallet',
+      color: '#6B7280',
+      currency: 'USD',
+      openingBalanceCents: 0,
+      goalAmountCents: null,
+      isDefault: true,
+      isSystem: false,
+      isArchived: false,
+      currentBalanceCents: 0,
+    );
+    await openSheet(tester, wallets: const [defaultWallet]);
+    await tester.pumpAndSettle();
+    // The sheet says the transaction has no wallet, not the default's name.
+    expect(find.text('No wallet'), findsOneWidget);
+    expect(find.text('Everyday'), findsNothing);
+
+    await selectGroceries(tester);
+    await saveSheet(tester);
+    await tester.pumpAndSettle();
+
+    final patch = edit.patches.single;
+    expect(patch['category'], 'groceries');
+    expect(patch.containsKey('account_id'), isFalse);
+    await tester.pump(const Duration(seconds: 8));
     await tester.pumpWidget(const SizedBox());
   });
 

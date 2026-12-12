@@ -1916,6 +1916,10 @@ class _UnifiedTransactionSheetV2State
         if (account.id == selectedId) return account.name;
       }
     }
+    // An existing transaction without a wallet keeps none unless one is picked.
+    if (!isNewExpense && widget.existingExpense?.walletId == null) {
+      return context.l10n.noWallet;
+    }
 
     final fallbackId = _resolveDefaultFinancialAccountId(accounts);
     if (fallbackId != null) {
@@ -1970,6 +1974,9 @@ class _UnifiedTransactionSheetV2State
             accounts.any((account) => account.id == boundWalletId)) {
           return boundWalletId;
         }
+        // A transaction without a wallet keeps none until the user picks one:
+        // editing another field must not bind it (and move a balance).
+        if (boundWalletId == null) return null;
 
         return _resolveDefaultFinancialAccountId(accounts);
       }
@@ -4133,7 +4140,13 @@ class _UnifiedTransactionSheetV2State
           availableAccounts.any(
             (account) => account.id == selectedFinancialAccountId,
           );
-      if (!hasSelectedFinancialAccount) {
+      // An edit of a transaction without a wallet sends no wallet unless the
+      // user picked one; the server then keeps it unassigned.
+      final keepsUnassigned =
+          !isNewExpense &&
+          widget.existingExpense?.walletId == null &&
+          _selectedFinancialAccountId == null;
+      if (!hasSelectedFinancialAccount && !keepsUnassigned) {
         selectedFinancialAccountId = _resolveDefaultFinancialAccountId(
           availableAccounts,
         );
