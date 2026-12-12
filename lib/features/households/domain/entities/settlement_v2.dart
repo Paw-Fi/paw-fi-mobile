@@ -335,43 +335,49 @@ class SettlementCalculationV3 {
     );
   }
 
+  /// This snapshot as the server returns it once the locally pending deletes
+  /// of [expenseIds] reach it.
+  ///
+  /// The server net is the pair's live split obligations minus its immutable
+  /// payments. A transaction row's `remainingAmountCents` is the share its
+  /// split adds to the obligation of the row's direction. Payments never
+  /// reduce it; the source-free adjustment row carries them. The row's
+  /// `totalAmountCents` is the parent transaction total, for display only.
+  /// Deleting a transaction therefore removes its share from `splitToCents`
+  /// or `splitFromCents` and from the net. Payments and synthetic rows stay,
+  /// so a payment towards a deleted transaction becomes a reverse balance.
+  /// A row without a transaction id (a synthetic row, or another member's
+  /// private transaction) is never removed.
   SettlementCalculationV3 excludingExpenseIds(Set<String> expenseIds) {
     if (expenseIds.isEmpty) return this;
 
-    var removedNetCents = 0;
+    var removedYouOweCents = 0;
+    var removedTheyOweYouCents = 0;
     final visibleRows = <SettlementBreakdownRowV2>[];
     for (final row in rows) {
-      if (row.expenseId != null && expenseIds.contains(row.expenseId)) {
-        // totalAmountCents is the current gross split obligation while
-        // remainingAmountCents may already have settlement allocations
-        // removed. Deleting the transaction removes the gross obligation;
-        // the immutable payment remains in the ledger. Using the remaining
-        // amount here would therefore report zero instead of a reverse
-        // balance after deleting a partially paid transaction.
-        removedNetCents +=
-            row.direction == SettlementBreakdownDirectionV2.youOwe
-                ? row.totalAmountCents
-                : -row.totalAmountCents;
-      } else {
+      final expenseId = row.expenseId;
+      if (expenseId == null || !expenseIds.contains(expenseId)) {
         visibleRows.add(row);
+      } else if (row.direction == SettlementBreakdownDirectionV2.youOwe) {
+        removedYouOweCents += row.remainingAmountCents;
+      } else {
+        removedTheyOweYouCents += row.remainingAmountCents;
       }
     }
     if (visibleRows.length == rows.length) return this;
 
     return SettlementCalculationV3(
+      // The server token hashes the rows from before the delete.
       snapshotVersion: 0,
       snapshotToken: null,
       householdId: householdId,
       memberUserId: memberUserId,
       currency: currency,
-      splitToCents: splitToCents,
-      splitFromCents: splitFromCents,
+      splitToCents: splitToCents - removedYouOweCents,
+      splitFromCents: splitFromCents - removedTheyOweYouCents,
       paidToCents: paidToCents,
       paidFromCents: paidFromCents,
-      // Remove the signed gross contribution of locally deleted transaction
-      // rows. Synthetic backend corrections deliberately have no expense ID,
-      // so they remain intact and explainable.
-      netCents: netCents - removedNetCents,
+      netCents: netCents - removedYouOweCents + removedTheyOweYouCents,
       rows: visibleRows,
     );
   }

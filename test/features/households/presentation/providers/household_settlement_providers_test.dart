@@ -584,6 +584,62 @@ void main() {
     expect(calculation.rows.single.expenseId, 'kept-expense');
     expect(calculation.rows.single.remainingAmountCents, 4612);
   });
+
+  test('settlement provider removes only the deleted pair share', () async {
+    final service = _MockHouseholdService();
+    when(
+      () => service.getSettlementCalculationV3(
+        householdId: _householdId,
+        memberUserId: 'alex',
+        currency: 'USD',
+      ),
+    ).thenAnswer(
+      (_) async => {
+        'split_to_cents': 11223,
+        'split_from_cents': 4612,
+        'paid_to_cents': 0,
+        'paid_from_cents': 0,
+        'net_cents': 6611,
+        // total_amount_cents is the parent transaction total; the pair's
+        // share is remaining_amount_cents.
+        'rows': [
+          {
+            ..._breakdownRowJson('deleted-expense', 'you_owe', 11223),
+            'total_amount_cents': 33669,
+          },
+          {
+            ..._breakdownRowJson('kept-expense', 'they_owe_you', 4612),
+            'total_amount_cents': 9224,
+          },
+        ],
+      },
+    );
+    final container = ProviderContainer(
+      overrides: [
+        householdServiceProvider.overrideWithValue(service),
+        householdPendingDeletedExpenseIdsProvider.overrideWith(
+          (ref, householdId) async => const {'deleted-expense'},
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final calculation = await container.read(
+      householdSettlementCalculationV3Provider(
+        SettlementBreakdownV2Params(
+          householdId: _householdId,
+          memberUserId: 'alex',
+          currency: 'usd',
+        ),
+      ).future,
+    );
+
+    expect(calculation.netCents, -4612);
+    expect(calculation.splitToCents, 0);
+    expect(calculation.splitFromCents, 4612);
+    expect(calculation.rows.single.expenseId, 'kept-expense');
+    expect(calculation.rows.single.totalAmountCents, 9224);
+  });
 }
 
 Map<String, dynamic> _breakdownRowJson(

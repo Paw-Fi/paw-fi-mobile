@@ -87,6 +87,11 @@ void main() {
       final excluded = calculation.excludingExpenseIds({'expense-full'});
       expect(excluded.rows.single.isPrivate, isTrue);
       expect(excluded.rows.single.remainingAmountCents, 4000);
+      // Only the 30.00 share of the deleted 90.00 transaction leaves the
+      // balance; the private row's share is still owed.
+      expect(excluded.netCents, 4000);
+      expect(excluded.splitToCents, 4000);
+      expect(excluded.hasAuthoritativeSnapshotToken, isFalse);
     },
   );
 
