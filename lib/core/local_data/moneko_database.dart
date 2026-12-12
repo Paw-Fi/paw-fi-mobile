@@ -809,7 +809,7 @@ class MonekoDatabase {
         AND status NOT IN (?, ?)
         AND json_valid(payload_json)
         AND json_extract(payload_json, '\$.userId') = ?
-      ORDER BY created_at ASC
+      ORDER BY julianday(created_at) ASC, id ASC
     ''',
       [localMutationStatusSynced, localMutationStatusCancelled, userId],
     );
@@ -3987,7 +3987,7 @@ class MonekoDatabase {
         AND operation = ?
         AND entity_id = ?
         AND status IN (?, ?, ?)
-      ORDER BY created_at ASC
+      ORDER BY julianday(created_at) ASC, id ASC
       ''',
       [
         localHouseholdSettlementMutationEntityType,
@@ -4112,7 +4112,7 @@ class MonekoDatabase {
       FROM local_mutation_outbox
       WHERE entity_type IN ('transaction', 'ai_input')
         AND status IN (?, ?, ?)
-      ORDER BY created_at ASC
+      ORDER BY julianday(created_at) ASC, id ASC
       ''',
       [
         localMutationStatusQueued,
@@ -5604,7 +5604,7 @@ class MonekoDatabase {
     final rows = _db.select('''
       SELECT *
       FROM local_mutation_outbox
-      ORDER BY created_at ASC
+      ORDER BY julianday(created_at) ASC, id ASC
       ''');
     return rows.map(_mutationFromRow).toList(growable: false);
   }
@@ -5701,6 +5701,10 @@ class MonekoDatabase {
   /// Active work in local order, flagged ready when the work it depends on has
   /// settled and no older pending write targets the same item. A retried older
   /// edit or category choice must never reach the server after a newer one.
+  ///
+  /// Local order is the stored instant, then the queue position: as text an
+  /// instant with zero microseconds (written without them) sorts after a later
+  /// one in the same millisecond.
   List<(LocalMutationOutboxData, bool)> _activeMutationsInServerOrder() {
     final rows = _db.select(
       '''
@@ -5710,7 +5714,7 @@ class MonekoDatabase {
         AND $_hasSettledPocketParent) AS dependencies_settled
       FROM local_mutation_outbox AS q
       WHERE q.status IN (?, ?, ?)
-      ORDER BY q.created_at, q.id
+      ORDER BY julianday(q.created_at), q.id
       ''',
       [
         localMutationStatusQueued,
