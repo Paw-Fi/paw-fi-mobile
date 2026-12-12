@@ -1296,21 +1296,38 @@ class WalletActions {
       if (savedTransfer is! Map) {
         throw StateError('Transfer update succeeded without a saved transfer');
       }
+      // When the transfer changed elsewhere first, the server keeps it and
+      // returns it as stored: its wallets may differ from this edit's.
+      final keptNewer = response.data['applied'] == false;
+      final stored = Map<String, dynamic>.from(savedTransfer);
+      final storedFromId =
+          stored['from_account_id']?.toString() ?? fromAccountId;
+      final storedToId = stored['to_account_id']?.toString() ?? toAccountId;
       await localDatabase.markOptimisticWalletTransferMutationSynced(
         clientMutationId: _walletMutationId(mutationEntityId),
         isDelete: false,
         savedEntries: buildWalletTransferFeedEntries(
-          transferJson: Map<String, dynamic>.from(savedTransfer),
+          transferJson: stored,
           fallbackUserId: ref.read(authProvider).uid,
           fromWallet:
-              wallets.where((wallet) => wallet.id == fromAccountId).firstOrNull,
+              wallets.where((wallet) => wallet.id == storedFromId).firstOrNull,
           toWallet:
-              wallets.where((wallet) => wallet.id == toAccountId).firstOrNull,
+              wallets.where((wallet) => wallet.id == storedToId).firstOrNull,
         ),
       );
+      if (keptNewer) {
+        // The optimistic balances assumed this edit; the server's win.
+        for (final walletId in {
+          existingTransfer.fromAccountId,
+          existingTransfer.toAccountId,
+          fromAccountId,
+          toAccountId,
+        }) {
+          clearOptimisticWallet(walletId);
+        }
+      }
       _invalidateAll();
-      if (response.data is Map && response.data['applied'] == false) {
-        // The transfer changed elsewhere first; its stored values are shown.
+      if (keptNewer) {
         ref.read(appMutationErrorProvider.notifier).state =
             AppMutationErrorEvent(
               id: '${_walletMutationId(mutationEntityId)}:kept-newer',
