@@ -1359,6 +1359,41 @@ List<Map<String, dynamic>> applySplitPayerToRecurringRows({
 /// from the server (`projected_recurring_expenses` and the period members).
 const List<ExpenseEntry> clientProjectedPocketMonthExpenses = <ExpenseEntry>[];
 
+/// The server's `projected_recurring_expenses` rows of a month read, as
+/// Pocket spending rows: one rule for every month, with or without actual
+/// rows, and only when the read included forecasts (the recurring setting).
+///
+/// The server already leaves out occurrences that are confirmed or recorded
+/// as an identical actual. An actual that the server has not seen yet (a
+/// pending local row) replaces its forecast here by the same rules, so an
+/// occurrence is never counted twice. Projected income never counts.
+List<ExpenseEntry> pocketProjectedRecurringExpenses({
+  required List<Map<String, dynamic>> rows,
+  required Iterable<ExpenseEntry> actualExpenses,
+}) {
+  if (rows.isEmpty) return const <ExpenseEntry>[];
+  final projected = [
+    for (final row in rows)
+      if ((row['type'] as String? ?? 'expense').trim().toLowerCase() !=
+          'income')
+        ExpenseEntry.fromJson(row).copyWith(isRecurring: false),
+  ];
+  return dedupeProjectedRecurringExpenseEntries(
+    projectedExpenses: projected,
+    actualExpenses: actualExpenses.toList(growable: false),
+  );
+}
+
+List<Map<String, dynamic>> _projectedRecurringRowsOf(
+  Iterable<Map<String, dynamic>> payloads,
+) =>
+    payloads
+        .expand((payload) =>
+            (payload['projected_recurring_expenses'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList(growable: false);
+
 Future<List<ExpenseEntry>> loadProjectedPocketMonthExpenses({
   required String userId,
   required PocketsScopeType scope,
@@ -2265,6 +2300,7 @@ class PocketsState {
     this.pendingCarryPocketIds = const {},
     this.features = PocketFeatures.none,
     this.assignments = const [],
+    this.projectedRecurringExpenses = const [],
   });
 
   final bool isLoading;
@@ -2298,6 +2334,11 @@ class PocketsState {
   /// Explicit transaction decisions for this cycle: confirmed server rows
   /// followed by pending local decisions (later entries win).
   final List<PocketAssignment> assignments;
+
+  /// The month read's `projected_recurring_expenses` rows (empty when the
+  /// recurring setting is off), kept so a local recomputation counts the
+  /// same forecasts as the server.
+  final List<Map<String, dynamic>> projectedRecurringExpenses;
 
   PocketAssignmentIndex get assignmentIndex =>
       PocketAssignmentIndex.from(assignments);
@@ -2372,11 +2413,14 @@ class PocketsState {
     Set<String>? pendingCarryPocketIds,
     PocketFeatures? features,
     List<PocketAssignment>? assignments,
+    List<Map<String, dynamic>>? projectedRecurringExpenses,
     bool clearError = false,
   }) {
     return PocketsState(
       features: features ?? this.features,
       assignments: assignments ?? this.assignments,
+      projectedRecurringExpenses:
+          projectedRecurringExpenses ?? this.projectedRecurringExpenses,
       isLoading: isLoading ?? this.isLoading,
       error: clearError ? null : (error ?? this.error),
       saved: saved ?? this.saved,
@@ -2474,6 +2518,7 @@ class PocketsState {
       'pocket_assignments': assignments
           .map((assignment) => assignment.toJson())
           .toList(growable: false),
+      'projected_recurring_expenses': projectedRecurringExpenses,
     };
   }
 
@@ -2555,6 +2600,7 @@ class PocketsState {
               .toSet(),
       features: PocketFeatures.fromJson(json['pocket_features']),
       assignments: parsePocketAssignments(json['pocket_assignments']),
+      projectedRecurringExpenses: _projectedRecurringRowsOf([json]),
     );
   }
 }
@@ -3513,7 +3559,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       final isComplete = await database.isTransactionsFeedCacheComplete(query);
       final localExpenses = await database.getTransactionsFeedItems(query,
           syncStatus: isComplete ? null : localSyncStatusLocal);
-      const projectedExpenses = clientProjectedPocketMonthExpenses;
+      final projectedExpenses = pocketProjectedRecurringExpenses(
+        rows: state.projectedRecurringExpenses,
+        actualExpenses: localExpenses,
+      );
       if (!mounted ||
           state.hasChanges ||
           (!isComplete && localExpenses.isEmpty) ||
@@ -4371,7 +4420,16 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         localOverlayExpenses,
       );
 
-      const projectedRecurringExpenses = clientProjectedPocketMonthExpenses;
+      // Server forecasts count by the same rule whether or not the month has
+      // actual rows; an empty month uses the server totals, which include
+      // them.
+      final serverProjectedRows = cacheKey.includeUpcomingRecurring
+          ? _projectedRecurringRowsOf(payloads)
+          : const <Map<String, dynamic>>[];
+      final projectedRecurringExpenses = pocketProjectedRecurringExpenses(
+        rows: serverProjectedRows,
+        actualExpenses: actualExpensesWithPending,
+      );
 
       // CRITICAL: keep projected recurring expenses in the monthly pocket
       // calculation.
@@ -4471,18 +4529,15 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             ? await ref.read(currencyRateTableProvider.future)
             : null;
         // Server forecast rows (category membership only), so V2 Pockets
-        // match the authoritative calculation and the detail list.
-        final serverProjectedRows = hasV2Pockets
-            ? payloads
-                  .expand(
-                    (item) =>
-                        (item['projected_recurring_expenses'] as List?) ??
-                        const [],
-                  )
-                  .whereType<Map>()
-                  .map((row) => Map<String, dynamic>.from(row))
-                  .toList(growable: false)
-            : const <Map<String, dynamic>>[];
+        // match the authoritative calculation and the detail list. A row an
+        // actual has replaced is left out, as for legacy Pockets.
+        final countedProjectedIds = {
+          for (final expense in projectedRecurringExpenses) expense.id,
+        };
+        final v2ProjectedRows = [
+          for (final row in serverProjectedRows)
+            if (countedProjectedIds.contains(row['id']?.toString())) row,
+        ];
         for (final envId in envIds) {
           final envRow = envRowById[envId];
           if (envRow != null && isV2Envelope(envRow)) {
@@ -4490,8 +4545,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               envelopeRow: envRow,
               categories: (categoriesByEnvelopeId[envId] ?? const <String>[])
                   .toSet(),
-              nativeExpenses: monthlyExpenses,
-              projectedRows: serverProjectedRows,
+              nativeExpenses: actualExpensesWithPending,
+              projectedRows: v2ProjectedRows,
               pendingLocalExpenseIds: {
                 for (final expense in localOverlayExpenses) expense.id,
               },
@@ -4802,6 +4857,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         ),
         localOverlayExpenseIds:
             actualExpensesWithPending.expand(_pocketExpenseAppliedKeys).toSet(),
+        projectedRecurringExpenses: serverProjectedRows,
       );
       return withoutIncludedUnassignedExpenses(loadedState);
     }

@@ -288,7 +288,12 @@ final pocketDetailsProvider =
   // recurring projection as the pocket totals, or the detail list/insights
   // will disagree with the pocket card and users will think recurring
   // transactions are missing.
-  const projectedTransactions = clientProjectedPocketMonthExpenses;
+  // The month read's server forecasts, as counted in the Pocket card.
+  final projectedTransactions = pocketProjectedRecurringExpenses(
+    rows: pocketsState.projectedRecurringExpenses,
+    actualExpenses: actualTransactions,
+  ).where((expense) =>
+      !expense.date.isBefore(monthStart) && expense.date.isBefore(monthEnd));
   final normalizedCategories =
       categories.map((category) => category.toLowerCase()).toSet();
   final filteredProjectedTransactions = projectedTransactions
