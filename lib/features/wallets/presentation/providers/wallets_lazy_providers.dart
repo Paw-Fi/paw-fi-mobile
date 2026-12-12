@@ -1528,9 +1528,7 @@ Future<List<ExpenseEntry>> _fetchWalletLedger(
 ) async {
   final service = ref.read(transactionsFeedServiceProvider);
   final scope = ref.read(householdScopeProvider);
-  final transactions = await service.fetchAllPages(
-    _walletLedgerQuery(query),
-  );
+  final transactions = await service.fetchLedger(_walletLedgerQuery(query));
 
   final filtered = PerformanceTrace.measureSync(
       'wallet.actual-filter',

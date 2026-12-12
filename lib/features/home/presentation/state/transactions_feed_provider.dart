@@ -493,6 +493,12 @@ abstract class TransactionsFeedService {
 
   Future<void> refreshFromRemote(TransactionsFeedQuery query) async {}
 
+  /// Every row [query] would list, for arithmetic over the whole ledger. An
+  /// implementation may return rows that carry only the fields
+  /// [LocalFirstTransactionsFeedService.fetchLedger] names.
+  Future<List<ExpenseEntry>> fetchLedger(TransactionsFeedQuery query) =>
+      fetchAllPages(query);
+
   Future<List<ExpenseEntry>> fetchAllPages(TransactionsFeedQuery query) async {
     final items = <ExpenseEntry>[];
     TransactionsFeedCursor? cursor;
@@ -981,6 +987,19 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
       if (_isAuthorizationError(error)) rethrow;
       return _summaryFromLocal(localSummary);
     }
+  }
+
+  /// When the device's copy answers [query] on its own, the rows come from
+  /// [MonekoDatabase.getTransactionsLedgerItems]: the same rows as
+  /// [fetchAllPages], carrying only date, amount, currency, wallet, type,
+  /// analytics flags, scope, recurring flag, category and mutation id.
+  @override
+  Future<List<ExpenseEntry>> fetchLedger(TransactionsFeedQuery query) async {
+    final local = !_remoteEnabled ||
+        _isScopeComplete(query) ||
+        await _database.isTransactionsFeedCacheComplete(_localQuery(query));
+    if (!local) return fetchAllPages(query);
+    return _database.getTransactionsLedgerItems(_localQuery(query));
   }
 
   @override

@@ -3368,6 +3368,54 @@ class MonekoDatabase {
     return items;
   }
 
+  /// Every row [query] would list, carrying only what ledger arithmetic reads
+  /// (wallet balances, period totals, net worth): date, amount, currency,
+  /// wallet, type, analytics flags, scope, recurring flag, category and the
+  /// mutation id. Same rows and order as [getTransactionsFeedItems], without
+  /// building the full row for each, which dominates the cost of a long
+  /// history.
+  Future<List<ExpenseEntry>> getTransactionsLedgerItems(
+    LocalTransactionsFeedQuery query,
+  ) async {
+    final filter = _localFeedFilter(query, includeCursor: false);
+    final rows = _db.select(
+      '''
+      SELECT id, user_id, household_id, date, created_at, amount_cents,
+        currency, category, wallet_id, type, analytics_is_final,
+        analytics_spending_multiplier, analytics_counts_toward_income,
+        is_recurring, client_mutation_id
+      FROM local_transactions
+      WHERE ${filter.whereSql} AND sync_status != ?
+      ORDER BY date DESC, created_at DESC, id DESC
+      ''',
+      [...filter.args, localSyncStatusFailed],
+    );
+    return [
+      for (final row in rows)
+        ExpenseEntry(
+          id: row['id'] as String,
+          userId: _nullIfEmpty(row['user_id'] as String?),
+          householdId: row['household_id'] as String?,
+          date: DateTime.parse(row['date'] as String),
+          createdAt: DateTime.parse(row['created_at'] as String),
+          amountCents: row['amount_cents'] as int,
+          currency: row['currency'] as String?,
+          category: row['category'] as String?,
+          walletId: row['wallet_id'] as String?,
+          type: row['type'] as String?,
+          analyticsIsFinal: (row['analytics_is_final'] as int? ?? 1) == 1,
+          analyticsSpendingMultiplier:
+              row['analytics_spending_multiplier'] as int?,
+          analyticsCountsTowardIncome:
+              row['analytics_counts_toward_income'] == null
+              ? null
+              : row['analytics_counts_toward_income'] as int == 1,
+          isRecurring: (row['is_recurring'] as int? ?? 0) == 1,
+          clientMutationId: row['client_mutation_id'] as String?,
+        ),
+    ];
+  }
+
   Future<List<ExpenseEntry>> getPendingOwnedTransactions({
     required String userId,
     DateTime? startDate,
@@ -4073,7 +4121,7 @@ class MonekoDatabase {
       FROM (
         SELECT
           UPPER(COALESCE(currency, '')) AS currency_key,
-          moneko_fold(COALESCE(NULLIF(TRIM(category), ''), 'uncategorized'))
+          ${_foldedSql("COALESCE(NULLIF(TRIM(category), ''), 'uncategorized')")}
             AS category_key,
           SUBSTR(date, 1, 4) || '-01-01' AS year_bucket,
           ${_periodBucketExpression(query.intervalGranularity)}
@@ -7137,8 +7185,17 @@ DateTime? _parseNullableDate(String? value) {
 
 // The category a row is filtered by: its own, or 'uncategorized' when it has
 // none. This is the server's rule, so a filter lists the same rows on both.
-const String _localCategoryKeySql =
-    "moneko_fold(COALESCE(category, 'uncategorized'))";
+/// [expression] folded to lower case the way Dart folds it, in every script.
+/// SQLite's lower() is exact for printable ASCII and is used for text that is
+/// only that; anything else goes through `moneko_fold`. Same result, without
+/// calling into Dart for most rows.
+String _foldedSql(String expression) =>
+    "CASE WHEN $expression GLOB '*[^ -~]*' "
+    'THEN moneko_fold($expression) ELSE lower($expression) END';
+
+final String _localCategoryKeySql = _foldedSql(
+  "COALESCE(category, 'uncategorized')",
+);
 
 class _LocalFeedFilter {
   const _LocalFeedFilter({required this.whereSql, required this.args});
@@ -7285,8 +7342,8 @@ _LocalFeedFilter _localFeedFilter(
     conditions.add('''
       (
         instr($_localCategoryKeySql, ?) > 0
-        OR instr(moneko_fold(COALESCE(raw_text, '')), ?) > 0
-        OR instr(moneko_fold(COALESCE(merchant, '')), ?) > 0
+        OR instr(${_foldedSql("COALESCE(raw_text, '')")}, ?) > 0
+        OR instr(${_foldedSql("COALESCE(merchant, '')")}, ?) > 0
         OR instr(
           printf('%d.%02d', ABS(amount_cents) / 100, ABS(amount_cents) % 100),
           ?
