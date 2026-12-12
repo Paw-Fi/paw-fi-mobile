@@ -1034,10 +1034,11 @@ class AddRecurringSheet extends HookConsumerWidget {
       final elapsed = count == savedCount
           ? existingTransaction?.scheduledElapsed ?? 0
           : (existingTransaction?.scheduledElapsed ?? 0).clamp(0, count);
+      // Generated placeholders are ordered (date, elapsed, total).
       return context.l10n.recurringOccurrenceProgress(
+        formatLocalizedDate(context, last, includeYear: true),
         elapsed,
         count,
-        formatLocalizedDate(context, last, includeYear: true),
       );
     }
 

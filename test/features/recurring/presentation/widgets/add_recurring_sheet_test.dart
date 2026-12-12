@@ -560,9 +560,17 @@ void main() {
           await tester.pumpAndSettle();
 
           if (!isEditing) {
-            final onDate = find.text('On a date');
-            await tester.ensureVisible(onDate);
-            await tester.tap(onDate);
+            // Ends is a picker row; its options live in a bottom sheet.
+            final endsRow = find.byKey(const ValueKey('recurring-termination'));
+            await tester.ensureVisible(endsRow);
+            await tester.tap(endsRow);
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.descendant(
+                of: find.byKey(const ValueKey('recurring-options')),
+                matching: find.text('On a date'),
+              ),
+            );
             await tester.pumpAndSettle();
           }
 
