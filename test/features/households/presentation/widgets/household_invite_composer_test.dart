@@ -68,6 +68,7 @@ void main() {
     expect(find.text('Admin'), findsOneWidget);
     expect(find.text('7 Days'), findsOneWidget);
     expect(find.text('Copy Link'), findsNothing);
+    expect(find.text('Show QR code'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('invite-role-help')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Admins can'), findsOneWidget);
@@ -112,6 +113,13 @@ void main() {
     await tester.tap(find.text('Share link'));
     await tester.pumpAndSettle();
     expect(shared, 'https://moneko.io/invites/shared');
+    final qrButton = find.text('Show QR code');
+    await tester.ensureVisible(qrButton);
+    await tester.tap(qrButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Invitation QR code'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     failCopy = true;
     await tester.ensureVisible(copy);
     await tester.tap(copy);
