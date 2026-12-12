@@ -677,12 +677,18 @@ void main() {
               'owner',
             );
             await tester.tap(find.text(l10n.viewDetails));
+            // resumePendingAiInputs built the database provider inside
+            // runAsync, so the held-save lookup awaiting its future for this
+            // optimistic id resolves only on the real event loop.
             for (
               var frame = 0;
               frame < 10 &&
                   find.byType(MonekoSheetSliverAppBar).evaluate().isEmpty;
               frame++
             ) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 50)),
+              );
               await tester.pump(const Duration(milliseconds: 100));
             }
             await tester.pump(const Duration(seconds: 1));
