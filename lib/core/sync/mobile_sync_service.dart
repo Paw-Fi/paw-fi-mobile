@@ -1,4 +1,5 @@
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/monitoring/performance_trace.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 
@@ -244,7 +245,10 @@ class MobileSyncService {
   /// Pulls server changes and, when due, verifies every Space. Concurrent
   /// callers share one pass.
   Future<MobileSyncResult> sync({required String userId}) {
-    return _running ??= _sync(userId).whenComplete(() => _running = null);
+    return _running ??= PerformanceTrace.measureAsync(
+      'sync.pass',
+      () => _sync(userId),
+    ).whenComplete(() => _running = null);
   }
 
   Future<MobileSyncResult> _sync(String userId) async {
@@ -268,7 +272,10 @@ class MobileSyncService {
     if (pull.finished &&
         database.mobileSyncState(userId).recovering &&
         _ownsLocalData(userId)) {
-      if (await _sweepUnlisted(userId, pull.households)) {
+      if (await PerformanceTrace.measureAsync(
+        'sync.recovery-sweep',
+        () => _sweepUnlisted(userId, pull.households),
+      )) {
         final state = database.mobileSyncState(userId);
         await database.setMobileSyncState(
           userId,
@@ -290,12 +297,15 @@ class MobileSyncService {
     }
     final manifest = pull.manifest;
     if (pull.finished && manifest != null && _mayCompare(userId)) {
-      final repaired = await _compare(
-        userId: userId,
-        households: pull.households,
-        manifest: manifest,
-        repair: true,
-        incomplete: incomplete,
+      final repaired = await PerformanceTrace.measureAsync(
+        'sync.compare-and-repair',
+        () => _compare(
+          userId: userId,
+          households: pull.households,
+          manifest: manifest,
+          repair: true,
+          incomplete: incomplete,
+        ),
       );
       if (repaired && _ownsLocalData(userId)) {
         // The repair read rows at other moments than the digest. Only a
@@ -403,13 +413,31 @@ class MobileSyncService {
     var households = state.households;
 
     for (var page = 0; page < maxPagesPerPass; page++) {
-      final reply = await fetchPage(
-        userId: userId,
-        cursor: state.cursor,
-        afterRevision: afterRevision,
-        afterId: afterId,
-        limit: pageSize,
-        verify: verify,
+      final reply = await PerformanceTrace.measureAsync(
+        'sync.pull-page',
+        () => fetchPage(
+          userId: userId,
+          cursor: state.cursor,
+          afterRevision: afterRevision,
+          afterId: afterId,
+          limit: pageSize,
+          verify: verify,
+        ),
+        identity: () => {
+          'page': page,
+          'verify': verify,
+          'resumed': afterRevision != null,
+        },
+      );
+      PerformanceTrace.event(
+        'sync.pull-page-rows',
+        () => {
+          'transactions': reply.transactions.length,
+          'removed': reply.removedTransactionIds.length,
+          'transfers': reply.transfers.length,
+          'hasMore': reply.hasMore,
+          'resync': reply.resync,
+        },
       );
       // The reply belongs to [userId]; never store it in another account's
       // local data after an account change.

@@ -999,7 +999,11 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
         _isScopeComplete(query) ||
         await _database.isTransactionsFeedCacheComplete(_localQuery(query));
     if (!local) return fetchAllPages(query);
-    return _database.getTransactionsLedgerItems(_localQuery(query));
+    return PerformanceTrace.measureAsync(
+      'sqlite.ledger-read',
+      () => _database.getTransactionsLedgerItems(_localQuery(query)),
+      identity: () => describeTransactionsFeedRequest(query),
+    );
   }
 
   @override
