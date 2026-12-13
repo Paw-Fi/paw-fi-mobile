@@ -39,7 +39,12 @@ ImportBatchResultCounts countImportBatchResults({
       if (index == null || index < 0 || index >= expectedCount) continue;
       if (!seenIndices.add(index)) continue;
 
-      if (item['success'] == true) {
+      // A "request" duplicate is a row an earlier attempt of this same
+      // request already saved (a replay after a lost reply): it is imported.
+      // Only a "semantic" duplicate, a different earlier transaction, is
+      // skipped.
+      if (item['success'] == true ||
+          (item['duplicate'] == true && item['duplicateKind'] == 'request')) {
         succeeded += 1;
         continue;
       }
