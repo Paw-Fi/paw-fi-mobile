@@ -17,6 +17,7 @@ import 'package:moneko/features/home/presentation/state/bank_connections_provide
 import 'package:moneko/features/wallets/presentation/widgets/wallet_icon_resolver.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
+import 'package:moneko/features/wallets/presentation/utils/bank_refresh_refusal.dart';
 
 /// Wallet-independent recovery and management surface for Plaid connections.
 ///
@@ -382,7 +383,7 @@ class _ConnectionCardState extends ConsumerState<_ConnectionCard> {
       message: context.l10n.requestingBankRefresh,
     );
     try {
-      final response = await supabase.functions.invoke(
+      await supabase.functions.invoke(
         'plaid-item-control',
         body: {
           'action': 'request_refresh',
@@ -392,38 +393,6 @@ class _ConnectionCardState extends ConsumerState<_ConnectionCard> {
       if (context.mounted &&
           Navigator.of(context, rootNavigator: true).canPop()) {
         Navigator.of(context, rootNavigator: true).pop();
-      }
-
-      final payload = response.data is Map
-          ? Map<String, dynamic>.from(response.data as Map)
-          : const <String, dynamic>{};
-      if (response.status >= 400) {
-        if (!context.mounted) return;
-        final reason = payload['reason']?.toString();
-        if (reason == 'cooldown_active') {
-          await MonekoAlertDialog.show(
-            context: context,
-            title: context.l10n.syncUnavailable,
-            description: context.l10n.cannotRequestAnotherPlaidRefreshYet,
-            confirmLabel: context.l10n.gotIt,
-            showCancelButton: false,
-          );
-        } else if (reason == 'trial_blocked') {
-          await MonekoAlertDialog.show(
-            context: context,
-            title: context.l10n.refreshUnavailable,
-            description: context.l10n.manualPlaidRefreshPaidUsersOnly,
-            confirmLabel: context.l10n.gotIt,
-            showCancelButton: false,
-          );
-        } else {
-          AppToast.error(
-            context,
-            payload['error']?.toString() ??
-                context.l10n.couldNotSyncThisBankRightNow,
-          );
-        }
-        return;
       }
 
       ref.invalidate(bankConnectionsProvider);
@@ -436,7 +405,13 @@ class _ConnectionCardState extends ConsumerState<_ConnectionCard> {
         if (Navigator.of(context, rootNavigator: true).canPop()) {
           Navigator.of(context, rootNavigator: true).pop();
         }
-        AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+        // A refused refresh arrives as a FunctionException with a reason.
+        final reason = bankRefreshRefusalReason(error);
+        if (reason != null) {
+          await showBankRefreshRefusal(context, reason);
+        } else {
+          AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+        }
       }
     } finally {
       if (mounted) setState(() => _isSyncing = false);

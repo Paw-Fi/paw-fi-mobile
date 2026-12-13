@@ -45,6 +45,7 @@ import 'package:moneko/shared/widgets/auto_paginated_scroll.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/shared/widgets/grouped_transactions_list.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
+import 'package:moneko/features/wallets/presentation/utils/bank_refresh_refusal.dart';
 import 'package:moneko/shared/widgets/moneko_overflow_menu_button.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 
@@ -582,7 +583,7 @@ class WalletDetailsPage extends HookConsumerWidget {
       );
 
       try {
-        final response = await supabase.functions.invoke(
+        await supabase.functions.invoke(
           'plaid-item-control',
           body: {
             'action': 'request_refresh',
@@ -591,40 +592,6 @@ class WalletDetailsPage extends HookConsumerWidget {
         );
         if (context.mounted) {
           Navigator.of(context, rootNavigator: true).pop();
-        }
-
-        final payload = response.data as Map<String, dynamic>?;
-        if (response.status >= 400) {
-          if (!context.mounted) {
-            return;
-          }
-          final reason = payload?['reason']?.toString();
-          if (reason == 'cooldown_active') {
-            await MonekoAlertDialog.show(
-              context: context,
-              title: context.l10n.syncUnavailable,
-              description: context.l10n.cannotRequestAnotherPlaidRefreshYet,
-              confirmLabel: context.l10n.gotIt,
-              showCancelButton: false,
-            );
-            return;
-          }
-          if (reason == 'trial_blocked') {
-            await MonekoAlertDialog.show(
-              context: context,
-              title: context.l10n.refreshUnavailable,
-              description: context.l10n.manualPlaidRefreshPaidUsersOnly,
-              confirmLabel: context.l10n.gotIt,
-              showCancelButton: false,
-            );
-            return;
-          }
-          AppToast.error(
-            context,
-            payload?['error']?.toString() ??
-                context.l10n.couldNotSyncThisBankRightNow,
-          );
-          return;
         }
 
         await refreshWalletsAfterPlaidFlow();
@@ -636,7 +603,13 @@ class WalletDetailsPage extends HookConsumerWidget {
       } catch (error) {
         if (context.mounted) {
           Navigator.of(context, rootNavigator: true).pop();
-          AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+          // A refused refresh arrives as a FunctionException with a reason.
+          final reason = bankRefreshRefusalReason(error);
+          if (reason != null) {
+            await showBankRefreshRefusal(context, reason);
+          } else {
+            AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+          }
         }
       } finally {
         if (context.mounted) isManualSyncingState.value = false;
