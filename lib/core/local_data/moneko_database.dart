@@ -6154,9 +6154,13 @@ class MonekoDatabase {
     };
   }
 
-  /// Changes of one wallet, and edits and deletes of one transfer, reach the
-  /// server in the order they were made: an archive queued after an edit, or
-  /// a second transfer edit, must not overtake the earlier one.
+  /// Changes of one wallet, and the create, edits and deletes of one
+  /// transfer, reach the server in the order they were made: an archive
+  /// queued after an edit, or a second transfer edit, must not overtake the
+  /// earlier one. An edit or delete of a transfer whose create is still
+  /// queued waits for it (it carries the transfer's local ID until the create
+  /// is stored) instead of being picked and put back on every drain, which
+  /// would hold up every unrelated change queued after it.
   Set<String> _walletServerOrderKeys(LocalMutationOutboxData mutation) {
     final payload = _tryDecodeJsonObject(mutation.payloadJson) ?? const {};
     return switch (payload['functionName']) {
@@ -6164,6 +6168,7 @@ class MonekoDatabase {
       'archive-wallet' ||
       'restore-wallet' ||
       'update-wallet-balance' => {'wallet:${mutation.entityId}'},
+      'create-wallet-transfer' ||
       'update-wallet-transfer' ||
       'delete-wallet-transfer' => {'wallet_transfer:${mutation.entityId}'},
       _ => const {},

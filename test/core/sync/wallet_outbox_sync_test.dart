@@ -456,33 +456,30 @@ void main() {
     },
   );
 
-  test(
-    'an edit, archive and restore of one wallet made offline all reach the '
-    'server, in order',
-    () async {
-      await start();
-      offline = true;
-      final actions = container.read(walletActionsProvider);
-      await actions.updateAccount(walletId: 'from', name: 'Travel');
-      await actions.archiveAccount('from');
-      await actions.restoreAccount('from');
-      offline = false;
+  test('an edit, archive and restore of one wallet made offline all reach the '
+      'server, in order', () async {
+    await start();
+    offline = true;
+    final actions = container.read(walletActionsProvider);
+    await actions.updateAccount(walletId: 'from', name: 'Travel');
+    await actions.archiveAccount('from');
+    await actions.restoreAccount('from');
+    offline = false;
 
-      await drain();
+    await drain();
 
-      expect(
-        [
-          for (final (function, body) in requests)
-            if (body['accountId'] == 'from') function,
-        ],
-        ['update-wallet', 'archive-wallet', 'restore-wallet'],
-      );
-      expect(
-        (await db.getOutboxMutations()).map((mutation) => mutation.status),
-        everyElement(localMutationStatusSynced),
-      );
-    },
-  );
+    expect(
+      [
+        for (final (function, body) in requests)
+          if (body['accountId'] == 'from') function,
+      ],
+      ['update-wallet', 'archive-wallet', 'restore-wallet'],
+    );
+    expect(
+      (await db.getOutboxMutations()).map((mutation) => mutation.status),
+      everyElement(localMutationStatusSynced),
+    );
+  });
 
   WalletTransfer shown(int amountCents) =>
       WalletTransfer.fromJson(_transferRow(amountCents));
@@ -507,46 +504,44 @@ void main() {
     await db.upsertTransactions(_legs(_transferRow(amountCents)));
   }
 
-  Future<int?> shownAmount() async => (await db
-          .getTransactionByIdOrClientRecordId('transfer:$_transferId:out'))
-      ?.amountCents;
+  Future<int?> shownAmount() async =>
+      (await db.getTransactionByIdOrClientRecordId(
+        'transfer:$_transferId:out',
+      ))?.amountCents;
 
   List<Map<String, dynamic>> sentTransferEdits() => [
     for (final (function, body) in requests)
       if (function == 'update-wallet-transfer') body,
   ];
 
-  test(
-    'a transfer edit made while an earlier one is queued is sent after it, '
-    'compared with what that one confirmed',
-    () async {
-      await start();
-      await storeTransfer(1000);
-      offline = true;
-      expect(
-        await editAmount(shown(1000), 1200),
-        WalletTransferUpdateResult.queued,
-      );
-      offline = false;
-      // The editor now shows the first edit's preview.
-      expect(
-        await editAmount(shown(1200), 1500),
-        WalletTransferUpdateResult.queued,
-      );
+  test('a transfer edit made while an earlier one is queued is sent after it, '
+      'compared with what that one confirmed', () async {
+    await start();
+    await storeTransfer(1000);
+    offline = true;
+    expect(
+      await editAmount(shown(1000), 1200),
+      WalletTransferUpdateResult.queued,
+    );
+    offline = false;
+    // The editor now shows the first edit's preview.
+    expect(
+      await editAmount(shown(1200), 1500),
+      WalletTransferUpdateResult.queued,
+    );
 
-      await drain();
+    await drain();
 
-      final edits = sentTransferEdits();
-      expect(edits.map((body) => body['amountCents']), [1200, 1500]);
-      expect(edits.map((body) => (body['baseline'] as Map)['amount_cents']), [
-        1000,
-        1200,
-      ]);
-      expect(transfers[_transferId]!['amount_cents'], 1500);
-      expect(await shownAmount(), 1500);
-      expect(container.read(appMutationErrorProvider), isNull);
-    },
-  );
+    final edits = sentTransferEdits();
+    expect(edits.map((body) => body['amountCents']), [1200, 1500]);
+    expect(edits.map((body) => (body['baseline'] as Map)['amount_cents']), [
+      1000,
+      1200,
+    ]);
+    expect(transfers[_transferId]!['amount_cents'], 1500);
+    expect(await shownAmount(), 1500);
+    expect(container.read(appMutationErrorProvider), isNull);
+  });
 
   test(
     'a transfer edit the server keeps as changed elsewhere is not saved',
@@ -570,31 +565,104 @@ void main() {
     },
   );
 
-  test(
-    'a transfer edit queued behind a rejected one compares with what that '
-    'one was made from',
-    () async {
-      await start();
-      await storeTransfer(1000);
-      rejectIf = (function, body) =>
-          function == 'update-wallet-transfer' && body['amountCents'] == 1200;
-      offline = true;
-      await editAmount(shown(1000), 1200);
-      await editAmount(shown(1200), 1500);
-      offline = false;
+  test('a transfer edit queued behind a rejected one compares with what that '
+      'one was made from', () async {
+    await start();
+    await storeTransfer(1000);
+    rejectIf = (function, body) =>
+        function == 'update-wallet-transfer' && body['amountCents'] == 1200;
+    offline = true;
+    await editAmount(shown(1000), 1200);
+    await editAmount(shown(1200), 1500);
+    offline = false;
 
-      await drain(maxAttempts: 1);
+    await drain(maxAttempts: 1);
 
-      expect(
-        (sentTransferEdits().last['baseline'] as Map)['amount_cents'],
-        1000,
-      );
-      expect(transfers[_transferId]!['amount_cents'], 1500);
-      expect(await shownAmount(), 1500);
-      expect(
-        container.read(appMutationErrorProvider)?.feature,
-        transferChangeErrorFeature,
-      );
-    },
-  );
+    expect((sentTransferEdits().last['baseline'] as Map)['amount_cents'], 1000);
+    expect(transfers[_transferId]!['amount_cents'], 1500);
+    expect(await shownAmount(), 1500);
+    expect(
+      container.read(appMutationErrorProvider)?.feature,
+      transferChangeErrorFeature,
+    );
+  });
+
+  test('an edit of a transfer whose create keeps failing does not hold up '
+      'other changes', () async {
+    await start();
+    rejections['create-wallet-transfer'] = 503;
+    final created = _legs(_transferRow(2500, id: 'optimistic-transfer-1'));
+    await db.writeOptimisticWalletTransfer(
+      entries: created,
+      clientMutationId: 'mobile:wallet_optimistic-transfer-1',
+      entityId: 'optimistic-transfer-1',
+      payload: {
+        'functionName': 'create-wallet-transfer',
+        'userId': 'owner',
+        'requestBody': {
+          'fromAccountId': 'from',
+          'toAccountId': 'to',
+          'amountCents': 2500,
+          'currency': 'USD',
+          'date': '2026-12-01',
+          'time': null,
+          'clientRecordId': 'mobile-pending-1',
+        },
+        'affectedWalletIds': ['from', 'to'],
+      },
+    );
+    // An edit of that transfer, made before its create was stored.
+    await db.writeOptimisticWalletTransferUpdate(
+      originalEntries: created,
+      updatedEntries: _legs(_transferRow(3000, id: 'optimistic-transfer-1')),
+      clientMutationId: 'mobile:wallet_update-transfer_1',
+      transferId: 'optimistic-transfer-1',
+      payload: {
+        'functionName': 'update-wallet-transfer',
+        'requestBody': {
+          'transferId': 'optimistic-transfer-1',
+          'fromAccountId': 'from',
+          'toAccountId': 'to',
+          'amountCents': 3000,
+          'currency': 'USD',
+          'date': '2026-12-01',
+          'time': null,
+        },
+        'affectedWalletIds': ['from', 'to'],
+      },
+    );
+    // An unrelated change, queued after both.
+    await db.enqueueMutation(
+      clientMutationId: 'mobile:wallet_update-wallet_from_1',
+      entityType: 'wallet',
+      entityId: 'from',
+      operation: 'invoke_function',
+      payload: {
+        'functionName': 'update-wallet',
+        'userId': 'owner',
+        'requestBody': {'accountId': 'from', 'name': 'Travel'},
+      },
+    );
+
+    await drain();
+    await drain();
+
+    final statuses = {
+      for (final mutation in await db.getOutboxMutations())
+        mutation.clientMutationId: mutation.status,
+    };
+    expect(
+      statuses['mobile:wallet_update-wallet_from_1'],
+      localMutationStatusSynced,
+    );
+    // The edit waits for its create instead of being picked and put back.
+    expect(
+      statuses['mobile:wallet_update-transfer_1'],
+      localMutationStatusQueued,
+    );
+    expect(
+      statuses['mobile:wallet_optimistic-transfer-1'],
+      isNot(localMutationStatusCancelled),
+    );
+  });
 }
