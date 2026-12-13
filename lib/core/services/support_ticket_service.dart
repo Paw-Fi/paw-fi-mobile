@@ -49,13 +49,21 @@ class SupportTicketService {
             .toList(),
     }..removeWhere((key, value) => value == null);
 
-    final response = await _supabase.functions.invoke(
-      'support-ticket-create',
-      body: payload,
-      headers: expectedActorId == null
-          ? null
-          : {'Authorization': 'Bearer ${session!.accessToken}'},
-    );
+    FunctionResponse response;
+    try {
+      response = await _supabase.functions.invoke(
+        'support-ticket-create',
+        body: payload,
+        headers: expectedActorId == null
+            ? null
+            : {'Authorization': 'Bearer ${session!.accessToken}'},
+      );
+    } on FunctionException catch (error) {
+      // functions_client throws for non-2xx replies. A refusal (4xx) carries
+      // the server's reason; other failures keep the caller's generic text.
+      if (error.status >= 500) rethrow;
+      response = FunctionResponse(data: error.details, status: error.status);
+    }
 
     final data = response.data;
     if (response.status != 200 ||
