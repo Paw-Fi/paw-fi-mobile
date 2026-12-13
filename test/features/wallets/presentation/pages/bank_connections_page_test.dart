@@ -195,4 +195,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(cooldown, findsNothing);
   });
+
+  testWidgets('an expired bank login asks to reconnect and shows it',
+      (tester) async {
+    // plaid-item-control marks the connection as needing a reconnect and
+    // answers 409 with reason reconnect_required.
+    reply = (request) => http.Response(
+          jsonEncode({
+            'error': 'Bank re-authentication is required',
+            'errorCode': 'ITEM_LOGIN_REQUIRED',
+            'reason': 'reconnect_required',
+            'relinkState': 'required',
+          }),
+          409,
+          headers: {'content-type': 'application/json'},
+        );
+    var connectionReads = 0;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        bankConnectionsProvider.overrideWith((ref) async {
+          connectionReads++;
+          return const [
+            BankConnection(
+              id: 'connection-5',
+              institutionName: 'Expired Bank',
+              itemStatus: 'active',
+              itemHealthState: 'healthy',
+              canDisconnect: true,
+            ),
+          ];
+        }),
+        allVisibleBankAccountsProvider.overrideWith((ref) async => const []),
+        appPreferredTimezoneProvider.overrideWithValue('America/New_York'),
+      ],
+      child: const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BankConnectionsPage(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(connectionReads, 1);
+
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final prompt = find.text(l10n.bankConnectionReconnect);
+    await tester.tap(find.text('Sync Bank'));
+    for (var i = 0; i < 200 && prompt.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(prompt, findsOneWidget);
+    expect(find.text(l10n.reconnectBank), findsOneWidget);
+
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+    expect(connectionReads, 2, reason: 'The card must show Reconnect.');
+  });
 }

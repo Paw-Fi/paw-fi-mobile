@@ -1409,5 +1409,22 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "bankRefreshNeedsReconnect": {
+    "en": "This bank connection needs to be reconnected before Moneko can sync it.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }

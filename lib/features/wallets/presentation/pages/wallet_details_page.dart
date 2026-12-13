@@ -606,7 +606,25 @@ class WalletDetailsPage extends HookConsumerWidget {
           // A refused refresh arrives as a FunctionException with a reason.
           final reason = bankRefreshRefusalReason(error);
           if (reason != null) {
-            await showBankRefreshRefusal(context, reason);
+            await showBankRefreshRefusal(
+              context,
+              reason,
+              reconnect: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PlaidSyncWalkthroughPage(
+                    targetHouseholdId: _resolveScopedHouseholdId(
+                      householdScope,
+                    ),
+                    connectionId: selectedConnection.id,
+                    flowReason: 'reconnect',
+                  ),
+                ),
+              ),
+            );
+            // Show the connection as needing a reconnect, or reconnected.
+            if (reason == 'reconnect_required' && context.mounted) {
+              await refreshWalletsAfterPlaidFlow();
+            }
           } else {
             AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
           }

@@ -408,7 +408,16 @@ class _ConnectionCardState extends ConsumerState<_ConnectionCard> {
         // A refused refresh arrives as a FunctionException with a reason.
         final reason = bankRefreshRefusalReason(error);
         if (reason != null) {
-          await showBankRefreshRefusal(context, reason);
+          await showBankRefreshRefusal(
+            context,
+            reason,
+            reconnect: () => _recover(context, ref),
+          );
+          if (reason == 'reconnect_required') {
+            // Show the connection as needing a reconnect.
+            ref.invalidate(bankConnectionsProvider);
+            ref.invalidate(allVisibleBankAccountsProvider);
+          }
         } else {
           AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
         }

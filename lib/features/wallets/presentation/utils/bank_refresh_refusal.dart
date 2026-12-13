@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -14,9 +15,18 @@ String? bankRefreshRefusalReason(Object error) {
   return reason is String && reason.isNotEmpty ? reason : null;
 }
 
-/// Explains a refused manual refresh the way desktop does.
-Future<void> showBankRefreshRefusal(BuildContext context, String reason) {
+/// Explains a refused manual refresh the way desktop does. [reconnect] opens
+/// the page's reconnect flow for the refused connection.
+Future<void> showBankRefreshRefusal(
+  BuildContext context,
+  String reason, {
+  required Future<void> Function() reconnect,
+}) {
   switch (reason) {
+    // The bank login expired (or no account is shared any more); the server
+    // has marked the connection as needing a reconnect.
+    case 'reconnect_required':
+      return _offerReconnect(context, reconnect);
     case 'cooldown_active' || 'recent_sync' || 'sync_in_progress':
       return MonekoAlertDialog.show(
         context: context,
@@ -42,4 +52,26 @@ Future<void> showBankRefreshRefusal(BuildContext context, String reason) {
       AppToast.error(context, context.l10n.couldNotSyncThisBankRightNow);
       return Future.value();
   }
+}
+
+Future<void> _offerReconnect(
+  BuildContext context,
+  Future<void> Function() reconnect,
+) async {
+  final result = await MonekoAlertDialog.show(
+    context: context,
+    title: context.l10n.reconnectBank,
+    description: context.l10n.bankRefreshNeedsReconnect,
+    confirmLabel: context.l10n.bankConnectionReconnect,
+    cancelLabel: context.l10n.cancel,
+  );
+  if (result?.confirmed == true && context.mounted) await reconnect();
+}
+
+/// English fallback until the string in translations.json is exported to the
+/// localization catalogs.
+extension _BankRefreshL10n on AppLocalizations {
+  String get bankRefreshNeedsReconnect =>
+      'This bank connection needs to be reconnected before Moneko can sync '
+      'it.';
 }
