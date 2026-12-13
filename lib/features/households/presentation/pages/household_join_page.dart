@@ -1111,31 +1111,20 @@ class _HouseholdJoinPageState extends ConsumerState<HouseholdJoinPage>
         return;
       } catch (e) {
         attempts++;
-        final errStr = e.toString().toLowerCase();
 
-        // Treat already-member conflicts as success
-        if (errStr.contains('already') || errStr.contains('409')) {
-          final userId = Supabase.instance.client.auth.currentUser?.id;
-          final householdId = _invitePreview?['household']?['id'] as String?;
-          if (userId != null && householdId != null) {
-            await ref.read(userHouseholdsProvider(userId).notifier).load();
-            await ref
-                .read(selectedHouseholdProvider.notifier)
-                .selectHousehold(householdId);
-          }
-          if (!mounted) return;
-          setState(() {
-            _state = JoinPageState.success;
-          });
-          _animationController.reset();
-          _animationController.forward();
-          return;
-        }
-
+        // An existing member is accepted with 200. A 409 means the invitation
+        // was used by someone else or is no longer pending, so the user has
+        // not joined; show the server's reason instead of a generic conflict.
         if (!ErrorHandler.isRetryable(e) ||
             attempts >= HouseholdConstants.maxRetryAttempts) {
           if (mounted) {
-            _showError(ErrorHandler.getUserFriendlyMessage(e));
+            final details = e is FunctionException ? e.details : null;
+            final reason = details is Map ? details['error'] : null;
+            _showError(ErrorHandler.getUserFriendlyMessage(
+              e is FunctionException && e.status == 409 && reason is String
+                  ? reason
+                  : e,
+            ));
           }
           return;
         }
