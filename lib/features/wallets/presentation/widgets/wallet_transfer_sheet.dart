@@ -168,7 +168,7 @@ Future<bool> showWalletTransferEditorForExpense(
         time: result.time,
         note: result.note,
       );
-      await ProviderScope.containerOf(context, listen: false)
+      final outcome = await ProviderScope.containerOf(context, listen: false)
           .read(walletActionsProvider)
           .updateTransfer(
             existingTransfer: transfer,
@@ -181,8 +181,15 @@ Future<bool> showWalletTransferEditorForExpense(
             note: result.note,
           );
       updated = true;
+      // The transfer had changed elsewhere and the server kept it: the app
+      // says so, and the caller shows the stored transfer, not this edit.
+      if (outcome == WalletTransferUpdateResult.keptNewer) return;
       onUpdated?.call(updatedTransfer);
-      if (context.mounted) {
+      if (!context.mounted) return;
+      if (outcome == WalletTransferUpdateResult.queued) {
+        // Not confirmed yet: it may still turn out to have changed elsewhere.
+        AppToast.info(context, context.l10n.pending);
+      } else {
         AppToast.success(context, context.l10n.transferUpdatedSuccessfully);
       }
     },

@@ -16,6 +16,7 @@ import 'package:moneko/features/home/presentation/state/analytics_data.dart';
 import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
+import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_auth_headers_provider.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_models.dart';
@@ -98,6 +99,8 @@ void main() {
   var lostReplies = 0;
   // Functions that reject every request with this status.
   final rejections = <String, int>{};
+  // Requests rejected with 400.
+  bool Function(String function, Map<String, dynamic> body)? rejectIf;
 
   http.Response reply(http.Request request, Object body, [int status = 200]) =>
       http.Response(
@@ -121,7 +124,9 @@ void main() {
         final function = request.url.pathSegments.last;
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         requests.add((function, body));
-        final rejection = rejections[function];
+        final rejection =
+            rejections[function] ??
+            (rejectIf?.call(function, body) == true ? 400 : null);
         if (rejection != null) {
           return reply(request, {
             'success': false,
@@ -153,6 +158,40 @@ void main() {
         }.contains(function)) {
           committed = {'id': body['accountId']};
         }
+        if (function == 'update-wallet-transfer') {
+          final stored = transfers[body['transferId']]!;
+          final changes = <String, dynamic>{
+            'from_account_id': body['fromAccountId'],
+            'to_account_id': body['toAccountId'],
+            'amount_cents': body['amountCents'],
+            'currency': body['currency'],
+            'date': body['date'],
+            if (body.containsKey('time')) 'time': body['time'],
+            'note': body['note'],
+          };
+          // As the server does: a transfer is one unit, so any baseline field
+          // changed since keeps the stored transfer, unless the request only
+          // repeats what is stored.
+          final baseline = body['baseline'];
+          final replay = changes.entries.every(
+            (change) => stored[change.key] == change.value,
+          );
+          final conflicts = baseline is! Map || replay
+              ? const <String>[]
+              : [
+                  for (final field in baseline.keys)
+                    if (stored[field] != baseline[field]) '$field',
+                ];
+          if (conflicts.isNotEmpty) {
+            return reply(request, {
+              'success': true,
+              'applied': false,
+              'data': stored,
+              'conflicts': conflicts,
+            });
+          }
+          committed = stored..addAll(changes);
+        }
         if (committed != null) {
           if (lostReplies > 0) {
             lostReplies--;
@@ -182,6 +221,7 @@ void main() {
     requests.clear();
     transfers.clear();
     rejections.clear();
+    rejectIf = null;
     offline = false;
     lostReplies = 0;
     clock = DateTime.now().toUtc();
@@ -440,6 +480,120 @@ void main() {
       expect(
         (await db.getOutboxMutations()).map((mutation) => mutation.status),
         everyElement(localMutationStatusSynced),
+      );
+    },
+  );
+
+  WalletTransfer shown(int amountCents) =>
+      WalletTransfer.fromJson(_transferRow(amountCents));
+
+  Future<WalletTransferUpdateResult> editAmount(
+    WalletTransfer existing,
+    int amountCents,
+  ) => container
+      .read(walletActionsProvider)
+      .updateTransfer(
+        existingTransfer: existing,
+        fromAccountId: 'from',
+        toAccountId: 'to',
+        amountCents: amountCents,
+        currency: 'USD',
+        date: DateTime(2026, 12, 1),
+        time: null,
+      );
+
+  Future<void> storeTransfer(int amountCents) async {
+    transfers[_transferId] = _transferRow(amountCents);
+    await db.upsertTransactions(_legs(_transferRow(amountCents)));
+  }
+
+  Future<int?> shownAmount() async => (await db
+          .getTransactionByIdOrClientRecordId('transfer:$_transferId:out'))
+      ?.amountCents;
+
+  List<Map<String, dynamic>> sentTransferEdits() => [
+    for (final (function, body) in requests)
+      if (function == 'update-wallet-transfer') body,
+  ];
+
+  test(
+    'a transfer edit made while an earlier one is queued is sent after it, '
+    'compared with what that one confirmed',
+    () async {
+      await start();
+      await storeTransfer(1000);
+      offline = true;
+      expect(
+        await editAmount(shown(1000), 1200),
+        WalletTransferUpdateResult.queued,
+      );
+      offline = false;
+      // The editor now shows the first edit's preview.
+      expect(
+        await editAmount(shown(1200), 1500),
+        WalletTransferUpdateResult.queued,
+      );
+
+      await drain();
+
+      final edits = sentTransferEdits();
+      expect(edits.map((body) => body['amountCents']), [1200, 1500]);
+      expect(edits.map((body) => (body['baseline'] as Map)['amount_cents']), [
+        1000,
+        1200,
+      ]);
+      expect(transfers[_transferId]!['amount_cents'], 1500);
+      expect(await shownAmount(), 1500);
+      expect(container.read(appMutationErrorProvider), isNull);
+    },
+  );
+
+  test(
+    'a transfer edit the server keeps as changed elsewhere is not saved',
+    () async {
+      await start();
+      await storeTransfer(1000);
+      // Another device changed the amount after this device loaded it.
+      transfers[_transferId]!['amount_cents'] = 1300;
+
+      expect(
+        await editAmount(shown(1000), 1200),
+        WalletTransferUpdateResult.keptNewer,
+      );
+
+      expect(transfers[_transferId]!['amount_cents'], 1300);
+      expect(await shownAmount(), 1300);
+      expect(
+        container.read(appMutationErrorProvider)?.feature,
+        transactionEditKeptNewerFeature,
+      );
+    },
+  );
+
+  test(
+    'a transfer edit queued behind a rejected one compares with what that '
+    'one was made from',
+    () async {
+      await start();
+      await storeTransfer(1000);
+      rejectIf = (function, body) =>
+          function == 'update-wallet-transfer' && body['amountCents'] == 1200;
+      offline = true;
+      await editAmount(shown(1000), 1200);
+      await editAmount(shown(1200), 1500);
+      offline = false;
+
+      await drain(maxAttempts: 1);
+
+      expect(
+        (sentTransferEdits().last['baseline'] as Map)['amount_cents'],
+        1000,
+      );
+      expect(transfers[_transferId]!['amount_cents'], 1500);
+      expect(await shownAmount(), 1500);
+      expect(
+        container.read(appMutationErrorProvider)?.feature,
+        transferChangeErrorFeature,
       );
     },
   );

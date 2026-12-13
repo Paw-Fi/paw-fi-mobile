@@ -639,6 +639,19 @@ class OptimisticWalletTransferOperation {
   final Future<Object?> completion;
 }
 
+/// What became of a transfer edit when [WalletActions.updateTransfer]
+/// returned.
+enum WalletTransferUpdateResult {
+  /// The server applied the edit.
+  saved,
+
+  /// Stored on this device and queued; the outbox sends it.
+  queued,
+
+  /// The transfer had changed elsewhere, so the server kept it as stored.
+  keptNewer,
+}
+
 class WalletActions {
   const WalletActions(this.ref);
 
@@ -1224,7 +1237,7 @@ class WalletActions {
     }
   }
 
-  Future<void> updateTransfer({
+  Future<WalletTransferUpdateResult> updateTransfer({
     required WalletTransfer existingTransfer,
     required String fromAccountId,
     required String toAccountId,
@@ -1310,8 +1323,15 @@ class WalletActions {
         },
       );
       _invalidateAll();
-      if (_isOptimisticTransferId(existingTransfer.id)) {
-        return;
+      // Left to the outbox for a transfer whose create is still queued, or
+      // when an earlier edit of it is: the stored edit then compares with
+      // what that edit was made from, and is sent after it.
+      if (_isOptimisticTransferId(existingTransfer.id) ||
+          await _sendsAfterEarlierChange((
+            database: localDatabase,
+            clientMutationId: _walletMutationId(mutationEntityId),
+          ))) {
+        return WalletTransferUpdateResult.queued;
       }
       final response = await supabase.functions.invoke(
         'update-wallet-transfer',
@@ -1341,6 +1361,8 @@ class WalletActions {
           toWallet:
               wallets.where((wallet) => wallet.id == storedToId).firstOrNull,
         ),
+        confirmedTransfer: stored,
+        applied: !keptNewer,
       );
       if (keptNewer) {
         // The optimistic balances assumed this edit; the server's win.
@@ -1361,11 +1383,13 @@ class WalletActions {
               feature: transactionEditKeptNewerFeature,
               ownerId: ref.read(authProvider).uid,
             );
+        return WalletTransferUpdateResult.keptNewer;
       }
+      return WalletTransferUpdateResult.saved;
     } catch (error) {
       if (_shouldKeepQueuedLocalMutation(error)) {
         _invalidateAll();
-        return;
+        return WalletTransferUpdateResult.queued;
       }
       await localDatabase.rollbackOptimisticWalletTransferMutation(
         originalEntries: originalEntries,
@@ -1405,7 +1429,11 @@ class WalletActions {
         },
       );
       _invalidateAll();
-      if (_isOptimisticTransferId(transfer.id)) {
+      if (_isOptimisticTransferId(transfer.id) ||
+          await _sendsAfterEarlierChange((
+            database: localDatabase,
+            clientMutationId: _walletMutationId(mutationEntityId),
+          ))) {
         return;
       }
       final response = await supabase.functions.invoke(

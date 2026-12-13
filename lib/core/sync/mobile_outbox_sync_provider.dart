@@ -1410,6 +1410,8 @@ Future<void> _reconcileSyncedWalletMutation(
         transferJson: savedTransfer,
         fallbackUserId: ref.read(authProvider).uid,
       ),
+      confirmedTransfer: savedTransfer,
+      applied: responseBody['applied'] != false,
     );
     ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
     ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
