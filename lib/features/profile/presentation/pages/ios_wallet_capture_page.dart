@@ -26,6 +26,7 @@ import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/features/profile/presentation/widgets/wallet_sync_setup_sheet.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
+import 'package:moneko/features/profile/presentation/widgets/capture_setting_failure.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
@@ -355,7 +356,7 @@ class IosWalletCapturePage extends HookConsumerWidget {
         );
         await loadDebugReport();
         if (context.mounted) {
-          AppToast.error(context, context.l10n.failedToUpdateSetting);
+          await showCaptureSettingFailure(context, e);
         }
       }
     }

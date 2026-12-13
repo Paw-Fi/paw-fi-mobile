@@ -18,6 +18,7 @@ import 'package:moneko/features/pockets/presentation/state/pockets_providers.dar
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/shared/widgets/modal_sheet_handle.dart';
 import 'package:moneko/shared/widgets/preparation_loading_view.dart';
@@ -83,6 +84,19 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
     );
 
     final result = ref.watch(pocketsAiBudgetSuggestionsProvider(request));
+    // The entry point checks Plus first; the server stays the authority when
+    // the subscription lapsed or could not be read on this device.
+    ref.listen(pocketsAiBudgetSuggestionsProvider(request), (_, next) {
+      final error = next.error;
+      if (next is AsyncError &&
+          error is PocketsAiBudgetSuggestionsException &&
+          error.isPlusDenied) {
+        PlusLockedSheet.show(
+          context,
+          highlightedFeature: PlusFeature.aiMonthlyBudgetSuggestions,
+        );
+      }
+    });
     final pocketsState = ref.watch(pocketsProvider(scopeParams));
     final pocketsNotifier = ref.read(pocketsProvider(scopeParams).notifier);
 
@@ -149,6 +163,7 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
             key: const ValueKey('pockets_ai_budget_suggestions_error'),
             child: _SuggestionsErrorView(
               colorScheme: colorScheme,
+              message: _suggestionsErrorMessage(context.l10n, error),
               onRetry: () =>
                   ref.invalidate(pocketsAiBudgetSuggestionsProvider(request)),
             ),
@@ -1583,13 +1598,39 @@ class _SuggestionsLoadingView extends StatelessWidget {
   }
 }
 
+/// The server explains why it refused to build a plan; a generic error would
+/// suggest that retrying helps.
+String _suggestionsErrorMessage(AppLocalizations l10n, Object error) {
+  final code = error is PocketsAiBudgetSuggestionsException ? error.code : null;
+  return switch (code) {
+    'SUBSCRIPTION_REQUIRED' => l10n.plusLockedTitle,
+    'POCKETS_REQUIRED' => l10n.pocketsAiNeedsSpendingHistory,
+    'AI_SUGGESTION_POCKET_LIMIT' => l10n.pocketsAiTooManyPockets,
+    _ => l10n.pocketsAiSuggestionsUnavailable,
+  };
+}
+
+/// English fallback until the strings in translations.json are exported to
+/// the localization catalogs.
+extension _PocketsAiReviewL10n on AppLocalizations {
+  String get pocketsAiNeedsSpendingHistory =>
+      'There is not enough spending or recurring activity yet to suggest '
+      'your first pockets.';
+
+  String get pocketsAiTooManyPockets =>
+      'AI plans cannot cover this many pockets. Combine or remove some '
+      'pockets, then try again.';
+}
+
 class _SuggestionsErrorView extends StatelessWidget {
   const _SuggestionsErrorView({
     required this.colorScheme,
+    required this.message,
     required this.onRetry,
   });
 
   final ColorScheme colorScheme;
+  final String message;
   final VoidCallback onRetry;
 
   @override
@@ -1615,7 +1656,7 @@ class _SuggestionsErrorView extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Text(
-              context.l10n.pocketsAiSuggestionsUnavailable,
+              message,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 15,

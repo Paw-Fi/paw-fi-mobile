@@ -1949,6 +1949,79 @@ void main() {
       expect((await newerUpdate)?.amount, 180);
     },
   );
+
+  test(
+    'reminder completion receipt fits the server limit with real ids',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      requestHandler = (_) => throw const SocketException('offline');
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_ReminderAuth.new),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          householdScopeProvider.overrideWithValue(
+            const HouseholdScope(
+              viewMode: ViewMode.personal,
+              selected: SelectedHouseholdState(),
+              portfolioHouseholdIds: {},
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final reminder = RecurringTransaction(
+        id: _reminderSeriesId,
+        userId: _reminderUserId,
+        date: today,
+        category: 'housing',
+        description: 'Pay rent',
+        amount: 0,
+        currency: 'USD',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: today,
+          isReminder: true,
+          projectionEnabled: false,
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: today,
+        updatedAt: today,
+      );
+
+      final result = await container
+          .read(recurringOccurrenceConfirmationProvider)
+          .confirm(
+            RecurringOccurrenceConfirmationCommand(
+              userId: _reminderUserId,
+              recurringTransaction: reminder,
+              scheduledOccurrenceDate: today,
+              paidDate: today,
+              amountCents: 0,
+              accountId: null,
+            ),
+          );
+
+      expect(result.isQueued, isTrue);
+      final mutation = (await database.getOutboxMutations()).single;
+      final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
+      final body = payload['requestBody'] as Map<String, dynamic>;
+      final requestId = body['idempotencyKey'] as String;
+      expect(body['operation'], 'completeReminder');
+      expect(requestId, mutation.clientMutationId);
+      // recurring-lifecycle rejects receipt IDs over 128 characters.
+      expect(requestId.length, lessThanOrEqualTo(128));
+      expect(
+        requestId,
+        startsWith('reminder:$_reminderSeriesId:${formatDateOnlyYmd(today)}:'),
+      );
+    },
+  );
 }
 
 ProviderContainer _container(
@@ -1988,6 +2061,15 @@ ProviderContainer _container(
 class _TestAuth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'user_1', email: 'user@example.com');
+}
+
+const _reminderUserId = '6f1c2a9e-4b7d-4c3a-9e2f-8a1b3c4d5e6f';
+const _reminderSeriesId = 'a3b9c8d7-e6f5-4a1b-8c2d-3e4f5a6b7c8d';
+
+class _ReminderAuth extends Auth {
+  @override
+  AppUser build() =>
+      const AppUser(uid: _reminderUserId, email: 'user@example.com');
 }
 
 class _RecurringDatabaseFeed extends EmptyTransactionsFeedService {

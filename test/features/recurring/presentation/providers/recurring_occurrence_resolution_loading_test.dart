@@ -118,6 +118,10 @@ void main() {
 
   group('the ledger loader', () {
     const window = Duration(milliseconds: 5);
+    // Server series IDs are UUIDs; the server refuses any other ID.
+    String seriesId(int index) =>
+        '00000000-0000-4000-8000-${'$index'.padLeft(12, '0')}';
+    const denied = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     late List<Map<String, dynamic>> requests;
     late RecurringOccurrenceLedgerLoader loader;
 
@@ -140,7 +144,7 @@ void main() {
           'data': {
             'series': {
               for (final id in ids.cast<String>())
-                id: id == 'denied'
+                id: id == denied
                     ? {'success': false, 'code': 'OCCURRENCE_UNAUTHORIZED'}
                     : {'success': true, 'data': ledgerOf(id)},
             },
@@ -150,11 +154,14 @@ void main() {
     });
 
     test('series asked for together travel in one request', () async {
-      final ids = [for (var index = 0; index < 11; index++) 's$index', 'denied'];
+      final ids = [
+        for (var index = 0; index < 11; index++) seriesId(index),
+        denied,
+      ];
       final ledgers = await Future.wait([
         for (final id in ids) loader.load(userId: 'user-1', recurringId: id),
         // The same series asked for twice is read once.
-        loader.load(userId: 'user-1', recurringId: 's0'),
+        loader.load(userId: 'user-1', recurringId: seriesId(0)),
       ]);
 
       expect(requests, hasLength(1));
@@ -174,14 +181,17 @@ void main() {
     });
 
     test('one series keeps the single-series request', () async {
-      final ledger = await loader.load(userId: 'user-1', recurringId: 's1');
-      expect(requests.single['recurringId'], 's1');
+      final ledger = await loader.load(
+        userId: 'user-1',
+        recurringId: seriesId(1),
+      );
+      expect(requests.single['recurringId'], seriesId(1));
       expect(requests.single.containsKey('recurringIds'), isFalse);
-      expect((ledger!['items'] as List).single['recurring_id'], 's1');
+      expect((ledger!['items'] as List).single['recurring_id'], seriesId(1));
     });
 
     test('more series than one request holds are split', () async {
-      final ids = [for (var index = 0; index < 120; index++) 's$index'];
+      final ids = [for (var index = 0; index < 120; index++) seriesId(index)];
       final ledgers = await Future.wait([
         for (final id in ids) loader.load(userId: 'user-1', recurringId: id),
       ]);
@@ -194,14 +204,14 @@ void main() {
 
     test('later requests and other accounts get their own request', () async {
       await Future.wait([
-        loader.load(userId: 'user-1', recurringId: 's1'),
-        loader.load(userId: 'user-2', recurringId: 's2'),
+        loader.load(userId: 'user-1', recurringId: seriesId(1)),
+        loader.load(userId: 'user-2', recurringId: seriesId(2)),
       ]);
       expect({for (final request in requests) request['userId']}, {
         'user-1',
         'user-2',
       });
-      await loader.load(userId: 'user-1', recurringId: 's1');
+      await loader.load(userId: 'user-1', recurringId: seriesId(1));
       expect(requests, hasLength(3));
     });
 
@@ -210,10 +220,30 @@ void main() {
         (body) async => throw StateError('offline'),
         window: window,
       );
-      final first = failing.load(userId: 'user-1', recurringId: 's1');
-      final second = failing.load(userId: 'user-1', recurringId: 's2');
+      final first = failing.load(userId: 'user-1', recurringId: seriesId(1));
+      final second = failing.load(userId: 'user-1', recurringId: seriesId(2));
       await expectLater(first, throwsStateError);
       await expectLater(second, throwsStateError);
+    });
+
+    test('a series that has not synced yet is read locally only', () async {
+      const unsynced = 'optimistic-recurring-1765500000000000';
+      expect(
+        await loader.load(userId: 'user-1', recurringId: unsynced),
+        isNull,
+      );
+      expect(requests, isEmpty);
+
+      final ledgers = await Future.wait([
+        loader.load(userId: 'user-1', recurringId: seriesId(1)),
+        loader.load(userId: 'user-1', recurringId: unsynced),
+        loader.load(userId: 'user-1', recurringId: seriesId(2)),
+      ]);
+      // One temporary ID would make the server refuse the whole request.
+      expect(requests.single['recurringIds'], [seriesId(1), seriesId(2)]);
+      expect(ledgers[0], isNotNull);
+      expect(ledgers[1], isNull);
+      expect(ledgers[2], isNotNull);
     });
   });
 }

@@ -770,7 +770,6 @@ Future<void> _dispatchMobileMutation(
         requestBody = await _requestBodyWithQueuedReceipt(
           queuedBody,
           payload,
-          immutableUpload: manualReceipt,
           checkOwner: checkOwner,
           timeout: ref.read(queuedReceiptTimeoutProvider),
         );
@@ -1965,7 +1964,6 @@ final _legacyLocalCreateTimestamp = RegExp(
 Future<Map<String, dynamic>?> _requestBodyWithQueuedReceipt(
   Map<String, dynamic>? requestBody,
   Map<String, dynamic> payload, {
-  required bool immutableUpload,
   required void Function() checkOwner,
   required Duration timeout,
 }) async {
@@ -1988,7 +1986,6 @@ Future<Map<String, dynamic>?> _requestBodyWithQueuedReceipt(
         payload['clientMutationId']?.toString() ??
         payload['idempotencyKey']?.toString() ??
         requestBody['idempotencyKey']?.toString(),
-    immutableUpload: immutableUpload,
     checkOwner: checkOwner,
     timeout: timeout,
   );
@@ -2082,7 +2079,6 @@ Future<String> _uploadQueuedReceiptImage(
   String localImagePath,
   String userId, {
   String? storageKey,
-  required bool immutableUpload,
   required void Function() checkOwner,
   required Duration timeout,
 }) async {
@@ -2118,7 +2114,9 @@ Future<String> _uploadQueuedReceiptImage(
           fileOptions: FileOptions(
             contentType: 'image/jpeg',
             cacheControl: '31536000',
-            upsert: !immutableUpload,
+            // expense-receipts has no UPDATE policy, so replacing an object is
+            // refused. The path belongs to this owner and mutation.
+            upsert: false,
             headers: token == null ? null : {'Authorization': 'Bearer $token'},
           ),
         )
@@ -2126,10 +2124,11 @@ Future<String> _uploadQueuedReceiptImage(
     if (response.isEmpty) throw StateError('Queued receipt upload failed');
   } on StorageException catch (error) {
     // Never overwrite an object a previous, ambiguously acknowledged create
-    // may already reference. Only an explicit duplicate confirms it exists.
-    if (!immutableUpload ||
-        (error.error != 'Duplicate' &&
-            error.error != 'ResourceAlreadyExists')) {
+    // may already reference. Only an explicit duplicate confirms it exists:
+    // an earlier attempt of this mutation uploaded it, so reuse it. Only the
+    // owner can write under receipts/<owner>/.
+    if (error.error != 'Duplicate' &&
+        error.error != 'ResourceAlreadyExists') {
       rethrow;
     }
   }

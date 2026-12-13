@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:moneko/core/core.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/otp_input.dart';
@@ -54,10 +55,18 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
     });
 
     try {
-      final response = await supabase.functions.invoke(
-        'verify-telegram-binding',
-        body: {'code': _code},
-      );
+      FunctionResponse response;
+      try {
+        response = await supabase.functions.invoke(
+          'verify-telegram-binding',
+          body: {'code': _code},
+        );
+      } on FunctionException catch (error) {
+        // functions_client throws for non-2xx replies. A refusal (4xx)
+        // carries the server's reason; other failures keep the generic text.
+        if (error.status >= 500) rethrow;
+        response = FunctionResponse(data: error.details, status: error.status);
+      }
 
       if (!mounted) return;
 

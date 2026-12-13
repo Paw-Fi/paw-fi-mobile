@@ -1,6 +1,7 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class PocketsAiBudgetSuggestionsRequest {
   const PocketsAiBudgetSuggestionsRequest({
@@ -344,20 +345,34 @@ final pocketsAiBudgetSuggestionsProvider = FutureProvider.autoDispose
       'Choose a month before generating suggestions.',
     );
   }
-  final response = await supabase.functions.invoke(
-    'generate-pocket-month-review',
-    body: {
-      'scope': switch (request.scopeParams.scope) {
-        PocketsScopeType.personal => 'personal',
-        PocketsScopeType.portfolio => 'portfolio',
-        PocketsScopeType.household => 'household',
+  final FunctionResponse response;
+  try {
+    response = await supabase.functions.invoke(
+      'generate-pocket-month-review',
+      body: {
+        'scope': switch (request.scopeParams.scope) {
+          PocketsScopeType.personal => 'personal',
+          PocketsScopeType.portfolio => 'portfolio',
+          PocketsScopeType.household => 'household',
+        },
+        'householdId': request.scopeParams.householdId,
+        'currency': request.currency.toUpperCase(),
+        'cycleStart': _dateKey(periodMonth),
+        'locale': request.locale,
       },
-      'householdId': request.scopeParams.householdId,
-      'currency': request.currency.toUpperCase(),
-      'cycleStart': _dateKey(periodMonth),
-      'locale': request.locale,
-    },
-  );
+    );
+  } on FunctionException catch (error) {
+    // Refusals (403 SUBSCRIPTION_REQUIRED, 409 POCKETS_REQUIRED or
+    // AI_SUGGESTION_POCKET_LIMIT) arrive as exceptions; keep their code.
+    final details = error.details;
+    final reason = details is Map ? details['error'] : null;
+    throw PocketsAiBudgetSuggestionsException(
+      reason is String && reason.trim().isNotEmpty
+          ? reason
+          : 'The AI suggestions were unavailable.',
+      code: details is Map ? details['code']?.toString() : null,
+    );
+  }
   if (response.data is! Map) {
     throw const PocketsAiBudgetSuggestionsException(
       'The AI suggestions were unavailable.',
