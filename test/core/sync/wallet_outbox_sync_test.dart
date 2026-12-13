@@ -12,6 +12,14 @@ import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/analytics_data.dart';
+import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
+import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
+import 'package:moneko/features/wallets/domain/entities/wallet.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_auth_headers_provider.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_models.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -19,6 +27,42 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class _Auth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'owner', email: 'o@x.test');
+}
+
+class _IdleAnalytics extends AnalyticsNotifier {
+  _IdleAnalytics(super.ref) {
+    state = AnalyticsData();
+  }
+
+  @override
+  Future<void> loadData(
+    String userId, {
+    int retryCount = 0,
+    bool forceReload = false,
+  }) async {}
+}
+
+WalletEntity _wallet(String id) => WalletEntity(
+  id: id,
+  userId: 'owner',
+  householdId: null,
+  name: id,
+  icon: 'wallet',
+  color: '#6B7280',
+  currency: 'USD',
+  openingBalanceCents: 10000,
+  goalAmountCents: null,
+  isDefault: false,
+  isSystem: false,
+  isArchived: false,
+  currentBalanceCents: 10000,
+);
+
+final _wallets = [_wallet('from'), _wallet('to')];
+
+class _Wallets extends ScopedWalletsNotifier {
+  @override
+  Future<List<WalletEntity>> build() async => _wallets;
 }
 
 const _transferId = '00000000-0000-4000-8000-000000000001';
@@ -47,7 +91,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // Every request that reached the server, by function name.
   final requests = <(String, Map<String, dynamic>)>[];
+  // The server's transfers by id.
+  final transfers = <String, Map<String, dynamic>>{};
   var offline = false;
+  // Replies lost after the server committed the request.
+  var lostReplies = 0;
   // Functions that reject every request with this status.
   final rejections = <String, int>{};
 
@@ -81,6 +129,34 @@ void main() {
             'error': 'Rejected',
           }, rejection);
         }
+        Map<String, dynamic>? committed;
+        if (function == 'create-wallet-transfer') {
+          // As the server does: a known client record ID returns the stored
+          // transfer instead of inserting it again.
+          final key = body['clientRecordId'];
+          committed = transfers.values
+              .where((row) => key != null && row['client_record_id'] == key)
+              .firstOrNull;
+          if (committed == null) {
+            final id = '00000000-0000-4000-8000-1000000000${transfers.length}';
+            committed = transfers[id] = {
+              ..._transferRow(body['amountCents'] as int, id: id),
+              'time': body['time'],
+              'client_record_id': key,
+            };
+          }
+        }
+        if (committed != null) {
+          if (lostReplies > 0) {
+            lostReplies--;
+            return reply(request, {
+              'success': false,
+              'code': 'SERVER_ERROR',
+              'error': 'Gateway timeout',
+            }, 504);
+          }
+          return reply(request, {'success': true, 'data': committed});
+        }
         return reply(request, {
           'success': false,
           'code': 'NOT_FOUND',
@@ -97,14 +173,30 @@ void main() {
 
   Future<void> start() async {
     requests.clear();
+    transfers.clear();
     rejections.clear();
     offline = false;
+    lostReplies = 0;
     clock = DateTime.utc(2026, 12, 1, 9);
     db = MonekoDatabase.inMemory();
     container = ProviderContainer(
       overrides: [
         localDatabaseProvider.overrideWith((_) async => db),
         authProvider.overrideWith(_Auth.new),
+        analyticsProvider.overrideWith(_IdleAnalytics.new),
+        walletAuthHeadersProvider.overrideWith(
+          (ref) => const {'Authorization': 'Bearer test'},
+        ),
+        effectiveScopeWalletsProvider.overrideWith((ref) => _wallets),
+        scopedWalletsProvider.overrideWith(_Wallets.new),
+        walletsScopeQueryProvider.overrideWithValue(
+          WalletsScopeQuery(
+            userId: 'owner',
+            householdId: null,
+            selectedCurrency: 'USD',
+            currentMonthStart: DateTime(2026, 12),
+          ),
+        ),
       ],
     );
     addTearDown(() async {
@@ -243,6 +335,74 @@ void main() {
       final notice = container.read(appMutationErrorProvider);
       expect(notice?.feature, walletChangeErrorFeature);
       expect(notice?.ownerId, 'owner');
+    },
+  );
+
+  test('a transfer whose reply was lost is stored once when retried', () async {
+    await start();
+    lostReplies = 1;
+    final operation = await container
+        .read(walletActionsProvider)
+        .createTransfer(
+          fromAccountId: 'from',
+          toAccountId: 'to',
+          amountCents: 2500,
+          currency: 'USD',
+          date: DateTime(2026, 12, 1),
+          time: '09:30:00',
+        );
+    expect(await operation.completion, isNull, reason: 'kept queued');
+
+    await drain();
+
+    expect(transfers, hasLength(1));
+    final keys = [
+      for (final (function, body) in requests)
+        if (function == 'create-wallet-transfer') body['clientRecordId'],
+    ];
+    expect(keys, hasLength(2));
+    expect(keys.first, isA<String>());
+    expect(keys.last, keys.first);
+    expect(
+      (await db.getOutboxMutations()).single.status,
+      localMutationStatusSynced,
+    );
+  });
+
+  test(
+    'a transfer queued before creates had a client record ID is stored once',
+    () async {
+      await start();
+      lostReplies = 1;
+      await db.writeOptimisticWalletTransfer(
+        entries: _legs(_transferRow(2500, id: 'optimistic-transfer-1')),
+        clientMutationId: 'mobile:wallet_optimistic-transfer-1',
+        entityId: 'optimistic-transfer-1',
+        payload: {
+          'functionName': 'create-wallet-transfer',
+          'requestBody': {
+            'fromAccountId': 'from',
+            'toAccountId': 'to',
+            'amountCents': 2500,
+            'currency': 'USD',
+            'date': '2026-12-01',
+            'time': null,
+          },
+          'affectedWalletIds': ['from', 'to'],
+        },
+      );
+
+      await drain();
+      await drain();
+
+      expect(transfers, hasLength(1));
+      expect(
+        [
+          for (final (function, body) in requests)
+            if (function == 'create-wallet-transfer') body['clientRecordId'],
+        ],
+        ['optimistic-transfer-1', 'optimistic-transfer-1'],
+      );
     },
   );
 }

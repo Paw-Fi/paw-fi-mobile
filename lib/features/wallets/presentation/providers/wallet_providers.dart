@@ -25,6 +25,7 @@ import 'package:moneko/features/home/presentation/state/bank_accounts_provider.d
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
+import 'package:uuid/uuid.dart';
 
 final walletScopeHouseholdIdProvider = Provider<String?>((ref) {
   final scope = ref.watch(householdScopeProvider);
@@ -1068,6 +1069,10 @@ class WalletActions {
       'date': formatDateOnlyYmd(date),
       'time': time,
       if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      // Made once for this transfer and replayed with every retry, so a
+      // retry after a lost reply gets the stored transfer back instead of
+      // moving the money a second time.
+      'clientRecordId': 'mobile-pending-${const Uuid().v4()}',
     };
     final user = ref.read(authProvider);
     final createdAt = DateTime.now().toUtc();

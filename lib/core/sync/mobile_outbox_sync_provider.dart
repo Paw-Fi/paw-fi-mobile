@@ -1008,7 +1008,7 @@ Future<void> _dispatchMobileMutation(
       }
       final responseBody = await _invokeMutationFunction(
         functionName,
-        requestBody,
+        _withTransferClientRecordId(functionName, requestBody, mutation),
         accessToken: session?.accessToken,
       );
       final lifecycleOperation = requestBody?['operation'];
@@ -1291,6 +1291,23 @@ Future<void> _dispatchMobileMutation(
         'Unsupported local mutation: ${mutation.operation}',
       );
   }
+}
+
+/// A transfer create queued before creates carried a client record ID
+/// replays under its queue entry's ID, so a retry after a lost reply returns
+/// the stored transfer instead of adding a second one.
+Map<String, dynamic>? _withTransferClientRecordId(
+  String? functionName,
+  Map<String, dynamic>? requestBody,
+  LocalMutationOutboxData mutation,
+) {
+  final key = requestBody?['clientRecordId'];
+  if (functionName != 'create-wallet-transfer' ||
+      requestBody == null ||
+      (key is String && key.trim().isNotEmpty)) {
+    return requestBody;
+  }
+  return {...requestBody, 'clientRecordId': mutation.entityId};
 }
 
 void _commitRecurringOptimisticMutation(Ref ref, String mutationId) {
