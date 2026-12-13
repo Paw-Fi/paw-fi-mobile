@@ -684,8 +684,12 @@ private func performSiriAssistantAction(
     throw SiriShortcutIntentError.networkFailure
   }
 
-  if httpResponse.statusCode == 401 || httpResponse.statusCode == 403 {
+  if httpResponse.statusCode == 401 {
     throw SiriShortcutIntentError.missingSession
+  }
+  // siri-assistant answers 403 only for a Space the user cannot read.
+  if httpResponse.statusCode == 403 {
+    throw SiriShortcutIntentError.spaceUnavailable
   }
 
   guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -1024,7 +1028,7 @@ private func clearWalletIdempotencySlot(idempotencyKey: String) {
 }
 
 @available(iOS 16.0, watchOS 9.0, *)
-private func resolveWalletCaptureIntentError(
+func resolveWalletCaptureIntentError(
   statusCode: Int,
   data: Data
 ) -> SiriShortcutIntentError {
@@ -1054,8 +1058,13 @@ private func resolveWalletCaptureIntentError(
       message: backendMessage ?? "Wallet capture is disabled in Moneko.",
       code: backendCode
     )
-  case "AUTH_REQUIRED", "UNAUTHORIZED":
+  case "AUTH_REQUIRED":
     return .missingSession
+  case "UNAUTHORIZED":
+    // The save endpoints also send this code with 403 when the user may not
+    // save into the requested Space (for example after leaving it). A new
+    // token cannot change that, so only 401 waits for a session refresh.
+    return statusCode == 403 ? .spaceUnavailable : .missingSession
   case "DUPLICATE_REQUEST":
     return .duplicateRequest
   default:
@@ -1503,6 +1512,11 @@ private func syncPendingWalletCaptures() async -> [String: Any] {
         error: "HTTP \(statusCode)"
       )
       break
+    } catch SiriShortcutIntentError.spaceUnavailable {
+      // The server refused this record, not the session. Drop it, report it
+      // and continue with the records queued after it, as Android does.
+      completedIdempotencyKeys.insert(idempotencyKey)
+      failedSiriCaptures.append(["id": idempotencyKey, "userId": context.userId])
     } catch {
       let endpoint = record["endpoint"] as? String
       if endpoint == "save-expense" || endpoint == "save-income" {
@@ -2928,6 +2942,7 @@ enum WalletCaptureRetryPolicy {
 enum SiriShortcutIntentError: LocalizedError {
   case notConfigured
   case missingSession
+  case spaceUnavailable
   case invalidInput
   case invalidCurrency
   case invalidDestination
@@ -2955,6 +2970,8 @@ enum SiriShortcutIntentError: LocalizedError {
       return "Open Moneko and sign in, then try again."
     case .missingSession:
       return "Open Moneko to refresh your session, then try again."
+    case .spaceUnavailable:
+      return "You don't have access to that Moneko Space."
     case .invalidInput:
       return "I could not understand that expense. Try saying amount and description."
     case .invalidDestination:
