@@ -135,12 +135,15 @@ Future<PocketDetailsV2Rows> loadPocketDetailsV2Rows(
       ? pocket.currency.trim().toUpperCase()
       : (scopeParams.normalizedCurrency ?? 'USD');
   final tracksAll = pocket.tracksAllCurrencies;
+  // Every currency: an expense added explicitly counts in any currency, and
+  // the membership rules below keep automatic members to the Pocket's
+  // currencies. Rows stay native; totals use their Pocket contribution.
   final rows = await loadPocketCycleRows(
     ref,
     scopeParams: scopeParams,
     monthStart: monthStart,
     monthEnd: monthEnd,
-    currency: tracksAll ? null : pocketCurrency,
+    currency: null,
   );
   const projectedRows = clientProjectedPocketMonthExpenses;
   final pocketId = pocket.rolloverGroupId;
@@ -252,12 +255,13 @@ final pocketCandidateExpensesProvider = FutureProvider.autoDispose
       final pocketCurrency = pocket.currency.trim().isNotEmpty
           ? pocket.currency.trim().toUpperCase()
           : (query.scopeParams.normalizedCurrency ?? 'USD');
+      // Adding an expense by hand works in any currency; it converts.
       final rows = await loadPocketCycleRows(
         ref,
         scopeParams: query.scopeParams,
         monthStart: monthStart,
         monthEnd: nextFinancialCycleStart(monthStart, startDay: startDay),
-        currency: pocket.tracksAllCurrencies ? null : pocketCurrency,
+        currency: null,
       );
       return selectPocketCandidateExpenses(
         rows: rows,
