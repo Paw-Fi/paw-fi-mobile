@@ -10,8 +10,9 @@ import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
 
 void main() {
-  testWidgets('AI expense is visibly pending until its server row arrives',
-      (tester) async {
+  testWidgets('AI expense stays visible without a pending sync badge', (
+    tester,
+  ) async {
     final date = DateTime(2026, 12, 1);
     final pending = ExpenseEntry(
       id: 'optimistic_ai_input_fixture_0',
@@ -24,26 +25,27 @@ void main() {
     );
 
     Widget show(ExpenseEntry entry) => ProviderScope(
-          child: MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: buildRecentTransactionsCard(
-                  context,
-                  Theme.of(context).colorScheme,
-                  [entry],
-                  null,
-                  onViewAll: () {},
-                ),
-              ),
+      child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: buildRecentTransactionsCard(
+              context,
+              Theme.of(context).colorScheme,
+              [entry],
+              null,
+              onViewAll: () {},
             ),
           ),
-        );
+        ),
+      ),
+    );
 
     await tester.pumpWidget(show(pending));
     await tester.pumpAndSettle();
-    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Pending'), findsNothing);
+    expect(find.text('Lunch'), findsOneWidget);
 
     await tester.pumpWidget(show(pending.copyWith(id: 'server-row')));
     await tester.pumpAndSettle();
@@ -104,70 +106,71 @@ void main() {
     },
   );
 
-  testWidgets('recent transactions card does not show upcoming recurring items',
-      (
-    tester,
-  ) async {
-    final upcoming = UpcomingRecurringTransaction(
-      transaction: RecurringTransaction(
-        id: 'rec_1',
-        date: DateTime(2026, 1, 10),
-        category: 'insurance',
-        description: 'Insurance renewal',
-        amount: 120.0,
-        currency: 'USD',
-        ownerType: 'me',
-        privacyScope: 'full',
-        recurrenceRule: RecurrenceRule(
-          frequency: 'monthly',
-          anchorDate: DateTime(2026, 1, 10),
-          interval: 6,
+  testWidgets(
+    'recent transactions card does not show upcoming recurring items',
+    (tester) async {
+      final upcoming = UpcomingRecurringTransaction(
+        transaction: RecurringTransaction(
+          id: 'rec_1',
+          date: DateTime(2026, 1, 10),
+          category: 'insurance',
+          description: 'Insurance renewal',
+          amount: 120.0,
+          currency: 'USD',
+          ownerType: 'me',
+          privacyScope: 'full',
+          recurrenceRule: RecurrenceRule(
+            frequency: 'monthly',
+            anchorDate: DateTime(2026, 1, 10),
+            interval: 6,
+          ),
+          type: 'expense',
+          attachments: const [],
+          createdAt: DateTime(2026, 1, 1),
         ),
-        type: 'expense',
-        attachments: const [],
-        createdAt: DateTime(2026, 1, 1),
-      ),
-      nextOccurrence: DateTime(2026, 7, 10),
-      daysUntil: 2,
-    );
+        nextOccurrence: DateTime(2026, 7, 10),
+        daysUntil: 2,
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          upcomingRecurringTransactionProvider(
-            const UpcomingRecurringScope(householdId: null, currency: 'USD'),
-          ).overrideWithValue(upcoming),
-        ],
-        child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: buildRecentTransactionsCard(
-                context,
-                Theme.of(context).colorScheme,
-                const <ExpenseEntry>[],
-                null,
-                selectedCurrency: 'USD',
-                onViewAll: () {},
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            upcomingRecurringTransactionProvider(
+              const UpcomingRecurringScope(householdId: null, currency: 'USD'),
+            ).overrideWithValue(upcoming),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: buildRecentTransactionsCard(
+                  context,
+                  Theme.of(context).colorScheme,
+                  const <ExpenseEntry>[],
+                  null,
+                  selectedCurrency: 'USD',
+                  onViewAll: () {},
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    final context = tester.element(find.byType(Scaffold));
-    final l10n = AppLocalizations.of(context)!;
+      final context = tester.element(find.byType(Scaffold));
+      final l10n = AppLocalizations.of(context)!;
 
-    expect(find.text(l10n.upcomingBills), findsNothing);
-    expect(find.text('Insurance renewal'), findsNothing);
-    expect(find.text(l10n.inDays(2)), findsNothing);
-    expect(find.text(l10n.noTransactionsFound), findsOneWidget);
-  });
+      expect(find.text(l10n.upcomingBills), findsNothing);
+      expect(find.text('Insurance renewal'), findsNothing);
+      expect(find.text(l10n.inDays(2)), findsNothing);
+      expect(find.text(l10n.noTransactionsFound), findsOneWidget);
+    },
+  );
 
-  testWidgets('canonical merchant-only updates reach the mounted recent row',
-      (tester) async {
+  testWidgets('canonical merchant-only updates reach the mounted recent row', (
+    tester,
+  ) async {
     final transactionDate = DateTime(2026, 9, 9);
     var expense = ExpenseEntry(
       id: 'ebd30e06-b46d-4dc5-88e3-fd4c174fd65b',
@@ -204,8 +207,10 @@ void main() {
       ),
     );
 
-    expect(tester.widget<MerchantLogo>(find.byType(MerchantLogo)).merchantId,
-        isNull);
+    expect(
+      tester.widget<MerchantLogo>(find.byType(MerchantLogo)).merchantId,
+      isNull,
+    );
 
     updateCard(() {
       expense = expense.copyWith(
@@ -221,8 +226,9 @@ void main() {
     expect(logo.domain, 'tesco.com');
   });
 
-  testWidgets('legacy merchant text keeps the category-logo fallback',
-      (tester) async {
+  testWidgets('legacy merchant text keeps the category-logo fallback', (
+    tester,
+  ) async {
     final transactionDate = DateTime(2026, 9, 8);
     final expense = ExpenseEntry(
       id: 'legacy_merchant',

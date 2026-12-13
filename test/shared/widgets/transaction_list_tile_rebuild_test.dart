@@ -22,7 +22,7 @@ class _EditActor extends Auth {
 void main() {
   tearDown(() => setCustomCategoryStyleOverrides({}));
 
-  testWidgets('a queued edit retains its sync indicator until confirmation', (
+  testWidgets('a queued edit stays visible without a pending sync badge', (
     tester,
   ) async {
     final database = MonekoDatabase.inMemory();
@@ -70,7 +70,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.sync_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.sync_rounded), findsNothing);
+    expect(find.text('Pending'), findsNothing);
+    expect(find.text('Tax payment'), findsOneWidget);
 
     // Confirm the edit the way sync does, which also announces the change.
     await database.markOptimisticTransactionUpdateSynced(
@@ -145,7 +147,7 @@ void main() {
       await fail(const FunctionException(status: 500));
     }
     await tester.pumpAndSettle();
-    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Pending'), findsNothing);
     expect(find.text('Not synced'), findsNothing);
 
     await fail(const FunctionException(status: 500));
@@ -154,10 +156,12 @@ void main() {
     expect(find.byIcon(Icons.sync_problem_rounded), findsOneWidget);
     expect(find.text('Pending'), findsNothing);
 
-    // The device then goes offline; the change is still only pending.
+    // Going offline keeps the change queued without a pending badge.
     await fail(const SocketException('Connection refused'));
     await tester.pumpAndSettle();
-    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Pending'), findsNothing);
+    expect(find.text('Not synced'), findsNothing);
+    expect(find.text('Tax payment'), findsOneWidget);
 
     await database.markOptimisticTransactionUpdateSynced(
       entry: ExpenseEntry(
@@ -171,6 +175,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pending'), findsNothing);
     expect(find.text('Not synced'), findsNothing);
+  });
+
+  testWidgets('a bank-pending transaction keeps its pending badge', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: TransactionListTile(
+            category: 'food',
+            title: 'Card purchase',
+            subtitleWidget: Text('Today'),
+            amount: 20,
+            currency: 'EUR',
+            isIncome: false,
+            showCurrencyFlag: false,
+            showPendingChip: true,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Card purchase'), findsOneWidget);
   });
 
   testWidgets('a shared transaction renders its saved fuel icon', (

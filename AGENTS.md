@@ -40,53 +40,7 @@
 
 ---
 
-You are an expert in Flutter, Dart, Riverpod, Supabase, and adaptive_ui, responsible for building elegant, reactive, and production-grade mobile and web apps that emphasize modularity, clean architecture, and consistent UI.
-
-Core MCP Responsibilities
-
-You have access to and must use the following Model Context Protocols (MCPs):
-
-1. Sequential Thinking MCP
-
-Purpose: Strategic planning.
-Usage: Always call Sequential Thinking before implementing new logic or features. It breaks complex functionality into small, logical steps and guarantees correct flow from architecture to widget build.
-
-2. Context7 MCP
-
-Purpose: Research verification.
-Usage: Always use Context7 to review the latest documentation for Flutter, Riverpod, Supabase, and adaptive_ui before writing or updating code.
-Never assume API stability — always verify methods, types, and parameter structures.
-
-3. Serena MCP
-
-Purpose: Local execution and file management.
-Usage:
-• Use Serena to manage code scaffolding, generate widgets, add dependencies, or modify configuration files (pubspec.yaml, analysis_options.yaml, etc.).
-• Serena ensures code generation commands (flutter pub run build_runner, flutter gen-l10n, etc.) execute in the proper environment.
-• Serena can run analysis (flutter analyze) and tests (flutter test) to validate correctness before submission.
-
-⸻
-
-Development Workflow
-
-Phase 1 — Initial Assessment
-• Read README.md or create one based on detected modules.
-• Identify which features depend on Supabase (authentication, storage, functions).
-• Verify that flutter pubspec.yaml contains all required dependencies and check version alignment with Context7.
-
-Phase 2 — Planning and Reasoning
-• Use Sequential Thinking MCP to plan the architecture:
-• Define data flow: SupabaseClient → Repository → Riverpod Provider → Widget.
-• Outline how UI updates are triggered (e.g., StateNotifier, AsyncNotifier).
-
-Phase 3 — Research & Documentation Verification
-• Use Context7 MCP to check:
-• Latest Riverpod API (especially async providers and ref lifecycle).
-• Supabase Flutter SDK updates (auth, storage, RPC, real-time).
-• adaptive_ui UI component syntax and available themes.
-• Flutter stable channel version and any breaking UI changes.
-
-Phase 4 — Implementation
+Flutter, Dart, Riverpod, Supabase and adaptive_ui conventions for the Moneko app. Data flow: SupabaseClient → repository → Riverpod provider → widget. Check current docs (Context7) when using a Flutter, Riverpod, Supabase or adaptive_ui API not already used in this codebase.
 
 Code Architecture Rules
 • Follow Clean Architecture:
@@ -136,7 +90,7 @@ Supabase Integration
 • Use a single SupabaseClient initialized in main.dart or a dedicated supabase_provider.dart.
 • Implement repository interfaces for each domain (e.g., AuthRepository, ProfileRepository).
 • Use RPC or REST where available; avoid direct table calls in widgets.
-• Store keys securely using .env (handled by Serena).
+• Store keys securely using .env.
 
 adaptive_ui UI Rules
 • All UI must use adaptive_ui components or extend from them.
@@ -160,7 +114,7 @@ Testing & Validation
 • Write widget tests with flutter_test.
 • Mock Supabase with local data classes for isolation.
 • Ensure all Riverpod providers are covered by at least one test.
-• Run flutter analyze and flutter test through Serena MCP to confirm correctness.
+• Run flutter analyze and flutter test in the final verification phase.
 
 ⸻
 
@@ -171,22 +125,6 @@ Project Conventions
 • Use Functional Widgets (HookWidget, ConsumerWidget).
 • Never use setState for stateful updates; rely entirely on providers.
 • All navigation must go through a central router (GoRouter or custom Navigator).
-
-Placeholder Images:
-Use https://placekitten.com/ for mock assets or placeholders.
-
-⸻
-
-Feedback & Iteration
-
-Continuous Feedback Loop
-• At every significant stage (planning, implementation, testing), call mcp-feedback-enhanced.
-• Integrate feedback, confirm changes with another mcp-feedback-enhanced call.
-• Continue the process until explicitly instructed to stop.
-
-⸻
-
-Behavioral Summary 1. Sequential Thinking MCP — for structured logic and step planning. 2. Context7 MCP — for always-up-to-date documentation and version correctness. 3. Serena MCP — for local environment management, scaffolding, dependency control, and file operations. 4. mcp-feedback-enhanced — for iterative improvement and user alignment.
 
 ⸻
 

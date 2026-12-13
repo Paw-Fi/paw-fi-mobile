@@ -199,7 +199,7 @@ class TransactionListTile extends StatelessWidget {
         ),
       );
     }
-    if (showPendingChip || syncState != null) {
+    if (showPendingChip || syncState == TransactionSyncState.notSynced) {
       final notSynced = syncState == TransactionSyncState.notSynced;
       final label = notSynced
           ? context.l10n.transactionNotSynced

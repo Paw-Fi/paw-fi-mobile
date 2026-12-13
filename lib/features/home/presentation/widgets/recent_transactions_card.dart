@@ -20,8 +20,8 @@ String _normalizedRecentText(ExpenseEntry entry) {
   final source = (entry.rawText?.trim().isNotEmpty == true)
       ? entry.rawText!.trim()
       : (entry.merchant?.trim().isNotEmpty == true)
-          ? entry.merchant!.trim()
-          : (entry.category ?? '').trim();
+      ? entry.merchant!.trim()
+      : (entry.category ?? '').trim();
   return source
       .toLowerCase()
       .replaceAll(RegExp(r'\s+'), ' ')
@@ -32,7 +32,8 @@ String _normalizedRecentText(ExpenseEntry entry) {
 String? _recentTransactionReconciliationFingerprint(ExpenseEntry entry) {
   final normalizedText = _normalizedRecentText(entry);
   if (normalizedText.isEmpty) return null;
-  final dateKey = '${entry.date.year.toString().padLeft(4, '0')}-'
+  final dateKey =
+      '${entry.date.year.toString().padLeft(4, '0')}-'
       '${entry.date.month.toString().padLeft(2, '0')}-'
       '${entry.date.day.toString().padLeft(2, '0')}';
   return [
@@ -46,7 +47,8 @@ String? _recentTransactionReconciliationFingerprint(ExpenseEntry entry) {
 }
 
 String _recentTransactionContentSignature(ExpenseEntry entry) {
-  final dateKey = '${entry.date.year.toString().padLeft(4, '0')}-'
+  final dateKey =
+      '${entry.date.year.toString().padLeft(4, '0')}-'
       '${entry.date.month.toString().padLeft(2, '0')}-'
       '${entry.date.day.toString().padLeft(2, '0')}';
   return [
@@ -71,12 +73,14 @@ bool _canReconcileRecentTransaction({
   required ExpenseEntry next,
 }) {
   if (previous.id == next.id) return true;
-  final isOptimisticPair = _isOptimisticTransactionId(previous.id) !=
+  final isOptimisticPair =
+      _isOptimisticTransactionId(previous.id) !=
       _isOptimisticTransactionId(next.id);
   if (!isOptimisticPair) return false;
 
-  final previousFingerprint =
-      _recentTransactionReconciliationFingerprint(previous);
+  final previousFingerprint = _recentTransactionReconciliationFingerprint(
+    previous,
+  );
   final nextFingerprint = _recentTransactionReconciliationFingerprint(next);
   return previousFingerprint != null && previousFingerprint == nextFingerprint;
 }
@@ -112,7 +116,8 @@ List<ExpenseEntry> _dedupeRecentOptimisticReplacements(
     }
 
     final existing = deduped[existingIndex];
-    final isOptimisticPair = _isOptimisticTransactionId(existing.id) !=
+    final isOptimisticPair =
+        _isOptimisticTransactionId(existing.id) !=
         _isOptimisticTransactionId(entry.id);
     if (!isOptimisticPair) {
       deduped.add(entry);
@@ -128,10 +133,7 @@ List<ExpenseEntry> _dedupeRecentOptimisticReplacements(
 }
 
 class _KeyedRecentEntry {
-  const _KeyedRecentEntry({
-    required this.key,
-    required this.entry,
-  });
+  const _KeyedRecentEntry({required this.key, required this.entry});
 
   final String key;
   final ExpenseEntry entry;
@@ -166,8 +168,9 @@ class _RecentTransactionRowState {
 }
 
 List<ExpenseEntry> _latestRecentTransactions(List<ExpenseEntry> allExpenses) {
-  final nonRecurringExpenses =
-      allExpenses.where((e) => !e.isRecurring).toList(growable: false);
+  final nonRecurringExpenses = allExpenses
+      .where((e) => !e.isRecurring)
+      .toList(growable: false);
 
   final recent = nonRecurringExpenses.toList()
     ..sort((a, b) {
@@ -182,17 +185,19 @@ List<_KeyedRecentEntry> _keyedLatestRecentEntries(
   List<ExpenseEntry> allExpenses,
 ) {
   final occurrences = <String, int>{};
-  return _latestRecentTransactions(allExpenses).map((entry) {
-    final baseKey = entry.id.isEmpty
-        ? 'fallback:${_recentTransactionContentSignature(entry)}'
-        : 'id:${entry.id}';
-    final count = occurrences[baseKey] ?? 0;
-    occurrences[baseKey] = count + 1;
-    return _KeyedRecentEntry(
-      key: count == 0 ? baseKey : '$baseKey#$count',
-      entry: entry,
-    );
-  }).toList(growable: false);
+  return _latestRecentTransactions(allExpenses)
+      .map((entry) {
+        final baseKey = entry.id.isEmpty
+            ? 'fallback:${_recentTransactionContentSignature(entry)}'
+            : 'id:${entry.id}';
+        final count = occurrences[baseKey] ?? 0;
+        occurrences[baseKey] = count + 1;
+        return _KeyedRecentEntry(
+          key: count == 0 ? baseKey : '$baseKey#$count',
+          entry: entry,
+        );
+      })
+      .toList(growable: false);
 }
 
 int _recentExpensesSignature(List<ExpenseEntry> expenses) {
@@ -237,7 +242,8 @@ Widget buildRecentTransactionsCard(
   String? householdId,
   Map<String, RecurringTransaction> recurringTransactionsById =
       const <String, RecurringTransaction>{},
-  Map<String, RecurringOccurrenceTimelineItem> recurringOccurrencesByActualTransactionId =
+  Map<String, RecurringOccurrenceTimelineItem>
+      recurringOccurrencesByActualTransactionId =
       const <String, RecurringOccurrenceTimelineItem>{},
   Map<String, String> recurringIdsByActualTransactionId =
       const <String, String>{},
@@ -282,7 +288,7 @@ class _RecentTransactionsCard extends ConsumerStatefulWidget {
   final String? householdId;
   final Map<String, RecurringTransaction> recurringTransactionsById;
   final Map<String, RecurringOccurrenceTimelineItem>
-      recurringOccurrencesByActualTransactionId;
+  recurringOccurrencesByActualTransactionId;
   final Map<String, String> recurringIdsByActualTransactionId;
   final VoidCallback onViewAll;
 
@@ -367,10 +373,7 @@ class _RecentTransactionsCardState
         if (matchedOldIndexes.contains(index)) continue;
         final row = oldRows[index];
         if (row.isRemoving) continue;
-        if (_canReconcileRecentTransaction(
-          previous: row.entry,
-          next: entry,
-        )) {
+        if (_canReconcileRecentTransaction(previous: row.entry, next: entry)) {
           return index;
         }
       }
@@ -379,8 +382,9 @@ class _RecentTransactionsCardState
 
     for (final keyedEntry in latest) {
       final exactIndex = findExactMatch(keyedEntry.key);
-      final matchIndex =
-          exactIndex >= 0 ? exactIndex : findReconciledMatch(keyedEntry.entry);
+      final matchIndex = exactIndex >= 0
+          ? exactIndex
+          : findReconciledMatch(keyedEntry.entry);
       if (matchIndex >= 0) {
         matchedOldIndexes.add(matchIndex);
         nextRows.add(
@@ -464,10 +468,7 @@ class _RecentTransactionsCardState
         decoration: BoxDecoration(
           color: colorScheme.homeCardSurface,
           borderRadius: cardRadius,
-          border: Border.all(
-            color: colorScheme.homeCardBorder,
-            width: 1,
-          ),
+          border: Border.all(color: colorScheme.homeCardBorder, width: 1),
           boxShadow: [
             BoxShadow(
               color: colorScheme.homeCardShadow,
@@ -498,12 +499,7 @@ class _RecentTransactionsCardState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      0,
-                      16,
-                      0,
-                      16,
-                    ),
+                    padding: const EdgeInsets.fromLTRB(0, 16, 0, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -560,8 +556,10 @@ class _RecentTransactionsCardState
             SlidableAction(
               onPressed: (_) async {
                 final l10n = context.l10n;
-                final rootNavigator =
-                    Navigator.of(context, rootNavigator: true);
+                final rootNavigator = Navigator.of(
+                  context,
+                  rootNavigator: true,
+                );
                 final toastContext = rootNavigator.context;
                 final deletedId = e.id.trim();
 
@@ -589,9 +587,9 @@ class _RecentTransactionsCardState
                   setState(() {
                     _optimisticallyDeletedIds.remove(deletedId);
                   });
-                  _syncRows(_keyedEntriesFor(_visibleExpenses(
-                    widget.allExpenses,
-                  )));
+                  _syncRows(
+                    _keyedEntriesFor(_visibleExpenses(widget.allExpenses)),
+                  );
                   if (!toastContext.mounted) return;
                   AppToast.error(
                     toastContext,
@@ -621,20 +619,19 @@ class _RecentTransactionsCardState
           amount: e.amount,
           currency: e.currency ?? widget.selectedCurrency ?? 'USD',
           isIncome: isIncome,
-          showPendingChip:
-              e.isProviderPending || e.id.startsWith('optimistic_ai_input_'),
+          showPendingChip: e.isProviderPending,
           onTap: row.isRemoving
               ? null
               : () => showTransactionDetailsSheet(
-                    context,
-                    expense: e,
-                    recurringTransactionsById: widget.recurringTransactionsById,
-                    recurringOccurrence:
-                        widget.recurringOccurrencesByActualTransactionId[e.id],
-                    recurringIdForOccurrence:
-                        widget.recurringIdsByActualTransactionId[e.id],
-                    contact: widget.contact,
-                  ),
+                  context,
+                  expense: e,
+                  recurringTransactionsById: widget.recurringTransactionsById,
+                  recurringOccurrence:
+                      widget.recurringOccurrencesByActualTransactionId[e.id],
+                  recurringIdForOccurrence:
+                      widget.recurringIdsByActualTransactionId[e.id],
+                  contact: widget.contact,
+                ),
         ),
       ),
     );
