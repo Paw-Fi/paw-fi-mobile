@@ -5906,6 +5906,16 @@ class MonekoDatabase {
     return null;
   }
 
+  /// True while an older pending write targets the same item as the queued
+  /// [clientMutationId] (see [_serverOrderKeys]): the outbox sends it after
+  /// that write, so nothing else may send it first.
+  Future<bool> mutationWaitsForEarlierWrite(String clientMutationId) async {
+    for (final (mutation, ready) in _activeMutationsInServerOrder()) {
+      if (mutation.clientMutationId == clientMutationId) return !ready;
+    }
+    return false;
+  }
+
   /// Active work in local order, flagged ready when the work it depends on has
   /// settled and no older pending write targets the same item. A retried older
   /// edit or category choice must never reach the server after a newer one.
@@ -5957,6 +5967,7 @@ class MonekoDatabase {
         mutation.entityType == localRememberedDescriptionEntityType) {
       return {'${mutation.entityType}:${mutation.entityId}'};
     }
+    if (mutation.entityType == 'wallet') return _walletServerOrderKeys(mutation);
     if (mutation.entityType != 'transaction') return const {};
     final payload = _tryDecodeJsonObject(mutation.payloadJson) ?? const {};
     Iterable<String> ids(Object? value) => switch (value) {
@@ -5976,6 +5987,19 @@ class MonekoDatabase {
     return {
       for (final id in targets)
         if (id.trim().isNotEmpty) 'transaction:${id.trim()}',
+    };
+  }
+
+  /// Changes of one wallet reach the server in the order they were made: an
+  /// archive queued after an edit must not overtake it.
+  Set<String> _walletServerOrderKeys(LocalMutationOutboxData mutation) {
+    final payload = _tryDecodeJsonObject(mutation.payloadJson) ?? const {};
+    return switch (payload['functionName']) {
+      'update-wallet' ||
+      'archive-wallet' ||
+      'restore-wallet' ||
+      'update-wallet-balance' => {'wallet:${mutation.entityId}'},
+      _ => const {},
     };
   }
 

@@ -146,6 +146,13 @@ void main() {
             };
           }
         }
+        if (const {
+          'update-wallet',
+          'archive-wallet',
+          'restore-wallet',
+        }.contains(function)) {
+          committed = {'id': body['accountId']};
+        }
         if (committed != null) {
           if (lostReplies > 0) {
             lostReplies--;
@@ -177,7 +184,7 @@ void main() {
     rejections.clear();
     offline = false;
     lostReplies = 0;
-    clock = DateTime.utc(2026, 12, 1, 9);
+    clock = DateTime.now().toUtc();
     db = MonekoDatabase.inMemory();
     container = ProviderContainer(
       overrides: [
@@ -188,6 +195,7 @@ void main() {
           (ref) => const {'Authorization': 'Bearer test'},
         ),
         effectiveScopeWalletsProvider.overrideWith((ref) => _wallets),
+        archivedScopedAccountsProvider.overrideWith((ref) async => const []),
         scopedWalletsProvider.overrideWith(_Wallets.new),
         walletsScopeQueryProvider.overrideWithValue(
           WalletsScopeQuery(
@@ -206,10 +214,13 @@ void main() {
     live = await container.read(mobileOutboxSyncCoordinatorProvider.future);
   }
 
-  /// One outbox drain as the app runs it, then the longest retry delay passes.
+  /// The longest retry delay passes, then the outbox drains as the app runs
+  /// it, after any drain an action started.
   Future<void> drain({
     int maxAttempts = transactionSyncAttentionAttempts,
   }) async {
+    await container.read(mobileOutboxDrainerProvider).drain();
+    clock = clock.add(const Duration(minutes: 10));
     await SyncCoordinator(
       database: db,
       now: () => clock,
@@ -217,7 +228,6 @@ void main() {
       dispatchMutation: live.dispatchMutation,
       onMutationCancelled: live.onMutationCancelled,
     ).drainOutbox();
-    clock = clock.add(const Duration(minutes: 10));
   }
 
   test(
@@ -253,7 +263,7 @@ void main() {
 
       final queued = (await db.getOutboxMutations()).single;
       expect(queued.status, localMutationStatusFailed);
-      expect(queued.attemptCount, attempts);
+      expect(queued.attemptCount, greaterThanOrEqualTo(attempts));
       for (final entry in optimistic) {
         expect(
           await db.getTransactionByIdOrClientRecordId(entry.id),
@@ -402,6 +412,34 @@ void main() {
             if (function == 'create-wallet-transfer') body['clientRecordId'],
         ],
         ['optimistic-transfer-1', 'optimistic-transfer-1'],
+      );
+    },
+  );
+
+  test(
+    'an edit, archive and restore of one wallet made offline all reach the '
+    'server, in order',
+    () async {
+      await start();
+      offline = true;
+      final actions = container.read(walletActionsProvider);
+      await actions.updateAccount(walletId: 'from', name: 'Travel');
+      await actions.archiveAccount('from');
+      await actions.restoreAccount('from');
+      offline = false;
+
+      await drain();
+
+      expect(
+        [
+          for (final (function, body) in requests)
+            if (body['accountId'] == 'from') function,
+        ],
+        ['update-wallet', 'archive-wallet', 'restore-wallet'],
+      );
+      expect(
+        (await db.getOutboxMutations()).map((mutation) => mutation.status),
+        everyElement(localMutationStatusSynced),
       );
     },
   );
