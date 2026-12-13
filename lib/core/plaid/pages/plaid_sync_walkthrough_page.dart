@@ -155,8 +155,9 @@ class _PlaidSyncWalkthroughPageState
       );
     } catch (error) {
       if (!mounted) return;
-      if (_extractFunctionErrorCode(error) == 'duplicate_item_accounts') {
-        await _handleDuplicateBankConnection();
+      final duplicate = duplicateBankConnectionReply(error);
+      if (duplicate != null) {
+        await _handleDuplicateBankConnection(duplicate);
         return;
       }
       setState(() => _isConnecting = false);
@@ -501,6 +502,18 @@ String _extractFunctionError(
   }
 
   return fallback;
+}
+
+/// The 409 reply of plaid-exchange-public-token when the linked accounts
+/// already belong to a connection (`existingConnectionId` names it), or null
+/// for any other error.
+@visibleForTesting
+Map<String, dynamic>? duplicateBankConnectionReply(Object error) {
+  if (_extractFunctionErrorCode(error) != 'duplicate_item_accounts') {
+    return null;
+  }
+  final details = _functionErrorDetails(error);
+  return details is Map<String, dynamic> ? details : const {};
 }
 
 String? _extractFunctionErrorCode(dynamic payload) {
