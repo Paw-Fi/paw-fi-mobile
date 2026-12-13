@@ -25,6 +25,10 @@ import 'package:moneko/features/home/presentation/state/bank_accounts_provider.d
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart'
+    show drainMobileOutbox;
+import 'package:moneko/core/sync/sync_coordinator.dart' show isClientRejection;
+import 'package:uuid/uuid.dart';
 
 final walletScopeHouseholdIdProvider = Provider<String?>((ref) {
   final scope = ref.watch(householdScopeProvider);
@@ -636,6 +640,19 @@ class OptimisticWalletTransferOperation {
   final Future<Object?> completion;
 }
 
+/// What became of a transfer edit when [WalletActions.updateTransfer]
+/// returned.
+enum WalletTransferUpdateResult {
+  /// The server applied the edit.
+  saved,
+
+  /// Stored on this device and queued; the outbox sends it.
+  queued,
+
+  /// The transfer had changed elsewhere, so the server kept it as stored.
+  keptNewer,
+}
+
 class WalletActions {
   const WalletActions(this.ref);
 
@@ -752,7 +769,7 @@ class WalletActions {
       'excludeFromAnalytics': excludeFromAnalytics,
       if (householdId != null) 'householdId': householdId,
     };
-    final localDatabase = await _enqueueWalletMutation(
+    final queued = await _enqueueWalletMutation(
       entityId: optimisticId,
       functionName: 'save-wallet',
       requestBody: requestBody,
@@ -766,7 +783,7 @@ class WalletActions {
         body: requestBody,
       );
       _throwIfFailed(response.data, 'Failed to create wallet');
-      await localDatabase.markMutationSynced(_walletMutationId(optimisticId));
+      await queued.database.markMutationSynced(queued.clientMutationId);
       clearOptimisticWallet(optimisticId);
 
       final payload = response.data;
@@ -801,7 +818,7 @@ class WalletActions {
       if (_shouldKeepQueuedLocalMutation(error)) {
         return;
       }
-      await _cancelWalletMutation(optimisticId, error);
+      await _cancelWalletMutation(queued.clientMutationId, error);
       clearOptimisticWallet(optimisticId);
       rethrow;
     }
@@ -885,19 +902,25 @@ class WalletActions {
         clearWalletsPageStateMemoryCaches(ref);
       }
     }
+    String? clientMutationId;
     try {
-      final localDatabase = await _enqueueWalletMutation(
+      final queued = await _enqueueWalletMutation(
         entityId: walletId,
         functionName: 'update-wallet',
         requestBody: requestBody,
       );
+      clientMutationId = queued.clientMutationId;
+      if (await _sendsAfterEarlierChange(queued)) {
+        if (invalidate) _invalidateAll();
+        return;
+      }
       final response = await supabase.functions.invoke(
         'update-wallet',
         headers: authHeaders,
         body: requestBody,
       );
       _throwIfFailed(response.data, 'Failed to update wallet');
-      await localDatabase.markMutationSynced(_walletMutationId(walletId));
+      await queued.database.markMutationSynced(queued.clientMutationId);
 
       if (invalidate) {
         _invalidateAll();
@@ -907,7 +930,7 @@ class WalletActions {
         if (invalidate) _invalidateAll();
         return;
       }
-      await _cancelWalletMutation(walletId, error);
+      await _cancelWalletMutation(clientMutationId, error);
       clearOptimisticWallet(walletId);
       rethrow;
     }
@@ -921,27 +944,33 @@ class WalletActions {
         existingWallet.copyWith(isArchived: true, isDefault: false),
       );
     }
+    String? clientMutationId;
     try {
       final requestBody = {'accountId': accountId};
-      final localDatabase = await _enqueueWalletMutation(
+      final queued = await _enqueueWalletMutation(
         entityId: accountId,
         functionName: 'archive-wallet',
         requestBody: requestBody,
       );
+      clientMutationId = queued.clientMutationId;
+      if (await _sendsAfterEarlierChange(queued)) {
+        _invalidateAll();
+        return;
+      }
       final response = await supabase.functions.invoke(
         'archive-wallet',
         headers: authHeaders,
         body: requestBody,
       );
       _throwIfFailed(response.data, 'Failed to archive wallet');
-      await localDatabase.markMutationSynced(_walletMutationId(accountId));
+      await queued.database.markMutationSynced(queued.clientMutationId);
       _invalidateAll();
     } catch (error) {
       if (_shouldKeepQueuedLocalMutation(error)) {
         _invalidateAll();
         return;
       }
-      await _cancelWalletMutation(accountId, error);
+      await _cancelWalletMutation(clientMutationId, error);
       clearOptimisticWallet(accountId);
       rethrow;
     }
@@ -958,27 +987,33 @@ class WalletActions {
         existingWallet.copyWith(isArchived: false, isDefault: false),
       );
     }
+    String? clientMutationId;
     try {
       final requestBody = {'accountId': accountId};
-      final localDatabase = await _enqueueWalletMutation(
+      final queued = await _enqueueWalletMutation(
         entityId: accountId,
         functionName: 'restore-wallet',
         requestBody: requestBody,
       );
+      clientMutationId = queued.clientMutationId;
+      if (await _sendsAfterEarlierChange(queued)) {
+        _invalidateAll();
+        return;
+      }
       final response = await supabase.functions.invoke(
         'restore-wallet',
         headers: authHeaders,
         body: requestBody,
       );
       _throwIfFailed(response.data, 'Failed to restore wallet');
-      await localDatabase.markMutationSynced(_walletMutationId(accountId));
+      await queued.database.markMutationSynced(queued.clientMutationId);
       _invalidateAll();
     } catch (error) {
       if (_shouldKeepQueuedLocalMutation(error)) {
         _invalidateAll();
         return;
       }
-      await _cancelWalletMutation(accountId, error);
+      await _cancelWalletMutation(clientMutationId, error);
       clearOptimisticWallet(accountId);
       rethrow;
     }
@@ -1068,6 +1103,10 @@ class WalletActions {
       'date': formatDateOnlyYmd(date),
       'time': time,
       if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      // Made once for this transfer and replayed with every retry, so a
+      // retry after a lost reply gets the stored transfer back instead of
+      // moving the money a second time.
+      'clientRecordId': 'mobile-pending-${const Uuid().v4()}',
     };
     final user = ref.read(authProvider);
     final createdAt = DateTime.now().toUtc();
@@ -1098,6 +1137,8 @@ class WalletActions {
         entityId: transferMutationEntityId,
         payload: {
           'functionName': 'create-wallet-transfer',
+          // Whose transfer it is, for the notice if the server rejects it.
+          'userId': user.uid,
           'requestBody': requestBody,
           'affectedWalletIds': [fromAccountId, toAccountId],
         },
@@ -1197,7 +1238,7 @@ class WalletActions {
     }
   }
 
-  Future<void> updateTransfer({
+  Future<WalletTransferUpdateResult> updateTransfer({
     required WalletTransfer existingTransfer,
     required String fromAccountId,
     required String toAccountId,
@@ -1283,8 +1324,15 @@ class WalletActions {
         },
       );
       _invalidateAll();
-      if (_isOptimisticTransferId(existingTransfer.id)) {
-        return;
+      // Left to the outbox for a transfer whose create is still queued, or
+      // when an earlier edit of it is: the stored edit then compares with
+      // what that edit was made from, and is sent after it.
+      if (_isOptimisticTransferId(existingTransfer.id) ||
+          await _sendsAfterEarlierChange((
+            database: localDatabase,
+            clientMutationId: _walletMutationId(mutationEntityId),
+          ))) {
+        return WalletTransferUpdateResult.queued;
       }
       final response = await supabase.functions.invoke(
         'update-wallet-transfer',
@@ -1314,6 +1362,8 @@ class WalletActions {
           toWallet:
               wallets.where((wallet) => wallet.id == storedToId).firstOrNull,
         ),
+        confirmedTransfer: stored,
+        applied: !keptNewer,
       );
       if (keptNewer) {
         // The optimistic balances assumed this edit; the server's win.
@@ -1334,11 +1384,13 @@ class WalletActions {
               feature: transactionEditKeptNewerFeature,
               ownerId: ref.read(authProvider).uid,
             );
+        return WalletTransferUpdateResult.keptNewer;
       }
+      return WalletTransferUpdateResult.saved;
     } catch (error) {
       if (_shouldKeepQueuedLocalMutation(error)) {
         _invalidateAll();
-        return;
+        return WalletTransferUpdateResult.queued;
       }
       await localDatabase.rollbackOptimisticWalletTransferMutation(
         originalEntries: originalEntries,
@@ -1378,7 +1430,11 @@ class WalletActions {
         },
       );
       _invalidateAll();
-      if (_isOptimisticTransferId(transfer.id)) {
+      if (_isOptimisticTransferId(transfer.id) ||
+          await _sendsAfterEarlierChange((
+            database: localDatabase,
+            clientMutationId: _walletMutationId(mutationEntityId),
+          ))) {
         return;
       }
       final response = await supabase.functions.invoke(
@@ -1498,24 +1554,30 @@ class WalletActions {
       ));
     }
 
+    String? clientMutationId;
     try {
       final requestBody = {
         'accountId': walletId,
         'targetBalanceCents': targetBalanceCents,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
       };
-      final localDatabase = await _enqueueWalletMutation(
+      final queued = await _enqueueWalletMutation(
         entityId: walletId,
         functionName: 'update-wallet-balance',
         requestBody: requestBody,
       );
+      clientMutationId = queued.clientMutationId;
+      if (await _sendsAfterEarlierChange(queued)) {
+        if (invalidate) _invalidateAll();
+        return;
+      }
       final response = await supabase.functions.invoke(
         'update-wallet-balance',
         headers: authHeaders,
         body: requestBody,
       );
       _throwIfFailed(response.data, 'Failed to update account balance');
-      await localDatabase.markMutationSynced(_walletMutationId(walletId));
+      await queued.database.markMutationSynced(queued.clientMutationId);
 
       if (invalidate) {
         _invalidateAll();
@@ -1525,7 +1587,7 @@ class WalletActions {
         if (invalidate) _invalidateAll();
         return;
       }
-      await _cancelWalletMutation(walletId, error);
+      await _cancelWalletMutation(clientMutationId, error);
       clearOptimisticWallet(walletId);
       rethrow;
     }
@@ -1583,20 +1645,28 @@ class WalletActions {
     );
   }
 
-  Future<MonekoDatabase> _enqueueWalletMutation({
+  /// Queues one wallet change under its own mutation ID, so a change made
+  /// before an earlier one synced (an edit, then an archive) is kept beside
+  /// it instead of replacing it.
+  Future<_QueuedWalletMutation> _enqueueWalletMutation({
     required String entityId,
     required String functionName,
     required Map<String, dynamic> requestBody,
     Set<String>? affectedWalletIds,
   }) async {
     final database = await ref.read(localDatabaseProvider.future);
+    final clientMutationId = _walletMutationId(
+      '$functionName:$entityId:${DateTime.now().microsecondsSinceEpoch}',
+    );
     await database.enqueueMutation(
-      clientMutationId: _walletMutationId(entityId),
+      clientMutationId: clientMutationId,
       entityType: 'wallet',
       entityId: entityId,
       operation: 'invoke_function',
       payload: {
         'functionName': functionName,
+        // Whose change it is, for the notice if the server rejects it.
+        'userId': ref.read(authProvider).uid,
         'requestBody': requestBody,
         if (affectedWalletIds != null)
           'affectedWalletIds': affectedWalletIds
@@ -1605,17 +1675,35 @@ class WalletActions {
               .toList(growable: false),
       },
     );
-    return database;
+    return (database: database, clientMutationId: clientMutationId);
   }
 
-  Future<void> _cancelWalletMutation(String entityId, Object error) async {
-    try {
-      final database = await ref.read(localDatabaseProvider.future);
-      await database.markMutationCancelled(
-        clientMutationId: _walletMutationId(entityId),
-        error: error,
-      );
-    } catch (cancelError) {}
+  /// True when an earlier change of the same item is still queued. This one
+  /// is then left to the outbox, which sends them in the order they were
+  /// made, instead of overtaking it.
+  Future<bool> _sendsAfterEarlierChange(_QueuedWalletMutation queued) async {
+    if (!await queued.database.mutationWaitsForEarlierWrite(
+      queued.clientMutationId,
+    )) {
+      return false;
+    }
+    unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
+    return true;
+  }
+
+  Future<void> _cancelWalletMutation(
+    String? clientMutationId,
+    Object error,
+  ) async {
+    if (clientMutationId != null) {
+      try {
+        final database = await ref.read(localDatabaseProvider.future);
+        await database.markMutationCancelled(
+          clientMutationId: clientMutationId,
+          error: error,
+        );
+      } catch (cancelError) {}
+    }
     await _clearWalletCachesForCurrentUser();
   }
 
@@ -1683,10 +1771,16 @@ class WalletActions {
   }
 }
 
+typedef _QueuedWalletMutation = ({
+  MonekoDatabase database,
+  String clientMutationId,
+});
+
 final walletActionsProvider = Provider<WalletActions>((ref) {
   return WalletActions(ref);
 });
 
-bool _shouldKeepQueuedLocalMutation(Object error) {
-  return ErrorHandler.isRetryable(error);
-}
+/// As in the outbox, a change sent from the screen is undone only when the
+/// server rejected the request (a 4xx other than 401, 408, 425 or 429); an
+/// expired session or any other failure leaves it queued for the outbox.
+bool _shouldKeepQueuedLocalMutation(Object error) => !isClientRejection(error);

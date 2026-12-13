@@ -7,3 +7,13 @@ extension TransactionEditL10nX on AppLocalizations {
       'This transaction was changed elsewhere, so some of your changes '
       'were not applied.';
 }
+
+/// English fallback until the strings in translations.json are exported to
+/// the localization catalogs.
+extension WalletSyncL10nX on AppLocalizations {
+  String get walletChangeNotSaved =>
+      "Your wallet change couldn't be saved, so it was undone.";
+
+  String get transferChangeNotSaved =>
+      "Your transfer change couldn't be saved, so it was undone.";
+}

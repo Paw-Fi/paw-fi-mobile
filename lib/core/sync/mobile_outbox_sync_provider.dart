@@ -34,7 +34,10 @@ import 'package:moneko/features/households/presentation/utils/pending_settlement
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart'
-    show recurringTransactionsProvider;
+    show
+        recurringReminderRequestId,
+        recurringReminderRequestIdMaxLength,
+        recurringTransactionsProvider;
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
@@ -770,7 +773,6 @@ Future<void> _dispatchMobileMutation(
         requestBody = await _requestBodyWithQueuedReceipt(
           queuedBody,
           payload,
-          immutableUpload: manualReceipt,
           checkOwner: checkOwner,
           timeout: ref.read(queuedReceiptTimeoutProvider),
         );
@@ -991,8 +993,13 @@ Future<void> _dispatchMobileMutation(
       return;
     case 'invoke_function':
       final functionName = payload['functionName']?.toString();
-      final requestBody = _mapValue(payload['requestBody']);
       final isLifecycle = functionName == 'recurring-lifecycle';
+      final requestBody = isLifecycle
+          ? reminderCompletionWithinReceiptLimit(
+              _mapValue(payload['requestBody']),
+              mutation,
+            )
+          : _mapValue(payload['requestBody']);
       final session = isLifecycle ? supabase.auth.currentSession : null;
       if (isLifecycle &&
           (session == null ||
@@ -1008,7 +1015,7 @@ Future<void> _dispatchMobileMutation(
       }
       final responseBody = await _invokeMutationFunction(
         functionName,
-        requestBody,
+        _withTransferClientRecordId(functionName, requestBody, mutation),
         accessToken: session?.accessToken,
       );
       final lifecycleOperation = requestBody?['operation'];
@@ -1293,6 +1300,23 @@ Future<void> _dispatchMobileMutation(
   }
 }
 
+/// A transfer create queued before creates carried a client record ID
+/// replays under its queue entry's ID, so a retry after a lost reply returns
+/// the stored transfer instead of adding a second one.
+Map<String, dynamic>? _withTransferClientRecordId(
+  String? functionName,
+  Map<String, dynamic>? requestBody,
+  LocalMutationOutboxData mutation,
+) {
+  final key = requestBody?['clientRecordId'];
+  if (functionName != 'create-wallet-transfer' ||
+      requestBody == null ||
+      (key is String && key.trim().isNotEmpty)) {
+    return requestBody;
+  }
+  return {...requestBody, 'clientRecordId': mutation.entityId};
+}
+
 void _commitRecurringOptimisticMutation(Ref ref, String mutationId) {
   ref
       .read(recurringSeriesOptimisticProvider.notifier)
@@ -1393,6 +1417,8 @@ Future<void> _reconcileSyncedWalletMutation(
         transferJson: savedTransfer,
         fallbackUserId: ref.read(authProvider).uid,
       ),
+      confirmedTransfer: savedTransfer,
+      applied: responseBody['applied'] != false,
     );
     ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
     ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
@@ -1621,7 +1647,31 @@ Future<void> _handleCancelledMobileMutation(
     ref,
     _walletIdsForMutation(mutation, payload),
   );
+  if (silent) return;
+  // The server rejected the queued change and it was undone: say so even if
+  // the screen that made it has closed.
+  ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+    id: mutation.clientMutationId,
+    feature: _walletTransferFunctions.contains(payload['functionName'])
+        ? transferChangeErrorFeature
+        : walletChangeErrorFeature,
+    ownerId: MonekoDatabase.transactionMutationOwner(payload),
+    originalError: diagnosticError,
+    stackTrace: stackTrace,
+    diagnostics: {
+      'operation': mutation.operation,
+      'entityType': mutation.entityType,
+      'functionName': payload['functionName'],
+      'attemptCount': mutation.attemptCount,
+    },
+  );
 }
+
+const _walletTransferFunctions = {
+  'create-wallet-transfer',
+  'update-wallet-transfer',
+  'delete-wallet-transfer',
+};
 
 bool cancelledPocketMutationStillOwnsOutbox(
   LocalMutationOutboxData cancelledMutation,
@@ -1893,6 +1943,43 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
   return responseBody;
 }
 
+/// Mobile 5.1.0 queued reminder completions with the receipt ID
+/// 'reminder:<user and series occurrence key>:<micros>', 134 characters with
+/// real IDs. recurring-lifecycle rejects every ID over the limit before
+/// recording anything, so no such ID ever reached a receipt. A pending row of
+/// that kind is sent under the current format, built from the row alone (its
+/// series, slot and the original timestamp): every retry sends the same ID,
+/// so a lost reply replays the recorded completion instead of conflicting
+/// with it. IDs within the limit may already be on the server and are sent
+/// unchanged; the row itself, including client_mutation_id, is not changed.
+@visibleForTesting
+Map<String, dynamic>? reminderCompletionWithinReceiptLimit(
+  Map<String, dynamic>? body,
+  LocalMutationOutboxData mutation,
+) {
+  final key = body?['idempotencyKey'];
+  final recurringId = body?['recurringId'];
+  final scheduledDate = body?['scheduledOccurrenceDate'];
+  if (body == null ||
+      body['operation'] != 'completeReminder' ||
+      key is! String ||
+      key.length <= recurringReminderRequestIdMaxLength ||
+      recurringId is! String ||
+      scheduledDate is! String) {
+    return body;
+  }
+  final shortKey = recurringReminderRequestId(
+    recurringId: recurringId,
+    scheduledDate: scheduledDate,
+    issuedAtMicros:
+        int.tryParse(key.substring(key.lastIndexOf(':') + 1)) ??
+        mutation.createdAt.microsecondsSinceEpoch,
+  );
+  return shortKey.length > recurringReminderRequestIdMaxLength
+      ? body
+      : {...body, 'idempotencyKey': shortKey};
+}
+
 bool _isTerminalRecurringOccurrenceCode(String code) =>
     code == 'VALIDATION_ERROR' ||
     (code.startsWith('OCCURRENCE_') && code != 'OCCURRENCE_FAILED');
@@ -1922,7 +2009,6 @@ final _legacyLocalCreateTimestamp = RegExp(
 Future<Map<String, dynamic>?> _requestBodyWithQueuedReceipt(
   Map<String, dynamic>? requestBody,
   Map<String, dynamic> payload, {
-  required bool immutableUpload,
   required void Function() checkOwner,
   required Duration timeout,
 }) async {
@@ -1945,7 +2031,6 @@ Future<Map<String, dynamic>?> _requestBodyWithQueuedReceipt(
         payload['clientMutationId']?.toString() ??
         payload['idempotencyKey']?.toString() ??
         requestBody['idempotencyKey']?.toString(),
-    immutableUpload: immutableUpload,
     checkOwner: checkOwner,
     timeout: timeout,
   );
@@ -2039,7 +2124,6 @@ Future<String> _uploadQueuedReceiptImage(
   String localImagePath,
   String userId, {
   String? storageKey,
-  required bool immutableUpload,
   required void Function() checkOwner,
   required Duration timeout,
 }) async {
@@ -2075,7 +2159,9 @@ Future<String> _uploadQueuedReceiptImage(
           fileOptions: FileOptions(
             contentType: 'image/jpeg',
             cacheControl: '31536000',
-            upsert: !immutableUpload,
+            // expense-receipts has no UPDATE policy, so replacing an object is
+            // refused. The path belongs to this owner and mutation.
+            upsert: false,
             headers: token == null ? null : {'Authorization': 'Bearer $token'},
           ),
         )
@@ -2083,10 +2169,11 @@ Future<String> _uploadQueuedReceiptImage(
     if (response.isEmpty) throw StateError('Queued receipt upload failed');
   } on StorageException catch (error) {
     // Never overwrite an object a previous, ambiguously acknowledged create
-    // may already reference. Only an explicit duplicate confirms it exists.
-    if (!immutableUpload ||
-        (error.error != 'Duplicate' &&
-            error.error != 'ResourceAlreadyExists')) {
+    // may already reference. Only an explicit duplicate confirms it exists:
+    // an earlier attempt of this mutation uploaded it, so reuse it. Only the
+    // owner can write under receipts/<owner>/.
+    if (error.error != 'Duplicate' &&
+        error.error != 'ResourceAlreadyExists') {
       rethrow;
     }
   }

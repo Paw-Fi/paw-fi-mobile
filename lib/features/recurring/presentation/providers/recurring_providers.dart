@@ -33,6 +33,7 @@ import 'package:moneko/features/households/presentation/utils/optimistic_split_g
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
 import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/preview/preview_data.dart';
@@ -264,6 +265,21 @@ String recurringOccurrenceIdempotencyKey({
   return 'recurring-occurrence:v1:${userId.trim()}:${recurringId.trim()}:'
       '${formatDateOnlyYmd(scheduledOccurrenceDate)}';
 }
+
+/// `recurring-lifecycle` (and complete_recurring_reminder_v1) reject longer
+/// reminder receipt IDs with VALIDATION_ERROR before recording anything.
+const recurringReminderRequestIdMaxLength = 128;
+
+/// Receipt ID for a reminder completion. `recurring-lifecycle` stores receipts
+/// per series and rejects IDs over [recurringReminderRequestIdMaxLength]
+/// characters, so the ID names only the series and the slot, like the edit
+/// and undo receipts. [issuedAtMicros] gives a completion after an undo a
+/// fresh receipt.
+String recurringReminderRequestId({
+  required String recurringId,
+  required String scheduledDate,
+  required int issuedAtMicros,
+}) => 'reminder:$recurringId:$scheduledDate:$issuedAtMicros';
 
 @immutable
 class RecurringOccurrenceConfirmationCommand {
@@ -690,6 +706,12 @@ class RecurringOccurrenceLedgerLoader {
     required String userId,
     required String recurringId,
   }) {
+    // A series that has not synced yet has a temporary ID, and the server
+    // refuses a whole request when one ID is not a UUID. Such a series has no
+    // server ledger yet, so its local rows are all there is.
+    if (!Uuid.isValidUUID(fromString: recurringId)) {
+      return Future<Map<String, dynamic>?>.value();
+    }
     final completer = (_waiting[userId] ??= {}).putIfAbsent(
       recurringId,
       Completer<Map<String, dynamic>?>.new,
@@ -1325,14 +1347,21 @@ class RecurringOccurrenceConfirmationController {
             'Unable to queue reminder completion.',
           );
         }
+        final seriesId = command.recurringTransaction.id;
+        final scheduledDate = formatDateOnlyYmd(
+          command.scheduledOccurrenceDate,
+        );
         final queued = await db.enqueueReminderCompletion(
           actorId: command.userId,
-          seriesId: command.recurringTransaction.id,
-          scheduledDate: formatDateOnlyYmd(command.scheduledOccurrenceDate),
+          seriesId: seriesId,
+          scheduledDate: scheduledDate,
           completionDate: formatDateOnlyYmd(command.paidDate),
           notes: command.description ?? '',
-          requestId:
-              'reminder:${command.idempotencyKey}:${DateTime.now().microsecondsSinceEpoch}',
+          requestId: recurringReminderRequestId(
+            recurringId: seriesId,
+            scheduledDate: scheduledDate,
+            issuedAtMicros: DateTime.now().microsecondsSinceEpoch,
+          ),
         );
         if (_ref.read(authProvider).uid != command.userId) {
           return const RecurringOccurrenceConfirmationResult.failure(

@@ -32,6 +32,7 @@ class OnboardingBudgetSyncService {
 
     String? budgetId = await _findBudgetId(
       periodMonth: periodMonth,
+      currency: selectedCurrency,
       userId: userId,
       scope: scopeParams.scope,
       householdId: householdId,
@@ -60,6 +61,7 @@ class OnboardingBudgetSyncService {
         if (!_isConflictError(error)) rethrow;
         budgetId = await _findBudgetId(
           periodMonth: periodMonth,
+          currency: selectedCurrency,
           userId: userId,
           scope: scopeParams.scope,
           householdId: householdId,
@@ -167,14 +169,21 @@ class OnboardingBudgetSyncService {
     ref.read(widgetSyncVersionProvider.notifier).state++;
   }
 
+  /// A month holds one budget per currency (unique per owner or Space,
+  /// currency and month). Only the selected currency's budget may be
+  /// rewritten; another currency's budget and its Pockets stay untouched.
   static Future<String?> _findBudgetId({
     required String periodMonth,
+    required String currency,
     required String userId,
     required PocketsScopeType scope,
     required String? householdId,
   }) async {
-    var query =
-        supabase.from('budgets').select('id').eq('period_month', periodMonth);
+    var query = supabase
+        .from('budgets')
+        .select('id')
+        .eq('period_month', periodMonth)
+        .eq('currency', currency);
 
     switch (scope) {
       case PocketsScopeType.personal:

@@ -324,6 +324,50 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  // The save endpoints send code UNAUTHORIZED for an expired session (401) and
+  // for a Space the user may not save into (403). Only the first is fixed by a
+  // new token; the second refuses that one record.
+  func testSpaceRefusalIsTerminalAndOnlyA401WaitsForASession() {
+    let refused = resolveWalletCaptureIntentError(statusCode: 403,
+      data: Data(#"{"success":false,"code":"UNAUTHORIZED","error":"Forbidden household scope"}"#.utf8))
+    guard case .spaceUnavailable = refused else {
+      return XCTFail("A Space refusal is not an expired session: \(refused)")
+    }
+    XCTAssertFalse(refused.canQueueCapture)
+    for body in [#"{"code":"UNAUTHORIZED"}"#, #"{"code":"AUTH_REQUIRED"}"#, "not-json"] {
+      let rejected = resolveWalletCaptureIntentError(statusCode: 401, data: Data(body.utf8))
+      guard case .missingSession = rejected else {
+        return XCTFail("A rejected token waits for a session refresh: \(rejected)")
+      }
+    }
+  }
+
+  func testSpaceRefusalIsReportedWithoutRefreshingOrQueuingTheSiriSave() async throws {
+    let captures = try SiriTransactionCapture.prepare(items: [siriItem(), siriItem()], userId: "user-1",
+      captureKey: "capture", preferredTimezone: "UTC", capturedAt: siriCapturedAt)
+    let refusal = Data(#"{"success":false,"code":"UNAUTHORIZED","error":"Requested Space is unavailable"}"#.utf8)
+    var refreshes = 0
+    var finished: [String] = []
+    let outcome = try await SiriTransactionCapture.dispatch(captures, enqueue: { true },
+      submit: { capture in
+        _ = try await WalletCaptureOnlineDispatcher.submit(
+          context: self.captureContext(),
+          refresh: { _ in refreshes += 1; return self.captureContext() },
+          save: { _ in
+            if capture.idempotencyKey == captures[0].idempotencyKey {
+              throw resolveWalletCaptureIntentError(statusCode: 403, data: refusal)
+            }
+            return (false, false)
+          })
+      },
+      finish: { finished.append($0) })
+    XCTAssertEqual(refreshes, 0)
+    XCTAssertEqual(outcome.queued, 0)
+    XCTAssertEqual(outcome.saved, 1)
+    XCTAssertEqual(outcome.failures, ["You don't have access to that Moneko Space."])
+    XCTAssertEqual(finished, captures.map(\.idempotencyKey))
+  }
+
   func testNotificationCaptureCommitsBeforeSendAndRetainsRetryableFailures() async {
     for error in [SiriShortcutIntentError.networkFailure, .missingSession, .retryableFailure(statusCode: 409), .retryableFailure(statusCode: 503)] {
       var queued = false

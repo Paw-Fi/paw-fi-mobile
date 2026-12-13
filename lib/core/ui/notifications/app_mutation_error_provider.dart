@@ -30,6 +30,14 @@ bool isPocketSaveRejectionCode(String? code) => const {
 /// remains saved locally, so this is a notice rather than a failure.
 const transactionSyncDelayedFeature = 'transaction_sync_delayed';
 
+/// A queued wallet change (create, edit, archive, restore, balance) was
+/// rejected by the server and undone.
+const walletChangeErrorFeature = 'wallet_change';
+
+/// A queued transfer (create, edit or delete) was rejected by the server and
+/// undone.
+const transferChangeErrorFeature = 'transfer_change';
+
 /// A queued edit reached the server after the transaction had changed
 /// elsewhere; the newer values were kept and are now shown. A notice, not a
 /// failure: nothing that was confirmed is lost.
@@ -105,6 +113,8 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         'pockets' => l10n.failedToUpdateBudget,
         categoryLearningErrorFeature => l10n.preferenceUpdateFailed,
         transactionEditErrorFeature => l10n.failedToUpdateExpense,
+        walletChangeErrorFeature => l10n.walletChangeNotSaved,
+        transferChangeErrorFeature => l10n.transferChangeNotSaved,
         pocketSaveRejectedFeature => l10n.pocketSaveRejectedMessage(next.code),
         'receipt' =>
           '${next.transactionLabel}\n${l10n.failedToLoadImage}. ${l10n.addReceiptPhoto}',

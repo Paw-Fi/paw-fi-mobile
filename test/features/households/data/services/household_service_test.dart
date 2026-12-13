@@ -541,6 +541,55 @@ void main() {
     });
   });
 
+  group('HouseholdService.removeMember', () {
+    SupabaseClient clientReturning(
+      List<Map<String, dynamic>> rows,
+      List<http.Request> requests,
+    ) =>
+        SupabaseClient(
+          'https://example.test',
+          'anon-key',
+          httpClient: MockClient((request) async {
+            requests.add(request);
+            return http.Response(
+              jsonEncode(rows),
+              200,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }),
+        );
+
+    test('a removal that deleted the row succeeds', () async {
+      final requests = <http.Request>[];
+      final client = clientReturning([
+        {'id': 'member-1'},
+      ], requests);
+
+      await HouseholdService(client).removeMember('member-1');
+
+      final request = requests.single;
+      expect(request.method, 'DELETE');
+      expect(request.url.path, '/rest/v1/household_members');
+      expect(request.url.queryParameters['id'], 'eq.member-1');
+      expect(request.url.queryParameters['select'], 'id');
+      await client.dispose();
+    });
+
+    test('a removal the database refused is a failure, not a success',
+        () async {
+      // Row-level security lets only the owner delete; anyone else deletes
+      // nothing and gets no error.
+      final client = clientReturning(const [], <http.Request>[]);
+
+      await expectLater(
+        HouseholdService(client).removeMember('member-1'),
+        throwsA(isA<HouseholdMemberNotRemovedException>()),
+      );
+      await client.dispose();
+    });
+  });
+
   group('HouseholdService.getSettlementCalculationV3', () {
     test('requests one atomic net-and-rows snapshot with normalized currency',
         () async {

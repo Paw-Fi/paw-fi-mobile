@@ -68,6 +68,10 @@ void main() {
   final requests = <Map<String, dynamic>>[];
   final ledger = <String, Map<String, dynamic>>{};
   final uploads = <http.Request>[];
+  // Storage keeps uploaded objects. expense-receipts has INSERT, SELECT and
+  // DELETE policies but no UPDATE policy, so replacing an object is refused.
+  final storedReceipts = <String>{};
+  var failedSaves = 0;
   var storageUnavailable = false;
   var lostReply = false;
   Completer<void>? uploadRelease;
@@ -93,11 +97,25 @@ void main() {
           uploads.add(request);
           uploadStarted?.complete();
           await uploadRelease?.future;
-          return storageUnavailable
-              ? reply(503, {'message': 'temporarily unavailable'})
-              : reply(200, {
-                  'Key': 'expense-receipts/receipts/owner/receipt.jpg',
-                });
+          if (storageUnavailable) {
+            return reply(503, {'message': 'temporarily unavailable'});
+          }
+          if (!storedReceipts.add(request.url.path)) {
+            return request.headers['x-upsert'] == 'true'
+                ? reply(400, {
+                    'statusCode': '403',
+                    'error': 'Unauthorized',
+                    'message': 'new row violates row-level security policy',
+                  })
+                : reply(409, {
+                    'statusCode': '409',
+                    'error': 'Duplicate',
+                    'message': 'The resource already exists',
+                  });
+          }
+          return reply(200, {
+            'Key': 'expense-receipts/receipts/owner/receipt.jpg',
+          });
         }
         if (request.url.path.endsWith('/update-expense')) {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -118,6 +136,10 @@ void main() {
           return reply(200, []);
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         requests.add(body);
+        if (failedSaves > 0) {
+          failedSaves--;
+          return reply(503, {'success': false, 'code': 'SERVER_ERROR'});
+        }
         final row = ledger.putIfAbsent(
           body['idempotencyKey'] as String,
           () => {
@@ -147,6 +169,106 @@ void main() {
       }),
     );
   });
+
+  setUp(() {
+    storedReceipts.clear();
+    failedSaves = 0;
+  });
+
+  for (final income in [false, true]) {
+    final kind = income ? 'income' : 'AI capture';
+    test('$kind receipt uploaded before a failed save is reused', () async {
+      requests.clear();
+      ledger.clear();
+      uploads.clear();
+      failedSaves = 1;
+      final previousPlatform = FlutterImageCompressPlatform.instance;
+      FlutterImageCompressPlatform.instance = _ReceiptCompression();
+      addTearDown(
+        () => FlutterImageCompressPlatform.instance = previousPlatform,
+      );
+      final directory = await Directory.systemTemp.createTemp('ai-receipt-');
+      final file = File('${directory.path}/receipt.jpg');
+      await file.writeAsBytes([1, 2, 3]);
+      final db = MonekoDatabase.inMemory();
+      final container = ProviderContainer(
+        overrides: [
+          localDatabaseProvider.overrideWith((ref) async => db),
+          authProvider.overrideWith(_FixtureAuth.new),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await db.close();
+        await directory.delete(recursive: true);
+      });
+      final entry = ExpenseEntry(
+        id: 'optimistic_ai_receipt',
+        userId: 'owner',
+        amountCents: 14600,
+        currency: 'INR',
+        date: DateTime(2026, 11, 21),
+        createdAt: DateTime.utc(2026, 11, 21),
+        type: income ? 'income' : 'expense',
+        localReceiptImagePath: file.path,
+      );
+      final key = income ? 'mobile:income-receipt' : 'mobile:ai-receipt';
+      await db.writeOptimisticTransaction(
+        entry: entry,
+        clientMutationId: key,
+        operation: 'create',
+        payload: {
+          'functionName': income ? 'save-income' : 'save-expense',
+          'transaction': entry.toJson(),
+          'localReceiptImagePath': file.path,
+          if (!income) 'aiCaptureId': 'ai_input_receipt',
+          'requestBody': {
+            'userId': 'owner',
+            'idempotencyKey': key,
+            'amount': 146,
+            'currency': 'INR',
+            'date': '2026-11-21',
+            'clientCreatedAt': entry.createdAt.toIso8601String(),
+          },
+        },
+      );
+      var now = DateTime.now().toUtc();
+      final live = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      final coordinator = SyncCoordinator(
+        database: db,
+        dispatchMutation: live.dispatchMutation,
+        onMutationCancelled: live.onMutationCancelled,
+        now: () => now,
+      );
+
+      // The upload succeeds, then the save fails and is retried later.
+      await coordinator.drainOutbox(maxMutations: 1);
+      final pending = (await db.getOutboxMutations()).single;
+      expect(pending.status, localMutationStatusFailed);
+      expect(uploads, hasLength(1), reason: pending.lastError);
+      now = pending.retryAfter!.add(const Duration(seconds: 1));
+
+      await coordinator.drainOutbox(maxMutations: 1);
+      final mutation = (await db.getOutboxMutations()).single;
+      expect(
+        mutation.status,
+        localMutationStatusSynced,
+        reason: mutation.lastError,
+      );
+      expect(uploads, hasLength(2));
+      expect(uploads.map((request) => request.headers['x-upsert']), [
+        'false',
+        'false',
+      ]);
+      expect(
+        requests.map((request) => request['receiptImageUrl']).toSet().single,
+        contains('/expense-receipts/receipts/owner/'),
+      );
+      expect(ledger, hasLength(1));
+    });
+  }
 
   for (final scenario in [
     'permanently missing',

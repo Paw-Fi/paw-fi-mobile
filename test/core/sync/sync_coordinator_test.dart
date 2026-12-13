@@ -783,6 +783,86 @@ void main() {
     expect(mutation.retryAfter, isNull);
   });
 
+  // A queued wallet or transfer write survives offline and unanswered
+  // attempts; only the server's explicit rejection of it may end it.
+  for (final (label, error, terminal) in [
+    ('offline', const SocketException('Network is unreachable'), false),
+    ('timed out', TimeoutException('network timeout'), false),
+    ('HTTP 401', const FunctionException(status: 401), false),
+    ('HTTP 429', const FunctionException(status: 429), false),
+    ('HTTP 503', const FunctionException(status: 503), false),
+    ('HTTP 400', const FunctionException(status: 400), true),
+    ('HTTP 404', const FunctionException(status: 404), true),
+  ]) {
+    test('a wallet write that failed $label is '
+        '${terminal ? 'ended' : 'kept'} at the attempt limit', () async {
+      await database.enqueueMutation(
+        clientMutationId: 'wallet-write',
+        entityType: 'wallet',
+        entityId: 'wallet',
+        operation: 'invoke_function',
+        payload: const {
+          'functionName': 'update-wallet',
+          'requestBody': {'accountId': 'wallet', 'name': 'Travel'},
+        },
+      );
+      final cancelled = <String>[];
+      final coordinator = SyncCoordinator(
+        database: database,
+        maxAttempts: 1,
+        dispatchMutation: (_) async => throw error,
+        onMutationCancelled: (mutation, _) async =>
+            cancelled.add(mutation.clientMutationId),
+      );
+
+      await coordinator.drainOutbox();
+
+      final write = (await database.getOutboxMutations()).single;
+      expect(
+        write.status,
+        terminal ? localMutationStatusCancelled : localMutationStatusFailed,
+      );
+      expect(cancelled, terminal ? ['wallet-write'] : isEmpty);
+      if (!terminal) expect(write.retryAfter, isNotNull);
+    });
+  }
+
+  // A balance change sets an absolute target that the server turns into an
+  // adjustment against the ledger when it lands: replayed hours later it
+  // would absorb transactions made since, so its retries stay bounded.
+  for (final (label, error) in [
+    ('offline', const SocketException('Network is unreachable')),
+    ('HTTP 503', const FunctionException(status: 503)),
+  ]) {
+    test(
+      'a balance change that failed $label is ended at the attempt limit',
+      () async {
+        await database.enqueueMutation(
+          clientMutationId: 'balance',
+          entityType: 'wallet',
+          entityId: 'wallet',
+          operation: 'invoke_function',
+          payload: const {
+            'functionName': 'update-wallet-balance',
+            'requestBody': {'accountId': 'wallet', 'targetBalanceCents': 5000},
+          },
+        );
+        final coordinator = SyncCoordinator(
+          database: database,
+          maxAttempts: 1,
+          dispatchMutation: (_) async => throw error,
+        );
+
+        await coordinator.drainOutbox();
+
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusCancelled,
+        );
+      },
+    );
+  }
+
   test(
     'drainOutbox cancels poison mutation and continues later rows',
     () async {

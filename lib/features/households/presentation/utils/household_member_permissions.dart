@@ -24,6 +24,18 @@ bool canManageHouseholdMember({
           member.role == HouseholdRole.member);
 }
 
+/// Only the Space owner may remove members, as the database allows. Admins
+/// may change roles but not remove anyone.
+bool canRemoveHouseholdMember({
+  required HouseholdRole currentUserRole,
+  required HouseholdMember member,
+  required String? currentUserId,
+}) {
+  return currentUserRole == HouseholdRole.owner &&
+      member.userId != currentUserId &&
+      member.role != HouseholdRole.owner;
+}
+
 bool canRevokeHouseholdInvite({
   required bool canManageMembers,
   required HouseholdInvite invite,

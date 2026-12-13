@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_test/flutter_test.dart' as tests;
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -70,6 +71,7 @@ class _CaptureFixture {
   bool nativeEnabled = false;
   bool failSettingsLaunch = false;
   int saveStatus = 200;
+  String saveBody = '{"contactId":"contact"}';
   int settingsLaunches = 0;
   int accessChecks = 0;
   int contactReads = 0;
@@ -157,16 +159,28 @@ class _CaptureFixture {
     if (request.url.path == '/functions/v1/update-wallet-capture-setting') {
       saves.add(request);
       await saveRelease?.future;
-      return http.Response('{"contactId":"contact"}', saveStatus,
+      return http.Response(saveBody, saveStatus,
           headers: headers, request: request);
     }
     unexpectedRequests.add(request.url);
     return http.Response('{}', 500, headers: headers, request: request);
   }
 
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(WidgetTester tester, {bool plusRoute = false}) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final router = GoRouter(routes: [
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const AndroidNotificationCapturePage(),
+      ),
+      GoRoute(
+        path: '/plus-locked',
+        builder: (context, state) =>
+            Text('Plus sheet: ${state.uri.queryParameters['feature']}'),
+      ),
+    ]);
+    addTearDown(router.dispose);
     await tester.pumpWidget(ProviderScope(
       overrides: [
         authProvider.overrideWith(_Auth.new),
@@ -177,12 +191,19 @@ class _CaptureFixture {
                   initialHouseholds: [])),
         walletsByHouseholdIdProvider(null).overrideWith((ref) async => []),
       ],
-      child: const MaterialApp(
-        locale: Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: AndroidNotificationCapturePage(),
-      ),
+      child: plusRoute
+          ? MaterialApp.router(
+              locale: const Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              routerConfig: router,
+            )
+          : const MaterialApp(
+              locale: Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: AndroidNotificationCapturePage(),
+            ),
     ));
     await tester.pumpAndSettle();
     expect(contactReads, 1,
@@ -436,6 +457,24 @@ void main() {
     expect(fixture.saves, hasLength(1));
     await tester.pump(const Duration(seconds: 8));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a server Plus denial opens the Plus sheet and keeps capture off',
+      (tester) async {
+    // The device still believes the user has Plus; the server does not.
+    fixture.access = true;
+    fixture.saveStatus = 403;
+    fixture.saveBody = jsonEncode({
+      'success': false,
+      'error': 'wallet capture requires Moneko Plus.',
+      'code': 'SUBSCRIPTION_REQUIRED',
+    });
+    await fixture.mount(tester, plusRoute: true);
+    await fixture.tapEnable(tester);
+    expect(fixture.saves, hasLength(1));
+    expect(fixture.nativeEnabled, isFalse);
+    expect(find.text('Plus sheet: messagingAppCapture'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 8));
   });
 
   testWidgets('started enable retains its original actor after page dismissal',

@@ -17,6 +17,7 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
+import 'package:moneko/features/profile/presentation/widgets/capture_setting_failure.dart';
 import 'package:moneko/shared/widgets/beta_pill.dart';
 import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -371,7 +372,7 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
         // Roll back optimistic update on failure.
         config.value = refreshedConfig.copyWith(enabled: previousEnabled);
         if (context.mounted) {
-          AppToast.error(context, context.l10n.failedToUpdateSetting);
+          await showCaptureSettingFailure(context, e);
         }
       }
     }

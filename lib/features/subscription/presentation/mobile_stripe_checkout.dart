@@ -17,6 +17,19 @@ class PaymentCanceledException implements Exception {
   String toString() => message;
 }
 
+/// create-checkout-session refused to start a checkout, for example because
+/// a subscription or Lifetime access already exists. Reads as the server's
+/// reason, so error toasts show it as is.
+class StripeCheckoutRefusedException implements Exception {
+  const StripeCheckoutRefusedException(this.message, {this.code});
+
+  final String message;
+  final String? code;
+
+  @override
+  String toString() => message;
+}
+
 /// A checkout sheet cannot be presented until the server has returned its
 /// Stripe Checkout URL. Keep this bounded: a stalled Edge Function request
 /// must not leave the plan action permanently processing.
@@ -78,6 +91,9 @@ Future<MobileStripeCheckoutResult> startMobileStripeCheckout({
     );
   } on TimeoutException {
     throw Exception(startCheckoutError);
+  } on FunctionException catch (error) {
+    // functions_client throws for non-2xx replies; read them below.
+    response = FunctionResponse(data: error.details, status: error.status);
   }
 
   if (response.status >= 400) {
@@ -86,8 +102,9 @@ Future<MobileStripeCheckoutResult> startMobileStripeCheckout({
     final message = data is Map && data['error'] is String
         ? data['error'] as String
         : startCheckoutError;
-    throw Exception(
-      code is String && code.isNotEmpty ? '$code: $message' : message,
+    throw StripeCheckoutRefusedException(
+      message,
+      code: code is String && code.isNotEmpty ? code : null,
     );
   }
 

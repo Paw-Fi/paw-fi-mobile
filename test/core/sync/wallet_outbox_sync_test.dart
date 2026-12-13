@@ -1,0 +1,733 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/analytics_data.dart';
+import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
+import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
+import 'package:moneko/features/wallets/domain/entities/wallet.dart';
+import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_auth_headers_provider.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_models.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _Auth extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: 'owner', email: 'o@x.test');
+}
+
+class _IdleAnalytics extends AnalyticsNotifier {
+  _IdleAnalytics(super.ref) {
+    state = AnalyticsData();
+  }
+
+  @override
+  Future<void> loadData(
+    String userId, {
+    int retryCount = 0,
+    bool forceReload = false,
+  }) async {}
+}
+
+WalletEntity _wallet(String id) => WalletEntity(
+  id: id,
+  userId: 'owner',
+  householdId: null,
+  name: id,
+  icon: 'wallet',
+  color: '#6B7280',
+  currency: 'USD',
+  openingBalanceCents: 10000,
+  goalAmountCents: null,
+  isDefault: false,
+  isSystem: false,
+  isArchived: false,
+  currentBalanceCents: 10000,
+);
+
+final _wallets = [_wallet('from'), _wallet('to')];
+
+class _Wallets extends ScopedWalletsNotifier {
+  @override
+  Future<List<WalletEntity>> build() async => _wallets;
+}
+
+const _transferId = '00000000-0000-4000-8000-000000000001';
+
+Map<String, dynamic> _transferRow(int amountCents, {String id = _transferId}) =>
+    {
+      'id': id,
+      'from_account_id': 'from',
+      'to_account_id': 'to',
+      'amount_cents': amountCents,
+      'currency': 'USD',
+      'date': '2026-12-01',
+      'time': null,
+      'note': null,
+      'created_by_user_id': 'owner',
+      'household_id': null,
+      'created_at': '2026-12-01T08:00:00Z',
+    };
+
+List<ExpenseEntry> _legs(Map<String, dynamic> row) =>
+    buildWalletTransferFeedEntries(transferJson: row, fallbackUserId: 'owner');
+
+/// Queued wallet and transfer writes stay queued through offline and server
+/// failures, and only the server's explicit rejection undoes them, visibly.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // Every request that reached the server, by function name.
+  final requests = <(String, Map<String, dynamic>)>[];
+  // The server's transfers by id.
+  final transfers = <String, Map<String, dynamic>>{};
+  var offline = false;
+  // Replies lost after the server committed the request.
+  var lostReplies = 0;
+  // Functions that reject every request with this status.
+  final rejections = <String, int>{};
+  // Requests rejected with 400.
+  bool Function(String function, Map<String, dynamic> body)? rejectIf;
+
+  http.Response reply(http.Request request, Object body, [int status = 200]) =>
+      http.Response(
+        jsonEncode(body),
+        status,
+        request: request,
+        headers: {'content-type': 'application/json'},
+      );
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'http://localhost',
+      anonKey: 'fixture',
+      authOptions: const FlutterAuthClientOptions(
+        localStorage: EmptyLocalStorage(),
+        detectSessionInUri: false,
+      ),
+      httpClient: MockClient((request) async {
+        if (offline) throw const SocketException('Network is unreachable');
+        final function = request.url.pathSegments.last;
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        requests.add((function, body));
+        final rejection =
+            rejections[function] ??
+            (rejectIf?.call(function, body) == true ? 400 : null);
+        if (rejection != null) {
+          return reply(request, {
+            'success': false,
+            'code': 'VALIDATION_ERROR',
+            'error': 'Rejected',
+          }, rejection);
+        }
+        Map<String, dynamic>? committed;
+        if (function == 'create-wallet-transfer') {
+          // As the server does: a known client record ID returns the stored
+          // transfer instead of inserting it again.
+          final key = body['clientRecordId'];
+          committed = transfers.values
+              .where((row) => key != null && row['client_record_id'] == key)
+              .firstOrNull;
+          if (committed == null) {
+            final id = '00000000-0000-4000-8000-1000000000${transfers.length}';
+            committed = transfers[id] = {
+              ..._transferRow(body['amountCents'] as int, id: id),
+              'time': body['time'],
+              'client_record_id': key,
+            };
+          }
+        }
+        if (const {
+          'update-wallet',
+          'archive-wallet',
+          'restore-wallet',
+        }.contains(function)) {
+          committed = {'id': body['accountId']};
+        }
+        if (function == 'update-wallet-transfer') {
+          final stored = transfers[body['transferId']]!;
+          final changes = <String, dynamic>{
+            'from_account_id': body['fromAccountId'],
+            'to_account_id': body['toAccountId'],
+            'amount_cents': body['amountCents'],
+            'currency': body['currency'],
+            'date': body['date'],
+            if (body.containsKey('time')) 'time': body['time'],
+            'note': body['note'],
+          };
+          // As the server does: a transfer is one unit, so any baseline field
+          // changed since keeps the stored transfer, unless the request only
+          // repeats what is stored.
+          final baseline = body['baseline'];
+          final replay = changes.entries.every(
+            (change) => stored[change.key] == change.value,
+          );
+          final conflicts = baseline is! Map || replay
+              ? const <String>[]
+              : [
+                  for (final field in baseline.keys)
+                    if (stored[field] != baseline[field]) '$field',
+                ];
+          if (conflicts.isNotEmpty) {
+            return reply(request, {
+              'success': true,
+              'applied': false,
+              'data': stored,
+              'conflicts': conflicts,
+            });
+          }
+          committed = stored..addAll(changes);
+        }
+        if (committed != null) {
+          if (lostReplies > 0) {
+            lostReplies--;
+            return reply(request, {
+              'success': false,
+              'code': 'SERVER_ERROR',
+              'error': 'Gateway timeout',
+            }, 504);
+          }
+          return reply(request, {'success': true, 'data': committed});
+        }
+        return reply(request, {
+          'success': false,
+          'code': 'NOT_FOUND',
+          'error': 'Unknown function',
+        }, 404);
+      }),
+    );
+  });
+
+  late MonekoDatabase db;
+  late ProviderContainer container;
+  late SyncCoordinator live;
+  late DateTime clock;
+
+  Future<void> start() async {
+    requests.clear();
+    transfers.clear();
+    rejections.clear();
+    rejectIf = null;
+    offline = false;
+    lostReplies = 0;
+    clock = DateTime.now().toUtc();
+    db = MonekoDatabase.inMemory();
+    container = ProviderContainer(
+      overrides: [
+        localDatabaseProvider.overrideWith((_) async => db),
+        authProvider.overrideWith(_Auth.new),
+        analyticsProvider.overrideWith(_IdleAnalytics.new),
+        walletAuthHeadersProvider.overrideWith(
+          (ref) => const {'Authorization': 'Bearer test'},
+        ),
+        effectiveScopeWalletsProvider.overrideWith((ref) => _wallets),
+        archivedScopedAccountsProvider.overrideWith((ref) async => const []),
+        scopedWalletsProvider.overrideWith(_Wallets.new),
+        walletsScopeQueryProvider.overrideWithValue(
+          WalletsScopeQuery(
+            userId: 'owner',
+            householdId: null,
+            selectedCurrency: 'USD',
+            currentMonthStart: DateTime(2026, 12),
+          ),
+        ),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+    live = await container.read(mobileOutboxSyncCoordinatorProvider.future);
+  }
+
+  /// The longest retry delay passes, then the outbox drains as the app runs
+  /// it, after any drain an action started.
+  Future<void> drain({
+    int maxAttempts = transactionSyncAttentionAttempts,
+  }) async {
+    await container.read(mobileOutboxDrainerProvider).drain();
+    clock = clock.add(const Duration(minutes: 10));
+    await SyncCoordinator(
+      database: db,
+      now: () => clock,
+      maxAttempts: maxAttempts,
+      dispatchMutation: live.dispatchMutation,
+      onMutationCancelled: live.onMutationCancelled,
+    ).drainOutbox();
+  }
+
+  test(
+    'a transfer made offline stays queued and shown through every retry',
+    () async {
+      await start();
+      offline = true;
+      final optimistic = _legs(_transferRow(2500, id: 'optimistic-transfer-1'));
+      await db.writeOptimisticWalletTransfer(
+        entries: optimistic,
+        clientMutationId: 'mobile:wallet_optimistic-transfer-1',
+        entityId: 'optimistic-transfer-1',
+        payload: {
+          'functionName': 'create-wallet-transfer',
+          'userId': 'owner',
+          'requestBody': {
+            'fromAccountId': 'from',
+            'toAccountId': 'to',
+            'amountCents': 2500,
+            'currency': 'USD',
+            'date': '2026-12-01',
+            'time': null,
+          },
+          'affectedWalletIds': ['from', 'to'],
+        },
+      );
+
+      // More attempts than the budget that used to cancel it.
+      const attempts = transactionSyncAttentionAttempts + 2;
+      for (var attempt = 0; attempt < attempts; attempt++) {
+        await drain();
+      }
+
+      final queued = (await db.getOutboxMutations()).single;
+      expect(queued.status, localMutationStatusFailed);
+      expect(queued.attemptCount, greaterThanOrEqualTo(attempts));
+      for (final entry in optimistic) {
+        expect(
+          await db.getTransactionByIdOrClientRecordId(entry.id),
+          isNotNull,
+        );
+      }
+      expect(container.read(appMutationErrorProvider), isNull);
+    },
+  );
+
+  test(
+    'a transfer edit the server rejects is undone and its owner is told',
+    () async {
+      await start();
+      final stored = _transferRow(1000);
+      final original = _legs(stored);
+      await db.upsertTransactions(original);
+      rejections['update-wallet-transfer'] = 400;
+      await db.writeOptimisticWalletTransferUpdate(
+        originalEntries: original,
+        updatedEntries: _legs({...stored, 'amount_cents': 1200}),
+        clientMutationId: 'mobile:wallet_update-transfer_1',
+        transferId: _transferId,
+        payload: {
+          'functionName': 'update-wallet-transfer',
+          'userId': 'owner',
+          'requestBody': {
+            'transferId': _transferId,
+            'fromAccountId': 'from',
+            'toAccountId': 'to',
+            'amountCents': 1200,
+            'currency': 'USD',
+            'date': '2026-12-01',
+            'time': null,
+          },
+          'affectedWalletIds': ['from', 'to'],
+        },
+      );
+
+      await drain(maxAttempts: 1);
+
+      expect(
+        (await db.getOutboxMutations()).single.status,
+        localMutationStatusCancelled,
+      );
+      final out = await db.getTransactionByIdOrClientRecordId(
+        'transfer:$_transferId:out',
+      );
+      expect(out?.amountCents, 1000);
+      final notice = container.read(appMutationErrorProvider);
+      expect(notice?.feature, transferChangeErrorFeature);
+      expect(notice?.ownerId, 'owner');
+    },
+  );
+
+  test(
+    'a wallet edit the server rejects is undone and its owner is told',
+    () async {
+      await start();
+      rejections['update-wallet'] = 400;
+      await db.enqueueMutation(
+        clientMutationId: 'mobile:wallet_update-wallet_from_1',
+        entityType: 'wallet',
+        entityId: 'from',
+        operation: 'invoke_function',
+        payload: {
+          'functionName': 'update-wallet',
+          'userId': 'owner',
+          'requestBody': {'accountId': 'from', 'name': 'Travel'},
+        },
+      );
+
+      await drain(maxAttempts: 1);
+
+      expect(
+        (await db.getOutboxMutations()).single.status,
+        localMutationStatusCancelled,
+      );
+      final notice = container.read(appMutationErrorProvider);
+      expect(notice?.feature, walletChangeErrorFeature);
+      expect(notice?.ownerId, 'owner');
+    },
+  );
+
+  test('a transfer whose reply was lost is stored once when retried', () async {
+    await start();
+    lostReplies = 1;
+    final operation = await container
+        .read(walletActionsProvider)
+        .createTransfer(
+          fromAccountId: 'from',
+          toAccountId: 'to',
+          amountCents: 2500,
+          currency: 'USD',
+          date: DateTime(2026, 12, 1),
+          time: '09:30:00',
+        );
+    expect(await operation.completion, isNull, reason: 'kept queued');
+
+    await drain();
+
+    expect(transfers, hasLength(1));
+    final keys = [
+      for (final (function, body) in requests)
+        if (function == 'create-wallet-transfer') body['clientRecordId'],
+    ];
+    expect(keys, hasLength(2));
+    expect(keys.first, isA<String>());
+    expect(keys.last, keys.first);
+    expect(
+      (await db.getOutboxMutations()).single.status,
+      localMutationStatusSynced,
+    );
+  });
+
+  test(
+    'a transfer queued before creates had a client record ID is stored once',
+    () async {
+      await start();
+      lostReplies = 1;
+      await db.writeOptimisticWalletTransfer(
+        entries: _legs(_transferRow(2500, id: 'optimistic-transfer-1')),
+        clientMutationId: 'mobile:wallet_optimistic-transfer-1',
+        entityId: 'optimistic-transfer-1',
+        payload: {
+          'functionName': 'create-wallet-transfer',
+          'requestBody': {
+            'fromAccountId': 'from',
+            'toAccountId': 'to',
+            'amountCents': 2500,
+            'currency': 'USD',
+            'date': '2026-12-01',
+            'time': null,
+          },
+          'affectedWalletIds': ['from', 'to'],
+        },
+      );
+
+      await drain();
+      await drain();
+
+      expect(transfers, hasLength(1));
+      expect(
+        [
+          for (final (function, body) in requests)
+            if (function == 'create-wallet-transfer') body['clientRecordId'],
+        ],
+        ['optimistic-transfer-1', 'optimistic-transfer-1'],
+      );
+    },
+  );
+
+  test('an edit, archive and restore of one wallet made offline all reach the '
+      'server, in order', () async {
+    await start();
+    offline = true;
+    final actions = container.read(walletActionsProvider);
+    await actions.updateAccount(walletId: 'from', name: 'Travel');
+    await actions.archiveAccount('from');
+    await actions.restoreAccount('from');
+    offline = false;
+
+    await drain();
+
+    expect(
+      [
+        for (final (function, body) in requests)
+          if (body['accountId'] == 'from') function,
+      ],
+      ['update-wallet', 'archive-wallet', 'restore-wallet'],
+    );
+    expect(
+      (await db.getOutboxMutations()).map((mutation) => mutation.status),
+      everyElement(localMutationStatusSynced),
+    );
+  });
+
+  WalletTransfer shown(int amountCents) =>
+      WalletTransfer.fromJson(_transferRow(amountCents));
+
+  Future<WalletTransferUpdateResult> editAmount(
+    WalletTransfer existing,
+    int amountCents,
+  ) => container
+      .read(walletActionsProvider)
+      .updateTransfer(
+        existingTransfer: existing,
+        fromAccountId: 'from',
+        toAccountId: 'to',
+        amountCents: amountCents,
+        currency: 'USD',
+        date: DateTime(2026, 12, 1),
+        time: null,
+      );
+
+  Future<void> storeTransfer(int amountCents) async {
+    transfers[_transferId] = _transferRow(amountCents);
+    await db.upsertTransactions(_legs(_transferRow(amountCents)));
+  }
+
+  Future<int?> shownAmount() async =>
+      (await db.getTransactionByIdOrClientRecordId(
+        'transfer:$_transferId:out',
+      ))?.amountCents;
+
+  List<Map<String, dynamic>> sentTransferEdits() => [
+    for (final (function, body) in requests)
+      if (function == 'update-wallet-transfer') body,
+  ];
+
+  test('a transfer edit made while an earlier one is queued is sent after it, '
+      'compared with what that one confirmed', () async {
+    await start();
+    await storeTransfer(1000);
+    offline = true;
+    expect(
+      await editAmount(shown(1000), 1200),
+      WalletTransferUpdateResult.queued,
+    );
+    offline = false;
+    // The editor now shows the first edit's preview.
+    expect(
+      await editAmount(shown(1200), 1500),
+      WalletTransferUpdateResult.queued,
+    );
+
+    await drain();
+
+    final edits = sentTransferEdits();
+    expect(edits.map((body) => body['amountCents']), [1200, 1500]);
+    expect(edits.map((body) => (body['baseline'] as Map)['amount_cents']), [
+      1000,
+      1200,
+    ]);
+    expect(transfers[_transferId]!['amount_cents'], 1500);
+    expect(await shownAmount(), 1500);
+    expect(container.read(appMutationErrorProvider), isNull);
+  });
+
+  test(
+    'a transfer edit the server keeps as changed elsewhere is not saved',
+    () async {
+      await start();
+      await storeTransfer(1000);
+      // Another device changed the amount after this device loaded it.
+      transfers[_transferId]!['amount_cents'] = 1300;
+
+      expect(
+        await editAmount(shown(1000), 1200),
+        WalletTransferUpdateResult.keptNewer,
+      );
+
+      expect(transfers[_transferId]!['amount_cents'], 1300);
+      expect(await shownAmount(), 1300);
+      expect(
+        container.read(appMutationErrorProvider)?.feature,
+        transactionEditKeptNewerFeature,
+      );
+    },
+  );
+
+  test('a transfer edit queued behind a rejected one compares with what that '
+      'one was made from', () async {
+    await start();
+    await storeTransfer(1000);
+    rejectIf = (function, body) =>
+        function == 'update-wallet-transfer' && body['amountCents'] == 1200;
+    offline = true;
+    await editAmount(shown(1000), 1200);
+    await editAmount(shown(1200), 1500);
+    offline = false;
+
+    await drain(maxAttempts: 1);
+
+    expect((sentTransferEdits().last['baseline'] as Map)['amount_cents'], 1000);
+    expect(transfers[_transferId]!['amount_cents'], 1500);
+    expect(await shownAmount(), 1500);
+    expect(
+      container.read(appMutationErrorProvider)?.feature,
+      transferChangeErrorFeature,
+    );
+  });
+
+  test('an edit of a transfer whose create keeps failing does not hold up '
+      'other changes', () async {
+    await start();
+    rejections['create-wallet-transfer'] = 503;
+    final created = _legs(_transferRow(2500, id: 'optimistic-transfer-1'));
+    await db.writeOptimisticWalletTransfer(
+      entries: created,
+      clientMutationId: 'mobile:wallet_optimistic-transfer-1',
+      entityId: 'optimistic-transfer-1',
+      payload: {
+        'functionName': 'create-wallet-transfer',
+        'userId': 'owner',
+        'requestBody': {
+          'fromAccountId': 'from',
+          'toAccountId': 'to',
+          'amountCents': 2500,
+          'currency': 'USD',
+          'date': '2026-12-01',
+          'time': null,
+          'clientRecordId': 'mobile-pending-1',
+        },
+        'affectedWalletIds': ['from', 'to'],
+      },
+    );
+    // An edit of that transfer, made before its create was stored.
+    await db.writeOptimisticWalletTransferUpdate(
+      originalEntries: created,
+      updatedEntries: _legs(_transferRow(3000, id: 'optimistic-transfer-1')),
+      clientMutationId: 'mobile:wallet_update-transfer_1',
+      transferId: 'optimistic-transfer-1',
+      payload: {
+        'functionName': 'update-wallet-transfer',
+        'requestBody': {
+          'transferId': 'optimistic-transfer-1',
+          'fromAccountId': 'from',
+          'toAccountId': 'to',
+          'amountCents': 3000,
+          'currency': 'USD',
+          'date': '2026-12-01',
+          'time': null,
+        },
+        'affectedWalletIds': ['from', 'to'],
+      },
+    );
+    // An unrelated change, queued after both.
+    await db.enqueueMutation(
+      clientMutationId: 'mobile:wallet_update-wallet_from_1',
+      entityType: 'wallet',
+      entityId: 'from',
+      operation: 'invoke_function',
+      payload: {
+        'functionName': 'update-wallet',
+        'userId': 'owner',
+        'requestBody': {'accountId': 'from', 'name': 'Travel'},
+      },
+    );
+
+    await drain();
+    await drain();
+
+    final statuses = {
+      for (final mutation in await db.getOutboxMutations())
+        mutation.clientMutationId: mutation.status,
+    };
+    expect(
+      statuses['mobile:wallet_update-wallet_from_1'],
+      localMutationStatusSynced,
+    );
+    // The edit waits for its create instead of being picked and put back.
+    expect(
+      statuses['mobile:wallet_update-transfer_1'],
+      localMutationStatusQueued,
+    );
+    expect(
+      statuses['mobile:wallet_optimistic-transfer-1'],
+      isNot(localMutationStatusCancelled),
+    );
+  });
+
+  test('a change sent from the screen and answered 401 stays queued, as in the '
+      'outbox', () async {
+    await start();
+    await storeTransfer(1000);
+    for (final function in [
+      'update-wallet',
+      'create-wallet-transfer',
+      'update-wallet-transfer',
+    ]) {
+      rejections[function] = 401;
+    }
+    final actions = container.read(walletActionsProvider);
+
+    await actions.updateAccount(walletId: 'from', name: 'Travel');
+    final created = await actions.createTransfer(
+      fromAccountId: 'from',
+      toAccountId: 'to',
+      amountCents: 2500,
+      currency: 'USD',
+      date: DateTime(2026, 12, 1),
+    );
+    expect(await created.completion, isNull, reason: 'kept queued');
+    expect(
+      await editAmount(shown(1000), 1200),
+      WalletTransferUpdateResult.queued,
+    );
+
+    final pending = await db.getOutboxMutations();
+    expect(pending, hasLength(3));
+    expect(
+      pending.map((mutation) => mutation.status),
+      everyElement(localMutationStatusQueued),
+    );
+    expect(await shownAmount(), 1200);
+  });
+
+  test('a balance change that cannot reach the server is undone after the '
+      'attempt budget, and its owner is told', () async {
+    await start();
+    offline = true;
+    await db.enqueueMutation(
+      clientMutationId: 'mobile:wallet_update-wallet-balance_from_1',
+      entityType: 'wallet',
+      entityId: 'from',
+      operation: 'invoke_function',
+      payload: {
+        'functionName': 'update-wallet-balance',
+        'userId': 'owner',
+        'requestBody': {'accountId': 'from', 'targetBalanceCents': 5000},
+      },
+    );
+
+    for (var drains = 0; drains < transactionSyncAttentionAttempts; drains++) {
+      await drain();
+    }
+
+    expect(
+      (await db.getOutboxMutations()).single.status,
+      localMutationStatusCancelled,
+    );
+    final notice = container.read(appMutationErrorProvider);
+    expect(notice?.feature, walletChangeErrorFeature);
+    expect(notice?.ownerId, 'owner');
+  });
+}

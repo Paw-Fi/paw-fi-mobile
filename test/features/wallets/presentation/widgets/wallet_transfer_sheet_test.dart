@@ -4,8 +4,12 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_sheet.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
@@ -39,6 +43,24 @@ const wallets = [
       isArchived: false,
       currentBalanceCents: 0),
 ];
+
+/// The server kept the transfer because it had changed elsewhere.
+class _KeptNewerWalletActions extends WalletActions {
+  _KeptNewerWalletActions(super.ref);
+
+  @override
+  Future<WalletTransferUpdateResult> updateTransfer({
+    required WalletTransfer existingTransfer,
+    required String fromAccountId,
+    required String toAccountId,
+    required int amountCents,
+    required String currency,
+    required DateTime date,
+    required String? time,
+    String? note,
+  }) async =>
+      WalletTransferUpdateResult.keptNewer;
+}
 
 Future<void> openSheet(
   WidgetTester tester, {
@@ -215,5 +237,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(result?.date, DateTime(2026, 9, 14));
     expect(result?.time, '23:45:00');
+  });
+
+  testWidgets('an edit the server kept as changed elsewhere is not shown saved',
+      (tester) async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final legs = buildWalletTransferFeedEntries(
+      transferJson: {
+        'id': 'transfer-1',
+        'from_account_id': 'from',
+        'to_account_id': 'to',
+        'amount_cents': 1000,
+        'currency': 'USD',
+        'date': '2026-09-15',
+        'time': null,
+        'created_by_user_id': 'user',
+        'created_at': '2026-09-15T08:00:00Z',
+      },
+      fallbackUserId: 'user',
+    );
+    await database.upsertTransactions(legs);
+    final applied = <WalletTransfer>[];
+    bool? changed;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        appPreferredTimezoneProvider.overrideWithValue('Asia/Tokyo'),
+        localDatabaseProvider.overrideWith((ref) async => database),
+        walletActionsProvider.overrideWith(_KeptNewerWalletActions.new),
+      ],
+      child: MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async =>
+                  changed = await showWalletTransferEditorForExpense(
+                context,
+                transferExpense: legs.first,
+                wallets: wallets,
+                onUpdated: applied.add,
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.check));
+    await tester.pumpAndSettle();
+
+    // The caller refreshes to the stored transfer instead of showing the
+    // edit, and only the app-level notice speaks of it.
+    expect(changed, isTrue);
+    expect(applied, isEmpty);
+    expect(find.text('Transfer updated successfully.'), findsNothing);
   });
 }
