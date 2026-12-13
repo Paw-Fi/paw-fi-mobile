@@ -266,15 +266,20 @@ String recurringOccurrenceIdempotencyKey({
       '${formatDateOnlyYmd(scheduledOccurrenceDate)}';
 }
 
+/// `recurring-lifecycle` (and complete_recurring_reminder_v1) reject longer
+/// reminder receipt IDs with VALIDATION_ERROR before recording anything.
+const recurringReminderRequestIdMaxLength = 128;
+
 /// Receipt ID for a reminder completion. `recurring-lifecycle` stores receipts
-/// per series and rejects IDs over 128 characters, so the ID names only the
-/// series and the slot, like the edit and undo receipts. The timestamp gives a
-/// completion after an undo a fresh receipt.
+/// per series and rejects IDs over [recurringReminderRequestIdMaxLength]
+/// characters, so the ID names only the series and the slot, like the edit
+/// and undo receipts. [issuedAtMicros] gives a completion after an undo a
+/// fresh receipt.
 String recurringReminderRequestId({
   required String recurringId,
   required String scheduledDate,
-}) =>
-    'reminder:$recurringId:$scheduledDate:${DateTime.now().microsecondsSinceEpoch}';
+  required int issuedAtMicros,
+}) => 'reminder:$recurringId:$scheduledDate:$issuedAtMicros';
 
 @immutable
 class RecurringOccurrenceConfirmationCommand {
@@ -1355,6 +1360,7 @@ class RecurringOccurrenceConfirmationController {
           requestId: recurringReminderRequestId(
             recurringId: seriesId,
             scheduledDate: scheduledDate,
+            issuedAtMicros: DateTime.now().microsecondsSinceEpoch,
           ),
         );
         if (_ref.read(authProvider).uid != command.userId) {

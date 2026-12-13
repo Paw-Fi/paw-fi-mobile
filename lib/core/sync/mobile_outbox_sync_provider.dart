@@ -34,7 +34,10 @@ import 'package:moneko/features/households/presentation/utils/pending_settlement
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart'
-    show recurringTransactionsProvider;
+    show
+        recurringReminderRequestId,
+        recurringReminderRequestIdMaxLength,
+        recurringTransactionsProvider;
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
@@ -990,8 +993,13 @@ Future<void> _dispatchMobileMutation(
       return;
     case 'invoke_function':
       final functionName = payload['functionName']?.toString();
-      final requestBody = _mapValue(payload['requestBody']);
       final isLifecycle = functionName == 'recurring-lifecycle';
+      final requestBody = isLifecycle
+          ? reminderCompletionWithinReceiptLimit(
+              _mapValue(payload['requestBody']),
+              mutation,
+            )
+          : _mapValue(payload['requestBody']);
       final session = isLifecycle ? supabase.auth.currentSession : null;
       if (isLifecycle &&
           (session == null ||
@@ -1933,6 +1941,43 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     );
   }
   return responseBody;
+}
+
+/// Mobile 5.1.0 queued reminder completions with the receipt ID
+/// 'reminder:<user and series occurrence key>:<micros>', 134 characters with
+/// real IDs. recurring-lifecycle rejects every ID over the limit before
+/// recording anything, so no such ID ever reached a receipt. A pending row of
+/// that kind is sent under the current format, built from the row alone (its
+/// series, slot and the original timestamp): every retry sends the same ID,
+/// so a lost reply replays the recorded completion instead of conflicting
+/// with it. IDs within the limit may already be on the server and are sent
+/// unchanged; the row itself, including client_mutation_id, is not changed.
+@visibleForTesting
+Map<String, dynamic>? reminderCompletionWithinReceiptLimit(
+  Map<String, dynamic>? body,
+  LocalMutationOutboxData mutation,
+) {
+  final key = body?['idempotencyKey'];
+  final recurringId = body?['recurringId'];
+  final scheduledDate = body?['scheduledOccurrenceDate'];
+  if (body == null ||
+      body['operation'] != 'completeReminder' ||
+      key is! String ||
+      key.length <= recurringReminderRequestIdMaxLength ||
+      recurringId is! String ||
+      scheduledDate is! String) {
+    return body;
+  }
+  final shortKey = recurringReminderRequestId(
+    recurringId: recurringId,
+    scheduledDate: scheduledDate,
+    issuedAtMicros:
+        int.tryParse(key.substring(key.lastIndexOf(':') + 1)) ??
+        mutation.createdAt.microsecondsSinceEpoch,
+  );
+  return shortKey.length > recurringReminderRequestIdMaxLength
+      ? body
+      : {...body, 'idempotencyKey': shortKey};
 }
 
 bool _isTerminalRecurringOccurrenceCode(String code) =>
