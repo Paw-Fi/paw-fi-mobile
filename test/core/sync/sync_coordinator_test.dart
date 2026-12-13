@@ -827,6 +827,42 @@ void main() {
     });
   }
 
+  // A balance change sets an absolute target that the server turns into an
+  // adjustment against the ledger when it lands: replayed hours later it
+  // would absorb transactions made since, so its retries stay bounded.
+  for (final (label, error) in [
+    ('offline', const SocketException('Network is unreachable')),
+    ('HTTP 503', const FunctionException(status: 503)),
+  ]) {
+    test(
+      'a balance change that failed $label is ended at the attempt limit',
+      () async {
+        await database.enqueueMutation(
+          clientMutationId: 'balance',
+          entityType: 'wallet',
+          entityId: 'wallet',
+          operation: 'invoke_function',
+          payload: const {
+            'functionName': 'update-wallet-balance',
+            'requestBody': {'accountId': 'wallet', 'targetBalanceCents': 5000},
+          },
+        );
+        final coordinator = SyncCoordinator(
+          database: database,
+          maxAttempts: 1,
+          dispatchMutation: (_) async => throw error,
+        );
+
+        await coordinator.drainOutbox();
+
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusCancelled,
+        );
+      },
+    );
+  }
+
   test(
     'drainOutbox cancels poison mutation and continues later rows',
     () async {

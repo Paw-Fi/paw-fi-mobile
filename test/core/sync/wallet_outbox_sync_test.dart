@@ -701,4 +701,33 @@ void main() {
     );
     expect(await shownAmount(), 1200);
   });
+
+  test('a balance change that cannot reach the server is undone after the '
+      'attempt budget, and its owner is told', () async {
+    await start();
+    offline = true;
+    await db.enqueueMutation(
+      clientMutationId: 'mobile:wallet_update-wallet-balance_from_1',
+      entityType: 'wallet',
+      entityId: 'from',
+      operation: 'invoke_function',
+      payload: {
+        'functionName': 'update-wallet-balance',
+        'userId': 'owner',
+        'requestBody': {'accountId': 'from', 'targetBalanceCents': 5000},
+      },
+    );
+
+    for (var drains = 0; drains < transactionSyncAttentionAttempts; drains++) {
+      await drain();
+    }
+
+    expect(
+      (await db.getOutboxMutations()).single.status,
+      localMutationStatusCancelled,
+    );
+    final notice = container.read(appMutationErrorProvider);
+    expect(notice?.feature, walletChangeErrorFeature);
+    expect(notice?.ownerId, 'owner');
+  });
 }
