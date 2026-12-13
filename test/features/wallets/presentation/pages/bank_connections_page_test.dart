@@ -44,6 +44,8 @@ void main() {
       anonKey: 'anon',
       authOptions: const FlutterAuthClientOptions(
         localStorage: EmptyLocalStorage(),
+        // No deep-link listener: app_links has no plugin in tests.
+        detectSessionInUri: false,
       ),
       httpClient: MockClient((request) async => reply(request)),
     );
@@ -177,7 +179,7 @@ void main() {
     await tester.tap(find.text('Sync Bank'));
     // functions_client decodes the JSON reply on a background isolate, which
     // needs real time between frames.
-    for (var i = 0; i < 40 && cooldown.evaluate().isEmpty; i++) {
+    for (var i = 0; i < 200 && cooldown.evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );

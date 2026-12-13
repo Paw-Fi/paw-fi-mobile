@@ -20,6 +20,8 @@ void main() {
       anonKey: 'anon',
       authOptions: const FlutterAuthClientOptions(
         localStorage: EmptyLocalStorage(),
+        // No deep-link listener: app_links has no plugin in tests.
+        detectSessionInUri: false,
       ),
       httpClient: MockClient((request) async => reply(request)),
     );
