@@ -20,6 +20,8 @@ import 'package:moneko/features/wallets/presentation/providers/wallet_providers.
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_models.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
+import 'package:moneko/shared/widgets/moneko_overflow_menu_button.dart';
 
 class _WalletDetailsAuth extends Auth {
   @override
@@ -67,6 +69,41 @@ class _WalletDetailsDataService implements WalletsDataService {
         netWorthCents: 0,
         walletBalances: const {'wallet-1': 0},
       );
+}
+
+/// Records wallet edits instead of sending them.
+class _RecordingWalletActions extends WalletActions {
+  _RecordingWalletActions(super.ref);
+
+  final updates = <({bool includeLogoUrl, String? logoUrl})>[];
+
+  @override
+  void setOptimisticWallet(WalletEntity account) {}
+
+  @override
+  void clearOptimisticWallet(String accountId) {}
+
+  @override
+  void refreshAccountData() {}
+
+  @override
+  Future<void> updateAccount({
+    required String walletId,
+    String? name,
+    String? icon,
+    String? color,
+    String? logoUrl,
+    int? openingBalanceCents,
+    int? goalAmountCents,
+    String? currency,
+    bool includeGoalAmount = false,
+    bool includeLogoUrl = false,
+    bool? isDefault,
+    bool? excludeFromAnalytics,
+    bool invalidate = true,
+  }) async {
+    updates.add((includeLogoUrl: includeLogoUrl, logoUrl: logoUrl));
+  }
 }
 
 void main() {
@@ -270,5 +307,101 @@ void main() {
     expect(find.text('Bank connected. Initial sync pending'), findsOneWidget);
     expect(find.text('Bank connection unavailable'), findsNothing);
     await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  group('editing a wallet whose logo another Space member uploaded', () {
+    // The server accepts only logos under the caller's own folder, so an
+    // unchanged logo must not be sent back.
+    const wallet = WalletEntity(
+      id: 'wallet-1',
+      userId: 'user-2',
+      householdId: null,
+      name: 'Groceries',
+      icon: 'wallet',
+      color: '#6B7280',
+      logoUrl: 'https://project.supabase.co/storage/v1/object/public/public/'
+          'user-2/wallet-logos/logo.png',
+      currency: 'USD',
+      openingBalanceCents: 0,
+      goalAmountCents: null,
+      isDefault: false,
+      isSystem: false,
+      isArchived: false,
+      currentBalanceCents: 0,
+    );
+
+    Future<_RecordingWalletActions> openEditSheet(WidgetTester tester) async {
+      late _RecordingWalletActions actions;
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_WalletDetailsAuth.new),
+          appPreferredTimezoneProvider
+              .overrideWith((ref) => 'America/New_York'),
+          householdScopeProvider.overrideWithValue(
+            const HouseholdScope(
+              viewMode: ViewMode.personal,
+              selected: SelectedHouseholdState(),
+              portfolioHouseholdIds: <String>{},
+            ),
+          ),
+          scopedWalletsProvider.overrideWith(
+            () => _WalletDetailsScopedWallets(wallet),
+          ),
+          effectiveScopeWalletsProvider.overrideWith((ref) => const [wallet]),
+          walletsDataServiceProvider.overrideWithValue(
+            _WalletDetailsDataService(),
+          ),
+          transactionsRemoteFeedServiceProvider.overrideWithValue(
+            const EmptyTransactionsFeedService(),
+          ),
+          transactionsFeedServiceProvider.overrideWithValue(
+            const EmptyTransactionsFeedService(),
+          ),
+          bankAccountsProvider.overrideWith((ref) async => const []),
+          bankConnectionsProvider.overrideWith((ref) async => const []),
+          walletActionsProvider.overrideWith(
+            (ref) => actions = _RecordingWalletActions(ref),
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: WalletDetailsPage(wallet: wallet),
+        ),
+      ));
+      await tester.pump();
+      await tester.tap(find.byType(MonekoOverflowMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      return actions;
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.tap(find.byType(MonekoSheetConfirmButton));
+      await tester.pumpAndSettle();
+      // Let the confirmation toast expire.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('leaves the unchanged logo out of the update', (tester) async {
+      final actions = await openEditSheet(tester);
+
+      await save(tester);
+
+      expect(actions.updates.single.includeLogoUrl, isFalse);
+    });
+
+    testWidgets('still sends a logo the user removed', (tester) async {
+      final actions = await openEditSheet(tester);
+
+      // A built-in icon replaces the custom logo.
+      await tester.tap(find.byIcon(Icons.groups_rounded));
+      await tester.pumpAndSettle();
+      await save(tester);
+
+      expect(actions.updates.single, (includeLogoUrl: true, logoUrl: null));
+    });
   });
 }
