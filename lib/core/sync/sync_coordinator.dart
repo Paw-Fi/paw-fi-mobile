@@ -102,12 +102,29 @@ bool isDurableManualTransactionWrite(LocalMutationOutboxData mutation) =>
 /// like manual transaction edits, an offline, unanswered or server-failed
 /// attempt keeps them queued, and only the server's explicit rejection of the
 /// request may roll them back.
-bool isDurableWalletWrite(LocalMutationOutboxData mutation) =>
-    mutation.entityType == 'wallet' && mutation.operation == 'invoke_function';
+///
+/// A balance change is not one of them: it sets an absolute target that the
+/// server turns into an adjustment against the ledger when it lands, so a
+/// retry hours later would absorb the transactions made since. It keeps the
+/// bounded attempt budget, after which it is undone and the user is told.
+bool isDurableWalletWrite(LocalMutationOutboxData mutation) {
+  if (mutation.entityType != 'wallet' ||
+      mutation.operation != 'invoke_function') {
+    return false;
+  }
+  try {
+    final payload = jsonDecode(mutation.payloadJson);
+    return payload is! Map ||
+        payload['functionName'] != 'update-wallet-balance';
+  } on FormatException {
+    return true;
+  }
+}
 
-/// Only an explicit client-side rejection may end a durable manual write.
+/// Only an explicit client-side rejection may end a durable manual write,
+/// whether the outbox sent it or the screen that made it did.
 /// Authentication, timeouts and throttling are not rejections of the request.
-bool _isClientRejection(Object error) =>
+bool isClientRejection(Object error) =>
     error is ArgumentError ||
     (error is FunctionException &&
         error.status >= 400 &&
@@ -275,7 +292,7 @@ class SyncCoordinator {
           _
               when isDurableManualTransactionWrite(mutation) ||
                   isDurableWalletWrite(mutation) =>
-            !_isClientRejection(error),
+            !isClientRejection(error),
           // A keyed save also stays queued when its reply was missing or
           // unusable; the server may already have committed it.
           LocalMutationOutboxData(

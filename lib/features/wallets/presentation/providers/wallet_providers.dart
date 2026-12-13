@@ -27,6 +27,7 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart'
     show drainMobileOutbox;
+import 'package:moneko/core/sync/sync_coordinator.dart' show isClientRejection;
 import 'package:uuid/uuid.dart';
 
 final walletScopeHouseholdIdProvider = Provider<String?>((ref) {
@@ -1779,6 +1780,7 @@ final walletActionsProvider = Provider<WalletActions>((ref) {
   return WalletActions(ref);
 });
 
-bool _shouldKeepQueuedLocalMutation(Object error) {
-  return ErrorHandler.isRetryable(error);
-}
+/// As in the outbox, a change sent from the screen is undone only when the
+/// server rejected the request (a 4xx other than 401, 408, 425 or 429); an
+/// expired session or any other failure leaves it queued for the outbox.
+bool _shouldKeepQueuedLocalMutation(Object error) => !isClientRejection(error);
