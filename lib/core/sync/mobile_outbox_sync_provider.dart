@@ -1008,7 +1008,7 @@ Future<void> _dispatchMobileMutation(
       }
       final responseBody = await _invokeMutationFunction(
         functionName,
-        requestBody,
+        _withTransferClientRecordId(functionName, requestBody, mutation),
         accessToken: session?.accessToken,
       );
       final lifecycleOperation = requestBody?['operation'];
@@ -1293,6 +1293,23 @@ Future<void> _dispatchMobileMutation(
   }
 }
 
+/// A transfer create queued before creates carried a client record ID
+/// replays under its queue entry's ID, so a retry after a lost reply returns
+/// the stored transfer instead of adding a second one.
+Map<String, dynamic>? _withTransferClientRecordId(
+  String? functionName,
+  Map<String, dynamic>? requestBody,
+  LocalMutationOutboxData mutation,
+) {
+  final key = requestBody?['clientRecordId'];
+  if (functionName != 'create-wallet-transfer' ||
+      requestBody == null ||
+      (key is String && key.trim().isNotEmpty)) {
+    return requestBody;
+  }
+  return {...requestBody, 'clientRecordId': mutation.entityId};
+}
+
 void _commitRecurringOptimisticMutation(Ref ref, String mutationId) {
   ref
       .read(recurringSeriesOptimisticProvider.notifier)
@@ -1393,6 +1410,8 @@ Future<void> _reconcileSyncedWalletMutation(
         transferJson: savedTransfer,
         fallbackUserId: ref.read(authProvider).uid,
       ),
+      confirmedTransfer: savedTransfer,
+      applied: responseBody['applied'] != false,
     );
     ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
     ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
@@ -1621,7 +1640,31 @@ Future<void> _handleCancelledMobileMutation(
     ref,
     _walletIdsForMutation(mutation, payload),
   );
+  if (silent) return;
+  // The server rejected the queued change and it was undone: say so even if
+  // the screen that made it has closed.
+  ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+    id: mutation.clientMutationId,
+    feature: _walletTransferFunctions.contains(payload['functionName'])
+        ? transferChangeErrorFeature
+        : walletChangeErrorFeature,
+    ownerId: MonekoDatabase.transactionMutationOwner(payload),
+    originalError: diagnosticError,
+    stackTrace: stackTrace,
+    diagnostics: {
+      'operation': mutation.operation,
+      'entityType': mutation.entityType,
+      'functionName': payload['functionName'],
+      'attemptCount': mutation.attemptCount,
+    },
+  );
 }
+
+const _walletTransferFunctions = {
+  'create-wallet-transfer',
+  'update-wallet-transfer',
+  'delete-wallet-transfer',
+};
 
 bool cancelledPocketMutationStillOwnsOutbox(
   LocalMutationOutboxData cancelledMutation,

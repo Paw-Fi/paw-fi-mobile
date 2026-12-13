@@ -1619,12 +1619,12 @@ class MonekoDatabase {
         entityType: 'wallet',
         entityId: transferId,
         operation: 'invoke_function',
-        payload: {
+        payload: _chainedWalletTransferEdit(transferId, {
           ...payload,
           'originalEntries': originalEntries
               .map((entry) => entry.toJson())
               .toList(),
-        },
+        }),
       );
       for (final key in touched) {
         _rebuildSummary(key);
@@ -1666,12 +1666,25 @@ class MonekoDatabase {
     _notifyChanged();
   }
 
+  /// [confirmedTransfer]: the transfer as the server stored it; [applied] is
+  /// false when the server kept it because it had changed elsewhere.
   Future<void> markOptimisticWalletTransferMutationSynced({
     required String clientMutationId,
     required bool isDelete,
     List<ExpenseEntry> savedEntries = const [],
+    Map<String, dynamic>? confirmedTransfer,
+    bool applied = true,
   }) async {
     _runInTransaction(() {
+      if (!isDelete) {
+        _rebaseNextWalletTransferWrite(
+          clientMutationId,
+          confirmedEntries: savedEntries,
+          confirmedBaseline: applied && confirmedTransfer != null
+              ? walletTransferBaseline(confirmedTransfer)
+              : null,
+        );
+      }
       for (final entry in savedEntries) {
         if (_transactionMutationStillOwnsEntry(entry.id, clientMutationId) &&
             _isLocalPendingTransaction(entry.id)) {
@@ -1725,6 +1738,7 @@ class MonekoDatabase {
           mutation.first['status'] == localMutationStatusSynced) {
         return;
       }
+      if (!isDelete) _rebaseNextWalletTransferWrite(clientMutationId);
       final touched = <_SummaryKey>{};
       for (final entry in originalEntries) {
         final ownsEntry = isDelete
@@ -1750,6 +1764,156 @@ class MonekoDatabase {
       );
     });
     _notifyChanged();
+  }
+
+  /// What a transfer edit is compared with on the server (its `baseline`),
+  /// from a transfer row.
+  static Map<String, dynamic> walletTransferBaseline(
+    Map<String, dynamic> transfer,
+  ) => {
+    for (final field in const [
+      'from_account_id',
+      'to_account_id',
+      'amount_cents',
+      'currency',
+      'date',
+      'time',
+      'note',
+    ])
+      if (transfer.containsKey(field)) field: transfer[field],
+  };
+
+  /// An edit made while an earlier edit of the same transfer is still queued
+  /// shows that edit's preview, which the server has not confirmed. Like the
+  /// earlier edit, it is compared with the last confirmed transfer (that
+  /// edit's baseline, none if it had none) and puts that transfer back if it
+  /// is rejected. [_rebaseNextWalletTransferWrite] moves both on when the
+  /// earlier edit settles.
+  Map<String, dynamic> _chainedWalletTransferEdit(
+    String transferId,
+    Map<String, dynamic> payload,
+  ) {
+    final earlier = _db.select(
+      '''
+      SELECT payload_json FROM local_mutation_outbox
+      WHERE entity_type = 'wallet' AND entity_id = ?
+        AND json_valid(payload_json)
+        AND json_extract(payload_json, '\$.functionName') = 'update-wallet-transfer'
+        AND status IN (?, ?, ?)
+      ORDER BY id DESC
+      LIMIT 1
+      ''',
+      [
+        transferId,
+        localMutationStatusQueued,
+        localMutationStatusFailed,
+        localMutationStatusSyncing,
+      ],
+    );
+    if (earlier.isEmpty) return payload;
+    final previous =
+        _tryDecodeJsonObject(earlier.first['payload_json'] as String) ??
+        const <String, dynamic>{};
+    return _withWalletTransferBaseline(
+      payload,
+      baseline: _walletTransferEditBaseline(previous),
+      originalEntries: previous['originalEntries'],
+    );
+  }
+
+  /// When a queued edit of a transfer settles or is rejected, the next edit
+  /// or delete of that transfer was made from its preview. While that one is
+  /// still waiting, its rollback rows become the transfer as now stored
+  /// ([confirmedEntries]), or the settled edit's own rollback rows when it was
+  /// rejected. An edit's baseline becomes the stored transfer when the
+  /// settled edit was applied ([confirmedBaseline]); otherwise it stays what
+  /// the settled edit was made from, so a change made elsewhere meanwhile
+  /// stays protected. Once the next one has been sent, a repeated settlement
+  /// of the earlier edit changes nothing.
+  void _rebaseNextWalletTransferWrite(
+    String settledMutationId, {
+    List<ExpenseEntry> confirmedEntries = const [],
+    Map<String, dynamic>? confirmedBaseline,
+  }) {
+    final rows = _db.select(
+      '''
+      SELECT next.id, next.status, next.payload_json,
+        settled.payload_json AS settled_payload
+      FROM local_mutation_outbox AS settled
+      JOIN local_mutation_outbox AS next
+        ON next.entity_type = 'wallet'
+        AND next.entity_id = settled.entity_id
+        AND next.id > settled.id
+        AND json_valid(next.payload_json)
+        AND json_extract(next.payload_json, '\$.functionName')
+          IN ('update-wallet-transfer', 'delete-wallet-transfer')
+      WHERE settled.client_mutation_id = ?
+        AND settled.entity_type = 'wallet'
+        AND json_valid(settled.payload_json)
+        AND json_extract(settled.payload_json, '\$.functionName')
+          = 'update-wallet-transfer'
+      ORDER BY next.id
+      LIMIT 1
+      ''',
+      [settledMutationId],
+    );
+    if (rows.isEmpty ||
+        !const {
+          localMutationStatusQueued,
+          localMutationStatusFailed,
+        }.contains(rows.first['status'])) {
+      return;
+    }
+    final next = _tryDecodeJsonObject(rows.first['payload_json'] as String);
+    if (next == null) return;
+    final settled =
+        _tryDecodeJsonObject(rows.first['settled_payload'] as String) ??
+        const <String, dynamic>{};
+    final originalEntries = confirmedEntries.isEmpty
+        ? settled['originalEntries']
+        : confirmedEntries.map((entry) => entry.toJson()).toList();
+    final rebased = next['functionName'] == 'update-wallet-transfer'
+        ? _withWalletTransferBaseline(
+            next,
+            baseline:
+                confirmedBaseline ?? _walletTransferEditBaseline(settled),
+            originalEntries: originalEntries,
+          )
+        : {
+            ...next,
+            if (originalEntries is List) 'originalEntries': originalEntries,
+          };
+    _db.execute('UPDATE local_mutation_outbox SET payload_json = ? WHERE id = ?', [
+      jsonEncode(rebased),
+      rows.first['id'],
+    ]);
+  }
+
+  static Map<String, dynamic>? _walletTransferEditBaseline(
+    Map<String, dynamic> payload,
+  ) {
+    final body = payload['requestBody'];
+    final baseline = body is Map ? body['baseline'] : null;
+    return baseline is Map ? Map<String, dynamic>.from(baseline) : null;
+  }
+
+  /// [payload] sending [baseline] (none when null) and, when given, putting
+  /// back [originalEntries] if it is rejected.
+  static Map<String, dynamic> _withWalletTransferBaseline(
+    Map<String, dynamic> payload, {
+    required Map<String, dynamic>? baseline,
+    Object? originalEntries,
+  }) {
+    final body = payload['requestBody'];
+    return {
+      ...payload,
+      if (body is Map)
+        'requestBody': {
+          ...Map<String, dynamic>.from(body)..remove('baseline'),
+          if (baseline != null) 'baseline': baseline,
+        },
+      if (originalEntries is List) 'originalEntries': originalEntries,
+    };
   }
 
   Future<void> cancelPendingWalletTransferDependencies({
@@ -5906,6 +6070,16 @@ class MonekoDatabase {
     return null;
   }
 
+  /// True while an older pending write targets the same item as the queued
+  /// [clientMutationId] (see [_serverOrderKeys]): the outbox sends it after
+  /// that write, so nothing else may send it first.
+  Future<bool> mutationWaitsForEarlierWrite(String clientMutationId) async {
+    for (final (mutation, ready) in _activeMutationsInServerOrder()) {
+      if (mutation.clientMutationId == clientMutationId) return !ready;
+    }
+    return false;
+  }
+
   /// Active work in local order, flagged ready when the work it depends on has
   /// settled and no older pending write targets the same item. A retried older
   /// edit or category choice must never reach the server after a newer one.
@@ -5957,6 +6131,7 @@ class MonekoDatabase {
         mutation.entityType == localRememberedDescriptionEntityType) {
       return {'${mutation.entityType}:${mutation.entityId}'};
     }
+    if (mutation.entityType == 'wallet') return _walletServerOrderKeys(mutation);
     if (mutation.entityType != 'transaction') return const {};
     final payload = _tryDecodeJsonObject(mutation.payloadJson) ?? const {};
     Iterable<String> ids(Object? value) => switch (value) {
@@ -5976,6 +6151,22 @@ class MonekoDatabase {
     return {
       for (final id in targets)
         if (id.trim().isNotEmpty) 'transaction:${id.trim()}',
+    };
+  }
+
+  /// Changes of one wallet, and edits and deletes of one transfer, reach the
+  /// server in the order they were made: an archive queued after an edit, or
+  /// a second transfer edit, must not overtake the earlier one.
+  Set<String> _walletServerOrderKeys(LocalMutationOutboxData mutation) {
+    final payload = _tryDecodeJsonObject(mutation.payloadJson) ?? const {};
+    return switch (payload['functionName']) {
+      'update-wallet' ||
+      'archive-wallet' ||
+      'restore-wallet' ||
+      'update-wallet-balance' => {'wallet:${mutation.entityId}'},
+      'update-wallet-transfer' ||
+      'delete-wallet-transfer' => {'wallet_transfer:${mutation.entityId}'},
+      _ => const {},
     };
   }
 

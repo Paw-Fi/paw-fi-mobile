@@ -786,7 +786,10 @@ class WalletDetailsPage extends HookConsumerWidget {
           icon: result.icon,
           color: result.color,
           logoUrl: result.logoUrl,
-          includeLogoUrl: true,
+          // Only a logo the user changed: the server accepts only logos under
+          // the caller's own folder, and a Space wallet's logo may have been
+          // uploaded by another member. An omitted logo is kept as stored.
+          includeLogoUrl: result.logoUrl != latestWallet.logoUrl,
           openingBalanceCents: result.openingBalanceCents,
           goalAmountCents: result.goalAmountCents,
           includeGoalAmount: true,

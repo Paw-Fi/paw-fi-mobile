@@ -467,7 +467,9 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
             icon: result.icon,
             color: result.color,
             logoUrl: result.logoUrl,
-            includeLogoUrl: true,
+            // Only a logo the user changed (see WalletDetailsPage): an
+            // omitted logo is kept as stored.
+            includeLogoUrl: result.logoUrl != selected.walletLogoUrl,
             currency: result.currency,
             openingBalanceCents: result.openingBalanceCents,
             goalAmountCents: result.goalAmountCents,
