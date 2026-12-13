@@ -1098,6 +1098,8 @@ class WalletActions {
         entityId: transferMutationEntityId,
         payload: {
           'functionName': 'create-wallet-transfer',
+          // Whose transfer it is, for the notice if the server rejects it.
+          'userId': user.uid,
           'requestBody': requestBody,
           'affectedWalletIds': [fromAccountId, toAccountId],
         },
@@ -1597,6 +1599,8 @@ class WalletActions {
       operation: 'invoke_function',
       payload: {
         'functionName': functionName,
+        // Whose change it is, for the notice if the server rejects it.
+        'userId': ref.read(authProvider).uid,
         'requestBody': requestBody,
         if (affectedWalletIds != null)
           'affectedWalletIds': affectedWalletIds

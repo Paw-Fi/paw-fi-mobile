@@ -1375,5 +1375,39 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "walletChangeNotSaved": {
+    "en": "Your wallet change couldn't be saved, so it was undone.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
+  "transferChangeNotSaved": {
+    "en": "Your transfer change couldn't be saved, so it was undone.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }

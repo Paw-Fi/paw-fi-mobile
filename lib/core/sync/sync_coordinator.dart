@@ -98,6 +98,13 @@ bool isDurableManualTransactionWrite(LocalMutationOutboxData mutation) =>
       'batch_update_transaction',
     }.contains(mutation.operation);
 
+/// Wallet and transfer writes (creates, edits, archive, restore, deletes):
+/// like manual transaction edits, an offline, unanswered or server-failed
+/// attempt keeps them queued, and only the server's explicit rejection of the
+/// request may roll them back.
+bool isDurableWalletWrite(LocalMutationOutboxData mutation) =>
+    mutation.entityType == 'wallet' && mutation.operation == 'invoke_function';
+
 /// Only an explicit client-side rejection may end a durable manual write.
 /// Authentication, timeouts and throttling are not rejections of the request.
 bool _isClientRejection(Object error) =>
@@ -265,7 +272,9 @@ class SyncCoordinator {
         final retryableWrite = switch (mutation) {
           // Server errors, timeouts and unusable replies may follow a committed
           // write. Replaying the same patch is safe; rolling it back is not.
-          _ when isDurableManualTransactionWrite(mutation) =>
+          _
+              when isDurableManualTransactionWrite(mutation) ||
+                  isDurableWalletWrite(mutation) =>
             !_isClientRejection(error),
           // A keyed save also stays queued when its reply was missing or
           // unusable; the server may already have committed it.

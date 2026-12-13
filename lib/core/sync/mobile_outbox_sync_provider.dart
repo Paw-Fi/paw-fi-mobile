@@ -1621,7 +1621,31 @@ Future<void> _handleCancelledMobileMutation(
     ref,
     _walletIdsForMutation(mutation, payload),
   );
+  if (silent) return;
+  // The server rejected the queued change and it was undone: say so even if
+  // the screen that made it has closed.
+  ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+    id: mutation.clientMutationId,
+    feature: _walletTransferFunctions.contains(payload['functionName'])
+        ? transferChangeErrorFeature
+        : walletChangeErrorFeature,
+    ownerId: MonekoDatabase.transactionMutationOwner(payload),
+    originalError: diagnosticError,
+    stackTrace: stackTrace,
+    diagnostics: {
+      'operation': mutation.operation,
+      'entityType': mutation.entityType,
+      'functionName': payload['functionName'],
+      'attemptCount': mutation.attemptCount,
+    },
+  );
 }
+
+const _walletTransferFunctions = {
+  'create-wallet-transfer',
+  'update-wallet-transfer',
+  'delete-wallet-transfer',
+};
 
 bool cancelledPocketMutationStillOwnsOutbox(
   LocalMutationOutboxData cancelledMutation,
