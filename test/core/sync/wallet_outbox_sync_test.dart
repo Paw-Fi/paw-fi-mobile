@@ -665,4 +665,40 @@ void main() {
       isNot(localMutationStatusCancelled),
     );
   });
+
+  test('a change sent from the screen and answered 401 stays queued, as in the '
+      'outbox', () async {
+    await start();
+    await storeTransfer(1000);
+    for (final function in [
+      'update-wallet',
+      'create-wallet-transfer',
+      'update-wallet-transfer',
+    ]) {
+      rejections[function] = 401;
+    }
+    final actions = container.read(walletActionsProvider);
+
+    await actions.updateAccount(walletId: 'from', name: 'Travel');
+    final created = await actions.createTransfer(
+      fromAccountId: 'from',
+      toAccountId: 'to',
+      amountCents: 2500,
+      currency: 'USD',
+      date: DateTime(2026, 12, 1),
+    );
+    expect(await created.completion, isNull, reason: 'kept queued');
+    expect(
+      await editAmount(shown(1000), 1200),
+      WalletTransferUpdateResult.queued,
+    );
+
+    final pending = await db.getOutboxMutations();
+    expect(pending, hasLength(3));
+    expect(
+      pending.map((mutation) => mutation.status),
+      everyElement(localMutationStatusQueued),
+    );
+    expect(await shownAmount(), 1200);
+  });
 }

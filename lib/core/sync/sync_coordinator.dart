@@ -105,9 +105,10 @@ bool isDurableManualTransactionWrite(LocalMutationOutboxData mutation) =>
 bool isDurableWalletWrite(LocalMutationOutboxData mutation) =>
     mutation.entityType == 'wallet' && mutation.operation == 'invoke_function';
 
-/// Only an explicit client-side rejection may end a durable manual write.
+/// Only an explicit client-side rejection may end a durable manual write,
+/// whether the outbox sent it or the screen that made it did.
 /// Authentication, timeouts and throttling are not rejections of the request.
-bool _isClientRejection(Object error) =>
+bool isClientRejection(Object error) =>
     error is ArgumentError ||
     (error is FunctionException &&
         error.status >= 400 &&
@@ -275,7 +276,7 @@ class SyncCoordinator {
           _
               when isDurableManualTransactionWrite(mutation) ||
                   isDurableWalletWrite(mutation) =>
-            !_isClientRejection(error),
+            !isClientRejection(error),
           // A keyed save also stays queued when its reply was missing or
           // unusable; the server may already have committed it.
           LocalMutationOutboxData(
