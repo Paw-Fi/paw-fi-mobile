@@ -22,7 +22,7 @@ import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/destructive_adaptive_button.dart';
 
 import 'package:url_launcher/url_launcher.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:moneko/core/services/notification_permission_service.dart';
 import 'package:app_settings/app_settings.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -230,7 +230,11 @@ class SettingsPage extends HookConsumerWidget {
 
     Future<void> handleNotificationToggle() async {
       try {
-        final status = await Permission.notification.status;
+        var status = await NotificationPermissionService.instance.status();
+        if (Platform.isIOS && (status.isDenied || status.isProvisional)) {
+          status = await NotificationPermissionService.instance.request();
+          if (status.isPermanentlyDenied) return;
+        }
 
         if (status.isDenied || status.isPermanentlyDenied) {
           await AppSettings.openAppSettings(
@@ -241,7 +245,7 @@ class SettingsPage extends HookConsumerWidget {
           if (context.mounted) {
             AppToast.info(context, context.l10n.enableNotificationsInSettings);
           }
-        } else if (status.isGranted) {
+        } else if (status.isGranted || status.isProvisional) {
           if (!context.mounted || ref.read(notificationRepairProvider)) return;
           final result = await runNotificationRepairWithDialogs(
             context: context,
@@ -257,7 +261,8 @@ class SettingsPage extends HookConsumerWidget {
             AppToast.error(context, context.l10n.failedToUpdateAppSetting);
           }
         } else {
-          final newStatus = await Permission.notification.request();
+          final newStatus = await NotificationPermissionService.instance
+              .request();
           if (newStatus.isGranted) {
             if (!context.mounted || ref.read(notificationRepairProvider)) {
               return;
@@ -277,7 +282,11 @@ class SettingsPage extends HookConsumerWidget {
             }
           }
         }
-      } catch (e) {}
+      } catch (_) {
+        if (Platform.isIOS && context.mounted) {
+          AppToast.error(context, context.l10n.failedToUpdateAppSetting);
+        }
+      }
     }
 
     Future<void> handleManualNotificationFix() async {

@@ -10,6 +10,91 @@ import receive_sharing_intent
 
 class RunnerTests: XCTestCase {
 
+  func testCatalogRefreshIsContentBasedAndResetsForLogoutAndRecovery() {
+    var state = ShortcutCatalogRefreshState()
+    var updates = 0
+    state.refresh(catalog: "owner-1:original") { updates += 1 }
+    state.refresh(catalog: "owner-1:original") { updates += 1 }
+    XCTAssertEqual(updates, 1)
+    state.refresh(catalog: "owner-1:renamed") { updates += 1 }
+    state.refresh(catalog: "owner-1:deleted-wallet") { updates += 1 }
+    state.refresh(catalog: "owner-2:original") { updates += 1 }
+    XCTAssertEqual(updates, 4)
+    state.reset()
+    state.refresh(catalog: "owner-2:original") { updates += 1 }
+    XCTAssertEqual(updates, 5)
+    state.refresh(catalog: "owner-2:original", recover: true) { updates += 1 }
+    state.refresh(catalog: "owner-2:original", recover: true) { updates += 1 }
+    XCTAssertEqual(updates, 6)
+  }
+
+  func testFinancialClarificationPreservesOriginalRequestAndReferenceTime() async throws {
+    let original: [String: Any] = [
+      "action": "v2.spend.total", "resolutionVersion": 1,
+      "periodText": "先月", "scopeText": "旅行", "referenceInstant": "2026-03-01T00:30:00Z",
+    ]
+    var requests: [[String: Any]] = []
+    let result = try await SiriFinancialAssistant.resolve(body: original, send: { body in
+      requests.append(body)
+      if requests.count == 1 {
+        return ["resolutionVersion": 1, "status": "needs_clarification",
+          "field": "scope", "question": "どの旅行スペースですか？"]
+      }
+      return ["resolutionVersion": 1, "status": "complete", "speech": "Verified result"]
+    }, clarify: { field, question in
+      XCTAssertEqual(field, "scope")
+      XCTAssertEqual(question, "どの旅行スペースですか？")
+      return "家族の旅行"
+    })
+    XCTAssertEqual(result["speech"] as? String, "Verified result")
+    XCTAssertEqual(requests[1]["periodText"] as? String, "先月")
+    XCTAssertEqual(requests[1]["referenceInstant"] as? String, original["referenceInstant"] as? String)
+    XCTAssertEqual((requests[1]["answers"] as? [[String: String]])?.first?["answer"], "家族の旅行")
+  }
+
+  func testFinancialAssistantRejectsLegacyBackendAndBoundsClarification() async {
+    for legacy in [true, false] {
+      var questions = 0
+      do {
+        _ = try await SiriFinancialAssistant.resolve(body: ["action": "v2.budget.set_total"], send: { _ in
+          legacy ? ["speech": "Unsafe legacy result"] :
+            ["resolutionVersion": 1, "status": "needs_clarification",
+             "field": "period", "question": "Which dates?"]
+        }, clarify: { _, _ in questions += 1; return "03/04" })
+        XCTFail("Unverified or unresolved financial requests must not complete")
+      } catch {
+        XCTAssertEqual(questions, legacy ? 0 : 3)
+      }
+    }
+  }
+
+  func testFinancialBudgetConfirmationSendsOnlyTheConfirmedTargetToken() async throws {
+    let original: [String: Any] = [
+      "action": "v2.budget.set_total", "resolutionVersion": 1,
+      "scopeText": "Travel", "periodText": "last month", "amount": 100,
+    ]
+    var requests: [[String: Any]] = []
+    var confirmations = 0
+    _ = try await SiriFinancialAssistant.resolve(body: original, send: { body in
+      requests.append(body)
+      if requests.count == 1 {
+        return ["resolutionVersion": 1, "status": "needs_confirmation",
+          "question": "Set the EUR Travel budget to €100?", "budgetConfirmation": "signed-target"]
+      }
+      return ["resolutionVersion": 1, "status": "complete"]
+    }, confirm: { question in
+      confirmations += 1
+      XCTAssertEqual(question, "Set the EUR Travel budget to €100?")
+    }, clarify: { _, _ in
+      XCTFail("No clarification expected")
+      return ""
+    })
+    XCTAssertEqual(confirmations, 1)
+    XCTAssertEqual(requests.count, 2)
+    XCTAssertEqual(requests[1]["budgetConfirmation"] as? String, "signed-target")
+    XCTAssertEqual(Set(requests[1].keys), ["action", "resolutionVersion", "budgetConfirmation"])
+  }
+
   private func withSharedPhoto(_ test: (SwiftReceiveSharingIntentPlugin, URL) throws -> Void) throws {
     let groupId = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "AppGroupId") as? String)
     let defaults = try XCTUnwrap(UserDefaults(suiteName: groupId))

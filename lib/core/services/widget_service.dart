@@ -7,8 +7,9 @@ import 'package:moneko/core/services/home_widget_snapshot.dart';
 
 class WidgetService {
   static const String _appGroupId = 'group.moneko.mobile';
-  static const MethodChannel _shortcutChannel =
-      MethodChannel('moneko/siri_shortcut_auth');
+  static const MethodChannel _shortcutChannel = MethodChannel(
+    'moneko/siri_shortcut_auth',
+  );
   static const MethodChannel _androidChannel = MethodChannel('moneko/widgets');
   static const String _androidWidgetName = 'MonekoWidgetProvider';
   static const String _iOSWidgetName = 'MonekoWidget';
@@ -24,25 +25,26 @@ class WidgetService {
     return next;
   }
 
-  Future<void> synchronizeOwner(String userId, {bool Function()? isCurrent}) =>
-      _write(() async {
-        if (isCurrent?.call() == false) return;
-        await _ensureAppGroupIdSet();
-        final previous =
-            await HomeWidget.getWidgetData<String>('widget_user_id');
-        if (previous == userId || isCurrent?.call() == false) return;
-        // Readers reject previous-account snapshots immediately. Keep instance
-        // configuration so existing widgets survive updates and sign-in.
-        if (defaultTargetPlatform == TargetPlatform.android) {
-          await _androidChannel.invokeMethod<void>('synchronizeOwner', userId);
-        } else {
-          await HomeWidget.saveWidgetData('widget_user_id', userId);
-          // home_widget 0.9.1 bridges null to NSNull, which crashes UserDefaults.
-          // The native currency reader already treats an empty string as unset.
-          await HomeWidget.saveWidgetData('selected_widget_currency', '');
-        }
-        await reloadWidgets();
-      });
+  Future<void> synchronizeOwner(
+    String userId, {
+    bool Function()? isCurrent,
+  }) => _write(() async {
+    if (isCurrent?.call() == false) return;
+    await _ensureAppGroupIdSet();
+    final previous = await HomeWidget.getWidgetData<String>('widget_user_id');
+    if (previous == userId || isCurrent?.call() == false) return;
+    // Readers reject previous-account snapshots immediately. Keep instance
+    // configuration so existing widgets survive updates and sign-in.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await _androidChannel.invokeMethod<void>('synchronizeOwner', userId);
+    } else {
+      await HomeWidget.saveWidgetData('widget_user_id', userId);
+      // home_widget 0.9.1 bridges null to NSNull, which crashes UserDefaults.
+      // The native currency reader already treats an empty string as unset.
+      await HomeWidget.saveWidgetData('selected_widget_currency', '');
+    }
+    await reloadWidgets();
+  });
 
   Future<bool> publishSnapshot({
     required String scopeId,
@@ -81,12 +83,12 @@ class WidgetService {
       if (defaultTargetPlatform == TargetPlatform.android) {
         published =
             await _androidChannel.invokeMethod<bool>('publishSnapshot', {
-                  'userId': snapshot.userId,
-                  'key': key,
-                  'snapshot': jsonEncode(data),
-                  'currency': snapshot.currency,
-                }) ??
-                false;
+              'userId': snapshot.userId,
+              'key': key,
+              'snapshot': jsonEncode(data),
+              'currency': snapshot.currency,
+            }) ??
+            false;
       } else {
         published =
             await HomeWidget.saveWidgetData(key, jsonEncode(data)) == true;
@@ -94,7 +96,9 @@ class WidgetService {
       if (!published) throw StateError('Widget snapshot was not saved');
       if (!isCurrent()) return;
       await HomeWidget.saveWidgetData(
-          'selected_widget_currency', snapshot.currency);
+        'selected_widget_currency',
+        snapshot.currency,
+      );
       await reloadWidgets();
     });
     return published;
@@ -158,7 +162,8 @@ class WidgetService {
       final remainingStr = currencyFormat.format(remaining);
 
       // Calculate progress
-      final progress = budgetProgress ??
+      final progress =
+          budgetProgress ??
           (totalBudget > 0 ? (totalSpent / totalBudget).clamp(0.0, 1.0) : 0.0);
 
       // Save Summary Data
@@ -201,15 +206,19 @@ class WidgetService {
       final keySuffix = '${scopeId}_$currency';
 
       await HomeWidget.saveWidgetData(
-          'total_spent_$keySuffix',
-          NumberFormat.simpleCurrency(name: currency)
-              .format(totalSpent)); // Using NumberFormat directly
+        'total_spent_$keySuffix',
+        NumberFormat.simpleCurrency(name: currency).format(totalSpent),
+      ); // Using NumberFormat directly
       await HomeWidget.saveWidgetData(
-          'remaining_budget_$keySuffix',
-          NumberFormat.simpleCurrency(name: currency)
-              .format(remainingBudget ?? (totalBudget - totalSpent)));
+        'remaining_budget_$keySuffix',
+        NumberFormat.simpleCurrency(
+          name: currency,
+        ).format(remainingBudget ?? (totalBudget - totalSpent)),
+      );
       await HomeWidget.saveWidgetData(
-          'budget_progress_$keySuffix', budgetProgress);
+        'budget_progress_$keySuffix',
+        budgetProgress,
+      );
 
       final pocketsJson = jsonEncode(pockets.map((e) => e.toJson()).toList());
       await HomeWidget.saveWidgetData('pockets_data_$keySuffix', pocketsJson);
@@ -248,42 +257,83 @@ class WidgetService {
     }
   }
 
-  Future<void> saveConfigurationOptions({
+  Future<bool> saveConfigurationOptions({
     required String userId,
     required List<Map<String, Object?>> households,
     required List<Map<String, Object?>> wallets,
-  }) =>
-      _write(() async {
-        try {
-          await _ensureAppGroupIdSet();
-
-          final householdsJson = jsonEncode(households);
-          final walletsJson = jsonEncode(wallets);
-
-          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-            // Publish the owner and both lists together before updating the legacy widget keys.
-            final published = await HomeWidget.saveWidgetData(
-              'shortcut_destination_catalog_v1',
-              jsonEncode(
-                  {'userId': userId, 'spaces': households, 'wallets': wallets}),
-            );
-            if (published != true) return;
+    bool Function()? isCurrent,
+    bool recoverShortcutIndex = false,
+  }) async {
+    var published = false;
+    await _write(() async {
+      try {
+        await _ensureAppGroupIdSet();
+        if (isCurrent?.call() == false) return;
+        final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+        if (isIos) {
+          published =
+              await HomeWidget.saveWidgetData(
+                'shortcut_destination_catalog_v1',
+                jsonEncode({
+                  'userId': userId,
+                  'spaces': _orderedConfigurationItems(households),
+                  'wallets': _orderedConfigurationItems(wallets),
+                }),
+              ) ==
+              true;
+          if (!published || isCurrent?.call() == false) {
+            published = false;
+            return;
           }
-          await HomeWidget.saveWidgetData('config_households', householdsJson);
-          await HomeWidget.saveWidgetData('config_wallets', walletsJson);
-          await HomeWidget.saveWidgetData(
-            'shortcut_destination_catalog_user_id',
-            userId,
-          );
-          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-            await _shortcutChannel
-                .invokeMethod<void>('refreshDestinationCatalog');
-          }
-        } catch (e) {
-          debugPrint(
-              'Home widget configuration catalog failed: ${e.runtimeType}');
         }
-      });
+
+        final savedHouseholds = await HomeWidget.saveWidgetData(
+          'config_households',
+          jsonEncode(households),
+        );
+        final savedWallets = await HomeWidget.saveWidgetData(
+          'config_wallets',
+          jsonEncode(wallets),
+        );
+        final savedOwner = await HomeWidget.saveWidgetData(
+          'shortcut_destination_catalog_user_id',
+          userId,
+        );
+        published =
+            savedHouseholds == true &&
+            savedWallets == true &&
+            savedOwner == true &&
+            isCurrent?.call() != false;
+        if (published && isIos) {
+          published =
+              await _shortcutChannel.invokeMethod<bool>(
+                'refreshDestinationCatalog',
+                {'userId': userId, 'recover': recoverShortcutIndex},
+              ) ==
+              true;
+        }
+      } catch (e) {
+        published = false;
+        debugPrint(
+          'Home widget configuration catalog failed: ${e.runtimeType}',
+        );
+      }
+    });
+    return published;
+  }
+
+  List<Map<String, Object?>> _orderedConfigurationItems(
+    List<Map<String, Object?>> items,
+  ) {
+    final ordered =
+        items.map((item) {
+          final keys = item.keys.toList()..sort();
+          return {for (final key in keys) key: item[key]};
+        }).toList()..sort(
+          (left, right) => jsonEncode(left).compareTo(jsonEncode(right)),
+        );
+    return ordered;
+  }
 
   Future<void> saveWidgetConfiguration({
     required int widgetId,
@@ -331,14 +381,14 @@ class WidgetPocketData {
   });
 
   Map<String, dynamic> toJson() => {
-        if (id != null) 'id': id,
-        'name': name,
-        'spent': spent,
-        'budget': budget,
-        'color': color,
-        if (currency != null) 'currency': currency,
-        if (icon != null) 'icon': icon,
-      };
+    if (id != null) 'id': id,
+    'name': name,
+    'spent': spent,
+    'budget': budget,
+    'color': color,
+    if (currency != null) 'currency': currency,
+    if (icon != null) 'icon': icon,
+  };
 
   double get progress {
     if (budget <= 0) return 0.0;

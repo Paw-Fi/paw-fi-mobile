@@ -5,10 +5,8 @@ platform :ios, '15.0'
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
 
-# Add permission_handler configuration
-def permission_handler_permissions
-  ['Camera', 'PhotoLibrary']
-end
+# Notification authorization uses Firebase Messaging's asynchronous API.
+# Do not enable permission_handler's synchronous iOS notification strategy.
 
 project 'Runner', {
   'Debug' => :debug,

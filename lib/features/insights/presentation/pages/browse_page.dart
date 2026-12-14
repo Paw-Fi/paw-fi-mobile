@@ -7,7 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:in_app_review/in_app_review.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:app_settings/app_settings.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:moneko/core/services/notification_permission_service.dart';
+import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 
 import 'package:moneko/core/l10n/l10n.dart';
@@ -39,6 +40,7 @@ import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_controller.dart';
 import 'package:moneko/shared/widgets/messaging_app_logo.dart';
+
 import 'monthly_report_page.dart';
 
 class BrowsePage extends ConsumerStatefulWidget {
@@ -60,7 +62,8 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
 
   Future<void> _openTool(_BrowseTool tool) async {
     final subscriptionAsync = ref.read(subscriptionNotifierProvider);
-    final canUsePlusFeatures = !subscriptionAsync.hasValue ||
+    final canUsePlusFeatures =
+        !subscriptionAsync.hasValue ||
         hasPremiumFeatureAccess(subscriptionAsync.valueOrNull);
 
     if (tool.plusFeature != null && !canUsePlusFeatures) {
@@ -246,7 +249,11 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
 
   Future<void> _handleNotificationToggle() async {
     try {
-      final status = await Permission.notification.status;
+      var status = await NotificationPermissionService.instance.status();
+      if (Platform.isIOS && (status.isDenied || status.isProvisional)) {
+        status = await NotificationPermissionService.instance.request();
+        if (status.isPermanentlyDenied) return;
+      }
 
       if (status.isDenied || status.isPermanentlyDenied) {
         await AppSettings.openAppSettings(
@@ -257,19 +264,29 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
         if (mounted) {
           AppToast.info(context, context.l10n.enableNotificationsInSettings);
         }
-      } else if (status.isGranted) {
-        try {
-          await ref.read(deviceRegistrationServiceProvider).initialize();
-        } catch (error) {}
+      } else if (status.isGranted || status.isProvisional) {
+        if (!mounted) return;
+        final result = await ref
+            .read(deviceRegistrationServiceProvider)
+            .initialize(bypassPromptGate: Platform.isIOS);
+        if (Platform.isIOS &&
+            mounted &&
+            result != DeviceRegistrationResult.registered &&
+            result != DeviceRegistrationResult.alreadyRegistered) {
+          AppToast.error(context, context.l10n.failedToUpdateAppSetting);
+        }
       } else {
-        final newStatus = await Permission.notification.request();
+        final newStatus = await NotificationPermissionService.instance
+            .request();
         if (newStatus.isGranted) {
-          try {
-            await ref.read(deviceRegistrationServiceProvider).initialize();
-          } catch (error) {}
+          await ref.read(deviceRegistrationServiceProvider).initialize();
         }
       }
-    } catch (error) {}
+    } catch (_) {
+      if (Platform.isIOS && mounted) {
+        AppToast.error(context, context.l10n.failedToUpdateAppSetting);
+      }
+    }
   }
 
   @override
@@ -278,7 +295,8 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
     final query = _query.trim().toLowerCase();
     final subscriptionAsync = ref.watch(subscriptionNotifierProvider);
-    final canUsePlusFeatures = !subscriptionAsync.hasValue ||
+    final canUsePlusFeatures =
+        !subscriptionAsync.hasValue ||
         hasPremiumFeatureAccess(subscriptionAsync.valueOrNull);
 
     final tools = _browseTools(context, canUsePlusFeatures: canUsePlusFeatures)
@@ -395,10 +413,10 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
                     child: Text(
                       _browseCategoryTitle(context, entry.key),
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            color: colorScheme.foreground,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.5,
-                          ),
+                        color: colorScheme.foreground,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.5,
+                      ),
                     ),
                   ),
                 ),
@@ -411,8 +429,9 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
                           final tool = entry.value[rowIndex];
                           return Padding(
                             padding: EdgeInsets.only(
-                              bottom:
-                                  rowIndex == entry.value.length - 1 ? 0 : 12,
+                              bottom: rowIndex == entry.value.length - 1
+                                  ? 0
+                                  : 12,
                             ),
                             child: _BrowseToolCard(
                               tool: tool,
@@ -528,11 +547,11 @@ Color _browseCategoryAccent(ColorScheme colorScheme, String category) {
     'Financial health' => colorScheme.browseIconBackground(colorScheme.success),
     'Account' => colorScheme.browseIconBackground(colorScheme.info),
     'Capture & integrations' => colorScheme.browseIconBackground(
-        colorScheme.warning,
-      ),
+      colorScheme.warning,
+    ),
     'App experience' => colorScheme.browseIconBackground(
-        colorScheme.progressOrange,
-      ),
+      colorScheme.progressOrange,
+    ),
     'Support' => colorScheme.browseIconBackground(colorScheme.errorAccent),
     _ => colorScheme.browseIconBackground(colorScheme.primary),
   };
@@ -584,206 +603,200 @@ class _BrowseTool {
   final bool isLocked;
 
   String get category => switch (destination) {
-        _BrowseDestination.report ||
-        _BrowseDestination.scenario =>
-          'Financial health',
-        _BrowseDestination.membership ||
-        _BrowseDestination.accountOverview ||
-        _BrowseDestination.bankConnections ||
-        _BrowseDestination.categories =>
-          'Account',
-        _BrowseDestination.homeScreenWidgets ||
-        _BrowseDestination.siri ||
-        _BrowseDestination.importData ||
-        _BrowseDestination.currencyConverter ||
-        _BrowseDestination.emailReceipt ||
-        _BrowseDestination.telegram ||
-        _BrowseDestination.whatsapp ||
-        _BrowseDestination.applePay ||
-        _BrowseDestination.androidNotifications =>
-          'Capture & integrations',
-        _BrowseDestination.quickAction ||
-        _BrowseDestination.pushNotifications =>
-          'App experience',
-        _BrowseDestination.rateApp ||
-        _BrowseDestination.changelog ||
-        _BrowseDestination.reportBug ||
-        _BrowseDestination.featureRequest =>
-          'Support',
-      };
+    _BrowseDestination.report ||
+    _BrowseDestination.scenario => 'Financial health',
+    _BrowseDestination.membership ||
+    _BrowseDestination.accountOverview ||
+    _BrowseDestination.bankConnections ||
+    _BrowseDestination.categories => 'Account',
+    _BrowseDestination.homeScreenWidgets ||
+    _BrowseDestination.siri ||
+    _BrowseDestination.importData ||
+    _BrowseDestination.currencyConverter ||
+    _BrowseDestination.emailReceipt ||
+    _BrowseDestination.telegram ||
+    _BrowseDestination.whatsapp ||
+    _BrowseDestination.applePay ||
+    _BrowseDestination.androidNotifications => 'Capture & integrations',
+    _BrowseDestination.quickAction ||
+    _BrowseDestination.pushNotifications => 'App experience',
+    _BrowseDestination.rateApp ||
+    _BrowseDestination.changelog ||
+    _BrowseDestination.reportBug ||
+    _BrowseDestination.featureRequest => 'Support',
+  };
 }
 
 List<_BrowseTool> _browseTools(
   BuildContext context, {
   required bool canUsePlusFeatures,
-}) =>
-    [
-      _BrowseTool(
-        title: context.l10n.healthReport,
-        description: 'See your financial health at a glance.',
-        icon: Icons.health_and_safety_rounded,
-        accent: (scheme) => scheme.successSurface,
-        destination: _BrowseDestination.report,
-      ),
-      _BrowseTool(
-        title: context.l10n.scenarioTab,
-        description: 'Ask what-if questions before you spend.',
-        icon: Icons.auto_awesome_rounded,
-        accent: (scheme) => scheme.secondaryContainer,
-        destination: _BrowseDestination.scenario,
-      ),
-      _BrowseTool(
-        title: context.l10n.membership,
-        description: 'Manage your Moneko plan and access.',
-        icon: Icons.star_outline_rounded,
-        accent: (scheme) => scheme.tertiaryContainer,
-        destination: _BrowseDestination.membership,
-      ),
-      _BrowseTool(
-        title: context.l10n.accountOverview,
-        description: 'Review your financial dashboard.',
-        icon: Icons.pie_chart,
-        accent: (scheme) => scheme.primaryContainer,
-        destination: _BrowseDestination.accountOverview,
-      ),
-      _BrowseTool(
-        title: context.l10n.bankConnections,
-        description: 'Connect and manage linked bank accounts.',
-        icon: Icons.account_balance_outlined,
-        accent: (scheme) => scheme.secondaryContainer,
-        destination: _BrowseDestination.bankConnections,
-      ),
-      _BrowseTool(
-        title: context.l10n.categories,
-        description: 'Customize categories for your transactions.',
-        icon: Icons.category_rounded,
-        accent: (scheme) => scheme.tertiaryContainer,
-        destination: _BrowseDestination.categories,
-      ),
-      if (Platform.isIOS)
-        _BrowseTool(
-          title: context.l10n.homeScreenWidgets,
-          description: 'Add Moneko widgets to your Home Screen.',
-          icon: Icons.widgets_rounded,
-          accent: (scheme) => scheme.primaryContainer,
-          destination: _BrowseDestination.homeScreenWidgets,
-        ),
-      if (Platform.isIOS)
-        _BrowseTool(
-          title: context.l10n.logExpenseWithSiri,
-          description: 'Learn how to log an expense with Siri.',
-          icon: Icons.mic_rounded,
-          accent: (scheme) => scheme.secondaryContainer,
-          destination: _BrowseDestination.siri,
-        ),
-      _BrowseTool(
-        title: context.l10n.importData,
-        description: 'Bring your existing financial history into Moneko.',
-        icon: Icons.upload_file_rounded,
-        accent: (scheme) => scheme.primaryContainer,
-        destination: _BrowseDestination.importData,
-      ),
-      _BrowseTool(
-        title: context.l10n.currencyConverter,
-        description: 'Explore exchange rates across currencies.',
-        icon: Icons.currency_exchange_rounded,
-        accent: (scheme) => scheme.secondaryContainer,
-        destination: _BrowseDestination.currencyConverter,
-        plusFeature: PlusFeature.currencyConverter,
-        isLocked: !canUsePlusFeatures,
-      ),
-      _BrowseTool(
-        title: context.l10n.emailFileImportEnableSwitchTitle,
-        description: 'Capture receipts sent to your Moneko email.',
-        icon: Icons.forward_to_inbox_rounded,
-        accent: (scheme) => scheme.tertiaryContainer,
-        destination: _BrowseDestination.emailReceipt,
-        plusFeature: PlusFeature.emailReceiptImport,
-        isLocked: !canUsePlusFeatures,
-      ),
-      _BrowseTool(
-        title: context.l10n.connectTelegram,
-        description: 'Capture expenses through Telegram.',
-        icon: Icons.send_rounded,
-        customIcon: MessagingAppLogoType.telegram,
-        accent: (scheme) => scheme.primaryContainer,
-        destination: _BrowseDestination.telegram,
-        plusFeature: PlusFeature.messagingAppCapture,
-        isLocked: !canUsePlusFeatures,
-      ),
-      _BrowseTool(
-        title: context.l10n.whatsAppConnected,
-        description: 'Capture expenses through WhatsApp.',
-        icon: Icons.chat_rounded,
-        customIcon: MessagingAppLogoType.whatsapp,
-        accent: (scheme) => scheme.successSurface,
-        destination: _BrowseDestination.whatsapp,
-        plusFeature: PlusFeature.messagingAppCapture,
-        isLocked: !canUsePlusFeatures,
-      ),
-      if (Platform.isIOS)
-        _BrowseTool(
-          title: context.l10n.applePayIntegration,
-          description: 'Automatically capture Apple Pay transactions.',
-          icon: Icons.account_balance_wallet_rounded,
-          accent: (scheme) => scheme.primaryContainer,
-          destination: _BrowseDestination.applePay,
-          plusFeature: PlusFeature.messagingAppCapture,
-          isLocked: !canUsePlusFeatures,
-        ),
-      if (Platform.isAndroid)
-        _BrowseTool(
-          title: context.l10n.autoTransactionCapture,
-          description: 'Capture transactions from Android notifications.',
-          icon: Icons.notifications_active_rounded,
-          accent: (scheme) => scheme.secondaryContainer,
-          destination: _BrowseDestination.androidNotifications,
-          plusFeature: PlusFeature.messagingAppCapture,
-          isLocked: !canUsePlusFeatures,
-        ),
-      _BrowseTool(
-        title: context.l10n.pressAndHoldQuickAction,
-        description: 'Choose what the home action responds to.',
-        icon: Icons.touch_app_rounded,
-        accent: (scheme) => scheme.tertiaryContainer,
-        destination: _BrowseDestination.quickAction,
-      ),
-      _BrowseTool(
-        title: context.l10n.pushNotifications,
-        description: 'Manage notifications from Moneko.',
-        icon: Icons.notifications_active_rounded,
-        accent: (scheme) => scheme.primaryContainer,
-        destination: _BrowseDestination.pushNotifications,
-      ),
-      _BrowseTool(
-        title: context.l10n.rateUs,
-        description: 'Tell us how Moneko is working for you.',
-        icon: Icons.star_rounded,
-        accent: (scheme) => scheme.primaryContainer,
-        destination: _BrowseDestination.rateApp,
-      ),
-      _BrowseTool(
-        title: context.l10n.changelog,
-        description: 'See what is new in Moneko.',
-        icon: Icons.new_releases_rounded,
-        accent: (scheme) => scheme.secondaryContainer,
-        destination: _BrowseDestination.changelog,
-      ),
-      _BrowseTool(
-        title: context.l10n.reportABug,
-        description: 'Send the team a report about a problem.',
-        icon: Icons.bug_report_rounded,
-        accent: (scheme) => scheme.errorSurface,
-        destination: _BrowseDestination.reportBug,
-      ),
-      _BrowseTool(
-        title: context.l10n.submitNewFeatureRequest,
-        description: 'Share an idea for a future improvement.',
-        icon: Icons.chat_bubble_rounded,
-        accent: (scheme) => scheme.tertiaryContainer,
-        destination: _BrowseDestination.featureRequest,
-      ),
-    ];
+}) => [
+  _BrowseTool(
+    title: context.l10n.healthReport,
+    description: 'See your financial health at a glance.',
+    icon: Icons.health_and_safety_rounded,
+    accent: (scheme) => scheme.successSurface,
+    destination: _BrowseDestination.report,
+  ),
+  _BrowseTool(
+    title: context.l10n.scenarioTab,
+    description: 'Ask what-if questions before you spend.',
+    icon: Icons.auto_awesome_rounded,
+    accent: (scheme) => scheme.secondaryContainer,
+    destination: _BrowseDestination.scenario,
+  ),
+  _BrowseTool(
+    title: context.l10n.membership,
+    description: 'Manage your Moneko plan and access.',
+    icon: Icons.star_outline_rounded,
+    accent: (scheme) => scheme.tertiaryContainer,
+    destination: _BrowseDestination.membership,
+  ),
+  _BrowseTool(
+    title: context.l10n.accountOverview,
+    description: 'Review your financial dashboard.',
+    icon: Icons.pie_chart,
+    accent: (scheme) => scheme.primaryContainer,
+    destination: _BrowseDestination.accountOverview,
+  ),
+  _BrowseTool(
+    title: context.l10n.bankConnections,
+    description: 'Connect and manage linked bank accounts.',
+    icon: Icons.account_balance_outlined,
+    accent: (scheme) => scheme.secondaryContainer,
+    destination: _BrowseDestination.bankConnections,
+  ),
+  _BrowseTool(
+    title: context.l10n.categories,
+    description: 'Customize categories for your transactions.',
+    icon: Icons.category_rounded,
+    accent: (scheme) => scheme.tertiaryContainer,
+    destination: _BrowseDestination.categories,
+  ),
+  if (Platform.isIOS)
+    _BrowseTool(
+      title: context.l10n.homeScreenWidgets,
+      description: 'Add Moneko widgets to your Home Screen.',
+      icon: Icons.widgets_rounded,
+      accent: (scheme) => scheme.primaryContainer,
+      destination: _BrowseDestination.homeScreenWidgets,
+    ),
+  if (Platform.isIOS)
+    _BrowseTool(
+      title: context.l10n.logExpenseWithSiri,
+      description: 'Learn how to log an expense with Siri.',
+      icon: Icons.mic_rounded,
+      accent: (scheme) => scheme.secondaryContainer,
+      destination: _BrowseDestination.siri,
+    ),
+  _BrowseTool(
+    title: context.l10n.importData,
+    description: 'Bring your existing financial history into Moneko.',
+    icon: Icons.upload_file_rounded,
+    accent: (scheme) => scheme.primaryContainer,
+    destination: _BrowseDestination.importData,
+  ),
+  _BrowseTool(
+    title: context.l10n.currencyConverter,
+    description: 'Explore exchange rates across currencies.',
+    icon: Icons.currency_exchange_rounded,
+    accent: (scheme) => scheme.secondaryContainer,
+    destination: _BrowseDestination.currencyConverter,
+    plusFeature: PlusFeature.currencyConverter,
+    isLocked: !canUsePlusFeatures,
+  ),
+  _BrowseTool(
+    title: context.l10n.emailFileImportEnableSwitchTitle,
+    description: 'Capture receipts sent to your Moneko email.',
+    icon: Icons.forward_to_inbox_rounded,
+    accent: (scheme) => scheme.tertiaryContainer,
+    destination: _BrowseDestination.emailReceipt,
+    plusFeature: PlusFeature.emailReceiptImport,
+    isLocked: !canUsePlusFeatures,
+  ),
+  _BrowseTool(
+    title: context.l10n.connectTelegram,
+    description: 'Capture expenses through Telegram.',
+    icon: Icons.send_rounded,
+    customIcon: MessagingAppLogoType.telegram,
+    accent: (scheme) => scheme.primaryContainer,
+    destination: _BrowseDestination.telegram,
+    plusFeature: PlusFeature.messagingAppCapture,
+    isLocked: !canUsePlusFeatures,
+  ),
+  _BrowseTool(
+    title: context.l10n.whatsAppConnected,
+    description: 'Capture expenses through WhatsApp.',
+    icon: Icons.chat_rounded,
+    customIcon: MessagingAppLogoType.whatsapp,
+    accent: (scheme) => scheme.successSurface,
+    destination: _BrowseDestination.whatsapp,
+    plusFeature: PlusFeature.messagingAppCapture,
+    isLocked: !canUsePlusFeatures,
+  ),
+  if (Platform.isIOS)
+    _BrowseTool(
+      title: context.l10n.applePayIntegration,
+      description: 'Automatically capture Apple Pay transactions.',
+      icon: Icons.account_balance_wallet_rounded,
+      accent: (scheme) => scheme.primaryContainer,
+      destination: _BrowseDestination.applePay,
+      plusFeature: PlusFeature.messagingAppCapture,
+      isLocked: !canUsePlusFeatures,
+    ),
+  if (Platform.isAndroid)
+    _BrowseTool(
+      title: context.l10n.autoTransactionCapture,
+      description: 'Capture transactions from Android notifications.',
+      icon: Icons.notifications_active_rounded,
+      accent: (scheme) => scheme.secondaryContainer,
+      destination: _BrowseDestination.androidNotifications,
+      plusFeature: PlusFeature.messagingAppCapture,
+      isLocked: !canUsePlusFeatures,
+    ),
+  _BrowseTool(
+    title: context.l10n.pressAndHoldQuickAction,
+    description: 'Choose what the home action responds to.',
+    icon: Icons.touch_app_rounded,
+    accent: (scheme) => scheme.tertiaryContainer,
+    destination: _BrowseDestination.quickAction,
+  ),
+  _BrowseTool(
+    title: context.l10n.pushNotifications,
+    description: 'Manage notifications from Moneko.',
+    icon: Icons.notifications_active_rounded,
+    accent: (scheme) => scheme.primaryContainer,
+    destination: _BrowseDestination.pushNotifications,
+  ),
+  _BrowseTool(
+    title: context.l10n.rateUs,
+    description: 'Tell us how Moneko is working for you.',
+    icon: Icons.star_rounded,
+    accent: (scheme) => scheme.primaryContainer,
+    destination: _BrowseDestination.rateApp,
+  ),
+  _BrowseTool(
+    title: context.l10n.changelog,
+    description: 'See what is new in Moneko.',
+    icon: Icons.new_releases_rounded,
+    accent: (scheme) => scheme.secondaryContainer,
+    destination: _BrowseDestination.changelog,
+  ),
+  _BrowseTool(
+    title: context.l10n.reportABug,
+    description: 'Send the team a report about a problem.',
+    icon: Icons.bug_report_rounded,
+    accent: (scheme) => scheme.errorSurface,
+    destination: _BrowseDestination.reportBug,
+  ),
+  _BrowseTool(
+    title: context.l10n.submitNewFeatureRequest,
+    description: 'Share an idea for a future improvement.',
+    icon: Icons.chat_bubble_rounded,
+    accent: (scheme) => scheme.tertiaryContainer,
+    destination: _BrowseDestination.featureRequest,
+  ),
+];
 
 class _BrowseToolCard extends StatefulWidget {
   const _BrowseToolCard({required this.tool, required this.onTap});
@@ -813,8 +826,9 @@ class _BrowseToolCardState extends State<_BrowseToolCard> {
       label: widget.tool.title,
       child: AnimatedScale(
         scale: _pressed ? 0.97 : 1.0,
-        duration:
-            reduceMotion ? Duration.zero : const Duration(milliseconds: 140),
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 140),
         curve: Curves.easeOutCubic,
         child: Container(
           decoration: BoxDecoration(

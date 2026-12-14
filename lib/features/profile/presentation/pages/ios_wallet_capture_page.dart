@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:flutter/foundation.dart';
@@ -9,7 +11,9 @@ import 'package:moneko/features/utils/sub_page_top_padding.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:moneko/core/services/notification_permission_service.dart';
+import 'package:permission_handler/permission_handler.dart'
+    show openAppSettings;
 
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/util/constants.dart';
@@ -54,10 +58,12 @@ class IosWalletCapturePage extends HookConsumerWidget {
     final householdsAsync = authState.uid.isNotEmpty
         ? ref.watch(userHouseholdsProvider(authState.uid))
         : const AsyncValue<List<Household>>.data([]);
-    final captureScopeHouseholdId =
-        config.value.scopeId == 'personal' ? null : config.value.scopeId;
-    final walletsAsync =
-        ref.watch(walletsByHouseholdIdProvider(captureScopeHouseholdId));
+    final captureScopeHouseholdId = config.value.scopeId == 'personal'
+        ? null
+        : config.value.scopeId;
+    final walletsAsync = ref.watch(
+      walletsByHouseholdIdProvider(captureScopeHouseholdId),
+    );
     final hasWalletOptions = walletsAsync.valueOrNull?.isNotEmpty == true;
     final hasNoWalletOptions =
         walletsAsync.hasValue && walletsAsync.valueOrNull?.isEmpty == true;
@@ -96,8 +102,8 @@ class IosWalletCapturePage extends HookConsumerWidget {
     Future<void> loadDebugReport() async {
       isLoadingDebugReport.value = true;
       try {
-        debugReport.value =
-            await WalletCaptureDebugService.instance.getReport();
+        debugReport.value = await WalletCaptureDebugService.instance
+            .getReport();
       } catch (e) {
       } finally {
         isLoadingDebugReport.value = false;
@@ -119,12 +125,20 @@ class IosWalletCapturePage extends HookConsumerWidget {
       } catch (e) {}
     }
 
-    useEffect(() {
-      Future<void> checkNotificationPermission() async {
-        final status = await Permission.notification.status;
-        isNotificationPermissionDisabled.value = status.isPermanentlyDenied;
+    final permissionRead = useRef(0);
+    Future<void> checkNotificationPermission() async {
+      final currentRead = ++permissionRead.value;
+      try {
+        final status = await NotificationPermissionService.instance.status();
+        if (context.mounted && currentRead == permissionRead.value) {
+          isNotificationPermissionDisabled.value = status.isPermanentlyDenied;
+        }
+      } catch (_) {
+        // Keep the last known state and retry on resume.
       }
+    }
 
+    useEffect(() {
       Future<void> loadConfig() async {
         try {
           // 1. Load local iOS config (scopeId, scopeName, isPortfolio).
@@ -161,24 +175,17 @@ class IosWalletCapturePage extends HookConsumerWidget {
         }
       }
 
-      Future<void> initAll() async {
-        await checkNotificationPermission();
+      unawaited(checkNotificationPermission());
+      unawaited(() async {
         await loadConfig();
-        await loadDebugReport();
-      }
-
-      initAll();
+        if (context.mounted) await loadDebugReport();
+      }());
       return null;
     }, []);
 
     useOnAppLifecycleStateChange((previous, current) {
       if (current == AppLifecycleState.resumed) {
-        Future<void> recheck() async {
-          final status = await Permission.notification.status;
-          isNotificationPermissionDisabled.value = status.isPermanentlyDenied;
-        }
-
-        recheck();
+        unawaited(checkNotificationPermission());
       }
     });
 
@@ -201,12 +208,12 @@ class IosWalletCapturePage extends HookConsumerWidget {
 
         await SiriShortcutAuthService.instance
             .syncAuthContextAndPendingWalletCaptures(
-          supabaseUrl: Constants.supabaseUrl,
-          supabaseAnonKey: Constants.supabaseAnon,
-          accessToken: accessToken,
-          userId: userId,
-          expiresAt: session?.expiresAt,
-        );
+              supabaseUrl: Constants.supabaseUrl,
+              supabaseAnonKey: Constants.supabaseAnon,
+              accessToken: accessToken,
+              userId: userId,
+              expiresAt: session?.expiresAt,
+            );
         await loadDebugReport();
         if (context.mounted && showSuccessToast) {
           AppToast.success(context, context.l10n.credentialsSyncedSuccessfully);
@@ -215,7 +222,9 @@ class IosWalletCapturePage extends HookConsumerWidget {
         await loadDebugReport();
         if (context.mounted) {
           AppToast.error(
-              context, '${context.l10n.failedToSyncCredentials}: $e');
+            context,
+            '${context.l10n.failedToSyncCredentials}: $e',
+          );
         }
       } finally {
         isSyncing.value = false;
@@ -311,9 +320,7 @@ class IosWalletCapturePage extends HookConsumerWidget {
         await recordDebugEntry(
           action: 'toggle-function-invoke-start',
           message: 'Invoking update-wallet-capture-setting.',
-          details: {
-            'enabled': enabled,
-          },
+          details: {'enabled': enabled},
         );
         final fnResponse = await Supabase.instance.client.functions.invoke(
           'update-wallet-capture-setting',
@@ -329,7 +336,8 @@ class IosWalletCapturePage extends HookConsumerWidget {
         );
         if (fnResponse.status != 200) {
           throw Exception(
-              'Edge function returned ${fnResponse.status}: ${fnResponse.data}');
+            'Edge function returned ${fnResponse.status}: ${fnResponse.data}',
+          );
         }
         final newContactId = fnResponse.data?['contactId'] as String?;
         if (newContactId != null) {
@@ -472,12 +480,14 @@ class IosWalletCapturePage extends HookConsumerWidget {
       isLoadingDebugReport.value = true;
       try {
         await WalletCaptureDebugService.instance.clearReport();
-        debugReport.value =
-            await WalletCaptureDebugService.instance.getReport();
+        debugReport.value = await WalletCaptureDebugService.instance
+            .getReport();
       } catch (e) {
         if (context.mounted) {
           AppToast.error(
-              context, 'Failed to clear wallet capture debug log: $e');
+            context,
+            'Failed to clear wallet capture debug log: $e',
+          );
         }
       } finally {
         isLoadingDebugReport.value = false;
@@ -486,12 +496,14 @@ class IosWalletCapturePage extends HookConsumerWidget {
 
     if (isLoading.value) {
       return StatusBarOverlayRegion(
-          child: AdaptiveScaffold(
-              appBar: AdaptiveAppBar(title: context.l10n.applePayIntegration),
-              body: Container(
-                color: colorScheme.appBackground,
-                child: const AsyncDataSkeleton(rowCount: 6),
-              )));
+        child: AdaptiveScaffold(
+          appBar: AdaptiveAppBar(title: context.l10n.applePayIntegration),
+          body: Container(
+            color: colorScheme.appBackground,
+            child: const AsyncDataSkeleton(rowCount: 6),
+          ),
+        ),
+      );
     }
 
     final cardDecoration = BoxDecoration(
@@ -519,7 +531,8 @@ class IosWalletCapturePage extends HookConsumerWidget {
       'immanuel.hoehne@gmail.com',
       'yflim7020@gmail.com',
     ];
-    final shouldShowDebugSection = kDebugMode ||
+    final shouldShowDebugSection =
+        kDebugMode ||
         allowedDebugEmails.contains(authState.email.toLowerCase());
 
     Future<void> copyDebugReport() async {
@@ -533,18 +546,24 @@ class IosWalletCapturePage extends HookConsumerWidget {
         buffer.writeln('=== Configuration ===');
         buffer.writeln('Ready: ${debugSnapshot.isReady ? "Yes" : "No"}');
         buffer.writeln(
-            'Supabase config: ${debugSnapshot.hasSupabaseConfig ? "Present" : "Missing"}');
+          'Supabase config: ${debugSnapshot.hasSupabaseConfig ? "Present" : "Missing"}',
+        );
         buffer.writeln(
-            'Credentials: ${debugSnapshot.hasCredentials ? "Present" : "Missing"}');
+          'Credentials: ${debugSnapshot.hasCredentials ? "Present" : "Missing"}',
+        );
         buffer.writeln(
-            'Wallet capture: ${debugSnapshot.walletCaptureEnabled ? "Enabled" : "Disabled"}');
+          'Wallet capture: ${debugSnapshot.walletCaptureEnabled ? "Enabled" : "Disabled"}',
+        );
         buffer.writeln(
-            'Destination: ${debugSnapshot.walletScopeName} (${debugSnapshot.walletScopeId})');
+          'Destination: ${debugSnapshot.walletScopeName} (${debugSnapshot.walletScopeId})',
+        );
         buffer.writeln(
-            'Token state: ${debugSnapshot.isAccessTokenExpired ? "Expired" : "Usable"}');
+          'Token state: ${debugSnapshot.isAccessTokenExpired ? "Expired" : "Usable"}',
+        );
         if (debugSnapshot.expiresAt > 0) {
           buffer.writeln(
-              'Expires at: ${DateTime.fromMillisecondsSinceEpoch(debugSnapshot.expiresAt * 1000, isUtc: true).toIso8601String()}');
+            'Expires at: ${DateTime.fromMillisecondsSinceEpoch(debugSnapshot.expiresAt * 1000, isUtc: true).toIso8601String()}',
+          );
         }
         buffer.writeln('');
       }
@@ -576,9 +595,7 @@ class IosWalletCapturePage extends HookConsumerWidget {
 
     return StatusBarOverlayRegion(
       child: AdaptiveScaffold(
-        appBar: AdaptiveAppBar(
-          title: context.l10n.applePayIntegration,
-        ),
+        appBar: AdaptiveAppBar(title: context.l10n.applePayIntegration),
         body: Container(
           color: colorScheme.appBackground,
           child: SafeArea(
@@ -694,12 +711,14 @@ class IosWalletCapturePage extends HookConsumerWidget {
                               behavior: HitTestBehavior.opaque,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 14),
+                                  horizontal: 16,
+                                  vertical: 14,
+                                ),
                                 decoration: BoxDecoration(
                                   color: isDark
                                       ? colorScheme.surfaceContainer
                                       : colorScheme.surfaceContainerHighest
-                                          .withValues(alpha: 0.3),
+                                            .withValues(alpha: 0.3),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
                                     color: colorScheme.surfaceBorder,
@@ -751,12 +770,14 @@ class IosWalletCapturePage extends HookConsumerWidget {
                               behavior: HitTestBehavior.opaque,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 14),
+                                  horizontal: 16,
+                                  vertical: 14,
+                                ),
                                 decoration: BoxDecoration(
                                   color: isDark
                                       ? colorScheme.surfaceContainer
                                       : colorScheme.surfaceContainerHighest
-                                          .withValues(alpha: 0.3),
+                                            .withValues(alpha: 0.3),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
                                     color: colorScheme.surfaceBorder,
@@ -790,8 +811,8 @@ class IosWalletCapturePage extends HookConsumerWidget {
                                         height: 20,
                                         child:
                                             CircularProgressIndicator.adaptive(
-                                          strokeWidth: 2,
-                                        ),
+                                              strokeWidth: 2,
+                                            ),
                                       )
                                     else if (hasWalletOptions)
                                       Icon(
@@ -852,7 +873,8 @@ class IosWalletCapturePage extends HookConsumerWidget {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    context.l10n
+                                    context
+                                        .l10n
                                         .yourTransactionsAreAddedAutomatically,
                                     style: TextStyle(
                                       fontSize: 14,
@@ -879,15 +901,19 @@ class IosWalletCapturePage extends HookConsumerWidget {
                               decoration: BoxDecoration(
                                 color: isDark
                                     ? colorScheme.warning.withValues(alpha: 0.1)
-                                    : colorScheme.warning
-                                        .withValues(alpha: 0.05),
+                                    : colorScheme.warning.withValues(
+                                        alpha: 0.05,
+                                      ),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Icon(Icons.info_outline_rounded,
-                                      color: colorScheme.warning, size: 18),
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    color: colorScheme.warning,
+                                    size: 18,
+                                  ),
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(
@@ -896,13 +922,14 @@ class IosWalletCapturePage extends HookConsumerWidget {
                                       children: [
                                         Text(
                                           context
-                                              .l10n.enableNotificationsSummary,
+                                              .l10n
+                                              .enableNotificationsSummary,
                                           style: TextStyle(
                                             fontSize: 13,
                                             color: isDark
                                                 ? colorScheme.foreground
                                                 : colorScheme.foreground
-                                                    .withValues(alpha: 0.8),
+                                                      .withValues(alpha: 0.8),
                                             height: 1.3,
                                           ),
                                         ),
@@ -932,9 +959,9 @@ class IosWalletCapturePage extends HookConsumerWidget {
                               minHeight: 52,
                               maxHeight:
                                   MediaQuery.textScalerOf(context).scale(16) >
-                                          20
-                                      ? double.infinity
-                                      : 52,
+                                      20
+                                  ? double.infinity
+                                  : 52,
                             ),
                             child: PrimaryAdaptiveButton(
                               onPressed: showSetupSheet,
@@ -1042,7 +1069,8 @@ class IosWalletCapturePage extends HookConsumerWidget {
                                   onPressed: isSyncing.value
                                       ? null
                                       : () => syncCredentials(
-                                          showSuccessToast: false),
+                                          showSuccessToast: false,
+                                        ),
                                   child: Text(
                                     isSyncing.value
                                         ? 'Syncing…'
@@ -1053,7 +1081,8 @@ class IosWalletCapturePage extends HookConsumerWidget {
                               SizedBox(
                                 width: 160,
                                 child: PrimaryAdaptiveButton(
-                                  onPressed: (isLoadingDebugReport.value ||
+                                  onPressed:
+                                      (isLoadingDebugReport.value ||
                                           debugReport.value == null)
                                       ? null
                                       : () => copyDebugReport(),
@@ -1145,7 +1174,8 @@ class IosWalletCapturePage extends HookConsumerWidget {
                                     decoration: BoxDecoration(
                                       color: colorScheme.surfaceContainerHighest
                                           .withValues(
-                                              alpha: isDark ? 0.35 : 0.5),
+                                            alpha: isDark ? 0.35 : 0.5,
+                                          ),
                                       borderRadius: BorderRadius.circular(12),
                                       border: Border.all(
                                         color: colorScheme.surfaceBorder,
@@ -1175,8 +1205,10 @@ class IosWalletCapturePage extends HookConsumerWidget {
                                           const SizedBox(height: 6),
                                           Text(
                                             entry.details.entries
-                                                .map((detail) =>
-                                                    '${detail.key}: ${detail.value}')
+                                                .map(
+                                                  (detail) =>
+                                                      '${detail.key}: ${detail.value}',
+                                                )
                                                 .join('\n'),
                                             style: TextStyle(
                                               fontSize: 12,
@@ -1206,10 +1238,7 @@ class IosWalletCapturePage extends HookConsumerWidget {
 }
 
 class _DebugStatusRow extends StatelessWidget {
-  const _DebugStatusRow({
-    required this.label,
-    required this.value,
-  });
+  const _DebugStatusRow({required this.label, required this.value});
 
   final String label;
   final String value;

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:moneko/core/services/notification_permission_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -62,14 +62,16 @@ class MethodChannelAiExecutionBridge extends AiExecutionBridge {
 
   Future<List<Map<String, dynamic>>> _pendingRecords(String method) async {
     if (kIsWeb ||
-        ![TargetPlatform.android, TargetPlatform.iOS]
-            .contains(defaultTargetPlatform)) {
+        ![
+          TargetPlatform.android,
+          TargetPlatform.iOS,
+        ].contains(defaultTargetPlatform)) {
       return [];
     }
     try {
       final rows = await _channel.invokeListMethod<dynamic>(method);
       return [
-        for (final row in rows ?? []) Map<String, dynamic>.from(row as Map)
+        for (final row in rows ?? []) Map<String, dynamic>.from(row as Map),
       ];
     } on MissingPluginException {
       return [];
@@ -86,8 +88,10 @@ class MethodChannelAiExecutionBridge extends AiExecutionBridge {
   @override
   Future<bool> start(Map<String, dynamic> payload) async {
     if (kIsWeb ||
-        ![TargetPlatform.android, TargetPlatform.iOS]
-            .contains(defaultTargetPlatform)) {
+        ![
+          TargetPlatform.android,
+          TargetPlatform.iOS,
+        ].contains(defaultTargetPlatform)) {
       return false;
     }
     try {
@@ -106,11 +110,12 @@ class MethodChannelAiExecutionBridge extends AiExecutionBridge {
   /// Later denials are respected; Settings remains the place to change them.
   /// Completes before `start` so iOS is active when the Live Activity starts.
   Future<void> _requestNotificationPermissionOnce() async {
-    if (!(await Permission.notification.status).isDenied) return;
+    if (!(await NotificationPermissionService.instance.status()).isDenied)
+      return;
     final preferences = await SharedPreferences.getInstance();
     if (preferences.getBool(_permissionRequestedKey) == true) return;
+    await NotificationPermissionService.instance.request();
     await preferences.setBool(_permissionRequestedKey, true);
-    await Permission.notification.request();
   }
 
   @override
@@ -122,8 +127,10 @@ class MethodChannelAiExecutionBridge extends AiExecutionBridge {
   @override
   Future<void> clear() async {
     if (kIsWeb ||
-        ![TargetPlatform.android, TargetPlatform.iOS]
-            .contains(defaultTargetPlatform)) {
+        ![
+          TargetPlatform.android,
+          TargetPlatform.iOS,
+        ].contains(defaultTargetPlatform)) {
       return;
     }
     try {
@@ -142,8 +149,12 @@ class MethodChannelAiExecutionBridge extends AiExecutionBridge {
 }
 
 class AiExecutionLease {
-  AiExecutionLease(this.id, this.messages,
-      {required this.captureId, required this.userId});
+  AiExecutionLease(
+    this.id,
+    this.messages, {
+    required this.captureId,
+    required this.userId,
+  });
   final String id;
   final String captureId;
   final String userId;
@@ -164,10 +175,9 @@ class AiExecutionLease {
   }
 
   Future<T> untilInterrupted<T>(Future<T> operation) => Future.any([
-        operation,
-        _interruption.future
-            .then<T>((_) => throw const AiExecutionInterrupted()),
-      ]);
+    operation,
+    _interruption.future.then<T>((_) => throw const AiExecutionInterrupted()),
+  ]);
 }
 
 class AiExecutionInterrupted implements Exception {
@@ -209,16 +219,19 @@ class AiBackgroundExecution {
     _deferredPresentation.clear();
   }
 
-  Future<AiExecutionLease> start(String captureId,
-      {required Map<String, String> messages,
-      String userId = '',
-      AiExecutionOutcome? initialOutcome,
-      Future<void> Function(String id)? beforeStart}) async {
+  Future<AiExecutionLease> start(
+    String captureId, {
+    required Map<String, String> messages,
+    String userId = '',
+    AiExecutionOutcome? initialOutcome,
+    Future<void> Function(String id)? beforeStart,
+  }) async {
     final lease = AiExecutionLease(
-        '$captureId:${DateTime.now().microsecondsSinceEpoch}:${++_attempt}',
-        Map.unmodifiable(messages),
-        captureId: captureId,
-        userId: userId);
+      '$captureId:${DateTime.now().microsecondsSinceEpoch}:${++_attempt}',
+      Map.unmodifiable(messages),
+      captureId: captureId,
+      userId: userId,
+    );
     if (_disposed) {
       lease._ended = true;
       return lease;
@@ -229,8 +242,9 @@ class AiBackgroundExecution {
     _attention = null;
     _notice = null;
     if (previous != null) {
-      await _send(() =>
-          _bridge.finish({..._payload(previous), 'outcome': 'cancelled'}));
+      await _send(
+        () => _bridge.finish({..._payload(previous), 'outcome': 'cancelled'}),
+      );
     }
     if (_disposed || _active != lease) {
       lease._ended = true;
@@ -248,7 +262,7 @@ class AiBackgroundExecution {
     try {
       final granted = await _bridge.start({
         ..._payload(lease),
-        if (initialOutcome != null) 'outcome': initialOutcome.name
+        if (initialOutcome != null) 'outcome': initialOutcome.name,
       });
       lease._granted = initialOutcome == null && granted;
     } catch (_) {
@@ -257,18 +271,19 @@ class AiBackgroundExecution {
     if (_disposed || _active != lease) {
       lease._ended = true;
       await _send(
-          () => _bridge.finish({..._payload(lease), 'outcome': 'cancelled'}));
+        () => _bridge.finish({..._payload(lease), 'outcome': 'cancelled'}),
+      );
     }
     return lease;
   }
 
   Map<String, dynamic> _payload(AiExecutionLease lease) => {
-        'id': lease.id,
-        'captureId': lease.captureId,
-        'userId': lease.userId,
-        'messages': lease.messages,
-        'background': !_presentationAllowed,
-      };
+    'id': lease.id,
+    'captureId': lease.captureId,
+    'userId': lease.userId,
+    'messages': lease.messages,
+    'background': !_presentationAllowed,
+  };
 
   Future<void> update(AiExecutionLease lease, String stage) async {
     if (_disposed || _active != lease || lease._ended) return;
@@ -299,19 +314,23 @@ class AiBackgroundExecution {
   }
 
   Future<void> finish(
-      AiExecutionLease lease, AiExecutionOutcome outcome) async {
+    AiExecutionLease lease,
+    AiExecutionOutcome outcome,
+  ) async {
     if (_disposed || _active != lease) return;
     if (lease.isCancelled) outcome = AiExecutionOutcome.cancelled;
     lease._ended = true;
     _active = null;
     _notice = outcome == AiExecutionOutcome.cancelled ? null : lease;
-    _attention = outcome == AiExecutionOutcome.needsInput ||
+    _attention =
+        outcome == AiExecutionOutcome.needsInput ||
             outcome == AiExecutionOutcome.error ||
             outcome == AiExecutionOutcome.paused
         ? lease
         : null;
     await _send(
-        () => _bridge.finish({..._payload(lease), 'outcome': outcome.name}));
+      () => _bridge.finish({..._payload(lease), 'outcome': outcome.name}),
+    );
   }
 
   /// [clearOrphans] also removes native presentation that this process does
@@ -328,7 +347,8 @@ class AiBackgroundExecution {
     }
     lease._interrupt();
     await _send(
-        () => _bridge.finish({..._payload(lease), 'outcome': 'cancelled'}));
+      () => _bridge.finish({..._payload(lease), 'outcome': 'cancelled'}),
+    );
   }
 
   Future<void> _send(Future<void> Function() operation) async {
@@ -348,16 +368,18 @@ class AiBackgroundExecution {
   }
 }
 
-final aiExecutionBridgeProvider =
-    Provider<AiExecutionBridge>((ref) => MethodChannelAiExecutionBridge());
+final aiExecutionBridgeProvider = Provider<AiExecutionBridge>(
+  (ref) => MethodChannelAiExecutionBridge(),
+);
 
 /// Native expiration may run just before suspension. Recover its durable marker
 /// before foreground resume can reinterpret that interruption as an auto-retry.
 Future<void> reconcileAiInputFailures(ProviderContainer container) async {
   final bridge = container.read(aiExecutionBridgeProvider);
   for (final failure in await bridge.pendingFailures()) {
-    final repository =
-        await container.read(aiInputCaptureRepositoryProvider.future);
+    final repository = await container.read(
+      aiInputCaptureRepositoryProvider.future,
+    );
     final captures = await repository.pending(failure['userId'] as String);
     for (final capture in captures) {
       if (capture.id != failure['captureId'] ||
@@ -373,18 +395,23 @@ Future<void> reconcileAiInputFailures(ProviderContainer container) async {
 }
 
 final aiBackgroundExecutionProvider = Provider<AiBackgroundExecution>((ref) {
-  final owner = AiBackgroundExecution(ref.read(aiExecutionBridgeProvider),
-      onStopped: () => ref.read(aiInputCancellationProvider).reconcile());
+  final owner = AiBackgroundExecution(
+    ref.read(aiExecutionBridgeProvider),
+    onStopped: () => ref.read(aiInputCancellationProvider).reconcile(),
+  );
   void publishVisibility() {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    unawaited(owner.setPresentationAllowed(
-      (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
-          !ref.read(appLockControllerProvider).shouldBlockApp,
-    ));
+    unawaited(
+      owner.setPresentationAllowed(
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+            !ref.read(appLockControllerProvider).shouldBlockApp,
+      ),
+    );
   }
 
-  final lifecycle =
-      AppLifecycleListener(onStateChange: (_) => publishVisibility());
+  final lifecycle = AppLifecycleListener(
+    onStateChange: (_) => publishVisibility(),
+  );
   ref.listen(appLockControllerProvider, (previous, next) {
     publishVisibility();
     if (previous?.shouldBlockApp == true && !next.shouldBlockApp) {
@@ -396,8 +423,7 @@ final aiBackgroundExecutionProvider = Provider<AiBackgroundExecution>((ref) {
     // Session restoration (empty -> actor) keeps a previous process's attention
     // presentation for the same user; a real actor change removes it.
     if (previous?.uid != next.uid) {
-      unawaited(owner.revoke(
-          clearOrphans: previous?.uid.isNotEmpty == true));
+      unawaited(owner.revoke(clearOrphans: previous?.uid.isNotEmpty == true));
     }
   });
   ref.listen(aiProcessingConsentProvider, (_, next) {
@@ -412,23 +438,23 @@ final aiBackgroundExecutionProvider = Provider<AiBackgroundExecution>((ref) {
 });
 
 Map<String, String> aiExecutionMessages(AppLocalizations l10n) => {
-      'title': l10n.appTitle,
-      'analyzing': l10n.analyzingExpense,
-      'saving': l10n.aiProgressFinishingUp,
-      'needsInput': l10n.aiBackgroundNeedsInput,
-      'queued': l10n.aiBackgroundQueued,
-      'paused': l10n.aiBackgroundPaused,
-      'review': l10n.aiBackgroundReview,
-      'channel': l10n.aiBackgroundChannel,
-      'attentionChannel': l10n.aiBackgroundAttentionChannel,
-      'stop': l10n.aiBackgroundStop,
-      'cancel': l10n.cancel,
-      'loadingTitle': l10n.aiBackgroundLoadingTitle,
-      'successTitle': l10n.aiBackgroundSuccessTitle,
-      'errorTitle': l10n.aiBackgroundErrorTitle,
-      'confirmationTitle': l10n.aiBackgroundConfirmationTitle,
-      'error': l10n.aiBackgroundError,
-    };
+  'title': l10n.appTitle,
+  'analyzing': l10n.analyzingExpense,
+  'saving': l10n.aiProgressFinishingUp,
+  'needsInput': l10n.aiBackgroundNeedsInput,
+  'queued': l10n.aiBackgroundQueued,
+  'paused': l10n.aiBackgroundPaused,
+  'review': l10n.aiBackgroundReview,
+  'channel': l10n.aiBackgroundChannel,
+  'attentionChannel': l10n.aiBackgroundAttentionChannel,
+  'stop': l10n.aiBackgroundStop,
+  'cancel': l10n.cancel,
+  'loadingTitle': l10n.aiBackgroundLoadingTitle,
+  'successTitle': l10n.aiBackgroundSuccessTitle,
+  'errorTitle': l10n.aiBackgroundErrorTitle,
+  'confirmationTitle': l10n.aiBackgroundConfirmationTitle,
+  'error': l10n.aiBackgroundError,
+};
 
 // English catalog fallbacks until the normal translation export generates members.
 extension AiBackgroundLocalizations on AppLocalizations {

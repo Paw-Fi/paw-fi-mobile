@@ -11407,4 +11407,150 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get pocketConversionEstimated => 'รวมยอดที่แปลงสกุลเงินโดยประมาณ';
+
+  @override
+  String get reportIssue => '';
+
+  @override
+  String get issueReportSending => '';
+
+  @override
+  String get issueReportSent => '';
+
+  @override
+  String get issueReportFailed => '';
+
+  @override
+  String get pocketSaveRejectedNotActive => 'ยังไม่ได้บันทึก: ขณะนี้ยังไม่สามารถใช้ฟีเจอร์งบประมาณในพื้นที่นี้ได้';
+
+  @override
+  String get pocketSaveRejectedUpgrade => 'ยังไม่ได้บันทึก: สมาชิกทุกคนในพื้นที่นี้ต้องใช้ Moneko เวอร์ชันล่าสุด';
+
+  @override
+  String get pocketSaveRejectedNotFound => 'ยังไม่ได้บันทึก: งบประมาณนี้ไม่ครอบคลุมวันที่ของรายจ่าย';
+
+  @override
+  String get pocketSaveRejectedIneligible => 'ยังไม่ได้บันทึก: ไม่สามารถเพิ่มรายการนี้ในงบประมาณได้';
+
+  @override
+  String get pocketSaveRejectedGeneric => 'ยังไม่ได้บันทึก: เพิ่มรายจ่ายในงบประมาณไม่สำเร็จ';
+
+  @override
+  String get aiPocketOptional => 'งบประมาณ (ไม่บังคับ)';
+
+  @override
+  String get aiPocketNone => 'ไม่เลือกงบประมาณ';
+
+  @override
+  String aiDestinationConflictWallet(Object requested, Object selected) {
+    return 'คุณเลือก $selected แต่ข้อมูลที่ป้อนระบุ $requested ต้องการใช้กระเป๋าเงินไหน';
+  }
+
+  @override
+  String aiDestinationConflictCurrency(Object currency, Object wallet) {
+    return '$wallet ไม่รองรับสกุลเงิน $currency ต้องการบันทึกโดยไม่เลือกกระเป๋าเงินไหม';
+  }
+
+  @override
+  String get aiDestinationConflictUnavailable => 'กระเป๋าเงินที่เลือกไม่สามารถใช้งานได้แล้ว ต้องการบันทึกโดยไม่เลือกกระเป๋าเงินไหม';
+
+  @override
+  String get aiSaveWithoutWallet => 'บันทึกโดยไม่เลือกกระเป๋าเงิน';
+
+  @override
+  String get aiNoPockets => 'ยังไม่มีงบประมาณ';
+
+  @override
+  String aiPocketChipSemantics(Object pocket) {
+    return 'งบประมาณ: $pocket';
+  }
+
+  @override
+  String get transactionPocketLabel => 'งบประมาณ';
+
+  @override
+  String get pocketAutoAddOtherCurrencies => 'เพิ่มรายจ่ายสกุลเงินอื่นโดยอัตโนมัติ';
+
+  @override
+  String pocketAutoAddOtherCurrenciesHint(Object currency) {
+    return 'รายจ่ายสกุลเงินอื่นที่ตรงกับหมวดหมู่ที่เลือกจะถูกเพิ่มโดยอัตโนมัติ และแปลงเป็น $currency ตามอัตราแลกเปลี่ยนของวันที่ใช้จ่ายแต่ละรายการ ส่วนรายจ่ายที่คุณเพิ่มในงบประมาณเองจะนับรวมไม่ว่าจะเป็นสกุลเงินใด';
+  }
+
+  @override
+  String get pocketExplicitOnlyHint => 'นับรวมเฉพาะในงบประมาณที่คุณเลือกที่นี่';
+
+  @override
+  String get pocketTrackAutomatically => 'ติดตามอัตโนมัติ';
+
+  @override
+  String get pocketSaveReviewTitle => 'ยังไม่ได้บันทึก';
+
+  @override
+  String get pocketSaveReviewNotActive => 'ขณะนี้ยังเพิ่มรายจ่ายในงบประมาณของพื้นที่นี้ไม่ได้ บันทึกรายจ่ายโดยไม่เลือกงบประมาณ หรือลองอีกครั้งภายหลัง';
+
+  @override
+  String get pocketSaveReviewUpgrade => 'สมาชิกทุกคนในพื้นที่นี้ต้องใช้ Moneko เวอร์ชันล่าสุดจึงจะเพิ่มรายจ่ายในงบประมาณได้ บันทึกโดยไม่เลือกงบประมาณ หรือลองอีกครั้งในภายหลัง';
+
+  @override
+  String get pocketSaveReviewNotFound => 'งบประมาณนี้ไม่ครอบคลุมวันที่ของรายจ่าย เปลี่ยนวันที่หรือเลือกงบประมาณอื่น แล้วบันทึก';
+
+  @override
+  String get pocketSaveReviewIneligible => 'ไม่สามารถเพิ่มรายการนี้ในงบประมาณได้ บันทึกโดยไม่เลือกงบประมาณ';
+
+  @override
+  String get pocketSaveReviewGeneric => 'เพิ่มรายจ่ายในงบประมาณไม่สำเร็จ เลือกงบประมาณอื่นหรือบันทึกโดยไม่เลือกงบประมาณ';
+
+  @override
+  String get pocketSaveReviewFix => 'แก้ไข';
+
+  @override
+  String get pocketSaveReviewDiscard => 'ทิ้งรายการ';
+
+  @override
+  String get pocketSaveReviewStale => 'รายจ่ายนี้ได้รับการแก้ไขแล้ว เปิดรายการอีกครั้งเพื่อตรวจสอบ';
+
+  @override
+  String get showInvitationQr => 'แสดงคิวอาร์โค้ด';
+
+  @override
+  String get invitationQrCode => 'คิวอาร์โค้ดสำหรับคำเชิญ';
+
+  @override
+  String get invitationQrScanHint => 'ใช้กล้องสแกนเพื่อเปิดคำเชิญ';
+
+  @override
+  String get shareInvitationQr => 'แชร์รูปคิวอาร์โค้ด';
+
+  @override
+  String get downloadInvitationQr => 'ดาวน์โหลดรูปคิวอาร์โค้ด';
+
+  @override
+  String get invitationQrSaved => 'บันทึกรูปคิวอาร์โค้ดแล้ว';
+
+  @override
+  String get invitationQrExportFailed => 'ส่งออกรูปคิวอาร์โค้ดไม่สำเร็จ ลองอีกครั้ง';
+
+  @override
+  String get importCheckingDuplicates => 'กำลังตรวจสอบรายการซ้ำ…';
+
+  @override
+  String get settlementPrivateTransaction => 'ธุรกรรมส่วนตัว';
+
+  @override
+  String get transactionEditKeptNewer => 'รายการนี้ได้รับการแก้ไขจากที่อื่น การเปลี่ยนแปลงบางส่วนของคุณจึงไม่ได้ถูกนำไปใช้';
+
+  @override
+  String get walletChangeNotSaved => 'บันทึกการเปลี่ยนแปลงกระเป๋าเงินไม่สำเร็จ จึงคืนค่าเดิมให้แล้ว';
+
+  @override
+  String get transferChangeNotSaved => 'บันทึกการเปลี่ยนแปลงรายการโอนเงินไม่สำเร็จ จึงคืนค่าเดิมให้แล้ว';
+
+  @override
+  String get pocketsAiNeedsSpendingHistory => 'ขอข้อมูลรายจ่ายหรือธุรกรรมประจำอีกเล็กน้อย เพื่อแนะนำงบประมาณชุดแรกให้คุณ';
+
+  @override
+  String get pocketsAiTooManyPockets => 'AI วางแผนได้สำหรับงบประมาณจำนวนจำกัด ลองรวมหรือลบงบประมาณบางรายการ แล้วลองอีกครั้ง';
+
+  @override
+  String get bankRefreshNeedsReconnect => 'เชื่อมต่อธนาคารนี้อีกครั้งเพื่อให้ Moneko ซิงค์ข้อมูลต่อได้';
 }

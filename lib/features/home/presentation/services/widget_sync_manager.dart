@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -117,35 +118,88 @@ class WidgetSyncManager extends HookConsumerWidget {
     final catalogReady =
         canPublishShortcutCatalog(householdsAsync, wallets.values);
     final catalogSignature = wallets.entries
-        .expand((entry) => (entry.value.valueOrNull ?? const <WalletEntity>[])
-            .map((wallet) =>
-                '${entry.key}:${wallet.id}:${wallet.name}:${wallet.currency}'))
+        .expand(
+          (entry) => (entry.value.valueOrNull ?? const <WalletEntity>[]).map(
+            (wallet) =>
+                '${entry.key}:${wallet.id}:${wallet.name}:${wallet.currency}',
+          ),
+        )
         .join('|');
-    useEffect(() {
-      if (!catalogReady || households == null || user.uid.isEmpty) return null;
-      unawaited(WidgetService().saveConfigurationOptions(
-        userId: user.uid,
-        households: [
-          {'id': 'personal', 'name': 'Personal', 'isPortfolio': false},
-          ...households.map((item) => {
-                'id': item.id,
-                'name': item.name,
-                'isPortfolio': item.isPortfolio
-              }),
-        ],
-        wallets: wallets.entries
-            .expand((entry) =>
-                (entry.value.valueOrNull ?? const <WalletEntity>[])
-                    .map((wallet) => {
+    final catalogResume = useState(0);
+    useOnAppLifecycleStateChange((_, current) {
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.iOS &&
+          current == AppLifecycleState.resumed) {
+        catalogResume.value++;
+      }
+    });
+    useEffect(
+      () {
+        if (!catalogReady || households == null || user.uid.isEmpty) {
+          return null;
+        }
+        var active = true;
+        Timer? retry;
+        final service = WidgetService();
+        Future<bool> publish({bool recover = false}) {
+          return service.saveConfigurationOptions(
+            userId: user.uid,
+            households: [
+              {'id': 'personal', 'name': 'Personal', 'isPortfolio': false},
+              ...households.map(
+                (item) => {
+                  'id': item.id,
+                  'name': item.name,
+                  'isPortfolio': item.isPortfolio,
+                },
+              ),
+            ],
+            wallets: wallets.entries
+                .expand(
+                  (entry) =>
+                      (entry.value.valueOrNull ?? const <WalletEntity>[]).map(
+                        (wallet) => {
                           'id': wallet.id,
                           'name': wallet.name,
                           'spaceId': entry.key,
                           'currency': wallet.currency.trim().toUpperCase(),
-                        }))
-            .toList(growable: false),
-      ));
-      return null;
-    }, [user.uid, catalogReady, catalogSignature, households]);
+                        },
+                      ),
+                )
+                .toList(growable: false),
+            isCurrent: () => active && ref.read(authProvider).uid == user.uid,
+            recoverShortcutIndex: recover,
+          );
+        }
+
+        unawaited(() async {
+          final published = await publish();
+          if (active &&
+              !kIsWeb &&
+              defaultTargetPlatform == TargetPlatform.iOS) {
+            retry = Timer(Duration(seconds: published ? 30 : 3), () async {
+              final recovered = await publish(recover: published);
+              if (active && !published && recovered) {
+                retry = Timer(const Duration(seconds: 30), () {
+                  unawaited(publish(recover: true));
+                });
+              }
+            });
+          }
+        }());
+        return () {
+          active = false;
+          retry?.cancel();
+        };
+      },
+      [
+        user.uid,
+        catalogReady,
+        catalogSignature,
+        households,
+        catalogResume.value,
+      ],
+    );
 
     final financialDay = ref.watch(financialMonthStartDayStateProvider);
     final currency = normalizeWidgetSyncCurrency(

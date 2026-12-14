@@ -119,119 +119,51 @@ private func normalizeSiriCurrencyCode(_ rawValue: String?) -> String? {
   return normalized
 }
 
-@available(iOS 16.0, watchOS 9.0, *)
-private func normalizeSiriPeriodLabel(_ rawValue: String?) -> String {
-  let normalized = (rawValue ?? "")
-    .trimmingCharacters(in: .whitespacesAndNewlines)
-    .lowercased()
-
-  switch normalized {
-  case "today":
-    return "today"
-  case "this week", "weekly", "week":
-    return "this week"
-  case "last month":
-    return "last month"
-  default:
-    return "this month"
-  }
-}
-
-@available(iOS 16.0, watchOS 9.0, *)
-private func siriPeriodMonth(from rawValue: String?) -> String {
-  let now = Date()
-  let calendar = Calendar(identifier: .gregorian)
-  let normalized = normalizeSiriPeriodLabel(rawValue)
-  let targetDate: Date
-  if normalized == "last month",
-     let previousMonth = calendar.date(byAdding: .month, value: -1, to: now) {
-    targetDate = previousMonth
-  } else {
-    targetDate = now
-  }
-
-  let components = calendar.dateComponents([.year, .month], from: targetDate)
-  let year = components.year ?? 1970
-  let month = components.month ?? 1
-  return String(format: "%04d-%02d", year, month)
-}
-
-@available(iOS 16.0, watchOS 9.0, *)
-private func siriDateRange(for rawValue: String?) -> (startDate: String, endDate: String) {
-  let normalized = normalizeSiriPeriodLabel(rawValue)
-  let calendar = Calendar.current
-  let now = Date()
-  let formatter = DateFormatter()
-  formatter.locale = Locale(identifier: "en_US_POSIX")
-  formatter.timeZone = .current
-  formatter.dateFormat = "yyyy-MM-dd"
-
-  let endDate = calendar.startOfDay(for: now)
-  let startDate: Date
-
-  switch normalized {
-  case "today":
-    startDate = endDate
-  case "this week":
-    let weekday = calendar.component(.weekday, from: endDate)
-    let offset = weekday == 1 ? 6 : weekday - 2
-    startDate = calendar.date(byAdding: .day, value: -offset, to: endDate) ?? endDate
-  case "last month":
-    let components = calendar.dateComponents([.year, .month], from: endDate)
-    let thisMonthStart = calendar.date(from: DateComponents(year: components.year, month: components.month, day: 1)) ?? endDate
-    let previousMonthStart = calendar.date(byAdding: .month, value: -1, to: thisMonthStart) ?? thisMonthStart
-    let previousMonthEnd = calendar.date(byAdding: .day, value: -1, to: thisMonthStart) ?? endDate
-    return (
-      formatter.string(from: previousMonthStart),
-      formatter.string(from: previousMonthEnd)
-    )
-  default:
-    let components = calendar.dateComponents([.year, .month], from: endDate)
-    startDate = calendar.date(from: DateComponents(year: components.year, month: components.month, day: 1)) ?? endDate
-  }
-
-  return (
-    formatter.string(from: startDate),
-    formatter.string(from: endDate)
-  )
-}
-
-@available(iOS 16.0, watchOS 9.0, *)
-private func resolveSiriScope(_ rawValue: String?) -> SiriShortcutScopeResolution {
-  let fallback = SiriShortcutScopeResolution(householdId: nil, isPortfolio: false)
-  guard let rawValue else { return fallback }
-  let normalized = normalizeScopeLookupValue(rawValue)
-  let strippedNormalized = normalizeScopeLookupValue(rawValue, stripTrailingKeywords: true)
-  if normalized.isEmpty || normalized == "personal" {
-    return fallback
-  }
-
-  var strippedMatches: [SiriShortcutScopeResolution] = []
-
-  for space in loadStoredSpaces() {
-    if space.isPersonal {
-      continue
+enum SiriFinancialAssistant {
+  static func resolve(
+    body original: [String: Any],
+    send: ([String: Any]) async throws -> [String: Any],
+    confirm: ((String) async throws -> Void)? = nil,
+    clarify: (String, String) async throws -> String
+  ) async throws -> [String: Any] {
+    var body = original
+    var answers: [[String: String]] = []
+    for _ in 0...4 {
+      let payload = try await send(body)
+      guard payload["resolutionVersion"] as? Int == 1 else {
+        throw SiriShortcutIntentError.requestFailed
+      }
+      if payload["status"] as? String == "complete" { return payload }
+      guard body["budgetConfirmation"] == nil else {
+        throw SiriShortcutIntentError.requestFailed
+      }
+      if payload["status"] as? String == "needs_confirmation",
+         let confirm, let question = payload["question"] as? String,
+         !question.isEmpty, let token = payload["budgetConfirmation"] as? String,
+         !token.isEmpty {
+        try await confirm(question)
+        body = [
+          "action": original["action"] as? String ?? "",
+          "resolutionVersion": 1,
+          "budgetConfirmation": token,
+        ]
+        continue
+      }
+      guard payload["status"] as? String == "needs_clarification",
+            let field = payload["field"] as? String, ["scope", "period"].contains(field),
+            let question = payload["question"] as? String,
+            !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            question.utf16.count <= 1200, answers.count < 3 else {
+        throw SiriShortcutIntentError.requestFailed
+      }
+      let answer = try await clarify(field, question)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !answer.isEmpty, answer.utf16.count <= 600 else { throw SiriShortcutIntentError.invalidInput }
+      answers.append(["field": field, "question": question, "answer": answer])
+      body["answers"] = answers
     }
-    let exactResolution = SiriShortcutScopeResolution(
-      householdId: space.id,
-      isPortfolio: space.isPortfolio
-    )
-    let normalizedId = normalizeScopeLookupValue(space.id)
-    let normalizedName = normalizeScopeLookupValue(space.name)
-    if normalized == normalizedId || normalized == normalizedName {
-      return exactResolution
-    }
-    if strippedNormalized != normalized &&
-      (strippedNormalized == normalizedId || strippedNormalized == normalizedName) {
-      strippedMatches.append(exactResolution)
-    }
+    throw SiriShortcutIntentError.requestFailed
   }
-
-  if strippedMatches.count == 1 {
-    return strippedMatches[0]
-  }
-
-  return fallback
 }
 
 struct SiriPreparedTransaction {
@@ -625,83 +557,106 @@ private func performSiriAssistantAction(
   scopeName: String?,
   currencyCode: String?,
   amount: Double? = nil,
-  periodName: String? = nil
+  periodName: String? = nil,
+  confirm: ((String) async throws -> Void)? = nil,
+  clarify: (String, String) async throws -> String
 ) async throws -> SiriAssistantResultPayload {
-  guard var context = SiriShortcutAuthContext.load() else {
+  let defaults = UserDefaults(suiteName: SiriShortcutKeys.appGroupId)
+  let generation = defaults?.string(forKey: SiriShortcutKeys.authContextGeneration)
+  guard let context = SiriShortcutAuthContext.load() else {
     throw SiriShortcutIntentError.notConfigured
   }
 
-  if context.isAccessTokenExpired {
-    throw SiriShortcutIntentError.missingSession
+  func currentSession() throws -> SiriShortcutAuthContext {
+    guard let current = SiriShortcutAuthContext.load(logFailure: false),
+          current.userId == context.userId,
+          defaults?.string(forKey: SiriShortcutKeys.authContextGeneration) == generation else {
+      throw SiriShortcutIntentError.notConfigured
+    }
+    return current
   }
 
-  guard let url = URL(string: "\(context.supabaseUrl)/functions/v1/siri-assistant") else {
-    throw SiriShortcutIntentError.notConfigured
-  }
-
-  var request = URLRequest(url: url)
-  request.httpMethod = "POST"
-  request.timeoutInterval = 20
-  request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-  request.setValue("Bearer \(context.accessToken)", forHTTPHeaderField: "Authorization")
-  request.setValue(context.supabaseAnonKey, forHTTPHeaderField: "apikey")
-
-  let scope = resolveSiriScope(scopeName)
-  let normalizedPeriod = normalizeSiriPeriodLabel(periodName)
-
+  // Distinct action names fail closed against an older backend: in particular,
+  // an old server cannot ignore raw fields and write a Personal/current budget.
   var body: [String: Any] = [
-    "action": action,
-    "periodLabel": normalizedPeriod,
-    "periodMonth": siriPeriodMonth(from: periodName)
+    "action": "v2.\(action)",
+    "resolutionVersion": 1,
+    "referenceInstant": ISO8601DateFormatter().string(from: Date()),
+    "deviceTimeZone": TimeZone.current.identifier,
   ]
-  if action.hasPrefix("spend.") {
-    let range = siriDateRange(for: periodName)
-    body["startDate"] = range.startDate
-    body["endDate"] = range.endDate
-  }
-  if let normalizedCurrency = normalizeSiriCurrencyCode(currencyCode) {
-    body["currency"] = normalizedCurrency
-  }
-  if let amount {
-    body["amount"] = amount
-  }
-  if let householdId = scope.householdId {
-    body["householdId"] = householdId
-    body["isPortfolio"] = scope.isPortfolio
-  }
-
-  request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-  let data: Data
-  let response: URLResponse
-  do {
-    (data, response) = try await URLSession.shared.data(for: request)
-  } catch {
-    throw SiriShortcutIntentError.networkFailure
-  }
-
-  guard let httpResponse = response as? HTTPURLResponse else {
-    throw SiriShortcutIntentError.networkFailure
-  }
-
-  if httpResponse.statusCode == 401 {
-    throw SiriShortcutIntentError.missingSession
-  }
-  // siri-assistant answers 403 only for a Space the user cannot read.
-  if httpResponse.statusCode == 403 {
-    throw SiriShortcutIntentError.spaceUnavailable
-  }
-
-  guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-    throw SiriShortcutIntentError.requestFailed
-  }
-
-  guard (200...299).contains(httpResponse.statusCode),
-        (json["success"] as? Bool) != false else {
-    throw SiriShortcutIntentError.requestFailed
-  }
-
-  let dataObject = (json["data"] as? [String: Any]) ?? json
+  if let value = periodName, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["periodText"] = value }
+  if let value = scopeName, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["scopeText"] = value }
+  if let value = currencyCode, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["currency"] = value }
+  if let amount { body["amount"] = amount }
+  var rejectedAccessToken: String?
+  var refreshedSession: SiriShortcutAuthContext?
+  let dataObject = try await SiriFinancialAssistant.resolve(body: body, send: { currentBody in
+    let shared = try currentSession()
+    let current: SiriShortcutAuthContext
+    if let refreshedSession, !refreshedSession.isAccessTokenExpired,
+       shared.isAccessTokenExpired || shared.accessToken == rejectedAccessToken {
+      current = refreshedSession
+    } else {
+      current = shared
+    }
+    return try await WalletCaptureOnlineDispatcher.withSession(
+      context: current,
+      refresh: { force in
+        let latest = try currentSession()
+        if force, latest.accessToken != rejectedAccessToken, !latest.isAccessTokenExpired {
+          return latest
+        }
+        let refreshed = try await WalletCaptureSessionBridge.shared.currentContext(for: latest, forceRefresh: force)
+        refreshedSession = refreshed
+        return refreshed
+      },
+      operation: { current in
+        _ = try currentSession()
+        guard let url = URL(string: "\(current.supabaseUrl)/functions/v1/siri-assistant") else {
+          throw SiriShortcutIntentError.notConfigured
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(current.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue(current.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        request.httpBody = try JSONSerialization.data(withJSONObject: currentBody)
+        let data: Data
+        let response: URLResponse
+        do { (data, response) = try await URLSession.shared.data(for: request) }
+        catch { throw SiriShortcutIntentError.networkFailure }
+        _ = try currentSession()
+        guard let http = response as? HTTPURLResponse else { throw SiriShortcutIntentError.networkFailure }
+        if http.statusCode == 401 {
+          rejectedAccessToken = current.accessToken
+          throw SiriShortcutIntentError.missingSession
+        }
+        if http.statusCode == 403 { throw SiriShortcutIntentError.spaceUnavailable }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+          throw SiriShortcutIntentError.requestFailed
+        }
+        guard (200...299).contains(http.statusCode), json["success"] as? Bool == true,
+              let result = json["data"] as? [String: Any] else {
+          throw SiriShortcutIntentError.backendError(
+            message: json["error"] as? String ?? "I could not resolve that financial request.", code: nil)
+        }
+        return result
+      }
+    )
+  }, confirm: confirm.map { confirm in
+    { question in
+      _ = try currentSession()
+      try await confirm(question)
+      _ = try currentSession()
+    }
+  }, clarify: { field, question in
+    _ = try currentSession()
+    let answer = try await clarify(field, question)
+    _ = try currentSession()
+    return answer
+  })
+  _ = try currentSession()
   let speech = (dataObject["speech"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
   guard !speech.isEmpty else {
     throw SiriShortcutIntentError.requestFailed
@@ -759,8 +714,11 @@ struct SetBudgetWithSiriIntent: AppIntent {
   @Parameter(title: "Scope")
   var scopeName: String?
 
+  @Parameter(title: "Period")
+  var periodName: String?
+
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    guard amount > 0 else {
+    guard amount.isFinite, amount > 0 else {
       throw SiriShortcutIntentError.invalidInput
     }
 
@@ -768,7 +726,21 @@ struct SetBudgetWithSiriIntent: AppIntent {
       action: "budget.set_total",
       scopeName: scopeName,
       currencyCode: currencyCode,
-      amount: amount
+      amount: amount,
+      periodName: periodName,
+      confirm: { question in
+        let dialog = IntentDialog(stringLiteral: question)
+        if #available(iOS 18.0, watchOS 11.0, *) {
+          try await requestConfirmation(dialog: dialog)
+        } else {
+          try await requestConfirmation(result: .result(dialog: dialog))
+        }
+      },
+      clarify: { field, question in
+        let dialog = IntentDialog(stringLiteral: question)
+        if field == "scope" { return try await $scopeName.requestValue(dialog) }
+        return try await $periodName.requestValue(dialog)
+      }
     )
     return .result(dialog: IntentDialog(stringLiteral: result.speech))
   }
@@ -788,11 +760,20 @@ struct CheckBudgetWithSiriIntent: AppIntent {
   @Parameter(title: "Scope")
   var scopeName: String?
 
+  @Parameter(title: "Period")
+  var periodName: String?
+
   func perform() async throws -> some IntentResult & ProvidesDialog {
     let result = try await performSiriAssistantAction(
       action: "budget.status",
       scopeName: scopeName,
-      currencyCode: currencyCode
+      currencyCode: currencyCode,
+      periodName: periodName,
+      clarify: { field, question in
+        let dialog = IntentDialog(stringLiteral: question)
+        if field == "scope" { return try await $scopeName.requestValue(dialog) }
+        return try await $periodName.requestValue(dialog)
+      }
     )
     return .result(dialog: IntentDialog(stringLiteral: result.speech))
   }
@@ -820,7 +801,12 @@ struct CheckSpendingWithSiriIntent: AppIntent {
       action: "spend.total",
       scopeName: scopeName,
       currencyCode: currencyCode,
-      periodName: periodName
+      periodName: periodName,
+      clarify: { field, question in
+        let dialog = IntentDialog(stringLiteral: question)
+        if field == "scope" { return try await $scopeName.requestValue(dialog) }
+        return try await $periodName.requestValue(dialog)
+      }
     )
     return .result(dialog: IntentDialog(stringLiteral: result.speech))
   }
@@ -848,7 +834,12 @@ struct AnalyzeSpendingWithSiriIntent: AppIntent {
       action: "spend.analysis",
       scopeName: scopeName,
       currencyCode: currencyCode,
-      periodName: periodName
+      periodName: periodName,
+      clarify: { field, question in
+        let dialog = IntentDialog(stringLiteral: question)
+        if field == "scope" { return try await $scopeName.requestValue(dialog) }
+        return try await $periodName.requestValue(dialog)
+      }
     )
     let dialog = result.shouldOpenApp
       ? "\(result.speech) Opening Moneko for more detail."
@@ -2273,6 +2264,7 @@ private enum SiriShortcutKeys {
   static let supabaseUrl = "siri_supabase_url"
   static let supabaseAnonKey = "siri_supabase_anon_key"
   static let authContextVersion = "siri_auth_context_version"
+  static let authContextGeneration = "siri_auth_context_generation"
 
   static let keychainService = "com.moneko.mobile.siri-shortcut-auth"
   // Shared keychain access group — must match the keychain-access-groups entitlement.
@@ -2421,11 +2413,6 @@ private enum SiriShortcutDiagnostics {
       "entries": entries(),
     ]
   }
-}
-
-struct SiriShortcutScopeResolution {
-  let householdId: String?
-  let isPortfolio: Bool
 }
 
 private struct SiriShortcutStoredSpace {
@@ -3103,8 +3090,28 @@ struct MonekoAppShortcutsProvider: AppShortcutsProvider {
   }
 }
 
+/// Apple accepts refresh requests without reporting indexing completion.
+struct ShortcutCatalogRefreshState {
+  private var lastCatalog: String?
+  private var requestedRecovery = false
+
+  mutating func refresh(catalog: String, recover: Bool = false, update: () -> Void) {
+    if catalog != lastCatalog {
+      lastCatalog = catalog
+      requestedRecovery = false
+    } else {
+      guard recover, !requestedRecovery else { return }
+      requestedRecovery = true
+    }
+    update()
+  }
+
+  mutating func reset() { lastCatalog = nil }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate {
+  private var destinationCatalogRefresh = ShortcutCatalogRefreshState()
   private(set) var flutterEngine: FlutterEngine?
   private var aiAnalysisBackgroundBridge: AiAnalysisBackgroundBridge?
   private var pendingCommitmentTransactions: [UInt64: StoreKit.Transaction] = [:]
@@ -3320,8 +3327,10 @@ struct MonekoAppShortcutsProvider: AppShortcutsProvider {
       case SiriShortcutChannel.clearAuthContext:
         self.handleClearAuthContext(result: result)
       case "clearLegacyNativeSession":
-        UserDefaults(suiteName: SiriShortcutKeys.appGroupId)?
-          .removeObject(forKey: SiriShortcutKeys.authContextVersion)
+        self.destinationCatalogRefresh.reset()
+        let defaults = UserDefaults(suiteName: SiriShortcutKeys.appGroupId)
+        defaults?.removeObject(forKey: SiriShortcutKeys.authContextVersion)
+        defaults?.set(UUID().uuidString, forKey: SiriShortcutKeys.authContextGeneration)
         SharedKeychainStore.shared.delete(account: SiriShortcutKeys.accessTokenAccount)
         SharedKeychainStore.shared.delete(account: SiriShortcutKeys.refreshTokenAccount)
         SharedKeychainStore.shared.delete(account: SiriShortcutKeys.expiresAtAccount)
@@ -3335,10 +3344,20 @@ struct MonekoAppShortcutsProvider: AppShortcutsProvider {
       case SiriShortcutChannel.syncPendingWalletCaptures:
         self.handleSyncPendingWalletCaptures(result: result)
       case "refreshDestinationCatalog":
-        if #available(iOS 17.0, *) {
-          MonekoAppShortcutsProvider.updateAppShortcutParameters()
+        if #available(iOS 16.0, *) {
+          guard let args = call.arguments as? [String: Any],
+                let owner = args["userId"] as? String,
+                SiriShortcutAuthContext.load(logFailure: false)?.userId == owner,
+                let catalog = UserDefaults(suiteName: SiriShortcutKeys.appGroupId)?
+                  .string(forKey: SiriShortcutKeys.shortcutDestinationCatalog) else {
+            result(false)
+            return
+          }
+          self.destinationCatalogRefresh.refresh(catalog: catalog, recover: args["recover"] as? Bool == true) {
+            MonekoAppShortcutsProvider.updateAppShortcutParameters()
+          }
         }
-        result(nil)
+        result(true)
       case "setWalletCaptureConfig":
         self.handleSetWalletCaptureConfig(call: call, result: result)
       case "getWalletCaptureConfig":
@@ -3369,13 +3388,17 @@ struct MonekoAppShortcutsProvider: AppShortcutsProvider {
     if !supabaseAnonKey.isEmpty {
       defaults.set(supabaseAnonKey, forKey: SiriShortcutKeys.supabaseAnonKey)
     }
-    defaults.set(2, forKey: SiriShortcutKeys.authContextVersion)
     let previousUserId = SharedKeychainStore.shared.read(
       account: SiriShortcutKeys.userIdAccount,
       logFailure: false
     ) ?? ""
     let nextUserId = (args["userId"] as? String ?? "")
       .trimmingCharacters(in: .whitespacesAndNewlines)
+    if previousUserId != nextUserId {
+      defaults.removeObject(forKey: SiriShortcutKeys.authContextVersion)
+      defaults.set(UUID().uuidString, forKey: SiriShortcutKeys.authContextGeneration)
+      destinationCatalogRefresh.reset()
+    }
     if !previousUserId.isEmpty && previousUserId != nextUserId {
       _ = savePendingWalletCaptureRecords([])
       if defaults.dictionary(forKey: SiriShortcutKeys.transactionDefaults)?["userId"] as? String != nextUserId {
@@ -3401,6 +3424,7 @@ struct MonekoAppShortcutsProvider: AppShortcutsProvider {
       SharedKeychainStore.shared.delete(account: SiriShortcutKeys.expiresAtAccount)
     }
 
+    defaults.set(2, forKey: SiriShortcutKeys.authContextVersion)
     SiriShortcutDiagnostics.record(
       source: "flutter",
       action: "sync-auth-complete",
@@ -3420,10 +3444,12 @@ struct MonekoAppShortcutsProvider: AppShortcutsProvider {
   }
 
   private func handleClearAuthContext(result: @escaping FlutterResult) {
+    destinationCatalogRefresh.reset()
     let defaults = UserDefaults(suiteName: SiriShortcutKeys.appGroupId)
     defaults?.removeObject(forKey: SiriShortcutKeys.supabaseUrl)
     defaults?.removeObject(forKey: SiriShortcutKeys.supabaseAnonKey)
     defaults?.removeObject(forKey: SiriShortcutKeys.authContextVersion)
+    defaults?.set(UUID().uuidString, forKey: SiriShortcutKeys.authContextGeneration)
     defaults?.removeObject(forKey: SiriShortcutKeys.transactionDefaults)
     SharedKeychainStore.shared.clearAll()
     _ = savePendingWalletCaptureRecords([])

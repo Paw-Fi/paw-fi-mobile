@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
 import 'package:moneko/core/notifications/notification_badge_service.dart';
+import 'package:moneko/core/services/notification_permission_service.dart';
 import 'package:moneko/core/notifications/notification_intent_parser.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 
@@ -18,16 +19,16 @@ final householdRemoteMutationRefreshSignalProvider =
     StateProvider.family<int, String>((ref, householdId) => 0);
 
 List<String> householdTransactionCachePrefixes(String householdId) => [
-      'households:splits:v1:$householdId:',
-      'households:splits:v2:$householdId:',
-      'households:splits:v3:$householdId:',
-      'households:expenses:v1:$householdId:',
-      'households:expenses:v2:$householdId:',
-      'households:summary:v1:$householdId:',
-      'households:summary:v2:$householdId:',
-      'households:settlement-payments:v1:$householdId:',
-      'households:settlement-payments:v2:$householdId:',
-    ];
+  'households:splits:v1:$householdId:',
+  'households:splits:v2:$householdId:',
+  'households:splits:v3:$householdId:',
+  'households:expenses:v1:$householdId:',
+  'households:expenses:v2:$householdId:',
+  'households:summary:v1:$householdId:',
+  'households:summary:v2:$householdId:',
+  'households:settlement-payments:v1:$householdId:',
+  'households:settlement-payments:v2:$householdId:',
+];
 
 const _householdMutationRefreshEventTypes = {
   'expense_added',
@@ -38,9 +39,7 @@ const _householdMutationRefreshEventTypes = {
 };
 
 @foundation.visibleForTesting
-Future<String?> clearHouseholdMutationCaches(
-  Map<String, dynamic> data,
-) async {
+Future<String?> clearHouseholdMutationCaches(Map<String, dynamic> data) async {
   final eventType = data['event_type']?.toString();
   final householdId = data['household_id']?.toString().trim();
   if (householdId == null || householdId.isEmpty) return null;
@@ -49,9 +48,7 @@ Future<String?> clearHouseholdMutationCaches(
   try {
     final prefs = await SharedPreferences.getInstance();
     final prefixes = householdTransactionCachePrefixes(householdId);
-    final keys = prefs.getKeys().where(
-          (key) => prefixes.any(key.startsWith),
-        );
+    final keys = prefs.getKeys().where((key) => prefixes.any(key.startsWith));
     await Future.wait(keys.map(prefs.remove));
   } catch (_) {}
 
@@ -82,10 +79,14 @@ abstract interface class DeviceRegistrationGateway {
   Future<String?> getApnsToken();
   Future<String?> getToken();
   Future<void> deleteToken();
-  Future<bool> registerDevice(String pushToken,
-      {required String expectedUserId});
-  Future<bool> unregisterDevice(String pushToken,
-      {required String expectedUserId});
+  Future<bool> registerDevice(
+    String pushToken, {
+    required String expectedUserId,
+  });
+  Future<bool> unregisterDevice(
+    String pushToken, {
+    required String expectedUserId,
+  });
 }
 
 class FirebaseDeviceRegistrationGateway implements DeviceRegistrationGateway {
@@ -117,19 +118,16 @@ class FirebaseDeviceRegistrationGateway implements DeviceRegistrationGateway {
   @override
   Future<void> requestAndroidNotificationPermission() async {
     await Permission.notification.request().timeout(
-          const Duration(seconds: 5),
-          onTimeout: () => PermissionStatus.denied,
-        );
+      const Duration(seconds: 5),
+      onTimeout: () => PermissionStatus.denied,
+    );
   }
 
   @override
   Future<NotificationSettings> requestMessagingPermission() {
-    return _messaging.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-      provisional: false,
-    );
+    return NotificationPermissionService(
+      messaging: _messaging,
+    ).requestMessagingPermission();
   }
 
   @override
@@ -151,21 +149,25 @@ class FirebaseDeviceRegistrationGateway implements DeviceRegistrationGateway {
   Future<void> deleteToken() => _messaging.deleteToken();
 
   @override
-  Future<bool> registerDevice(String pushToken,
-      {required String expectedUserId}) async {
+  Future<bool> registerDevice(
+    String pushToken, {
+    required String expectedUserId,
+  }) async {
     try {
       final session = _supabase.auth.currentSession;
       if (session == null || session.user.id != expectedUserId) return false;
-      final response = await _supabase.functions.invoke(
-        'households-register-device',
-        headers: {'Authorization': 'Bearer ${session.accessToken}'},
-        body: {
-          'platform': isIOS ? 'ios' : 'android',
-          'push_token': pushToken,
-          'device_model': isIOS ? 'iOS Device' : 'Android Device',
-          'os_version': Platform.operatingSystemVersion,
-        },
-      ).timeout(_requestTimeout);
+      final response = await _supabase.functions
+          .invoke(
+            'households-register-device',
+            headers: {'Authorization': 'Bearer ${session.accessToken}'},
+            body: {
+              'platform': isIOS ? 'ios' : 'android',
+              'push_token': pushToken,
+              'device_model': isIOS ? 'iOS Device' : 'Android Device',
+              'os_version': Platform.operatingSystemVersion,
+            },
+          )
+          .timeout(_requestTimeout);
       return response.status == 200 &&
           response.data is Map &&
           response.data['success'] == true;
@@ -175,20 +177,24 @@ class FirebaseDeviceRegistrationGateway implements DeviceRegistrationGateway {
   }
 
   @override
-  Future<bool> unregisterDevice(String pushToken,
-      {required String expectedUserId}) async {
+  Future<bool> unregisterDevice(
+    String pushToken, {
+    required String expectedUserId,
+  }) async {
     try {
       final session = _supabase.auth.currentSession;
       if (session == null || session.user.id != expectedUserId) return false;
-      final response = await _supabase.functions.invoke(
-        'households-register-device',
-        headers: {'Authorization': 'Bearer ${session.accessToken}'},
-        body: {
-          'platform': isIOS ? 'ios' : 'android',
-          'push_token': pushToken,
-          'delete_device': true,
-        },
-      ).timeout(_requestTimeout);
+      final response = await _supabase.functions
+          .invoke(
+            'households-register-device',
+            headers: {'Authorization': 'Bearer ${session.accessToken}'},
+            body: {
+              'platform': isIOS ? 'ios' : 'android',
+              'push_token': pushToken,
+              'delete_device': true,
+            },
+          )
+          .timeout(_requestTimeout);
       return response.status == 200 &&
           response.data is Map &&
           response.data['success'] == true;
@@ -243,10 +249,10 @@ class DeviceRegistrationService {
     Future<void> Function()? interactionHandlersInitializer,
     Duration apnsTokenWaitTimeout = const Duration(seconds: 10),
     Duration interactionHandlersTimeout = const Duration(seconds: 5),
-  })  : _gateway =
-            gateway ?? FirebaseDeviceRegistrationGateway(supabase, _messaging),
-        _apnsTokenWaitTimeout = apnsTokenWaitTimeout,
-        _interactionHandlersTimeout = interactionHandlersTimeout {
+  }) : _gateway =
+           gateway ?? FirebaseDeviceRegistrationGateway(supabase, _messaging),
+       _apnsTokenWaitTimeout = apnsTokenWaitTimeout,
+       _interactionHandlersTimeout = interactionHandlersTimeout {
     _interactionHandlersInitializer =
         interactionHandlersInitializer ?? _ensureInteractionHandlersInitialized;
   }
@@ -259,10 +265,7 @@ class DeviceRegistrationService {
     final sessionCleanup = _sessionCleanupFuture;
     if (sessionCleanup != null) {
       return sessionCleanup.then(
-        (_) => initialize(
-          force: force,
-          bypassPromptGate: bypassPromptGate,
-        ),
+        (_) => initialize(force: force, bypassPromptGate: bypassPromptGate),
       );
     }
 
@@ -276,7 +279,8 @@ class DeviceRegistrationService {
 
     final inFlight = _initializationFuture;
     if (inFlight != null) {
-      final canShareAttempt = _initializationUserId == currentUserId &&
+      final canShareAttempt =
+          _initializationUserId == currentUserId &&
           (!bypassPromptGate || _initializationBypassesPromptGate);
       if (canShareAttempt) return inFlight;
 
@@ -284,26 +288,24 @@ class DeviceRegistrationService {
         if (_gateway.currentUserId != currentUserId) {
           return DeviceRegistrationResult.unauthenticated;
         }
-        return initialize(
-          force: force,
-          bypassPromptGate: bypassPromptGate,
-        );
+        return initialize(force: force, bypassPromptGate: bypassPromptGate);
       });
     }
 
     final generation = _lifecycleGeneration;
     late final Future<DeviceRegistrationResult> future;
-    future = _initialize(
-      expectedUserId: currentUserId,
-      generation: generation,
-      bypassPromptGate: bypassPromptGate,
-    ).whenComplete(() {
-      if (identical(_initializationFuture, future)) {
-        _initializationFuture = null;
-        _initializationUserId = null;
-        _initializationBypassesPromptGate = false;
-      }
-    });
+    future =
+        _initialize(
+          expectedUserId: currentUserId,
+          generation: generation,
+          bypassPromptGate: bypassPromptGate,
+        ).whenComplete(() {
+          if (identical(_initializationFuture, future)) {
+            _initializationFuture = null;
+            _initializationUserId = null;
+            _initializationBypassesPromptGate = false;
+          }
+        });
     _initializationFuture = future;
     _initializationUserId = currentUserId;
     _initializationBypassesPromptGate = bypassPromptGate;
@@ -361,8 +363,9 @@ class DeviceRegistrationService {
     required String expectedUserId,
     required int generation,
   }) async {
-    await _interactionHandlersInitializer()
-        .timeout(_interactionHandlersTimeout);
+    await _interactionHandlersInitializer().timeout(
+      _interactionHandlersTimeout,
+    );
     if (!_isCurrentAttempt(expectedUserId, generation)) {
       return DeviceRegistrationResult.unauthenticated;
     }
@@ -402,13 +405,13 @@ class DeviceRegistrationService {
     // iOS/macOS: ensure foreground notifications can be shown while app is open
     if (_gateway.isIOS) {
       await _gateway.configureForegroundPresentation().timeout(
-            const Duration(seconds: 5),
-          );
+        const Duration(seconds: 5),
+      );
     }
 
     final authorized =
         settings.authorizationStatus == AuthorizationStatus.authorized ||
-            settings.authorizationStatus == AuthorizationStatus.provisional;
+        settings.authorizationStatus == AuthorizationStatus.provisional;
 
     if (authorized) {
       if (!_isCurrentAttempt(expectedUserId, generation)) {
@@ -418,12 +421,15 @@ class DeviceRegistrationService {
 
       // Listen for token refresh first so we don't miss an early emission
       if (!_tokenRefreshListenerInitialized) {
-        _gateway.onTokenRefresh.listen((newToken) {
-          _enqueueTokenRefresh(newToken);
-        }, onError: (Object error) {
-          _initialized = false;
-          _initializedUserId = null;
-        });
+        _gateway.onTokenRefresh.listen(
+          (newToken) {
+            _enqueueTokenRefresh(newToken);
+          },
+          onError: (Object error) {
+            _initialized = false;
+            _initializedUserId = null;
+          },
+        );
         _tokenRefreshListenerInitialized = true;
       }
 
@@ -477,8 +483,8 @@ class DeviceRegistrationService {
       try {
         final remaining = _apnsTokenWaitTimeout - stopwatch.elapsed;
         final apns = await _gateway.getApnsToken().timeout(
-              remaining.isNegative ? Duration.zero : remaining,
-            );
+          remaining.isNegative ? Duration.zero : remaining,
+        );
         if (apns != null && apns.isNotEmpty) return apns;
       } catch (_) {}
       if (stopwatch.elapsed >= _apnsTokenWaitTimeout) return null;
@@ -513,8 +519,9 @@ class DeviceRegistrationService {
   /// Initialize local notifications for Android
   Future<void> _initializeLocalNotifications() async {
     // Use monochrome adaptive icon from mipmap for status bar
-    const androidSettings =
-        AndroidInitializationSettings('@mipmap/ic_launcher_monochrome');
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher_monochrome',
+    );
     const iosSettings = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -531,8 +538,8 @@ class DeviceRegistrationService {
       onDidReceiveNotificationResponse: _onNotificationTapped,
     );
 
-    final launchDetails =
-        await _localNotifications.getNotificationAppLaunchDetails();
+    final launchDetails = await _localNotifications
+        .getNotificationAppLaunchDetails();
     final launchResponse = launchDetails?.notificationResponse;
     final launchPayload = launchResponse?.payload;
     if (launchDetails?.didNotificationLaunchApp ?? false) {
@@ -555,7 +562,8 @@ class DeviceRegistrationService {
 
       await _localNotifications
           .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
+            AndroidFlutterLocalNotificationsPlugin
+          >()
           ?.createNotificationChannel(channel);
 
       // Ensure the FCM channel used by the server exists
@@ -570,7 +578,8 @@ class DeviceRegistrationService {
 
       await _localNotifications
           .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
+            AndroidFlutterLocalNotificationsPlugin
+          >()
           ?.createNotificationChannel(updatesChannel);
 
       const defaultFcmChannel = AndroidNotificationChannel(
@@ -584,7 +593,8 @@ class DeviceRegistrationService {
 
       await _localNotifications
           .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
+            AndroidFlutterLocalNotificationsPlugin
+          >()
           ?.createNotificationChannel(defaultFcmChannel);
     }
   }
@@ -598,11 +608,13 @@ class DeviceRegistrationService {
     final userId = expectedUserId ?? _gateway.currentUserId;
     final attemptGeneration = generation ?? _lifecycleGeneration;
     // Keep ownership upserts in order across refresh, repair and account changes.
-    final registration = _registrationQueue.then((_) => _registerDevice(
-          pushToken,
-          expectedUserId: userId,
-          generation: attemptGeneration,
-        ));
+    final registration = _registrationQueue.then(
+      (_) => _registerDevice(
+        pushToken,
+        expectedUserId: userId,
+        generation: attemptGeneration,
+      ),
+    );
     _registrationQueue = registration.then<void>((_) {}, onError: (_, __) {});
     return registration;
   }
@@ -629,11 +641,15 @@ class DeviceRegistrationService {
         return DeviceRegistrationResult.unauthenticated;
       }
 
-      final registrationTokens =
-          _registrationTokensByUser.putIfAbsent(userId, () => <String>{});
+      final registrationTokens = _registrationTokensByUser.putIfAbsent(
+        userId,
+        () => <String>{},
+      );
       registrationTokens.add(pushToken);
-      final registered =
-          await _gateway.registerDevice(pushToken, expectedUserId: userId);
+      final registered = await _gateway.registerDevice(
+        pushToken,
+        expectedUserId: userId,
+      );
       if (!registered) {
         return DeviceRegistrationResult.backendRejected;
       }
@@ -645,8 +661,10 @@ class DeviceRegistrationService {
           previousToken.isNotEmpty &&
           previousToken != pushToken) {
         registrationTokens.add(previousToken);
-        if (await _gateway.unregisterDevice(previousToken,
-            expectedUserId: userId)) {
+        if (await _gateway.unregisterDevice(
+          previousToken,
+          expectedUserId: userId,
+        )) {
           registrationTokens.remove(previousToken);
         }
         if (!_isCurrentAttempt(userId, attemptGeneration)) {
@@ -659,7 +677,9 @@ class DeviceRegistrationService {
         return DeviceRegistrationResult.unauthenticated;
       }
       await prefs.setString(
-          '${cachePrefix}registered_at', now.toIso8601String());
+        '${cachePrefix}registered_at',
+        now.toIso8601String(),
+      );
       if (!_isCurrentAttempt(userId, attemptGeneration)) {
         await _clearRegistrationCacheForUser(prefs, userId);
         return DeviceRegistrationResult.unauthenticated;
@@ -729,9 +749,13 @@ class DeviceRegistrationService {
     if (householdId == null) return;
 
     _ref
-        .read(
-            householdRemoteMutationRefreshSignalProvider(householdId).notifier)
-        .state += 1;
+            .read(
+              householdRemoteMutationRefreshSignalProvider(
+                householdId,
+              ).notifier,
+            )
+            .state +=
+        1;
   }
 
   /// Handle background message opened (user tapped notification)
@@ -898,9 +922,7 @@ class DeviceRegistrationService {
 
     try {
       // Try to get token from cache first (more reliable than FCM during logout)
-      final tokens = <String>{
-        ...?_registrationTokensByUser[userId],
-      };
+      final tokens = <String>{...?_registrationTokensByUser[userId]};
       final cachedToken = prefs.getString('${cachePrefix}token');
       if (cachedToken != null && cachedToken.isNotEmpty) {
         tokens.add(cachedToken);
@@ -909,8 +931,9 @@ class DeviceRegistrationService {
       // Fallback to FCM token if cache is empty
       if (tokens.isEmpty) {
         try {
-          final token =
-              await _gateway.getToken().timeout(const Duration(seconds: 5));
+          final token = await _gateway.getToken().timeout(
+            const Duration(seconds: 5),
+          );
           if (token != null && token.isNotEmpty) tokens.add(token);
         } catch (_) {}
       }
@@ -953,8 +976,9 @@ class DeviceRegistrationService {
   }
 
   Future<void> handleSessionEnded({required String userId}) {
-    final pendingInitialization =
-        _hasDifferentActiveUser(userId) ? null : _invalidateLifecycle();
+    final pendingInitialization = _hasDifferentActiveUser(userId)
+        ? null
+        : _invalidateLifecycle();
     return _enqueueSessionCleanup(
       () => _handleSessionEnded(
         userId: userId,
@@ -1004,10 +1028,7 @@ class DeviceRegistrationService {
 
   Future<void> _enqueueSessionCleanup(Future<void> Function() action) {
     final previousCleanup = _sessionCleanupFuture ?? Future<void>.value();
-    final ready = previousCleanup.then<void>(
-      (_) {},
-      onError: (_, __) {},
-    );
+    final ready = previousCleanup.then<void>((_) {}, onError: (_, __) {});
     late final Future<void> cleanup;
     cleanup = ready.then((_) => action()).whenComplete(() {
       if (identical(_sessionCleanupFuture, cleanup)) {
