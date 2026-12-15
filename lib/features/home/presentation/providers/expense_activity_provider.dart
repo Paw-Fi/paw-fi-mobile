@@ -69,17 +69,31 @@ final expenseActivityProvider = StreamProvider.autoDispose
             )) {
               final capture = AiInputCapture(row.capture);
               final payload = capture.payload;
-              final complete =
-                  row.capture.status == localMutationStatusSynced &&
-                  row.pending == 0;
+              // Its transactions are in the local lists and the outbox.
+              final handedOff =
+                  row.capture.status == localMutationStatusSynced;
+              final complete = handedOff && row.pending == 0;
+              // What the analysis returned, before any of it is in the outbox.
+              final readyData = capture.readyResponse?['data'];
+              final readyItems = readyData is Map && readyData['items'] is List
+                  ? (readyData['items'] as List).whereType<Map>().toList()
+                  : const <Map>[];
+              // An entry counts as added from the moment its analysis is
+              // back: the running entry is about to appear in the lists, and
+              // syncing it to the backend happens quietly afterwards. Only an
+              // analysis or save that fails turns it into an error. Offline,
+              // it stays "saved for later" rather than claiming it is added.
+              final analyzed =
+                  handedOff ||
+                  (readyItems.isNotEmpty && resume.activeId == capture.id);
               // A save held for review (its Pocket refused it) needs the
               // user, before and after the other items finish.
               final status = row.held > 0
                   ? ExpenseActivityStatus.review
+                  : handedOff && row.failed > 0
+                  ? ExpenseActivityStatus.rejected
                   : complete
-                  ? (row.failed > 0
-                        ? ExpenseActivityStatus.rejected
-                        : ExpenseActivityStatus.added)
+                  ? ExpenseActivityStatus.added
                   : payload['requiresAnalysisRetry'] == true ||
                         payload['analysisError'] != null
                   ? ExpenseActivityStatus.retry
@@ -87,23 +101,39 @@ final expenseActivityProvider = StreamProvider.autoDispose
                   ? ExpenseActivityStatus.review
                   : offline
                   ? ExpenseActivityStatus.offline
+                  : analyzed
+                  ? ExpenseActivityStatus.added
                   : row.pending > 0 || capture.readyResponse != null
                   ? ExpenseActivityStatus.saving
                   : resume.activeId == capture.id
                   ? ExpenseActivityStatus.analyzing
                   : ExpenseActivityStatus.queued;
-              final updated = row.lastChildUpdate;
+              final isAdded = status == ExpenseActivityStatus.added;
+              // Until its transactions exist, an added entry is timed from
+              // when its analysis came back.
+              final updated =
+                  row.lastChildUpdate ??
+                  (isAdded ? row.capture.updatedAt : null);
+              // Transactions this entry produced: saved ones and, while it
+              // counts as added, the ones still syncing or about to be
+              // written.
+              final written = row.saved + (isAdded ? row.pending : 0);
+              final added = written > 0 || !isAdded
+                  ? written
+                  : readyItems.length;
               if (status == ExpenseActivityStatus.added) {
-                if (row.saved == 0 ||
+                if (added == 0 ||
                     updated == null ||
                     !updated.add(recent).isAfter(now))
                   continue;
                 expireAt(updated.add(recent));
                 expireAt(updated.add(confirmation));
               }
-              final transaction = row.transactionJson == null
-                  ? null
-                  : jsonDecode(row.transactionJson!) as Map?;
+              final transaction = row.transactionJson != null
+                  ? jsonDecode(row.transactionJson!) as Map?
+                  : isAdded && readyItems.length == 1
+                  ? readyItems.single
+                  : null;
               final attachments = payload['localAttachments'];
               final firstFile = attachments is List && attachments.isNotEmpty
                   ? attachments.first
@@ -129,8 +159,8 @@ final expenseActivityProvider = StreamProvider.autoDispose
                 space: target is Map
                     ? _displayText(target['spaceLabel'])
                     : null,
-                saved: row.saved,
-                amount: row.saved == 1
+                saved: added,
+                amount: added == 1
                     ? (transaction?['amount'] as num?)?.toDouble()
                     : null,
                 currency: transaction?['currency'] as String?,

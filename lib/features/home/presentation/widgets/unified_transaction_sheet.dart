@@ -4812,15 +4812,14 @@ class _UnifiedTransactionSheetV2State
           }
           Navigator.of(context).pop(true);
 
-          if (result == TransactionEditResult.queued) {
-            AppToast.info(toastContext, toastContext.l10n.pending);
-          } else {
-            AppToast.success(
-              toastContext,
-              toastContext.l10n.expenseUpdatedSuccessfully,
-              duration: const Duration(seconds: 4),
-            );
-          }
+          // A queued edit is already durable locally and reconciles through
+          // the outbox; a later terminal rejection rolls back and raises the
+          // app-level error. So both outcomes are reported as done.
+          AppToast.success(
+            toastContext,
+            toastContext.l10n.expenseUpdatedSuccessfully,
+            duration: const Duration(seconds: 4),
+          );
         } else {
           rollbackOptimisticSplitMutation();
           if (uploadedReplacementReceiptImageUrl != null) {

@@ -818,6 +818,8 @@ class MonekoDatabase {
 
   /// Read capture and child receipts in one SQLite snapshot. A synced capture
   /// means it was handed off locally, not that any transaction was saved.
+  /// The transaction is a saved child's when there is one, otherwise one still
+  /// being synced, so a handed-off entry can be described before it syncs.
   List<
     ({
       LocalMutationOutboxData capture,
@@ -839,8 +841,12 @@ class MonekoDatabase {
           SUM(status = 'synced') AS saved,
           SUM(status = 'cancelled') AS failed,
           MAX(updated_at) AS last_update,
-          MAX(CASE WHEN status = 'synced'
-            THEN json_extract(payload_json, '\$.transaction') END) AS transaction_json
+          COALESCE(
+            MAX(CASE WHEN status = 'synced'
+              THEN json_extract(payload_json, '\$.transaction') END),
+            MAX(CASE WHEN status != 'cancelled'
+              THEN json_extract(payload_json, '\$.transaction') END)
+          ) AS transaction_json
         FROM local_mutation_outbox
         WHERE entity_type = 'transaction' AND operation = 'create'
           AND json_valid(payload_json)

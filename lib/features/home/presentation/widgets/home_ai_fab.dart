@@ -2458,6 +2458,9 @@ Future<void> _processExpense(
       false;
 
   Map<String, dynamic>? responseData;
+  // Split settings of the selected Space, loaded while the analysis runs so
+  // the result is not held back by them afterwards.
+  Future<_AutoSplitContext?>? selectedSplitContext;
   var analysisRequestBody = <String, dynamic>{};
   Future<bool> queueCurrentAiInputForRetry() async => capture != null;
 
@@ -2838,6 +2841,15 @@ Future<void> _processExpense(
       if (!await confirmAnalysisRetry(previousAnalysisError)) return;
     }
 
+    if (responseData == null &&
+        householdId != null &&
+        householdId.isNotEmpty &&
+        !isPortfolio) {
+      selectedSplitContext = _loadAutoSplitContext(
+        providerContainer,
+        householdId: householdId,
+      );
+    }
     if (useInteractiveAnalysis && responseData == null) {
       responseData = await runInteractiveAiAnalysis(
         preferredTimezone: preferredTimezone,
@@ -3089,10 +3101,11 @@ Future<void> _processExpense(
                   householdId != null &&
                   householdId.isNotEmpty &&
                   !isPortfolio
-              ? await _loadAutoSplitContext(
-                  providerContainer,
-                  householdId: householdId,
-                )
+              ? await (selectedSplitContext ??
+                    _loadAutoSplitContext(
+                      providerContainer,
+                      householdId: householdId,
+                    ))
               : null;
           final resolvedSplitContexts = <String, _AutoSplitContext?>{};
           if (isInteractiveResult) {
@@ -3107,10 +3120,13 @@ Future<void> _processExpense(
               if (id != null &&
                   !destination.isPortfolio &&
                   !resolvedSplitContexts.containsKey(id)) {
-                resolvedSplitContexts[id] = await _loadAutoSplitContext(
-                  providerContainer,
-                  householdId: id,
-                );
+                resolvedSplitContexts[id] =
+                    await (id == householdId && selectedSplitContext != null
+                        ? selectedSplitContext
+                        : _loadAutoSplitContext(
+                            providerContainer,
+                            householdId: id,
+                          ));
               }
             }
           }

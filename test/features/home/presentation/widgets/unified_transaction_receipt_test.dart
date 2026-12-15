@@ -75,8 +75,9 @@ class _Edit extends TransactionEditNotifier {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const pickerChannel = MethodChannel('plugins.flutter.io/image_picker');
-  final receiptPath =
-      File('lib/assets/images/category/coffee.png').absolute.path;
+  final receiptPath = File(
+    'lib/assets/images/category/coffee.png',
+  ).absolute.path;
   final date = DateTime(2026, 11, 5, 10, 30);
   final expense = ExpenseEntry(
     id: '11111111-1111-4111-8111-111111111111',
@@ -105,8 +106,13 @@ void main() {
         detectSessionInUri: false,
         autoRefreshToken: false,
       ),
-      httpClient: MockClient((_) async => http.Response('[]', 200,
-          headers: {'content-type': 'application/json'})),
+      httpClient: MockClient(
+        (_) async => http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      ),
     );
   });
 
@@ -118,11 +124,11 @@ void main() {
     pickerError = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(pickerChannel, (call) async {
-      pickerCalls.add(call);
-      final path = await pickedPhoto.future;
-      if (pickerError != null) throw pickerError!;
-      return path;
-    });
+          pickerCalls.add(call);
+          final path = await pickedPhoto.future;
+          if (pickerError != null) throw pickerError!;
+          return path;
+        });
   });
 
   tearDown(() async {
@@ -167,9 +173,7 @@ void main() {
             portfolioHouseholdIds: {},
           ),
         ),
-        walletsByCurrencyProvider.overrideWith(
-          (ref, query) async => wallets,
-        ),
+        walletsByCurrencyProvider.overrideWith((ref, query) async => wallets),
         expenseSaveNotifierProvider.overrideWith(
           (ref) => save = _ReceiptSave(ref),
         ),
@@ -194,7 +198,8 @@ void main() {
                 onPressed: () async {
                   await showUnifiedTransactionSheet(
                     context,
-                    existingExpense: edited ??
+                    existingExpense:
+                        edited ??
                         (database == null
                             ? expense
                             : expense.copyWith(category: 'car repairs')),
@@ -228,16 +233,17 @@ void main() {
   Future<void> confirmPhoto(WidgetTester tester) async {
     pickedPhoto.complete(receiptPath);
     await tester.pumpAndSettle();
-    await tester
-        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
     await tester.pumpAndSettle();
     expect(sheetClosed, isFalse);
     expect(
-        tester
-            .widget<TransactionReceiptImage>(
-                find.byType(TransactionReceiptImage))
-            .localImagePath,
-        receiptPath);
+      tester
+          .widget<TransactionReceiptImage>(find.byType(TransactionReceiptImage))
+          .localImagePath,
+      receiptPath,
+    );
     expect(save.uploads, isEmpty);
     expect(edit.patches, isEmpty);
     await tester.pump(const Duration(milliseconds: 500));
@@ -245,8 +251,9 @@ void main() {
 
   Future<void> saveSheet(WidgetTester tester) async {
     final confirm = find.descendant(
-        of: find.byType(MonekoSheetConfirmButton),
-        matching: find.byType(IconButton));
+      of: find.byType(MonekoSheetConfirmButton),
+      matching: find.byType(IconButton),
+    );
     await tester.ensureVisible(confirm);
     await tester.tap(confirm);
     await tester.pump();
@@ -303,8 +310,7 @@ void main() {
 
   for (final (name, edited, label) in promptCases) {
     for (final remember in [false, true]) {
-      testWidgets(
-          'category edit asks to remember it for the $name; '
+      testWidgets('category edit asks to remember it for the $name; '
           'Yes: $remember', (tester) async {
         final database = MonekoDatabase.inMemory();
         addTearDown(database.close);
@@ -404,7 +410,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('queued category edit closes without claiming server success', (
+  testWidgets('queued category edit closes and is reported as done', (
     tester,
   ) async {
     final database = MonekoDatabase.inMemory();
@@ -420,9 +426,10 @@ void main() {
       (jsonDecode(mutation.payloadJson) as Map)['updates']['category'],
       'groceries',
     );
+    // Optimistic: the queued edit is durable locally, so no "Pending" toast.
     expect(sheetClosed, isTrue);
-    expect(find.text('Expense updated successfully'), findsNothing);
-    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Expense updated successfully'), findsOneWidget);
+    expect(find.text('Pending'), findsNothing);
     await tester.pump(const Duration(seconds: 8));
     await tester.pumpWidget(const SizedBox());
   });
@@ -451,8 +458,9 @@ void main() {
     expect(time, findsOneWidget);
   }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
 
-  testWidgets('camera confirmation retains receipt until explicit sheet save',
-      (tester) async {
+  testWidgets('camera confirmation retains receipt until explicit sheet save', (
+    tester,
+  ) async {
     await openCamera(tester);
     await confirmPhoto(tester);
     await saveSheet(tester);
@@ -468,12 +476,14 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('canceling camera leaves the transaction sheet open',
-      (tester) async {
+  testWidgets('canceling camera leaves the transaction sheet open', (
+    tester,
+  ) async {
     await openCamera(tester);
     pickedPhoto.complete(null);
-    await tester
-        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
     await tester.pumpAndSettle();
     expect(sheetClosed, isFalse);
     expect(find.byType(TransactionReceiptImage), findsNothing);
@@ -487,8 +497,9 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('camera confirmation touch cannot dismiss the underlying sheet',
-      (tester) async {
+  testWidgets('camera confirmation touch cannot dismiss the underlying sheet', (
+    tester,
+  ) async {
     await openCamera(tester);
     // iOS can forward the native Use Photo tap to the Flutter modal barrier.
     await tester.tapAt(const Offset(4, 4));
@@ -499,8 +510,9 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('camera confirmation touch cannot trigger transaction save',
-      (tester) async {
+  testWidgets('camera confirmation touch cannot trigger transaction save', (
+    tester,
+  ) async {
     await openCamera(tester);
     final confirm = find.descendant(
       of: find.byType(MonekoSheetConfirmButton),
@@ -515,13 +527,15 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('camera error releases touch shield and retains the sheet',
-      (tester) async {
+  testWidgets('camera error releases touch shield and retains the sheet', (
+    tester,
+  ) async {
     await openCamera(tester);
     pickerError = PlatformException(code: 'camera_access_denied');
     pickedPhoto.complete(null);
-    await tester
-        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
     await tester.pumpAndSettle();
     expect(sheetClosed, isFalse);
     expect(save.uploads, isEmpty);

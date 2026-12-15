@@ -749,11 +749,9 @@ class _EditTransactionBottomSheetState
     }
 
     Navigator.pop(context);
-    if (result == TransactionEditResult.queued) {
-      AppToast.info(toastContext, toastContext.l10n.pending);
-    } else {
-      AppToast.success(toastContext, '${_getLabel()} updated successfully');
-    }
+    // Queued edits are durable locally; a terminal rejection is reported
+    // later by the outbox, so the edit is reported as done now.
+    AppToast.success(toastContext, '${_getLabel()} updated successfully');
     if (shouldShowCurrencyNotification && newCurrency != null) {
       await _showCurrencyChangeNotification(newCurrency);
     }
