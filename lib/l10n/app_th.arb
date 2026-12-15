@@ -3978,10 +3978,10 @@
   "transactionPocketsUnavailable": "ไม่มีงบประมาณสำหรับสกุลเงินนี้",
   "pocketConversionMissing": "ยังไม่รวมรายจ่าย {count} รายการในยอด — ไม่มีอัตราแลกเปลี่ยน",
   "pocketConversionEstimated": "รวมยอดที่แปลงสกุลเงินโดยประมาณ",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "รายงานปัญหา",
+  "issueReportSending": "กำลังส่งรายงานการวินิจฉัย...",
+  "issueReportSent": "ส่งรายงานเรียบร้อยแล้ว ขอบคุณ!",
+  "issueReportFailed": "ยังยืนยันการส่งรายงานไม่ได้ โปรดลองอีกครั้ง",
   "pocketSaveRejectedNotActive": "ยังไม่ได้บันทึก: ขณะนี้ยังไม่สามารถใช้ฟีเจอร์งบประมาณในพื้นที่นี้ได้",
   "pocketSaveRejectedUpgrade": "ยังไม่ได้บันทึก: สมาชิกทุกคนในพื้นที่นี้ต้องใช้ Moneko เวอร์ชันล่าสุด",
   "pocketSaveRejectedNotFound": "ยังไม่ได้บันทึก: งบประมาณนี้ไม่ครอบคลุมวันที่ของรายจ่าย",
@@ -4023,5 +4023,12 @@
   "transferChangeNotSaved": "บันทึกการเปลี่ยนแปลงรายการโอนเงินไม่สำเร็จ จึงคืนค่าเดิมให้แล้ว",
   "pocketsAiNeedsSpendingHistory": "ขอข้อมูลรายจ่ายหรือธุรกรรมประจำอีกเล็กน้อย เพื่อแนะนำงบประมาณชุดแรกให้คุณ",
   "pocketsAiTooManyPockets": "AI วางแผนได้สำหรับงบประมาณจำนวนจำกัด ลองรวมหรือลบงบประมาณบางรายการ แล้วลองอีกครั้ง",
-  "bankRefreshNeedsReconnect": "เชื่อมต่อธนาคารนี้อีกครั้งเพื่อให้ Moneko ซิงค์ข้อมูลต่อได้"
+  "bankRefreshNeedsReconnect": "เชื่อมต่อธนาคารนี้อีกครั้งเพื่อให้ Moneko ซิงค์ข้อมูลต่อได้",
+  "recurringMonthlyBreakdownTooltip": "ดูรายละเอียดรายเดือน",
+  "recurringMonthlyCurrencyBreakdown": "รายละเอียดแยกตามสกุลเงิน",
+  "pocketItemsNotAddedToPocket": "มี {count} รายการที่ไม่ได้เพิ่มใน {pocket}",
+  "nicknamePromptTitle": "ให้เราเรียกคุณว่าอะไรดี?",
+  "nicknamePromptDescription": "สมาชิกที่ใช้พื้นที่ร่วมกับคุณจะเห็นชื่อเล่นของคุณ",
+  "nicknameMaxLength": "ชื่อเล่นมีความยาวได้สูงสุด {max} ตัวอักษร",
+  "nicknameSaveFailed": "ยังบันทึกชื่อเล่นไม่สำเร็จ โปรดลองอีกครั้ง"
 }

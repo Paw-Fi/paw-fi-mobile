@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "Crea il tuo account",
-  "fullName": "Soprannome",
+  "fullName": "Nickname",
   "createPassword": "Crea una password",
   "passwordComplexityRequirement": "La password deve contenere almeno una lettera maiuscola, una minuscola e un numero",
   "passwordRequirementShort": "Password: 8+ caratteri con maiuscola, minuscola e numero",
@@ -3908,10 +3908,10 @@
   "transactionPocketsUnavailable": "Nessun budget per questa valuta",
   "pocketConversionMissing": "{count, plural, one {1 spesa non conteggiata — tasso di cambio non disponibile} other {{count} spese non conteggiate — tasso di cambio non disponibile}}",
   "pocketConversionEstimated": "Include conversioni valutarie stimate",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "Segnala un problema",
+  "issueReportSending": "Invio del rapporto diagnostico...",
+  "issueReportSent": "Segnalazione inviata. Grazie!",
+  "issueReportFailed": "Non siamo riusciti a confermare l'invio della segnalazione. Riprova.",
   "pocketSaveRejectedNotActive": "Non ancora salvato: al momento i budget non sono disponibili in questo spazio.",
   "pocketSaveRejectedUpgrade": "Non ancora salvato: tutti i membri di questo spazio devono avere l'ultima versione di Moneko.",
   "pocketSaveRejectedNotFound": "Non ancora salvato: questo budget non è disponibile per la data della spesa.",
@@ -3953,5 +3953,12 @@
   "transferChangeNotSaved": "Non è stato possibile salvare la modifica al trasferimento, quindi è stata annullata.",
   "pocketsAiNeedsSpendingHistory": "Ci servono ancora un po' di dati sulle tue spese o transazioni ricorrenti per suggerirti i tuoi primi budget.",
   "pocketsAiTooManyPockets": "L'IA può pianificare solo un numero limitato di budget. Unisci o rimuovi alcuni budget, poi riprova.",
-  "bankRefreshNeedsReconnect": "Ricollega questa banca per consentire a Moneko di riprendere la sincronizzazione."
+  "bankRefreshNeedsReconnect": "Ricollega questa banca per consentire a Moneko di riprendere la sincronizzazione.",
+  "recurringMonthlyBreakdownTooltip": "Mostra il dettaglio mensile",
+  "recurringMonthlyCurrencyBreakdown": "Dettaglio per valuta",
+  "pocketItemsNotAddedToPocket": "{count, plural, one{{count} voce non è stata aggiunta a «{pocket}»} other{{count} voci non sono state aggiunte a «{pocket}»}}",
+  "nicknamePromptTitle": "Come possiamo chiamarti?",
+  "nicknamePromptDescription": "Le persone con cui condividi gli spazi potranno vedere il tuo nickname.",
+  "nicknameMaxLength": "Il nickname può contenere al massimo {max} caratteri.",
+  "nicknameSaveFailed": "Non siamo riusciti a salvare il tuo nickname. Riprova."
 }

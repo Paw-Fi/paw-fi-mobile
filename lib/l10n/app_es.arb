@@ -3963,10 +3963,10 @@
   "transactionPocketsUnavailable": "No hay presupuestos para esta moneda",
   "pocketConversionMissing": "{count, plural, one {1 gasto sin contabilizar — tipo de cambio no disponible} other {{count} gastos sin contabilizar — tipo de cambio no disponible}}",
   "pocketConversionEstimated": "Incluye conversiones de moneda estimadas",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "Informar de un problema",
+  "issueReportSending": "Enviando el informe de diagnóstico...",
+  "issueReportSent": "Informe enviado. ¡Gracias!",
+  "issueReportFailed": "No hemos podido confirmar el envío de tu informe. Vuelve a intentarlo.",
   "pocketSaveRejectedNotActive": "Aún sin guardar: los presupuestos no están disponibles en este espacio por ahora.",
   "pocketSaveRejectedUpgrade": "Aún sin guardar: todos los miembros de este espacio deben tener la última versión de Moneko.",
   "pocketSaveRejectedNotFound": "Aún sin guardar: este presupuesto no está disponible para la fecha del gasto.",
@@ -4008,5 +4008,12 @@
   "transferChangeNotSaved": "No se pudo guardar el cambio en tu transferencia, así que se deshizo.",
   "pocketsAiNeedsSpendingHistory": "Necesitamos un poco más de información sobre tus gastos o transacciones recurrentes para sugerirte tus primeros presupuestos.",
   "pocketsAiTooManyPockets": "La IA solo puede planificar un número limitado de presupuestos. Combina o elimina algunos y vuelve a intentarlo.",
-  "bankRefreshNeedsReconnect": "Vuelve a conectar este banco para que Moneko pueda sincronizar los datos."
+  "bankRefreshNeedsReconnect": "Vuelve a conectar este banco para que Moneko pueda sincronizar los datos.",
+  "recurringMonthlyBreakdownTooltip": "Ver desglose mensual",
+  "recurringMonthlyCurrencyBreakdown": "Desglose por moneda",
+  "pocketItemsNotAddedToPocket": "{count, plural, one{{count} registro no se añadió a «{pocket}»} other{{count} registros no se añadieron a «{pocket}»}}",
+  "nicknamePromptTitle": "¿Cómo quieres que te llamemos?",
+  "nicknamePromptDescription": "Las personas con las que compartes espacios podrán ver tu apodo.",
+  "nicknameMaxLength": "Tu apodo puede tener hasta {max} caracteres.",
+  "nicknameSaveFailed": "No hemos podido guardar tu apodo. Vuelve a intentarlo."
 }

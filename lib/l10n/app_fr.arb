@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "Créez votre compte",
-  "fullName": "Surnom",
+  "fullName": "Pseudonyme",
   "createPassword": "Créer un mot de passe",
   "passwordComplexityRequirement": "Le mot de passe doit contenir au moins une majuscule, une minuscule et un chiffre.",
   "passwordRequirementShort": "Mot de passe : 8+ caractères, avec majuscule, minuscule et chiffre.",
@@ -3961,10 +3961,10 @@
   "transactionPocketsUnavailable": "Aucune enveloppe pour cette devise",
   "pocketConversionMissing": "{count, plural, one {{count} dépense non comptabilisée — taux de change indisponible} other {{count} dépenses non comptabilisées — taux de change indisponible}}",
   "pocketConversionEstimated": "Inclut des conversions de devises estimées",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "Signaler un problème",
+  "issueReportSending": "Envoi du rapport de diagnostic...",
+  "issueReportSent": "Votre signalement a bien été envoyé. Merci !",
+  "issueReportFailed": "Nous n'avons pas pu confirmer l'envoi de votre signalement. Veuillez réessayer.",
   "pocketSaveRejectedNotActive": "Pas encore enregistré : les enveloppes budgétaires ne sont pas disponibles dans cet espace pour le moment.",
   "pocketSaveRejectedUpgrade": "Pas encore enregistré : tous les membres de cet espace doivent utiliser la dernière version de Moneko.",
   "pocketSaveRejectedNotFound": "Pas encore enregistré : cette enveloppe n'est pas disponible pour la date de la dépense.",
@@ -4006,5 +4006,12 @@
   "transferChangeNotSaved": "La modification de votre transfert n'a pas pu être enregistrée. Elle a donc été annulée.",
   "pocketsAiNeedsSpendingHistory": "Nous avons besoin d'un peu plus d'historique de dépenses ou de transactions récurrentes pour vous proposer vos premières enveloppes budgétaires.",
   "pocketsAiTooManyPockets": "L'IA ne peut planifier qu'un nombre limité d'enveloppes budgétaires. Regroupez-en ou supprimez-en quelques-unes, puis réessayez.",
-  "bankRefreshNeedsReconnect": "Reconnectez cette banque pour que Moneko puisse reprendre la synchronisation."
+  "bankRefreshNeedsReconnect": "Reconnectez cette banque pour que Moneko puisse reprendre la synchronisation.",
+  "recurringMonthlyBreakdownTooltip": "Voir le détail mensuel",
+  "recurringMonthlyCurrencyBreakdown": "Détail par devise",
+  "pocketItemsNotAddedToPocket": "{count, plural, one{{count} élément n'a pas été ajouté à « {pocket} »} other{{count} éléments n'ont pas été ajoutés à « {pocket} »}}",
+  "nicknamePromptTitle": "Comment souhaitez-vous qu'on vous appelle ?",
+  "nicknamePromptDescription": "Les personnes avec qui vous partagez des espaces pourront voir votre pseudonyme.",
+  "nicknameMaxLength": "Votre pseudonyme peut contenir jusqu'à {max} caractères.",
+  "nicknameSaveFailed": "Votre pseudonyme n'a pas pu être enregistré. Veuillez réessayer."
 }

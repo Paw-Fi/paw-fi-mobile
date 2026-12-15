@@ -3911,10 +3911,10 @@
   "transactionPocketsUnavailable": "Нет бюджетов для этой валюты",
   "pocketConversionMissing": "{count, plural, one {Не учтён {count} расход — нет курса валют} few {Не учтено {count} расхода — нет курса валют} many {Не учтено {count} расходов — нет курса валют} other {Не учтено {count} расхода — нет курса валют}}",
   "pocketConversionEstimated": "Включает приблизительные суммы в пересчёте валют",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "Сообщить о проблеме",
+  "issueReportSending": "Отправляем диагностический отчёт...",
+  "issueReportSent": "Ваше сообщение отправлено. Спасибо!",
+  "issueReportFailed": "Не удалось подтвердить отправку сообщения. Пожалуйста, попробуйте ещё раз.",
   "pocketSaveRejectedNotActive": "Пока не сохранено: бюджеты в этом пространстве сейчас недоступны.",
   "pocketSaveRejectedUpgrade": "Пока не сохранено: всем участникам этого пространства нужна последняя версия Moneko.",
   "pocketSaveRejectedNotFound": "Пока не сохранено: этот бюджет недоступен на дату расхода.",
@@ -3956,5 +3956,12 @@
   "transferChangeNotSaved": "Не удалось сохранить изменение перевода, поэтому его отменили.",
   "pocketsAiNeedsSpendingHistory": "Нам нужно ещё немного данных о ваших расходах или регулярных операциях, чтобы предложить первые бюджеты.",
   "pocketsAiTooManyPockets": "ИИ может составить план только для ограниченного числа бюджетов. Объедините или удалите некоторые бюджеты и попробуйте снова.",
-  "bankRefreshNeedsReconnect": "Подключите этот банк заново, чтобы Moneko мог продолжить синхронизацию."
+  "bankRefreshNeedsReconnect": "Подключите этот банк заново, чтобы Moneko мог продолжить синхронизацию.",
+  "recurringMonthlyBreakdownTooltip": "Показать разбивку по месяцам",
+  "recurringMonthlyCurrencyBreakdown": "Разбивка по валютам",
+  "pocketItemsNotAddedToPocket": "{count, plural, one{В «{pocket}» не добавлена {count} запись} few{В «{pocket}» не добавлены {count} записи} many{В «{pocket}» не добавлено {count} записей} other{В «{pocket}» не добавлено {count} записи}}",
+  "nicknamePromptTitle": "Как к вам обращаться?",
+  "nicknamePromptDescription": "Ваш никнейм будет виден участникам общих с вами пространств.",
+  "nicknameMaxLength": "Никнейм может содержать не более {max} символов.",
+  "nicknameSaveFailed": "Не удалось сохранить ваш никнейм. Пожалуйста, попробуйте ещё раз."
 }

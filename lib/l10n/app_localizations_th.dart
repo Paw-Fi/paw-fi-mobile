@@ -11409,16 +11409,16 @@ class AppLocalizationsTh extends AppLocalizations {
   String get pocketConversionEstimated => 'รวมยอดที่แปลงสกุลเงินโดยประมาณ';
 
   @override
-  String get reportIssue => '';
+  String get reportIssue => 'รายงานปัญหา';
 
   @override
-  String get issueReportSending => '';
+  String get issueReportSending => 'กำลังส่งรายงานการวินิจฉัย...';
 
   @override
-  String get issueReportSent => '';
+  String get issueReportSent => 'ส่งรายงานเรียบร้อยแล้ว ขอบคุณ!';
 
   @override
-  String get issueReportFailed => '';
+  String get issueReportFailed => 'ยังยืนยันการส่งรายงานไม่ได้ โปรดลองอีกครั้ง';
 
   @override
   String get pocketSaveRejectedNotActive => 'ยังไม่ได้บันทึก: ขณะนี้ยังไม่สามารถใช้ฟีเจอร์งบประมาณในพื้นที่นี้ได้';
@@ -11553,4 +11553,29 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get bankRefreshNeedsReconnect => 'เชื่อมต่อธนาคารนี้อีกครั้งเพื่อให้ Moneko ซิงค์ข้อมูลต่อได้';
+
+  @override
+  String get recurringMonthlyBreakdownTooltip => 'ดูรายละเอียดรายเดือน';
+
+  @override
+  String get recurringMonthlyCurrencyBreakdown => 'รายละเอียดแยกตามสกุลเงิน';
+
+  @override
+  String pocketItemsNotAddedToPocket(num count, Object pocket) {
+    return 'มี $count รายการที่ไม่ได้เพิ่มใน $pocket';
+  }
+
+  @override
+  String get nicknamePromptTitle => 'ให้เราเรียกคุณว่าอะไรดี?';
+
+  @override
+  String get nicknamePromptDescription => 'สมาชิกที่ใช้พื้นที่ร่วมกับคุณจะเห็นชื่อเล่นของคุณ';
+
+  @override
+  String nicknameMaxLength(Object max) {
+    return 'ชื่อเล่นมีความยาวได้สูงสุด $max ตัวอักษร';
+  }
+
+  @override
+  String get nicknameSaveFailed => 'ยังบันทึกชื่อเล่นไม่สำเร็จ โปรดลองอีกครั้ง';
 }

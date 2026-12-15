@@ -3953,10 +3953,10 @@
   "transactionPocketsUnavailable": "Немає бюджетів для цієї валюти",
   "pocketConversionMissing": "{count, plural, one {Не враховано {count} витрату — немає курсу валют} few {Не враховано {count} витрати — немає курсу валют} many {Не враховано {count} витрат — немає курсу валют} other {Не враховано {count} витрати — немає курсу валют}}",
   "pocketConversionEstimated": "Включає приблизні суми після конвертації валют",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "Повідомити про проблему",
+  "issueReportSending": "Надсилаємо діагностичний звіт...",
+  "issueReportSent": "Ваше повідомлення надіслано. Дякуємо!",
+  "issueReportFailed": "Не вдалося підтвердити надсилання повідомлення. Будь ласка, спробуйте ще раз.",
   "pocketSaveRejectedNotActive": "Ще не збережено: наразі бюджети в цьому просторі недоступні.",
   "pocketSaveRejectedUpgrade": "Ще не збережено: усім учасникам цього простору потрібна остання версія Moneko.",
   "pocketSaveRejectedNotFound": "Ще не збережено: цей бюджет недоступний на дату витрати.",
@@ -3998,5 +3998,12 @@
   "transferChangeNotSaved": "Не вдалося зберегти зміну в переказі, тому її скасовано.",
   "pocketsAiNeedsSpendingHistory": "Нам потрібно ще трохи даних про ваші витрати або регулярні операції, щоб запропонувати перші бюджети.",
   "pocketsAiTooManyPockets": "ШІ може скласти план лише для обмеженої кількості бюджетів. Об'єднайте або видаліть деякі бюджети й спробуйте ще раз.",
-  "bankRefreshNeedsReconnect": "Підключіть цей банк повторно, щоб Moneko міг відновити синхронізацію."
+  "bankRefreshNeedsReconnect": "Підключіть цей банк повторно, щоб Moneko міг відновити синхронізацію.",
+  "recurringMonthlyBreakdownTooltip": "Показати розбивку за місяцями",
+  "recurringMonthlyCurrencyBreakdown": "Розбивка за валютами",
+  "pocketItemsNotAddedToPocket": "{count, plural, one{До «{pocket}» не додано {count} запис} few{До «{pocket}» не додано {count} записи} many{До «{pocket}» не додано {count} записів} other{До «{pocket}» не додано {count} запису}}",
+  "nicknamePromptTitle": "Як до вас звертатися?",
+  "nicknamePromptDescription": "Ваш нікнейм бачитимуть учасники спільних із вами просторів.",
+  "nicknameMaxLength": "Нікнейм може містити не більше ніж {max} символів.",
+  "nicknameSaveFailed": "Не вдалося зберегти ваш нікнейм. Будь ласка, спробуйте ще раз."
 }

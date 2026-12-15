@@ -3907,10 +3907,10 @@
   "transactionPocketsUnavailable": "اس کرنسی کے لیے کوئی بجٹ نہیں ہے",
   "pocketConversionMissing": "{count} اخراجات حساب میں شامل نہیں — شرح مبادلہ دستیاب نہیں",
   "pocketConversionEstimated": "اس میں کرنسی کی تبدیلی کے تخمینی حسابات شامل ہیں",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "مسئلے کی اطلاع دیں",
+  "issueReportSending": "تشخیصی رپورٹ بھیجی جا رہی ہے...",
+  "issueReportSent": "آپ کی رپورٹ بھیج دی گئی ہے۔ شکریہ!",
+  "issueReportFailed": "رپورٹ بھیجے جانے کی تصدیق نہیں ہو سکی۔ براہِ کرم دوبارہ کوشش کریں۔",
   "pocketSaveRejectedNotActive": "ابھی محفوظ نہیں ہوا: فی الحال اس اسپیس میں بجٹس دستیاب نہیں ہیں۔",
   "pocketSaveRejectedUpgrade": "ابھی محفوظ نہیں ہوا: اس اسپیس کے تمام اراکین کو Moneko کا تازہ ترین ورژن درکار ہے۔",
   "pocketSaveRejectedNotFound": "ابھی محفوظ نہیں ہوا: یہ بجٹ خرچ کی تاریخ کے لیے دستیاب نہیں ہے۔",
@@ -3952,5 +3952,12 @@
   "transferChangeNotSaved": "رقم کی منتقلی میں آپ کی تبدیلی محفوظ نہیں ہو سکی، اس لیے اسے کالعدم کر دیا گیا۔",
   "pocketsAiNeedsSpendingHistory": "آپ کے پہلے بجٹس تجویز کرنے کے لیے ہمیں اخراجات یا باقاعدگی سے ہونے والے لین دین کا تھوڑا اور ریکارڈ چاہیے۔",
   "pocketsAiTooManyPockets": "AI محدود تعداد میں بجٹس کے لیے منصوبہ بنا سکتا ہے۔ کچھ بجٹس کو ملا دیں یا ہٹا دیں، پھر دوبارہ کوشش کریں۔",
-  "bankRefreshNeedsReconnect": "اس بینک کو دوبارہ منسلک کریں تاکہ Moneko ڈیٹا دوبارہ سنک کر سکے۔"
+  "bankRefreshNeedsReconnect": "اس بینک کو دوبارہ منسلک کریں تاکہ Moneko ڈیٹا دوبارہ سنک کر سکے۔",
+  "recurringMonthlyBreakdownTooltip": "ماہانہ تفصیل دیکھیں",
+  "recurringMonthlyCurrencyBreakdown": "کرنسی کے لحاظ سے تفصیل",
+  "pocketItemsNotAddedToPocket": "{pocket} میں شامل نہ ہونے والے اندراجات: {count}",
+  "nicknamePromptTitle": "ہم آپ کو کس نام سے پکاریں؟",
+  "nicknamePromptDescription": "جن لوگوں کے ساتھ آپ اسپیس شیئر کرتے ہیں، وہ آپ کا عرفی نام دیکھ سکیں گے۔",
+  "nicknameMaxLength": "آپ کا عرفی نام زیادہ سے زیادہ {max} حروف پر مشتمل ہو سکتا ہے۔",
+  "nicknameSaveFailed": "آپ کا عرفی نام محفوظ نہیں ہو سکا۔ براہِ کرم دوبارہ کوشش کریں۔"
 }

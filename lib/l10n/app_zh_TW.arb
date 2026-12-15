@@ -3905,10 +3905,10 @@
   "transactionPocketsUnavailable": "目前沒有適用此幣別的預算",
   "pocketConversionMissing": "{count} 筆支出未計入 — 暫無匯率",
   "pocketConversionEstimated": "包含依估算匯率換算的金額",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "回報問題",
+  "issueReportSending": "正在傳送診斷報告...",
+  "issueReportSent": "問題回報已送出，感謝你的協助！",
+  "issueReportFailed": "暫時無法確認報告是否傳送成功，請再試一次。",
   "pocketSaveRejectedNotActive": "尚未儲存：此空間目前無法使用預算功能。",
   "pocketSaveRejectedUpgrade": "尚未儲存：此空間的所有成員都需要將 Moneko 更新至最新版本。",
   "pocketSaveRejectedNotFound": "尚未儲存：此預算不適用於這筆支出的日期。",
@@ -3950,5 +3950,12 @@
   "transferChangeNotSaved": "轉帳變更未能儲存，已復原此次變更。",
   "pocketsAiNeedsSpendingHistory": "再累積一些支出或週期性交易紀錄，就能為你推薦第一組預算。",
   "pocketsAiTooManyPockets": "AI 可同時規劃的預算數量有限。請合併或移除部分預算後再試。",
-  "bankRefreshNeedsReconnect": "請重新連結此銀行，讓 Moneko 恢復同步。"
+  "bankRefreshNeedsReconnect": "請重新連結此銀行，讓 Moneko 恢復同步。",
+  "recurringMonthlyBreakdownTooltip": "查看每月明細",
+  "recurringMonthlyCurrencyBreakdown": "各幣別明細",
+  "pocketItemsNotAddedToPocket": "有 {count} 筆紀錄未新增至「{pocket}」",
+  "nicknamePromptTitle": "我們該怎麼稱呼你呢？",
+  "nicknamePromptDescription": "與你共用空間的成員可以看到你的暱稱。",
+  "nicknameMaxLength": "暱稱最多可輸入 {max} 個字元。",
+  "nicknameSaveFailed": "暫時無法儲存暱稱，請再試一次。"
 }

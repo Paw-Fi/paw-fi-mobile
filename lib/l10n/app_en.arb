@@ -4015,10 +4015,10 @@
   "transactionPocketsUnavailable": "No Pockets for this currency",
   "pocketConversionMissing": "{count, plural, =1 {1 expense isn't counted — no exchange rate} other {{count} expenses aren't counted — no exchange rate}}",
   "pocketConversionEstimated": "Includes estimated currency conversions",
-  "reportIssue": "Report issue",
+  "reportIssue": "Report an issue",
   "issueReportSending": "Sending diagnostic report...",
-  "issueReportSent": "Issue reported. Thank you.",
-  "issueReportFailed": "Report was not confirmed. Please try again.",
+  "issueReportSent": "Report sent. Thank you!",
+  "issueReportFailed": "We couldn't confirm that your report was sent. Please try again.",
   "pocketSaveRejectedNotActive": "Not saved yet: Pockets aren't available in this Space right now.",
   "pocketSaveRejectedUpgrade": "Not saved yet: everyone in this Space needs the latest Moneko version.",
   "pocketSaveRejectedNotFound": "Not saved yet: this Pocket isn't available for the expense date.",
@@ -4060,5 +4060,12 @@
   "transferChangeNotSaved": "Your transfer change couldn't be saved, so it was undone.",
   "pocketsAiNeedsSpendingHistory": "We need a little more spending or recurring transaction history to suggest your first Pockets.",
   "pocketsAiTooManyPockets": "AI can only plan for a limited number of Pockets. Combine or remove some Pockets, then try again.",
-  "bankRefreshNeedsReconnect": "Reconnect this bank so Moneko can resume syncing."
+  "bankRefreshNeedsReconnect": "Reconnect this bank so Moneko can resume syncing.",
+  "recurringMonthlyBreakdownTooltip": "Show monthly breakdown",
+  "recurringMonthlyCurrencyBreakdown": "Currency breakdown",
+  "pocketItemsNotAddedToPocket": "{count, plural, =1{1 item not added to {pocket}} other{{count} items not added to {pocket}}}",
+  "nicknamePromptTitle": "What should we call you?",
+  "nicknamePromptDescription": "Your nickname is visible to people you share Spaces with.",
+  "nicknameMaxLength": "Your nickname can be up to {max} characters long.",
+  "nicknameSaveFailed": "Couldn't save your nickname. Please try again."
 }

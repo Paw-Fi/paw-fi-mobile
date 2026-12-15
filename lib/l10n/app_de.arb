@@ -3961,10 +3961,10 @@
   "transactionPocketsUnavailable": "Keine Budgets für diese Währung",
   "pocketConversionMissing": "{count, plural, one {1 Ausgabe nicht berücksichtigt — kein Wechselkurs verfügbar} other {{count} Ausgaben nicht berücksichtigt — kein Wechselkurs verfügbar}}",
   "pocketConversionEstimated": "Enthält geschätzte Währungsumrechnungen",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "Problem melden",
+  "issueReportSending": "Diagnosebericht wird gesendet...",
+  "issueReportSent": "Deine Meldung wurde gesendet. Vielen Dank!",
+  "issueReportFailed": "Wir konnten den Versand deiner Meldung nicht bestätigen. Bitte versuche es erneut.",
   "pocketSaveRejectedNotActive": "Noch nicht gespeichert: Budgets sind in diesem Bereich derzeit nicht verfügbar.",
   "pocketSaveRejectedUpgrade": "Noch nicht gespeichert: Alle Mitglieder dieses Bereichs benötigen die neueste Moneko-Version.",
   "pocketSaveRejectedNotFound": "Noch nicht gespeichert: Für das Datum der Ausgabe ist dieses Budget nicht verfügbar.",
@@ -4006,5 +4006,12 @@
   "transferChangeNotSaved": "Die Änderung an deiner Umbuchung konnte nicht gespeichert werden und wurde rückgängig gemacht.",
   "pocketsAiNeedsSpendingHistory": "Wir brauchen noch etwas mehr Daten zu deinen Ausgaben oder wiederkehrenden Transaktionen, um dir erste Budgets vorzuschlagen.",
   "pocketsAiTooManyPockets": "Die KI kann nur für eine begrenzte Anzahl von Budgets einen Plan erstellen. Fasse einige Budgets zusammen oder entferne sie und versuche es erneut.",
-  "bankRefreshNeedsReconnect": "Verbinde diese Bank erneut, damit Moneko die Daten wieder synchronisieren kann."
+  "bankRefreshNeedsReconnect": "Verbinde diese Bank erneut, damit Moneko die Daten wieder synchronisieren kann.",
+  "recurringMonthlyBreakdownTooltip": "Monatsdetails anzeigen",
+  "recurringMonthlyCurrencyBreakdown": "Übersicht nach Währung",
+  "pocketItemsNotAddedToPocket": "{count, plural, one{{count} Eintrag wurde nicht zu {pocket} hinzugefügt} other{{count} Einträge wurden nicht zu {pocket} hinzugefügt}}",
+  "nicknamePromptTitle": "Wie dürfen wir dich nennen?",
+  "nicknamePromptDescription": "Personen, mit denen du Bereiche teilst, können deinen Spitznamen sehen.",
+  "nicknameMaxLength": "Dein Spitzname darf höchstens {max} Zeichen lang sein.",
+  "nicknameSaveFailed": "Dein Spitzname konnte nicht gespeichert werden. Bitte versuche es erneut."
 }

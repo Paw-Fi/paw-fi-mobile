@@ -3961,10 +3961,10 @@
   "transactionPocketsUnavailable": "この通貨に対応する予算はありません",
   "pocketConversionMissing": "{count}件の支出は集計対象外 — 為替レートなし",
   "pocketConversionEstimated": "概算の通貨換算額を含みます",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "問題を報告",
+  "issueReportSending": "診断レポートを送信中...",
+  "issueReportSent": "報告を送信しました。ご協力ありがとうございます！",
+  "issueReportFailed": "報告の送信を確認できませんでした。もう一度お試しください。",
   "pocketSaveRejectedNotActive": "まだ保存されていません。このスペースでは現在、予算機能を利用できません。",
   "pocketSaveRejectedUpgrade": "まだ保存されていません。このスペースの全員がMonekoを最新版に更新する必要があります。",
   "pocketSaveRejectedNotFound": "まだ保存されていません。支出の日付に対応する予算がありません。",
@@ -4006,5 +4006,12 @@
   "transferChangeNotSaved": "振替の変更を保存できなかったため、元の状態に戻しました。",
   "pocketsAiNeedsSpendingHistory": "最初の予算を提案するには、支出や定期的な取引の記録がもう少し必要です。",
   "pocketsAiTooManyPockets": "AIが一度に計画できる予算の数には上限があります。いくつかの予算をまとめるか削除して、もう一度お試しください。",
-  "bankRefreshNeedsReconnect": "Monekoで同期を再開するには、この銀行との連携をやり直してください。"
+  "bankRefreshNeedsReconnect": "Monekoで同期を再開するには、この銀行との連携をやり直してください。",
+  "recurringMonthlyBreakdownTooltip": "月ごとの内訳を表示",
+  "recurringMonthlyCurrencyBreakdown": "通貨別の内訳",
+  "pocketItemsNotAddedToPocket": "{count}件の項目が「{pocket}」に追加されませんでした",
+  "nicknamePromptTitle": "なんとお呼びすればいいですか？",
+  "nicknamePromptDescription": "スペースを共有しているメンバーには、あなたのニックネームが表示されます。",
+  "nicknameMaxLength": "ニックネームは{max}文字以内で入力してください。",
+  "nicknameSaveFailed": "ニックネームを保存できませんでした。もう一度お試しください。"
 }

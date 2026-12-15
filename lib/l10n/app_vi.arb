@@ -3960,10 +3960,10 @@
   "transactionPocketsUnavailable": "Chưa có ngân sách cho loại tiền tệ này",
   "pocketConversionMissing": "{count} khoản chi chưa được tính — chưa có tỷ giá",
   "pocketConversionEstimated": "Bao gồm các khoản quy đổi tiền tệ ước tính",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "Báo cáo sự cố",
+  "issueReportSending": "Đang gửi báo cáo chẩn đoán...",
+  "issueReportSent": "Đã gửi báo cáo. Cảm ơn bạn!",
+  "issueReportFailed": "Chưa thể xác nhận báo cáo đã được gửi thành công. Vui lòng thử lại.",
   "pocketSaveRejectedNotActive": "Chưa lưu: hiện chưa thể sử dụng ngân sách trong không gian này.",
   "pocketSaveRejectedUpgrade": "Chưa lưu: tất cả thành viên trong không gian này cần dùng phiên bản Moneko mới nhất.",
   "pocketSaveRejectedNotFound": "Chưa lưu: ngân sách này không có hiệu lực vào ngày phát sinh khoản chi.",
@@ -4005,5 +4005,12 @@
   "transferChangeNotSaved": "Không thể lưu thay đổi của giao dịch chuyển tiền, nên thay đổi đó đã được hoàn tác.",
   "pocketsAiNeedsSpendingHistory": "Cần thêm một chút dữ liệu về chi tiêu hoặc giao dịch định kỳ để gợi ý ngân sách đầu tiên cho bạn.",
   "pocketsAiTooManyPockets": "AI chỉ có thể lập kế hoạch cho một số lượng ngân sách nhất định. Hãy gộp hoặc xóa bớt một số ngân sách rồi thử lại.",
-  "bankRefreshNeedsReconnect": "Hãy kết nối lại ngân hàng này để Moneko có thể tiếp tục đồng bộ dữ liệu."
+  "bankRefreshNeedsReconnect": "Hãy kết nối lại ngân hàng này để Moneko có thể tiếp tục đồng bộ dữ liệu.",
+  "recurringMonthlyBreakdownTooltip": "Xem chi tiết theo tháng",
+  "recurringMonthlyCurrencyBreakdown": "Chi tiết theo loại tiền tệ",
+  "pocketItemsNotAddedToPocket": "Có {count} mục chưa được thêm vào {pocket}",
+  "nicknamePromptTitle": "Bạn muốn được gọi là gì?",
+  "nicknamePromptDescription": "Những người dùng chung không gian với bạn sẽ thấy biệt danh của bạn.",
+  "nicknameMaxLength": "Biệt danh có thể dài tối đa {max} ký tự.",
+  "nicknameSaveFailed": "Chưa thể lưu biệt danh của bạn. Vui lòng thử lại."
 }

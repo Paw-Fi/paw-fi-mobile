@@ -3908,10 +3908,10 @@
   "transactionPocketsUnavailable": "Geen budgetten voor deze valuta",
   "pocketConversionMissing": "{count, plural, one {1 uitgave niet meegerekend — geen wisselkoers beschikbaar} other {{count} uitgaven niet meegerekend — geen wisselkoers beschikbaar}}",
   "pocketConversionEstimated": "Inclusief geschatte valutaomrekeningen",
-  "reportIssue": "",
-  "issueReportSending": "",
-  "issueReportSent": "",
-  "issueReportFailed": "",
+  "reportIssue": "Probleem melden",
+  "issueReportSending": "Diagnoserapport wordt verzonden...",
+  "issueReportSent": "Je melding is verzonden. Bedankt!",
+  "issueReportFailed": "We konden de verzending van je melding niet bevestigen. Probeer het opnieuw.",
   "pocketSaveRejectedNotActive": "Nog niet opgeslagen: budgetten zijn momenteel niet beschikbaar in deze ruimte.",
   "pocketSaveRejectedUpgrade": "Nog niet opgeslagen: iedereen in deze ruimte heeft de nieuwste versie van Moneko nodig.",
   "pocketSaveRejectedNotFound": "Nog niet opgeslagen: dit budget is niet beschikbaar voor de datum van de uitgave.",
@@ -3953,5 +3953,12 @@
   "transferChangeNotSaved": "De wijziging aan je overboeking kon niet worden opgeslagen en is daarom teruggedraaid.",
   "pocketsAiNeedsSpendingHistory": "We hebben nog wat meer gegevens over je uitgaven of terugkerende transacties nodig om je eerste budgetten voor te stellen.",
   "pocketsAiTooManyPockets": "AI kan voor een beperkt aantal budgetten een plan maken. Voeg enkele budgetten samen of verwijder ze en probeer het opnieuw.",
-  "bankRefreshNeedsReconnect": "Koppel deze bank opnieuw zodat Moneko de gegevens weer kan synchroniseren."
+  "bankRefreshNeedsReconnect": "Koppel deze bank opnieuw zodat Moneko de gegevens weer kan synchroniseren.",
+  "recurringMonthlyBreakdownTooltip": "Details per maand bekijken",
+  "recurringMonthlyCurrencyBreakdown": "Overzicht per valuta",
+  "pocketItemsNotAddedToPocket": "{count, plural, one{{count} item is niet toegevoegd aan {pocket}} other{{count} items zijn niet toegevoegd aan {pocket}}}",
+  "nicknamePromptTitle": "Hoe mogen we je noemen?",
+  "nicknamePromptDescription": "Mensen met wie je ruimtes deelt, kunnen je bijnaam zien.",
+  "nicknameMaxLength": "Je bijnaam mag maximaal {max} tekens bevatten.",
+  "nicknameSaveFailed": "Je bijnaam kon niet worden opgeslagen. Probeer het opnieuw."
 }
