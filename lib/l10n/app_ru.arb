@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "Полное имя должно быть не менее {min} символов",
+  "fullNameMinLength": "Никнейм должен содержать не менее {min} символов",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "Создайте аккаунт",
-  "fullName": "Полное имя",
+  "fullName": "Никнейм",
   "createPassword": "Придумайте пароль",
   "passwordComplexityRequirement": "Пароль должен содержать хотя бы одну заглавную букву, одну строчную и одну цифру",
   "passwordRequirementShort": "Пароль: 8+ символов, заглавные, строчные и цифры",

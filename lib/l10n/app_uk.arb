@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "Повне ім'я має містити щонайменше {min} символів",
+  "fullNameMinLength": "Нікнейм має містити щонайменше {min} символів",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "Створення акаунту",
-  "fullName": "Повне ім'я",
+  "fullName": "Нікнейм",
   "createPassword": "Створіть пароль",
   "passwordComplexityRequirement": "Пароль має містити принаймні одну велику літеру, одну малу літеру та одну цифру",
   "passwordRequirementShort": "Пароль: 8+ символів, з великою, малою літерою та цифрою",

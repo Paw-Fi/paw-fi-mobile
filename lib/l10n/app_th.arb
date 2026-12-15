@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "ชื่อ-นามสกุลต้องมีอย่างน้อย {min} ตัวอักษร",
+  "fullNameMinLength": "ชื่อเล่นต้องมีอย่างน้อย {min} ตัวอักษร",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "สร้างบัญชีของคุณ",
-  "fullName": "ชื่อ-นามสกุล",
+  "fullName": "ชื่อเล่น",
   "createPassword": "ตั้งรหัสผ่าน",
   "passwordComplexityRequirement": "รหัสผ่านต้องมีตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลขอย่างน้อย 1 ตัว",
   "passwordRequirementShort": "รหัสผ่านต้องยาว 8 ตัวอักษรขึ้นไป และมีตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข",

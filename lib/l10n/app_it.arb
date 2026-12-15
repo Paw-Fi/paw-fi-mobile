@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "Il nome completo deve contenere almeno {min} caratteri",
+  "fullNameMinLength": "Il soprannome deve contenere almeno {min} caratteri",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "Crea il tuo account",
-  "fullName": "Nome completo",
+  "fullName": "Soprannome",
   "createPassword": "Crea una password",
   "passwordComplexityRequirement": "La password deve contenere almeno una lettera maiuscola, una minuscola e un numero",
   "passwordRequirementShort": "Password: 8+ caratteri con maiuscola, minuscola e numero",

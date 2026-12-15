@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "Volledige naam moet minimaal {min} tekens lang zijn",
+  "fullNameMinLength": "Bijnaam moet minimaal {min} tekens lang zijn",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "Maak je account aan",
-  "fullName": "Volledige naam",
+  "fullName": "Bijnaam",
   "createPassword": "Maak een wachtwoord aan",
   "passwordComplexityRequirement": "Wachtwoord moet minimaal één hoofdletter, één kleine letter en één cijfer bevatten",
   "passwordRequirementShort": "Wachtwoord: 8+ tekens, met hoofdletter, kleine letter en cijfer",

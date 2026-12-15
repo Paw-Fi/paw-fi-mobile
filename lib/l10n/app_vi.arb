@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "Họ tên phải có ít nhất {min} ký tự",
+  "fullNameMinLength": "Biệt danh phải có ít nhất {min} ký tự",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "Tạo tài khoản của bạn",
-  "fullName": "Họ và tên",
+  "fullName": "Biệt danh",
   "createPassword": "Tạo mật khẩu",
   "passwordComplexityRequirement": "Mật khẩu phải chứa ít nhất một chữ hoa, một chữ thường và một số",
   "passwordRequirementShort": "Mật khẩu phải 8+ ký tự, có chữ hoa, chữ thường và số",

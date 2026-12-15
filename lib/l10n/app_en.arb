@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "Full name must be at least {min} characters long",
+  "fullNameMinLength": "Nickname must be at least {min} characters long",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "Create your account",
-  "fullName": "Full name",
+  "fullName": "Nickname",
   "createPassword": "Create a password",
   "passwordComplexityRequirement": "Password must contain at least one uppercase letter, one lowercase letter, and one number",
   "passwordRequirementShort": "Password must be 8+ characters with uppercase, lowercase, and number",

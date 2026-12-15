@@ -43,6 +43,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
+import 'package:moneko/features/profile/data/user_display_name_repository.dart';
+import 'package:moneko/features/profile/presentation/username_l10n.dart';
 import 'package:moneko/features/profile/presentation/providers/notification_repair_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/notification_repair_dialogs.dart';
 import 'package:moneko/features/profile/presentation/widgets/financial_reset_tile.dart';
@@ -3472,38 +3474,21 @@ Future<void> _saveName(
   VoidCallback onUpdated,
 ) async {
   final newName = controller.text.trim();
-  if (newName.isEmpty || newName.length < 2) {
-    AppToast.info(ctx, ctx.l10n.pleaseEnterAValidName);
-    return;
+  switch (validateUsername(newName)) {
+    case UsernameValidation.tooShort:
+      AppToast.info(ctx, ctx.l10n.pleaseEnterAValidName);
+      return;
+    case UsernameValidation.tooLong:
+      AppToast.info(ctx, ctx.l10n.nicknameMaxLength(kUsernameMaxLength));
+      return;
+    case UsernameValidation.valid:
+      break;
   }
 
   try {
-    await Supabase.instance.client.auth.updateUser(
-      UserAttributes(data: {'full_name': newName, 'name': newName}),
-    );
-
-    await Supabase.instance.client
-        .from('users')
-        .update({
-          'full_name': newName,
-          'updated_at': DateTime.now().toIso8601String(),
-        })
-        .eq('id', userId);
-
-    // Keep denormalized household member names in sync in environments where
-    // household_members.user_name exists.
-    try {
-      await Supabase.instance.client
-          .from('household_members')
-          .update({'user_name': newName})
-          .eq('user_id', userId);
-    } on PostgrestException catch (e) {
-      final message = (e.message).toLowerCase();
-      final missingUserNameColumn =
-          e.code == '42703' ||
-          (e.code == 'PGRST204' && message.contains('user_name'));
-      if (!missingUserNameColumn) rethrow;
-    }
+    await ref
+        .read(userDisplayNameRepositoryProvider)
+        .save(userId: userId, name: newName);
 
     onUpdated();
 

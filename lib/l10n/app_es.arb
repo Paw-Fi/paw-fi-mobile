@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "El nombre completo debe tener al menos {min} caracteres",
+  "fullNameMinLength": "El apodo debe tener al menos {min} caracteres",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "Crea tu cuenta",
-  "fullName": "Nombre completo",
+  "fullName": "Apodo",
   "createPassword": "Crea una contraseña",
   "passwordComplexityRequirement": "La contraseña debe incluir al menos una mayúscula, una minúscula y un número",
   "passwordRequirementShort": "Contraseña: 8+ caracteres, con mayúscula, minúscula y número",

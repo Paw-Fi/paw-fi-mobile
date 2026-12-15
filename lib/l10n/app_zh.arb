@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "姓名必须至少为 {min} 个字符",
+  "fullNameMinLength": "昵称必须至少为 {min} 个字符",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "创建您的账户",
-  "fullName": "姓名",
+  "fullName": "昵称",
   "createPassword": "创建密码",
   "passwordComplexityRequirement": "密码必须包含至少一个大写字母、一个小写字母和一个数字",
   "passwordRequirementShort": "密码至少 8 位，且包含大小写字母和数字",

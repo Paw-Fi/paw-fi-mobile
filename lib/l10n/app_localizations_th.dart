@@ -66,14 +66,14 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String fullNameMinLength(int min) {
-    return 'ชื่อ-นามสกุลต้องมีอย่างน้อย $min ตัวอักษร';
+    return 'ชื่อเล่นต้องมีอย่างน้อย $min ตัวอักษร';
   }
 
   @override
   String get createYourAccount => 'สร้างบัญชีของคุณ';
 
   @override
-  String get fullName => 'ชื่อ-นามสกุล';
+  String get fullName => 'ชื่อเล่น';
 
   @override
   String get createPassword => 'ตั้งรหัสผ่าน';

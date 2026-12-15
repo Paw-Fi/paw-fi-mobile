@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "氏名は{min}文字以上である必要があります",
+  "fullNameMinLength": "ニックネームは{min}文字以上である必要があります",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "アカウントを作成",
-  "fullName": "氏名",
+  "fullName": "ニックネーム",
   "createPassword": "パスワードを作成",
   "passwordComplexityRequirement": "パスワードには、大文字、小文字、数字をそれぞれ1文字以上含める必要があります",
   "passwordRequirementShort": "8文字以上、大文字、小文字、数字を含む",

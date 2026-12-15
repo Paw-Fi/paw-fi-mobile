@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "پورا نام کم از کم {min} حروف پر مشتمل ہونا چاہیے۔",
+  "fullNameMinLength": "عرفی نام کم از کم {min} حروف پر مشتمل ہونا چاہیے۔",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "اپنا اکاؤنٹ بنائیں",
-  "fullName": "پورا نام",
+  "fullName": "عرفی نام",
   "createPassword": "پاس ورڈ بنائیں",
   "passwordComplexityRequirement": "پاس ورڈ میں کم از کم ایک بڑا حرف (uppercase)، ایک چھوٹا حرف (lowercase)، اور ایک نمبر ہونا چاہیے۔",
   "passwordRequirementShort": "پاس ورڈ: 8+ حروف، بشمول بڑا، چھوٹا حرف اور نمبر۔",

@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "Vollständiger Name muss mindestens {min} Zeichen lang sein",
+  "fullNameMinLength": "Der Spitzname muss mindestens {min} Zeichen lang sein",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "Erstelle dein Konto",
-  "fullName": "Vollständiger Name",
+  "fullName": "Spitzname",
   "createPassword": "Passwort erstellen",
   "passwordComplexityRequirement": "Passwort muss mindestens einen Großbuchstaben, einen Kleinbuchstaben und eine Zahl enthalten",
   "passwordRequirementShort": "Passwort: 8+ Zeichen, inkl. Groß-, Kleinbuchstabe und Zahl",

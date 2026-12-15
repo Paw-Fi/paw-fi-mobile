@@ -25,7 +25,7 @@
       }
     }
   },
-  "fullNameMinLength": "全名長度至少需 {min} 個字元",
+  "fullNameMinLength": "暱稱長度至少需 {min} 個字元",
   "@fullNameMinLength": {
     "placeholders": {
       "min": {
@@ -34,7 +34,7 @@
     }
   },
   "createYourAccount": "建立您的帳號",
-  "fullName": "全名",
+  "fullName": "暱稱",
   "createPassword": "建立密碼",
   "passwordComplexityRequirement": "密碼必須包含至少一個大寫字母、一個小寫字母和一個數字",
   "passwordRequirementShort": "密碼需 8+ 字元，並包含大小寫字母與數字",
