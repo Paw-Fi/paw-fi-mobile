@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:moneko/features/recurring/presentation/widgets/confirm_recurring_occurrence_sheet.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -12,6 +13,7 @@ import 'package:moneko/features/recurring/presentation/providers/recurring_provi
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_page_command_provider.dart';
 import 'package:moneko/features/recurring/presentation/widgets/recurring_series_group_sliver.dart';
+import 'package:moneko/features/recurring/presentation/widgets/recurring_monthly_breakdown_sheet.dart';
 import 'package:moneko/features/recurring/presentation/widgets/recurring_transaction_card.dart';
 import 'package:moneko/features/recurring/presentation/widgets/add_recurring_sheet.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -514,21 +516,25 @@ class _RecurringTransactionsPageState
         1;
     _MonthlyFigure monthlyFigure(RecurringClassification financial) {
       final items = summaries
-          .where((summary) => financial.includes(summary.transaction))
+          .where(
+            (summary) =>
+                summary.transaction.isActive &&
+                financial.includes(summary.transaction),
+          )
           .toList(growable: false);
-      final activeCount = items
-          .where((summary) => summary.transaction.isActive)
-          .length;
       final isIncome = financial == RecurringClassification.income;
       return _MonthlyFigure(
         label: isIncome
             ? context.l10n.monthlyIncome
             : context.l10n.monthlyCommitment,
         activeLabel: isIncome
-            ? context.l10n.activeIncomeSourceCount(activeCount)
-            : context.l10n.activeBillCount(activeCount),
+            ? context.l10n.activeIncomeSourceCount(items.length)
+            : context.l10n.activeBillCount(items.length),
         total: _calculateTotalMonthlyCommitted(items, baseCurrency, rateTable),
-        currencyTotals: _calculateMonthlyCommittedByCurrency(items),
+        currencyTotals: isLoading
+            ? []
+            : _calculateMonthlyCommittedByCurrency(items),
+        items: isLoading ? [] : items,
       );
     }
 
@@ -703,6 +709,55 @@ class _RecurringTransactionsPageState
     return slivers;
   }
 
+  String? _monthlyBreakdownTooltip(
+    _MonthlyFigure figure,
+    bool showCurrencyBreakdown,
+  ) {
+    if (figure.hasNonMonthlySchedule) {
+      return context.l10n.recurringMonthlyBreakdownTooltip;
+    }
+    return showCurrencyBreakdown && figure.currencyTotals.isNotEmpty
+        ? context.l10n.displayCurrencyTooltip
+        : null;
+  }
+
+  void _openMonthlyBreakdown(
+    _MonthlyFigure figure,
+    String currencyCode,
+    CurrencyRateTable rateTable,
+    bool showCurrencyBreakdown,
+  ) {
+    void showCurrencyDetails(BuildContext sheetContext) {
+      showMultiCurrencyTotalBreakdownSheet(
+        context: sheetContext,
+        colorScheme: Theme.of(sheetContext).colorScheme,
+        currencyTypeTotals: figure.currencyTotals,
+        rates: rateTable,
+        targetCurrency: currencyCode,
+        totalSpent: figure.total,
+        title: figure.label,
+        allowSingleCurrency: true,
+      );
+    }
+
+    if (figure.hasNonMonthlySchedule) {
+      unawaited(HapticFeedback.selectionClick());
+      showRecurringMonthlyBreakdownSheet(
+        context: context,
+        title: figure.label,
+        currencyCode: currencyCode,
+        items: figure.items,
+        rateTable: rateTable,
+        onShowCurrencyDetails:
+            showCurrencyBreakdown && figure.currencyTotals.isNotEmpty
+            ? showCurrencyDetails
+            : null,
+      );
+      return;
+    }
+    showCurrencyDetails(context);
+  }
+
   Widget _buildSummaryCard({
     required ColorScheme colorScheme,
     required String currencyCode,
@@ -711,13 +766,12 @@ class _RecurringTransactionsPageState
     required bool showCurrencyBreakdown,
   }) {
     final total = figure.total;
-    final currencyTotals = figure.currencyTotals;
     final symbol = resolveCurrencySymbol(currencyCode);
     final normalized = double.parse(formatAmount(total));
     final localizedTotal = formatLocalizedNumber(context, normalized);
     final label = figure.label;
     final subtext = figure.activeLabel;
-    final showBreakdown = showCurrencyBreakdown && currencyTotals.isNotEmpty;
+    final tooltip = _monthlyBreakdownTooltip(figure, showCurrencyBreakdown);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 16, 8, 20),
@@ -773,22 +827,18 @@ class _RecurringTransactionsPageState
                   ),
                 ),
               ),
-              if (showBreakdown)
+              if (tooltip != null)
                 Tooltip(
-                  message: context.l10n.displayCurrencyTooltip,
+                  message: tooltip,
                   child: Semantics(
                     button: true,
-                    label: context.l10n.displayCurrencyTooltip,
+                    label: tooltip,
                     child: AdaptiveButton.child(
-                      onPressed: () => showMultiCurrencyTotalBreakdownSheet(
-                        context: context,
-                        colorScheme: colorScheme,
-                        currencyTypeTotals: currencyTotals,
-                        rates: rateTable,
-                        targetCurrency: currencyCode,
-                        totalSpent: total,
-                        title: label,
-                        allowSingleCurrency: true,
+                      onPressed: () => _openMonthlyBreakdown(
+                        figure,
+                        currencyCode,
+                        rateTable,
+                        showCurrencyBreakdown,
                       ),
                       useNative: false,
                       style: AdaptiveButtonStyle.plain,
@@ -846,8 +896,7 @@ class _RecurringTransactionsPageState
         context,
         double.parse(formatAmount(figure.total)),
       );
-      final showBreakdown =
-          showCurrencyBreakdown && figure.currencyTotals.isNotEmpty;
+      final tooltip = _monthlyBreakdownTooltip(figure, showCurrencyBreakdown);
       final column = Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Column(
@@ -857,7 +906,7 @@ class _RecurringTransactionsPageState
             Row(
               children: [
                 Flexible(child: Text(figure.label, style: mutedStyle)),
-                if (showBreakdown) ...[
+                if (tooltip != null) ...[
                   const SizedBox(width: 4),
                   Icon(
                     Icons.info_outline_rounded,
@@ -892,24 +941,21 @@ class _RecurringTransactionsPageState
           ],
         ),
       );
-      if (!showBreakdown) return column;
-      // The whole figure opens its currency breakdown.
-      return Semantics(
-        button: true,
-        hint: context.l10n.displayCurrencyTooltip,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => showMultiCurrencyTotalBreakdownSheet(
-            context: context,
-            colorScheme: colorScheme,
-            currencyTypeTotals: figure.currencyTotals,
-            rates: rateTable,
-            targetCurrency: currencyCode,
-            totalSpent: figure.total,
-            title: figure.label,
-            allowSingleCurrency: true,
+      if (tooltip == null) return column;
+      return Tooltip(
+        message: tooltip,
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _openMonthlyBreakdown(
+              figure,
+              currencyCode,
+              rateTable,
+              showCurrencyBreakdown,
+            ),
+            child: column,
           ),
-          child: column,
         ),
       );
     }
@@ -1258,7 +1304,6 @@ double _calculateTotalMonthlyCommitted(
   double total = 0.0;
   for (final summary in summaries) {
     final transaction = summary.transaction;
-    if (!transaction.isActive) continue;
     final converted = rateTable.convert(
       calculateRecurringMonthlyCommittedAmount(summary),
       transaction.currency.toUpperCase(),
@@ -1277,7 +1322,6 @@ List<TransactionsFeedCurrencyTypeTotal> _calculateMonthlyCommittedByCurrency(
 
   for (final summary in summaries) {
     final transaction = summary.transaction;
-    if (!transaction.isActive) continue;
     final currency = transaction.currency.trim().toUpperCase();
     if (currency.isEmpty) continue;
     amounts.update(
@@ -1308,12 +1352,20 @@ class _MonthlyFigure {
     required this.activeLabel,
     required this.total,
     required this.currencyTotals,
+    required this.items,
   });
 
   final String label;
   final String activeLabel;
   final double total;
   final List<TransactionsFeedCurrencyTypeTotal> currencyTotals;
+  final List<RecurringSeriesSummary> items;
+
+  bool get hasNonMonthlySchedule => items.any((summary) {
+    final rule = summary.transaction.recurrenceRule;
+    return rule != null &&
+        (rule.frequency != 'monthly' || (rule.interval ?? 1) > 1);
+  });
 }
 
 class GroupedRecurringTransactions {

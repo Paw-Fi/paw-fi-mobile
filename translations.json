@@ -1,4 +1,38 @@
 {
+  "recurringMonthlyBreakdownTooltip": {
+    "en": "Show monthly breakdown",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
+  "recurringMonthlyCurrencyBreakdown": {
+    "en": "Currency breakdown",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "reportIssue": {
     "en": "Report issue",
     "de": "",

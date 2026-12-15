@@ -96,6 +96,12 @@ extension RecurrencePickerL10nX on AppLocalizations {
   String recurrenceYearsUnit(int count) => count == 1 ? 'year' : 'years';
 }
 
+/// English fallback until these translation-catalog entries are exported.
+extension RecurringMonthlyBreakdownL10n on AppLocalizations {
+  String get recurringMonthlyBreakdownTooltip => 'Show monthly breakdown';
+  String get recurringMonthlyCurrencyBreakdown => 'Currency breakdown';
+}
+
 /// English fallback until the recurring lifecycle strings in
 /// translations.json are exported to the localization catalogs.
 extension RecurringLifecycleL10n on AppLocalizations {
