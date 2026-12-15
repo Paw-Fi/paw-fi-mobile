@@ -679,6 +679,23 @@
     "zh_TW": "已加入「{pocket}」",
     "vi": "Đã thêm vào {pocket}"
   },
+  "pocketItemsNotAddedToPocket": {
+    "en": "{count, plural, =1{1 item not added to {pocket}} other{{count} items not added to {pocket}}}",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "transactionPocketsNone": {
     "en": "None",
     "de": "Kein Budget",

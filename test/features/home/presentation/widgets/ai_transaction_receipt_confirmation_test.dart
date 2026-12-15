@@ -66,8 +66,9 @@ void main() {
   );
 
   Future<(MonekoDatabase, ProviderContainer)> showReceipt(
-    WidgetTester tester,
-  ) async {
+    WidgetTester tester, {
+    List<ExpenseEntry> others = const [],
+  }) async {
     final db = MonekoDatabase.inMemory();
     addTearDown(db.close);
     await db.writeOptimisticTransaction(
@@ -108,7 +109,10 @@ void main() {
       tester.element(find.byType(Scaffold)),
       actorId: 'owner',
       pocket: (id: 'lineage-h', name: 'Urlaub'),
-      items: [(entry: queued, space: 'Personal')],
+      items: [
+        (entry: queued, space: 'Personal'),
+        for (final other in others) (entry: other, space: 'Personal'),
+      ],
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -167,6 +171,24 @@ void main() {
     await settle(tester);
     expect(find.textContaining('Urlaub'), findsNothing);
     expect(find.textContaining('Bargeld'), findsOneWidget);
+    await closeReceipt(tester);
+  });
+
+  testWidgets('an income logged with a Pocket is named as not added to it', (
+    tester,
+  ) async {
+    final salary = ExpenseEntry(
+      id: 'optimistic_salary',
+      userId: 'owner',
+      amountCents: 250000,
+      currency: 'EUR',
+      date: DateTime(2026, 12, 10),
+      createdAt: DateTime.utc(2026, 12, 10, 9),
+      category: 'salary',
+      type: 'income',
+    );
+    await showReceipt(tester, others: [salary]);
+    expect(find.textContaining('1 item not added to Urlaub'), findsOneWidget);
     await closeReceipt(tester);
   });
 
