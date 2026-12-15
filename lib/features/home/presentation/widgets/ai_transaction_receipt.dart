@@ -17,6 +17,7 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/ai_receipt_confirmation_provider.dart';
+import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
@@ -208,6 +209,10 @@ class _AiTransactionReceipt extends HookConsumerWidget {
         pocketConfirmations.every(
           (confirmation) => confirmation?.pocketId == pocket.id,
         );
+    // Income never joins a Pocket: say so rather than imply it did.
+    final outsidePocketCount = pocket == null
+        ? 0
+        : items.where((item) => item.entry.type == 'income').length;
     final savedWalletId = single == null ? null : confirmations.single?.walletId;
     final walletName = savedWalletId == null
         ? null
@@ -222,6 +227,8 @@ class _AiTransactionReceipt extends HookConsumerWidget {
       if (single != null) _category(context, single.entry),
       spaces,
       if (isPocketConfirmed) pocket.name,
+      if (outsidePocketCount > 0)
+        l10n.pocketItemsNotAddedToPocket(outsidePocketCount, pocket!.name),
       ?walletName,
     ].join(' · ');
     final summaryMotion = media.disableAnimations

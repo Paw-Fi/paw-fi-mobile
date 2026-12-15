@@ -4251,6 +4251,12 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
 
               _pocketsMonthCache.set(cacheKey, persistedState, now);
               if (!mounted) return;
+              // A cold start (also offline) offers Pocket decisions as the
+              // server last reported them; the next read confirms or hides.
+              if (persistedState.features.canAssignTransactions) {
+                ref.read(pocketAssignmentsAvailableHintProvider.notifier)
+                    .state = true;
+              }
               final persistedWithReviewDraft =
                   await _withNeedsReviewPocketDraft(
                     persistedState,

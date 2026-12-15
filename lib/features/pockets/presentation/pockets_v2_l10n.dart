@@ -32,6 +32,9 @@ extension PocketsV2L10nX on AppLocalizations {
       'Track all $category in a Pocket';
   String get pocketAddToPocket => 'Add to a Pocket';
   String pocketAddedToPocket(String pocket) => 'Added to $pocket';
+  String pocketItemsNotAddedToPocket(int count, String pocket) => count == 1
+      ? '1 item not added to $pocket'
+      : '$count items not added to $pocket';
   String get transactionPocketsNone => 'None';
   String pocketSaveRejectedMessage(String? code) => switch (code) {
     'POCKET_FEATURE_NOT_ACTIVE' =>
