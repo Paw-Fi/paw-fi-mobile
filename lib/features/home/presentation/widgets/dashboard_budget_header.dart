@@ -14,7 +14,6 @@ import 'package:moneko/features/home/presentation/state/budget_companion_provide
 import 'package:moneko/features/home/presentation/state/home_period_selection.dart';
 
 import 'package:moneko/features/utils/currency.dart';
-import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:moneko/shared/widgets/atmospheric_header_lines.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:moneko/features/home/presentation/utils/budget_companion_style.dart';
@@ -34,7 +33,6 @@ class DashboardBudgetHeader extends StatelessWidget {
     required this.selectedDate,
     required this.onBudgetTap,
     required this.onRetry,
-    this.isRefreshing = false,
     this.onSpentTap,
     this.onBudgetSummaryTap,
     this.onAddTap,
@@ -48,7 +46,6 @@ class DashboardBudgetHeader extends StatelessWidget {
   final DateTime? selectedDate;
   final VoidCallback onBudgetTap;
   final VoidCallback onRetry;
-  final bool isRefreshing;
   final VoidCallback? onSpentTap;
   final VoidCallback? onBudgetSummaryTap;
   final VoidCallback? onAddTap;
@@ -66,8 +63,7 @@ class DashboardBudgetHeader extends StatelessWidget {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AsyncRefreshStrip(isRefreshing: isRefreshing),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         AnimatedSwitcher(
           duration: _motion(context),
           child: value != null

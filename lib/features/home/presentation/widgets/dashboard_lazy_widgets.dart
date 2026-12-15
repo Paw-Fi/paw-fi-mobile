@@ -58,11 +58,8 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final request = ref.watch(budgetCompanionRequestProvider);
-    final headerData = ref.watch(
-      budgetCompanionDataProvider.select(
-        (data) =>
-            (summary: data.summary, isRefreshing: data.isSummaryRefreshing),
-      ),
+    final summary = ref.watch(
+      budgetCompanionDataProvider.select((data) => data.summary),
     );
 
     _ensureBudgetCompanionRecurringLoaded(ref);
@@ -71,8 +68,7 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
     final month = request?.pocketsScope.periodMonth;
     return DashboardBudgetHeader(
       key: ValueKey((request?.query, request?.pocketsScope)),
-      summary: headerData.summary,
-      isRefreshing: headerData.isRefreshing,
+      summary: summary,
       currency:
           request?.currency ?? ref.watch(selectedHomeCurrencyCodeProvider),
       mode: request?.mode ?? HomePeriodMode.monthly,
