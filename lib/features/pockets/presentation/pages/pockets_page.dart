@@ -22,6 +22,7 @@ import 'package:moneko/features/pockets/presentation/state/pockets_providers.dar
 import 'package:moneko/features/pockets/presentation/widgets/pockets_grid_section.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pockets_plan_review_banner.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pockets_ai_budget_intro_sheet.dart';
+import 'package:moneko/features/pockets/presentation/widgets/pockets_persistent_announcement.dart';
 import 'package:moneko/features/pockets/presentation/widgets/create_budget_from_template_sheet.dart';
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
@@ -940,6 +941,51 @@ class _PocketsMonthView extends HookConsumerWidget {
     final pocketsState = ref.watch(pocketsProvider(scopeParams));
     final pocketsNotifier = ref.read(pocketsProvider(scopeParams).notifier);
     final currentTabIndex = ref.watch(mainShellTabIndexProvider);
+    final userId = ref.watch(authProvider).uid;
+    final prefs = ref.read(sharedPreferencesProvider);
+    final announcementKey = 'pockets_persistent_announcement_v1:$userId';
+    final announcementOpen = useState(false);
+    final announcementDismissed = useState(
+      prefs.getBool(announcementKey) ?? false,
+    );
+    final shouldShowAnnouncement =
+        userId.isNotEmpty &&
+        isActiveMonth &&
+        currentTabIndex == 2 &&
+        !pocketsState.isLoading &&
+        pocketsState.error == null &&
+        pocketsState.features.persistentPockets &&
+        !announcementDismissed.value;
+
+    useEffect(() {
+      announcementDismissed.value = prefs.getBool(announcementKey) ?? false;
+      return null;
+    }, [announcementKey]);
+
+    useEffect(() {
+      if (!shouldShowAnnouncement || announcementOpen.value) return null;
+      var cancelled = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (cancelled ||
+            !context.mounted ||
+            ref.read(mainShellTabIndexProvider) != 2 ||
+            ref.read(authProvider).uid != userId ||
+            (prefs.getBool(announcementKey) ?? false)) {
+          return;
+        }
+        announcementOpen.value = true;
+        await showDialog<void>(
+          context: context,
+          builder: (_) => const PocketsPersistentAnnouncement(),
+        );
+        await prefs.setBool(announcementKey, true);
+        if (context.mounted && ref.read(authProvider).uid == userId) {
+          announcementDismissed.value = true;
+          announcementOpen.value = false;
+        }
+      });
+      return () => cancelled = true;
+    }, [shouldShowAnnouncement, announcementKey, userId]);
 
     Future<void> refresh() async {
       await pocketsNotifier.refresh();
@@ -963,6 +1009,8 @@ class _PocketsMonthView extends HookConsumerWidget {
     final shouldAutoOpenAiSuggestions =
         isActiveMonth &&
         currentTabIndex == 2 &&
+        !shouldShowAnnouncement &&
+        !announcementOpen.value &&
         !pocketsState.isLoading &&
         pocketsState.error == null &&
         pocketsState.editing.isEmpty &&

@@ -4005,5 +4005,8 @@
   "nicknamePromptTitle": "Як до вас звертатися?",
   "nicknamePromptDescription": "Ваш нікнейм бачитимуть учасники спільних із вами просторів.",
   "nicknameMaxLength": "Нікнейм може містити не більше ніж {max} символів.",
-  "nicknameSaveFailed": "Не вдалося зберегти ваш нікнейм. Будь ласка, спробуйте ще раз."
+  "nicknameSaveFailed": "Не вдалося зберегти ваш нікнейм. Будь ласка, спробуйте ще раз.",
+  "pocketsPersistentAnnouncementTitle": "Чудові новини! Тепер ваші бюджети зберігаються з місяця в місяць.",
+  "pocketsPersistentAnnouncementBody": "Тепер ваші бюджети та встановлені місячні суми автоматично переносяться з місяця в місяць.",
+  "pocketsPersistentAnnouncementCta": "Зрозуміло!"
 }

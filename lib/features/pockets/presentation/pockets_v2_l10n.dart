@@ -5,6 +5,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// English fallback until the Pockets V2 strings in translations.json are
 /// exported to the localization catalogs.
 extension PocketsV2L10nX on AppLocalizations {
+  String get pocketsPersistentAnnouncementTitle =>
+      'Hooray! Your Pockets are here to stay.';
+  String get pocketsPersistentAnnouncementBody =>
+      'Set up once, budget effortlessly. Your Pockets and monthly budget amounts now carry forward automatically, every month.';
+  String get pocketsPersistentAnnouncementCta => 'Got it!';
   String get pocketCategoriesOptionalHint =>
       'Tap to choose categories (optional)';
   String get pocketAutoAddOtherCurrencies => 'Auto-add other currencies';

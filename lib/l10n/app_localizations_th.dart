@@ -11578,4 +11578,13 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get nicknameSaveFailed => 'ยังบันทึกชื่อเล่นไม่สำเร็จ โปรดลองอีกครั้ง';
+
+  @override
+  String get pocketsPersistentAnnouncementTitle => 'ข่าวดี! ตอนนี้งบประมาณของคุณจะคงอยู่ทุกเดือน';
+
+  @override
+  String get pocketsPersistentAnnouncementBody => 'จากนี้ไป งบประมาณและวงเงินรายเดือนที่คุณตั้งไว้จะถูกนำไปใช้ต่อในเดือนถัดไปโดยอัตโนมัติ';
+
+  @override
+  String get pocketsPersistentAnnouncementCta => 'เข้าใจแล้ว!';
 }

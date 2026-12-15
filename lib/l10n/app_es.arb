@@ -4015,5 +4015,8 @@
   "nicknamePromptTitle": "¿Cómo quieres que te llamemos?",
   "nicknamePromptDescription": "Las personas con las que compartes espacios podrán ver tu apodo.",
   "nicknameMaxLength": "Tu apodo puede tener hasta {max} caracteres.",
-  "nicknameSaveFailed": "No hemos podido guardar tu apodo. Vuelve a intentarlo."
+  "nicknameSaveFailed": "No hemos podido guardar tu apodo. Vuelve a intentarlo.",
+  "pocketsPersistentAnnouncementTitle": "¡Buenas noticias! Tus presupuestos se mantienen mes a mes.",
+  "pocketsPersistentAnnouncementBody": "Tus presupuestos y los importes mensuales que hayas establecido se mantienen automáticamente de un mes a otro.",
+  "pocketsPersistentAnnouncementCta": "¡Entendido!"
 }

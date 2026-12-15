@@ -3960,5 +3960,8 @@
   "nicknamePromptTitle": "Come possiamo chiamarti?",
   "nicknamePromptDescription": "Le persone con cui condividi gli spazi potranno vedere il tuo nickname.",
   "nicknameMaxLength": "Il nickname può contenere al massimo {max} caratteri.",
-  "nicknameSaveFailed": "Non siamo riusciti a salvare il tuo nickname. Riprova."
+  "nicknameSaveFailed": "Non siamo riusciti a salvare il tuo nickname. Riprova.",
+  "pocketsPersistentAnnouncementTitle": "Buone notizie! I tuoi budget si mantengono di mese in mese.",
+  "pocketsPersistentAnnouncementBody": "Da ora in poi, i tuoi budget e gli importi mensili impostati vengono mantenuti automaticamente da un mese all'altro.",
+  "pocketsPersistentAnnouncementCta": "Capito!"
 }

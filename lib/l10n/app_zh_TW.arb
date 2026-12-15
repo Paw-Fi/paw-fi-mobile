@@ -3957,5 +3957,8 @@
   "nicknamePromptTitle": "我們該怎麼稱呼你呢？",
   "nicknamePromptDescription": "與你共用空間的成員可以看到你的暱稱。",
   "nicknameMaxLength": "暱稱最多可輸入 {max} 個字元。",
-  "nicknameSaveFailed": "暫時無法儲存暱稱，請再試一次。"
+  "nicknameSaveFailed": "暫時無法儲存暱稱，請再試一次。",
+  "pocketsPersistentAnnouncementTitle": "好消息！你的預算現在每個月都會自動延續囉！",
+  "pocketsPersistentAnnouncementBody": "你建立的預算和設定的每月預算金額，現在每個月都會自動延續。",
+  "pocketsPersistentAnnouncementCta": "知道囉！"
 }

@@ -3963,5 +3963,8 @@
   "nicknamePromptTitle": "Как к вам обращаться?",
   "nicknamePromptDescription": "Ваш никнейм будет виден участникам общих с вами пространств.",
   "nicknameMaxLength": "Никнейм может содержать не более {max} символов.",
-  "nicknameSaveFailed": "Не удалось сохранить ваш никнейм. Пожалуйста, попробуйте ещё раз."
+  "nicknameSaveFailed": "Не удалось сохранить ваш никнейм. Пожалуйста, попробуйте ещё раз.",
+  "pocketsPersistentAnnouncementTitle": "Отличные новости! Теперь ваши бюджеты сохраняются из месяца в месяц.",
+  "pocketsPersistentAnnouncementBody": "Теперь ваши бюджеты и заданные месячные суммы автоматически переносятся из месяца в месяц.",
+  "pocketsPersistentAnnouncementCta": "Понятно!"
 }

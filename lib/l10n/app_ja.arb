@@ -4013,5 +4013,8 @@
   "nicknamePromptTitle": "なんとお呼びすればいいですか？",
   "nicknamePromptDescription": "スペースを共有しているメンバーには、あなたのニックネームが表示されます。",
   "nicknameMaxLength": "ニックネームは{max}文字以内で入力してください。",
-  "nicknameSaveFailed": "ニックネームを保存できませんでした。もう一度お試しください。"
+  "nicknameSaveFailed": "ニックネームを保存できませんでした。もう一度お試しください。",
+  "pocketsPersistentAnnouncementTitle": "うれしいお知らせ！予算が毎月引き継がれるようになりました。",
+  "pocketsPersistentAnnouncementBody": "予算と設定した月ごとの予算額が、毎月自動で引き継がれます。",
+  "pocketsPersistentAnnouncementCta": "わかりました！"
 }

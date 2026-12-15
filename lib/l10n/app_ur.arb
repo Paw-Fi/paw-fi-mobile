@@ -3959,5 +3959,8 @@
   "nicknamePromptTitle": "ہم آپ کو کس نام سے پکاریں؟",
   "nicknamePromptDescription": "جن لوگوں کے ساتھ آپ اسپیس شیئر کرتے ہیں، وہ آپ کا عرفی نام دیکھ سکیں گے۔",
   "nicknameMaxLength": "آپ کا عرفی نام زیادہ سے زیادہ {max} حروف پر مشتمل ہو سکتا ہے۔",
-  "nicknameSaveFailed": "آپ کا عرفی نام محفوظ نہیں ہو سکا۔ براہِ کرم دوبارہ کوشش کریں۔"
+  "nicknameSaveFailed": "آپ کا عرفی نام محفوظ نہیں ہو سکا۔ براہِ کرم دوبارہ کوشش کریں۔",
+  "pocketsPersistentAnnouncementTitle": "خوشخبری! اب آپ کے بجٹ ہر ماہ برقرار رہیں گے۔",
+  "pocketsPersistentAnnouncementBody": "اب آپ کے بجٹ اور ان کی مقررہ ماہانہ رقوم ہر ماہ خودکار طور پر اگلے مہینے میں منتقل ہو جائیں گی۔",
+  "pocketsPersistentAnnouncementCta": "ٹھیک ہے!"
 }

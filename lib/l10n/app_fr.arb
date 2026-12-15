@@ -4013,5 +4013,8 @@
   "nicknamePromptTitle": "Comment souhaitez-vous qu'on vous appelle ?",
   "nicknamePromptDescription": "Les personnes avec qui vous partagez des espaces pourront voir votre pseudonyme.",
   "nicknameMaxLength": "Votre pseudonyme peut contenir jusqu'à {max} caractères.",
-  "nicknameSaveFailed": "Votre pseudonyme n'a pas pu être enregistré. Veuillez réessayer."
+  "nicknameSaveFailed": "Votre pseudonyme n'a pas pu être enregistré. Veuillez réessayer.",
+  "pocketsPersistentAnnouncementTitle": "Bonne nouvelle ! Vos enveloppes budgétaires se conservent d'un mois à l'autre.",
+  "pocketsPersistentAnnouncementBody": "Vos enveloppes budgétaires et leurs montants mensuels sont désormais reconduits automatiquement chaque mois.",
+  "pocketsPersistentAnnouncementCta": "Compris !"
 }

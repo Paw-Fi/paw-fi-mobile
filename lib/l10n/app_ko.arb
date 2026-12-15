@@ -3826,5 +3826,8 @@
   "nicknamePromptTitle": "어떻게 불러드릴까요?",
   "nicknamePromptDescription": "스페이스를 함께 사용하는 멤버들이 내 닉네임을 볼 수 있어요.",
   "nicknameMaxLength": "닉네임은 최대 {max}자까지 입력할 수 있어요.",
-  "nicknameSaveFailed": "닉네임을 저장하지 못했어요. 다시 시도해 주세요."
+  "nicknameSaveFailed": "닉네임을 저장하지 못했어요. 다시 시도해 주세요.",
+  "pocketsPersistentAnnouncementTitle": "좋은 소식이에요! 이제 예산이 매달 유지돼요.",
+  "pocketsPersistentAnnouncementBody": "이제 설정한 예산과 월별 예산 금액이 매달 자동으로 유지돼요.",
+  "pocketsPersistentAnnouncementCta": "알겠어요!"
 }

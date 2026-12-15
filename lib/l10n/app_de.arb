@@ -4013,5 +4013,8 @@
   "nicknamePromptTitle": "Wie dürfen wir dich nennen?",
   "nicknamePromptDescription": "Personen, mit denen du Bereiche teilst, können deinen Spitznamen sehen.",
   "nicknameMaxLength": "Dein Spitzname darf höchstens {max} Zeichen lang sein.",
-  "nicknameSaveFailed": "Dein Spitzname konnte nicht gespeichert werden. Bitte versuche es erneut."
+  "nicknameSaveFailed": "Dein Spitzname konnte nicht gespeichert werden. Bitte versuche es erneut.",
+  "pocketsPersistentAnnouncementTitle": "Gute Nachrichten! Deine Budgets bleiben jetzt dauerhaft bestehen.",
+  "pocketsPersistentAnnouncementBody": "Deine Budgets und die festgelegten monatlichen Budgetbeträge werden ab jetzt jeden Monat automatisch übernommen.",
+  "pocketsPersistentAnnouncementCta": "Alles klar!"
 }

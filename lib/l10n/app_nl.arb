@@ -3960,5 +3960,8 @@
   "nicknamePromptTitle": "Hoe mogen we je noemen?",
   "nicknamePromptDescription": "Mensen met wie je ruimtes deelt, kunnen je bijnaam zien.",
   "nicknameMaxLength": "Je bijnaam mag maximaal {max} tekens bevatten.",
-  "nicknameSaveFailed": "Je bijnaam kon niet worden opgeslagen. Probeer het opnieuw."
+  "nicknameSaveFailed": "Je bijnaam kon niet worden opgeslagen. Probeer het opnieuw.",
+  "pocketsPersistentAnnouncementTitle": "Goed nieuws! Je budgetten blijven elke maand behouden.",
+  "pocketsPersistentAnnouncementBody": "Je budgetten en ingestelde maandbedragen worden voortaan elke maand automatisch overgenomen.",
+  "pocketsPersistentAnnouncementCta": "Begrepen!"
 }

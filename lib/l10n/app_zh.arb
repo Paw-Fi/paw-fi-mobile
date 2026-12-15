@@ -4009,5 +4009,8 @@
   "nicknamePromptTitle": "我们该怎么称呼你？",
   "nicknamePromptDescription": "与你共享空间的成员可以看到你的昵称。",
   "nicknameMaxLength": "昵称最多可输入 {max} 个字符。",
-  "nicknameSaveFailed": "暂时无法保存昵称，请重试。"
+  "nicknameSaveFailed": "暂时无法保存昵称，请重试。",
+  "pocketsPersistentAnnouncementTitle": "好消息！你的预算现在每月都会自动延续啦！",
+  "pocketsPersistentAnnouncementBody": "你创建的预算和设定的月度预算金额，现在每个月都会自动延续。",
+  "pocketsPersistentAnnouncementCta": "知道啦！"
 }

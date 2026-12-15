@@ -43,9 +43,9 @@ import 'package:moneko/features/home/presentation/utils/transaction_exporter.dar
 import 'package:moneko/features/home/presentation/pages/overview_dashboard_page.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
-// ignore: unused_import, temporary while the debug button previews username onboarding.
+// ignore: unused_import, temporary while the debug button previews Pockets.
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
-import 'package:moneko/features/onboarding/presentation/pages/onboarding_username_page.dart';
+import 'package:moneko/features/pockets/presentation/widgets/pockets_persistent_announcement.dart';
 import 'package:moneko/shared/widgets/notification_dot_indicator.dart';
 
 Household? _resolveSelectedHousehold(
@@ -165,36 +165,50 @@ class HomeHeaderLeading extends ConsumerWidget {
             ),
           ]
         : const <Household>[];
-    final AppDrawerController zoomController =
-        ref.read(zoomDrawerControllerProvider);
+    final AppDrawerController zoomController = ref.read(
+      zoomDrawerControllerProvider,
+    );
 
     final name = preview.isActive
         ? context.l10n.monekoPreview
         : viewMode.mode == ViewMode.personal
-            ? _userLabel(user,
-                profileFullName: profileFullName, shortenEmail: false)
-            : householdsAsync.when(
-                loading: () => _userLabel(user,
-                    profileFullName: profileFullName, shortenEmail: false),
-                error: (_, __) => _userLabel(user,
-                    profileFullName: profileFullName, shortenEmail: false),
-                data: (households) {
-                  final combined = [
-                    ...households,
-                    ...previewPrivateSpaces,
-                  ];
-                  if (combined.isEmpty) {
-                    return _userLabel(user,
-                        profileFullName: profileFullName, shortenEmail: false);
-                  }
-                  final resolved = _resolveSelectedHousehold(
-                      selectedHouseholdState, combined);
-                  return resolved?.name ??
-                      _userLabel(user,
-                          profileFullName: profileFullName,
-                          shortenEmail: false);
-                },
+        ? _userLabel(
+            user,
+            profileFullName: profileFullName,
+            shortenEmail: false,
+          )
+        : householdsAsync.when(
+            loading: () => _userLabel(
+              user,
+              profileFullName: profileFullName,
+              shortenEmail: false,
+            ),
+            error: (_, __) => _userLabel(
+              user,
+              profileFullName: profileFullName,
+              shortenEmail: false,
+            ),
+            data: (households) {
+              final combined = [...households, ...previewPrivateSpaces];
+              if (combined.isEmpty) {
+                return _userLabel(
+                  user,
+                  profileFullName: profileFullName,
+                  shortenEmail: false,
+                );
+              }
+              final resolved = _resolveSelectedHousehold(
+                selectedHouseholdState,
+                combined,
               );
+              return resolved?.name ??
+                  _userLabel(
+                    user,
+                    profileFullName: profileFullName,
+                    shortenEmail: false,
+                  );
+            },
+          );
 
     return GestureDetector(
       onTap: () => zoomController.toggle?.call(),
@@ -245,9 +259,7 @@ class HomeHeaderTrailing extends ConsumerWidget {
 /// - Currency Selector
 /// - Settings Menu
 class HomeHeaderSliver extends HookConsumerWidget {
-  const HomeHeaderSliver({
-    super.key,
-  });
+  const HomeHeaderSliver({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -357,7 +369,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
 
     final selectedHouseholdIdForSettings = viewMode.mode == ViewMode.household
         ? (selectedHouseholdState.householdId ??
-            selectedHouseholdState.household?.id)
+              selectedHouseholdState.household?.id)
         : null;
 
     final previewLabel = context.l10n.sarahCollins;
@@ -365,34 +377,53 @@ class HomeHeaderSliver extends HookConsumerWidget {
     final personalLabel = _truncateMenuLabel(
       preview.isActive
           ? previewLabel
-          : _userLabel(user,
-              profileFullName: profileFullName, shortenEmail: true),
+          : _userLabel(
+              user,
+              profileFullName: profileFullName,
+              shortenEmail: true,
+            ),
     );
 
     final profilePillLabel = _truncateMenuLabel(
       preview.isActive
           ? previewLabel
           : viewMode.mode == ViewMode.personal
-              ? _userLabel(user,
-                  profileFullName: profileFullName, shortenEmail: true)
-              : householdsAsync.when(
-                  loading: () => _userLabel(user,
-                      profileFullName: profileFullName, shortenEmail: true),
-                  error: (_, __) => _userLabel(user,
-                      profileFullName: profileFullName, shortenEmail: true),
-                  data: (households) {
-                    if (households.isEmpty) {
-                      return _userLabel(user,
-                          profileFullName: profileFullName, shortenEmail: true);
-                    }
-                    final resolved = _resolveSelectedHousehold(
-                        selectedHouseholdState, households);
-                    return resolved?.name ??
-                        _userLabel(user,
-                            profileFullName: profileFullName,
-                            shortenEmail: true);
-                  },
-                ),
+          ? _userLabel(
+              user,
+              profileFullName: profileFullName,
+              shortenEmail: true,
+            )
+          : householdsAsync.when(
+              loading: () => _userLabel(
+                user,
+                profileFullName: profileFullName,
+                shortenEmail: true,
+              ),
+              error: (_, __) => _userLabel(
+                user,
+                profileFullName: profileFullName,
+                shortenEmail: true,
+              ),
+              data: (households) {
+                if (households.isEmpty) {
+                  return _userLabel(
+                    user,
+                    profileFullName: profileFullName,
+                    shortenEmail: true,
+                  );
+                }
+                final resolved = _resolveSelectedHousehold(
+                  selectedHouseholdState,
+                  households,
+                );
+                return resolved?.name ??
+                    _userLabel(
+                      user,
+                      profileFullName: profileFullName,
+                      shortenEmail: true,
+                    );
+              },
+            ),
       maxLength: 18,
     );
 
@@ -403,8 +434,11 @@ class HomeHeaderSliver extends HookConsumerWidget {
       final households = householdsAsync.valueOrNull ?? const <Household>[];
       final exportPersonalLabel = preview.isActive
           ? previewLabel
-          : _userLabel(user,
-              profileFullName: profileFullName, shortenEmail: false);
+          : _userLabel(
+              user,
+              profileFullName: profileFullName,
+              shortenEmail: false,
+            );
       final exportRequest = await showTransactionExportOptionsSheet(
         context: context,
         spaces: households,
@@ -440,13 +474,13 @@ class HomeHeaderSliver extends HookConsumerWidget {
         await WidgetsBinding.instance.endOfFrame;
         if (!isCurrentExportActor()) return;
         final database = await ref.read(localDatabaseProvider.future);
-        final locallyDeletedExpenseIds =
-            await database.getActiveTransactionTombstoneIds(
-          userId: user.uid,
-          householdId: exportRequest.space.householdId,
-          includeAllHouseholds:
-              exportRequest.space.type == TransactionExportSpaceType.all,
-        );
+        final locallyDeletedExpenseIds = await database
+            .getActiveTransactionTombstoneIds(
+              userId: user.uid,
+              householdId: exportRequest.space.householdId,
+              includeAllHouseholds:
+                  exportRequest.space.type == TransactionExportSpaceType.all,
+            );
         final pendingLocalExpenses = await database.getPendingOwnedTransactions(
           userId: user.uid,
         );
@@ -470,13 +504,14 @@ class HomeHeaderSliver extends HookConsumerWidget {
           excludedExpenseIds: locallyDeletedExpenseIds,
         );
         if (exportRequest.format == TransactionExportFormat.excel) {
-          final exportableExpenses =
-              await exportDataSource.enrichExportExpenses(mergedExpenses);
+          final exportableExpenses = await exportDataSource
+              .enrichExportExpenses(mergedExpenses);
           if (!isCurrentExportActor()) return;
           final householdNames = {
             for (final household in households) household.id: household.name,
-            ...await exportDataSource
-                .fetchExportHouseholdNames(exportableExpenses),
+            ...await exportDataSource.fetchExportHouseholdNames(
+              exportableExpenses,
+            ),
           };
           if (!context.mounted || !isCurrentExportActor()) return;
           await exportAllTransactionsAsExcelSheet(
@@ -484,11 +519,15 @@ class HomeHeaderSliver extends HookConsumerWidget {
             exportableExpenses,
             personalLabel: exportPersonalLabel,
             householdNames: householdNames,
-            preferredTimezone:
-                ref.read(analyticsProvider).contact?.preferredTimezone,
+            preferredTimezone: ref
+                .read(analyticsProvider)
+                .contact
+                ?.preferredTimezone,
             selectedDateRange: exportRequest.dateRange,
-            fileNamePrefix:
-                _exportFileNamePrefix('transactions', exportRequest),
+            fileNamePrefix: _exportFileNamePrefix(
+              'transactions',
+              exportRequest,
+            ),
             onBeforeShare: closeBlockingDialog,
           );
         } else {
@@ -567,11 +606,11 @@ class HomeHeaderSliver extends HookConsumerWidget {
                   label: _truncateMenuLabel(household.name),
                   icon: household.isPortfolio
                       ? (PlatformInfo.isIOS26OrHigher()
-                          ? 'person.crop.circle.fill'
-                          : Icons.person)
+                            ? 'person.crop.circle.fill'
+                            : Icons.person)
                       : (PlatformInfo.isIOS26OrHigher()
-                          ? 'person.2.fill'
-                          : Icons.group),
+                            ? 'person.2.fill'
+                            : Icons.group),
                   value: 'household:${household.id}',
                 ),
               )
@@ -608,9 +647,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
 
         if (item.value == 'overview') {
           Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => const OverviewDashboardPage(),
-            ),
+            MaterialPageRoute(builder: (_) => const OverviewDashboardPage()),
           );
           return;
         }
@@ -618,19 +655,15 @@ class HomeHeaderSliver extends HookConsumerWidget {
         if (item.value == 'personal') {
           if (viewMode.mode != ViewMode.personal) {
             ref.read(viewModeProvider.notifier).setPersonalMode();
-            await refreshHomeDataForSelectedAccount(
-              refreshCurrenciesNow: true,
-            );
+            await refreshHomeDataForSelectedAccount(refreshCurrenciesNow: true);
           }
           return;
         }
 
         if (item.value == 'create_space') {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => const CreateSpacePage(),
-            ),
-          );
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const CreateSpacePage()));
           return;
         }
 
@@ -646,9 +679,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
             return;
           }
           ref.read(viewModeProvider.notifier).setMode(ViewMode.household);
-          await refreshHomeDataForSelectedAccount(
-            refreshCurrenciesNow: true,
-          );
+          await refreshHomeDataForSelectedAccount(refreshCurrenciesNow: true);
         }
       },
     );
@@ -799,63 +830,75 @@ class HomeHeaderSliver extends HookConsumerWidget {
       );
 
       if (currentHousehold != null) {
-        menuItems.add(AdaptivePopupMenuItem(
-          label: currentHousehold.isPortfolio
-              ? context.l10n.managePrivateSpace
-              : context.l10n.manageSharedSpace,
-          icon: PlatformInfo.isIOS26OrHigher()
-              ? 'person.2.badge.gearshape'
-              : Icons.manage_accounts_outlined,
-          value: 'manage_household',
-        ));
+        menuItems.add(
+          AdaptivePopupMenuItem(
+            label: currentHousehold.isPortfolio
+                ? context.l10n.managePrivateSpace
+                : context.l10n.manageSharedSpace,
+            icon: PlatformInfo.isIOS26OrHigher()
+                ? 'person.2.badge.gearshape'
+                : Icons.manage_accounts_outlined,
+            value: 'manage_household',
+          ),
+        );
       } else {
-        menuItems.add(AdaptivePopupMenuItem(
-          label: '${context.l10n.manage} ${context.l10n.household}',
-          icon: PlatformInfo.isIOS26OrHigher()
-              ? 'person.2.badge.gearshape'
-              : Icons.manage_accounts_outlined,
-          value: 'manage_household',
-        ));
+        menuItems.add(
+          AdaptivePopupMenuItem(
+            label: '${context.l10n.manage} ${context.l10n.household}',
+            icon: PlatformInfo.isIOS26OrHigher()
+                ? 'person.2.badge.gearshape'
+                : Icons.manage_accounts_outlined,
+            value: 'manage_household',
+          ),
+        );
       }
     }
 
     final currentIndex = ref.watch(mainShellTabIndexProvider);
     if (currentIndex == 0) {
-      menuItems.add(AdaptivePopupMenuItem(
-        label: homePeriodMode == HomePeriodMode.daily
-            ? context.l10n.switchToMonthlyView
-            : context.l10n.switchToDailyView,
-        icon: PlatformInfo.isIOS26OrHigher()
-            ? 'calendar'
-            : homePeriodMode == HomePeriodMode.daily
-                ? Icons.calendar_view_month_outlined
-                : Icons.today_outlined,
-        value: 'toggle_period_mode',
-      ));
-      menuItems.add(AdaptivePopupMenuItem(
-        label: context.l10n.editWidgets,
-        icon: PlatformInfo.isIOS26OrHigher()
-            ? 'square.grid.2x2'
-            : Icons.dashboard_customize_outlined,
-        value: 'edit_widgets',
-      ));
+      menuItems.add(
+        AdaptivePopupMenuItem(
+          label: homePeriodMode == HomePeriodMode.daily
+              ? context.l10n.switchToMonthlyView
+              : context.l10n.switchToDailyView,
+          icon: PlatformInfo.isIOS26OrHigher()
+              ? 'calendar'
+              : homePeriodMode == HomePeriodMode.daily
+              ? Icons.calendar_view_month_outlined
+              : Icons.today_outlined,
+          value: 'toggle_period_mode',
+        ),
+      );
+      menuItems.add(
+        AdaptivePopupMenuItem(
+          label: context.l10n.editWidgets,
+          icon: PlatformInfo.isIOS26OrHigher()
+              ? 'square.grid.2x2'
+              : Icons.dashboard_customize_outlined,
+          value: 'edit_widgets',
+        ),
+      );
     }
 
-    menuItems.add(AdaptivePopupMenuItem(
-      label: context.l10n.exportTransactions,
-      icon: PlatformInfo.isIOS26OrHigher()
-          ? 'square.and.arrow.up'
-          : Icons.file_download_rounded,
-      value: 'export_all',
-    ));
+    menuItems.add(
+      AdaptivePopupMenuItem(
+        label: context.l10n.exportTransactions,
+        icon: PlatformInfo.isIOS26OrHigher()
+            ? 'square.and.arrow.up'
+            : Icons.file_download_rounded,
+        value: 'export_all',
+      ),
+    );
 
-    menuItems.add(AdaptivePopupMenuItem(
-      label: context.l10n.settings,
-      icon: PlatformInfo.isIOS26OrHigher()
-          ? 'gearshape'
-          : Icons.settings_outlined,
-      value: 'settings',
-    ));
+    menuItems.add(
+      AdaptivePopupMenuItem(
+        label: context.l10n.settings,
+        icon: PlatformInfo.isIOS26OrHigher()
+            ? 'gearshape'
+            : Icons.settings_outlined,
+        value: 'settings',
+      ),
+    );
 
     // Animated switcher swaps between check button (edit mode) and menu button (normal mode)
     return Column(
@@ -863,8 +906,12 @@ class HomeHeaderSliver extends HookConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding:
-              EdgeInsets.fromLTRB(12.0, Platform.isAndroid ? 12 : 0, 12, 12),
+          padding: EdgeInsets.fromLTRB(
+            12.0,
+            Platform.isAndroid ? 12 : 0,
+            12,
+            12,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -884,7 +931,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
                 ),
               ),
 
-// Right side: Currency + AnimatedSwitcher (Menu/Check button)
+              // Right side: Currency + AnimatedSwitcher (Menu/Check button)
               Align(
                 alignment: Alignment.centerRight,
                 child: Row(
@@ -908,7 +955,8 @@ class HomeHeaderSliver extends HookConsumerWidget {
                       },
                       child: isEditMode
                           ? const SizedBox.shrink(
-                              key: ValueKey('currencyHidden'))
+                              key: ValueKey('currencyHidden'),
+                            )
                           : SizedBox(
                               key: const ValueKey('currencyVisible'),
                               child: currencyPill,
@@ -989,17 +1037,20 @@ class HomeHeaderSliver extends HookConsumerWidget {
 
                                   if (item.value == 'edit_widgets') {
                                     ref
-                                        .read(isEditModeProvider.notifier)
-                                        .state = true;
+                                            .read(isEditModeProvider.notifier)
+                                            .state =
+                                        true;
                                     return;
                                   }
 
                                   if (item.value == 'toggle_period_mode' &&
                                       homePeriodMode != null) {
                                     await ref
-                                        .read(homePeriodSelectionProvider(
-                                                user.uid)
-                                            .notifier)
+                                        .read(
+                                          homePeriodSelectionProvider(
+                                            user.uid,
+                                          ).notifier,
+                                        )
                                         .setMode(
                                           homePeriodMode == HomePeriodMode.daily
                                               ? HomePeriodMode.monthly
@@ -1029,16 +1080,12 @@ class HomeHeaderSliver extends HookConsumerWidget {
                       const SizedBox(width: 8),
                       IconButton(
                         icon: const Icon(Icons.bug_report_outlined, size: 20),
-                        // TODO(username-preview): temporary; restore
+                        // TODO(pockets-preview): temporary; restore
                         // `PlusLockedSheet.show(context)` after checking.
-                        tooltip: 'Preview username onboarding',
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (pageContext) => OnboardingUsernamePage(
-                              userId: user.uid,
-                              onSaved: (_) => Navigator.of(pageContext).pop(),
-                            ),
-                          ),
+                        tooltip: 'Preview Pockets announcement',
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (_) => const PocketsPersistentAnnouncement(),
                         ),
                       ),
                     ],
@@ -1119,10 +1166,8 @@ class _HeaderAvatarButton extends StatelessWidget {
           return MonekoAvatar.placeholder(size: size);
         }
 
-        final household = _resolveSelectedHousehold(
-              selectedHouseholdState,
-              households,
-            ) ??
+        final household =
+            _resolveSelectedHousehold(selectedHouseholdState, households) ??
             households.first;
         return MonekoAvatar.network(
           size: size,

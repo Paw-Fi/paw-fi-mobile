@@ -4012,5 +4012,8 @@
   "nicknamePromptTitle": "Bạn muốn được gọi là gì?",
   "nicknamePromptDescription": "Những người dùng chung không gian với bạn sẽ thấy biệt danh của bạn.",
   "nicknameMaxLength": "Biệt danh có thể dài tối đa {max} ký tự.",
-  "nicknameSaveFailed": "Chưa thể lưu biệt danh của bạn. Vui lòng thử lại."
+  "nicknameSaveFailed": "Chưa thể lưu biệt danh của bạn. Vui lòng thử lại.",
+  "pocketsPersistentAnnouncementTitle": "Tin vui! Ngân sách của bạn sẽ được duy trì qua từng tháng.",
+  "pocketsPersistentAnnouncementBody": "Từ nay, các ngân sách và mức ngân sách hằng tháng bạn đã thiết lập sẽ tự động được duy trì từ tháng này sang tháng khác.",
+  "pocketsPersistentAnnouncementCta": "Đã hiểu!"
 }

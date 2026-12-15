@@ -4067,5 +4067,8 @@
   "nicknamePromptTitle": "What should we call you?",
   "nicknamePromptDescription": "Your nickname is visible to people you share Spaces with.",
   "nicknameMaxLength": "Your nickname can be up to {max} characters long.",
-  "nicknameSaveFailed": "Couldn't save your nickname. Please try again."
+  "nicknameSaveFailed": "Couldn't save your nickname. Please try again.",
+  "pocketsPersistentAnnouncementTitle": "Hooray! Your Pockets are here to stay.",
+  "pocketsPersistentAnnouncementBody": "Your Pockets and monthly budget amounts now carry forward automatically, every month.",
+  "pocketsPersistentAnnouncementCta": "Got it!"
 }
