@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
@@ -30,8 +29,6 @@ final aiInputResumeSignalProvider = StateProvider<int>((ref) => 0);
 enum AiLogPhase { idle, working, receipt, retry, review, waiting }
 
 typedef AiLogScope = ({String userId, bool onboarding});
-
-final aiLogFabAnchorProvider = Provider<GlobalKey>((ref) => GlobalKey());
 
 // Transient visuals only. Pending captures remain owned by the durable queue.
 final aiLogMotionProvider =

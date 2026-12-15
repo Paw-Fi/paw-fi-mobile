@@ -133,8 +133,8 @@ class AiInputSelectionController extends ChangeNotifier {
         );
   }
 
-  /// The chosen Pocket while [options] still offers it (fresh name and
-  /// style), otherwise none.
+  /// The explicit Pocket while [options] still offers it. A null result
+  /// leaves category-based tracking in effect.
   AiInputPocket? pocketFor(AiInputSpace space, AiInputPocketOptions? options) {
     final fixed = fixedPocket;
     if (fixed != null) return fixed;
@@ -338,7 +338,7 @@ class AiInputTargetChipData {
 typedef AiInputTargetChipBuilder =
     Widget Function(BuildContext context, AiInputTargetChipData data);
 
-const Object _noPocketValue = Object();
+const Object _automaticPocketValue = Object();
 
 /// Wallet and Pocket pickers shared by every FAB input surface. Each surface
 /// supplies its own chip style.
@@ -498,9 +498,10 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
       );
     }
     final selected = widget.controller.pocketFor(space, options);
+    final label = selected?.name ?? l10n.pocketTrackAutomatically;
     return AdaptivePopupMenuButton.widget(
       child: Semantics(
-        label: l10n.aiPocketChipSemantics(selected?.name ?? l10n.aiPocketNone),
+        label: l10n.aiPocketChipSemantics(label),
         excludeSemantics: true,
         child: widget.chipBuilder(
           context,
@@ -509,16 +510,15 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
             iconColor: selected == null
                 ? null
                 : getPocketColor(selected.color, primary),
-            value: selected?.name ?? l10n.aiPocketOptional,
-            isPlaceholder: selected == null,
+            value: label,
           ),
         ),
       ),
       items: [
         AdaptivePopupMenuItem(
-          label: l10n.aiPocketNone,
-          icon: Icons.remove_circle_outline_rounded,
-          value: _noPocketValue,
+          label: l10n.pocketTrackAutomatically,
+          icon: getPocketIconData(null),
+          value: _automaticPocketValue,
         ),
         for (final pocket in options.pockets)
           AdaptivePopupMenuItem(

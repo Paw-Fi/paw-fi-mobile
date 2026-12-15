@@ -97,7 +97,6 @@ Future<void> _pump(
                 children: [
                   DashboardBudgetHeader(
                     summary: data.summary,
-                    isRefreshing: data.isRefreshing,
                     currency: currency,
                     mode: mode,
                     selectedDate: DateTime(2026, 10, 9),
@@ -377,10 +376,6 @@ void main() {
           tester.widget<DashboardBudgetHeader>(finder),
           same(initialWidget),
         );
-        expect(
-          tester.widget<DashboardBudgetHeader>(finder).isRefreshing,
-          isFalse,
-        );
         container.read(data.notifier).state = _data();
         await tester.pump();
         expect(
@@ -397,19 +392,23 @@ void main() {
         isRefreshing: true,
       );
       await tester.pump();
-      expect(tester.widget<DashboardBudgetHeader>(finder).isRefreshing, isTrue);
+      final refreshing = tester.widget<DashboardBudgetHeader>(finder).summary;
+      expect(refreshing.isLoading, isTrue);
+      expect(refreshing.requireValue, cached.summary.requireValue);
       expect(tester.element(finder), same(initialElement));
       expect(find.byType(DashboardBudgetHeaderSkeleton), findsNothing);
+      expect(
+        find.descendant(
+          of: finder,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+        findsNothing,
+      );
       container.read(data.notifier).state = _data(spent: 1900);
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<DashboardBudgetHeader>(finder).isRefreshing,
-        isFalse,
-      );
-      expect(
-        tester.widget<DashboardBudgetHeader>(finder).summary.requireValue.spent,
-        1900,
-      );
+      final refreshed = tester.widget<DashboardBudgetHeader>(finder).summary;
+      expect(refreshed.isLoading, isFalse);
+      expect(refreshed.requireValue.spent, 1900);
       expect(tester.element(finder), same(initialElement));
       expect(tester.takeException(), isNull);
     },

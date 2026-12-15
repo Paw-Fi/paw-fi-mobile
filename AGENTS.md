@@ -26,6 +26,9 @@
 - Use `flutter_test` for unit/widget tests; mock external services (e.g., Supabase) for isolation.
 - Place tests mirroring `lib/` paths: `test/<feature>/<file>_test.dart`.
 - Aim for critical path coverage; include tests for providers and repositories.
+- For changes to shared transaction read/write or sync contracts, also exercise the
+  real Mobile service using `../moneko-web/supabase/tests/local/README.md`.
+  The opt-in suite uses a disposable database and is separate from `flutter test`.
 
 ## Commit & Pull Request Guidelines
 

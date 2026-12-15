@@ -88,13 +88,7 @@ void main() {
 
   testWidgets('an expired bank login offers to reconnect', (tester) async {
     await show(tester, 'reconnect_required');
-    expect(
-      find.text(
-        'This bank connection needs to be reconnected before Moneko can '
-        'sync it.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text(l10n.bankRefreshNeedsReconnect), findsOneWidget);
 
     await tester.tap(find.text(l10n.bankConnectionReconnect));
     await tester.pumpAndSettle();

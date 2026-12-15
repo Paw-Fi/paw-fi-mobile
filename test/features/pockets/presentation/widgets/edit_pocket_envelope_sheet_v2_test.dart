@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -14,7 +13,6 @@ import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/presentation/widgets/edit_pocket_envelope_sheet.dart';
-import 'package:moneko/features/pockets/presentation/widgets/pocket_currency_tracking_switch.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/l10n/app_localizations_en.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
@@ -95,6 +93,16 @@ void main() {
     transactionAssignments: true,
     multiCurrencyPockets: true,
     membersCapable: true,
+  );
+  final baseCurrencyPocket = PocketEnvelope(
+    id: 'env',
+    name: 'Holiday',
+    budgetAmountCents: 10000,
+    spent: 0,
+    currency: 'EUR',
+    lastUpdated: DateTime(2026, 12),
+    rolloverGroupId: 'lineage',
+    currencyTracking: 'base',
   );
 
   Future<_FakePockets> pumpSheet(
@@ -205,15 +213,16 @@ void main() {
     await tester.pump(const Duration(seconds: 8));
   });
 
-  testWidgets('new Pockets need no category and track every currency by '
-      'default', (tester) async {
+  testWidgets('new Pockets track every currency without a switch or category', (
+    tester,
+  ) async {
     final notifier = await pumpSheet(tester, features: allFeatures);
     expect(find.text(l10n.pocketCategoriesOptionalHint), findsOneWidget);
-    final switchFinder = find.descendant(
-      of: find.byType(PocketCurrencyTrackingSwitch),
-      matching: find.byType(AdaptiveSwitch),
+    expect(find.text(l10n.pocketAutoAddOtherCurrencies), findsNothing);
+    expect(
+      find.text(l10n.pocketAutoAddOtherCurrenciesHint('EUR')),
+      findsNothing,
     );
-    expect(tester.widget<AdaptiveSwitch>(switchFinder).value, isTrue);
 
     await enterNameAndAmount(tester);
     await confirm(tester);
@@ -224,55 +233,56 @@ void main() {
     expect(payloadFor(created)['categories'], isEmpty);
   });
 
-  testWidgets('turning the switch off saves a base-currency Pocket', (
+  testWidgets('saving a base-currency Pocket enables all currencies', (
     tester,
   ) async {
-    final notifier = await pumpSheet(tester, features: allFeatures);
-    await tester.ensureVisible(find.byType(PocketCurrencyTrackingSwitch));
-    await tester.tap(find.text(l10n.pocketAutoAddOtherCurrencies));
-    await tester.pumpAndSettle();
-    await enterNameAndAmount(tester);
-    await confirm(tester);
-    expect(notifier.state.saved.single.currencyTracking, 'base');
-    expect(payloadFor(notifier.state.saved.single)['currencyTracking'], 'base');
-  });
-
-  testWidgets('existing Pockets reflect their current currency policy', (
-    tester,
-  ) async {
-    await pumpSheet(
+    final notifier = await pumpSheet(
       tester,
       features: allFeatures,
-      existing: PocketEnvelope(
-        id: 'env',
-        name: 'Holiday',
-        budgetAmountCents: 10000,
-        spent: 0,
-        currency: 'EUR',
-        lastUpdated: DateTime(2026, 12),
-        rolloverGroupId: 'lineage',
-        currencyTracking: 'base',
+      existing: baseCurrencyPocket,
+    );
+    expect(find.text(l10n.pocketAutoAddOtherCurrencies), findsNothing);
+    await confirm(tester);
+    expect(notifier.dispatched, isTrue);
+    final edited = notifier.state.saved.single;
+    expect(edited.id, baseCurrencyPocket.id);
+    expect(edited.currencyTracking, 'all');
+    expect(payloadFor(edited)['currencyTracking'], 'all');
+  });
+
+  testWidgets('saving preserves the Pocket policy without currency admission', (
+    tester,
+  ) async {
+    final notifier = await pumpSheet(
+      tester,
+      features: const PocketFeatures(
+        transactionAssignments: true,
+        membersCapable: true,
       ),
+      existing: baseCurrencyPocket,
     );
-    final switchFinder = find.descendant(
-      of: find.byType(PocketCurrencyTrackingSwitch),
-      matching: find.byType(AdaptiveSwitch),
-    );
-    expect(tester.widget<AdaptiveSwitch>(switchFinder).value, isFalse);
+    await confirm(tester);
+    expect(notifier.dispatched, isTrue);
+    expect(payloadFor(notifier.state.saved.single)['currencyTracking'], 'base');
   });
 
   testWidgets('admission errors show a clear message and roll back', (
     tester,
   ) async {
-    final notifier = await pumpSheet(tester, features: allFeatures);
-    await enterNameAndAmount(tester);
+    final notifier = await pumpSheet(
+      tester,
+      features: allFeatures,
+      existing: baseCurrencyPocket,
+    );
     await confirm(tester);
+    expect(notifier.state.saved.single.currencyTracking, 'all');
     notifier.pending.completeError(
       const PocketMonthWriteRejected('POCKET_CLIENT_UPGRADE_REQUIRED'),
     );
     await tester.pump();
     await tester.pump();
     expect(notifier.restored, isTrue);
+    expect(notifier.state.saved.single.currencyTracking, 'base');
     expect(find.text(l10n.pocketClientUpgradeRequiredError), findsOneWidget);
     await tester.pump(const Duration(seconds: 8));
   });

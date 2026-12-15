@@ -215,7 +215,7 @@ void main() {
   testWidgets('without admission there is no Pocket picker and the save '
       'keeps the header Space and default wallet', (tester) async {
     await pump(tester, state: _pockets(features: PocketFeatures.none));
-    expect(find.text('Pocket (optional)'), findsNothing);
+    expect(find.text('Track automatically'), findsNothing);
     expect(find.text('Main'), findsOneWidget);
 
     final target = await submit(tester);
@@ -235,10 +235,16 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    expect(find.text('Pocket (optional)'), findsOneWidget);
-    expect((await submit(tester)).pocket, isNull, reason: 'none by default');
+    expect(find.text('Track automatically'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Pocket: Track automatically'),
+      findsOneWidget,
+    );
+    final automatic = await submit(tester);
+    expect(automatic.pocket, isNull);
+    expect(automatic.destinationPolicy?['pocketLocked'], isFalse);
 
-    await choose(tester, 'Pocket (optional)', 'Travel');
+    await choose(tester, 'Track automatically', 'Travel');
     await choose(tester, 'Main', 'Card');
     final target = await submit(tester);
     expect(target.pocket?.id, 'lineage-t', reason: 'stable Pocket identity');
@@ -248,13 +254,21 @@ void main() {
     expect(target.destinationPolicy?['walletLocked'], isTrue);
     expect(target.destinationPolicy?['pocketLocked'], isTrue);
 
-    await choose(tester, 'Travel', 'No Pocket');
-    expect((await submit(tester)).pocket, isNull, reason: 'clearable');
+    await choose(tester, 'Travel', 'Track automatically');
+    expect(find.text('Track automatically'), findsOneWidget);
+    expect((await submit(tester)).pocket, isNull);
+  });
+
+  testWidgets('a Space without Pockets shows the empty state', (tester) async {
+    await pump(tester, state: _pockets().copyWith(saved: []));
+    expect(find.text('No Pockets'), findsOneWidget);
+    expect(find.text('Track automatically'), findsNothing);
+    expect((await submit(tester)).pocket, isNull);
   });
 
   testWidgets('a Pocket that disappears is never submitted', (tester) async {
     await pump(tester);
-    await choose(tester, 'Pocket (optional)', 'Travel');
+    await choose(tester, 'Track automatically', 'Travel');
     for (final notifier in pockets) {
       notifier.replace(
         _pockets().copyWith(
@@ -263,7 +277,7 @@ void main() {
       );
     }
     await tester.pumpAndSettle();
-    expect(find.text('Pocket (optional)'), findsOneWidget);
+    expect(find.text('Track automatically'), findsOneWidget);
     expect((await submit(tester)).pocket, isNull);
   });
 
@@ -271,11 +285,12 @@ void main() {
     tester,
   ) async {
     final container = await pump(tester);
-    await choose(tester, 'Pocket (optional)', 'Travel');
+    await choose(tester, 'Track automatically', 'Travel');
     await choose(tester, 'Main', 'Card');
 
     container.read(_scope.notifier).state = _family;
     await tester.pumpAndSettle();
+    expect(find.text('Track automatically'), findsOneWidget);
     final target = await submit(tester);
     expect(target.householdId, 'family');
     expect(target.accountType, ActiveWalletType.household);
@@ -301,7 +316,7 @@ void main() {
       ),
     );
     expect(find.text('Groceries'), findsOneWidget);
-    expect(find.text('Pocket (optional)'), findsNothing);
+    expect(find.text('Track automatically'), findsNothing);
     expect(
       find.descendant(
         of: find.bySemanticsLabel('Pocket: Groceries'),

@@ -4126,7 +4126,6 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final userId = ref.watch(authProvider.select((user) => user.uid));
-    final anchor = ref.watch(aiLogFabAnchorProvider);
     final label = context.l10n.addExpense;
     final fab = Listener(
       behavior: HitTestBehavior.translucent,
@@ -4212,15 +4211,12 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
                     child: HomeAiEntryMenu(
                       controller: _entryMenuController,
                       onSelected: _handleEntryAction,
-                      builder: (toggleMenu) => SizedBox(
-                        key: anchor,
-                        child: AdaptiveFloatingActionButton(
-                          tooltip: label,
-                          onPressed: toggleMenu,
-                          backgroundColor: colors.primary,
-                          foregroundColor: colors.primaryForeground,
-                          child: const Icon(Icons.add),
-                        ),
+                      builder: (toggleMenu) => AdaptiveFloatingActionButton(
+                        tooltip: label,
+                        onPressed: toggleMenu,
+                        backgroundColor: colors.primary,
+                        foregroundColor: colors.primaryForeground,
+                        child: const Icon(Icons.add),
                       ),
                     ),
                   ),

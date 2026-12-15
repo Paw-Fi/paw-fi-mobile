@@ -6,6 +6,7 @@ import 'package:moneko/features/pockets/presentation/pages/pockets_ai_budget_sug
 import 'package:moneko/features/pockets/presentation/state/pockets_ai_budget_suggestions.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 
 class _TestPocketsNotifier extends StateNotifier<PocketsState>
     implements PocketsNotifier {
@@ -16,6 +17,7 @@ class _TestPocketsNotifier extends StateNotifier<PocketsState>
 }
 
 void main() {
+  final l10n = lookupAppLocalizations(const Locale('en'));
   final scopeParams = PocketsScopeParams(
     scope: PocketsScopeType.personal,
     currency: 'USD',
@@ -24,7 +26,7 @@ void main() {
   final request = PocketsAiBudgetSuggestionsRequest(
     scopeParams: scopeParams,
     currency: 'USD',
-    locale: 'en-US',
+    locale: l10n.localeName,
   );
 
   Future<void> pumpRefusal(WidgetTester tester, String code) async {
@@ -60,6 +62,8 @@ void main() {
         ],
         child: MaterialApp.router(
           locale: const Locale('en', 'US'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           routerConfig: router,
         ),
       ),
@@ -78,13 +82,9 @@ void main() {
     );
   });
 
-  const reasons = {
-    'POCKETS_REQUIRED':
-        'There is not enough spending or recurring activity yet to suggest '
-        'your first pockets.',
-    'AI_SUGGESTION_POCKET_LIMIT':
-        'AI plans cannot cover this many pockets. Combine or remove some '
-        'pockets, then try again.',
+  final reasons = {
+    'POCKETS_REQUIRED': l10n.pocketsAiNeedsSpendingHistory,
+    'AI_SUGGESTION_POCKET_LIMIT': l10n.pocketsAiTooManyPockets,
   };
   for (final MapEntry(key: code, value: reason) in reasons.entries) {
     testWidgets('a $code refusal explains why instead of a generic error', (

@@ -258,11 +258,13 @@ void main() {
     }
   });
 
-  testWidgets('from Home: an optional Pocket, none by default', (tester) async {
+  testWidgets('from Home: automatic tracking can be overridden', (
+    tester,
+  ) async {
     final database = await openEntry(tester);
     final row = find.text('Pocket (optional)');
     await tester.ensureVisible(row);
-    expect(find.text('No Pocket'), findsOneWidget);
+    expect(find.text('Track automatically'), findsOneWidget);
     await tester.tap(row);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Travel').last);
@@ -273,6 +275,29 @@ void main() {
     for (final body in [queued, direct]) {
       expect(body['pocketId'], 'lineage-t');
     }
+  });
+
+  testWidgets('from Home: switching back to automatic clears the override', (
+    tester,
+  ) async {
+    final database = await openEntry(tester);
+    final row = find.text('Pocket (optional)');
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Travel').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Travel'), findsOneWidget);
+
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Track automatically').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Track automatically'), findsOneWidget);
+
+    final (queued, direct) = await save(tester, database);
+    expect(queued.containsKey('pocketId'), isFalse);
+    expect(direct.containsKey('pocketId'), isFalse);
   });
 
   testWidgets('without admission nothing changes', (tester) async {

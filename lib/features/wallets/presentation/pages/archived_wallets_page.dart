@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/subscription/plan_access.dart'
+    show hasPremiumFeatureAccess;
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
+import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_icon_resolver.dart';
@@ -21,8 +25,40 @@ class ArchivedWalletsPage extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final archivedAsync = ref.watch(archivedScopedAccountsProvider);
     final actions = ref.watch(walletActionsProvider);
+    final subscriptionAsync = ref.watch(subscriptionNotifierProvider);
+
+    // Mirrors the create-wallet entry point on the wallets page.
+    Future<bool> canUsePlusFeatures() async {
+      if (subscriptionAsync.hasValue) {
+        return hasPremiumFeatureAccess(subscriptionAsync.valueOrNull);
+      }
+      try {
+        final subscription = await ref.read(
+          subscriptionNotifierProvider.future,
+        );
+        return hasPremiumFeatureAccess(subscription);
+      } catch (_) {
+        // Do not downgrade an unknown entitlement state to free. The backend
+        // remains authoritative and limit failures are handled below.
+        return true;
+      }
+    }
 
     Future<void> onRestore(WalletEntity wallet) async {
+      final activeWalletCount = ref
+          .read(effectiveScopeWalletsProvider)
+          .where((activeWallet) => !activeWallet.isArchived)
+          .length;
+      final hasPlusAccess = await canUsePlusFeatures();
+      if (!context.mounted) return;
+      if (!hasPlusAccess && activeWalletCount >= 2) {
+        await PlusLockedSheet.show(
+          context,
+          highlightedFeature: PlusFeature.walletCreation,
+        );
+        return;
+      }
+
       final confirm = await MonekoAlertDialog.show(
         context: context,
         title: context.l10n.restoreWallet,
@@ -47,14 +83,19 @@ class ArchivedWalletsPage extends ConsumerWidget {
       } catch (error) {
         if (!context.mounted) return;
         Navigator.of(context, rootNavigator: true).pop();
+        if (ErrorHandler.isPlusFeatureLimitError(error)) {
+          await PlusLockedSheet.show(
+            context,
+            highlightedFeature: PlusFeature.walletCreation,
+          );
+          return;
+        }
         AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
       }
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(context.l10n.archivedWallets),
-      ),
+      appBar: AppBar(title: Text(context.l10n.archivedWallets)),
       body: archivedAsync.when(
         loading: () => const AsyncDataSkeleton(),
         error: (error, _) => Center(
@@ -96,10 +137,7 @@ class ArchivedWalletsPage extends ConsumerWidget {
 }
 
 class _ArchivedAccountCard extends StatelessWidget {
-  const _ArchivedAccountCard({
-    required this.wallet,
-    required this.onRestore,
-  });
+  const _ArchivedAccountCard({required this.wallet, required this.onRestore});
 
   final WalletEntity wallet;
   final VoidCallback onRestore;

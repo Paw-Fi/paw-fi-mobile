@@ -13,9 +13,11 @@ import 'package:moneko/features/home/presentation/providers/expense_activity_pro
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -90,6 +92,61 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
 
     expect(fab, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the shell and Pocket logging buttons coexist across routes', (
+    tester,
+  ) async {
+    final container = idleContainer();
+    addTearDown(container.dispose);
+    await pumpFab(tester, container);
+    final navigator = Navigator.of(tester.element(fab));
+
+    unawaited(
+      navigator.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(
+            floatingActionButton: HomeAiExpandableFab(
+              pocketContext: AiInputPocketContext(
+                pocket: AiInputPocket(
+                  id: 'groceries',
+                  name: 'Groceries',
+                  isFixed: true,
+                ),
+                accountType: ActiveWalletType.personal,
+                householdId: null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(HomeAiExpandableFab, skipOffstage: false),
+      findsNWidgets(2),
+    );
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(manual.hitTestable(), findsOneWidget);
+
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(manual, findsNothing);
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(HomeAiExpandableFab, skipOffstage: false),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(manual.hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

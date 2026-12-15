@@ -1857,18 +1857,21 @@ class _UnifiedTransactionSheetV2State
       label: l10n.aiPocketOptional,
       value: options.pockets.isEmpty
           ? (options.isLoading ? l10n.loading : l10n.aiNoPockets)
-          : selected?.name ?? l10n.aiPocketNone,
+          : selected?.name ?? l10n.pocketTrackAutomatically,
       onTap: options.pockets.isEmpty
           ? null
           : () => _handleEditPocket(options.pockets),
-      isValuePlaceholder: selected == null,
+      isValuePlaceholder: options.pockets.isEmpty,
       isLast: true,
     );
   }
 
   Future<void> _handleEditPocket(List<AiInputPocket> pockets) async {
-    final none = AiInputPocket(id: '', name: context.l10n.aiPocketNone);
-    final items = [none, ...pockets];
+    final automatic = AiInputPocket(
+      id: '',
+      name: context.l10n.pocketTrackAutomatically,
+    );
+    final items = [automatic, ...pockets];
     final currentId = _selectedPocket?.id ?? '';
     final selected = await showTransactionSelectionSheet<AiInputPocket>(
       context: context,
@@ -1876,7 +1879,7 @@ class _UnifiedTransactionSheetV2State
       getLabel: (pocket) => pocket.name,
       initial: items.firstWhere(
         (pocket) => pocket.id == currentId,
-        orElse: () => none,
+        orElse: () => automatic,
       ),
     );
     if (selected == null || !mounted) return;
