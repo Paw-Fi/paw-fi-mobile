@@ -335,18 +335,71 @@ void main() {
           }));
 
   testWidgets(
-      'phone layout keeps actions reachable and reviews scrollable',
+      'phone layout shows all plans and the cue scrolls to the reviews',
       (tester) => _runOnIos(() async {
             tester.view.physicalSize = const Size(393, 852);
+            tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+            addTearDown(tester.view.resetPadding);
             await _showLockedSheet(tester, controller: _TestIapController());
-            expect(tester.takeException(), isNull);
-            final link = find.byKey(const ValueKey('plus-intro-all-plans'));
-            await tester.ensureVisible(link);
-            await tester.pumpAndSettle();
+            expect(find.text('App Lock'), findsNothing);
+            expect(find.text('Multi-currency & live rates'), findsOneWidget);
+            expect(find.text('Priority Support'), findsOneWidget);
 
-            await tester.ensureVisible(find.byType(PaywallReviewsSection));
+            final link = find.byKey(const ValueKey('plus-intro-all-plans'));
+            final cue =
+                find.byKey(const ValueKey('plus-intro-scroll-to-reviews'));
+            final reviews = find.byType(PaywallReviewsSection);
+            const viewportBottom = 852 - 34;
+            expect(tester.getBottomLeft(link).dy,
+                lessThanOrEqualTo(viewportBottom));
+            expect(cue.hitTestable(), findsOneWidget);
+            expect(tester.getTopLeft(reviews).dy, greaterThan(viewportBottom));
+
+            await tester.tap(cue);
             await tester.pumpAndSettle();
+            expect(tester.getTopLeft(reviews).dy, lessThan(viewportBottom));
             expect(tester.takeException(), isNull);
+          }));
+
+  testWidgets(
+      'intro stays centered and reviews start below the fold on taller screens',
+      (tester) => _runOnIos(() async {
+            const topInset = 59.0;
+            const bottomInset = 34.0;
+            tester.view.physicalSize = const Size(430, 932);
+            tester.view.padding = const FakeViewPadding(
+              top: topInset,
+              bottom: bottomInset,
+            );
+            addTearDown(tester.view.resetPadding);
+            await _showLockedSheet(tester, controller: _TestIapController());
+
+            final hero = find.byWidgetPredicate((widget) =>
+                widget is Image &&
+                widget.image is AssetImage &&
+                (widget.image as AssetImage)
+                    .assetName
+                    .endsWith('/paywall-plane.png'));
+            final cue =
+                find.byKey(const ValueKey('plus-intro-scroll-to-reviews'));
+            final reviewsArtwork = find.byWidgetPredicate((widget) =>
+                widget is Image &&
+                widget.image is AssetImage &&
+                (widget.image as AssetImage)
+                    .assetName
+                    .endsWith('/plus-review-couple.png'));
+
+            for (final height in [932.0, 1024.0]) {
+              tester.view.physicalSize = Size(430, height);
+              await tester.pumpAndSettle();
+              final viewportBottom = height - bottomInset;
+              final topGap = tester.getTopLeft(hero).dy - topInset;
+              final bottomGap = viewportBottom - tester.getBottomLeft(cue).dy;
+              expect(topGap, greaterThan(16));
+              expect(topGap, closeTo(bottomGap, 1));
+              expect(tester.getTopLeft(reviewsArtwork).dy,
+                  closeTo(viewportBottom, 1));
+            }
           }));
 
   testWidgets(

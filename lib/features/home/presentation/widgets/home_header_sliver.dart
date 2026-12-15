@@ -43,7 +43,7 @@ import 'package:moneko/features/home/presentation/utils/transaction_exporter.dar
 import 'package:moneko/features/home/presentation/pages/overview_dashboard_page.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
-import 'package:moneko/shared/widgets/trial_welcome_dialog.dart';
+import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/shared/widgets/notification_dot_indicator.dart';
 
 Household? _resolveSelectedHousehold(
@@ -1027,10 +1027,8 @@ class HomeHeaderSliver extends HookConsumerWidget {
                       const SizedBox(width: 8),
                       IconButton(
                         icon: const Icon(Icons.bug_report_outlined, size: 20),
-                        tooltip: 'Test trial welcome dialog',
-                        onPressed: () {
-                          TrialWelcomeDialog.show(context);
-                        },
+                        tooltip: 'Test Plus paywall',
+                        onPressed: () => PlusLockedSheet.show(context),
                       ),
                     ],
                   ],

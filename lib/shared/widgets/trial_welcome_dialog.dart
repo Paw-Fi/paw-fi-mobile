@@ -5,6 +5,7 @@ import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
 const _kTrialWelcomePendingPrefix = 'trial_welcome_pending:';
+const _plusIntroArtworkPath = 'lib/assets/images/paywall/intro';
 
 String trialWelcomePendingKey(String userId) =>
     '$_kTrialWelcomePendingPrefix$userId';
@@ -81,7 +82,13 @@ class TrialWelcomeDialog extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            _TrialWelcomeHeader(colorScheme: colorScheme),
+                            Image.asset(
+                              'lib/assets/gifs/moneko-box-pop.gif',
+                              width: 64,
+                              height: 64,
+                              fit: BoxFit.contain,
+                              excludeFromSemantics: true,
+                            ),
                             const SizedBox(height: 20),
                             Text(
                               l10n.trialWelcomeTitle,
@@ -105,31 +112,27 @@ class TrialWelcomeDialog extends StatelessWidget {
                             ),
                             const SizedBox(height: 24),
                             _FeatureRow(
-                              icon: Icons.chat_bubble_rounded,
-                              color: colorScheme.primary,
+                              iconAsset: 'paywall-wa.png',
                               title: l10n.trialWelcomeFeatureMessagingTitle,
                               description:
                                   l10n.trialWelcomeFeatureMessagingBody,
                             ),
                             const SizedBox(height: 12),
                             _FeatureRow(
-                              icon: Icons.email_rounded,
-                              color: colorScheme.primary,
+                              iconAsset: 'paywall-receipt.png',
                               title: l10n.trialWelcomeFeatureEmailTitle,
                               description: l10n.trialWelcomeFeatureEmailBody,
                             ),
                             const SizedBox(height: 12),
                             _FeatureRow(
-                              icon: Icons.multitrack_audio_rounded,
-                              color: colorScheme.primary,
+                              iconAsset: 'paywall-currency.png',
                               title: l10n.trialWelcomeFeatureMultiCurrencyTitle,
                               description:
                                   l10n.trialWelcomeFeatureMultiCurrencyBody,
                             ),
                             const SizedBox(height: 12),
                             _FeatureRow(
-                              icon: Icons.insights_rounded,
-                              color: colorScheme.primary,
+                              iconAsset: 'paywall-chart.png',
                               title: l10n.trialWelcomeFeatureInsightsTitle,
                               description: l10n.trialWelcomeFeatureInsightsBody,
                             ),
@@ -166,34 +169,14 @@ class TrialWelcomeDialog extends StatelessWidget {
   }
 }
 
-class _TrialWelcomeHeader extends StatelessWidget {
-  const _TrialWelcomeHeader({required this.colorScheme});
-
-  final ColorScheme colorScheme;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Image.asset(
-        'lib/assets/gifs/moneko-box-pop.gif',
-        width: 64,
-        height: 64,
-        fit: BoxFit.contain,
-      ),
-    );
-  }
-}
-
 class _FeatureRow extends StatelessWidget {
   const _FeatureRow({
-    required this.icon,
-    required this.color,
+    required this.iconAsset,
     required this.title,
     required this.description,
   });
 
-  final IconData icon;
-  final Color color;
+  final String iconAsset;
   final String title;
   final String description;
 
@@ -203,16 +186,11 @@ class _FeatureRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Center(
-            child: Icon(icon, size: 20, color: color),
-          ),
+        Image.asset(
+          '$_plusIntroArtworkPath/$iconAsset',
+          width: 28,
+          height: 28,
+          excludeFromSemantics: true,
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -267,18 +245,21 @@ class _FaqSection extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                Icons.help_outline_rounded,
-                size: 18,
-                color: colorScheme.mutedForeground,
+              Image.asset(
+                '$_plusIntroArtworkPath/paywall-support.png',
+                width: 24,
+                height: 24,
+                excludeFromSemantics: true,
               ),
               const SizedBox(width: 8),
-              Text(
-                l10n.trialWelcomeFaqHeader,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: colorScheme.mutedForeground,
+              Flexible(
+                child: Text(
+                  l10n.trialWelcomeFaqHeader,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.mutedForeground,
+                  ),
                 ),
               ),
             ],

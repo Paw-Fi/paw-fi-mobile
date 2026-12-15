@@ -149,6 +149,7 @@ class PlusLockedSheet extends HookConsumerWidget {
         subscriptionDetailsAsync.valueOrNull?.subscription;
     final currentStatus = currentSubscription?.status?.toLowerCase();
     final isCheckoutProcessing = useState(false);
+    final reviewsKey = useMemoized(GlobalKey.new);
 
     final useIap = shouldUseAppStoreCheckout(
       forceStripeCheckout: _forceUseStripeCheckout,
@@ -287,149 +288,137 @@ class PlusLockedSheet extends HookConsumerWidget {
           child: SafeArea(
             child: Stack(
               children: [
-                SingleChildScrollView(
-                  key: const ValueKey('plus-intro-scroll'),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 480),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                const _PlusIntroHero(),
-                                const SizedBox(height: 24),
-                                _PremiumFeaturesList(
-                                    highlightedFeature: highlightedFeature),
-                                const SizedBox(height: 16),
-                                ConstrainedBox(
-                                  constraints:
-                                      const BoxConstraints(minHeight: 36),
-                                  child: Center(
-                                    child: AnimatedSwitcher(
-                                      duration:
-                                          const Duration(milliseconds: 180),
-                                      child: yearlyOption != null &&
-                                              !priceLoading
-                                          ? Text(
-                                              context.l10n.monthlyMonth(
-                                                yearlyOption.priceDisplay,
-                                              ),
-                                              key: const ValueKey(
-                                                  'plus-intro-price'),
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: foreground),
-                                            )
-                                          : priceLoading
-                                              ? Container(
-                                                  key: const ValueKey(
-                                                      'plus-intro-price-loading'),
-                                                  width: 220,
-                                                  height: 14,
-                                                  decoration: BoxDecoration(
-                                                      color:
-                                                          foreground.withValues(
-                                                              alpha: 0.2),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              7)),
-                                                )
-                                              : Text(
-                                                  context.l10n
-                                                      .paywallErrorStoreUnavailableShort,
-                                                  textAlign: TextAlign.center,
-                                                  style: TextStyle(
-                                                      fontSize: 12,
-                                                      color: foreground),
-                                                ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Theme(
-                                  data: Theme.of(context).copyWith(
-                                    colorScheme: colorScheme.copyWith(
-                                      primary: colorScheme.plusIntroButton,
-                                      onPrimary:
-                                          colorScheme.plusIntroButtonForeground,
-                                    ),
-                                  ),
-                                  child: PrimaryAdaptiveButton(
-                                    key: const ValueKey('plus-intro-continue'),
-                                    onPressed:
-                                        canCheckout ? onCheckoutPressed : null,
-                                    child: AnimatedSwitcher(
-                                      duration:
-                                          const Duration(milliseconds: 180),
-                                      child: isProcessing
-                                          ? Row(
-                                              key: const ValueKey('processing'),
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                SizedBox(
-                                                  width: 16,
-                                                  height: 16,
-                                                  child:
-                                                      CupertinoActivityIndicator(
-                                                    color: colorScheme
-                                                        .plusIntroButtonForeground,
-                                                    radius: 8,
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Flexible(
-                                                    child: Text(context.l10n
-                                                        .paywallProcessing)),
-                                              ],
-                                            )
-                                          : Row(
-                                              key: const ValueKey('continue'),
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                Flexible(
-                                                    child: Text(context
-                                                        .l10n.continueButton)),
-                                                const SizedBox(width: 8),
-                                                SvgPicture.asset(
-                                                    'lib/assets/images/paywall/intro/stars.svg',
-                                                    width: 19,
-                                                    height: 15),
-                                              ],
-                                            ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                TextButton(
-                                  key: const ValueKey('plus-intro-all-plans'),
-                                  onPressed: () => context.push(
-                                      '/plan-selection?mode=resubscribe&plan=plus&interval=yearly'),
-                                  style: TextButton.styleFrom(
-                                      foregroundColor: foreground,
-                                      disabledForegroundColor:
-                                          foreground.withValues(alpha: 0.5),
-                                      minimumSize: const Size(48, 48)),
-                                  child: Text(context.l10n.seeAllPlans,
+                _PlusIntroViewport(
+                  reviewsKey: reviewsKey,
+                  intro: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const _PlusIntroHero(),
+                        const SizedBox(height: 16),
+                        _PremiumFeaturesList(
+                            highlightedFeature: highlightedFeature),
+                        const SizedBox(height: 8),
+                        ConstrainedBox(
+                          constraints:
+                              const BoxConstraints(minHeight: 32),
+                          child: Center(
+                            child: AnimatedSwitcher(
+                              duration:
+                                  const Duration(milliseconds: 180),
+                              child: yearlyOption != null &&
+                                      !priceLoading
+                                  ? Text(
+                                      context.l10n.monthlyMonth(
+                                        yearlyOption.priceDisplay,
+                                      ),
+                                      key: const ValueKey(
+                                          'plus-intro-price'),
+                                      textAlign: TextAlign.center,
                                       style: TextStyle(
-                                          decoration: TextDecoration.underline,
-                                          decorationColor: foreground,
-                                          fontWeight: FontWeight.w600)),
-                                ),
-                              ],
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: foreground),
+                                    )
+                                  : priceLoading
+                                      ? Container(
+                                          key: const ValueKey(
+                                              'plus-intro-price-loading'),
+                                          width: 220,
+                                          height: 14,
+                                          decoration: BoxDecoration(
+                                              color:
+                                                  foreground.withValues(
+                                                      alpha: 0.2),
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      7)),
+                                        )
+                                      : Text(
+                                          context.l10n
+                                              .paywallErrorStoreUnavailableShort,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: foreground),
+                                        ),
                             ),
                           ),
-                          const SizedBox(height: 48),
-                          const _PlusIntroReviews(),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: 8),
+                        Theme(
+                          data: Theme.of(context).copyWith(
+                            colorScheme: colorScheme.copyWith(
+                              primary: colorScheme.plusIntroButton,
+                              onPrimary:
+                                  colorScheme.plusIntroButtonForeground,
+                            ),
+                          ),
+                          child: PrimaryAdaptiveButton(
+                            key: const ValueKey('plus-intro-continue'),
+                            onPressed:
+                                canCheckout ? onCheckoutPressed : null,
+                            child: AnimatedSwitcher(
+                              duration:
+                                  const Duration(milliseconds: 180),
+                              child: isProcessing
+                                  ? Row(
+                                      key: const ValueKey('processing'),
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child:
+                                              CupertinoActivityIndicator(
+                                            color: colorScheme
+                                                .plusIntroButtonForeground,
+                                            radius: 8,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Flexible(
+                                            child: Text(context.l10n
+                                                .paywallProcessing)),
+                                      ],
+                                    )
+                                  : Row(
+                                      key: const ValueKey('continue'),
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Flexible(
+                                            child: Text(context
+                                                .l10n.continueButton)),
+                                        const SizedBox(width: 8),
+                                        SvgPicture.asset(
+                                            'lib/assets/images/paywall/intro/stars.svg',
+                                            width: 19,
+                                            height: 15),
+                                      ],
+                                    ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        TextButton(
+                          key: const ValueKey('plus-intro-all-plans'),
+                          onPressed: () => context.push(
+                              '/plan-selection?mode=resubscribe&plan=plus&interval=yearly'),
+                          style: TextButton.styleFrom(
+                              foregroundColor: foreground,
+                              disabledForegroundColor:
+                                  foreground.withValues(alpha: 0.5),
+                              minimumSize: const Size(48, 48)),
+                          child: Text(context.l10n.seeAllPlans,
+                              style: TextStyle(
+                                  decoration: TextDecoration.underline,
+                                  decorationColor: foreground,
+                                  fontWeight: FontWeight.w600)),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -524,8 +513,8 @@ class _PlusIntroHero extends StatelessWidget {
     final foreground = Theme.of(context).colorScheme.plusIntroForeground;
     return Column(children: [
       Image.asset('${_introAssetPath}paywall-plane.png',
-          width: 145, height: 121, excludeFromSemantics: true),
-      const SizedBox(height: 16),
+          width: 120, height: 100, excludeFromSemantics: true),
+      const SizedBox(height: 12),
       Text(context.l10n.unlockMonekoPlus,
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -571,8 +560,6 @@ class _PremiumFeaturesList extends StatelessWidget {
         PlusFeature.currencyConverter,
         PlusFeature.liveExchangeRates
       ]),
-      _PremiumFeature(
-          context.l10n.appLock, 'paywall-lock', [PlusFeature.appLock]),
       _PremiumFeature(context.l10n.prioritySupport, 'paywall-support',
           [PlusFeature.customerSupport]),
     ];
@@ -616,7 +603,7 @@ class _PremiumFeaturesList extends StatelessWidget {
           color: highlighted
               ? scheme.plusIntroForeground.withValues(alpha: 0.14)
               : null,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           child: Row(children: [
             Image.asset('$_introAssetPath${feature.asset}.png',
                 width: 28, height: 28, excludeFromSemantics: true),
@@ -639,8 +626,100 @@ class _PremiumFeaturesList extends StatelessWidget {
   }
 }
 
+class _PlusIntroViewport extends StatelessWidget {
+  const _PlusIntroViewport({required this.intro, required this.reviewsKey});
+
+  final Widget intro;
+  final GlobalKey reviewsKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, viewport) => SingleChildScrollView(
+        key: const ValueKey('plus-intro-scroll'),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: viewport.maxHeight),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        intro,
+                        _PlusIntroScrollCue(reviewsKey: reviewsKey),
+                      ],
+                    ),
+                  ),
+                ),
+                _PlusIntroReviews(key: reviewsKey),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlusIntroScrollCue extends HookWidget {
+  const _PlusIntroScrollCue({required this.reviewsKey});
+
+  final GlobalKey reviewsKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final controller = useAnimationController(
+      duration: const Duration(milliseconds: 550),
+    );
+    useEffect(() {
+      if (reduceMotion) return null;
+      controller.repeat(reverse: true, count: 6);
+      return () => controller.stop();
+    }, [controller, reduceMotion]);
+
+    const chevron = Icon(Icons.keyboard_arrow_down_rounded);
+    return Center(
+      child: IconButton(
+        key: const ValueKey('plus-intro-scroll-to-reviews'),
+        tooltip: context.l10n.viewMore,
+        color: Theme.of(context).colorScheme.plusIntroForeground,
+        icon: reduceMotion
+            ? chevron
+            : SlideTransition(
+                position: controller
+                    .drive(CurveTween(curve: Curves.easeInOutSine))
+                    .drive(Tween<Offset>(
+                      begin: Offset.zero,
+                      end: const Offset(0, 0.22),
+                    )),
+                child: chevron,
+              ),
+        onPressed: () {
+          final reviewsContext = reviewsKey.currentContext;
+          if (reviewsContext == null) return;
+          Scrollable.ensureVisible(
+            reviewsContext,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 380),
+            curve: Curves.easeOutCubic,
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _PlusIntroReviews extends StatelessWidget {
-  const _PlusIntroReviews();
+  const _PlusIntroReviews({super.key});
 
   @override
   Widget build(BuildContext context) {
