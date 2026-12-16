@@ -1,0 +1,133 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
+import 'package:moneko/core/utils/error_handler.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+void main() {
+  group('transactionWriteRefusalCode', () {
+    test('a settled expense refused by delete-expense is final', () {
+      expect(
+        transactionWriteRefusalCode(
+          'delete-expense',
+          422,
+          'SETTLED_EXPENSE_LOCKED',
+        ),
+        settledExpenseLockedCode,
+      );
+    });
+
+    test('a missing Space role is final for every edit and delete path', () {
+      for (final name in [
+        'update-expense',
+        'delete-expense',
+        'update-transactions-batch',
+      ]) {
+        expect(
+          transactionWriteRefusalCode(name, 403, 'SPACE_ROLE_REQUIRED'),
+          spaceRoleRequiredCode,
+          reason: name,
+        );
+      }
+    });
+
+    test('other answers keep their existing handling', () {
+      expect(
+        transactionWriteRefusalCode('delete-expense', 403, 'UNAUTHORIZED'),
+        isNull,
+      );
+      expect(
+        transactionWriteRefusalCode(
+          'delete-expense',
+          500,
+          'SETTLED_EXPENSE_LOCKED',
+        ),
+        isNull,
+      );
+      expect(
+        transactionWriteRefusalCode(
+          'delete-expense',
+          409,
+          'SETTLED_EXPENSE_LOCKED',
+        ),
+        isNull,
+      );
+      expect(
+        transactionWriteRefusalCode('save-expense', 403, 'SPACE_ROLE_REQUIRED'),
+        isNull,
+      );
+      expect(
+        transactionWriteRefusalCode(null, 403, 'SPACE_ROLE_REQUIRED'),
+        isNull,
+      );
+    });
+
+    test('recognises refusal codes carried by a cancelled mutation', () {
+      expect(isTransactionWriteRefusalCode(settledExpenseLockedCode), isTrue);
+      expect(isTransactionWriteRefusalCode(spaceRoleRequiredCode), isTrue);
+      expect(isTransactionWriteRefusalCode('VALIDATION_ERROR'), isFalse);
+      expect(isTransactionWriteRefusalCode(null), isFalse);
+    });
+  });
+
+  group('refusal copy', () {
+    test('a settled expense explains what to do, not a generic conflict', () {
+      final message = ErrorHandler.getUserFriendlyMessage(
+        const FunctionException(
+          status: 422,
+          details: {
+            'success': false,
+            'code': 'SETTLED_EXPENSE_LOCKED',
+            'error': 'server text',
+          },
+        ),
+        context: BackendErrorContext.deleteExpense,
+      );
+      expect(message, contains('recorded settlement'));
+      expect(message, contains('Contact support'));
+      expect(
+        ErrorHandler.isRetryable(
+          const FunctionException(
+            status: 422,
+            details: {'code': 'SETTLED_EXPENSE_LOCKED'},
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    test('a wallet holding a settled expense says so, and is final', () {
+      const refusal = FunctionException(
+        status: 422,
+        details: {
+          'success': false,
+          'code': 'SETTLED_EXPENSE_LOCKED',
+          'error': 'server text',
+        },
+      );
+      final message = ErrorHandler.getUserFriendlyMessage(
+        refusal,
+        context: BackendErrorContext.deleteWallet,
+      );
+      expect(message, ErrorHandler.settledWalletLockedMessage);
+      expect(message, contains('This wallet'));
+      expect(message, contains('Contact support'));
+      expect(ErrorHandler.isRetryable(refusal), isFalse);
+    });
+
+    test('a missing Space role names who may change the expense', () {
+      final message = ErrorHandler.getUserFriendlyMessage(
+        const FunctionException(
+          status: 403,
+          details: {'success': false, 'code': 'SPACE_ROLE_REQUIRED'},
+        ),
+        context: BackendErrorContext.updateExpense,
+      );
+      expect(message, contains('Space admin'));
+      expect(
+        ErrorHandler.transactionWriteRefusalMessage('space_role_required'),
+        message,
+      );
+      expect(ErrorHandler.transactionWriteRefusalMessage('NOT_FOUND'), isNull);
+    });
+  });
+}

@@ -5,6 +5,9 @@ import 'package:moneko/features/home/presentation/providers/expense_activity_pro
 ExpenseActivity _row(ExpenseActivityStatus status) => (
   status: status,
   source: ExpenseActivitySource.text,
+  imagePath: null,
+  imageUrl: null,
+  canDiscard: false,
   title: null,
   space: null,
   saved: status == ExpenseActivityStatus.added ? 1 : 0,

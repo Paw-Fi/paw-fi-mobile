@@ -17,6 +17,7 @@ import 'package:moneko/features/pockets/presentation/state/pockets_providers.dar
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
+import 'package:moneko/features/households/presentation/widgets/former_space_balances_section.dart';
 
 /// Zoom drawer content focused on budgeting context:
 /// - Currency selector
@@ -154,7 +155,8 @@ class _HouseholdSection extends ConsumerWidget {
       ),
       error: (_, __) => const SizedBox.shrink(),
       data: (households) {
-        if (households.isEmpty) return const SizedBox.shrink();
+        // Without any Space, only balances kept from Spaces the user left.
+        if (households.isEmpty) return const FormerSpaceBalancesSection();
 
         final selectionIsValid = selectedState.householdId != null &&
             households.any((h) => h.id == selectedState.householdId);
@@ -302,6 +304,8 @@ class _HouseholdSection extends ConsumerWidget {
                 },
               ),
             ),
+            // Debts kept with people in Spaces the user left.
+            const FormerSpaceBalancesSection(),
           ],
         );
       },

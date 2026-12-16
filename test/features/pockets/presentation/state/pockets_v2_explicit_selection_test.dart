@@ -600,6 +600,296 @@ void main() {
       expect(spend(const [explicitE1, restoreE1]), 3500);
     });
 
+    PocketAssignment pendingDecision(
+      String pocketId,
+      PocketAssignmentState state,
+      int revision, {
+      String expenseId = 'e1',
+    }) => PocketAssignment(
+      expenseId: expenseId,
+      pocketId: pocketId,
+      state: state,
+      revision: revision,
+      isPending: true,
+    );
+    PocketMembershipPolicy pendingRestore(int revision) =>
+        PocketMembershipPolicy(
+          expenseId: 'e1',
+          isExplicitOnly: false,
+          isPending: true,
+          revision: revision,
+        );
+
+    test('a pending Track automatically clears earlier decisions only', () {
+      final confirmed = [
+        include('e1', pending: false, pocketId: 'lineage-holiday'),
+        const PocketAssignment(
+          expenseId: 'e1',
+          pocketId: 'lineage-food',
+          state: PocketAssignmentState.exclude,
+        ),
+        include('e10', pending: false, pocketId: 'lineage-holiday'),
+      ];
+      final later = PocketAssignmentIndex.from(
+        [
+          ...confirmed,
+          pendingDecision('lineage-x', PocketAssignmentState.include, 7),
+        ],
+        policies: [explicitE1, pendingRestore(5)],
+      );
+      expect(
+        later.stateFor('e1', 'lineage-holiday'),
+        PocketAssignmentState.automatic,
+      );
+      expect(
+        later.stateFor('e1', 'lineage-food'),
+        PocketAssignmentState.automatic,
+      );
+      expect(
+        later.stateFor('e1', 'lineage-x'),
+        PocketAssignmentState.include,
+        reason: 'chosen after the restore',
+      );
+      expect(later.isExplicitOnly('e1'), isTrue);
+      expect(
+        later.stateFor('e10', 'lineage-holiday'),
+        PocketAssignmentState.include,
+      );
+
+      final earlier = PocketAssignmentIndex.from(
+        [
+          ...confirmed,
+          pendingDecision('lineage-x', PocketAssignmentState.include, 3),
+        ],
+        policies: [explicitE1, pendingRestore(5)],
+      );
+      expect(
+        earlier.stateFor('e1', 'lineage-x'),
+        PocketAssignmentState.automatic,
+      );
+      expect(earlier.isExplicitOnly('e1'), isFalse);
+    });
+
+    test('a pending inclusion moves the expense to that Pocket only', () {
+      final index = PocketAssignmentIndex.from(
+        [
+          include('e1', pending: false, pocketId: 'lineage-holiday'),
+          include('e2', pending: false, pocketId: 'lineage-holiday'),
+          pendingDecision('lineage-food', PocketAssignmentState.include, 4),
+          pendingDecision(
+            'lineage-gifts',
+            PocketAssignmentState.include,
+            6,
+            expenseId: 'e3',
+          ),
+        ],
+        policies: const [explicitE1],
+      );
+      expect(index.includedPocketIdsFor('e1'), {'lineage-food'});
+      expect(index.isExplicitOnly('e1'), isTrue);
+      expect(index.includedPocketIdsFor('e2'), {'lineage-holiday'});
+      expect(index.isExplicitOnly('e2'), isFalse);
+      expect(
+        index.isExplicitOnly('e3'),
+        isTrue,
+        reason: 'an explicit add of an automatically tracked expense',
+      );
+    });
+
+    test('a pending Track automatically moves the expense from its explicit '
+        'Pocket to its category Pocket, counted once', () {
+      final state = PocketsState.initial().copyWith(
+        isLoading: false,
+        periodMonth: month,
+        currency: 'EUR',
+        saved: [
+          pocket('food', spent: 20, mode: 'v2'),
+          pocket('holiday', spent: 15, mode: 'v2'),
+        ],
+        envelopeCategories: const {
+          'food': ['food'],
+          'holiday': [],
+        },
+        assignments: [
+          include('e1', pending: false, pocketId: 'lineage-holiday'),
+        ],
+        membershipPolicies: const [explicitE1],
+      );
+      final updated = applyLocalV2PocketSpend(
+        state: state,
+        expenses: [expense('e1', 1500, category: 'food')],
+        pendingAssignments: const [],
+        pendingPolicies: [pendingRestore(5)],
+        promoteEveryPocket: true,
+        rates: const {'EUR': 1.0},
+      );
+      final spent = {for (final p in updated.saved) p.id: p.spent};
+      expect(spent, {'food': 35, 'holiday': 0});
+      expect(
+        updated.assignmentIndex.stateFor('e1', 'lineage-holiday'),
+        PocketAssignmentState.automatic,
+      );
+      expect(updated.assignmentIndex.isExplicitOnly('e1'), isFalse);
+    });
+
+    test('a pending explicit add moves an automatically tracked expense out '
+        'of both category Pockets at once', () {
+      final state = PocketsState.initial().copyWith(
+        isLoading: false,
+        periodMonth: month,
+        currency: 'EUR',
+        saved: [
+          pocket('food', spent: 15, mode: 'v2'),
+          pocket('home', spent: 15, mode: 'v2'),
+          pocket('gifts', spent: 0, mode: 'v2'),
+        ],
+        envelopeCategories: const {
+          'food': ['food'],
+          'home': ['food'],
+          'gifts': [],
+        },
+      );
+      final updated = applyLocalV2PocketSpend(
+        state: state,
+        expenses: [expense('e1', 1500, category: 'food')],
+        pendingAssignments: [
+          pendingDecision('lineage-gifts', PocketAssignmentState.include, 5),
+        ],
+        rates: const {'EUR': 1.0},
+      );
+      final spent = {for (final p in updated.saved) p.id: p.spent};
+      expect(spent, {'food': 0, 'home': 0, 'gifts': 15});
+    });
+
+    test('a pending switch moves an explicit expense between Pockets', () {
+      final state = PocketsState.initial().copyWith(
+        isLoading: false,
+        periodMonth: month,
+        currency: 'EUR',
+        saved: [
+          pocket('holiday', spent: 15, mode: 'v2'),
+          pocket('gifts', spent: 0, mode: 'v2'),
+        ],
+        envelopeCategories: const {'holiday': [], 'gifts': []},
+        assignments: [
+          include('e1', pending: false, pocketId: 'lineage-holiday'),
+        ],
+        membershipPolicies: const [explicitE1],
+      );
+      final updated = applyLocalV2PocketSpend(
+        state: state,
+        expenses: [expense('e1', 1500, category: 'food')],
+        pendingAssignments: [
+          pendingDecision('lineage-gifts', PocketAssignmentState.include, 5),
+        ],
+        promoteEveryPocket: true,
+        rates: const {'EUR': 1.0},
+      );
+      final spent = {for (final p in updated.saved) p.id: p.spent};
+      expect(spent, {'holiday': 0, 'gifts': 15});
+    });
+
+    test('decisions of one expense merge in the order the user made them', () {
+      final includeB = pocketDecisionChange('b', PocketAssignmentState.include);
+      final includeC = pocketDecisionChange('c', PocketAssignmentState.include);
+      final excludeA = pocketDecisionChange('a', PocketAssignmentState.exclude);
+      final includeD = pocketDecisionChange('d', PocketAssignmentState.include);
+      var batch = mergePocketMembershipChanges(const [], includeB);
+      expect(batch, [includeB]);
+      batch = mergePocketMembershipChanges(batch, includeC);
+      expect(batch, [includeC], reason: 'one explicit Pocket');
+      batch = mergePocketMembershipChanges(batch, excludeA);
+      expect(batch, [includeC, excludeA]);
+      batch = mergePocketMembershipChanges(batch, pocketRestoreChange);
+      expect(batch, [pocketRestoreChange]);
+      batch = mergePocketMembershipChanges(batch, includeD);
+      expect(batch, [pocketRestoreChange, includeD]);
+      batch = mergePocketMembershipChanges(
+        batch,
+        pocketDecisionChange('d', PocketAssignmentState.automatic),
+      );
+      expect(batch, [
+        pocketRestoreChange,
+        pocketDecisionChange('d', PocketAssignmentState.automatic),
+      ]);
+    });
+
+    test(
+      'a queued batch is one ordered request and survives a restart',
+      () async {
+        final payload = buildPocketMembershipPayload(
+          userId: 'u1',
+          expenseId: 'optimistic_e1',
+          clientSaveKey: 'key-1',
+          changes: [
+            pocketRestoreChange,
+            pocketDecisionChange(
+              'lineage-gifts',
+              PocketAssignmentState.include,
+            ),
+          ],
+          localRevision: 9,
+        );
+        Map<String, dynamic>? sent;
+        await dispatchPocketAssignmentRequest((params) async {
+          sent = params;
+          return {'success': true};
+        }, payload);
+        expect(sent!['p_mutation_id'], 'pocket-policy:u1:optimistic_e1:9');
+        expect(sent!['p_changes'], [
+          {'clientSaveKey': 'key-1', 'membershipPolicy': 'automatic'},
+          {
+            'clientSaveKey': 'key-1',
+            'pocketId': 'lineage-gifts',
+            'state': 'include',
+          },
+        ]);
+
+        final row = LocalMutationOutboxData(
+          id: 3,
+          clientMutationId: pocketPolicyOutboxId(
+            userId: 'u1',
+            expenseRef: 'e1',
+          ),
+          entityType: pocketAssignmentEntityType,
+          entityId: 'e1:policy',
+          operation: pocketAssignmentOperation,
+          payloadJson: jsonEncode(
+            buildPocketMembershipPayload(
+              userId: 'u1',
+              expenseId: 'e1',
+              changes: [
+                pocketRestoreChange,
+                pocketDecisionChange(
+                  'lineage-gifts',
+                  PocketAssignmentState.include,
+                ),
+              ],
+              localRevision: 9,
+            ),
+          ),
+          createdAt: month,
+          updatedAt: month,
+          attemptCount: 0,
+          status: localMutationStatusQueued,
+          lastError: null,
+          retryAfter: null,
+        );
+        final index = PocketAssignmentIndex.from(
+          [
+            include('e1', pending: false, pocketId: 'lineage-holiday'),
+            ...pendingPocketAssignmentsFromOutbox([row], userId: 'u1'),
+          ],
+          policies: [
+            explicitE1,
+            ...pendingPocketPoliciesFromOutbox([row], userId: 'u1'),
+          ],
+        );
+        expect(index.includedPocketIdsFor('e1'), {'lineage-gifts'});
+        expect(index.isExplicitOnly('e1'), isTrue);
+      },
+    );
+
     test('promotion leaves a locally legacy Pocket to the local feed', () {
       // The feed recomputation already counted a pending edit (25.00); the
       // server value (20.00) predates it.

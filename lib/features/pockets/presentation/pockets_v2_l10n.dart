@@ -73,6 +73,10 @@ extension PocketsV2L10nX on AppLocalizations {
   String get pocketExplicitOnlyHint =>
       'Counts only in the Pockets you choose here.';
   String get pocketTrackAutomatically => 'Track automatically';
+  String get pocketExplicitOnlySingleHint =>
+      'Counts only in the Pocket you choose here.';
+  String get pocketChooseSingleHint =>
+      'Choose a Pocket to count this expense only there.';
   String get transactionPocketLabel => 'Pocket';
   String get aiNoPockets => 'No Pockets';
   String aiPocketChipSemantics(String pocket) => 'Pocket: $pocket';

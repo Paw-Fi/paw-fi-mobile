@@ -25,6 +25,7 @@ import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart'
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
+import 'package:moneko/features/pockets/presentation/widgets/pocket_currency_tracking_switch.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
 import 'package:moneko/features/pockets/presentation/utils/pocket_budget_amount_steps.dart';
@@ -136,6 +137,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
             pocketsProvider(scopeParams).select((state) => state.features),
           )
         : PocketFeatures.none;
+    final includeOtherCurrencies = useState<bool>(
+      existingEnvelope?.tracksAllCurrencies ?? true,
+    );
     final selectedCurrency = scopeParams.currency?.trim().isNotEmpty == true
         ? scopeParams.currency!.trim()
         : 'USD';
@@ -499,10 +503,12 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       final previousPocketsState = ref.read(pocketsProvider(scopeParams));
       final pocketsNotifier = ref.read(pocketsProvider(scopeParams).notifier);
       final cacheInvalidator = ref.read(cacheInvalidatorProvider);
-      final currencyTrackingValue =
-          previousPocketsState.features.canTrackAllCurrencies
-          ? 'all'
-          : existingEnvelope?.currencyTracking;
+      final currencyTrackingValue = pocketEditorCurrencyTracking(
+        switchAvailable: pocketFeatures.canTrackAllCurrencies,
+        isNew: !isEditing,
+        existingTracking: existingEnvelope?.currencyTracking,
+        includeOtherCurrencies: includeOtherCurrencies.value,
+      );
       PocketsMutationHandle? queuedMutation;
       try {
         final rebalancedSiblingAmounts =
@@ -976,6 +982,14 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                             ],
                           ),
                         ),
+                      ),
+                      PocketCurrencyTrackingSwitch(
+                        isVisible: pocketFeatures.canTrackAllCurrencies,
+                        value: includeOtherCurrencies.value,
+                        currency: selectedCurrency,
+                        onChanged: isLoading.value
+                            ? null
+                            : (value) => includeOtherCurrencies.value = value,
                       ),
                       const SizedBox(height: 20),
                       Text(
@@ -1946,4 +1960,24 @@ class _LegendItem extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The currency policy a Pocket editor save sends. "Auto-add other
+/// currencies" governs automatic category matching only; explicitly added
+/// expenses count in any currency either way. A new Pocket sends the switch
+/// (on by default). An existing Pocket keeps its stored policy, a legacy null
+/// staying native-only, unless the user changed the switch. Without the
+/// switch nothing changes. Same contract as Desktop's
+/// pocketEditCurrencyTrackingIntent.
+String? pocketEditorCurrencyTracking({
+  required bool switchAvailable,
+  required bool isNew,
+  required String? existingTracking,
+  required bool includeOtherCurrencies,
+}) {
+  if (!switchAvailable) return existingTracking;
+  if (!isNew && includeOtherCurrencies == (existingTracking == 'all')) {
+    return existingTracking;
+  }
+  return includeOtherCurrencies ? 'all' : 'base';
 }

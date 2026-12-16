@@ -223,6 +223,62 @@ void main() {
   );
 
   test(
+    'image activity follows its receipt from the local queue to the saved expense',
+    () async {
+      final input = await capture({
+        'image': {
+          'data': base64Encode([1]),
+          'contentType': 'image/jpeg',
+        },
+      });
+      final since = DateTime.now().subtract(const Duration(minutes: 1));
+      final entry = ExpenseEntry(
+        id: input.transactionId(0),
+        userId: 'owner',
+        date: capturedAt,
+        amountCents: 100,
+        currency: 'JPY',
+        category: 'food',
+        createdAt: capturedAt,
+      );
+      const localPath = '/pending/receipt.jpg';
+      await database.writeOptimisticTransaction(
+        entry: entry,
+        clientMutationId: 'image-child',
+        operation: 'create',
+        payload: {
+          'aiCaptureId': input.id,
+          'requestBody': {'userId': 'owner'},
+          'transaction': entry.toJson(),
+          'localReceiptImagePath': localPath,
+        },
+      );
+      await database.markMutationSynced(input.mutation.clientMutationId);
+      expect(
+        database
+            .readAiExpenseActivity('owner', since)
+            .single
+            .localReceiptImagePath,
+        localPath,
+      );
+      const receiptUrl = 'https://example.com/receipt.jpg';
+      await database.replaceOptimisticTransaction(
+        optimisticId: entry.id,
+        savedEntry: entry.copyWith(
+          id: 'saved-expense',
+          receiptImageUrl: receiptUrl,
+        ),
+        clientMutationId: 'image-child',
+      );
+      await reopen();
+      final activity = database.readAiExpenseActivity('owner', since).single;
+      expect(activity.localReceiptImagePath, isNull);
+      expect(activity.receiptImageUrl, receiptUrl);
+      expect(database.readAiExpenseActivity('other', since), isEmpty);
+    },
+  );
+
+  test(
     'invalid media leaves neither a capture nor partially written files',
     () async {
       await expectLater(

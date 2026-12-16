@@ -196,6 +196,137 @@ void main() {
       expect(edited.hasDatedTerms, isFalse);
     });
 
+    test(
+      'an amount, category and wallet edit keeps due slots on old terms',
+      () {
+        final monthly = RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: DateTime(2026, 1, 15),
+        );
+        final ruleJson = {'frequency': 'monthly', 'anchor_date': '2026-01-15'};
+        final edited = optimisticRecurringSeriesRule(
+          original: _series(rule: monthly),
+          rule: ruleJson,
+          now: DateTime(2026, 3, 20, 10),
+          amount: 120,
+          category: 'housing',
+          accountId: 'wallet-new',
+        );
+        expect(edited.hasDatedTerms, isTrue);
+        final terms = edited.effectiveTerms.single;
+        expect(terms.throughDate, DateTime(2026, 3, 15));
+        expect(terms.amountCents, 10000);
+        expect(terms.category, 'rent');
+        expect(terms.accountId, 'wallet-eur');
+
+        final projected = projectRecurringTransactionsAsExpenseEntries(
+          recurringTransactions: [
+            RecurringTransaction(
+              id: 'series-1',
+              userId: 'user-1',
+              date: monthly.anchorDate,
+              category: 'housing',
+              description: 'Rent',
+              amount: 120,
+              currency: 'EUR',
+              accountId: 'wallet-new',
+              ownerType: 'me',
+              privacyScope: 'full',
+              recurrenceRule: edited,
+              type: 'expense',
+              attachments: const [],
+              createdAt: monthly.anchorDate,
+            ),
+          ],
+          rangeStart: DateTime(2026, 2, 1),
+          rangeEnd: DateTime(2026, 5, 31),
+          includeUnconfirmedOccurrences: true,
+        );
+        expect(
+          projected.map(
+            (entry) => [
+              entry.date,
+              entry.amountCents,
+              entry.category,
+              entry.walletId,
+            ],
+          ),
+          [
+            [DateTime(2026, 2, 15), 10000, 'rent', 'wallet-eur'],
+            [DateTime(2026, 3, 15), 10000, 'rent', 'wallet-eur'],
+            [DateTime(2026, 4, 15), 12000, 'housing', 'wallet-new'],
+            [DateTime(2026, 5, 15), 12000, 'housing', 'wallet-new'],
+          ],
+        );
+
+        // A second edit before another slot falls due keeps the first terms.
+        final again = optimisticRecurringSeriesRule(
+          original: _series(rule: edited, amount: 120, accountId: 'wallet-new'),
+          rule: ruleJson,
+          now: DateTime(2026, 4, 1, 9),
+          amount: 130,
+        );
+        expect(again.effectiveTerms.single.amountCents, 10000);
+      },
+    );
+
+    test('currency, type and wallet removal also record the boundary', () {
+      final monthly = RecurrenceRule(
+        frequency: 'monthly',
+        anchorDate: DateTime(2026, 1, 15),
+      );
+      final rule = {'frequency': 'monthly', 'anchor_date': '2026-01-15'};
+      for (final edited in [
+        optimisticRecurringSeriesRule(
+          original: _series(rule: monthly),
+          rule: rule,
+          now: DateTime(2026, 2, 20),
+          currency: 'USD',
+        ),
+        optimisticRecurringSeriesRule(
+          original: _series(rule: monthly),
+          rule: rule,
+          now: DateTime(2026, 2, 20),
+          type: 'income',
+        ),
+        optimisticRecurringSeriesRule(
+          original: _series(rule: monthly),
+          rule: rule,
+          now: DateTime(2026, 2, 20),
+          accountId: null,
+        ),
+      ]) {
+        expect(edited.effectiveTerms.single.throughDate, DateTime(2026, 2, 15));
+        expect(edited.effectiveTerms.single.currency, 'EUR');
+      }
+    });
+
+    test('unchanged terms or a not-yet-due series record no boundary', () {
+      final monthly = RecurrenceRule(
+        frequency: 'monthly',
+        anchorDate: DateTime(2026, 1, 15),
+      );
+      final rule = {'frequency': 'monthly', 'anchor_date': '2026-01-15'};
+      final unchanged = optimisticRecurringSeriesRule(
+        original: _series(rule: monthly),
+        rule: rule,
+        now: DateTime(2026, 2, 20),
+        amount: 100,
+        currency: 'eur',
+        category: 'rent',
+        type: 'expense',
+        accountId: 'wallet-eur',
+      );
+      expect(unchanged.hasDatedTerms, isFalse);
+      final early = optimisticRecurringSeriesRule(
+        original: _series(rule: monthly),
+        rule: rule,
+        now: DateTime(2026, 1, 10),
+        amount: 120,
+      );
+      expect(early.hasDatedTerms, isFalse);
+    });
+
     test('no boundary is recorded before the first slot is due', () {
       final converted = optimisticRecurringSeriesRule(
         original: _series(rule: rule),

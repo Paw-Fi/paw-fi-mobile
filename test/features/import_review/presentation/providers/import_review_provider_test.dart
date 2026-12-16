@@ -17,9 +17,9 @@ void main() {
 
   test('supports a launch override in a child provider scope', () async {
     final repository = _FakeImportReviewRepository();
-    final parent = ProviderContainer(overrides: [
-      importReviewRepositoryProvider.overrideWithValue(repository),
-    ]);
+    final parent = ProviderContainer(
+      overrides: [importReviewRepositoryProvider.overrideWithValue(repository)],
+    );
     final child = ProviderContainer(
       parent: parent,
       overrides: [importReviewLaunchProvider.overrideWithValue(launch)],
@@ -33,37 +33,45 @@ void main() {
     expect(repository.inspectCount, 1);
   });
 
-  test('submission stays visible, prevents repeats, and preserves retry state',
-      () async {
-    final repository = _FakeImportReviewRepository();
-    final container = ProviderContainer(overrides: [
-      importReviewLaunchProvider.overrideWithValue(launch),
-      importReviewRepositoryProvider.overrideWithValue(repository),
-    ]);
-    addTearDown(container.dispose);
+  test(
+    'submission stays visible, prevents repeats, and preserves retry state',
+    () async {
+      final repository = _FakeImportReviewRepository();
+      final container = ProviderContainer(
+        overrides: [
+          importReviewLaunchProvider.overrideWithValue(launch),
+          importReviewRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      addTearDown(container.dispose);
 
-    await container.read(importReviewProvider.future);
-    final firstSubmit =
-        container.read(importReviewProvider.notifier).submit(const {
-      'item-id': ['currency:USD']
-    });
-    final repeatedSubmit =
-        container.read(importReviewProvider.notifier).submit(const {
-      'item-id': ['currency:USD']
-    });
+      await container.read(importReviewProvider.future);
+      final firstSubmit = container.read(importReviewProvider.notifier).submit(
+        const {
+          'item-id': ['currency:USD'],
+        },
+      );
+      final repeatedSubmit = container
+          .read(importReviewProvider.notifier)
+          .submit(const {
+            'item-id': ['currency:USD'],
+          });
 
-    expect(
-        container.read(importReviewProvider).requireValue.isSubmitting, true);
-    expect(repository.submitCount, 1);
+      expect(
+        container.read(importReviewProvider).requireValue.isSubmitting,
+        true,
+      );
+      expect(repository.submitCount, 1);
 
-    repository.submission.completeError(Exception('offline'));
-    await Future.wait([firstSubmit, repeatedSubmit]);
+      repository.submission.completeError(Exception('offline'));
+      await Future.wait([firstSubmit, repeatedSubmit]);
 
-    final review = container.read(importReviewProvider).requireValue;
-    expect(review.status, pendingReview.status);
-    expect(review.isSubmitting, false);
-    expect(review.submissionError, isNotNull);
-  });
+      final review = container.read(importReviewProvider).requireValue;
+      expect(review.status, pendingReview.status);
+      expect(review.isSubmitting, false);
+      expect(review.submissionError, isNotNull);
+    },
+  );
 
   test('submission re-inspects when submit returns processing', () async {
     final repository = _FakeImportReviewRepository(
@@ -83,15 +91,17 @@ void main() {
         items: [],
       ),
     );
-    final container = ProviderContainer(overrides: [
-      importReviewLaunchProvider.overrideWithValue(launch),
-      importReviewRepositoryProvider.overrideWithValue(repository),
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        importReviewLaunchProvider.overrideWithValue(launch),
+        importReviewRepositoryProvider.overrideWithValue(repository),
+      ],
+    );
     addTearDown(container.dispose);
 
     await container.read(importReviewProvider.future);
     await container.read(importReviewProvider.notifier).submit(const {
-      'item-id': ['currency:USD']
+      'item-id': ['currency:USD'],
     });
 
     expect(repository.submitCount, 1);
@@ -101,6 +111,51 @@ void main() {
       'completed',
     );
   });
+
+  test(
+    'a submission asked for a destination shows that request and sends the choice',
+    () async {
+      const needsDestination = ImportReview(
+        status: 'pending',
+        version: 1,
+        expiresAt: null,
+        items: [],
+        actionRequired: ImportReview.chooseDestinationAction,
+        destinations: [
+          ImportReviewDestination(id: 'personal', isPersonal: true),
+        ],
+      );
+      final repository = _FakeImportReviewRepository(
+        submitResult: needsDestination,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          importReviewLaunchProvider.overrideWithValue(launch),
+          importReviewRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(importReviewProvider.future);
+      await container.read(importReviewProvider.notifier).submit(const {
+        'item-id': ['currency:USD'],
+      });
+      final review = container.read(importReviewProvider).requireValue;
+      expect(review.needsDestination, isTrue);
+      expect(review.submissionError, isNull);
+      expect(repository.lastDestinationId, isNull);
+
+      await container.read(importReviewProvider.notifier).submit(const {
+        'item-id': ['currency:USD'],
+      }, destinationId: 'personal');
+      expect(repository.lastDestinationId, 'personal');
+      expect(
+        repository.inspectCount,
+        1,
+        reason: 'no polling while waiting for a choice',
+      );
+    },
+  );
 
   test('initial inspection polls an already processing review', () async {
     final repository = _FakeImportReviewRepository(
@@ -119,10 +174,12 @@ void main() {
         ),
       ],
     );
-    final container = ProviderContainer(overrides: [
-      importReviewLaunchProvider.overrideWithValue(launch),
-      importReviewRepositoryProvider.overrideWithValue(repository),
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        importReviewLaunchProvider.overrideWithValue(launch),
+        importReviewRepositoryProvider.overrideWithValue(repository),
+      ],
+    );
     addTearDown(container.dispose);
     final subscription = container.listen(
       importReviewProvider,
@@ -149,6 +206,7 @@ class _FakeImportReviewRepository implements ImportReviewRepository {
   final ImportReview? submitResult;
   int submitCount = 0;
   int inspectCount = 0;
+  String? lastDestinationId;
 
   @override
   Future<ImportReview> inspect({
@@ -174,8 +232,10 @@ class _FakeImportReviewRepository implements ImportReviewRepository {
     required String token,
     required int version,
     required Map<String, List<String>?> selections,
+    String? destinationId,
   }) {
     submitCount += 1;
+    lastDestinationId = destinationId;
     if (submitResult != null) return Future.value(submitResult);
     return submission.future;
   }

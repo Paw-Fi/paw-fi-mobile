@@ -21,15 +21,6 @@ class PocketMembershipActions {
   final Iterable<String> categories;
   final PocketAssignmentIndex assignments;
 
-  bool categoryMatches(ExpenseEntry expense) {
-    final key = normalizePocketCategory(
-      expense.category,
-      nullKey: 'uncategorized',
-    );
-    if (key.isEmpty) return false;
-    return categories.any((category) => category.trim().toLowerCase() == key);
-  }
-
   Future<bool> remove(ExpenseEntry expense, PocketMembership membership) =>
       notifier.setTransactionPocketMembership(
         expense: expense,
@@ -48,18 +39,13 @@ class PocketMembershipActions {
         },
       );
 
+  /// Adding is an explicit choice: each expense moves to this Pocket only.
   Future<int> add(Iterable<ExpenseEntry> expenses) async {
     var added = 0;
     for (final expense in expenses) {
       final accepted = await notifier.setTransactionPocketMembership(
         expense: expense,
-        statesByPocketId: {
-          pocketId: additionStateFor(
-            categoryMatches: categoryMatches(expense),
-            current: assignments.stateFor(expense.id, pocketId),
-            isExplicitOnly: assignments.isExplicitOnly(expense.id),
-          ),
-        },
+        statesByPocketId: {pocketId: PocketAssignmentState.include},
       );
       if (accepted) added++;
     }

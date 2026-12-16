@@ -12,6 +12,7 @@ class TransactionReceiptImage extends StatelessWidget {
     this.imageUrl,
     this.width,
     this.height,
+    this.cacheWidth,
     required this.fit,
     required this.placeholder,
     required this.unavailable,
@@ -21,6 +22,7 @@ class TransactionReceiptImage extends StatelessWidget {
   final String? imageUrl;
   final double? width;
   final double? height;
+  final int? cacheWidth;
   final BoxFit fit;
   final WidgetBuilder placeholder;
   final WidgetBuilder unavailable;
@@ -32,6 +34,7 @@ class TransactionReceiptImage extends StatelessWidget {
       imageUrl: url,
       width: width,
       height: height,
+      memCacheWidth: cacheWidth,
       fit: fit,
       placeholder: (context, _) => placeholder(context),
       errorWidget: (context, _, __) => unavailable(context),
@@ -46,6 +49,7 @@ class TransactionReceiptImage extends StatelessWidget {
       File(path),
       width: width,
       height: height,
+      cacheWidth: cacheWidth,
       fit: fit,
       errorBuilder: (context, _, __) => _remoteOrUnavailable(context),
     );

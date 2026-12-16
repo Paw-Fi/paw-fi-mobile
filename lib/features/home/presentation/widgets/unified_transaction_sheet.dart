@@ -52,6 +52,8 @@ import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/destructive_text_button.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
+import 'package:moneko/features/households/presentation/space_permissions_l10n.dart';
 import 'package:moneko/features/households/presentation/utils/optimistic_split_group_builder.dart';
 import 'package:moneko/features/households/presentation/utils/household_split_update_intent.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -1092,6 +1094,18 @@ class _UnifiedTransactionSheetV2State
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final user = ref.watch(authProvider);
+    // Another member's Space expense is read-only unless the user is its
+    // creator, the Space owner or an admin. Unknown while the role loads:
+    // the actions stay available and the server decides.
+    final existingForPermission = widget.existingExpense;
+    final isManagementRefused =
+        existingForPermission != null &&
+        ref.watch(
+              canManageSpaceTransactionProvider(
+                spaceTransactionOwnershipOf(existingForPermission),
+              ),
+            ) ==
+            false;
     final householdsAsync = ref.watch(userHouseholdsProvider(user.uid));
     final selectedHousehold = ref.watch(selectedHouseholdForSharingProvider);
     final selectedHouseholdState = ref.watch(selectedHouseholdProvider);
@@ -1254,7 +1268,7 @@ class _UnifiedTransactionSheetV2State
                     onClose: _isSaving || _isDeleting
                         ? null
                         : _requestCloseSheet,
-                    onConfirm: _handleSave,
+                    onConfirm: isManagementRefused ? null : _handleSave,
                     isConfirmLoading: _isSaving,
                     flexibleSpace: FlexibleSpaceBar(
                       stretchModes: const [
@@ -1575,14 +1589,44 @@ class _UnifiedTransactionSheetV2State
 
                           // Actions
                           if (isExistingExpense)
-                            DestructiveAdaptiveButton(
-                              onPressed: _isDeleting ? null : _handleDelete,
-                              isLoading: _isDeleting,
-                              child: Text(
-                                isIncomeMode
-                                    ? context.l10n.deleteIncome
-                                    : context.l10n.deleteExpense,
-                              ),
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 220),
+                              switchInCurve: Curves.easeOut,
+                              switchOutCurve: Curves.easeIn,
+                              transitionBuilder: (child, animation) =>
+                                  FadeTransition(
+                                    opacity: animation,
+                                    child: SizeTransition(
+                                      sizeFactor: animation,
+                                      child: child,
+                                    ),
+                                  ),
+                              child: isManagementRefused
+                                  ? Text(
+                                      context.l10n.spaceExpenseManageRestricted,
+                                      key: const ValueKey(
+                                        'space-transaction-read-only',
+                                      ),
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: colorScheme.mutedForeground,
+                                          ),
+                                    )
+                                  : DestructiveAdaptiveButton(
+                                      key: const ValueKey(
+                                        'space-transaction-delete',
+                                      ),
+                                      onPressed: _isDeleting
+                                          ? null
+                                          : _handleDelete,
+                                      isLoading: _isDeleting,
+                                      child: Text(
+                                        isIncomeMode
+                                            ? context.l10n.deleteIncome
+                                            : context.l10n.deleteExpense,
+                                      ),
+                                    ),
                             ),
 
                           // Bottom spacer for scroll

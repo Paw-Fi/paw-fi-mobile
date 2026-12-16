@@ -49,73 +49,57 @@ void main() {
         assignments: assignments,
       );
 
-  group('transactionPocketMembershipChanges', () {
-    test('adding a non-matching Pocket includes the transaction', () {
-      final state = stateWith(const []);
-      expect(
-        transactionPocketMembershipChanges(
-          state: state,
-          pockets: [groceries, fun],
-          expense: expense(),
-          selectedPocketIds: {'g', 'f'},
-        ),
-        {'f': PocketAssignmentState.include},
-        reason: 'Groceries already counts it automatically; no decision',
-      );
+  group('single explicit Pocket picker', () {
+    PocketMembershipPolicy explicit() =>
+        const PocketMembershipPolicy(expenseId: 'e1', isExplicitOnly: true);
+    PocketAssignment included(String pocketId) => PocketAssignment(
+      expenseId: 'e1',
+      pocketId: pocketId,
+      state: PocketAssignmentState.include,
+    );
+
+    test('an automatically tracked expense has no explicit choice yet', () {
+      final index = stateWith(const []).assignmentIndex;
+      expect(explicitPocketSelection(index, 'e1'), isNull);
+      // Choosing the Pocket it already matches is still an explicit choice.
+      expect(pocketSelectionChanges(index, 'e1', 'g'), {
+        'g': PocketAssignmentState.include,
+      });
     });
 
-    test('removing a category member excludes it; a manual member resets', () {
-      final state = stateWith(const [
-        PocketAssignment(
-          expenseId: 'e1',
-          pocketId: 'f',
-          state: PocketAssignmentState.include,
-        ),
-      ]);
-      expect(
-        transactionPocketMembershipChanges(
-          state: state,
-          pockets: [groceries, fun],
-          expense: expense(),
-          selectedPocketIds: const {},
-        ),
-        {
-          'g': PocketAssignmentState.exclude,
-          'f': PocketAssignmentState.automatic,
-        },
+    test('choosing another Pocket is one inclusion; the same one nothing', () {
+      final index = PocketAssignmentIndex.from(
+        [included('f')],
+        policies: [explicit()],
       );
+      expect(explicitPocketSelection(index, 'e1'), 'f');
+      expect(pocketSelectionChanges(index, 'e1', 'f'), isEmpty);
+      expect(pocketSelectionChanges(index, 'e1', 'r'), {
+        'r': PocketAssignmentState.include,
+      });
     });
 
-    test('adding back an excluded category member clears the exclusion', () {
-      final state = stateWith(const [
-        PocketAssignment(
-          expenseId: 'e1',
-          pocketId: 'g',
-          state: PocketAssignmentState.exclude,
-        ),
-      ]);
-      expect(
-        transactionPocketMembershipChanges(
-          state: state,
-          pockets: [groceries],
-          expense: expense(),
-          selectedPocketIds: {'g'},
-        ),
-        {'g': PocketAssignmentState.automatic},
+    test('No Pocket removes the explicit inclusion', () {
+      final index = PocketAssignmentIndex.from(
+        [included('f')],
+        policies: [explicit()],
       );
+      expect(pocketSelectionChanges(index, 'e1', noPocketSelection), {
+        'f': PocketAssignmentState.automatic,
+      });
+      final none = PocketAssignmentIndex.from(const [], policies: [explicit()]);
+      expect(explicitPocketSelection(none, 'e1'), noPocketSelection);
     });
 
-    test('nothing changes when the selection matches the membership', () {
-      final state = stateWith(const []);
-      expect(
-        transactionPocketMembershipChanges(
-          state: state,
-          pockets: [groceries, fun],
-          expense: expense(),
-          selectedPocketIds: {'g'},
-        ),
-        isEmpty,
+    test('data from before the rule (two Pockets) shows no single choice', () {
+      final index = PocketAssignmentIndex.from(
+        [included('f'), included('r')],
+        policies: [explicit()],
       );
+      expect(explicitPocketSelection(index, 'e1'), isNull);
+      expect(pocketSelectionChanges(index, 'e1', 'f'), {
+        'f': PocketAssignmentState.include,
+      });
     });
   });
 
@@ -129,19 +113,6 @@ void main() {
       expect(offered, ['Groceries', 'Fun', 'Travel', 'Rent']);
     },
   );
-
-  test('adding a USD expense to a EUR-only Pocket includes it explicitly', () {
-    final state = stateWith(const []);
-    expect(
-      transactionPocketMembershipChanges(
-        state: state,
-        pockets: [rentEur],
-        expense: expense(),
-        selectedPocketIds: {'r'},
-      ),
-      {'r': PocketAssignmentState.include},
-    );
-  });
 
   testWidgets('hidden without loading Pockets while decisions are inactive', (
     tester,

@@ -3,16 +3,21 @@ import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/constants/deep_links.dart';
+import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/import_review/presentation/providers/import_review_provider.dart';
 import 'package:moneko/features/import_review/domain/import_review_models.dart';
+import 'package:moneko/features/import_review/presentation/import_review_l10n.dart';
 import 'package:moneko/features/import_review/presentation/widgets/import_review_completed_view.dart';
 import 'package:moneko/features/import_review/presentation/widgets/import_review_source_card.dart';
 import 'package:moneko/features/import_review/presentation/widgets/import_review_transaction_card.dart';
 
 class ImportReviewPage extends StatelessWidget {
-  const ImportReviewPage(
-      {super.key, required this.reviewId, required this.token});
+  const ImportReviewPage({
+    super.key,
+    required this.reviewId,
+    required this.token,
+  });
 
   final String reviewId;
   final String token;
@@ -60,17 +65,17 @@ class _ImportReviewContent extends ConsumerWidget {
           data: (value) => switch (value.status) {
             'pending' => const _PendingReview(),
             'completed' => ImportReviewCompletedView(
-                review: value,
-                onClose: () => _closeImportReview(context),
-              ),
+              review: value,
+              onClose: () => _closeImportReview(context),
+            ),
             _ => _MessageView(
-                icon: value.status == 'declined'
-                    ? Icons.cancel_outlined
-                    : Icons.info_outline_rounded,
-                title: _resultTitle(value.status),
-                message: _resultText(value.status),
-                color: scheme.foreground,
-              ),
+              icon: value.status == 'declined'
+                  ? Icons.cancel_outlined
+                  : Icons.info_outline_rounded,
+              title: _resultTitle(value.status),
+              message: _resultText(value.status),
+              color: scheme.foreground,
+            ),
           },
         ),
       ),
@@ -80,8 +85,10 @@ class _ImportReviewContent extends ConsumerWidget {
 
 final _selectionProvider = StateProvider.autoDispose
     .family<List<String>, String>((ref, key) => const []);
-final _declineProvider =
-    StateProvider.autoDispose.family<bool, String>((ref, itemId) => false);
+final _declineProvider = StateProvider.autoDispose.family<bool, String>(
+  (ref, itemId) => false,
+);
+final _destinationProvider = StateProvider.autoDispose<String?>((ref) => null);
 
 String? _selectedValue(WidgetRef ref, String key) {
   final values = ref.watch(_selectionProvider(key));
@@ -94,11 +101,28 @@ class _PendingReview extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final review = ref.watch(importReviewProvider).requireValue;
-    final complete = review.items.every((item) =>
-        ref.watch(_declineProvider(item.id)) ||
-        item.issues.every((issue) => ref
-            .watch(_selectionProvider('${item.id}:${issue.field}'))
-            .isNotEmpty));
+    final itemsAnswered = review.items.every(
+      (item) =>
+          item.isFinal ||
+          ref.watch(_declineProvider(item.id)) ||
+          item.issues.every(
+            (issue) => ref
+                .watch(_selectionProvider('${item.id}:${issue.field}'))
+                .isNotEmpty,
+          ),
+    );
+    // A review whose Space is no longer available saves only after the user
+    // picks another destination, unless every transaction is skipped.
+    final destinationId = ref.watch(_destinationProvider);
+    final needsDestination =
+        review.needsDestination &&
+        review.items.any(
+          (item) => !item.isFinal && !ref.watch(_declineProvider(item.id)),
+        );
+    final complete =
+        itemsAnswered &&
+        (!needsDestination ||
+            review.destinations.any((option) => option.id == destinationId));
     final scheme = Theme.of(context).colorScheme;
 
     return Stack(
@@ -145,12 +169,27 @@ class _PendingReview extends ConsumerWidget {
                       child: ImportReviewSourceCard(source: review.source),
                     ),
                   ],
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeInOut,
+                    alignment: Alignment.topCenter,
+                    child: review.needsDestination
+                        ? Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 32, 24, 0),
+                            child: _DestinationSection(
+                              destinations: review.destinations,
+                            ),
+                          )
+                        : const SizedBox(width: double.infinity),
+                  ),
                   const SizedBox(height: 40),
                   for (var i = 0; i < review.items.length; i++) ...[
                     if (i > 0)
                       Padding(
                         padding: const EdgeInsets.symmetric(
-                            vertical: 40, horizontal: 24),
+                          vertical: 40,
+                          horizontal: 24,
+                        ),
                         child: Divider(
                           height: 1,
                           thickness: 1,
@@ -176,8 +215,10 @@ class _PendingReview extends ConsumerWidget {
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.error_outline_rounded,
-                                color: scheme.errorAccent),
+                            Icon(
+                              Icons.error_outline_rounded,
+                              color: scheme.errorAccent,
+                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
@@ -205,18 +246,88 @@ class _PendingReview extends ConsumerWidget {
             isSubmitting: review.isSubmitting,
             onPressed: complete && !review.isSubmitting
                 ? () => ref.read(importReviewProvider.notifier).submit({
-                      for (final item in review.items)
-                        item.id: ref.read(_declineProvider(item.id))
-                            ? null
-                            : item.issues
-                                .expand((issue) => ref.read(_selectionProvider(
-                                    '${item.id}:${issue.field}')))
+                    for (final item in review.items)
+                      item.id: ref.read(_declineProvider(item.id))
+                          ? null
+                          : item.issues
+                                .expand(
+                                  (issue) => ref.read(
+                                    _selectionProvider(
+                                      '${item.id}:${issue.field}',
+                                    ),
+                                  ),
+                                )
                                 .toList(),
-                    })
+                  }, destinationId: needsDestination ? destinationId : null)
                 : null,
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DestinationSection extends ConsumerWidget {
+  final List<ImportReviewDestination> destinations;
+
+  const _DestinationSection({required this.destinations});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
+    final selectedId = ref.watch(_destinationProvider);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+      decoration: BoxDecoration(
+        color: scheme.warningSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: scheme.warningBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.move_down_rounded, color: scheme.warning),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  l10n.importReviewDestinationTitle,
+                  style: TextStyle(
+                    color: scheme.foreground,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 17,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            l10n.importReviewDestinationDescription,
+            style: TextStyle(
+              color: scheme.mutedForeground,
+              fontSize: 15,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final destination in destinations)
+            _ChoiceRow(
+              choice: ImportReviewChoice(
+                id: destination.id,
+                label: destination.isPersonal
+                    ? l10n.importReviewDestinationPersonal
+                    : destination.name ?? l10n.importReviewDestinationSpace,
+                evidence: '',
+              ),
+              isSelected: selectedId == destination.id,
+              onTap: () => ref.read(_destinationProvider.notifier).state =
+                  destination.id,
+            ),
+        ],
+      ),
     );
   }
 }
@@ -226,8 +337,11 @@ class _ReviewItemSection extends ConsumerWidget {
   final int index;
   final int total;
 
-  const _ReviewItemSection(
-      {required this.item, required this.index, required this.total});
+  const _ReviewItemSection({
+    required this.item,
+    required this.index,
+    required this.total,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -241,8 +355,10 @@ class _ReviewItemSection extends ConsumerWidget {
           Row(
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: scheme.surfaceBorder,
                   borderRadius: BorderRadius.circular(20),
@@ -278,96 +394,147 @@ class _ReviewItemSection extends ConsumerWidget {
               child: ImportReviewTransactionCard(transaction: item.transaction),
             ),
           ],
-          const SizedBox(height: 32),
-          for (var i = 0; i < item.issues.length; i++) ...[
-            if (i > 0) const SizedBox(height: 32),
-            _IssueSection(issue: item.issues[i], itemId: item.id),
-          ],
-          const SizedBox(height: 32),
-          InkWell(
-            onTap: () {
-              final newValue = !isDeclined;
-              ref.read(_declineProvider(item.id).notifier).state = newValue;
-              if (newValue) {
-                for (final issue in item.issues) {
-                  ref
-                      .read(_selectionProvider('${item.id}:${issue.field}')
-                          .notifier)
-                      .state = const [];
+          if (item.isFinal) ...[
+            const SizedBox(height: 24),
+            _FinalItemStatus(status: item.saveStatus),
+          ] else ...[
+            const SizedBox(height: 32),
+            for (var i = 0; i < item.issues.length; i++) ...[
+              if (i > 0) const SizedBox(height: 32),
+              _IssueSection(issue: item.issues[i], itemId: item.id),
+            ],
+            const SizedBox(height: 32),
+            InkWell(
+              onTap: () {
+                final newValue = !isDeclined;
+                ref.read(_declineProvider(item.id).notifier).state = newValue;
+                if (newValue) {
+                  for (final issue in item.issues) {
+                    ref
+                            .read(
+                              _selectionProvider(
+                                '${item.id}:${issue.field}',
+                              ).notifier,
+                            )
+                            .state =
+                        const [];
+                  }
                 }
-              }
-            },
-            borderRadius: BorderRadius.circular(16),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
-              decoration: BoxDecoration(
-                color: isDeclined
-                    ? scheme.destructive.withValues(alpha: 0.1)
-                    : scheme.appBackground,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
+              },
+              borderRadius: BorderRadius.circular(16),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 16,
+                  horizontal: 20,
+                ),
+                decoration: BoxDecoration(
                   color: isDeclined
-                      ? scheme.destructive.withValues(alpha: 0.2)
-                      : scheme.surfaceBorder,
-                  width: 1,
+                      ? scheme.destructive.withValues(alpha: 0.1)
+                      : scheme.appBackground,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isDeclined
+                        ? scheme.destructive.withValues(alpha: 0.2)
+                        : scheme.surfaceBorder,
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      transitionBuilder: (child, animation) =>
+                          ScaleTransition(scale: animation, child: child),
+                      child: Icon(
+                        isDeclined
+                            ? Icons.block_rounded
+                            : Icons.do_not_disturb_alt_rounded,
+                        key: ValueKey(isDeclined),
+                        color: isDeclined
+                            ? scheme.destructive
+                            : scheme.mutedForeground,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isDeclined
+                                ? 'Skipping transaction'
+                                : 'Skip this transaction',
+                            style: TextStyle(
+                              color: isDeclined
+                                  ? scheme.destructive
+                                  : scheme.foreground,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            isDeclined
+                                ? 'This will not be imported'
+                                : 'Exclude this from the import',
+                            style: TextStyle(
+                              color: isDeclined
+                                  ? scheme.destructive.withValues(alpha: 0.8)
+                                  : scheme.mutedForeground,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Row(
-                children: [
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    transitionBuilder: (child, animation) =>
-                        ScaleTransition(scale: animation, child: child),
-                    child: Icon(
-                      isDeclined
-                          ? Icons.block_rounded
-                          : Icons.do_not_disturb_alt_rounded,
-                      key: ValueKey(isDeclined),
-                      color: isDeclined
-                          ? scheme.destructive
-                          : scheme.mutedForeground,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isDeclined
-                              ? 'Skipping transaction'
-                              : 'Skip this transaction',
-                          style: TextStyle(
-                            color: isDeclined
-                                ? scheme.destructive
-                                : scheme.foreground,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          isDeclined
-                              ? 'This will not be imported'
-                              : 'Exclude this from the import',
-                          style: TextStyle(
-                            color: isDeclined
-                                ? scheme.destructive.withValues(alpha: 0.8)
-                                : scheme.mutedForeground,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
             ),
-          ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// An item the reviewer can no longer change, such as one an earlier attempt
+/// already saved: shown with its outcome, without choices or a skip toggle.
+class _FinalItemStatus extends StatelessWidget {
+  const _FinalItemStatus({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
+    final isSaved = status == 'saved' || status == 'duplicate';
+    return Row(
+      children: [
+        Icon(
+          isSaved ? Icons.check_circle_rounded : Icons.info_outline_rounded,
+          color: isSaved ? scheme.success : scheme.mutedForeground,
+          size: 20,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            switch (status) {
+              'saved' || 'duplicate' => l10n.importReviewItemAlreadySaved,
+              'declined' => l10n.importReviewItemSkipped,
+              _ => l10n.importReviewItemNotSaved,
+            },
+            style: TextStyle(
+              color: scheme.foreground,
+              fontWeight: FontWeight.w600,
+              fontSize: 15,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -417,28 +584,31 @@ class _IssueSection extends ConsumerWidget {
           Container(
             decoration: BoxDecoration(
               border: Border(
-                left: BorderSide(
-                  color: scheme.surfaceBorder,
-                  width: 2,
-                ),
+                left: BorderSide(color: scheme.surfaceBorder, width: 2),
               ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: issue.choices.map((choice) {
-                final isSelected = selectedValue == choice.id;
-                return _ChoiceRow(
-                  choice: choice,
-                  isSelected: isSelected,
-                  onTap: () {
-                    if (isDeclined) {
-                      ref.read(_declineProvider(itemId).notifier).state = false;
-                    }
-                    ref.read(_selectionProvider(selectionKey).notifier).state =
-                        [choice.id];
-                  },
-                );
-              }).toList(growable: false),
+              children: issue.choices
+                  .map((choice) {
+                    final isSelected = selectedValue == choice.id;
+                    return _ChoiceRow(
+                      choice: choice,
+                      isSelected: isSelected,
+                      onTap: () {
+                        if (isDeclined) {
+                          ref.read(_declineProvider(itemId).notifier).state =
+                              false;
+                        }
+                        ref
+                            .read(_selectionProvider(selectionKey).notifier)
+                            .state = [
+                          choice.id,
+                        ];
+                      },
+                    );
+                  })
+                  .toList(growable: false),
             ),
           ),
         ],
@@ -450,8 +620,11 @@ class _IssueSection extends ConsumerWidget {
     switch (field.toLowerCase()) {
       case 'account':
       case 'wallet':
-        return Icon(Icons.account_balance_wallet_rounded,
-            size: 16, color: color);
+        return Icon(
+          Icons.account_balance_wallet_rounded,
+          size: 16,
+          color: color,
+        );
       case 'category':
         return buildCustomCategoryImage('tag', size: 16);
       default:
@@ -519,8 +692,9 @@ class _ChoiceRow extends StatelessWidget {
                         duration: const Duration(milliseconds: 200),
                         style: TextStyle(
                           fontSize: 17,
-                          fontWeight:
-                              isSelected ? FontWeight.w800 : FontWeight.w500,
+                          fontWeight: isSelected
+                              ? FontWeight.w800
+                              : FontWeight.w500,
                           color: isSelected
                               ? scheme.foreground
                               : scheme.mutedForeground,
@@ -602,15 +776,14 @@ class _BottomActionBar extends StatelessWidget {
 
     return Container(
       padding: EdgeInsets.fromLTRB(
-          24, 24, 24, 24 + MediaQuery.paddingOf(context).bottom),
+        24,
+        24,
+        24,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
       decoration: BoxDecoration(
         color: scheme.appBackground,
-        border: Border(
-          top: BorderSide(
-            color: scheme.surfaceBorder,
-            width: 1,
-          ),
-        ),
+        border: Border(top: BorderSide(color: scheme.surfaceBorder, width: 1)),
       ),
       child: SafeArea(
         top: false,
@@ -690,7 +863,10 @@ class _ReviewSkeleton extends StatelessWidget {
               const _ShimmerBox(height: 28, width: 140),
               const SizedBox(height: 24),
               const _ShimmerBox(
-                  height: 100, width: double.infinity, borderRadius: 20),
+                height: 100,
+                width: double.infinity,
+                borderRadius: 20,
+              ),
               const SizedBox(height: 40),
               Row(
                 children: [
@@ -701,10 +877,16 @@ class _ReviewSkeleton extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               const _ShimmerBox(
-                  height: 80, width: double.infinity, borderRadius: 16),
+                height: 80,
+                width: double.infinity,
+                borderRadius: 16,
+              ),
               const SizedBox(height: 12),
               const _ShimmerBox(
-                  height: 80, width: double.infinity, borderRadius: 16),
+                height: 80,
+                width: double.infinity,
+                borderRadius: 16,
+              ),
             ]),
           ),
         ),
@@ -750,9 +932,10 @@ class _ShimmerBoxState extends State<_ShimmerBox>
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return FadeTransition(
-      opacity: Tween<double>(begin: 0.3, end: 0.8).animate(
-        CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-      ),
+      opacity: Tween<double>(
+        begin: 0.3,
+        end: 0.8,
+      ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut)),
       child: Container(
         height: widget.height,
         width: widget.width,
@@ -843,10 +1026,7 @@ class _MessageView extends StatelessWidget {
                   ),
                   child: const Text(
                     'Go Back',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
@@ -859,17 +1039,17 @@ class _MessageView extends StatelessWidget {
 }
 
 String _resultTitle(String status) => switch (status) {
-      'completed' => 'Import Complete',
-      'declined' => 'Import Declined',
-      'expired' => 'Link Expired',
-      'failed' => 'Import Failed',
-      _ => 'Processing...',
-    };
+  'completed' => 'Import Complete',
+  'declined' => 'Import Declined',
+  'expired' => 'Link Expired',
+  'failed' => 'Import Failed',
+  _ => 'Processing...',
+};
 
 String _resultText(String status) => switch (status) {
-      'completed' => 'Your reviewed transaction was imported successfully.',
-      'declined' => 'This transaction was not imported.',
-      'expired' => 'This review link has expired and is no longer valid.',
-      'failed' => 'This transaction could not be imported.',
-      _ => 'This review is being processed. Please wait.',
-    };
+  'completed' => 'Your reviewed transaction was imported successfully.',
+  'declined' => 'This transaction was not imported.',
+  'expired' => 'This review link has expired and is no longer valid.',
+  'failed' => 'This transaction could not be imported.',
+  _ => 'This review is being processed. Please wait.',
+};

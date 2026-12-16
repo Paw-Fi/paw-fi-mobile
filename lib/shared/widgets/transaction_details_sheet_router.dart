@@ -117,7 +117,10 @@ Future<bool?> showTransactionDetailsSheet(
   }
 
   if (!context.mounted) return false;
-  if (isWalletTransferExpenseEntry(expense)) {
+  // A transfer's fee is edited with its transfer, so the fee, both amounts
+  // and the rate stay consistent.
+  if (isWalletTransferExpenseEntry(expense) ||
+      isWalletTransferFeeExpenseEntry(expense)) {
     return showWalletTransferEditorForExpense(
       context,
       transferExpense: expense,

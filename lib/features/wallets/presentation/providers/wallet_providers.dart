@@ -19,6 +19,7 @@ import 'package:moneko/features/wallets/presentation/providers/wallets_cache_sto
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_snapshot_math.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
+import 'package:moneko/features/wallets/presentation/state/wallet_transfer_draft.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/bank_accounts_provider.dart';
@@ -630,6 +631,23 @@ final serverWalletByIdProvider =
   return null;
 });
 
+/// Every active wallet of the current Space a transfer may use, whatever
+/// currencies the wallet list is filtered to, with pending local balances.
+/// A transfer may join wallets of two currencies.
+final transferWalletCatalogProvider = Provider<List<WalletEntity>>((ref) {
+  final visible = ref.watch(effectiveScopeWalletsProvider);
+  final overrides = ref.watch(optimisticScopedAccountsOverridesProvider);
+  final visibleIds = visible.map((wallet) => wallet.id).toSet();
+  return [
+    ...visible,
+    for (final wallet
+        in ref.watch(scopedWalletsProvider).valueOrNull ??
+            const <WalletEntity>[])
+      if (!wallet.isArchived && !visibleIds.contains(wallet.id))
+        overrides[wallet.id] ?? wallet,
+  ];
+});
+
 class OptimisticWalletTransferOperation {
   const OptimisticWalletTransferOperation({
     required this.entries,
@@ -1083,11 +1101,27 @@ class WalletActions {
     required int amountCents,
     required String currency,
     required DateTime date,
+    int? toAmountCents,
+    String? toCurrency,
+    String? exchangeRate,
+    int feeAmountCents = 0,
+    List<WalletEntity>? transferWallets,
     String? time,
     String? note,
   }) async {
     final authHeaders = _requireAuthHeaders();
-    final wallets = ref.read(effectiveScopeWalletsProvider);
+    final wallets = transferWallets ?? _transferWalletCatalog();
+    final amounts = _transferAmounts(
+      wallets: wallets,
+      fromAccountId: fromAccountId,
+      toAccountId: toAccountId,
+      amountCents: amountCents,
+      currency: currency,
+      toAmountCents: toAmountCents,
+      toCurrency: toCurrency,
+      exchangeRate: exchangeRate,
+      feeAmountCents: feeAmountCents,
+    );
     final fromWallet =
         wallets.firstWhereOrNull((wallet) => wallet.id == fromAccountId);
     final toWallet =
@@ -1099,7 +1133,8 @@ class WalletActions {
       'fromAccountId': fromAccountId,
       'toAccountId': toAccountId,
       'amountCents': amountCents,
-      'currency': currency,
+      'currency': amounts.currency,
+      ...amounts.requestFields,
       'date': formatDateOnlyYmd(date),
       'time': time,
       if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
@@ -1116,7 +1151,8 @@ class WalletActions {
         'from_account_id': fromAccountId,
         'to_account_id': toAccountId,
         'amount_cents': amountCents,
-        'currency': currency,
+        'currency': amounts.currency,
+        ...amounts.rowFields,
         'date': formatDateOnlyYmd(date),
         'time': time,
         'note': note,
@@ -1143,17 +1179,12 @@ class WalletActions {
           'affectedWalletIds': [fromAccountId, toAccountId],
         },
       );
-      if (fromWallet != null) {
-        setOptimisticWallet(fromWallet.copyWith(
-          currentBalanceCents: fromWallet.currentBalanceCents - amountCents,
-        ));
-      }
-      if (toWallet != null) {
-        setOptimisticWallet(toWallet.copyWith(
-          currentBalanceCents: toWallet.currentBalanceCents + amountCents,
-        ));
-      }
+      _applyTransferBalanceDeltas(
+        _transferEntryBalanceDeltas(optimisticEntries),
+        wallets: wallets,
+      );
       ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+      ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
 
       return OptimisticWalletTransferOperation(
         entries: optimisticEntries,
@@ -1246,28 +1277,54 @@ class WalletActions {
     required String currency,
     required DateTime date,
     required String? time,
+    int? toAmountCents,
+    String? toCurrency,
+    String? exchangeRate,
+    int feeAmountCents = 0,
+    List<WalletEntity>? transferWallets,
     String? note,
   }) async {
     final authHeaders = _requireAuthHeaders();
     final localDatabase = await ref.read(localDatabaseProvider.future);
-    _validateTransferWalletCurrencies(
+    final wallets = transferWallets ?? _transferWalletCatalog();
+    final amounts = _transferAmounts(
+      wallets: wallets,
       fromAccountId: fromAccountId,
       toAccountId: toAccountId,
+      amountCents: amountCents,
       currency: currency,
+      toAmountCents: toAmountCents,
+      toCurrency: toCurrency,
+      exchangeRate: exchangeRate,
+      feeAmountCents: feeAmountCents,
     );
     final mutationEntityId =
         'update-transfer:${existingTransfer.id}:${DateTime.now().microsecondsSinceEpoch}';
-    final wallets = ref.read(effectiveScopeWalletsProvider);
-    final originalEntries = _transferFeedEntries(
-      transfer: existingTransfer,
-      wallets: wallets,
+    // The rows on this device, fee included, are what a rejection restores.
+    final storedEntries = await localDatabase.getWalletTransferEntries(
+      existingTransfer.id,
     );
+    final originalEntries = storedEntries.length >= 2
+        ? storedEntries
+        : _transferFeedEntries(transfer: existingTransfer, wallets: wallets);
+    final storedFeeId =
+        originalEntries
+            .where((entry) => entry.transferFeeTransferId != null)
+            .firstOrNull
+            ?.id ??
+        existingTransfer.feeExpenseId;
     final updatedTransfer = WalletTransfer(
       id: existingTransfer.id,
       fromAccountId: fromAccountId,
       toAccountId: toAccountId,
       amountCents: amountCents,
-      currency: currency.trim().toUpperCase(),
+      currency: amounts.currency,
+      toAmountCents: amounts.toAmountCents,
+      toCurrency: amounts.toCurrency,
+      exchangeRate: amounts.exchangeRate,
+      feeAmountCents: feeAmountCents,
+      feeExpenseId: storedFeeId,
+      transferContractVersion: 2,
       date: date,
       time: time,
       note: note,
@@ -1277,35 +1334,29 @@ class WalletActions {
     final updatedEntries = _transferFeedEntries(
       transfer: updatedTransfer,
       wallets: wallets,
+      storedFee: originalEntries
+          .where((entry) => entry.transferFeeTransferId != null)
+          .firstOrNull,
     );
     _applyTransferBalanceDeltas([
-      MapEntry(existingTransfer.fromAccountId, existingTransfer.amountCents),
-      MapEntry(existingTransfer.toAccountId, -existingTransfer.amountCents),
-      MapEntry(fromAccountId, -amountCents),
-      MapEntry(toAccountId, amountCents),
-    ]);
+      ..._transferEntryBalanceDeltas(originalEntries, reverse: true),
+      ..._transferEntryBalanceDeltas(updatedEntries),
+    ], wallets: wallets);
     try {
       final requestBody = {
         'transferId': existingTransfer.id,
         'fromAccountId': fromAccountId,
         'toAccountId': toAccountId,
         'amountCents': amountCents,
-        'currency': currency,
+        'currency': amounts.currency,
+        ...amounts.requestFields,
         'date': formatDateOnlyYmd(date),
         'time': updatedTransfer.time,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
         // The stored transfer this edit was made from: a late or repeated
         // edit then leaves a transfer someone changed since as it is.
         if (!_isOptimisticTransferId(existingTransfer.id))
-          'baseline': {
-            'from_account_id': existingTransfer.fromAccountId,
-            'to_account_id': existingTransfer.toAccountId,
-            'amount_cents': existingTransfer.amountCents,
-            'currency': existingTransfer.currency,
-            'date': formatDateOnlyYmd(existingTransfer.date),
-            'time': existingTransfer.time,
-            'note': existingTransfer.note,
-          },
+          'baseline': _transferEditBaseline(existingTransfer, originalEntries),
       };
       await localDatabase.writeOptimisticWalletTransferUpdate(
         originalEntries: originalEntries,
@@ -1355,7 +1406,15 @@ class WalletActions {
         clientMutationId: _walletMutationId(mutationEntityId),
         isDelete: false,
         savedEntries: buildWalletTransferFeedEntries(
-          transferJson: stored,
+          transferJson: {
+            ...stored,
+            // A stored fee keeps the details it was saved with.
+            if (stored['fee_expense'] == null &&
+                updatedEntries.any((e) => e.transferFeeTransferId != null))
+              'fee_expense': updatedEntries
+                  .firstWhere((e) => e.transferFeeTransferId != null)
+                  .toJson(),
+          },
           fallbackUserId: ref.read(authProvider).uid,
           fromWallet:
               wallets.where((wallet) => wallet.id == storedFromId).firstOrNull,
@@ -1411,12 +1470,18 @@ class WalletActions {
     final localDatabase = await ref.read(localDatabaseProvider.future);
     final mutationEntityId =
         'delete-transfer:${transfer.id}:${DateTime.now().microsecondsSinceEpoch}';
-    _applyTransferBalanceDeltas([
-      MapEntry(transfer.fromAccountId, transfer.amountCents),
-      MapEntry(transfer.toAccountId, -transfer.amountCents),
-    ]);
-    final wallets = ref.read(effectiveScopeWalletsProvider);
-    final entries = _transferFeedEntries(transfer: transfer, wallets: wallets);
+    final wallets = _transferWalletCatalog();
+    // Both legs and the fee leave together.
+    final storedEntries = await localDatabase.getWalletTransferEntries(
+      transfer.id,
+    );
+    final entries = storedEntries.length >= 2
+        ? storedEntries
+        : _transferFeedEntries(transfer: transfer, wallets: wallets);
+    _applyTransferBalanceDeltas(
+      _transferEntryBalanceDeltas(entries, reverse: true),
+      wallets: wallets,
+    );
     try {
       final requestBody = {'transferId': transfer.id};
       await localDatabase.writeOptimisticWalletTransferDelete(
@@ -1465,13 +1530,16 @@ class WalletActions {
     }
   }
 
-  void _applyTransferBalanceDeltas(Iterable<MapEntry<String, int>> deltas) {
+  void _applyTransferBalanceDeltas(
+    Iterable<MapEntry<String, int>> deltas, {
+    List<WalletEntity>? wallets,
+  }) {
     final deltasByWalletId = <String, int>{};
     for (final delta in deltas) {
       deltasByWalletId[delta.key] =
           (deltasByWalletId[delta.key] ?? 0) + delta.value;
     }
-    final wallets = ref.read(effectiveScopeWalletsProvider);
+    wallets ??= _transferWalletCatalog();
     for (final entry in deltasByWalletId.entries) {
       if (entry.value == 0) {
         continue;
@@ -1487,9 +1555,128 @@ class WalletActions {
     }
   }
 
+  List<WalletEntity> _transferWalletCatalog() =>
+      ref.read(transferWalletCatalogProvider);
+
+  /// Each row's effect on its wallet: the source leg and the fee debit the
+  /// source wallet, the received leg credits the destination, each in its
+  /// own currency.
+  Iterable<MapEntry<String, int>> _transferEntryBalanceDeltas(
+    List<ExpenseEntry> entries, {
+    bool reverse = false,
+  }) => [
+    for (final entry in entries)
+      if (entry.walletId != null)
+        MapEntry(
+          entry.walletId!,
+          (entry.type == 'income' ? 1 : -1) *
+              entry.amountCents.abs() *
+              (reverse ? -1 : 1),
+        ),
+  ];
+
+  /// The stored values an edit was made from, compared by the server.
+  Map<String, dynamic> _transferEditBaseline(
+    WalletTransfer transfer,
+    List<ExpenseEntry> storedEntries,
+  ) {
+    final incoming = storedEntries
+        .where((entry) => entry.id.endsWith(':in'))
+        .firstOrNull;
+    final fee = storedEntries
+        .where((entry) => entry.transferFeeTransferId != null)
+        .firstOrNull;
+    return {
+      'from_account_id': transfer.fromAccountId,
+      'to_account_id': transfer.toAccountId,
+      'amount_cents': transfer.amountCents,
+      'currency': transfer.currency,
+      'to_amount_cents': incoming?.amountCents ?? transfer.receivedAmountCents,
+      'to_currency': incoming?.currency ?? transfer.receivedCurrency,
+      // Only a known rate is compared: one read from the server, or 1
+      // between equal currencies. A rate derived on this device is not.
+      if (transfer.exchangeRate != null)
+        'exchange_rate': transfer.exchangeRate,
+      'fee_amount_cents': fee?.amountCents ?? transfer.feeAmountCents,
+      'date': formatDateOnlyYmd(transfer.date),
+      'time': transfer.time,
+      'note': transfer.note,
+    };
+  }
+
+  /// The transfer contract version 2 fields for a transfer between
+  /// [fromAccountId] and [toAccountId]: both currencies must be the wallets'
+  /// own; a same-currency transfer receives its amount at rate 1.
+  ({
+    String currency,
+    int toAmountCents,
+    String toCurrency,
+    String exchangeRate,
+    Map<String, dynamic> requestFields,
+    Map<String, dynamic> rowFields,
+  })
+  _transferAmounts({
+    required List<WalletEntity> wallets,
+    required String fromAccountId,
+    required String toAccountId,
+    required int amountCents,
+    required String currency,
+    required int? toAmountCents,
+    required String? toCurrency,
+    required String? exchangeRate,
+    required int feeAmountCents,
+  }) {
+    final from = wallets.firstWhereOrNull((wallet) => wallet.id == fromAccountId);
+    final to = wallets.firstWhereOrNull((wallet) => wallet.id == toAccountId);
+    final source = currency.trim().toUpperCase();
+    final target = (toCurrency ?? to?.currency ?? source).trim().toUpperCase();
+    if (from == null ||
+        to == null ||
+        from.currency.trim().toUpperCase() != source ||
+        to.currency.trim().toUpperCase() != target) {
+      throw ArgumentError('Transfer currencies must match the wallet currencies');
+    }
+    final received = source == target ? amountCents : toAmountCents;
+    if (amountCents <= 0 ||
+        received == null ||
+        received <= 0 ||
+        feeAmountCents < 0 ||
+        amountCents + feeAmountCents > maxTransferCents) {
+      throw ArgumentError('Invalid transfer amounts');
+    }
+    final rate = source == target
+        ? '1'
+        : normalizeTransferRate(exchangeRate ?? '') ??
+              deriveTransferRate(amountCents, received);
+    if (source != target && convertTransferCents(amountCents, rate) != received) {
+      throw ArgumentError('The received amount does not match the rate');
+    }
+    return (
+      currency: source,
+      toAmountCents: received,
+      toCurrency: target,
+      exchangeRate: rate,
+      requestFields: {
+        'toAmountCents': received,
+        'toCurrency': target,
+        'exchangeRate': rate,
+        'feeAmountCents': feeAmountCents,
+        'transferContractVersion': 2,
+      },
+      rowFields: {
+        'to_amount_cents': received,
+        'to_currency': target,
+        'exchange_rate': rate,
+        'fee_amount_cents': feeAmountCents,
+        'transfer_contract_version': 2,
+      },
+    );
+  }
+
   List<ExpenseEntry> _transferFeedEntries({
     required WalletTransfer transfer,
     required List<WalletEntity> wallets,
+    ExpenseEntry? storedFee,
   }) {
     final fromWallet = wallets
         .firstWhereOrNull((wallet) => wallet.id == transfer.fromAccountId);
@@ -1502,6 +1689,14 @@ class WalletActions {
         'to_account_id': transfer.toAccountId,
         'amount_cents': transfer.amountCents,
         'currency': transfer.currency,
+        'to_amount_cents': transfer.receivedAmountCents,
+        'to_currency': transfer.receivedCurrency,
+        'exchange_rate': transfer.exchangeRate,
+        'fee_amount_cents': transfer.feeAmountCents,
+        'fee_expense_id': transfer.feeExpenseId,
+        'transfer_contract_version': transfer.transferContractVersion,
+        if (storedFee != null && transfer.feeAmountCents > 0)
+          'fee_expense': storedFee.toJson(),
         'date': formatDateOnlyYmd(transfer.date),
         'time': transfer.time,
         'note': transfer.note,
@@ -1513,25 +1708,6 @@ class WalletActions {
       fromWallet: fromWallet,
       toWallet: toWallet,
     );
-  }
-
-  void _validateTransferWalletCurrencies({
-    required String fromAccountId,
-    required String toAccountId,
-    required String currency,
-  }) {
-    final wallets = ref.read(effectiveScopeWalletsProvider);
-    final from =
-        wallets.firstWhereOrNull((wallet) => wallet.id == fromAccountId);
-    final to = wallets.firstWhereOrNull((wallet) => wallet.id == toAccountId);
-    final normalizedCurrency = currency.trim().toUpperCase();
-    if (from == null ||
-        to == null ||
-        from.currency.trim().toUpperCase() !=
-            to.currency.trim().toUpperCase() ||
-        from.currency.trim().toUpperCase() != normalizedCurrency) {
-      throw ArgumentError('Transfers require wallets with the same currency');
-    }
   }
 
   bool _isOptimisticTransferId(String transferId) =>

@@ -81,10 +81,10 @@ String pocketAssignmentKey(String expenseId, String pocketId) =>
 /// Effective decisions. Later entries win, so pass confirmed server rows
 /// first and pending local decisions last.
 /// Transaction-level membership policy (Pockets V2). An explicit-only
-/// expense, saved with an explicitly selected Pocket, counts only in the
-/// Pockets it was explicitly added to: automatic category matching never
-/// applies to it, whatever Pockets or rules exist later, until the user
-/// restores automatic tracking.
+/// expense (saved with a Pocket, or explicitly added to one later) counts only
+/// in its one chosen Pocket: automatic category matching never applies to it,
+/// whatever Pockets or rules exist later, until the user restores automatic
+/// tracking.
 class PocketMembershipPolicy {
   const PocketMembershipPolicy({
     required this.expenseId,
@@ -93,9 +93,14 @@ class PocketMembershipPolicy {
     this.isHeld = false,
     this.date,
     this.householdId,
+    this.revision = 0,
   });
 
   final String expenseId;
+
+  /// Local revision of a pending change (its outbox `localRevision`), which
+  /// orders it against pending Pocket decisions of the same expense.
+  final int revision;
 
   /// A save held for review (its Pocket refused it): explicit-only here, but
   /// unknown to the server, so it never makes a cycle compute every Pocket
@@ -137,6 +142,7 @@ class PocketMembershipPolicy {
       isHeld: json['held'] == true,
       date: DateTime.tryParse(json['date']?.toString() ?? ''),
       householdId: json['household_id']?.toString(),
+      revision: (json['revision'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -147,6 +153,7 @@ class PocketMembershipPolicy {
     if (isHeld) 'held': true,
     if (date != null) 'date': date!.toIso8601String(),
     if (householdId != null) 'household_id': householdId,
+    if (revision != 0) 'revision': revision,
   };
 }
 
@@ -166,28 +173,92 @@ List<PocketMembershipPolicy> parsePocketMembershipPolicies(Object? raw) {
 class PocketAssignmentIndex {
   PocketAssignmentIndex._(this._states, this._pending, this._explicitOnly);
 
-  /// [policies] are applied in order (later entries win), like
-  /// [assignments]: confirmed rows first, pending local changes last.
+  /// Confirmed rows first, pending local changes last; later entries win.
+  /// Pending changes of one expense are ordered by their local revision,
+  /// like the server applies them:
+  ///   * a pending restore ("Track automatically", a non-explicit pending
+  ///     policy) clears every earlier decision of its expense;
+  ///   * a pending inclusion makes the expense explicit-only and clears its
+  ///     earlier inclusions in other Pockets (one explicit Pocket).
   factory PocketAssignmentIndex.from(
     Iterable<PocketAssignment> assignments, {
     Iterable<PocketMembershipPolicy> policies = const [],
   }) {
     final states = <String, PocketAssignmentState>{};
     final pending = <String>{};
+    final revisions = <String, int>{};
     for (final assignment in assignments) {
       states[assignment.key] = assignment.state;
       if (assignment.isPending) {
         pending.add(assignment.key);
+        revisions[assignment.key] = assignment.revision;
       } else {
         pending.remove(assignment.key);
+        revisions.remove(assignment.key);
       }
     }
+    void clearEarlier(
+      String expenseId,
+      int revision, {
+      required bool inclusionsOnly,
+      String? keepKey,
+    }) {
+      final prefix = pocketAssignmentKey(expenseId, '');
+      states.removeWhere(
+        (key, state) =>
+            key != keepKey &&
+            key.startsWith(prefix) &&
+            (!inclusionsOnly || state == PocketAssignmentState.include) &&
+            (!pending.contains(key) || (revisions[key] ?? 0) < revision),
+      );
+    }
+
     final explicitOnly = <String>{};
+    final latestPending = <String, ({int revision, bool isExplicitOnly})>{};
+    void notePending(String expenseId, int revision, bool isExplicitOnly) {
+      final previous = latestPending[expenseId];
+      if (previous == null || revision >= previous.revision) {
+        latestPending[expenseId] = (
+          revision: revision,
+          isExplicitOnly: isExplicitOnly,
+        );
+      }
+    }
+
     for (final policy in policies) {
-      if (policy.isExplicitOnly) {
-        explicitOnly.add(policy.expenseId);
+      if (!policy.isPending) {
+        if (policy.isExplicitOnly) {
+          explicitOnly.add(policy.expenseId);
+        } else {
+          explicitOnly.remove(policy.expenseId);
+        }
+        continue;
+      }
+      notePending(policy.expenseId, policy.revision, policy.isExplicitOnly);
+      if (!policy.isExplicitOnly) {
+        clearEarlier(policy.expenseId, policy.revision, inclusionsOnly: false);
+      }
+    }
+    for (final assignment in assignments) {
+      if (!assignment.isPending ||
+          assignment.state != PocketAssignmentState.include ||
+          states[assignment.key] != PocketAssignmentState.include ||
+          revisions[assignment.key] != assignment.revision) {
+        continue;
+      }
+      notePending(assignment.expenseId, assignment.revision, true);
+      clearEarlier(
+        assignment.expenseId,
+        assignment.revision,
+        inclusionsOnly: true,
+        keepKey: assignment.key,
+      );
+    }
+    for (final entry in latestPending.entries) {
+      if (entry.value.isExplicitOnly) {
+        explicitOnly.add(entry.key);
       } else {
-        explicitOnly.remove(policy.expenseId);
+        explicitOnly.remove(entry.key);
       }
     }
     return PocketAssignmentIndex._(states, pending, explicitOnly);
@@ -228,6 +299,14 @@ class PocketAssignmentIndex {
     for (final entry in _states.entries)
       if (entry.value != PocketAssignmentState.automatic)
         entry.key.split('|').last,
+  };
+
+  /// Pockets [expenseId] is explicitly included in.
+  Set<String> includedPocketIdsFor(String expenseId) => {
+    for (final entry in _states.entries)
+      if (entry.value == PocketAssignmentState.include &&
+          entry.key.startsWith(pocketAssignmentKey(expenseId, '')))
+        entry.key.substring(pocketAssignmentKey(expenseId, '').length),
   };
 
   /// Pocket identities with at least one explicit inclusion.
@@ -293,6 +372,39 @@ PocketMembership? resolvePocketMembership({
   }
   if (state == PocketAssignmentState.include) return PocketMembership.manual;
   return null;
+}
+
+/// Picker value for "No Pocket" (an explicit-only expense in no Pocket).
+const String noPocketSelection = '';
+
+/// The expense's explicit Pocket for the single-select picker: its one
+/// explicit Pocket, [noPocketSelection] for an explicit-only expense in no
+/// Pocket, null while it is tracked automatically (or, for data kept from
+/// before the single-Pocket rule, explicitly in several Pockets).
+String? explicitPocketSelection(PocketAssignmentIndex index, String expenseId) {
+  if (!index.isExplicitOnly(expenseId)) return null;
+  final included = index.includedPocketIdsFor(expenseId);
+  if (included.isEmpty) return noPocketSelection;
+  return included.length == 1 ? included.single : null;
+}
+
+/// Decisions for choosing one explicit Pocket ([noPocketSelection]: none).
+/// Choosing a Pocket is one inclusion, which moves the expense there only;
+/// choosing no Pocket removes its inclusions. An unchanged choice needs
+/// nothing.
+Map<String, PocketAssignmentState> pocketSelectionChanges(
+  PocketAssignmentIndex index,
+  String expenseId,
+  String selected,
+) {
+  if (explicitPocketSelection(index, expenseId) == selected) return const {};
+  if (selected != noPocketSelection) {
+    return {selected: PocketAssignmentState.include};
+  }
+  return {
+    for (final pocketId in index.includedPocketIdsFor(expenseId))
+      pocketId: PocketAssignmentState.automatic,
+  };
 }
 
 /// Decision that removes a member from a Pocket.

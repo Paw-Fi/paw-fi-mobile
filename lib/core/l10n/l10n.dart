@@ -441,3 +441,21 @@ extension CreateSpaceL10nX on AppLocalizations {
   String get createSpaceAutoSplitOff => 'Split expenses manually.';
   String createSpaceCoverImageOption(String number) => 'Cover image $number';
 }
+
+/// English fallback until the wallet transfer strings are exported.
+extension WalletTransferL10n on AppLocalizations {
+  String get transferSentAmount => 'Amount sent';
+  String get transferReceivedAmount => 'Amount received';
+  String get transferExchangeRate => 'Exchange rate';
+  String get transferFee => 'Fee';
+  String get transferTotalDeducted => 'Total deducted';
+  String get transferSuggestedRate => 'Suggested rate';
+  String get transferCalculatedRate => 'Calculated from the amounts';
+  String get transferCustomRate => 'Your rate';
+  String get transferSavedRate => 'Saved rate';
+  String get transferRateUnavailable => 'Enter a rate or both amounts';
+  String get transferStaleRate => 'Saved estimate. Check the rate you got.';
+  String get transferFeeExplanation =>
+      'The fee is taken from the sending wallet and counts as spending.';
+  String transferRateAsOf(String date) => 'Suggested rate as of $date';
+}

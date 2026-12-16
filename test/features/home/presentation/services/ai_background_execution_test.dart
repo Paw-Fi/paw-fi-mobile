@@ -101,6 +101,27 @@ void main() {
     expect(bridge.calls.single['captureId'], 'capture');
     await owner.dispose();
   });
+
+  test('discarding one capture revokes only its own native attempt', () async {
+    final bridge = _Bridge();
+    final owner = AiBackgroundExecution(bridge);
+    final first = await owner.start('first', messages: _messages);
+    await owner.finish(first, AiExecutionOutcome.queued);
+    await owner.setPresentationAllowed(false);
+    var presented = false;
+    owner.presentWhenAllowed(() => presented = true);
+    final second = await owner.start('second', messages: _messages);
+    await owner.finish(second, AiExecutionOutcome.error);
+    final calls = bridge.calls.length;
+    await owner.revoke(executionId: first.id);
+    expect(bridge.calls.length, calls);
+    await owner.revoke(executionId: second.id);
+    expect(bridge.calls.last['id'], second.id);
+    expect(bridge.calls.last['outcome'], 'cancelled');
+    await owner.setPresentationAllowed(true);
+    expect(presented, isTrue);
+    await owner.dispose();
+  });
   test(
       'native expiration releases a waiting HTTP analysis without waiting for its response',
       () async {

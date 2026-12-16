@@ -12,6 +12,7 @@ abstract interface class ImportReviewRepository {
     required String token,
     required int version,
     required Map<String, List<String>?> selections,
+    String? destinationId,
   });
 }
 
@@ -21,14 +22,17 @@ class SupabaseImportReviewRepository implements ImportReviewRepository {
   final SupabaseClient _client;
 
   @override
-  Future<ImportReview> inspect(
-      {required String reviewId, required String token}) async {
+  Future<ImportReview> inspect({
+    required String reviewId,
+    required String token,
+  }) async {
     final response = await _client.functions.invoke(
       'email-import-review-inspect',
       body: {'reviewId': reviewId, 'token': token},
     );
     return ImportReview.fromJson(
-        Map<String, dynamic>.from(response.data as Map));
+      Map<String, dynamic>.from(response.data as Map),
+    );
   }
 
   @override
@@ -37,6 +41,7 @@ class SupabaseImportReviewRepository implements ImportReviewRepository {
     required String token,
     required int version,
     required Map<String, List<String>?> selections,
+    String? destinationId,
   }) async {
     final response = await _client.functions.invoke(
       'email-import-review-submit',
@@ -44,18 +49,22 @@ class SupabaseImportReviewRepository implements ImportReviewRepository {
         'reviewId': reviewId,
         'token': token,
         'version': version,
+        if (destinationId != null) 'destinationId': destinationId,
         'decisions': selections.entries
-            .map((entry) => {
-                  'itemId': entry.key,
-                  if (entry.value == null)
-                    'decline': true
-                  else
-                    'optionIds': entry.value,
-                })
+            .map(
+              (entry) => {
+                'itemId': entry.key,
+                if (entry.value == null)
+                  'decline': true
+                else
+                  'optionIds': entry.value,
+              },
+            )
             .toList(growable: false),
       },
     );
     return ImportReview.fromJson(
-        Map<String, dynamic>.from(response.data as Map));
+      Map<String, dynamic>.from(response.data as Map),
+    );
   }
 }

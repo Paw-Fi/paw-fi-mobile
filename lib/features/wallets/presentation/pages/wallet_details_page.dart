@@ -669,7 +669,11 @@ class WalletDetailsPage extends HookConsumerWidget {
         onTransferDeleted: (transfer) {
           if (!context.mounted) return;
           didUpdateTransfer = true;
-          final ids = walletTransferFeedEntryIds(transfer.id);
+          // Both legs and the fee leave the list.
+          final ids = [
+            ...walletTransferFeedEntryIds(transfer.id),
+            if (transfer.feeExpenseId != null) transfer.feeExpenseId!,
+          ];
           ref
               .read(transactionsFeedProvider(walletFeedQuery).notifier)
               .replaceEntries(removedIds: ids, entries: const []);
@@ -708,7 +712,11 @@ class WalletDetailsPage extends HookConsumerWidget {
         try {
           await actions.deleteTransfer(transfer);
           if (!context.mounted) return;
-          final ids = walletTransferFeedEntryIds(transfer.id);
+          // Both legs and the fee leave the list.
+          final ids = [
+            ...walletTransferFeedEntryIds(transfer.id),
+            if (transfer.feeExpenseId != null) transfer.feeExpenseId!,
+          ];
           ref
               .read(transactionsFeedProvider(walletFeedQuery).notifier)
               .replaceEntries(removedIds: ids, entries: const []);
@@ -860,7 +868,13 @@ class WalletDetailsPage extends HookConsumerWidget {
       } catch (error) {
         if (!context.mounted) return;
         Navigator.of(context, rootNavigator: true).pop();
-        AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+        AppToast.error(
+          context,
+          ErrorHandler.getUserFriendlyMessage(
+            error,
+            context: BackendErrorContext.deleteWallet,
+          ),
+        );
       }
     }
 
@@ -868,8 +882,9 @@ class WalletDetailsPage extends HookConsumerWidget {
       // Get all wallets for transfer selection
       final scopedAccounts =
           ref.read(scopedWalletsProvider).valueOrNull ?? const <WalletEntity>[];
+      // Any other active wallet of this Space, in any currency.
       final transferWallets = scopedAccounts
-          .where((wallet) => wallet.currency == latestWallet.currency)
+          .where((wallet) => !wallet.isArchived)
           .toList(growable: false);
       if (transferWallets.length < 2) {
         AppToast.info(context, context.l10n.needTwoWalletsForTransfer);
@@ -887,6 +902,11 @@ class WalletDetailsPage extends HookConsumerWidget {
             toAccountId: result.toAccountId,
             amountCents: result.amountCents,
             currency: result.currency,
+            toAmountCents: result.toAmountCents,
+            toCurrency: result.toCurrency,
+            exchangeRate: result.exchangeRate,
+            feeAmountCents: result.feeAmountCents,
+            transferWallets: transferWallets,
             date: result.date,
             time: result.time,
             note: result.note,

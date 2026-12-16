@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/import/data/import_mapping.dart';
 import 'package:moneko/features/import/data/import_parser.dart';
+import 'package:moneko/features/import/data/import_preparation.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -593,5 +594,121 @@ Parking,2026-01-12,3.00,,USD
       () {
     expect(parseAmountCents('Column 1'), isNull);
     expect(parseAmountCents('Food 12'), isNull);
+  });
+
+  group('parseAmountCents reads a lone separator in the row currency', () {
+    test(
+      'zero-decimal currencies read a dot before three digits as grouping',
+      () {
+        for (final currency in ['VND', 'IDR', 'CLP', 'ISK', 'JPY']) {
+          expect(
+            parseAmountCents('100.000', currency: currency),
+            10000000,
+            reason: currency,
+          );
+          expect(
+            parseAmountCents('1.500', currency: currency),
+            150000,
+            reason: currency,
+          );
+        }
+        expect(parseAmountCents('₫100.000', currency: 'VND'), 10000000);
+        expect(parseAmountCents('(45.000)', currency: 'IDR'), -4500000);
+      },
+    );
+
+    test('two-decimal currencies read grouping and decimals as before', () {
+      expect(parseAmountCents('1.234,56', currency: 'EUR'), 123456);
+      expect(parseAmountCents('1.234', currency: 'EUR'), 123400);
+      expect(parseAmountCents('1,234.56', currency: 'USD'), 123456);
+      expect(parseAmountCents('1,234', currency: 'USD'), 123400);
+      expect(parseAmountCents('12.5', currency: 'EUR'), 1250);
+      // A group never starts with 0, so this stays a decimal.
+      expect(parseAmountCents('0.250', currency: 'EUR'), 25);
+    });
+
+    test('three-decimal currencies keep the existing reading', () {
+      expect(parseAmountCents('1.234', currency: 'KWD'), 123);
+      expect(parseAmountCents('12.345', currency: 'KWD'), 1235);
+      expect(parseAmountCents('1,234', currency: 'BHD'), 123400);
+      expect(parseAmountCents('1.235', currency: 'OMR'), 124);
+      expect(parseAmountCents('2.500', currency: 'JOD'), 250);
+      expect(parseAmountCents('0.750', currency: 'TND'), 75);
+      // The Arabic thousands separator is explicit.
+      expect(parseAmountCents('١٬٢٣٤', currency: 'KWD'), 123400);
+    });
+
+    test('an unresolved currency keeps the existing reading', () {
+      expect(parseAmountCents('100.000'), 10000);
+      expect(parseAmountCents('1.234'), 123);
+      expect(parseAmountCents('1,234'), 123400);
+      expect(parseAmountCents('12.5'), 1250);
+    });
+  });
+
+  test('Vietnamese CSV reads dong amounts grouped with a dot in full', () {
+    const content =
+        'Ngày,Ghi chú,Số tiền,Tiền tệ\n'
+        '2026-02-01,Phở bò,100.000,VND\n'
+        '2026-02-02,Cà phê sữa đá,45.000,VND\n'
+        '2026-02-03,Bánh mì,₫25.000,VND';
+    final table = parseImportTable(content);
+    final mappingResult = autoMapFieldsWithConfidence(
+      table.headers,
+      sampleRows: table.rows,
+    );
+
+    expect(mappingResult.mapping.fieldToColumnIndex[ImportField.amount], 2);
+    expect(mappingResult.mapping.fieldToColumnIndex[ImportField.currency], 3);
+
+    final rows = [
+      for (var index = 0; index < table.rows.length; index++)
+        parseRow(table.rows[index], mappingResult.mapping, index: index),
+    ];
+    expect(rows.map((row) => row.amountCents), [10000000, 4500000, 2500000]);
+    for (final row in rows) {
+      expect(row.isValid, isTrue, reason: '${row.errors}');
+      expect(row.currency, 'VND');
+    }
+  });
+
+  test('rows without a currency read amounts in the import default', () {
+    const mapping = ImportMapping(
+      fieldToColumnIndex: {
+        ImportField.date: 0,
+        ImportField.amount: 1,
+        ImportField.description: 2,
+      },
+    );
+    final row = ['2026-02-01', '100.000', 'Phở bò'];
+
+    final parsed = parseRow(row, mapping, defaultCurrency: 'VND');
+    expect(parsed.amountCents, 10000000);
+    // The row's own currency stays unresolved until defaults are applied.
+    expect(parsed.currency, isNull);
+    expect(parseRow(row, mapping).amountCents, 10000);
+    // A row's own currency wins over the default.
+    expect(
+      parseRow(
+        ['2026-02-01', '1.234 USD', 'Coffee'],
+        mapping,
+        defaultCurrency: 'KWD',
+      ).amountCents,
+      123400,
+    );
+
+    final table = parseImportTable(
+      'Ngày,Số tiền,Ghi chú\n2026-02-01,100.000,Phở bò',
+    );
+    final rows = parseImportTableRows(
+      table,
+      autoMapFieldsWithConfidence(
+        table.headers,
+        sampleRows: table.rows,
+      ).mapping,
+      defaultCurrency: 'VND',
+    );
+    expect(rows.single.amountCents, 10000000);
+    expect(rows.single.currency, 'VND');
   });
 }

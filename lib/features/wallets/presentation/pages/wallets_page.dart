@@ -419,11 +419,8 @@ class AccountsPage extends HookConsumerWidget {
         AppToast.info(context, context.l10n.previewMockUpdatesApplied);
         return;
       }
-      final wallets = ref.read(effectiveScopeWalletsProvider);
-      final transferWallets = wallets
-          .where((wallet) => wallets.any((other) =>
-              other.id != wallet.id && other.currency == wallet.currency))
-          .toList(growable: false);
+      // Every active wallet of this Space, whatever the currency filter.
+      final transferWallets = ref.read(transferWalletCatalogProvider);
       if (transferWallets.length < 2) {
         AppToast.info(context, context.l10n.needTwoWalletsForTransfer);
         return;
@@ -438,6 +435,11 @@ class AccountsPage extends HookConsumerWidget {
             toAccountId: result.toAccountId,
             amountCents: result.amountCents,
             currency: result.currency,
+            toAmountCents: result.toAmountCents,
+            toCurrency: result.toCurrency,
+            exchangeRate: result.exchangeRate,
+            feeAmountCents: result.feeAmountCents,
+            transferWallets: transferWallets,
             date: result.date,
             time: result.time,
             note: result.note,

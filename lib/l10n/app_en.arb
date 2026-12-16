@@ -4015,7 +4015,7 @@
   "transactionPocketsUnavailable": "No Pockets for this currency",
   "pocketConversionMissing": "{count, plural, =1 {1 expense isn't counted — no exchange rate} other {{count} expenses aren't counted — no exchange rate}}",
   "pocketConversionEstimated": "Includes estimated currency conversions",
-  "reportIssue": "Report an issue",
+  "reportIssue": "Report issue",
   "issueReportSending": "Sending diagnostic report...",
   "issueReportSent": "Report sent. Thank you!",
   "issueReportFailed": "We couldn't confirm that your report was sent. Please try again.",

@@ -335,9 +335,13 @@ class AiBackgroundExecution {
 
   /// [clearOrphans] also removes native presentation that this process does
   /// not own, so a previous actor's attention state cannot remain visible.
-  Future<void> revoke({bool clearOrphans = false}) async {
-    _deferredPresentation.clear();
+  ///
+  /// [executionId] dismisses one failed capture's notice without dropping
+  /// deferred success callbacks from other captures.
+  Future<void> revoke({bool clearOrphans = false, String? executionId}) async {
     final lease = _active ?? _attention ?? _notice;
+    if (executionId != null && lease?.id != executionId) return;
+    if (executionId == null) _deferredPresentation.clear();
     _active = null;
     _attention = null;
     _notice = null;

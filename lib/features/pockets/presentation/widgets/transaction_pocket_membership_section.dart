@@ -76,7 +76,8 @@ class TransactionPocketMembershipSection extends ConsumerWidget {
   }
 }
 
-/// Multi-select of the cycle's Pockets for one transaction.
+/// Single-select of the cycle's Pockets for one transaction: an explicitly
+/// chosen Pocket is the only one it counts in (choosing another moves it).
 class TransactionPocketPicker extends HookConsumerWidget {
   const TransactionPocketPicker({
     super.key,
@@ -106,16 +107,13 @@ class TransactionPocketPicker extends HookConsumerWidget {
     final state = ref.watch(pocketsProvider(params));
     final pockets = assignablePocketsFor(state, expense);
     final labels = pocketPickerLabels(pockets);
-    final initial = useMemoized(
-      () => {
-        for (final pocket in pockets)
-          if (transactionPocketMembership(state, pocket, expense) != null)
-            pocket.rolloverGroupId!,
-      },
-    );
-    final selected = useState<Set<String>>({...initial});
-    final isSaving = useState(false);
     final isExplicitOnly = state.assignmentIndex.isExplicitOnly(expense.id);
+    // null: tracked automatically (no explicit choice yet).
+    final initial = useMemoized(
+      () => explicitPocketSelection(state.assignmentIndex, expense.id),
+    );
+    final selected = useState<String?>(initial);
+    final isSaving = useState(false);
 
     Future<void> trackAutomatically() async {
       if (isSaving.value) return;
@@ -134,12 +132,10 @@ class TransactionPocketPicker extends HookConsumerWidget {
 
     Future<void> save() async {
       if (isSaving.value) return;
-      final changes = transactionPocketMembershipChanges(
-        state: state,
-        pockets: pockets,
-        expense: expense,
-        selectedPocketIds: selected.value,
-      );
+      final choice = selected.value;
+      final changes = choice == null
+          ? const <String, PocketAssignmentState>{}
+          : pocketSelectionChanges(state.assignmentIndex, expense.id, choice);
       if (changes.isEmpty) {
         Navigator.of(context).maybePop();
         return;
@@ -160,6 +156,8 @@ class TransactionPocketPicker extends HookConsumerWidget {
       }
     }
 
+    void choose(String id) => selected.value = id;
+
     return SafeArea(
       top: false,
       child: Padding(
@@ -168,30 +166,34 @@ class TransactionPocketPicker extends HookConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Saved with an explicit Pocket: automatic matching is off.
-            if (isExplicitOnly)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                child: Text(
-                  context.l10n.pocketExplicitOnlyHint,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colorScheme.mutedForeground,
-                  ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Text(
+                isExplicitOnly
+                    ? context.l10n.pocketExplicitOnlySingleHint
+                    : context.l10n.pocketChooseSingleHint,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: colorScheme.mutedForeground,
                 ),
+              ),
+            ),
+            // An explicit-only expense can also be in no Pocket.
+            if (isExplicitOnly)
+              _PocketChoiceTile(
+                name: context.l10n.aiPocketNone,
+                isSelected: selected.value == noPocketSelection,
+                checkColor: colorScheme.primary,
+                idleColor: colorScheme.mutedForeground,
+                onTap: () => choose(noPocketSelection),
               ),
             for (final pocket in pockets)
               _PocketChoiceTile(
                 name: labels[pocket.id] ?? pocket.name,
-                isSelected: selected.value.contains(pocket.rolloverGroupId),
+                isSelected: selected.value == pocket.rolloverGroupId,
                 checkColor: colorScheme.primary,
                 idleColor: colorScheme.mutedForeground,
-                onTap: () {
-                  final id = pocket.rolloverGroupId!;
-                  final next = {...selected.value};
-                  if (!next.remove(id)) next.add(id);
-                  selected.value = next;
-                },
+                onTap: () => choose(pocket.rolloverGroupId!),
               ),
             const SizedBox(height: 12),
             PrimaryAdaptiveButton(
@@ -235,6 +237,7 @@ class _PocketChoiceTile extends StatelessWidget {
     return Semantics(
       button: true,
       selected: isSelected,
+      inMutuallyExclusiveGroup: true,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
@@ -251,7 +254,7 @@ class _PocketChoiceTile extends StatelessWidget {
                   duration: const Duration(milliseconds: 180),
                   child: Icon(
                     isSelected
-                        ? Icons.check_circle_rounded
+                        ? Icons.radio_button_checked_rounded
                         : Icons.radio_button_unchecked_rounded,
                     key: ValueKey(isSelected),
                     color: isSelected ? checkColor : idleColor,
@@ -304,42 +307,6 @@ PocketMembership? transactionPocketMembership(
     assignments: state.assignmentIndex,
     nullCategoryKey: pocket.usesV2Calculation ? 'uncategorized' : '',
   );
-}
-
-/// Explicit decisions that turn the current membership into
-/// [selectedPocketIds]. Unchanged Pockets produce no decision.
-Map<String, PocketAssignmentState> transactionPocketMembershipChanges({
-  required PocketsState state,
-  required List<PocketEnvelope> pockets,
-  required ExpenseEntry expense,
-  required Set<String> selectedPocketIds,
-}) {
-  final changes = <String, PocketAssignmentState>{};
-  for (final pocket in pockets) {
-    final pocketId = pocket.rolloverGroupId;
-    if (pocketId == null) continue;
-    final membership = transactionPocketMembership(state, pocket, expense);
-    final wantsMember = selectedPocketIds.contains(pocketId);
-    if (wantsMember && membership == null) {
-      final categories = {
-        for (final category
-            in state.envelopeCategories[pocket.id] ?? const <String>[])
-          category.trim().toLowerCase(),
-      };
-      final key = normalizePocketCategory(
-        expense.category,
-        nullKey: 'uncategorized',
-      );
-      changes[pocketId] = additionStateFor(
-        categoryMatches: key.isNotEmpty && categories.contains(key),
-        current: state.assignmentIndex.stateFor(expense.id, pocketId),
-        isExplicitOnly: state.assignmentIndex.isExplicitOnly(expense.id),
-      );
-    } else if (!wantsMember && membership != null) {
-      changes[pocketId] = removalStateFor(membership);
-    }
-  }
-  return changes;
 }
 
 bool _isEligible(ExpenseEntry expense) =>

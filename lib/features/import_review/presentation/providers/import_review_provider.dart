@@ -13,9 +13,9 @@ final importReviewLaunchProvider = Provider<ImportReviewLaunch>(
 
 final importReviewProvider =
     AsyncNotifierProvider.autoDispose<ImportReviewNotifier, ImportReview>(
-  ImportReviewNotifier.new,
-  dependencies: [importReviewLaunchProvider],
-);
+      ImportReviewNotifier.new,
+      dependencies: [importReviewLaunchProvider],
+    );
 
 class ImportReviewLaunch {
   const ImportReviewLaunch({required this.reviewId, required this.token});
@@ -35,18 +35,24 @@ class ImportReviewNotifier extends AutoDisposeAsyncNotifier<ImportReview> {
     return _inspectUntilSettled();
   }
 
-  Future<void> submit(Map<String, List<String>?> selections) async {
+  Future<void> submit(
+    Map<String, List<String>?> selections, {
+    String? destinationId,
+  }) async {
     final review = state.valueOrNull;
     if (review == null || review.isSubmitting) return;
     state = AsyncData(
       review.copyWith(isSubmitting: true, clearSubmissionError: true),
     );
     try {
-      final result = await ref.read(importReviewRepositoryProvider).submit(
+      final result = await ref
+          .read(importReviewRepositoryProvider)
+          .submit(
             reviewId: _launch.reviewId,
             token: _launch.token,
             version: review.version,
             selections: selections,
+            destinationId: destinationId,
           );
       if (result.status != 'processing') {
         state = AsyncData(result);
@@ -66,17 +72,15 @@ class ImportReviewNotifier extends AutoDisposeAsyncNotifier<ImportReview> {
   }
 
   Future<ImportReview> _inspectUntilSettled() async {
-    var inspected = await ref.read(importReviewRepositoryProvider).inspect(
-          reviewId: _launch.reviewId,
-          token: _launch.token,
-        );
+    var inspected = await ref
+        .read(importReviewRepositoryProvider)
+        .inspect(reviewId: _launch.reviewId, token: _launch.token);
     while (!_isDisposed && inspected.status == 'processing') {
       await Future<void>.delayed(const Duration(milliseconds: 1500));
       if (_isDisposed) return inspected;
-      inspected = await ref.read(importReviewRepositoryProvider).inspect(
-            reviewId: _launch.reviewId,
-            token: _launch.token,
-          );
+      inspected = await ref
+          .read(importReviewRepositoryProvider)
+          .inspect(reviewId: _launch.reviewId, token: _launch.token);
     }
     return inspected;
   }

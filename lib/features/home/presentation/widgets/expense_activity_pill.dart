@@ -4,9 +4,12 @@ import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_cancellation_provider.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/providers/expense_activity_provider.dart';
+import 'package:moneko/features/home/presentation/widgets/transaction_receipt_image.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 
@@ -220,20 +223,27 @@ class _ActivitySheet extends ConsumerWidget {
               textAlign: TextAlign.center,
             ),
           ),
-          if (keys.isNotEmpty)
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: keys.length,
-                separatorBuilder: (_, __) =>
-                    Divider(height: 1, indent: 56, color: colors.border),
-                itemBuilder: (_, index) => _ActivityRow(
-                  key: ValueKey(keys[index]),
-                  userId: userId,
-                  id: keys[index],
-                ),
-              ),
+          Flexible(
+            child: AnimatedSize(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              alignment: Alignment.topCenter,
+              child: keys.isEmpty
+                  ? const SizedBox.shrink()
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: keys.length,
+                      separatorBuilder: (_, __) =>
+                          Divider(height: 1, indent: 56, color: colors.border),
+                      itemBuilder: (_, index) => _ActivityRow(
+                        key: ValueKey(keys[index]),
+                        userId: userId,
+                        id: keys[index],
+                      ),
+                    ),
             ),
+          ),
           TextButton.icon(
             onPressed: () {
               if (ModalRoute.isCurrentOf(context) == true)
@@ -252,6 +262,23 @@ class _ActivityRow extends ConsumerWidget {
   const _ActivityRow({super.key, required this.userId, required this.id});
   final String userId;
   final String id;
+
+  Future<void> _discard(BuildContext context, WidgetRef ref) async {
+    try {
+      await ref
+          .read(aiInputCancellationProvider)
+          .discardFailedCapture(userId: userId, captureId: id);
+    } catch (error, stackTrace) {
+      if (context.mounted && ref.read(authProvider).uid == userId) {
+        AppToast.error(
+          context,
+          context.l10n.failedToDelete,
+          originalError: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -300,8 +327,42 @@ class _ActivityRow extends ConsumerWidget {
         formatCurrency(row.amount!, currency, context: context),
       if (row.space != null) row.space!,
     ].join(' \u00b7 ');
+    final sourceIcon = Icon(icon, color: colors.mutedForeground);
+    final resolveButton = IconButton(
+      tooltip: row.status == ExpenseActivityStatus.retry
+          ? l10n.retry
+          : l10n.viewDetails,
+      icon: Icon(
+        row.status == ExpenseActivityStatus.retry
+            ? Icons.refresh
+            : Icons.chevron_right,
+      ),
+      onPressed: () {
+        if (ref.read(aiInputResumeControllerProvider).isActive) return;
+        if (ModalRoute.isCurrentOf(context) == true)
+          Navigator.of(context).pop((captureId: id));
+      },
+    );
+    const thumbnailSize = 36.0;
     return ListTile(
-      leading: Icon(icon, color: colors.mutedForeground),
+      leading: row.imagePath == null && row.imageUrl == null
+          ? sourceIcon
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox.square(
+                dimension: thumbnailSize,
+                child: TransactionReceiptImage(
+                  localImagePath: row.imagePath,
+                  imageUrl: row.imageUrl,
+                  fit: BoxFit.cover,
+                  cacheWidth:
+                      (thumbnailSize * MediaQuery.devicePixelRatioOf(context))
+                          .ceil(),
+                  placeholder: (_) => Center(child: sourceIcon),
+                  unavailable: (_) => Center(child: sourceIcon),
+                ),
+              ),
+            ),
       title: Text(
         row.title ?? fallback,
         maxLines: 2,
@@ -309,25 +370,22 @@ class _ActivityRow extends ConsumerWidget {
       ),
       subtitle: Text(details),
       trailing: switch (row.status) {
-        ExpenseActivityStatus.review ||
-        ExpenseActivityStatus.retry => IconButton(
-          tooltip: row.status == ExpenseActivityStatus.retry
-              ? l10n.retry
-              : l10n.viewDetails,
-          icon: Icon(
-            row.status == ExpenseActivityStatus.retry
-                ? Icons.refresh
-                : Icons.chevron_right,
-          ),
-          onPressed: () {
-            if (ref.read(aiInputResumeControllerProvider).isActive) return;
-            if (ModalRoute.isCurrentOf(context) == true)
-              Navigator.of(context).pop((captureId: id));
-          },
+        ExpenseActivityStatus.review => resolveButton,
+        ExpenseActivityStatus.retry => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            resolveButton,
+            if (row.canDiscard)
+              IconButton(
+                tooltip: l10n.remove,
+                icon: Icon(Icons.close, color: colors.destructive),
+                onPressed: () => _discard(context, ref),
+              ),
+          ],
         ),
         ExpenseActivityStatus.rejected => IconButton(
           tooltip: l10n.dismiss,
-          icon: const Icon(Icons.close),
+          icon: Icon(Icons.close, color: colors.destructive),
           onPressed: () async {
             final repository = await ref.read(
               aiInputCaptureRepositoryProvider.future,

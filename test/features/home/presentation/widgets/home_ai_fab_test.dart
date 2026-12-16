@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,8 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
+import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/providers/expense_activity_provider.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
@@ -15,6 +20,7 @@ import 'package:moneko/features/home/presentation/state/home_filter_provider.dar
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
+import 'package:moneko/features/home/presentation/widgets/transaction_receipt_image.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
@@ -22,6 +28,7 @@ import 'package:moneko/features/households/presentation/providers/selected_house
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 class _TestAuth extends Auth {
   @override
@@ -175,6 +182,9 @@ void main() {
             '$index': (
               status: ExpenseActivityStatus.analyzing,
               source: ExpenseActivitySource.text,
+              imagePath: null,
+              imageUrl: null,
+              canDiscard: false,
               title: 'Coffee $index',
               space: null,
               saved: 0,
@@ -203,6 +213,9 @@ void main() {
         '4': (
           status: ExpenseActivityStatus.added,
           source: ExpenseActivitySource.text,
+          imagePath: null,
+          imageUrl: null,
+          canDiscard: false,
           title: 'Coffee 4',
           space: null,
           saved: 1,
@@ -221,6 +234,105 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Expense activity'), findsNothing);
       expect(manual.hitTestable(), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'failed image activity can be removed without closing the sheet',
+    (tester) async {
+      final directory = Directory.systemTemp.createTempSync('ai-activity-test');
+      final database = MonekoDatabase.fromExistingDatabaseForTesting(
+        sqlite3.openInMemory(),
+      );
+      final repository = AiInputCaptureRepository(
+        database,
+        directory: () async => directory,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          aiInputCaptureRepositoryProvider.overrideWith(
+            (ref) async => repository,
+          ),
+          networkReachabilityProvider.overrideWith(
+            (ref) => Stream.value(false),
+          ),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+
+      final imageCapture = (await tester.runAsync(() async {
+        final text = await repository.capture(
+          userId: 'owner',
+          body: {'userId': 'owner', 'text': 'Coffee'},
+          target: {},
+        );
+        await repository.checkpoint(text, {'requiresAnalysisRetry': true});
+        final image = await repository.capture(
+          userId: 'owner',
+          body: {
+            'userId': 'owner',
+            'image': {
+              'data':
+                  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4'
+                  'nGPoSA8FAAK/AUUnkiPsAAAAAElFTkSuQmCC',
+              'contentType': 'image/png',
+            },
+          },
+          target: {},
+        );
+        return repository.checkpoint(image, {'requiresAnalysisRetry': true});
+      }))!;
+
+      await pumpFab(tester, container);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('expense-activity-pill')));
+      await tester.pumpAndSettle();
+      final imageRow = find.byKey(ValueKey(imageCapture.id));
+      final preview = tester.widget<TransactionReceiptImage>(
+        find.descendant(
+          of: imageRow,
+          matching: find.byType(TransactionReceiptImage),
+        ),
+      );
+      expect(preview.localImagePath, imageCapture.payload['localImagePath']);
+      final remove = find.descendant(
+        of: imageRow,
+        matching: find.byTooltip('Remove'),
+      );
+      expect(
+        find.descendant(of: imageRow, matching: find.byTooltip('Retry')),
+        findsOneWidget,
+      );
+      final closeIcon = tester.widget<Icon>(
+        find.descendant(of: remove, matching: find.byIcon(Icons.close)),
+      );
+      expect(
+        closeIcon.color,
+        Theme.of(tester.element(remove)).colorScheme.destructive,
+      );
+
+      final resume = container.read(aiInputResumeControllerProvider);
+      expect(resume.tryStart(imageCapture.id), isTrue);
+      container.read(aiInputResumeSignalProvider.notifier).state++;
+      await tester.pumpAndSettle();
+      expect(imageRow, findsOneWidget);
+      expect(remove, findsNothing);
+      resume.finish(imageCapture.id);
+      container.read(aiInputResumeSignalProvider.notifier).state++;
+      await tester.pumpAndSettle();
+
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(imageRow, findsNothing);
+      expect(find.text('Expense activity'), findsOneWidget);
+      expect(find.text('Coffee'), findsOneWidget);
+      expect((await repository.pending('owner')).single.body['text'], 'Coffee');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

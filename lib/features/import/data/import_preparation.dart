@@ -213,6 +213,7 @@ List<ImportParsedRow> parseImportTableRows(
         mapping,
         index: i,
         dateOrderHint: dateOrderHint,
+        defaultCurrency: defaultCurrency,
       ).copyWith(
         merchantAutoResolutionBlocked:
             table.merchantAutoResolutionBlockedRowIndices.contains(i),

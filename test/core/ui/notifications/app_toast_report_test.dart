@@ -184,7 +184,10 @@ void main() {
           fallback: fallback,
           brightness: brightness,
         );
-        expect(find.widgetWithText(TextButton, 'Report issue'), findsOneWidget);
+        expect(
+          find.widgetWithText(TextButton, 'Report issue'),
+          findsOneWidget,
+        );
         expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
         final semantics = tester.ensureSemantics();
         expect(
@@ -227,7 +230,7 @@ void main() {
     );
     await report(tester);
     expect(
-      find.text('Issue reported. Thank you.'),
+      find.text('Report sent. Thank you!'),
       findsOneWidget,
       reason:
           '${tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).toList()} requests=$requests',
@@ -266,7 +269,7 @@ void main() {
       fallback: true,
     );
     await report(tester);
-    expect(find.text('Issue reported. Thank you.'), findsOneWidget);
+    expect(find.text('Report sent. Thank you!'), findsOneWidget);
     expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
     expect(requests.length, 1);
     await cleanup(tester);
@@ -282,7 +285,9 @@ void main() {
     expect(find.text('Sending diagnostic report...'), findsOneWidget);
     expect(
       tester
-          .widget<TextButton>(find.widgetWithText(TextButton, 'Report issue'))
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, 'Report issue'),
+          )
           .onPressed,
       isNull,
     );
@@ -301,7 +306,7 @@ void main() {
       );
     }
     await tester.pumpAndSettle();
-    expect(find.text('Issue reported. Thank you.'), findsOneWidget);
+    expect(find.text('Report sent. Thank you!'), findsOneWidget);
     await cleanup(tester);
   });
 
@@ -327,7 +332,9 @@ void main() {
       );
       await report(tester);
       expect(
-        find.text('Report was not confirmed. Please try again.'),
+        find.text(
+          "We couldn't confirm that your report was sent. Please try again.",
+        ),
         findsOneWidget,
         reason:
             '${tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).toList()} requests=$requests',
@@ -343,7 +350,7 @@ void main() {
         headers: {'content-type': 'application/json'},
       );
       await report(tester);
-      expect(find.text('Issue reported. Thank you.'), findsOneWidget);
+      expect(find.text('Report sent. Thank you!'), findsOneWidget);
       expect(requests.length, 2);
       await cleanup(tester);
     },
@@ -360,12 +367,16 @@ void main() {
     await tester.tap(find.text('Report issue'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Report was not confirmed. Please try again.'),
+      find.text(
+        "We couldn't confirm that your report was sent. Please try again.",
+      ),
       findsOneWidget,
     );
     expect(
       tester
-          .widget<TextButton>(find.widgetWithText(TextButton, 'Report issue'))
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, 'Report issue'),
+          )
           .onPressed,
       isNotNull,
     );
@@ -384,7 +395,9 @@ void main() {
     await tester.tap(find.text('Report issue'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Report was not confirmed. Please try again.'),
+      find.text(
+        "We couldn't confirm that your report was sent. Please try again.",
+      ),
       findsOneWidget,
     );
     expect(requests, isEmpty);
@@ -402,7 +415,9 @@ void main() {
       );
       await report(tester);
       expect(
-        find.text('Report was not confirmed. Please try again.'),
+        find.text(
+          "We couldn't confirm that your report was sent. Please try again.",
+        ),
         findsOneWidget,
       );
       expect(requests, isEmpty);

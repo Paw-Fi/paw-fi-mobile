@@ -1737,6 +1737,30 @@ Future<List<_WalletPendingMutationEffect>> _loadWalletPendingMutationEffects(
           selectedCurrency: query.selectedCurrency,
           selectedCurrencies: query.normalizedSelectedCurrencies,
         ).isNotEmpty;
+    String? functionNameOf(LocalMutationOutboxData mutation) {
+      final payload = jsonDecode(mutation.payloadJson);
+      return payload is Map ? payload['functionName']?.toString() : null;
+    }
+
+    // Transfer rows a queued create still owns are not on the server: an edit
+    // or delete of them changes the local projection only, never a stored row.
+    final pendingTransferCreates = {
+      for (final mutation in activeMutations)
+        if (mutation.entityType == 'wallet' &&
+            functionNameOf(mutation) == 'create-wallet-transfer')
+          mutation.entityId: mutation.clientMutationId,
+    };
+    bool isUnconfirmedTransferRow(ExpenseEntry entry) =>
+        pendingTransferCreates.containsValue(entry.clientMutationId) ||
+        entry.id.contains('optimistic-transfer-');
+    // A row without its owner names the queued create of its transfer.
+    ExpenseEntry withCreateOwner(ExpenseEntry entry) {
+      if (entry.clientMutationId?.trim().isNotEmpty == true) return entry;
+      final transferId = entry.transferFeeTransferId ??
+          (entry.id.startsWith('transfer:') ? entry.id.split(':')[1] : null);
+      final owner = pendingTransferCreates[transferId];
+      return owner == null ? entry : entry.copyWith(clientMutationId: owner);
+    }
 
     // One transaction may have several queued edits. Its first original is
     // the state in the cached snapshot; only the latest owner supplies the
@@ -1749,8 +1773,19 @@ Future<List<_WalletPendingMutationEffect>> _loadWalletPendingMutationEffects(
           : const <String, dynamic>{};
       final isTransferCreate = mutation.entityType == 'wallet' &&
           payloadMap['functionName'] == 'create-wallet-transfer';
-      if (mutation.entityType == 'wallet' && !isTransferCreate) continue;
+      final isTransferDelete = mutation.entityType == 'wallet' &&
+          payloadMap['functionName'] == 'delete-wallet-transfer';
+      final isTransferChange = isTransferDelete ||
+          mutation.entityType == 'wallet' &&
+              payloadMap['functionName'] == 'update-wallet-transfer';
+      if (mutation.entityType == 'wallet' &&
+          !isTransferCreate &&
+          !isTransferChange) {
+        continue;
+      }
       final originals = <String, ExpenseEntry>{};
+      // A transfer edit or delete of rows whose create is still queued.
+      final unconfirmed = <String, ExpenseEntry>{};
       final originalEntry = payloadMap['originalEntry'];
       if (originalEntry is Map) {
         final parsed = ExpenseEntry.fromJson(
@@ -1764,7 +1799,11 @@ Future<List<_WalletPendingMutationEffect>> _loadWalletPendingMutationEffects(
           final parsed = ExpenseEntry.fromJson(
             Map<String, dynamic>.from(value),
           );
-          originals[parsed.id] = parsed;
+          if (isTransferChange && isUnconfirmedTransferRow(parsed)) {
+            unconfirmed[parsed.id] = withCreateOwner(parsed);
+          } else {
+            originals[parsed.id] = parsed;
+          }
         }
       }
       final currents = currentByMutation[mutation.clientMutationId] ??
@@ -1776,18 +1815,21 @@ Future<List<_WalletPendingMutationEffect>> _loadWalletPendingMutationEffects(
           mutation.operation == 'create' ||
           mutation.operation ==
               localRecurringOccurrenceConfirmationMutationOperation;
-      final isDelete = mutation.operation == 'delete_transaction' ||
+      final isDelete = isTransferDelete ||
+          mutation.operation == 'delete_transaction' ||
           mutation.operation == 'delete_recurring_template' ||
           mutation.operation == 'unconfirm_recurring_occurrence';
       final affectedIds = <String>{
         ...originals.keys,
+        ...unconfirmed.keys,
         ...currentById.keys,
       };
       for (final id in affectedIds) {
         final earlier = effectsById[id];
         final original = earlier == null ? originals[id] : earlier.original;
         final current = isDelete ? null : currentById[id];
-        final keyEntry = current ?? originals[id] ?? earlier?.current;
+        final keyEntry =
+            current ?? originals[id] ?? unconfirmed[id] ?? earlier?.current;
         if (keyEntry == null) continue;
         final ownedEntry = keyEntry.copyWith(
           clientMutationId: mutation.clientMutationId,
@@ -1796,13 +1838,17 @@ Future<List<_WalletPendingMutationEffect>> _loadWalletPendingMutationEffects(
           key: _walletPendingTransactionKey(ownedEntry),
           original: original,
           current: current,
-          isCreate: earlier?.isCreate ?? isCreate,
+          isCreate: earlier?.isCreate ?? (isCreate || unconfirmed[id] != null),
           includedPredecessors: {
             ...?earlier?.includedPredecessors,
             if (earlier != null && originals[id] != null)
               _walletPendingTransactionKey(originals[id]!.copyWith(
                 clientMutationId: earlier.key.split('|')[1],
               )): originals[id]!,
+            // A snapshot that already shows the queued create (or an earlier
+            // queued edit) of this row takes it back out first.
+            if (unconfirmed[id] != null)
+              _walletPendingTransactionKey(unconfirmed[id]!): unconfirmed[id]!,
           },
         );
       }
@@ -1810,7 +1856,8 @@ Future<List<_WalletPendingMutationEffect>> _loadWalletPendingMutationEffects(
     return [
       for (final effect in effectsById.values)
         if (effect.original != null && isInQuery(effect.original!) ||
-            effect.current != null && isInQuery(effect.current!))
+            effect.current != null && isInQuery(effect.current!) ||
+            effect.includedPredecessors.values.any(isInQuery))
           _WalletPendingMutationEffect(
             key: effect.key,
             original: effect.original != null && isInQuery(effect.original!)
@@ -2089,7 +2136,20 @@ bool _walletAppliedKeysContainEffect(Set<String> appliedKeys, String key) {
   if (appliedKeys.contains(key)) return true;
   final parts = key.split('|');
   if (parts.length < 2) return false;
-  return appliedKeys.contains('${parts[0]}|${parts[1]}');
+  if (appliedKeys.contains('${parts[0]}|${parts[1]}')) return true;
+  // A queued transfer edit whose create synced meanwhile: its rows moved from
+  // the optimistic transfer ids to the stored ones with the same owner and
+  // values. The effect applied under the optimistic id is this one.
+  if (parts[1].isEmpty || parts[0].contains('optimistic-transfer-')) {
+    return false;
+  }
+  final ownerAndValues = parts.sublist(1).join('|');
+  return appliedKeys.any((applied) {
+    final separator = applied.indexOf('|');
+    return separator > 0 &&
+        applied.substring(0, separator).contains('optimistic-transfer-') &&
+        applied.substring(separator + 1) == ownerAndValues;
+  });
 }
 
 _WalletSnapshotContribution _walletSnapshotContributionForEntry(

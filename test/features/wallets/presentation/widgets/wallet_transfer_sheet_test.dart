@@ -57,6 +57,11 @@ class _KeptNewerWalletActions extends WalletActions {
     required String currency,
     required DateTime date,
     required String? time,
+    int? toAmountCents,
+    String? toCurrency,
+    String? exchangeRate,
+    int feeAmountCents = 0,
+    List<WalletEntity>? transferWallets,
     String? note,
   }) async =>
       WalletTransferUpdateResult.keptNewer;

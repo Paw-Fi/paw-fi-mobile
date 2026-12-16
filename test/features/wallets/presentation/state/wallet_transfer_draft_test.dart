@@ -1,0 +1,246 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/features/wallets/presentation/state/wallet_transfer_draft.dart';
+import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_conversion_fields.dart';
+
+// The editor's arithmetic must match the server's check exactly:
+// round(amount_cents * exchange_rate) = to_amount_cents, half up, in
+// hundredths of every currency.
+void main() {
+  group('rate arithmetic', () {
+    test('converts once, half up, to the cent', () {
+      expect(convertTransferCents(1234, '161.237'), 198966); // 198966.458
+      expect(convertTransferCents(1, '2.5'), 3); // exact half rounds up
+      expect(convertTransferCents(1, '2.4999'), 2);
+      expect(convertTransferCents(10000, '1.0825'), 10825);
+      expect(convertTransferCents(100000, '3.3e-1'), 33000);
+      expect(convertTransferCents(10825, '1.0825', inverse: true), 10000);
+    });
+
+    test('a derived rate reproduces both amounts', () {
+      for (final (source, target) in [
+        (1234, 199000),
+        (10000, 10825),
+        (1, 3),
+        (999999999, 1),
+        (7, 123456789012),
+      ]) {
+        final rate = deriveTransferRate(source, target);
+        expect(convertTransferCents(source, rate), target, reason: rate);
+      }
+      expect(deriveTransferRate(1234, 199000), '161.264181523500810372771475');
+      expect(deriveTransferRate(500, 500), '1');
+      expect(() => deriveTransferRate(0, 1), throwsArgumentError);
+    });
+
+    test('rates are read as plain decimals, without guessing', () {
+      expect(normalizeTransferRate('1.08250'), '1.0825');
+      expect(normalizeTransferRate('+3.3E-1'), '0.33');
+      expect(normalizeTransferRate('160'), '160');
+      expect(normalizeTransferRate('1e2'), '100');
+      for (final invalid in [
+        '',
+        '0',
+        '0.000',
+        '-1',
+        '1,5',
+        'abc',
+        '1.2.3',
+        '1e',
+        '1e123',
+      ]) {
+        expect(normalizeTransferRate(invalid), isNull, reason: invalid);
+        expect(convertTransferCents(100, invalid), isNull, reason: invalid);
+      }
+    });
+
+    test('a rate typed in the user locale', () {
+      expect(parseTransferRateInput('1.0825', 'en'), '1.0825');
+      expect(parseTransferRateInput('1,0825', 'de'), '1.0825');
+      expect(parseTransferRateInput('1.234,5', 'de'), '1234.5');
+      expect(parseTransferRateInput('1,234.5', 'en'), '1234.5');
+      // Arabic-Indic digits and the Arabic decimal separator.
+      expect(parseTransferRateInput('١٫٥', 'ar'), '1.5');
+      for (final invalid in [
+        '',
+        '0',
+        '1,2,3',
+        '12,34.5',
+        '1.',
+        'x1',
+        '1.0.0',
+      ]) {
+        expect(parseTransferRateInput(invalid, 'en'), isNull, reason: invalid);
+      }
+    });
+  });
+
+  group('editing a draft', () {
+    WalletTransferDraftController draft({
+      String source = 'EUR',
+      String target = 'USD',
+      int? sourceCents,
+      int? targetCents,
+      String? rate,
+      int fee = 0,
+    }) => WalletTransferDraftController(
+      WalletTransferDraft(
+        sourceCurrency: source,
+        targetCurrency: target,
+        sourceCents: sourceCents,
+        targetCents: targetCents,
+        rate: rate,
+        feeCents: fee,
+      ),
+    );
+
+    test(
+      'between equal currencies the received amount is the amount, at rate 1',
+      () {
+        final controller = draft(target: 'EUR');
+        controller.setSource(2500);
+        expect(
+          [
+            controller.state.sourceCents,
+            controller.state.targetCents,
+            controller.state.rate,
+          ],
+          [2500, 2500, '1'],
+        );
+        expect(controller.state.isValid, isTrue);
+        controller.setFee(150);
+        expect(controller.state.totalDebitCents, 2650);
+        expect(
+          const WalletTransferDraft(
+            sourceCurrency: 'EUR',
+            targetCurrency: 'EUR',
+            sourceCents: 100,
+            targetCents: 100,
+            rate: '1.01',
+          ).isValid,
+          isFalse,
+        );
+      },
+    );
+
+    test('a rate edit keeps the amount and recalculates what is received', () {
+      final controller = draft(
+        sourceCents: 10000,
+        targetCents: 10825,
+        rate: '1.0825',
+      );
+      controller.setRate('1.1');
+      expect(
+        [controller.state.targetCents, controller.state.rate],
+        [11000, '1.1'],
+      );
+      expect(controller.state.rateOrigin, TransferRateOrigin.custom);
+      expect(controller.state.isValid, isTrue);
+    });
+
+    test('either amount holds the other and recalculates the rate', () {
+      final controller = draft(
+        sourceCents: 10000,
+        targetCents: 10825,
+        rate: '1.0825',
+      );
+      controller.setTarget(11050);
+      expect(controller.state.sourceCents, 10000);
+      expect(convertTransferCents(10000, controller.state.rate!), 11050);
+      controller.setSource(20000);
+      expect(controller.state.targetCents, 11050);
+      expect(controller.state.rateOrigin, TransferRateOrigin.calculated);
+      expect(controller.state.isValid, isTrue);
+    });
+
+    test(
+      'a suggested rate fills an empty amount but never replaces a rate',
+      () {
+        final controller = draft(sourceCents: 10000);
+        controller.suggestRate('1.0825');
+        expect(
+          [controller.state.targetCents, controller.state.rate],
+          [10825, '1.0825'],
+        );
+        expect(controller.state.rateOrigin, TransferRateOrigin.suggested);
+        final saved = draft(
+          sourceCents: 10000,
+          targetCents: 10900,
+          rate: '1.09',
+        );
+        saved.suggestRate('1.5');
+        expect(saved.state.rate, '1.09');
+        final custom = draft(sourceCents: 100)..setRate('2');
+        custom.suggestRate('3');
+        expect(custom.state.rate, '2');
+      },
+    );
+
+    test(
+      'a wallet change clears what no longer applies; swapping clears the fee',
+      () {
+        final controller = draft(
+          sourceCents: 10000,
+          targetCents: 10825,
+          rate: '1.0825',
+          fee: 250,
+        );
+        controller.changeCurrencies('EUR', 'GBP');
+        expect(
+          [
+            controller.state.sourceCents,
+            controller.state.targetCents,
+            controller.state.rate,
+            controller.state.feeCents,
+          ],
+          [10000, null, null, 250],
+        );
+        controller.changeCurrencies('USD', 'GBP');
+        expect(
+          [controller.state.sourceCents, controller.state.feeCents],
+          [null, 0],
+        );
+        controller.changeCurrencies('GBP', 'GBP');
+        expect(controller.state.rate, '1');
+
+        final swapped = draft(
+          sourceCents: 10000,
+          targetCents: 10825,
+          rate: '1.0825',
+          fee: 250,
+        )..swap();
+        expect(
+          [
+            swapped.state.sourceCurrency,
+            swapped.state.sourceCents,
+            swapped.state.targetCents,
+            swapped.state.feeCents,
+          ],
+          ['USD', 10825, 10000, 0],
+        );
+        expect(convertTransferCents(10825, swapped.state.rate!), 10000);
+      },
+    );
+
+    test('an incomplete or inconsistent draft cannot be saved', () {
+      expect(draft(sourceCents: 10000).state.isValid, isFalse);
+      expect(
+        draft(
+          sourceCents: 10000,
+          targetCents: 10826,
+          rate: '1.0825',
+        ).state.isValid,
+        isFalse,
+      );
+      expect(
+        draft(
+          sourceCents: maxTransferCents,
+          targetCents: 1,
+          rate: deriveTransferRate(maxTransferCents, 1),
+          fee: 1,
+        ).state.isValid,
+        isFalse,
+        reason: 'amount plus fee exceeds the exact integer range',
+      );
+    });
+  });
+}

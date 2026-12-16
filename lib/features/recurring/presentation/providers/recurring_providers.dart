@@ -3790,6 +3790,11 @@ class RecurringTransactionSaveNotifier
               original: originalExpense,
               rule: recurrenceRule,
               now: DateTime.now(),
+              amount: amount,
+              currency: currency,
+              category: category,
+              type: 'expense',
+              accountId: accountId,
             ),
             userId: userId,
             type: 'expense',
@@ -4131,6 +4136,11 @@ class RecurringTransactionSaveNotifier
               original: originalIncome,
               rule: recurrenceRule,
               now: DateTime.now(),
+              amount: amount,
+              currency: currency,
+              category: category,
+              type: 'income',
+              accountId: accountId,
             ),
             userId: userId,
             type: 'income',
@@ -4429,22 +4439,43 @@ void _showPreviewToast() {
   );
 }
 
+const Object _unchangedRecurringAccount = Object();
+
 /// Local projection of an edited series until the server reconciles it. A
-/// conversion keeps the slots already due on the previous terms, mirroring the
-/// boundary the server records at the owner's due cutoff.
+/// conversion, or a change of amount, currency, category (the Pocket of a
+/// projected slot), wallet or type, keeps the slots already due on the
+/// previous terms, mirroring the boundary the server records at the owner's
+/// due cutoff. Omitted values are unchanged.
 @visibleForTesting
 RecurrenceRule optimisticRecurringSeriesRule({
   required RecurringTransaction? original,
   required Map<String, dynamic> rule,
   required DateTime now,
+  double? amount,
+  String? currency,
+  String? category,
+  String? type,
+  Object? accountId = _unchangedRecurringAccount,
 }) {
   final previous = original?.recurrenceRule;
   final terms = [...?previous?.effectiveTerms];
   // An omitted is_reminder keeps the current type.
-  if (original != null &&
+  final isConversion =
       previous != null &&
       rule.containsKey('is_reminder') &&
-      previous.isReminder != (rule['is_reminder'] == true)) {
+      previous.isReminder != (rule['is_reminder'] == true);
+  final changesTerms =
+      original != null &&
+      !original.providerRecurring &&
+      ((amount != null &&
+              (amount * 100).round() != (original.amount * 100).round()) ||
+          (currency != null &&
+              currency.toUpperCase() != original.currency.toUpperCase()) ||
+          (category != null && category != original.category) ||
+          (type != null && type != original.type) ||
+          (!identical(accountId, _unchangedRecurringAccount) &&
+              accountId != original.accountId));
+  if (original != null && previous != null && (isConversion || changesTerms)) {
     final dueTime = previous.dueTime?.split(':');
     final dueMinutes = dueTime == null || dueTime.length < 2
         ? 0

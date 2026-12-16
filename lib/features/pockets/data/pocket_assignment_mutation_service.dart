@@ -57,15 +57,94 @@ Map<String, dynamic> buildPocketAssignmentPayload({
   };
 }
 
-/// One durable slot per (user, transaction) for restoring automatic tracking
-/// of an expense saved with an explicit Pocket.
+/// One durable slot per (user, transaction) for every Pocket decision of
+/// that transaction (restores, inclusions, removals, exclusions). Decisions of
+/// one expense do not commute under the single-Pocket rule (an inclusion
+/// moves the expense, a restore clears every decision), so they travel as one
+/// ordered batch: a newer decision is merged into a queued one
+/// ([mergePocketMembershipChanges]) and the server applies the batch
+/// atomically. Earlier releases queued one slot per (expense, Pocket)
+/// ([pocketAssignmentOutboxId]); those rows are still read and dispatched.
 String pocketPolicyOutboxId({
   required String userId,
   required String expenseRef,
 }) => 'pocket-policy:$userId:$expenseRef';
 
-/// Queued "track automatically again" change for an explicit-only expense.
-/// Its explicit decisions stay; only automatic category matching returns.
+/// One change of a membership batch: `{pocketId, state}` or
+/// `{membershipPolicy: 'automatic'}`.
+Map<String, dynamic> pocketDecisionChange(
+  String pocketId,
+  PocketAssignmentState state,
+) => {'pocketId': pocketId, 'state': state.name};
+
+const Map<String, dynamic> pocketRestoreChange = {
+  'membershipPolicy': 'automatic',
+};
+
+/// [existing] with [change] applied as the user's latest decision, in the
+/// order the server applies them (a restore first, then Pocket changes):
+/// a restore replaces everything queued before it; a Pocket change replaces
+/// the queued change for that Pocket; an inclusion also drops queued
+/// inclusions in other Pockets (one explicit Pocket).
+List<Map<String, dynamic>> mergePocketMembershipChanges(
+  Iterable<Map<String, dynamic>> existing,
+  Map<String, dynamic> change,
+) {
+  if (change['membershipPolicy'] == 'automatic') return [pocketRestoreChange];
+  final pocketId = change['pocketId'];
+  final isInclusion = change['state'] == PocketAssignmentState.include.name;
+  return [
+    for (final item in existing)
+      if (item['membershipPolicy'] == 'automatic' ||
+          (item['pocketId'] != pocketId &&
+              !(isInclusion &&
+                  item['state'] == PocketAssignmentState.include.name)))
+        item,
+    change,
+  ];
+}
+
+/// Queued membership batch for one transaction.
+Map<String, dynamic> buildPocketMembershipPayload({
+  required String userId,
+  required String expenseId,
+  String? clientSaveKey,
+  required List<Map<String, dynamic>> changes,
+  required int localRevision,
+}) {
+  final slot = pocketPolicyOutboxId(userId: userId, expenseRef: expenseId);
+  return {
+    'userId': userId,
+    'expenseId': expenseId,
+    if (clientSaveKey != null && clientSaveKey.trim().isNotEmpty)
+      'clientSaveKey': clientSaveKey.trim(),
+    'changes': changes,
+    'localRevision': localRevision,
+    'requestMutationId': '$slot:$localRevision',
+  };
+}
+
+/// Changes of a queued membership payload (batch or single legacy change).
+List<Map<String, dynamic>> pocketMembershipChangesOf(
+  Map<String, dynamic> payload,
+) {
+  final changes = payload['changes'];
+  if (changes is List) {
+    return [
+      for (final item in changes)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+  if (payload['membershipPolicy'] == 'automatic') return [pocketRestoreChange];
+  final pocketId = payload['pocketId']?.toString();
+  final state = parsePocketAssignmentState(payload['state']);
+  if (pocketId == null || state == null) return const [];
+  return [pocketDecisionChange(pocketId, state)];
+}
+
+/// Queued "track automatically again" change for an explicit-only expense
+/// (single-change form of earlier releases; kept for tests and old rows).
+/// The server also clears every explicit decision of the expense.
 Map<String, dynamic> buildPocketPolicyRestorePayload({
   required String userId,
   required String expenseId,
@@ -127,7 +206,9 @@ List<PocketMembershipPolicy> pendingPocketPoliciesFromOutbox(
     }
     if (mutation.operation != pocketAssignmentOperation ||
         payload['userId'] != userId ||
-        payload['membershipPolicy'] != 'automatic') {
+        !pocketMembershipChangesOf(
+          payload,
+        ).any((change) => change['membershipPolicy'] == 'automatic')) {
       continue;
     }
     final expenseId = payload['expenseId']?.toString();
@@ -137,6 +218,7 @@ List<PocketMembershipPolicy> pendingPocketPoliciesFromOutbox(
         expenseId: expenseId,
         isExplicitOnly: false,
         isPending: true,
+        revision: (payload['localRevision'] as num?)?.toInt() ?? 0,
       ),
     );
   }
@@ -161,19 +243,22 @@ List<PocketAssignment> pendingPocketAssignmentsFromOutbox(
     if (mutation.operation != pocketAssignmentOperation) continue;
     final payload = _decode(mutation.payloadJson);
     if (payload['userId'] != userId) continue;
-    final state = parsePocketAssignmentState(payload['state']);
     final expenseId = payload['expenseId']?.toString();
-    final pocketId = payload['pocketId']?.toString();
-    if (state == null || expenseId == null || pocketId == null) continue;
-    result.add(
-      PocketAssignment(
-        expenseId: expenseId,
-        pocketId: pocketId,
-        state: state,
-        revision: (payload['localRevision'] as num?)?.toInt() ?? 0,
-        isPending: true,
-      ),
-    );
+    if (expenseId == null) continue;
+    for (final change in pocketMembershipChangesOf(payload)) {
+      final state = parsePocketAssignmentState(change['state']);
+      final pocketId = change['pocketId']?.toString();
+      if (state == null || pocketId == null) continue;
+      result.add(
+        PocketAssignment(
+          expenseId: expenseId,
+          pocketId: pocketId,
+          state: state,
+          revision: (payload['localRevision'] as num?)?.toInt() ?? 0,
+          isPending: true,
+        ),
+      );
+    }
   }
   return result;
 }
@@ -201,36 +286,36 @@ Future<void> dispatchPocketAssignmentRequest(
 ) async {
   final userId = payload['userId']?.toString();
   final requestMutationId = payload['requestMutationId']?.toString();
-  final pocketId = payload['pocketId']?.toString();
-  final state = parsePocketAssignmentState(payload['state']);
-  final restoresAutomatic = payload['membershipPolicy'] == 'automatic';
-  if (userId == null ||
-      requestMutationId == null ||
-      (!restoresAutomatic && (pocketId == null || state == null))) {
+  final changes = pocketMembershipChangesOf(payload);
+  final isValid =
+      changes.isNotEmpty &&
+      changes.every(
+        (change) =>
+            change['membershipPolicy'] == 'automatic' ||
+            (change['pocketId'] != null &&
+                parsePocketAssignmentState(change['state']) != null),
+      );
+  if (userId == null || requestMutationId == null || !isValid) {
     throw const NonRetryableLocalMutationException(
       'POCKET_ASSIGNMENT_INVALID_PAYLOAD',
     );
   }
   final expenseId = payload['expenseId']?.toString();
   final clientSaveKey = payload['clientSaveKey']?.toString();
-  final change = <String, dynamic>{
+  final reference = <String, dynamic>{
     if (clientSaveKey != null && clientSaveKey.isNotEmpty)
       'clientSaveKey': clientSaveKey
     else
       'expenseId': expenseId,
-    if (restoresAutomatic)
-      'membershipPolicy': 'automatic'
-    else ...{
-      'pocketId': pocketId,
-      'state': state!.name,
-    },
   };
   final Object? response;
   try {
     response = await callRpc({
       'p_user_id': userId,
       'p_mutation_id': requestMutationId,
-      'p_changes': [change],
+      'p_changes': [
+        for (final change in changes) {...reference, ...change},
+      ],
     });
   } on PostgrestException catch (error) {
     // 22023: malformed or reused request; 42501: not the caller's decision.

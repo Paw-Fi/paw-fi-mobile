@@ -41,7 +41,7 @@ bool _isTransactionDeleteOperation(String operation) =>
 
 // 16: transactions sync by server revision. The upgrade drops every copy held
 // on behalf of other people, so nothing a member restricted stays on a device.
-const int _localDatabaseSchemaVersion = 16;
+const int _localDatabaseSchemaVersion = 17;
 const Duration localMutationSyncLease = Duration(minutes: 10);
 
 String localScopeKey({required String userId, required String? householdId}) {
@@ -509,6 +509,7 @@ const List<String> _transactionUpsertColumns = <String>[
   'merchant_structured_name',
   'transfer_time',
   'category_icon_key',
+  'transfer_fee_transfer_id',
 ];
 
 /// Columns whose stored value is not simply the incoming one.
@@ -829,6 +830,8 @@ class MonekoDatabase {
       int failed,
       DateTime? lastChildUpdate,
       String? transactionJson,
+      String? localReceiptImagePath,
+      String? receiptImageUrl,
     })
   >
   readAiExpenseActivity(String userId, DateTime recentSince) {
@@ -846,7 +849,14 @@ class MonekoDatabase {
               THEN json_extract(payload_json, '\$.transaction') END),
             MAX(CASE WHEN status != 'cancelled'
               THEN json_extract(payload_json, '\$.transaction') END)
-          ) AS transaction_json
+          ) AS transaction_json,
+          MAX(CASE WHEN status NOT IN ('synced', 'cancelled')
+            THEN json_extract(payload_json, '\$.localReceiptImagePath') END)
+            AS local_receipt_image_path,
+          MAX(CASE WHEN status = 'synced'
+              AND json_extract(payload_json, '\$.localReceiptImagePath') IS NOT NULL
+              AND COALESCE(json_extract(payload_json, '\$.requestBody.isRecurring'), 0) = 0
+            THEN entity_id END) AS receipt_record_id
         FROM local_mutation_outbox
         WHERE entity_type = 'transaction' AND operation = 'create'
           AND json_valid(payload_json)
@@ -855,7 +865,14 @@ class MonekoDatabase {
         GROUP BY capture_id
       )
       SELECT source.*, child.pending, child.held, child.saved, child.failed,
-        child.last_update, child.transaction_json
+        child.last_update, child.transaction_json, child.local_receipt_image_path,
+        CASE WHEN child.receipt_record_id IS NOT NULL THEN (
+          SELECT tx.receipt_image_url FROM local_transactions tx
+          WHERE tx.client_record_id = child.receipt_record_id
+            AND tx.user_id = ? AND tx.deleted_at IS NULL
+            AND tx.receipt_image_url IS NOT NULL
+          LIMIT 1
+        ) END AS receipt_image_url
       FROM local_mutation_outbox source
       LEFT JOIN children child ON child.capture_id = source.entity_id
       WHERE source.entity_type = 'ai_input' AND source.operation = 'analyze_ai_input'
@@ -868,7 +885,7 @@ class MonekoDatabase {
           OR child.last_update >= ?)
       ORDER BY source.created_at DESC
       ''',
-      [userId, userId, _instant(recentSince)],
+      [userId, userId, userId, _instant(recentSince)],
     );
     return [
       for (final row in rows)
@@ -882,6 +899,8 @@ class MonekoDatabase {
             row['last_update'] as String? ?? '',
           ),
           transactionJson: row['transaction_json'] as String?,
+          localReceiptImagePath: row['local_receipt_image_path'] as String?,
+          receiptImageUrl: row['receipt_image_url'] as String?,
         ),
     ];
   }
@@ -1334,6 +1353,23 @@ class MonekoDatabase {
     }
   }
 
+  /// The rows of [transferId] on this device: its outgoing and incoming
+  /// legs and, when it has one, its fee expense.
+  Future<List<ExpenseEntry>> getWalletTransferEntries(String transferId) async {
+    final outgoing = 'transfer:$transferId:out';
+    final incoming = 'transfer:$transferId:in';
+    final rows = _db.select(
+      '''
+      SELECT * FROM local_transactions
+      WHERE (id IN (?, ?) OR transfer_fee_transfer_id = ?)
+        AND deleted_at IS NULL
+      ORDER BY CASE id WHEN ? THEN 0 WHEN ? THEN 1 ELSE 2 END
+      ''',
+      [outgoing, incoming, transferId, outgoing, incoming],
+    );
+    return rows.map(_entryFromTransactionRow).toList(growable: false);
+  }
+
   Future<void> writeOptimisticWalletTransfer({
     required List<ExpenseEntry> entries,
     required String clientMutationId,
@@ -1386,10 +1422,24 @@ class MonekoDatabase {
       final optimisticTransferId = _transferIdFromFeedEntryId(
         ids.isEmpty ? null : ids.first,
       );
+      final savedFee = savedEntries
+          .where((entry) => entry.transferFeeTransferId != null)
+          .firstOrNull;
+      if (optimisticTransferId != null) {
+        // Fee rows belong to the optimistic transfer by link, including one a
+        // queued edit added.
+        for (final row in _db.select(
+          'SELECT id FROM local_transactions WHERE transfer_fee_transfer_id = ?',
+          [optimisticTransferId],
+        )) {
+          ids.add(row['id'] as String);
+        }
+      }
       if (canonicalTransferId != null && optimisticTransferId != null) {
         _retargetPendingWalletTransferDependencies(
           optimisticTransferId: optimisticTransferId,
           canonicalTransferId: canonicalTransferId,
+          canonicalFeeId: savedFee?.id,
         );
       }
       final newerEntriesByDirection = <String, ExpenseEntry>{};
@@ -1404,23 +1454,39 @@ class MonekoDatabase {
           final entry = _entryFromTransactionRow(rows.first);
           if (entry.clientMutationId != null &&
               entry.clientMutationId != clientMutationId) {
-            final direction = _transferDirectionFromFeedEntryId(entry.id);
+            final direction = _walletTransferRowRole(entry);
             if (direction != null) newerEntriesByDirection[direction] = entry;
           }
         }
         _db.execute('DELETE FROM local_transactions WHERE id = ?', [id]);
       }
-      for (final entry in savedEntries) {
+      final canonicalEntries = [...savedEntries];
+      final newerFee = newerEntriesByDirection['fee'];
+      if (savedFee == null && newerFee != null && canonicalTransferId != null) {
+        // A queued edit added a fee the create did not have; that edit's
+        // reply names its stored id.
+        canonicalEntries.add(
+          newerFee.copyWith(
+            id: _walletTransferFeeRowId(canonicalTransferId),
+            transferFeeTransferId: canonicalTransferId,
+          ),
+        );
+      }
+      for (final entry in canonicalEntries) {
         if (_hasActiveTransactionTombstone(entry.id)) {
           // A dependent delete owns this canonical row after retargeting.
           continue;
         }
-        final direction = _transferDirectionFromFeedEntryId(entry.id);
+        final direction = _walletTransferRowRole(entry);
         final newerEntry = direction == null
             ? null
             : newerEntriesByDirection[direction];
         _upsertTransaction(
-          newerEntry?.copyWith(id: entry.id) ?? entry,
+          newerEntry?.copyWith(
+                id: entry.id,
+                transferFeeTransferId: entry.transferFeeTransferId,
+              ) ??
+              entry,
           syncStatus: newerEntry == null
               ? localSyncStatusSynced
               : localSyncStatusLocal,
@@ -1443,6 +1509,7 @@ class MonekoDatabase {
   void _retargetPendingWalletTransferDependencies({
     required String optimisticTransferId,
     required String canonicalTransferId,
+    String? canonicalFeeId,
   }) {
     final mutations = _db.select(
       '''
@@ -1475,14 +1542,15 @@ class MonekoDatabase {
         rewrittenPayload,
         optimisticTransferId: optimisticTransferId,
         canonicalTransferId: canonicalTransferId,
+        canonicalFeeId: canonicalFeeId,
       );
-      if (rewrittenPayload['functionName'] == 'delete-wallet-transfer') {
-        _retargetWalletTransferTombstones(
-          clientMutationId: mutation['client_mutation_id']?.toString() ?? '',
-          optimisticTransferId: optimisticTransferId,
-          canonicalTransferId: canonicalTransferId,
-        );
-      }
+      // A delete, or an edit that removed the fee, owns tombstones.
+      _retargetWalletTransferTombstones(
+        clientMutationId: mutation['client_mutation_id']?.toString() ?? '',
+        optimisticTransferId: optimisticTransferId,
+        canonicalTransferId: canonicalTransferId,
+        canonicalFeeId: canonicalFeeId,
+      );
       _db.execute(
         '''
         UPDATE local_mutation_outbox
@@ -1503,6 +1571,7 @@ class MonekoDatabase {
     Map<String, dynamic> payload, {
     required String optimisticTransferId,
     required String canonicalTransferId,
+    String? canonicalFeeId,
   }) {
     final originalEntries = payload['originalEntries'];
     if (originalEntries is! List) return;
@@ -1510,6 +1579,12 @@ class MonekoDatabase {
         .map((value) {
           if (value is! Map) return value;
           final entry = Map<String, dynamic>.from(value);
+          if (entry['transfer_fee_transfer_id'] == optimisticTransferId) {
+            entry['transfer_fee_transfer_id'] = canonicalTransferId;
+            entry['id'] =
+                canonicalFeeId ?? _walletTransferFeeRowId(canonicalTransferId);
+            return entry;
+          }
           entry['id'] = _retargetWalletTransferFeedEntryId(
             entry['id']?.toString(),
             optimisticTransferId: optimisticTransferId,
@@ -1524,10 +1599,19 @@ class MonekoDatabase {
     required String clientMutationId,
     required String optimisticTransferId,
     required String canonicalTransferId,
+    String? canonicalFeeId,
   }) {
-    for (final direction in const ['out', 'in']) {
-      final optimisticId = 'transfer:$optimisticTransferId:$direction';
-      final canonicalId = 'transfer:$canonicalTransferId:$direction';
+    final mappings = <String, String>{
+      for (final direction in const ['out', 'in'])
+        'transfer:$optimisticTransferId:$direction':
+            'transfer:$canonicalTransferId:$direction',
+      _walletTransferFeeRowId(optimisticTransferId):
+          canonicalFeeId ?? _walletTransferFeeRowId(canonicalTransferId),
+    };
+    for (final mapping in mappings.entries) {
+      final optimisticId = mapping.key;
+      final canonicalId = mapping.value;
+      if (optimisticId == canonicalId) continue;
       _db.execute(
         '''
         UPDATE local_transaction_tombstones
@@ -1567,6 +1651,42 @@ class MonekoDatabase {
     return parts[1].trim().isEmpty ? null : parts[1];
   }
 
+  /// The id of a transfer's fee row before the server named its expense.
+  String _walletTransferFeeRowId(String transferId) =>
+      'transfer-fee:$transferId';
+
+  /// 'out' or 'in' for a transfer leg, 'fee' for its fee expense.
+  String? _walletTransferRowRole(ExpenseEntry entry) =>
+      entry.transferFeeTransferId != null
+      ? 'fee'
+      : _transferDirectionFromFeedEntryId(entry.id);
+
+  /// Moves a fee row kept under another id (an optimistic fee) to the id the
+  /// server stored, with the queued writes that name it.
+  void _reconcileWalletTransferFeeIdentity(ExpenseEntry savedFee) {
+    final transferId = savedFee.transferFeeTransferId!;
+    _retargetPendingWalletTransferDependencies(
+      optimisticTransferId: transferId,
+      canonicalTransferId: transferId,
+      canonicalFeeId: savedFee.id,
+    );
+    final rows = _db.select(
+      'SELECT * FROM local_transactions '
+      'WHERE transfer_fee_transfer_id = ? AND id != ?',
+      [transferId, savedFee.id],
+    );
+    for (final row in rows) {
+      final current = _entryFromTransactionRow(row);
+      _db.execute('DELETE FROM local_transactions WHERE id = ?', [current.id]);
+      if (_hasActiveTransactionTombstone(savedFee.id)) continue;
+      _upsertTransaction(
+        current.copyWith(id: savedFee.id),
+        syncStatus: row['sync_status'] as String,
+        preserveLocalPending: false,
+      );
+    }
+  }
+
   String? _transferDirectionFromFeedEntryId(String entryId) {
     final parts = entryId.split(':');
     if (parts.length != 3 || parts.first != 'transfer') return null;
@@ -1585,6 +1705,17 @@ class MonekoDatabase {
     final touched = <_SummaryKey>{};
 
     _runInTransaction(() {
+      final optimisticTransferId = _transferIdFromFeedEntryId(
+        ids.isEmpty ? null : ids.first,
+      );
+      if (optimisticTransferId != null) {
+        for (final row in _db.select(
+          'SELECT id FROM local_transactions WHERE transfer_fee_transfer_id = ?',
+          [optimisticTransferId],
+        )) {
+          ids.add(row['id'] as String);
+        }
+      }
       for (final id in ids) {
         final key = _summaryKeyForTransactionId(id);
         if (key != null) touched.add(key);
@@ -1614,7 +1745,18 @@ class MonekoDatabase {
       ...updatedEntries.map(_SummaryKey.fromEntry),
     };
     _runInTransaction(() {
+      final updatedIds = updatedEntries.map((entry) => entry.id).toSet();
+      for (final entry in originalEntries) {
+        if (updatedIds.contains(entry.id)) continue;
+        _upsertTransactionTombstone(
+          entry: entry,
+          clientMutationId: clientMutationId,
+          status: localMutationStatusQueued,
+        );
+        _db.execute('DELETE FROM local_transactions WHERE id = ?', [entry.id]);
+      }
       for (final entry in updatedEntries) {
+        _deleteTransactionTombstone(entry.id);
         _upsertTransaction(
           entry.copyWith(clientMutationId: clientMutationId),
           syncStatus: localSyncStatusLocal,
@@ -1682,6 +1824,10 @@ class MonekoDatabase {
     bool applied = true,
   }) async {
     _runInTransaction(() {
+      final savedFee = savedEntries
+          .where((entry) => entry.transferFeeTransferId != null)
+          .firstOrNull;
+      if (savedFee != null) _reconcileWalletTransferFeeIdentity(savedFee);
       if (!isDelete) {
         _rebaseNextWalletTransferWrite(
           clientMutationId,
@@ -1717,9 +1863,9 @@ class MonekoDatabase {
         clientMutationId: clientMutationId,
         status: localMutationStatusSynced,
       );
-      if (isDelete) {
-        _markTransactionTombstonesSynced(clientMutationId);
-      } else {
+      // A delete's rows, and a fee an edit removed.
+      _markTransactionTombstonesSynced(clientMutationId);
+      if (!isDelete) {
         _db.execute(
           'UPDATE local_transactions SET sync_status = ? WHERE client_mutation_id = ?',
           [localSyncStatusSynced, clientMutationId],
@@ -1746,14 +1892,35 @@ class MonekoDatabase {
       }
       if (!isDelete) _rebaseNextWalletTransferWrite(clientMutationId);
       final touched = <_SummaryKey>{};
+      if (!isDelete) {
+        final originalIds = originalEntries.map((entry) => entry.id).toSet();
+        for (final row in _db.select(
+          'SELECT * FROM local_transactions '
+          'WHERE client_mutation_id = ? AND sync_status = ? '
+          'AND transfer_fee_transfer_id IS NOT NULL',
+          [clientMutationId, localSyncStatusLocal],
+        )) {
+          final added = _entryFromTransactionRow(row);
+          if (originalIds.contains(added.id)) continue;
+          touched.add(_SummaryKey.fromEntry(added));
+          _db.execute('DELETE FROM local_transactions WHERE id = ?', [
+            added.id,
+          ]);
+        }
+      }
       for (final entry in originalEntries) {
-        final ownsEntry = isDelete
-            ? _transactionTombstoneOwnedBy(entry.id, clientMutationId)
-            : _transactionMutationStillOwnsEntry(entry.id, clientMutationId);
+        final ownsTombstone = _transactionTombstoneOwnedBy(
+          entry.id,
+          clientMutationId,
+        );
+        final ownsEntry =
+            ownsTombstone ||
+            (!isDelete &&
+                _transactionMutationStillOwnsEntry(entry.id, clientMutationId));
         if (!ownsEntry) continue;
         final currentKey = _summaryKeyForTransactionId(entry.id);
         if (currentKey != null) touched.add(currentKey);
-        if (isDelete) _deleteTransactionTombstone(entry.id);
+        if (ownsTombstone) _deleteTransactionTombstone(entry.id);
         _upsertTransaction(
           entry,
           syncStatus: localSyncStatusSynced,
@@ -1782,6 +1949,10 @@ class MonekoDatabase {
       'to_account_id',
       'amount_cents',
       'currency',
+      'to_amount_cents',
+      'to_currency',
+      'exchange_rate',
+      'fee_amount_cents',
       'date',
       'time',
       'note',
@@ -6550,6 +6721,7 @@ class MonekoDatabase {
         scope_key TEXT NOT NULL,
         date TEXT NOT NULL,
         transfer_time TEXT,
+        transfer_fee_transfer_id TEXT,
         amount_cents INTEGER NOT NULL,
         currency TEXT NOT NULL,
         category TEXT,
@@ -6785,6 +6957,11 @@ class MonekoDatabase {
       'ON local_transactions(scope_key, scheduled_occurrence_date DESC) '
       'WHERE scheduled_occurrence_date IS NOT NULL;',
     );
+    _db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_local_transactions_receipt_record '
+      'ON local_transactions(client_record_id, user_id) '
+      'WHERE deleted_at IS NULL AND receipt_image_url IS NOT NULL;',
+    );
   }
 
   void _migrateSchemaIfNeeded() {
@@ -6876,6 +7053,7 @@ class MonekoDatabase {
       _ensureColumn('local_transactions', 'created_device_id', 'TEXT');
       _ensureColumn('local_transactions', 'deleted_at', 'TEXT');
       _ensureColumn('local_transactions', 'transfer_time', 'TEXT');
+      _ensureColumn('local_transactions', 'transfer_fee_transfer_id', 'TEXT');
       _ensureColumn(
         'local_transactions',
         'local_updated_at',
@@ -7183,6 +7361,7 @@ class MonekoDatabase {
       entry.merchantStructuredName,
       entry.transferTime,
       entry.categoryIconKey,
+      entry.transferFeeTransferId,
       if (remoteWrite) entry.syncRevision,
     ]);
     if (remoteWrite && _db.updatedRows == 0) {
@@ -7634,6 +7813,7 @@ ExpenseEntry _entryFromTransactionRow(Row row) {
     householdId: row['household_id'] as String?,
     date: DateTime.parse(row['date'] as String),
     transferTime: row['transfer_time'] as String?,
+    transferFeeTransferId: row['transfer_fee_transfer_id'] as String?,
     amountCents: row['amount_cents'] as int,
     currency: row['currency'] as String?,
     category: row['category'] as String?,
@@ -7813,7 +7993,7 @@ _LocalFeedFilter _localFeedFilter(
           AND status IN (?, ?, ?)
       )
       OR (
-        id LIKE 'transfer:%'
+        (id LIKE 'transfer:%' OR transfer_fee_transfer_id IS NOT NULL)
         AND EXISTS (
           SELECT 1
           FROM local_mutation_outbox

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/notifications/transaction_edit_l10n.dart';
+import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart'
     show categoryLearningErrorFeature;
@@ -109,6 +110,8 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         return;
       }
       final message = switch (next.feature) {
+        _ when ErrorHandler.transactionWriteRefusalMessage(next.code) != null =>
+          ErrorHandler.transactionWriteRefusalMessage(next.code)!,
         'recurring' => l10n.failedToSaveRecurringTransaction,
         'pockets' => l10n.failedToUpdateBudget,
         categoryLearningErrorFeature => l10n.preferenceUpdateFailed,

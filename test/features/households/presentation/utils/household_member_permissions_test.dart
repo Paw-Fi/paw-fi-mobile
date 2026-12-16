@@ -3,6 +3,52 @@ import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/utils/household_member_permissions.dart';
 
 void main() {
+  group('canManageSpaceTransaction', () {
+    final members = [
+      _member('owner', HouseholdRole.owner),
+      _member('admin', HouseholdRole.admin),
+      _member('member', HouseholdRole.member),
+      _member('other', HouseholdRole.member),
+    ];
+    bool? check(String user, String? creator, {String? space = 'space_1'}) =>
+        canManageSpaceTransaction(
+          currentUserId: user,
+          transactionUserId: creator,
+          householdId: space,
+          members: members,
+        );
+
+    test('the creator, the Space owner and admins may manage it', () {
+      expect(check('member', 'member'), isTrue);
+      expect(check('owner', 'other'), isTrue);
+      expect(check('admin', 'other'), isTrue);
+    });
+
+    test('an ordinary member may not manage another member\'s expense', () {
+      expect(check('member', 'other'), isFalse);
+      expect(check('member', 'owner'), isFalse);
+    });
+
+    test('personal transactions are always the user\'s own', () {
+      expect(check('member', 'other', space: null), isTrue);
+      expect(check('member', 'other', space: ' '), isTrue);
+    });
+
+    test('an unknown role or creator is left to the server', () {
+      expect(
+        canManageSpaceTransaction(
+          currentUserId: 'member',
+          transactionUserId: 'other',
+          householdId: 'space_1',
+          members: null,
+        ),
+        isNull,
+      );
+      expect(check('member', null), isNull);
+      expect(check('stranger', 'other'), isNull);
+    });
+  });
+
   test('only owners and admins can manage members and create invitations', () {
     expect(
       canManageHouseholdMembers(

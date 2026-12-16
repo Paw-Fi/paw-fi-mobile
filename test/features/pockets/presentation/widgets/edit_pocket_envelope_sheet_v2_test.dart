@@ -94,7 +94,7 @@ void main() {
     multiCurrencyPockets: true,
     membersCapable: true,
   );
-  final baseCurrencyPocket = PocketEnvelope(
+  PocketEnvelope pocketTracking(String? currencyTracking) => PocketEnvelope(
     id: 'env',
     name: 'Holiday',
     budgetAmountCents: 10000,
@@ -102,8 +102,9 @@ void main() {
     currency: 'EUR',
     lastUpdated: DateTime(2026, 12),
     rolloverGroupId: 'lineage',
-    currencyTracking: 'base',
+    currencyTracking: currencyTracking,
   );
+  final baseCurrencyPocket = pocketTracking('base');
 
   Future<_FakePockets> pumpSheet(
     WidgetTester tester, {
@@ -177,6 +178,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> toggleOtherCurrencies(WidgetTester tester) async {
+    final label = find.text(l10n.pocketAutoAddOtherCurrencies);
+    await tester.ensureVisible(label);
+    await tester.tap(label);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> confirm(WidgetTester tester) async {
     await tester.ensureVisible(find.byType(MonekoSheetConfirmButton));
     await tester.tap(find.byType(MonekoSheetConfirmButton));
@@ -213,27 +221,39 @@ void main() {
     await tester.pump(const Duration(seconds: 8));
   });
 
-  testWidgets('new Pockets track every currency without a switch or category', (
-    tester,
-  ) async {
-    final notifier = await pumpSheet(tester, features: allFeatures);
-    expect(find.text(l10n.pocketCategoriesOptionalHint), findsOneWidget);
-    expect(find.text(l10n.pocketAutoAddOtherCurrencies), findsNothing);
-    expect(
-      find.text(l10n.pocketAutoAddOtherCurrenciesHint('EUR')),
-      findsNothing,
-    );
+  testWidgets(
+    'new Pockets track every currency by default, without a category',
+    (tester) async {
+      final notifier = await pumpSheet(tester, features: allFeatures);
+      expect(find.text(l10n.pocketCategoriesOptionalHint), findsOneWidget);
+      expect(find.text(l10n.pocketAutoAddOtherCurrencies), findsOneWidget);
+      expect(
+        find.text(l10n.pocketAutoAddOtherCurrenciesHint('EUR')),
+        findsOneWidget,
+      );
 
+      await enterNameAndAmount(tester);
+      await confirm(tester);
+      expect(notifier.dispatched, isTrue);
+      final created = notifier.state.saved.single;
+      expect(created.currencyTracking, 'all');
+      expect(payloadFor(created)['currencyTracking'], 'all');
+      expect(payloadFor(created)['categories'], isEmpty);
+    },
+  );
+
+  testWidgets('a new Pocket can keep to its own currency', (tester) async {
+    final notifier = await pumpSheet(tester, features: allFeatures);
     await enterNameAndAmount(tester);
+    await toggleOtherCurrencies(tester);
     await confirm(tester);
     expect(notifier.dispatched, isTrue);
     final created = notifier.state.saved.single;
-    expect(created.currencyTracking, 'all');
-    expect(payloadFor(created)['currencyTracking'], 'all');
-    expect(payloadFor(created)['categories'], isEmpty);
+    expect(created.currencyTracking, 'base');
+    expect(payloadFor(created)['currencyTracking'], 'base');
   });
 
-  testWidgets('saving a base-currency Pocket enables all currencies', (
+  testWidgets('editing a native-only Pocket keeps it native-only', (
     tester,
   ) async {
     final notifier = await pumpSheet(
@@ -241,13 +261,55 @@ void main() {
       features: allFeatures,
       existing: baseCurrencyPocket,
     );
-    expect(find.text(l10n.pocketAutoAddOtherCurrencies), findsNothing);
+    expect(find.text(l10n.pocketAutoAddOtherCurrencies), findsOneWidget);
     await confirm(tester);
     expect(notifier.dispatched, isTrue);
     final edited = notifier.state.saved.single;
     expect(edited.id, baseCurrencyPocket.id);
-    expect(edited.currencyTracking, 'all');
-    expect(payloadFor(edited)['currencyTracking'], 'all');
+    expect(edited.currencyTracking, 'base');
+    expect(payloadFor(edited)['currencyTracking'], 'base');
+  });
+
+  testWidgets('editing a Pocket without a stored policy sends none', (
+    tester,
+  ) async {
+    final notifier = await pumpSheet(
+      tester,
+      features: allFeatures,
+      existing: pocketTracking(null),
+    );
+    await confirm(tester);
+    expect(notifier.dispatched, isTrue);
+    final edited = notifier.state.saved.single;
+    expect(edited.currencyTracking, isNull);
+    expect(payloadFor(edited).containsKey('currencyTracking'), isFalse);
+  });
+
+  testWidgets('editing an all-currency Pocket keeps every currency', (
+    tester,
+  ) async {
+    final notifier = await pumpSheet(
+      tester,
+      features: allFeatures,
+      existing: pocketTracking('all'),
+    );
+    await confirm(tester);
+    expect(notifier.dispatched, isTrue);
+    expect(payloadFor(notifier.state.saved.single)['currencyTracking'], 'all');
+  });
+
+  testWidgets('only the switch adds other currencies to an existing Pocket', (
+    tester,
+  ) async {
+    final notifier = await pumpSheet(
+      tester,
+      features: allFeatures,
+      existing: baseCurrencyPocket,
+    );
+    await toggleOtherCurrencies(tester);
+    await confirm(tester);
+    expect(notifier.dispatched, isTrue);
+    expect(payloadFor(notifier.state.saved.single)['currencyTracking'], 'all');
   });
 
   testWidgets('saving preserves the Pocket policy without currency admission', (
@@ -274,6 +336,7 @@ void main() {
       features: allFeatures,
       existing: baseCurrencyPocket,
     );
+    await toggleOtherCurrencies(tester);
     await confirm(tester);
     expect(notifier.state.saved.single.currencyTracking, 'all');
     notifier.pending.completeError(
@@ -286,6 +349,54 @@ void main() {
     expect(find.text(l10n.pocketClientUpgradeRequiredError), findsOneWidget);
     await tester.pump(const Duration(seconds: 8));
   });
+
+  test(
+    'a currency policy is sent only for new Pockets or a changed switch',
+    () {
+      String? sent({
+        required bool available,
+        required bool isNew,
+        String? existing,
+        required bool on,
+      }) => pocketEditorCurrencyTracking(
+        switchAvailable: available,
+        isNew: isNew,
+        existingTracking: existing,
+        includeOtherCurrencies: on,
+      );
+      expect(sent(available: true, isNew: true, on: true), 'all');
+      expect(sent(available: true, isNew: true, on: false), 'base');
+      expect(sent(available: false, isNew: true, on: true), isNull);
+      expect(
+        sent(available: true, isNew: false, existing: null, on: false),
+        isNull,
+      );
+      expect(
+        sent(available: true, isNew: false, existing: 'base', on: false),
+        'base',
+      );
+      expect(
+        sent(available: true, isNew: false, existing: 'all', on: true),
+        'all',
+      );
+      expect(
+        sent(available: true, isNew: false, existing: null, on: true),
+        'all',
+      );
+      expect(
+        sent(available: true, isNew: false, existing: 'all', on: false),
+        'base',
+      );
+      expect(
+        sent(available: false, isNew: false, existing: 'base', on: true),
+        'base',
+      );
+      expect(
+        sent(available: false, isNew: false, existing: 'all', on: false),
+        'all',
+      );
+    },
+  );
 
   test('maps both admission codes and ignores other errors', () {
     expect(

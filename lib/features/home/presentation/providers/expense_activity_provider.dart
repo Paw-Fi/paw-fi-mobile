@@ -23,6 +23,9 @@ enum ExpenseActivitySource { text, receipt, audio, file }
 typedef ExpenseActivity = ({
   ExpenseActivityStatus status,
   ExpenseActivitySource source,
+  String? imagePath,
+  String? imageUrl,
+  bool canDiscard,
   String? title,
   String? space,
   int saved,
@@ -146,15 +149,24 @@ final expenseActivityProvider = StreamProvider.autoDispose
                       ? _displayText(firstFile['filename'])
                       : null);
               final target = payload['target'];
+              final sourceImagePath = _displayText(payload['localImagePath']);
               activity[capture.id] = (
                 status: status,
-                source: payload['localImagePath'] != null
+                source: sourceImagePath != null
                     ? ExpenseActivitySource.receipt
                     : payload['localAudioPath'] != null
                     ? ExpenseActivitySource.audio
                     : firstFile != null
                     ? ExpenseActivitySource.file
                     : ExpenseActivitySource.text,
+                imagePath: handedOff
+                    ? row.localReceiptImagePath
+                    : sourceImagePath,
+                imageUrl: row.receiptImageUrl,
+                canDiscard:
+                    status == ExpenseActivityStatus.retry &&
+                    resume.activeId != capture.id &&
+                    capture.completedDestinations.isEmpty,
                 title: title,
                 space: target is Map
                     ? _displayText(target['spaceLabel'])
@@ -182,13 +194,16 @@ final expenseActivityProvider = StreamProvider.autoDispose
           database.transactionChanges.listen((_) => refresh()),
           database.outboxAttemptChanges.listen((_) => refresh()),
         ];
-        final network = ref.listen(
-          networkReachabilityProvider,
-          (_, __) => refresh(),
-        );
+        final network = ref.listen(networkReachabilityProvider, (_, __) {
+          refresh();
+        });
+        final finished = ref.listen(aiInputResumeSignalProvider, (_, __) {
+          refresh();
+        });
         events.onCancel = () async {
           expiry?.cancel();
           network.close();
+          finished.close();
           for (final subscription in subscriptions) {
             await subscription.cancel();
           }

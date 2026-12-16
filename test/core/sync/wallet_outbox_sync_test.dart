@@ -75,6 +75,12 @@ Map<String, dynamic> _transferRow(int amountCents, {String id = _transferId}) =>
       'to_account_id': 'to',
       'amount_cents': amountCents,
       'currency': 'USD',
+      // Transfer contract version 2 columns, as stored for a same-currency
+      // transfer.
+      'to_amount_cents': amountCents,
+      'to_currency': 'USD',
+      'exchange_rate': '1',
+      'fee_amount_cents': 0,
       'date': '2026-12-01',
       'time': null,
       'note': null,
@@ -144,10 +150,36 @@ void main() {
               .firstOrNull;
           if (committed == null) {
             final id = '00000000-0000-4000-8000-1000000000${transfers.length}';
+            final fee = (body['feeAmountCents'] as int?) ?? 0;
+            final feeId =
+                '00000000-0000-4000-8000-2000000000${transfers.length}';
             committed = transfers[id] = {
               ..._transferRow(body['amountCents'] as int, id: id),
               'time': body['time'],
               'client_record_id': key,
+              // As the server does: the received side, rate and fee as
+              // requested, and the fee as its own expense.
+              if (body['toAmountCents'] != null)
+                'to_amount_cents': body['toAmountCents'],
+              if (body['toCurrency'] != null) 'to_currency': body['toCurrency'],
+              if (body['exchangeRate'] != null)
+                'exchange_rate': body['exchangeRate'],
+              'fee_amount_cents': fee,
+              'fee_expense_id': fee > 0 ? feeId : null,
+              'fee_expense': fee > 0
+                  ? {
+                      'id': feeId,
+                      'user_id': 'owner',
+                      'account_id': body['fromAccountId'],
+                      'amount_cents': fee,
+                      'currency': body['currency'],
+                      'date': body['date'],
+                      'category': 'bank fees',
+                      'type': 'expense',
+                      'transfer_fee_transfer_id': id,
+                      'created_at': '2026-12-01T08:00:00Z',
+                    }
+                  : null,
             };
           }
         }
@@ -165,6 +197,10 @@ void main() {
             'to_account_id': body['toAccountId'],
             'amount_cents': body['amountCents'],
             'currency': body['currency'],
+            'to_amount_cents': body['toAmountCents'] ?? body['amountCents'],
+            'to_currency': body['toCurrency'] ?? body['currency'],
+            'exchange_rate': body['exchangeRate'] ?? '1',
+            'fee_amount_cents': body['feeAmountCents'] ?? 0,
             'date': body['date'],
             if (body.containsKey('time')) 'time': body['time'],
             'note': body['note'],
@@ -700,6 +736,75 @@ void main() {
       everyElement(localMutationStatusQueued),
     );
     expect(await shownAmount(), 1200);
+  });
+
+  test('a transfer with a fee is queued as three rows, sent with the v2 contract '
+      'and reconciled to the stored fee', () async {
+    await start();
+    offline = true;
+    final operation = await container
+        .read(walletActionsProvider)
+        .createTransfer(
+          fromAccountId: 'from',
+          toAccountId: 'to',
+          amountCents: 2500,
+          currency: 'USD',
+          feeAmountCents: 150,
+          date: DateTime(2026, 12, 1),
+          time: '09:30:00',
+        );
+    expect(await operation.completion, isNull, reason: 'kept queued');
+    final optimisticId = operation.entries.first.id.split(':')[1];
+    final queued = await db.getWalletTransferEntries(optimisticId);
+    expect(
+      [
+        for (final row in queued)
+          '${row.walletId}|${row.amountCents}|${row.type}|${row.transferFeeTransferId}',
+      ],
+      [
+        'from|2500|expense|null',
+        'to|2500|income|null',
+        'from|150|expense|$optimisticId',
+      ],
+    );
+    // The source wallet gives up the amount and the fee at once.
+    final balances = {
+      for (final wallet
+          in container.read(optimisticScopedAccountsOverridesProvider).values)
+        wallet.id: wallet.currentBalanceCents,
+    };
+    expect(balances, {'from': 10000 - 2500 - 150, 'to': 10000 + 2500});
+
+    offline = false;
+    await drain();
+    final sent = requests
+        .lastWhere((request) => request.$1 == 'create-wallet-transfer')
+        .$2;
+    expect(
+      [
+        sent['transferContractVersion'],
+        sent['toAmountCents'],
+        sent['toCurrency'],
+        sent['exchangeRate'],
+        sent['feeAmountCents'],
+      ],
+      [2, 2500, 'USD', '1', 150],
+    );
+    final stored = transfers.values.single;
+    final rows = await db.getWalletTransferEntries(stored['id'] as String);
+    expect(
+      [for (final row in rows) row.id],
+      [
+        'transfer:${stored['id']}:out',
+        'transfer:${stored['id']}:in',
+        stored['fee_expense_id'],
+      ],
+    );
+    expect(await db.getWalletTransferEntries(optimisticId), isEmpty);
+    expect(
+      (await db.getOutboxMutations()).single.status,
+      localMutationStatusSynced,
+    );
   });
 
   test('a balance change that cannot reach the server is undone after the '

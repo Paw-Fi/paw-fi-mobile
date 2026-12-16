@@ -5,6 +5,7 @@ import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
@@ -18,6 +19,7 @@ import 'package:moneko/features/home/presentation/state/transactions_feed_provid
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
+import 'package:moneko/features/households/presentation/utils/household_member_permissions.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -41,6 +43,33 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     return value?.toString().trim().toLowerCase() ?? '';
   }
 
+  /// True when an entry is another member's Space expense the user may not
+  /// manage (only its creator, the Space owner or an admin may). Nothing is
+  /// changed locally; an unknown role is left to the server.
+  bool _refusesSpaceManagement(Iterable<ExpenseEntry> entries) {
+    final userId = ref.read(authProvider).uid;
+    for (final entry in entries) {
+      final householdId = entry.householdId?.trim();
+      if (householdId == null ||
+          householdId.isEmpty ||
+          entry.userId == null ||
+          entry.userId == userId) {
+        continue;
+      }
+      final allowed = canManageSpaceTransaction(
+        currentUserId: userId,
+        transactionUserId: entry.userId,
+        householdId: householdId,
+        members: ref.read(householdMembersProvider(householdId)).valueOrNull,
+      );
+      if (allowed == false) return true;
+    }
+    return false;
+  }
+
+  String get _spaceRoleRequiredMessage =>
+      ErrorHandler.transactionWriteRefusalMessage(spaceRoleRequiredCode)!;
+
   /// Update an expense field with optimistic UI update
   /// Distinguishes durable local acceptance from a confirmed server save.
   Future<TransactionEditResult> updateExpense(
@@ -50,6 +79,13 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     ExpenseEntry? originalExpense,
     String? optimisticMerchantDomain,
   }) async {
+    if (originalExpense != null && _refusesSpaceManagement([originalExpense])) {
+      state = state.copyWith(
+        isLoading: false,
+        error: _spaceRoleRequiredMessage,
+      );
+      return TransactionEditResult.failed;
+    }
     state = state.copyWith(
       isLoading: true,
       editingExpenseId: expenseId,
@@ -438,6 +474,10 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         .where((entry) => entry.id.trim().isNotEmpty)
         .toList(growable: false);
     if (targets.isEmpty) return false;
+    if (_refusesSpaceManagement(targets)) {
+      state = state.copyWith(error: _spaceRoleRequiredMessage);
+      return false;
+    }
 
     final user = ref.read(authProvider);
     final serverTargets = targets
@@ -836,6 +876,10 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     String? optimisticMerchantDomain,
   }) async {
     if (entries.isEmpty) return true;
+    if (_refusesSpaceManagement(entries)) {
+      state = state.copyWith(error: _spaceRoleRequiredMessage);
+      return false;
+    }
     final mutationMetadata = buildTransactionMutationMetadataForRecord(
       clientRecordId: 'merchant-batch-${DateTime.now().microsecondsSinceEpoch}',
       operation: 'batch_update_transaction',

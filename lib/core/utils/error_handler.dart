@@ -8,6 +8,7 @@ enum BackendErrorContext {
   scenarioPlanner,
   updateExpense,
   deleteExpense,
+  deleteWallet,
   saveRecurring,
   recording,
   emailImportSettings,
@@ -303,6 +304,14 @@ class ErrorHandler {
       return 'Could not process recording. Please try again.';
     }
 
+    // A wallet holding a settled Space expense cannot be deleted either.
+    if (context == BackendErrorContext.deleteWallet &&
+        code == 'SETTLED_EXPENSE_LOCKED') {
+      return settledWalletLockedMessage;
+    }
+    final refusal = transactionWriteRefusalMessage(code);
+    if (refusal != null) return refusal;
+
     if (code == 'UNAUTHORIZED' || error.status == 401 || error.status == 403) {
       return 'You don\'t have permission to do that.';
     }
@@ -453,6 +462,22 @@ class ErrorHandler {
     }
     if (error is AuthException) {
       return error.statusCode;
+    }
+    return null;
+  }
+
+  static const settledWalletLockedMessage =
+      'This wallet holds shared expenses that are part of a recorded settlement, so it can\'t be deleted. Contact support if that settlement needs to be reversed.';
+
+  /// Copy for a final refusal of a Space expense edit or delete
+  /// (see core/sync/transaction_write_refusal.dart), or null.
+  static String? transactionWriteRefusalMessage(String? code) {
+    switch (code?.trim().toUpperCase()) {
+      // A settled Space expense stays until its settlement is reversed.
+      case 'SETTLED_EXPENSE_LOCKED':
+        return 'This expense is part of a recorded settlement, so it can\'t be deleted. Contact support if that settlement needs to be reversed.';
+      case 'SPACE_ROLE_REQUIRED':
+        return 'Only the person who added this expense, the Space owner or a Space admin can change it.';
     }
     return null;
   }

@@ -7,6 +7,7 @@ import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/widgets/custom_text_field.dart';
@@ -14,6 +15,8 @@ import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/money_parser.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
+import 'package:moneko/features/wallets/presentation/state/wallet_transfer_draft.dart';
+import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_conversion_fields.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_wall_time.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_icon_resolver.dart';
@@ -25,7 +28,7 @@ import 'package:moneko/shared/widgets/destructive_adaptive_button.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/shared/widgets/modal_sheet_handle.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
-import 'package:moneko/shared/widgets/moneko_input.dart';
+import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/transaction_edit_handlers.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
@@ -39,6 +42,10 @@ String? extractWalletTransferIdFromExpenseId(String expenseId) =>
 
 bool isWalletTransferExpenseEntry(ExpenseEntry expense) =>
     extractWalletTransferIdFromExpenseId(expense.id) != null;
+
+/// A transfer's fee expense: it is edited through its transfer.
+bool isWalletTransferFeeExpenseEntry(ExpenseEntry expense) =>
+    expense.transferFeeTransferId != null;
 
 class _AnimatedAmountText extends StatelessWidget {
   final double value;
@@ -72,6 +79,14 @@ class WalletTransferResult {
   final String toAccountId;
   final int amountCents;
   final String currency;
+
+  /// What the destination wallet receives, in its currency, at [exchangeRate].
+  final int? toAmountCents;
+  final String? toCurrency;
+  final String? exchangeRate;
+
+  /// The fee in the source currency.
+  final int feeAmountCents;
   final DateTime date;
   final String? time;
   final String? note;
@@ -82,6 +97,10 @@ class WalletTransferResult {
     required this.amountCents,
     required this.currency,
     required this.date,
+    this.toAmountCents,
+    this.toCurrency,
+    this.exchangeRate,
+    this.feeAmountCents = 0,
     this.time,
     this.note,
   });
@@ -138,13 +157,31 @@ Future<bool> showWalletTransferEditorForExpense(
 }) async {
   final transfer = await loadWalletTransferForExpense(
     context,
-    transferExpense.id,
+    transferExpense.transferFeeTransferId == null
+        ? transferExpense.id
+        : 'transfer:${transferExpense.transferFeeTransferId}:out',
     wallets: wallets,
   );
+  // The list may be filtered to some currencies; a transfer may join wallets
+  // of two currencies in the same Space.
+  var availableWallets = wallets;
+  if (transfer != null &&
+      (!wallets.any((wallet) => wallet.id == transfer.fromAccountId) ||
+          !wallets.any((wallet) => wallet.id == transfer.toAccountId)) &&
+      context.mounted) {
+    try {
+      availableWallets = await ProviderScope.containerOf(context, listen: false)
+          .read(shortcutDestinationWalletsByHouseholdIdProvider(
+            transferExpense.householdId,
+          ).future);
+    } catch (_) {
+      // Offline: the wallets already supplied are all there is.
+    }
+  }
   if (transfer == null ||
-      wallets.length < 2 ||
-      !wallets.any((wallet) => wallet.id == transfer.fromAccountId) ||
-      !wallets.any((wallet) => wallet.id == transfer.toAccountId)) {
+      availableWallets.length < 2 ||
+      !availableWallets.any((wallet) => wallet.id == transfer.fromAccountId) ||
+      !availableWallets.any((wallet) => wallet.id == transfer.toAccountId)) {
     if (context.mounted) {
       AppToast.error(context, context.l10n.failedToLoad);
     }
@@ -155,7 +192,7 @@ Future<bool> showWalletTransferEditorForExpense(
   var updated = false;
   await showWalletTransferSheet(
     context,
-    wallets: wallets,
+    wallets: availableWallets,
     initialTransfer: transfer,
     onSubmit: (result) async {
       final updatedTransfer = WalletTransfer(
@@ -164,6 +201,12 @@ Future<bool> showWalletTransferEditorForExpense(
         toAccountId: result.toAccountId,
         amountCents: result.amountCents,
         currency: result.currency,
+        toAmountCents: result.toAmountCents,
+        toCurrency: result.toCurrency,
+        exchangeRate: result.exchangeRate,
+        feeAmountCents: result.feeAmountCents,
+        feeExpenseId: transfer.feeExpenseId,
+        transferContractVersion: 2,
         date: result.date,
         time: result.time,
         note: result.note,
@@ -176,6 +219,11 @@ Future<bool> showWalletTransferEditorForExpense(
             toAccountId: result.toAccountId,
             amountCents: result.amountCents,
             currency: result.currency,
+            toAmountCents: result.toAmountCents,
+            toCurrency: result.toCurrency,
+            exchangeRate: result.exchangeRate,
+            feeAmountCents: result.feeAmountCents,
+            transferWallets: availableWallets,
             date: result.date,
             time: result.time,
             note: result.note,
@@ -236,19 +284,49 @@ class _WalletTransferSheet extends HookConsumerWidget {
     );
 
     // Initialize to wallet - first non-from wallet
+    // Initialize to wallet - first other wallet, the same currency first
     final initialToWallet = wallets.firstWhere(
       (w) =>
           w.id != fromIdState.value && w.currency == initialFromWallet.currency,
-      orElse: () => wallets.length > 1 ? wallets[1] : wallets.first,
+      orElse: () => wallets.firstWhere(
+        (w) => w.id != fromIdState.value,
+        orElse: () => wallets.length > 1 ? wallets[1] : wallets.first,
+      ),
     );
     final toIdState = useState<String>(
       initialTransfer?.toAccountId ?? initialToWallet.id,
     );
 
-    final amountText = useState<String>(
-      initialTransfer == null
-          ? ''
-          : formatAmount(centsToAmount(initialTransfer!.amountCents)),
+    // Amounts, rate and fee: one draft keeps them consistent.
+    final seed = useMemoized(() {
+      final targetCurrency = wallets
+          .firstWhere(
+            (w) => w.id == toIdState.value,
+            orElse: () => initialToWallet,
+          )
+          .currency;
+      final transfer = initialTransfer;
+      final sameCurrency = initialFromWallet.currency == targetCurrency;
+      return WalletTransferDraft(
+        sourceCurrency: initialFromWallet.currency,
+        targetCurrency: targetCurrency,
+        sourceCents: transfer?.amountCents,
+        targetCents: transfer?.receivedAmountCents,
+        rate: sameCurrency
+            ? '1'
+            : transfer == null
+            ? null
+            : normalizeTransferRate(transfer.exchangeRate ?? '') ??
+                  deriveTransferRate(
+                    transfer.amountCents,
+                    transfer.receivedAmountCents,
+                  ),
+        feeCents: transfer?.feeAmountCents ?? 0,
+      );
+    });
+    final draft = ref.watch(walletTransferDraftProvider(seed));
+    final draftController = ref.read(
+      walletTransferDraftProvider(seed).notifier,
     );
     final noteController = useTextEditingController(
       text: initialTransfer?.note?.trim() ?? '',
@@ -271,8 +349,10 @@ class _WalletTransferSheet extends HookConsumerWidget {
     final hasUnsavedChanges = isEditing &&
         (fromIdState.value != editingTransfer.fromAccountId ||
             toIdState.value != editingTransfer.toAccountId ||
-            (tryParseMoneyToCents(amountText.value) ?? 0).toInt() !=
-                editingTransfer.amountCents ||
+            draft.sourceCents != editingTransfer.amountCents ||
+            draft.targetCents != editingTransfer.receivedAmountCents ||
+            draft.feeCents != editingTransfer.feeAmountCents ||
+            draft.rate != seed.rate ||
             !_isSameCalendarDay(selectedDate.value, editingTransfer.date) ||
             selectedTime.value != editingTransfer.time ||
             _normalizedNote(noteController.text) !=
@@ -311,73 +391,62 @@ class _WalletTransferSheet extends HookConsumerWidget {
 
     // Parse amount from text
     double getAmountValue() {
-      return (tryParseMoneyToCents(amountText.value) ?? 0) / 100.0;
+      return (draft.sourceCents ?? 0) / 100.0;
     }
 
     Future<void> handleEditAmount() async {
       final fromColor = parseWalletColor(fromWallet.color, colorScheme.primary);
       final toColor = parseWalletColor(toWallet.color, colorScheme.primary);
 
-      final header = Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: colorScheme.onSurface.withValues(alpha: 0.04),
-          borderRadius: BorderRadius.circular(100),
-          border: Border.all(
-            color: colorScheme.outline.withValues(alpha: 0.08),
-            width: 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              resolveWalletIcon(fromWallet.icon),
-              size: 14,
-              color: fromColor,
-            ),
-            const SizedBox(width: 6),
-            Text(
+      final nameStyle = TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: colorScheme.foreground,
+      );
+      final header = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(resolveWalletIcon(fromWallet.icon), size: 14, color: fromColor),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
               fromWallet.name,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: colorScheme.foreground,
-              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: nameStyle,
             ),
-            const SizedBox(width: 8),
-            Icon(
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Icon(
               Icons.arrow_forward_rounded,
-              size: 12,
-              color: colorScheme.mutedForeground.withValues(alpha: 0.5),
-            ),
-            const SizedBox(width: 8),
-            Icon(
-              resolveWalletIcon(toWallet.icon),
               size: 14,
-              color: toColor,
+              color: colorScheme.mutedForeground,
             ),
-            const SizedBox(width: 6),
-            Text(
+          ),
+          Icon(resolveWalletIcon(toWallet.icon), size: 14, color: toColor),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
               toWallet.name,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: colorScheme.foreground,
-              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: nameStyle,
             ),
-          ],
-        ),
+          ),
+        ],
       );
 
       final result = await showCalculatorKeypadSheet(
         context: context,
-        initialValue: amountText.value,
+        initialValue: draft.sourceCents == null
+            ? ''
+            : (draft.sourceCents! / 100).toStringAsFixed(2),
         prefix: symbol,
         header: header,
       );
       if (result != null) {
-        amountText.value = result;
+        draftController.setSource(tryParseMoneyToCents(result));
       }
     }
 
@@ -416,6 +485,7 @@ class _WalletTransferSheet extends HookConsumerWidget {
       final temp = fromIdState.value;
       fromIdState.value = toIdState.value;
       toIdState.value = temp;
+      draftController.swap();
     }
 
     Future<void> handleSave() async {
@@ -424,14 +494,7 @@ class _WalletTransferSheet extends HookConsumerWidget {
         AppToast.error(context, context.l10n.cannotTransferSameWallet);
         return;
       }
-      if (fromWallet.currency != toWallet.currency) {
-        AppToast.error(
-            context, 'Transfers require wallets with the same currency');
-        return;
-      }
-
-      final amountCents = (tryParseMoneyToCents(amountText.value) ?? 0).toInt();
-      if (amountCents <= 0) {
+      if (!draft.isValid) {
         AppToast.error(context, context.l10n.pleaseEnterValidAmount);
         return;
       }
@@ -439,8 +502,12 @@ class _WalletTransferSheet extends HookConsumerWidget {
       final result = WalletTransferResult(
         fromAccountId: fromIdState.value,
         toAccountId: toIdState.value,
-        amountCents: amountCents,
+        amountCents: draft.sourceCents!,
         currency: fromWallet.currency,
+        toAmountCents: draft.targetCents!,
+        toCurrency: toWallet.currency,
+        exchangeRate: draft.rate,
+        feeAmountCents: draft.feeCents,
         date: selectedDate.value,
         time: selectedTime.value,
         note: noteController.text.trim().isEmpty
@@ -514,18 +581,20 @@ class _WalletTransferSheet extends HookConsumerWidget {
           (w) => w.id == selected,
           orElse: () => fromWallet,
         );
-        final selectedToWallet = wallets.firstWhere(
-          (w) => w.id == toIdState.value,
-          orElse: () => toWallet,
-        );
-        if (toIdState.value == selected ||
-            selectedToWallet.currency != nextFromWallet.currency) {
+        if (toIdState.value == selected) {
           final otherWallet = wallets.firstWhere(
             (w) => w.id != selected && w.currency == nextFromWallet.currency,
-            orElse: () => wallets.first,
+            orElse: () => wallets.firstWhere(
+              (w) => w.id != selected,
+              orElse: () => wallets.first,
+            ),
           );
           toIdState.value = otherWallet.id;
         }
+        draftController.changeCurrencies(
+          nextFromWallet.currency,
+          wallets.firstWhere((w) => w.id == toIdState.value).currency,
+        );
       }
     }
 
@@ -534,15 +603,22 @@ class _WalletTransferSheet extends HookConsumerWidget {
         context,
         ref: ref,
         wallets: wallets
-            .where((wallet) => wallet.currency == fromWallet.currency)
+            .where((wallet) => wallet.id != fromWallet.id)
             .toList(growable: false),
         currentId: toIdState.value,
         title: context.l10n.toWallet,
       );
       if (selected != null && selected != toIdState.value) {
         toIdState.value = selected;
+        draftController.changeCurrencies(
+          fromWallet.currency,
+          wallets.firstWhere((w) => w.id == selected).currency,
+        );
       }
     }
+
+    final isBusy = isSaving.value;
+    final hairlineColor = _hairlineColor(colorScheme);
 
     return PopScope(
       canPop: !isSaving.value &&
@@ -556,481 +632,174 @@ class _WalletTransferSheet extends HookConsumerWidget {
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.9,
         ),
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: colorScheme.sheetBackground,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        child: SafeArea(
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: () => FocusScope.of(context).unfocus(),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const ModalSheetHandle(),
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: isSaving.value ? null : requestClose,
-                        icon: Icon(Icons.close,
-                            color: colorScheme.mutedForeground),
-                        style: IconButton.styleFrom(
-                          backgroundColor:
-                              colorScheme.muted.withValues(alpha: 0.2),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          context.l10n.transfer,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: colorScheme.foreground,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      IconButton(
-                        onPressed: isSaving.value ? null : handleSave,
-                        icon: isSaving.value
-                            ? SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    colorScheme.primary,
-                                  ),
-                                ),
-                              )
-                            : Icon(Icons.check, color: colorScheme.primary),
-                        style: IconButton.styleFrom(
-                          backgroundColor:
-                              colorScheme.primary.withValues(alpha: 0.12),
-                        ),
-                      ),
-                    ],
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => FocusScope.of(context).unfocus(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const ModalSheetHandle(),
+                  MonekoSheetHeader(
+                    title: context.l10n.transfer,
+                    closeButton: MonekoSheetCloseButton(
+                      icon: Icons.close,
+                      tooltip:
+                          MaterialLocalizations.of(context).closeButtonTooltip,
+                      onPressed: isBusy ? null : requestClose,
+                    ),
+                    confirmButton: _SaveIconButton(
+                      isSaving: isBusy,
+                      tooltip: isEditing
+                          ? context.l10n.saveChanges
+                          : context.l10n.transfer,
+                      onPressed: isBusy ? null : handleSave,
+                    ),
                   ),
-                ),
-                Flexible(
-                  child: SingleChildScrollView(
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Amount Hero Section - matches unified_transaction_sheet styling
-                        GestureDetector(
-                          onTap: isSaving.value ? null : handleEditAmount,
-                          behavior: HitTestBehavior.opaque,
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(vertical: 24),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.only(bottom: 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Amount Hero Section
+                          _AmountHero(
+                            symbol: symbol,
+                            currencyCode: currencyCode,
+                            amount: getAmountValue(),
+                            onTap: isBusy ? null : handleEditAmount,
+                          ),
+
+                          _TransferRoute(
+                            fromWallet: fromWallet,
+                            toWallet: toWallet,
+                            onSelectFrom:
+                                isBusy ? null : () => handleSelectFromWallet(),
+                            onSelectTo:
+                                isBusy ? null : () => handleSelectToWallet(),
+                            onSwap: isBusy ? null : handleSwapDirection,
+                          ),
+                          const SizedBox(height: 8),
+
+                          WalletTransferConversionFields(
+                            seed: seed,
+                            disabled: isBusy,
+                          ),
+
+                          Divider(
+                            height: 0.5,
+                            thickness: 0.5,
+                            indent: _sheetGutter,
+                            endIndent: _sheetGutter,
+                            color: hairlineColor,
+                          ),
+                          _SplitRow(
+                            dividerColor: hairlineColor,
+                            start: _ValueCell(
+                              label: context.l10n.date,
+                              value: DateFormat.yMMMd(
+                                Localizations.localeOf(context).toString(),
+                              ).format(selectedDate.value),
+                              onTap: isBusy ? null : handleEditDate,
+                            ),
+                            end: _ValueCell(
+                              key: const ValueKey('wallet-transfer-time'),
+                              label: context.l10n.time,
+                              value: selectedTime.value == null
+                                  ? context.l10n.notSet
+                                  : _parseTransferTime(selectedTime.value!)
+                                      .format(context),
+                              isPlaceholder: selectedTime.value == null,
+                              onTap: isBusy ? null : handleEditTime,
+                            ),
+                          ),
+                          Divider(
+                            height: 0.5,
+                            thickness: 0.5,
+                            indent: _sheetGutter,
+                            endIndent: _sheetGutter,
+                            color: hairlineColor,
+                          ),
+
+                          // Note Field
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              _sheetGutter,
+                              18,
+                              _sheetGutter,
+                              0,
+                            ),
                             child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '$symbol${formatLocalizedNumber(context, double.parse(formatAmount(getAmountValue())))}',
-                                  style: WidgetTextStyles.roundedNumber(
-                                    Theme.of(context),
-                                    baseStyle: TextStyle(
-                                      fontSize: 44,
-                                      fontWeight: FontWeight.w600,
-                                      color: colorScheme.onSurface,
-                                      letterSpacing: 0,
-                                      height: 1.1,
-                                    ),
-                                  ),
-                                  textAlign: TextAlign.center,
+                                  context.l10n.noteOptional,
+                                  style: _fieldLabelStyle(colorScheme),
                                 ),
                                 const SizedBox(height: 8),
-                                Text(
-                                  context.l10n.tapToEditAmount,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    color: colorScheme.onSurface
-                                        .withValues(alpha: 0.5),
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                  textAlign: TextAlign.center,
+                                CustomTextField(
+                                  controller: noteController,
+                                  placeholder:
+                                      context.l10n.addNoteAboutTransfer,
+                                  maxLines: 2,
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 24),
 
-                        // From Wallet Section
-                        Text(
-                          context.l10n.from,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: colorScheme.mutedForeground,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        MonekoInput(
-                          child: InkWell(
-                            onTap: isSaving.value
-                                ? null
-                                : () => handleSelectFromWallet(),
-                            borderRadius: BorderRadius.circular(12),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16.0, vertical: 14.0),
-                              child: Row(
-                                children: [
-                                  AnimatedContainer(
-                                    duration: const Duration(milliseconds: 600),
-                                    curve: Curves.easeOutCubic,
-                                    width: 32,
-                                    height: 32,
-                                    decoration: BoxDecoration(
-                                      color: parseWalletColor(fromWallet.color,
-                                              colorScheme.primary)
-                                          .withValues(alpha: 0.15),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: AnimatedSwitcher(
-                                      duration:
-                                          const Duration(milliseconds: 300),
-                                      child: Icon(
-                                        resolveWalletIcon(fromWallet.icon),
-                                        key: ValueKey(fromWallet.icon),
-                                        color: parseWalletColor(
-                                            fromWallet.color,
-                                            colorScheme.primary),
-                                        size: 16,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: AnimatedSwitcher(
-                                      duration:
-                                          const Duration(milliseconds: 300),
-                                      layoutBuilder:
-                                          (currentChild, previousChildren) =>
-                                              Stack(
-                                        alignment: Alignment.centerLeft,
-                                        children: <Widget>[
-                                          ...previousChildren,
-                                          if (currentChild != null)
-                                            currentChild,
-                                        ],
-                                      ),
-                                      child: Text(
-                                        fromWallet.name,
-                                        key: ValueKey(fromWallet.name),
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w500,
-                                          color: colorScheme.foreground,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  _AnimatedAmountText(
-                                    value:
-                                        fromWallet.currentBalanceCents / 100.0,
-                                    symbol: symbol,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w400,
-                                      color: colorScheme.mutedForeground,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Icon(
-                                    Icons.chevron_right,
-                                    size: 20,
-                                    color: colorScheme.mutedForeground
-                                        .withValues(alpha: 0.5),
-                                  ),
-                                ],
-                              ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              _sheetGutter,
+                              28,
+                              _sheetGutter,
+                              0,
                             ),
-                          ),
-                        ),
-
-                        // Swap Direction Button
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: colorScheme.primary
-                                      .withValues(alpha: 0.1),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: IconButton(
-                                  onPressed: isSaving.value
-                                      ? null
-                                      : handleSwapDirection,
-                                  icon: Icon(
-                                    Icons.swap_vert,
-                                    color: colorScheme.primary,
-                                    size: 24,
-                                  ),
-                                  tooltip: context.l10n.swapDirection,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // To Wallet Section
-                        Text(
-                          context.l10n.to,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: colorScheme.mutedForeground,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        MonekoInput(
-                          child: InkWell(
-                            onTap: isSaving.value
-                                ? null
-                                : () => handleSelectToWallet(),
-                            borderRadius: BorderRadius.circular(12),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16.0, vertical: 14.0),
-                              child: Row(
-                                children: [
-                                  AnimatedContainer(
-                                    duration: const Duration(milliseconds: 600),
-                                    curve: Curves.easeOutCubic,
-                                    width: 32,
-                                    height: 32,
-                                    decoration: BoxDecoration(
-                                      color: parseWalletColor(toWallet.color,
-                                              colorScheme.primary)
-                                          .withValues(alpha: 0.15),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: AnimatedSwitcher(
-                                      duration:
-                                          const Duration(milliseconds: 300),
-                                      child: Icon(
-                                        resolveWalletIcon(toWallet.icon),
-                                        key: ValueKey(toWallet.icon),
-                                        color: parseWalletColor(toWallet.color,
-                                            colorScheme.primary),
-                                        size: 16,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: AnimatedSwitcher(
-                                      duration:
-                                          const Duration(milliseconds: 300),
-                                      layoutBuilder:
-                                          (currentChild, previousChildren) =>
-                                              Stack(
-                                        alignment: Alignment.centerLeft,
-                                        children: <Widget>[
-                                          ...previousChildren,
-                                          if (currentChild != null)
-                                            currentChild,
-                                        ],
-                                      ),
-                                      child: Text(
-                                        toWallet.name,
-                                        key: ValueKey(toWallet.name),
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w500,
-                                          color: colorScheme.foreground,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  _AnimatedAmountText(
-                                    value: toWallet.currentBalanceCents / 100.0,
-                                    symbol: symbol,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w400,
-                                      color: colorScheme.mutedForeground,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Icon(
-                                    Icons.chevron_right,
-                                    size: 20,
-                                    color: colorScheme.mutedForeground
-                                        .withValues(alpha: 0.5),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 24),
-
-                        Text(
-                          context.l10n.date,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: colorScheme.mutedForeground,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        MonekoInput(
-                          child: InkWell(
-                            onTap: isSaving.value ? null : handleEditDate,
-                            borderRadius: BorderRadius.circular(12),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16.0, vertical: 14.0),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      DateFormat.yMMMd(
-                                        Localizations.localeOf(context)
-                                            .toString(),
-                                      ).format(selectedDate.value),
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w500,
-                                        color: colorScheme.foreground,
-                                      ),
-                                    ),
-                                  ),
-                                  Icon(
-                                    Icons.chevron_right,
-                                    size: 20,
-                                    color: colorScheme.mutedForeground
-                                        .withValues(alpha: 0.5),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 24),
-
-                        Text(
-                          context.l10n.time,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: colorScheme.mutedForeground,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        MonekoInput(
-                          child: InkWell(
-                            key: const ValueKey('wallet-transfer-time'),
-                            onTap: isSaving.value ? null : handleEditTime,
-                            borderRadius: BorderRadius.circular(12),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 14),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: AnimatedSwitcher(
-                                      duration:
-                                          const Duration(milliseconds: 200),
-                                      child: Align(
-                                        key: ValueKey(selectedTime.value),
-                                        alignment:
-                                            AlignmentDirectional.centerStart,
-                                        child: Text(
-                                          selectedTime.value == null
-                                              ? context.l10n.notSet
-                                              : _parseTransferTime(
-                                                      selectedTime.value!)
-                                                  .format(context),
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w500,
-                                            color: colorScheme.foreground,
+                            child: Column(
+                              children: [
+                                // Save Button
+                                PrimaryAdaptiveButton(
+                                  onPressed: isBusy ? null : handleSave,
+                                  child: isBusy
+                                      ? SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            valueColor:
+                                                AlwaysStoppedAnimation<Color>(
+                                              colorScheme.onPrimary,
+                                            ),
                                           ),
-                                        ),
-                                      ),
-                                    ),
+                                        )
+                                      : Text(isEditing
+                                          ? context.l10n.saveChanges
+                                          : context.l10n.transfer),
+                                ),
+                                if (isEditing && onDelete != null) ...[
+                                  const SizedBox(height: 12),
+                                  DestructiveAdaptiveButton(
+                                    onPressed: isBusy ? null : handleDelete,
+                                    child: Text(context.l10n.delete),
                                   ),
-                                  Icon(Icons.chevron_right,
-                                      size: 20,
-                                      color: colorScheme.mutedForeground
-                                          .withValues(alpha: 0.5)),
                                 ],
-                              ),
+                              ],
                             ),
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-
-                        // Note Field
-                        Text(
-                          context.l10n.noteOptional,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: colorScheme.mutedForeground,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        CustomTextField(
-                          controller: noteController,
-                          placeholder: context.l10n.addNoteAboutTransfer,
-                          maxLines: 2,
-                        ),
-
-                        const SizedBox(height: 32),
-
-                        // Save Button
-                        SizedBox(
-                          width: double.infinity,
-                          child: PrimaryAdaptiveButton(
-                            onPressed: isSaving.value ? null : handleSave,
-                            child: isSaving.value
-                                ? SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        colorScheme.onPrimary,
-                                      ),
-                                    ),
-                                  )
-                                : Text(isEditing
-                                    ? context.l10n.saveChanges
-                                    : context.l10n.transfer),
-                          ),
-                        ),
-                        if (isEditing && onDelete != null) ...[
-                          const SizedBox(height: 24),
-                          DestructiveAdaptiveButton(
-                            onPressed: isSaving.value ? null : handleDelete,
-                            child: Text(context.l10n.delete),
                           ),
                         ],
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1054,93 +823,759 @@ class _WalletTransferSheet extends HookConsumerWidget {
       useSafeArea: true,
       builder: (context) {
         return Container(
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: colorScheme.sheetBackground,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
-          child: SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const ModalSheetHandle(),
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: Icon(Icons.arrow_back,
-                            color: colorScheme.mutedForeground),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: TextStyle(
-                            color: colorScheme.foreground,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
+          child: Material(
+            type: MaterialType.transparency,
+            child: SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const ModalSheetHandle(),
+                  MonekoSheetHeader(
+                    title: title,
+                    closeButton: MonekoSheetCloseButton(
+                      icon: Icons.arrow_back,
+                      tooltip:
+                          MaterialLocalizations.of(context).backButtonTooltip,
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
                   ),
-                ),
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: wallets.length,
-                    itemBuilder: (context, index) {
-                      final wallet = wallets[index];
-                      final symbol = resolveCurrencySymbol(wallet.currency);
-                      final isSelected = wallet.id == currentId;
-                      final walletColor =
-                          parseWalletColor(wallet.color, colorScheme.primary);
-
-                      return ListTile(
-                        onTap: () => Navigator.of(context).pop(wallet.id),
-                        selected: isSelected,
-                        leading: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: walletColor.withValues(alpha: 0.15),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            resolveWalletIcon(wallet.icon),
-                            color: walletColor,
-                            size: 20,
-                          ),
-                        ),
-                        title: Text(
-                          wallet.name,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: colorScheme.foreground,
-                          ),
-                        ),
-                        subtitle: Text(
-                          '$symbol${formatLocalizedNumber(context, double.parse(formatAmount(wallet.currentBalanceCents / 100.0)))}',
-                          style: TextStyle(
-                            color: colorScheme.mutedForeground,
-                            fontSize: 13,
-                          ),
-                        ),
-                        trailing: isSelected
-                            ? Icon(Icons.check_circle,
-                                color: colorScheme.primary)
-                            : null,
-                      );
-                    },
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.only(bottom: 8),
+                      itemCount: wallets.length,
+                      separatorBuilder: (context, _) => Divider(
+                        height: 0.5,
+                        thickness: 0.5,
+                        indent: _sheetGutter + 40 + 12,
+                        endIndent: _sheetGutter,
+                        color: _hairlineColor(colorScheme),
+                      ),
+                      itemBuilder: (context, index) {
+                        final wallet = wallets[index];
+                        return _WalletOptionRow(
+                          wallet: wallet,
+                          isSelected: wallet.id == currentId,
+                          onTap: () => Navigator.of(context).pop(wallet.id),
+                        );
+                      },
+                    ),
                   ),
-                ),
-                SizedBox(height: MediaQuery.of(context).padding.bottom),
-              ],
+                  SizedBox(height: MediaQuery.of(context).padding.bottom),
+                ],
+              ),
             ),
           ),
         );
       },
+    );
+  }
+}
+
+const double _sheetGutter = 20;
+
+Color _hairlineColor(ColorScheme colorScheme) =>
+    colorScheme.mutedForeground.withValues(alpha: 0.2);
+
+TextStyle _fieldLabelStyle(ColorScheme colorScheme) => TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+      color: colorScheme.mutedForeground,
+    );
+
+Duration _motionDuration(BuildContext context, int milliseconds) =>
+    MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : Duration(milliseconds: milliseconds);
+
+class _SaveIconButton extends StatelessWidget {
+  const _SaveIconButton({
+    required this.isSaving,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final bool isSaving;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final background = colorScheme.primary.withValues(alpha: 0.12);
+
+    return SizedBox.square(
+      dimension: 40,
+      child: IconButton(
+        onPressed: onPressed,
+        tooltip: tooltip,
+        padding: EdgeInsets.zero,
+        icon: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: isSaving
+              ? SizedBox(
+                  key: const ValueKey('save-loading'),
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      colorScheme.primary,
+                    ),
+                  ),
+                )
+              : Icon(
+                  Icons.check,
+                  key: const ValueKey('save-ready'),
+                  size: 24,
+                  color: colorScheme.primary,
+                ),
+        ),
+        style: IconButton.styleFrom(
+          padding: EdgeInsets.zero,
+          fixedSize: const Size.square(40),
+          backgroundColor: background,
+          disabledBackgroundColor: background,
+        ),
+      ),
+    );
+  }
+}
+
+class _AmountHero extends StatelessWidget {
+  const _AmountHero({
+    required this.symbol,
+    required this.currencyCode,
+    required this.amount,
+    required this.onTap,
+  });
+
+  final String symbol;
+  final String currencyCode;
+  final double amount;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final formatted = formatLocalizedNumber(
+      context,
+      double.parse(formatAmount(amount)),
+    );
+    // An amount not entered yet reads as a placeholder, not as a value.
+    final amountColor = amount > 0
+        ? colorScheme.foreground
+        : colorScheme.foreground.withValues(alpha: 0.3);
+
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(_sheetGutter, 12, _sheetGutter, 26),
+          child: Column(
+            children: [
+              MonekoTextScale(
+                mode: MonekoTextScaling.constrained,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: AnimatedSwitcher(
+                    duration: _motionDuration(context, 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeIn,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: ScaleTransition(
+                        scale: Tween<double>(begin: 0.94, end: 1)
+                            .animate(animation),
+                        child: child,
+                      ),
+                    ),
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: symbol,
+                            style: TextStyle(
+                              fontSize: 28,
+                              letterSpacing: 3,
+                              color: amount > 0
+                                  ? colorScheme.mutedForeground
+                                  : amountColor,
+                            ),
+                          ),
+                          TextSpan(text: formatted),
+                        ],
+                      ),
+                      key: ValueKey('$symbol$formatted'),
+                      maxLines: 1,
+                      textAlign: TextAlign.center,
+                      style: WidgetTextStyles.roundedNumber(
+                        theme,
+                        baseStyle: TextStyle(
+                          fontSize: 56,
+                          fontWeight: FontWeight.w600,
+                          color: amountColor,
+                          letterSpacing: -1,
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    currencyCode,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.6,
+                      color: colorScheme.mutedForeground,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.edit_outlined,
+                    size: 14,
+                    color: colorScheme.mutedForeground,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The two wallets as one route: the source above, the destination below,
+/// joined on the leading edge, with the direction swap beside them.
+class _TransferRoute extends StatelessWidget {
+  const _TransferRoute({
+    required this.fromWallet,
+    required this.toWallet,
+    required this.onSelectFrom,
+    required this.onSelectTo,
+    required this.onSwap,
+  });
+
+  final WalletEntity fromWallet;
+  final WalletEntity toWallet;
+  final VoidCallback? onSelectFrom;
+  final VoidCallback? onSelectTo;
+  final VoidCallback? onSwap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Material(
+        color: colorScheme.sheetElementBackground,
+        borderRadius: BorderRadius.circular(22),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          children: [
+            Expanded(
+              child: Stack(
+                alignment: AlignmentDirectional.centerStart,
+                children: [
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // From Wallet Section
+                      _RouteStop(
+                        label: context.l10n.from,
+                        wallet: fromWallet,
+                        entersFromBelow: true,
+                        onTap: onSelectFrom,
+                      ),
+                      // To Wallet Section
+                      _RouteStop(
+                        label: context.l10n.to,
+                        wallet: toWallet,
+                        entersFromBelow: false,
+                        onTap: onSelectTo,
+                      ),
+                    ],
+                  ),
+                  if (!isLargeText)
+                    IgnorePointer(
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          start: _RouteStop.startInset +
+                              _RouteStop.iconExtent / 2 -
+                              1,
+                        ),
+                        child: Container(
+                          width: 2,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: colorScheme.mutedForeground
+                                .withValues(alpha: 0.3),
+                            borderRadius: BorderRadius.circular(1),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            // Swap Direction Button
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: _SwapButton(
+                tooltip: context.l10n.swapDirection,
+                onPressed: onSwap,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RouteStop extends StatelessWidget {
+  const _RouteStop({
+    required this.label,
+    required this.wallet,
+    required this.entersFromBelow,
+    required this.onTap,
+  });
+
+  static const double startInset = 16;
+  static const double iconExtent = 40;
+
+  final String label;
+  final WalletEntity wallet;
+
+  /// A wallet arriving in this stop slides in from the stop it left.
+  final bool entersFromBelow;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
+    final walletColor = parseWalletColor(wallet.color, colorScheme.primary);
+    final switchDuration = _motionDuration(context, 260);
+    final balance = _AnimatedAmountText(
+      value: wallet.currentBalanceCents / 100.0,
+      symbol: resolveCurrencySymbol(wallet.currency),
+      style: WidgetTextStyles.roundedNumber(
+        theme,
+        baseStyle: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          color: colorScheme.mutedForeground,
+        ),
+      ),
+    );
+
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(startInset, 14, 12, 14),
+        child: Row(
+          children: [
+            AnimatedContainer(
+              duration: switchDuration,
+              curve: Curves.easeOutCubic,
+              width: iconExtent,
+              height: iconExtent,
+              decoration: BoxDecoration(
+                color: walletColor.withValues(alpha: 0.14),
+                shape: BoxShape.circle,
+              ),
+              child: AnimatedSwitcher(
+                duration: switchDuration,
+                child: Icon(
+                  resolveWalletIcon(wallet.icon),
+                  key: ValueKey('${wallet.id}-${wallet.icon}'),
+                  color: walletColor,
+                  size: 20,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // The balance shares the label's line, so the name below
+                  // keeps the full width.
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: _fieldLabelStyle(colorScheme),
+                        ),
+                      ),
+                      if (!isLargeText) balance,
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  AnimatedSwitcher(
+                    duration: switchDuration,
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeIn,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: Offset(0, entersFromBelow ? 0.4 : -0.4),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    ),
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      alignment: AlignmentDirectional.centerStart,
+                      children: <Widget>[
+                        ...previousChildren,
+                        if (currentChild != null) currentChild,
+                      ],
+                    ),
+                    child: Row(
+                      key: ValueKey('${wallet.id}-${wallet.name}'),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            wallet.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.2,
+                              color: colorScheme.foreground,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.expand_more_rounded,
+                          size: 18,
+                          color: colorScheme.mutedForeground
+                              .withValues(alpha: 0.7),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isLargeText) ...[
+                    const SizedBox(height: 2),
+                    balance,
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SwapButton extends HookWidget {
+  const _SwapButton({required this.tooltip, required this.onPressed});
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    // Each swap turns the arrows half a turn further.
+    final halfTurns = useState<int>(0);
+    final background = colorScheme.foreground.withValues(alpha: 0.06);
+
+    return IconButton(
+      onPressed: onPressed == null
+          ? null
+          : () {
+              halfTurns.value++;
+              onPressed!();
+            },
+      tooltip: tooltip,
+      padding: EdgeInsets.zero,
+      icon: AnimatedRotation(
+        turns: halfTurns.value / 2,
+        duration: _motionDuration(context, 320),
+        curve: Curves.easeOutCubic,
+        child: Icon(
+          Icons.swap_vert,
+          size: 22,
+          color: colorScheme.foreground,
+        ),
+      ),
+      style: IconButton.styleFrom(
+        padding: EdgeInsets.zero,
+        fixedSize: const Size.square(40),
+        backgroundColor: background,
+        disabledBackgroundColor: background,
+      ),
+    );
+  }
+}
+
+/// Two fields side by side; stacked when the text is too large for that.
+class _SplitRow extends StatelessWidget {
+  const _SplitRow({
+    required this.start,
+    required this.end,
+    required this.dividerColor,
+  });
+
+  final Widget start;
+  final Widget end;
+  final Color dividerColor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MonekoTextScale.isAtLeast(context, 1.5)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          start,
+          Divider(
+            height: 0.5,
+            thickness: 0.5,
+            indent: _sheetGutter,
+            endIndent: _sheetGutter,
+            color: dividerColor,
+          ),
+          end,
+        ],
+      );
+    }
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: start),
+          VerticalDivider(
+            width: 0.5,
+            thickness: 0.5,
+            indent: 12,
+            endIndent: 12,
+            color: dividerColor,
+          ),
+          Expanded(child: end),
+        ],
+      ),
+    );
+  }
+}
+
+class _ValueCell extends StatelessWidget {
+  const _ValueCell({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onTap,
+    this.isPlaceholder = false,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback? onTap;
+  final bool isPlaceholder;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(_sheetGutter, 14, 12, 14),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(label, style: _fieldLabelStyle(colorScheme)),
+                  const SizedBox(height: 3),
+                  AnimatedSwitcher(
+                    duration: _motionDuration(context, 200),
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      alignment: AlignmentDirectional.centerStart,
+                      children: <Widget>[
+                        ...previousChildren,
+                        if (currentChild != null) currentChild,
+                      ],
+                    ),
+                    child: FittedBox(
+                      key: ValueKey(value),
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: -0.2,
+                          color: isPlaceholder
+                              ? colorScheme.foreground.withValues(alpha: 0.4)
+                              : colorScheme.foreground,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: colorScheme.mutedForeground.withValues(alpha: 0.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WalletOptionRow extends StatelessWidget {
+  const _WalletOptionRow({
+    required this.wallet,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final WalletEntity wallet;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
+    final walletColor = parseWalletColor(wallet.color, colorScheme.primary);
+    final symbol = resolveCurrencySymbol(wallet.currency);
+    final balance = Text(
+      '$symbol${formatLocalizedNumber(context, double.parse(formatAmount(wallet.currentBalanceCents / 100.0)))}',
+      style: WidgetTextStyles.roundedNumber(
+        theme,
+        baseStyle: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          color: isSelected
+              ? colorScheme.foreground
+              : colorScheme.mutedForeground,
+        ),
+      ),
+    );
+
+    return Semantics(
+      selected: isSelected,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            _sheetGutter,
+            12,
+            _sheetGutter - 8,
+            12,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: walletColor.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  resolveWalletIcon(wallet.icon),
+                  color: walletColor,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      wallet.name,
+                      maxLines: isLargeText ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                        color: colorScheme.foreground,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      wallet.currency,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.4,
+                        color: colorScheme.mutedForeground,
+                      ),
+                    ),
+                    if (isLargeText) ...[
+                      const SizedBox(height: 2),
+                      balance,
+                    ],
+                  ],
+                ),
+              ),
+              if (!isLargeText) ...[
+                const SizedBox(width: 12),
+                balance,
+              ],
+              // Reserved, so every balance ends on the same edge.
+              SizedBox(
+                width: 28,
+                child: isSelected
+                    ? Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 20,
+                          color: colorScheme.primary,
+                        ),
+                      )
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1150,11 +1585,13 @@ Future<WalletTransfer?> loadWalletTransferForExpense(
   String transferExpenseId, {
   List<WalletEntity> wallets = const [],
 }) async {
-  final transferId = extractWalletTransferIdFromExpenseId(transferExpenseId);
-  if (transferId == null) return null;
-
   final database = await ProviderScope.containerOf(context, listen: false)
       .read(localDatabaseProvider.future);
+  // A fee row names its transfer.
+  final transferId = extractWalletTransferIdFromExpenseId(transferExpenseId) ??
+      (await database.getTransactionByIdOrClientRecordId(transferExpenseId))
+          ?.transferFeeTransferId;
+  if (transferId == null) return null;
   final pendingOutgoing = await database.getTransactionByIdOrClientRecordId(
     'transfer:$transferId:out',
     syncStatus: localSyncStatusLocal,
@@ -1164,17 +1601,11 @@ Future<WalletTransfer?> loadWalletTransferForExpense(
     syncStatus: localSyncStatusLocal,
   );
   if (pendingOutgoing?.walletId != null && pendingIncoming?.walletId != null) {
-    return WalletTransfer(
-      id: transferId,
-      fromAccountId: pendingOutgoing!.walletId!,
-      toAccountId: pendingIncoming!.walletId!,
-      amountCents: pendingOutgoing.amountCents,
-      currency: pendingOutgoing.currency ?? pendingIncoming.currency ?? 'USD',
-      date: pendingOutgoing.date,
-      time: pendingOutgoing.transferTime,
-      createdAt: pendingOutgoing.createdAt,
-      updatedAt: pendingOutgoing.updatedAt,
-      note: _normalizedNote(pendingOutgoing.rawText),
+    return _transferFromLocalRows(
+      database,
+      transferId,
+      pendingOutgoing!,
+      pendingIncoming!,
     );
   }
 
@@ -1182,11 +1613,13 @@ Future<WalletTransfer?> loadWalletTransferForExpense(
     final row = await Supabase.instance.client
         .from('account_transfers')
         .select(
-            'id, from_account_id, to_account_id, amount_cents, currency, date, time, note, created_by_user_id, household_id, created_at, updated_at')
+            'id, from_account_id, to_account_id, amount_cents, currency, to_amount_cents, to_currency, exchange_rate::text, fee_amount_cents, fee_expense_id, transfer_contract_version, date, time, note, created_by_user_id, household_id, created_at, updated_at')
         .eq('id', transferId)
         .maybeSingle();
     if (row is Map<String, dynamic>) {
       final transfer = WalletTransfer.fromJson(row);
+      // The legs only: the fee expense arrives with the sync, with the
+      // details its owner gave it.
       await database.upsertTransactions(buildWalletTransferFeedEntries(
         transferJson: row,
         fallbackUserId: row['created_by_user_id'] as String,
@@ -1196,7 +1629,9 @@ Future<WalletTransfer?> loadWalletTransferForExpense(
         toWallet: wallets
             .where((wallet) => wallet.id == transfer.toAccountId)
             .firstOrNull,
-      ));
+      ).where((entry) => entry.transferFeeTransferId == null).toList());
+      // The stored transfer, with its exact rate.
+      return transfer;
     }
   } catch (_) {
     // Offline reads and locally queued transfers use the paired SQLite rows.
@@ -1210,12 +1645,37 @@ Future<WalletTransfer?> loadWalletTransferForExpense(
     'transfer:$transferId:in',
   );
   if (outgoing?.walletId == null || incoming?.walletId == null) return null;
+  return _transferFromLocalRows(database, transferId, outgoing!, incoming!);
+}
+
+/// A transfer from its rows on this device: each leg is native to its
+/// wallet and the fee is its own row. Without the server's record the rate
+/// is known only between equal currencies; the editor derives one from the
+/// two amounts otherwise, and the edit's baseline leaves it out.
+Future<WalletTransfer> _transferFromLocalRows(
+  MonekoDatabase database,
+  String transferId,
+  ExpenseEntry outgoing,
+  ExpenseEntry incoming,
+) async {
+  final fee = (await database.getWalletTransferEntries(transferId))
+      .where((entry) => entry.transferFeeTransferId != null)
+      .firstOrNull;
+  final currency = outgoing.currency ?? incoming.currency ?? 'USD';
+  final toCurrency = incoming.currency ?? currency;
   return WalletTransfer(
     id: transferId,
-    fromAccountId: outgoing!.walletId!,
-    toAccountId: incoming!.walletId!,
+    fromAccountId: outgoing.walletId!,
+    toAccountId: incoming.walletId!,
     amountCents: outgoing.amountCents,
-    currency: outgoing.currency ?? incoming.currency ?? 'USD',
+    currency: currency,
+    toAmountCents: incoming.amountCents,
+    toCurrency: toCurrency,
+    exchangeRate: currency == toCurrency ? '1' : null,
+    feeAmountCents: fee?.amountCents ?? 0,
+    feeExpenseId: fee?.id,
+    transferContractVersion:
+        currency == toCurrency && fee == null ? 1 : 2,
     date: outgoing.date,
     time: outgoing.transferTime,
     createdAt: outgoing.createdAt,

@@ -1,0 +1,361 @@
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// The largest amount in cents the transfer HTTP contract accepts as an
+/// exact JSON integer.
+const maxTransferCents = 9007199254740991;
+
+/// Amounts are hundredths of the major unit for every currency, as everywhere
+/// in Moneko; a received amount is the source amount times the rate, rounded
+/// once, half up, to the cent. The server checks the same rule.
+
+bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
+
+/// A positive decimal rate ("1.0825", "160", "3.3e-1") as an exact fraction.
+({BigInt numerator, BigInt denominator})? _rateFraction(String value) {
+  final text = value.trim();
+  if (text.isEmpty || text.length > 100) return null;
+  var index = text.codeUnitAt(0) == 0x2b ? 1 : 0; // '+'
+  final digits = StringBuffer();
+  var fractionDigits = 0;
+  var seenPoint = false;
+  for (; index < text.length; index++) {
+    final unit = text.codeUnitAt(index);
+    if (_isDigit(unit)) {
+      digits.writeCharCode(unit);
+      if (seenPoint) fractionDigits++;
+    } else if (unit == 0x2e && !seenPoint) {
+      seenPoint = true;
+    } else {
+      break;
+    }
+  }
+  if (digits.isEmpty) return null;
+  var exponent = 0;
+  if (index < text.length) {
+    final marker = text.codeUnitAt(index);
+    if (marker != 0x65 && marker != 0x45) return null; // e / E
+    index++;
+    var negative = false;
+    if (index < text.length &&
+        (text.codeUnitAt(index) == 0x2d || text.codeUnitAt(index) == 0x2b)) {
+      negative = text.codeUnitAt(index) == 0x2d;
+      index++;
+    }
+    final exponentDigits = text.substring(index);
+    if (exponentDigits.isEmpty ||
+        exponentDigits.length > 2 ||
+        !exponentDigits.codeUnits.every(_isDigit)) {
+      return null;
+    }
+    exponent = int.parse(exponentDigits) * (negative ? -1 : 1);
+  }
+  var numerator = BigInt.parse(digits.toString());
+  if (numerator <= BigInt.zero) return null;
+  final scale = fractionDigits - exponent;
+  var denominator = BigInt.one;
+  if (scale >= 0) {
+    denominator = BigInt.from(10).pow(scale);
+  } else {
+    numerator *= BigInt.from(10).pow(-scale);
+  }
+  return (numerator: numerator, denominator: denominator);
+}
+
+String _trimTrailingZeros(String decimal) {
+  if (!decimal.contains('.')) return decimal;
+  var end = decimal.length;
+  while (end > 0 && decimal[end - 1] == '0') {
+    end--;
+  }
+  if (end > 0 && decimal[end - 1] == '.') end--;
+  return decimal.substring(0, end);
+}
+
+/// [sourceCents] at [rate], rounded half up to the cent; with [inverse], the
+/// source amount that converts to [sourceCents].
+int? convertTransferCents(
+  int sourceCents,
+  String rate, {
+  bool inverse = false,
+}) {
+  final fraction = _rateFraction(rate);
+  if (fraction == null || sourceCents <= 0) return null;
+  final numerator = inverse ? fraction.denominator : fraction.numerator;
+  final denominator = inverse ? fraction.numerator : fraction.denominator;
+  final product = BigInt.from(sourceCents) * numerator;
+  final rounded =
+      (product * BigInt.two + denominator) ~/ (denominator * BigInt.two);
+  if (rounded <= BigInt.zero || rounded > BigInt.from(maxTransferCents)) {
+    return null;
+  }
+  return rounded.toInt();
+}
+
+/// [rate] in plain decimal form without an exponent or trailing zeros.
+String? normalizeTransferRate(String rate) {
+  final fraction = _rateFraction(rate);
+  if (fraction == null) return null;
+  final scale = fraction.denominator.toString().length - 1;
+  if (scale == 0) return fraction.numerator.toString();
+  final digits = fraction.numerator.toString().padLeft(scale + 1, '0');
+  return _trimTrailingZeros(
+    '${digits.substring(0, digits.length - scale)}.'
+    '${digits.substring(digits.length - scale)}',
+  );
+}
+
+/// The rate (24 decimal places, half up) that converts [sourceCents] into
+/// [targetCents] under [convertTransferCents].
+String deriveTransferRate(int sourceCents, int targetCents) {
+  if (sourceCents <= 0 || targetCents <= 0) {
+    throw ArgumentError('Transfer principals must be positive');
+  }
+  final scale = BigInt.from(10).pow(24);
+  final source = BigInt.from(sourceCents);
+  final scaled =
+      (BigInt.from(targetCents) * scale * BigInt.two + source) ~/
+      (source * BigInt.two);
+  final digits = scaled.toString().padLeft(25, '0');
+  return _trimTrailingZeros(
+    '${digits.substring(0, digits.length - 24)}.'
+    '${digits.substring(digits.length - 24)}',
+  );
+}
+
+/// Where the rate shown in the editor came from.
+enum TransferRateOrigin { suggested, calculated, custom, saved }
+
+/// The amounts of a transfer being edited: the source principal in the
+/// source wallet's currency, the received principal in the destination
+/// wallet's currency, the rate between them and a fee in the source currency.
+class WalletTransferDraft {
+  const WalletTransferDraft({
+    required this.sourceCurrency,
+    required this.targetCurrency,
+    this.sourceCents,
+    this.targetCents,
+    this.rate,
+    this.feeCents = 0,
+    this.rateOrigin = TransferRateOrigin.saved,
+  });
+
+  final String sourceCurrency;
+  final String targetCurrency;
+  final int? sourceCents;
+  final int? targetCents;
+  final String? rate;
+  final int feeCents;
+  final TransferRateOrigin rateOrigin;
+
+  bool get isCrossCurrency => sourceCurrency != targetCurrency;
+
+  int? get totalDebitCents =>
+      sourceCents == null ? null : sourceCents! + feeCents;
+
+  bool get isValid =>
+      sourceCents != null &&
+      sourceCents! > 0 &&
+      targetCents != null &&
+      targetCents! > 0 &&
+      sourceCents! <= maxTransferCents &&
+      targetCents! <= maxTransferCents &&
+      feeCents >= 0 &&
+      totalDebitCents! <= maxTransferCents &&
+      (isCrossCurrency
+          ? rate != null &&
+                convertTransferCents(sourceCents!, rate!) == targetCents
+          : sourceCents == targetCents && rate == '1');
+
+  @override
+  bool operator ==(Object other) =>
+      other is WalletTransferDraft &&
+      other.sourceCurrency == sourceCurrency &&
+      other.targetCurrency == targetCurrency &&
+      other.sourceCents == sourceCents &&
+      other.targetCents == targetCents &&
+      other.rate == rate &&
+      other.feeCents == feeCents &&
+      other.rateOrigin == rateOrigin;
+
+  @override
+  int get hashCode => Object.hash(
+    sourceCurrency,
+    targetCurrency,
+    sourceCents,
+    targetCents,
+    rate,
+    feeCents,
+    rateOrigin,
+  );
+}
+
+/// One editor session's draft, keyed by the draft it started from.
+final walletTransferDraftProvider = StateNotifierProvider.autoDispose
+    .family<
+      WalletTransferDraftController,
+      WalletTransferDraft,
+      WalletTransferDraft
+    >((ref, seed) => WalletTransferDraftController(seed));
+
+/// Edits keep the principals consistent: changing either amount holds the
+/// other and recalculates the rate; changing the rate holds the source and
+/// recalculates the received amount. A suggested rate never replaces one the
+/// user entered or one already saved.
+class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
+  WalletTransferDraftController(super.state);
+
+  void _amounts(
+    int? source,
+    int? target, {
+    String? rate,
+    TransferRateOrigin? origin,
+    int? fee,
+  }) {
+    state = WalletTransferDraft(
+      sourceCurrency: state.sourceCurrency,
+      targetCurrency: state.targetCurrency,
+      sourceCents: source,
+      targetCents: target,
+      rate: rate,
+      feeCents: fee ?? state.feeCents,
+      rateOrigin: origin ?? state.rateOrigin,
+    );
+  }
+
+  void setSource(int? cents) {
+    if (!state.isCrossCurrency) {
+      _amounts(cents, cents, rate: '1');
+    } else if ((cents ?? 0) > 0 && (state.targetCents ?? 0) > 0) {
+      _amounts(
+        cents,
+        state.targetCents,
+        rate: deriveTransferRate(cents!, state.targetCents!),
+        origin: TransferRateOrigin.calculated,
+      );
+    } else {
+      _amounts(
+        cents,
+        cents == null || state.rate == null
+            ? state.targetCents
+            : convertTransferCents(cents, state.rate!),
+        rate: state.rate,
+      );
+    }
+  }
+
+  void setTarget(int? cents) {
+    if (!state.isCrossCurrency) {
+      _amounts(cents, cents, rate: '1');
+    } else if ((cents ?? 0) > 0 && (state.sourceCents ?? 0) > 0) {
+      _amounts(
+        state.sourceCents,
+        cents,
+        rate: deriveTransferRate(state.sourceCents!, cents!),
+        origin: TransferRateOrigin.calculated,
+      );
+    } else {
+      final source = state.rate == null || cents == null
+          ? null
+          : convertTransferCents(cents, state.rate!, inverse: true);
+      _amounts(
+        source,
+        cents,
+        rate: source == null || cents == null
+            ? state.rate
+            : deriveTransferRate(source, cents),
+      );
+    }
+  }
+
+  void setRate(String rate) {
+    final normalized = normalizeTransferRate(rate);
+    _amounts(
+      state.sourceCents,
+      normalized != null && state.sourceCents != null
+          ? convertTransferCents(state.sourceCents!, normalized)
+          : null,
+      rate: normalized,
+      origin: TransferRateOrigin.custom,
+    );
+  }
+
+  void suggestRate(String rate) {
+    final normalized = normalizeTransferRate(rate);
+    if (state.rate != null ||
+        state.rateOrigin == TransferRateOrigin.custom ||
+        !state.isCrossCurrency ||
+        normalized == null) {
+      return;
+    }
+    if ((state.sourceCents ?? 0) > 0 && (state.targetCents ?? 0) > 0) return;
+    final source =
+        state.sourceCents ??
+        (state.targetCents == null
+            ? null
+            : convertTransferCents(
+                state.targetCents!,
+                normalized,
+                inverse: true,
+              ));
+    final target = state.sourceCents == null
+        ? state.targetCents
+        : convertTransferCents(state.sourceCents!, normalized);
+    _amounts(
+      source,
+      target,
+      rate:
+          source != null &&
+              target != null &&
+              convertTransferCents(source, normalized) != target
+          ? deriveTransferRate(source, target)
+          : normalized,
+      origin: TransferRateOrigin.suggested,
+    );
+  }
+
+  void setFee(int cents) => _amounts(
+    state.sourceCents,
+    state.targetCents,
+    rate: state.rate,
+    fee: cents,
+  );
+
+  /// A wallet change: an amount in a currency that changed is cleared; a fee
+  /// stays only while the source currency does.
+  void changeCurrencies(String source, String target) {
+    if (source == state.sourceCurrency && target == state.targetCurrency) {
+      return;
+    }
+    final sourceChanged = source != state.sourceCurrency;
+    final sourceAmount = sourceChanged ? null : state.sourceCents;
+    final targetAmount = target == state.targetCurrency
+        ? state.targetCents
+        : null;
+    state = WalletTransferDraft(
+      sourceCurrency: source,
+      targetCurrency: target,
+      sourceCents: sourceAmount,
+      targetCents: source == target ? sourceAmount : targetAmount,
+      rate: source == target ? '1' : null,
+      feeCents: sourceChanged ? 0 : state.feeCents,
+    );
+  }
+
+  /// Swaps the wallets: the principals change sides and the fee, which
+  /// belongs to the source wallet, is cleared.
+  void swap() {
+    state = WalletTransferDraft(
+      sourceCurrency: state.targetCurrency,
+      targetCurrency: state.sourceCurrency,
+      sourceCents: state.targetCents,
+      targetCents: state.sourceCents,
+      rate: !state.isCrossCurrency
+          ? '1'
+          : (state.sourceCents ?? 0) > 0 && (state.targetCents ?? 0) > 0
+          ? deriveTransferRate(state.targetCents!, state.sourceCents!)
+          : null,
+      feeCents: 0,
+      rateOrigin: TransferRateOrigin.calculated,
+    );
+  }
+}

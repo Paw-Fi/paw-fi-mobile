@@ -532,11 +532,15 @@ enum ImportDateOrderHint {
   dayMonthYear,
 }
 
+/// [defaultCurrency] is the import's currency for rows without their own; it
+/// only decides how such a row's amount text is read. The row's currency stays
+/// unresolved here and is defaulted later (see `applyImportDefaults`).
 ImportParsedRow parseRow(
   List<String> row,
   ImportMapping mapping, {
   int index = 0,
   ImportDateOrderHint dateOrderHint = ImportDateOrderHint.auto,
+  String? defaultCurrency,
 }) {
   final errors = <String>[];
 
@@ -568,17 +572,34 @@ ImportParsedRow parseRow(
     errors.add('invalid_date');
   }
 
+  // The row's currency decides how a lone separator in its amounts is read.
+  final normalizedCurrency =
+      _normalizeCurrencyCode(currencyValue) ??
+      _inferCurrencyCodeFromCandidates([
+        amountValue,
+        debitValue,
+        creditValue,
+        balanceValue,
+      ]);
+  final amountCurrency =
+      normalizedCurrency ?? _normalizeCurrencyCode(defaultCurrency);
+
   // Amount resolution: support both single-column and split debit/credit.
   int? parsedAmount;
   if (mapping.hasSplitDebitCredit) {
-    parsedAmount = _resolveDebitCreditAmount(debitValue, creditValue);
+    parsedAmount = _resolveDebitCreditAmount(
+      debitValue,
+      creditValue,
+      currency: amountCurrency,
+    );
   } else if (amountValue != null && amountValue.isNotEmpty) {
-    parsedAmount = parseAmountCents(amountValue);
+    parsedAmount = parseAmountCents(amountValue, currency: amountCurrency);
   } else if ((debitValue?.isNotEmpty ?? false) ||
       (creditValue?.isNotEmpty ?? false)) {
     parsedAmount = _resolveSingleDirectionalAmount(
       debit: debitValue,
       credit: creditValue,
+      currency: amountCurrency,
     );
   } else {
     parsedAmount = null;
@@ -596,13 +617,6 @@ ImportParsedRow parseRow(
     fallbackDescription: finalMerchant ?? finalDescription,
     resolvedType: _resolveType(typeValue, parsedAmount),
   );
-  final normalizedCurrency = _normalizeCurrencyCode(currencyValue) ??
-      _inferCurrencyCodeFromCandidates([
-        amountValue,
-        debitValue,
-        creditValue,
-        balanceValue,
-      ]);
   final normalizedType = _resolveType(typeValue, parsedAmount);
   if (!isBatchSaveCategorySafe(normalizedCategory)) {
     errors.add('invalid_category');
@@ -657,11 +671,17 @@ String? _inferCurrencyCodeFromCandidates(Iterable<String?> candidates) {
 /// Resolves a net amount from separate debit and credit columns.
 /// Debit is treated as negative (expense), credit as positive (income).
 /// Returns the net in cents, or null if both columns are empty.
-int? _resolveDebitCreditAmount(String? debit, String? credit) {
-  final debitCents =
-      debit != null && debit.isNotEmpty ? parseAmountCents(debit) : null;
-  final creditCents =
-      credit != null && credit.isNotEmpty ? parseAmountCents(credit) : null;
+int? _resolveDebitCreditAmount(
+  String? debit,
+  String? credit, {
+  String? currency,
+}) {
+  final debitCents = debit != null && debit.isNotEmpty
+      ? parseAmountCents(debit, currency: currency)
+      : null;
+  final creditCents = credit != null && credit.isNotEmpty
+      ? parseAmountCents(credit, currency: currency)
+      : null;
 
   if (debitCents == null && creditCents == null) return null;
 
@@ -672,11 +692,14 @@ int? _resolveDebitCreditAmount(String? debit, String? credit) {
 int? _resolveSingleDirectionalAmount({
   String? debit,
   String? credit,
+  String? currency,
 }) {
-  final debitCents =
-      debit != null && debit.isNotEmpty ? parseAmountCents(debit) : null;
-  final creditCents =
-      credit != null && credit.isNotEmpty ? parseAmountCents(credit) : null;
+  final debitCents = debit != null && debit.isNotEmpty
+      ? parseAmountCents(debit, currency: currency)
+      : null;
+  final creditCents = credit != null && credit.isNotEmpty
+      ? parseAmountCents(credit, currency: currency)
+      : null;
 
   if (debitCents == null && creditCents == null) return null;
   if (debitCents != null && debitCents != 0) {
@@ -1310,8 +1333,14 @@ ImportDateOrderHint inferDateOrderHint(
 // Amount parsing
 // ---------------------------------------------------------------------------
 
-int? parseAmountCents(String? value) {
+/// Amount text in cents. With the row's resolved [currency], a lone '.' or
+/// ',' before exactly three digits follows that currency's precision (see
+/// [_resolveLoneSeparatorForCurrency]); without one, parsing is unchanged.
+int? parseAmountCents(String? value, {String? currency}) {
   if (value == null || value.trim().isEmpty) return null;
+  // The Arabic decimal and thousands separators are explicit, never ambiguous.
+  final hasExplicitSeparator =
+      value.contains('\u066B') || value.contains('\u066C');
   var cleaned = _normalizeImportNumberGlyphs(value.trim());
 
   // Strip surrounding quotes.
@@ -1353,7 +1382,11 @@ int? parseAmountCents(String? value) {
   if (cleaned.isEmpty) return null;
 
   // Determine number format: EU (1.234,56) vs US/standard (1,234.56).
-  final parsed = _parseNumericString(cleaned);
+  final parsed = _parseNumericString(
+    hasExplicitSeparator
+        ? cleaned
+        : _resolveLoneSeparatorForCurrency(cleaned, currency),
+  );
   if (parsed == null) return null;
 
   final cents = (parsed * 100).round();
@@ -1427,6 +1460,45 @@ double? _parseNumericString(String value) {
   final cents = tryParseMoneyToCents(value);
   return cents != null ? centsToAmount(cents) : null;
 }
+
+final Map<String, int> _currencyDecimalDigits = {};
+
+/// The CLDR decimal digits of a resolved ISO 4217 [currency] code.
+int _decimalDigitsOf(String currency) => _currencyDecimalDigits.putIfAbsent(
+  currency,
+  () => NumberFormat.currency(locale: 'en', name: currency).decimalDigits ?? 2,
+);
+
+/// [value] with a lone '.' or ',' before exactly three digits read as a
+/// thousands separator when [currency] has zero or two decimals: "100.000" VND
+/// is 100,000 and "1.234" EUR is 1,234.00 (a group of one to three digits that
+/// does not start with 0). Any other shape, any other precision (including
+/// three-decimal currencies) or an unresolved currency is unchanged.
+String _resolveLoneSeparatorForCurrency(String value, String? currency) {
+  if (currency == null || currency.isEmpty) return value;
+  final digits = _decimalDigitsOf(currency);
+  if (digits != 0 && digits != 2) return value;
+  final dot = value.indexOf('.');
+  final comma = value.indexOf(',');
+  // Neither or both separators: the existing parsing already decides.
+  if ((dot == -1) == (comma == -1)) return value;
+  final index = dot == -1 ? comma : dot;
+  if (value.contains(value[index], index + 1)) return value;
+  final whole = value.substring(0, index);
+  final fraction = value.substring(index + 1);
+  if (fraction.length != 3 ||
+      whole.length > 3 ||
+      whole.startsWith('0') ||
+      !_isAsciiDigits(fraction) ||
+      !_isAsciiDigits(whole)) {
+    return value;
+  }
+  return '$whole$fraction';
+}
+
+bool _isAsciiDigits(String value) =>
+    value.isNotEmpty &&
+    value.codeUnits.every((unit) => unit >= 0x30 && unit <= 0x39);
 
 // ---------------------------------------------------------------------------
 // Type resolution

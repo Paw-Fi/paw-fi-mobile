@@ -14,6 +14,7 @@ import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/outbox_session_recovery.dart';
 import 'package:moneko/features/households/data/services/shared_budget_identity.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/core/utils/image_compressor.dart';
@@ -1589,6 +1590,11 @@ Future<void> _handleCancelledMobileMutation(
             isPocketSaveRejectionCode(error.message)
         ? error.message
         : null;
+    final writeRefusal =
+        error is NonRetryableLocalMutationException &&
+            isTransactionWriteRefusalCode(error.message)
+        ? error.message
+        : null;
     if (pocketRejection != null || silent) {
       ref.read(pocketsRefreshSignalProvider.notifier).state += 1;
     }
@@ -1603,7 +1609,7 @@ Future<void> _handleCancelledMobileMutation(
                 'recurring',
               _ => 'transaction',
             },
-      code: pocketRejection,
+      code: pocketRejection ?? writeRefusal,
       ownerId: MonekoDatabase.transactionMutationOwner(payload),
       originalError: diagnosticError,
       stackTrace: stackTrace,
@@ -1861,6 +1867,20 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     if (_isProtectedSeriesDeleteError(functionName, code)) {
       throw NonRetryableLocalMutationException(
         details?['error']?.toString() ?? code,
+        originalError: error,
+        originalStackTrace: stackTrace,
+      );
+    }
+    // A settled expense or another member's expense the user may not manage:
+    // final, so the queued write is cancelled and the row restored at once.
+    final refusal = transactionWriteRefusalCode(
+      functionName,
+      error.status,
+      code,
+    );
+    if (refusal != null) {
+      throw NonRetryableLocalMutationException(
+        refusal,
         originalError: error,
         originalStackTrace: stackTrace,
       );

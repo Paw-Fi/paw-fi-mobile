@@ -24,6 +24,43 @@ class AiInputCancellation {
   AiInputCancellation(this.ref);
   final Ref ref;
   Future<void> _tail = Future.value();
+  final _discarding = <({String userId, String captureId})>{};
+
+  Future<void> discardFailedCapture({
+    required String userId,
+    required String captureId,
+  }) async {
+    final key = (userId: userId, captureId: captureId);
+    if (ref.read(authProvider).uid != userId || !_discarding.add(key)) return;
+    try {
+      final repository = await ref.read(
+        aiInputCaptureRepositoryProvider.future,
+      );
+      final pending = await repository.pending(userId);
+      if (ref.read(authProvider).uid != userId ||
+          ref.read(aiInputResumeControllerProvider).activeId == captureId) {
+        return;
+      }
+      for (final capture in pending) {
+        if (capture.id != captureId ||
+            capture.completedDestinations.isNotEmpty ||
+            (capture.payload['requiresAnalysisRetry'] != true &&
+                capture.payload['analysisError'] == null)) {
+          continue;
+        }
+        await repository.cancel(capture);
+        final executionId = capture.payload['executionId'];
+        if (executionId is String && ref.read(authProvider).uid == userId) {
+          await ref
+              .read(aiBackgroundExecutionProvider)
+              .revoke(executionId: executionId);
+        }
+        return;
+      }
+    } finally {
+      _discarding.remove(key);
+    }
+  }
 
   Future<void> reconcile() {
     // A caller arriving during a read needs a fresh journal snapshot; sharing
