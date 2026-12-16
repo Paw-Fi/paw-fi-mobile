@@ -124,13 +124,28 @@ final Set<String> _ambiguousCurrencyMarkers = {
   ..._markerWrittenForms.keys,
 };
 
-// For reading statements only, never for display: currency words in other
-// scripts that name one currency, and markers several currencies are
+// For reading statements only, never for display: currency words and
+// prefixes that name one currency, and markers several currencies are
 // written with beyond their display symbols.
-const Map<String, String> _scriptCurrencyWords = {'원': 'KRW', '円': 'JPY'};
+const Map<String, String> _statementCurrencyWords = {
+  '원': 'KRW',
+  '円': 'JPY',
+  '美元': 'USD',
+  '日元': 'JPY',
+  '港元': 'HKD',
+  '欧元': 'EUR',
+  '人民币': 'CNY',
+  'US \$': 'USD',
+  'U.S. \$': 'USD',
+  'U.S.\$': 'USD',
+};
+final List<String> _statementWordsLongestFirst =
+    _statementCurrencyWords.keys.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
 const Map<String, Set<String>> _markerWrittenForms = {
   '元': {'CNY', 'TWD', 'HKD'},
   'RS': {'INR', 'PKR', 'LKR', 'NPR', 'MUR'},
+  'DHS': {'AED', 'MAD'},
 };
 final List<String> _ambiguousMarkersLongestFirst =
     _ambiguousCurrencyMarkers.toList()
@@ -184,14 +199,15 @@ bool _hasBareDollarSign(String text) {
   for (var at = text.indexOf(_dollarSign);
       at >= 0;
       at = text.indexOf(_dollarSign, at + 1)) {
-    if (at == 0 || !_isCasedLetter(text[at - 1])) return true;
+    if (at == 0 || !_isLetter(text[at - 1])) return true;
   }
   return false;
 }
 
-// A cased letter next to an alias makes it part of another word or code
-// ("RM" inside "RMB").
-bool _isCasedLetter(String char) => char.toUpperCase() != char.toLowerCase();
+// A letter of any script next to an alias makes it part of another word or
+// code ("RM" inside "RMB", "元" inside "美元").
+final RegExp _letter = RegExp(r'\p{L}', unicode: true);
+bool _isLetter(String char) => char.isNotEmpty && _letter.hasMatch(char);
 
 bool _containsStandaloneAlias(String text, String token) {
   for (var at = text.indexOf(token);
@@ -200,7 +216,7 @@ bool _containsStandaloneAlias(String text, String token) {
     final end = at + token.length;
     final before = at == 0 ? '' : text[at - 1];
     final after = end >= text.length ? '' : text[end];
-    if (!_isCasedLetter(before) && !_isCasedLetter(after)) return true;
+    if (!_isLetter(before) && !_isLetter(after)) return true;
   }
   return false;
 }
@@ -320,8 +336,10 @@ String? extractCanonicalCurrencyCode(String? text) {
     }
   }
 
-  for (final entry in _scriptCurrencyWords.entries) {
-    if (_containsStandaloneAlias(raw, entry.key)) return entry.value;
+  for (final word in _statementWordsLongestFirst) {
+    if (_containsStandaloneAlias(raw, word)) {
+      return _statementCurrencyWords[word];
+    }
   }
 
   return null;

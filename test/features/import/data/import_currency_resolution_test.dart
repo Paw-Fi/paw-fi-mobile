@@ -94,7 +94,9 @@ void main() {
       expect(_currencies(_column(['R'], defaultCurrency: 'ZAR')), ['ZAR']);
       expect(_currencies(_column(['R'], defaultCurrency: 'BRL')), ['R']);
       expect(_currencies(_column(['Dhs'], defaultCurrency: 'MAD')), ['MAD']);
-      expect(_currencies(_column(['Dhs'], defaultCurrency: 'AED')), ['DHS']);
+      // "Dhs" is written for the UAE and Moroccan dirham.
+      expect(_currencies(_column(['Dhs'], defaultCurrency: 'AED')), ['AED']);
+      expect(_currencies(_column(['Dhs'], defaultCurrency: 'EUR')), ['DHS']);
       expect(_currencies(_column(['\$'], defaultCurrency: 'CAD')), ['CAD']);
       // "Rs" is also how the Indian, Pakistani and Nepalese rupees are
       // written (lead decision, 2026-12-16).
@@ -282,5 +284,30 @@ void main() {
     expect(usd.currency, '元');
     expect(usd.errors, contains('invalid_currency'));
     expect(usd.amountCents, 3500);
+  });
+
+  test('a Chinese currency name is not read as the bare yuan sign', () {
+    expect(
+      _currencies(
+        _column(['美元', '日元', '港元', '欧元', '人民币', '元'], defaultCurrency: 'CNY'),
+      ),
+      ['USD', 'JPY', 'HKD', 'EUR', 'CNY', 'CNY'],
+    );
+    final rows = _amounts([
+      '-50.00美元',
+      '-35.00元',
+      '-80.00人民币',
+    ], defaultCurrency: 'CNY');
+    expect(_currencies(rows), ['USD', 'CNY', 'CNY']);
+    expect(rows.map((row) => row.amountCents).toList(), [5000, 3500, 8000]);
+  });
+
+  test('a spaced US dollar prefix names US dollars', () {
+    final rows = _amounts([
+      '-US \$5.00',
+      '-U.S. \$5.00',
+    ], defaultCurrency: 'CAD');
+    expect(_currencies(rows), ['USD', 'USD']);
+    expect(rows.first.amountCents, 500);
   });
 }

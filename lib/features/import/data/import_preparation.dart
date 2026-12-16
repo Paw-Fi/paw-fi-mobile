@@ -106,13 +106,25 @@ String? resolveImportAccountIdForCurrency({
 // request, keyed on what it stores (the server may resolve another category).
 // Rows that could share that key are sent in the same request.
 String _sameTransactionGroup(Map<String, dynamic> tx) => [
-      tx['type'],
-      tx['amount'],
-      tx['currency'],
+      tx['type'] == 'income' ? 'income' : 'expense',
+      ((tx['amount'] as num) * 100).round(),
+      (tx['currency'] as String? ?? '').trim().toUpperCase(),
       tx['date'],
-      tx['description'] ?? '',
+      _serverDedupeText(tx['description'] as String?),
       tx['accountId'] ?? '',
     ].join('\u0000');
+
+// The server's description identity (shared/import-dedupe.ts
+// normalizeImportDedupeText): lowercase, only the letters and digits of
+// every script, the first 80.
+String _serverDedupeText(String? value) {
+  if (value == null || value.isEmpty) return '';
+  final cleaned = value
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+  return cleaned.length <= 80 ? cleaned : cleaned.substring(0, 80);
+}
 
 /// [transactions] with rows that could be the same transaction adjacent, in
 /// first-appearance order.

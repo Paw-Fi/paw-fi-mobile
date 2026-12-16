@@ -52,4 +52,29 @@ void main() {
     final crowd = [for (var i = 0; i < 60; i++) _tx('지하철')];
     expect(importBatchEnd(crowd, 0, 50), 50);
   });
+
+  // The server compares descriptions lowercased, with only the letters and
+  // digits of every script (shared/import-dedupe.ts).
+  test('rows the server reads as the same description share a request', () {
+    final rows = [
+      _tx('Uber *Trip', amount: 12.5),
+      for (var i = 0; i < 58; i++) _tx('shop $i', amount: 100.0 + i),
+      _tx('UBER TRIP', amount: 12.5),
+      _tx('편의점'),
+    ];
+    final grouped = groupImportTransactions(rows);
+    expect(grouped.take(2).map((tx) => tx['description']), [
+      'Uber *Trip',
+      'UBER TRIP',
+    ]);
+    expect(importBatchEnd(grouped, 0, 50), 50);
+    expect(
+      groupImportTransactions([
+        _tx('ÉCOLE'),
+        _tx('x'),
+        _tx('école'),
+      ]).map((tx) => tx['description']),
+      ['ÉCOLE', 'école', 'x'],
+    );
+  });
 }
