@@ -251,7 +251,10 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
             .state = AppMutationErrorEvent(
           id: mutation.clientMutationId,
           feature: pocketSaveRejectedFeature,
-          code: isPocketSaveRejectionCode(code) ? code : null,
+          code:
+              isPocketSaveRejectionCode(code) || code == spaceAccessRevokedCode
+              ? code
+              : null,
         );
         return;
       }
@@ -320,6 +323,7 @@ class PocketSaveReview {
     LocalMutationOutboxData mutation, {
     required DateTime date,
     required AiInputPocket? pocket,
+    bool toPersonal = false,
   }) async {
     final database = await _ref.read(localDatabaseProvider.future);
     final payload = _decodePayload(mutation.payloadJson);
@@ -349,7 +353,40 @@ class PocketSaveReview {
     } else {
       body['pocketId'] = pocket.id;
     }
-    final transaction = _mapValue(payload['transaction']);
+    // Some save paths queue only the request; the draft's row is stored
+    // locally under the same id.
+    final transaction =
+        _mapValue(payload['transaction']) ??
+        (await database.getTransactionByIdOrClientRecordId(
+          mutation.entityId,
+        ))?.toJson();
+    if (toPersonal) {
+      // The user chose Personal for a draft whose Space they left: drop the
+      // Space, its wallet and its split; the wallet stays explicitly unset.
+      for (final field in const [
+        'householdId',
+        'isPortfolio',
+        'payerUserId',
+        'customSplits',
+      ]) {
+        body.remove(field);
+      }
+      body['accountId'] = null;
+      if (transaction != null) {
+        for (final field in const [
+          'household_id',
+          'wallet_id',
+          'account_id',
+          'account_name',
+          'account_icon',
+          'account_color',
+          'shared_member_ids',
+          'split_group_id',
+        ]) {
+          if (transaction.containsKey(field)) transaction[field] = null;
+        }
+      }
+    }
     final entry = transaction == null
         ? null
         : ExpenseEntry.fromJson(Map<String, dynamic>.from(transaction));
@@ -1567,6 +1604,31 @@ Future<void> _handleCancelledMobileMutation(
     );
     return;
   }
+  if (mutation.entityType == 'pocket_category') {
+    // A refused category link ("add this category to a Pocket") is a failed
+    // Pocket change, not a transaction: drop the projected link from every
+    // cached month and report it as such ("Failed to update budget").
+    final payload = _decodePayload(mutation.payloadJson);
+    final userId = payload['userId']?.toString() ?? '';
+    if (userId.isEmpty || userId != ref.read(authProvider).uid) return;
+    await clearPocketsCachesForUser(ref, userId: userId);
+    ref.invalidate(pocketsProvider);
+    ref.invalidate(pocketDetailsProvider);
+    ref.read(pocketsRefreshSignalProvider.notifier).state += 1;
+    ref.read(widgetSyncVersionProvider.notifier).state += 1;
+    ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+      id: mutation.clientMutationId,
+      feature: 'pockets',
+      originalError: diagnosticError,
+      ownerId: userId,
+      stackTrace: stackTrace,
+      diagnostics: {
+        'operation': mutation.operation,
+        'entityType': mutation.entityType,
+      },
+    );
+    return;
+  }
   if (mutation.entityType == 'pockets_month') {
     final currentMutations = await database.getOutboxMutations();
     if (!cancelledPocketMutationStillOwnsOutbox(mutation, currentMutations)) {
@@ -1974,6 +2036,13 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
         originalError: error,
         originalStackTrace: stackTrace,
       );
+    }
+    if ((isAiCapture || isKeyedCreate) &&
+        isSpaceAccessSaveRefusal(error.status, code, body)) {
+      // The user left (or was removed from) the Space; nothing was saved.
+      // Keep the draft for the user to save to Personal or discard: never
+      // deleted, never filed as Personal on its own.
+      throw const ManualReviewLocalMutationException(spaceAccessRevokedCode);
     }
     if ((isAiCapture || isKeyedCreate) &&
         isTerminalTransactionSaveRejection(error.status, details)) {

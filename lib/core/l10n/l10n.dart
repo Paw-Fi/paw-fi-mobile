@@ -459,3 +459,13 @@ extension WalletTransferL10n on AppLocalizations {
       'The fee is taken from the sending wallet and counts as spending.';
   String transferRateAsOf(String date) => 'Suggested rate as of $date';
 }
+
+/// A save held because the user is no longer a member of its Shared Space.
+extension SpaceAccessSaveReviewL10nX on AppLocalizations {
+  String get spaceAccessSaveHeldMessage =>
+      "Not saved yet: you're no longer a member of this Space.";
+  String get spaceAccessSaveReviewMessage =>
+      "You're no longer a member of the Space this expense was for, so it "
+      "wasn't saved there. Save it to Personal, or discard it.";
+  String get spaceAccessSaveToPersonal => 'Save to Personal';
+}

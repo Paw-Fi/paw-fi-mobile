@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/widgets/transaction_date_picker.dart';
@@ -90,6 +91,11 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
 
   bool get _isFixed => _requestedPocket?.isFixed == true;
 
+  /// The user left the draft's Space: it can only go to Personal, without
+  /// that Space's Pockets.
+  bool get _isSpaceAccessRevoked =>
+      widget.mutation.lastError == spaceAccessRevokedCode;
+
   AiInputSpace get _space {
     final householdId = _body['householdId']?.toString();
     if (householdId == null || householdId.isEmpty) {
@@ -134,7 +140,12 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
     try {
       final saved = await ref
           .read(pocketSaveReviewProvider)
-          .retry(widget.mutation, date: _date, pocket: _pocket);
+          .retry(
+            widget.mutation,
+            date: _date,
+            pocket: _isSpaceAccessRevoked ? null : _pocket,
+            toPersonal: _isSpaceAccessRevoked,
+          );
       if (!mounted) return;
       Navigator.of(context).maybePop();
       if (saved) {
@@ -180,7 +191,9 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
         .map((value) => value.trim())
         .firstWhere((value) => value.isNotEmpty, orElse: () => '');
     final requested = _requestedPocket;
-    final pockets = _isFixed && requested != null
+    final pockets = _isSpaceAccessRevoked
+        ? const <AiInputPocket>[]
+        : _isFixed && requested != null
         ? [requested]
         // The Pockets of the (corrected) date's cycle.
         : aiInputPocketOptions(ref, _space, at: _date)?.pockets ??
@@ -203,7 +216,9 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              l10n.pocketSaveReviewMessage(code),
+              _isSpaceAccessRevoked
+                  ? l10n.spaceAccessSaveReviewMessage
+                  : l10n.pocketSaveReviewMessage(code),
               style: TextStyle(
                 fontSize: 14,
                 color: colorScheme.mutedForeground,
@@ -234,24 +249,31 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
                     ).format(_date),
                     onTap: _isBusy ? null : () => unawaited(_pickDate()),
                     isFirst: true,
+                    isLast: _isSpaceAccessRevoked,
                   ),
-                  Divider(height: 1, color: colorScheme.sheetBorder),
-                  MonekoDisclosureRow(
-                    label: l10n.aiPocketOptional,
-                    value: pocketName,
-                    isValuePlaceholder: _pocket == null,
-                    onTap: _isBusy || pockets.isEmpty
-                        ? null
-                        : () => unawaited(_pickPocket(pockets)),
-                    isLast: true,
-                  ),
+                  if (!_isSpaceAccessRevoked) ...[
+                    Divider(height: 1, color: colorScheme.sheetBorder),
+                    MonekoDisclosureRow(
+                      label: l10n.aiPocketOptional,
+                      value: pocketName,
+                      isValuePlaceholder: _pocket == null,
+                      onTap: _isBusy || pockets.isEmpty
+                          ? null
+                          : () => unawaited(_pickPocket(pockets)),
+                      isLast: true,
+                    ),
+                  ],
                 ],
               ),
             ),
             const SizedBox(height: 16),
             PrimaryAdaptiveButton(
               onPressed: _isBusy ? null : () => unawaited(_save()),
-              child: Text(l10n.save),
+              child: Text(
+                _isSpaceAccessRevoked
+                    ? l10n.spaceAccessSaveToPersonal
+                    : l10n.save,
+              ),
             ),
             const SizedBox(height: 4),
             AdaptiveButton(

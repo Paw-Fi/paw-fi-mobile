@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/notifications/transaction_edit_l10n.dart';
 import 'package:moneko/core/utils/error_handler.dart';
@@ -95,7 +97,9 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         // Nothing was saved and nothing is lost: offer to fix it.
         AppToast.action(
           context,
-          l10n.pocketSaveRejectedMessage(next.code),
+          next.code == spaceAccessRevokedCode
+              ? l10n.spaceAccessSaveHeldMessage
+              : l10n.pocketSaveRejectedMessage(next.code),
           actionLabel: l10n.pocketSaveReviewFix,
           type: AppToastType.warning,
           duration: const Duration(seconds: 8),

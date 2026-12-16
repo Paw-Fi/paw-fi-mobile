@@ -7182,7 +7182,11 @@ class MonekoDatabase {
       _db.execute('UPDATE local_transaction_feed_cache SET is_complete = 0');
       if (version > 0 && version < 16) {
         _ensureLogoutJournal();
-        _purgeSharedCopies(_boundTransactionOwner());
+        // Databases from before owner binding name their owner only in
+        // queued manual work; keep that owner's own Space rows readable.
+        _purgeSharedCopies(
+          _boundTransactionOwner() ?? _legacyTransactionOwner(),
+        );
       }
       _db.execute('PRAGMA user_version = $_localDatabaseSchemaVersion');
     });

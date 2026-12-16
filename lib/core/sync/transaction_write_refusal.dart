@@ -32,3 +32,22 @@ String? transactionWriteRefusalCode(
 
 bool isTransactionWriteRefusalCode(String? code) =>
     code == settledExpenseLockedCode || code == spaceRoleRequiredCode;
+
+/// A queued keyed save was refused because the user no longer belongs to the
+/// Shared Space it names (save-expense 403 UNAUTHORIZED, nothing stored). A
+/// client-side code: the draft is held for the user to save it to Personal
+/// or discard it, never deleted and never filed as Personal on its own.
+const spaceAccessRevokedCode = 'SPACE_ACCESS_REVOKED';
+
+/// Whether a refused keyed save named a Shared Space the caller may not use.
+bool isSpaceAccessSaveRefusal(
+  int status,
+  String? code,
+  Map<String, dynamic> requestBody,
+) {
+  final householdId = requestBody['householdId'];
+  return status == 403 &&
+      code == 'UNAUTHORIZED' &&
+      householdId is String &&
+      householdId.trim().isNotEmpty;
+}
