@@ -97,6 +97,43 @@ void main() {
     expect(find.text('Continue'), findsNothing);
   });
 
+  test('a failed setup offers a retry, never Continue', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+
+    expect(
+      onboardingPreparingPrimaryActionLabel(
+        l10n,
+        isDone: false,
+        setupError: 'subscription_setup_failed',
+      ),
+      l10n.onboardingPreparingCtaTryAgain,
+    );
+    expect(
+      onboardingPreparingPrimaryActionLabel(
+        l10n,
+        isDone: false,
+        setupError: 'budget_setup_failed',
+      ),
+      'Try again',
+    );
+    expect(
+      onboardingPreparingPrimaryActionLabel(
+        l10n,
+        isDone: false,
+        setupError: 'budget_validation_failed',
+      ),
+      l10n.onboardingPreparingCtaOpenDashboard,
+    );
+    expect(
+      onboardingPreparingPrimaryActionLabel(
+        l10n,
+        isDone: true,
+        setupError: null,
+      ),
+      'Continue',
+    );
+  });
+
   test(
       'subscription preparation progress advances gradually and remains capped',
       () {

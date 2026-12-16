@@ -4142,5 +4142,8 @@
         "type": "String"
       }
     }
-  }
+  },
+  "spaceAccessSaveHeldMessage": "Not saved yet: you're no longer a member of this Space.",
+  "spaceAccessSaveReviewMessage": "You're no longer a member of the Space this expense was for, so it wasn't saved there. Save it to Personal, or discard it.",
+  "spaceAccessSaveToPersonal": "Save to Personal"
 }

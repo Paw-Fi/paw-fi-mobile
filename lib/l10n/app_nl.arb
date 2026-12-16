@@ -3998,5 +3998,8 @@
   "transferRateUnavailable": "Voer een wisselkoers of beide bedragen in.",
   "transferStaleRate": "Opgeslagen schatting. Controleer de daadwerkelijk toegepaste wisselkoers.",
   "transferFeeExplanation": "De kosten worden afgeschreven van de portemonnee waaruit je geld overboekt en tellen mee als uitgave.",
-  "transferRateAsOf": "Voorgestelde wisselkoers per {date}"
+  "transferRateAsOf": "Voorgestelde wisselkoers per {date}",
+  "spaceAccessSaveHeldMessage": "Nog niet opgeslagen: je bent geen lid meer van deze ruimte.",
+  "spaceAccessSaveReviewMessage": "Je bent geen lid meer van de ruimte waarvoor deze uitgave bedoeld was. Daarom is de uitgave daar niet opgeslagen. Sla deze op in je persoonlijke ruimte of verwijder deze.",
+  "spaceAccessSaveToPersonal": "Opslaan in Persoonlijk"
 }

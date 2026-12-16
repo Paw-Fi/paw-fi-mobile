@@ -20,6 +20,17 @@ enum ExpenseActivityStatus {
 
 enum ExpenseActivitySource { text, receipt, audio, file }
 
+typedef ExpenseActivityTransactionVisual = ({
+  String? category,
+  String? categoryIconKey,
+  String? merchant,
+  String? merchantId,
+  String? merchantDomain,
+  String? merchantLogoUrl,
+  String? merchantStructuredName,
+  String? householdId,
+});
+
 typedef ExpenseActivity = ({
   ExpenseActivityStatus status,
   ExpenseActivitySource source,
@@ -31,6 +42,9 @@ typedef ExpenseActivity = ({
   int saved,
   double? amount,
   String? currency,
+  String? transactionId,
+  bool transactionIsRecurring,
+  ExpenseActivityTransactionVisual? transactionVisual,
   bool showConfirmation,
 });
 
@@ -144,6 +158,7 @@ final expenseActivityProvider = StreamProvider.autoDispose
               final title =
                   _displayText(transaction?['merchant']) ??
                   _displayText(transaction?['description']) ??
+                  _displayText(transaction?['raw_text']) ??
                   _displayText(capture.body['text']) ??
                   (firstFile is Map
                       ? _displayText(firstFile['filename'])
@@ -172,10 +187,46 @@ final expenseActivityProvider = StreamProvider.autoDispose
                     ? _displayText(target['spaceLabel'])
                     : null,
                 saved: added,
-                amount: added == 1
-                    ? (transaction?['amount'] as num?)?.toDouble()
-                    : null,
+                amount: added == 1 ? _transactionAmount(transaction) : null,
                 currency: transaction?['currency'] as String?,
+                transactionId: added == 1
+                    ? _displayText(transaction?['id']) ??
+                          _displayText(transaction?['client_record_id']) ??
+                          (isAdded && readyItems.length == 1
+                              ? capture.transactionId(0)
+                              : null)
+                    : null,
+                transactionIsRecurring:
+                    _transactionIsRecurring(transaction) ||
+                    (added == 1 &&
+                        readyItems.length == 1 &&
+                        _transactionIsRecurring(readyItems.single)),
+                transactionVisual: added != 1 || transaction == null
+                    ? null
+                    : (
+                        category: _displayText(transaction['category']),
+                        categoryIconKey:
+                            _displayText(transaction['category_icon_key']) ??
+                            _displayText(transaction['categoryIconKey']),
+                        merchant: _displayText(transaction['merchant']),
+                        merchantId:
+                            _displayText(transaction['merchant_id']) ??
+                            _displayText(transaction['merchantId']),
+                        merchantDomain:
+                            _displayText(transaction['merchant_domain']) ??
+                            _displayText(transaction['merchantDomain']),
+                        merchantLogoUrl:
+                            _displayText(transaction['merchant_logo_url']) ??
+                            _displayText(transaction['merchantLogoUrl']),
+                        merchantStructuredName:
+                            _displayText(
+                              transaction['merchant_structured_name'],
+                            ) ??
+                            _displayText(transaction['merchantStructuredName']),
+                        householdId:
+                            _displayText(transaction['household_id']) ??
+                            _displayText(transaction['householdId']),
+                      ),
                 showConfirmation:
                     status == ExpenseActivityStatus.added &&
                     updated!.add(confirmation).isAfter(now),
@@ -214,3 +265,24 @@ final expenseActivityProvider = StreamProvider.autoDispose
 
 String? _displayText(Object? value) =>
     value is String && value.trim().isNotEmpty ? value.trim() : null;
+
+double? _transactionAmount(Map? transaction) {
+  if (transaction == null) return null;
+  final amount = transaction['amount'];
+  if (amount is num) return amount.toDouble();
+  final amountCents = transaction['amount_cents'];
+  if (amountCents is num) return amountCents.toDouble() / 100;
+  return null;
+}
+
+bool _transactionIsRecurring(Map? transaction) {
+  if (transaction == null) return false;
+  final value = transaction['is_recurring'] ?? transaction['isRecurring'];
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) {
+    final normalized = value.trim().toLowerCase();
+    return normalized == 'true' || normalized == '1' || normalized == 'yes';
+  }
+  return false;
+}

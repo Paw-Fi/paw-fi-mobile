@@ -4051,5 +4051,8 @@
   "transferRateUnavailable": "Gib einen Wechselkurs oder beide Beträge ein.",
   "transferStaleRate": "Gespeicherter Richtwert. Prüfe deinen tatsächlichen Wechselkurs.",
   "transferFeeExplanation": "Die Gebühr wird von der sendenden Wallet abgebucht und als Ausgabe erfasst.",
-  "transferRateAsOf": "Vorgeschlagener Wechselkurs vom {date}"
+  "transferRateAsOf": "Vorgeschlagener Wechselkurs vom {date}",
+  "spaceAccessSaveHeldMessage": "Noch nicht gespeichert: Du bist kein Mitglied dieses Bereichs mehr.",
+  "spaceAccessSaveReviewMessage": "Du bist kein Mitglied des Bereichs mehr, für den diese Ausgabe vorgesehen war. Daher wurde sie dort nicht gespeichert. Speichere sie in deinem persönlichen Bereich oder verwirf sie.",
+  "spaceAccessSaveToPersonal": "Im persönlichen Bereich speichern"
 }

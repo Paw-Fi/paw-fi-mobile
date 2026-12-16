@@ -4053,5 +4053,8 @@
   "transferRateUnavailable": "Introduce un tipo de cambio o ambos importes.",
   "transferStaleRate": "Estimación guardada. Comprueba el tipo de cambio que te aplicaron.",
   "transferFeeExplanation": "La comisión se descuenta de la cartera de origen y se contabiliza como un gasto.",
-  "transferRateAsOf": "Tipo de cambio sugerido al {date}"
+  "transferRateAsOf": "Tipo de cambio sugerido al {date}",
+  "spaceAccessSaveHeldMessage": "Aún sin guardar: ya no eres miembro de este espacio.",
+  "spaceAccessSaveReviewMessage": "Ya no eres miembro del espacio al que iba destinado este gasto, por lo que no se guardó allí. Guárdalo en tu espacio personal o descártalo.",
+  "spaceAccessSaveToPersonal": "Guardar en Personal"
 }

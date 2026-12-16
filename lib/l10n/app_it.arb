@@ -3998,5 +3998,8 @@
   "transferRateUnavailable": "Inserisci un tasso di cambio o entrambi gli importi.",
   "transferStaleRate": "Stima salvata. Verifica il tasso di cambio che ti è stato applicato.",
   "transferFeeExplanation": "La commissione viene addebitata al portafoglio di origine e conteggiata come spesa.",
-  "transferRateAsOf": "Tasso di cambio suggerito al {date}"
+  "transferRateAsOf": "Tasso di cambio suggerito al {date}",
+  "spaceAccessSaveHeldMessage": "Non ancora salvato: non fai più parte di questo spazio.",
+  "spaceAccessSaveReviewMessage": "Non fai più parte dello spazio a cui era destinata questa spesa, quindi non è stata salvata. Salvala nel tuo spazio personale oppure scartala.",
+  "spaceAccessSaveToPersonal": "Salva nello spazio personale"
 }

@@ -3995,5 +3995,8 @@
   "transferRateUnavailable": "請輸入匯率，或同時輸入轉出和入帳金額。",
   "transferStaleRate": "目前使用已儲存的估算匯率，請確認實際匯率。",
   "transferFeeExplanation": "手續費將從轉出錢包扣除，並計入支出。",
-  "transferRateAsOf": "截至 {date} 的參考匯率"
+  "transferRateAsOf": "截至 {date} 的參考匯率",
+  "spaceAccessSaveHeldMessage": "尚未儲存：你已不再是此空間的成員。",
+  "spaceAccessSaveReviewMessage": "你已不再是這筆支出原本所屬空間的成員，因此未能儲存至該空間。你可以將它儲存至個人空間，或捨棄這筆紀錄。",
+  "spaceAccessSaveToPersonal": "儲存至個人空間"
 }

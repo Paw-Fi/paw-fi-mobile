@@ -7,13 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/features/app_lock/data/app_lock_repository.dart';
+import 'package:moneko/features/app_lock/domain/app_lock_passcode_hasher.dart';
+import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/providers/expense_activity_provider.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
@@ -27,6 +32,7 @@ import 'package:moneko/features/households/presentation/providers/household_scop
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/shared/widgets/transaction_category_avatar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -42,14 +48,32 @@ class _SignedOutAuth extends Auth {
 
 class _HouseholdRepository extends Mock implements HouseholdRepository {}
 
+class _AppLockRepository extends Mock implements AppLockRepository {}
+
+class _AppLockHasher extends Mock implements AppLockPasscodeHasher {}
+
+class _AppLockBiometrics extends Mock implements AppLockBiometricService {}
+
+class _DisabledAppLock extends AppLockController {
+  _DisabledAppLock()
+    : super(
+        userId: 'owner',
+        repository: _AppLockRepository(),
+        hasher: _AppLockHasher(),
+        biometricService: _AppLockBiometrics(),
+        isEnabledFlagSet: false,
+        setEnabledFlag: (_) async {},
+      );
+}
+
 void main() {
   const recorderChannel = MethodChannel('com.llfbandit.record/messages');
   final fab = find.byType(HomeAiExpandableFab);
   final manual = find.text('Manual entry');
   final tabBar = find.byKey(const ValueKey('test-tab-bar'));
   ProviderContainer idleContainer() => ProviderContainer(
-        overrides: [authProvider.overrideWith(_SignedOutAuth.new)],
-      );
+    overrides: [authProvider.overrideWith(_SignedOutAuth.new)],
+  );
 
   Future<void> pumpFab(
     WidgetTester tester,
@@ -61,35 +85,42 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(recorderChannel, (_) async => null);
     addTearDown(
-        () => messenger.setMockMethodCallHandler(recorderChannel, null));
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.linear(textScale),
+      () => messenger.setMockMethodCallHandler(recorderChannel, null),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
           ),
-          child: child!,
-        ),
-        home: Scaffold(
-          floatingActionButton:
-              floatingActionButton ?? const HomeAiExpandableFab(),
-          bottomNavigationBar: RouteAwareNativeTabBar(
-            builder: (_) => SizedBox(
-              key: const ValueKey('test-tab-bar'),
-              height: 72,
-              child: TextButton(onPressed: onTabTap, child: const Text('Home')),
+          home: Scaffold(
+            floatingActionButton:
+                floatingActionButton ?? const HomeAiExpandableFab(),
+            bottomNavigationBar: RouteAwareNativeTabBar(
+              builder: (_) => SizedBox(
+                key: const ValueKey('test-tab-bar'),
+                height: 72,
+                child: TextButton(
+                  onPressed: onTabTap,
+                  child: const Text('Home'),
+                ),
+              ),
             ),
           ),
         ),
       ),
-    ));
+    );
   }
 
-  testWidgets('the FAB can be unmounted before its entry menu opens',
-      (tester) async {
+  testWidgets('the FAB can be unmounted before its entry menu opens', (
+    tester,
+  ) async {
     final container = idleContainer();
     addTearDown(container.dispose);
     await pumpFab(tester, container);
@@ -190,6 +221,9 @@ void main() {
               saved: 0,
               amount: null,
               currency: null,
+              transactionId: null,
+              transactionIsRecurring: false,
+              transactionVisual: null,
               showConfirmation: false,
             ),
         });
@@ -217,16 +251,33 @@ void main() {
           imageUrl: null,
           canDiscard: false,
           title: 'Coffee 4',
-          space: null,
+          space: 'Add',
           saved: 1,
           amount: 25,
           currency: 'JPY',
+          transactionId: null,
+          transactionIsRecurring: false,
+          transactionVisual: (
+            category: 'food',
+            categoryIconKey: null,
+            merchant: 'Coffee 4',
+            merchantId: null,
+            merchantDomain: null,
+            merchantLogoUrl: null,
+            merchantStructuredName: null,
+            householdId: null,
+          ),
           showConfirmation: true,
         ),
       });
       await tester.pumpAndSettle();
       expect(find.text('Expense activity'), findsOneWidget);
       expect(find.textContaining('1 added'), findsWidgets);
+      expect(find.textContaining('1 added ·'), findsOneWidget);
+      expect(find.textContaining('· Add'), findsNothing);
+      final avatar = find.byType(TransactionCategoryAvatar);
+      expect(avatar, findsOneWidget);
+      expect(tester.widget<TransactionCategoryAvatar>(avatar).category, 'food');
       events.add({});
       await tester.pumpAndSettle();
       expect(find.text('All caught up'), findsOneWidget);
@@ -345,16 +396,20 @@ void main() {
     final moveAnchor = ValueNotifier(false);
     addTearDown(moveAnchor.dispose);
     final fabKey = GlobalKey();
-    await pumpFab(tester, container,
-        floatingActionButton: ValueListenableBuilder(
-          valueListenable: moveAnchor,
-          builder: (context, moved, _) => SlideTransition(
-            key: ValueKey(moved),
-            position: AlwaysStoppedAnimation(
-                moved ? const Offset(-1, 0) : Offset.zero),
-            child: HomeAiExpandableFab(key: fabKey),
+    await pumpFab(
+      tester,
+      container,
+      floatingActionButton: ValueListenableBuilder(
+        valueListenable: moveAnchor,
+        builder: (context, moved, _) => SlideTransition(
+          key: ValueKey(moved),
+          position: AlwaysStoppedAnimation(
+            moved ? const Offset(-1, 0) : Offset.zero,
           ),
-        ));
+          child: HomeAiExpandableFab(key: fabKey),
+        ),
+      ),
+    );
 
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
@@ -370,36 +425,46 @@ void main() {
   });
 
   testWidgets(
-      'capture and manual options fit on a narrow phone with large text',
-      (tester) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final container = idleContainer();
-    addTearDown(container.dispose);
-    await pumpFab(tester, container, textScale: 2);
+    'capture and manual options fit on a narrow phone with large text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final container = idleContainer();
+      addTearDown(container.dispose);
+      await pumpFab(tester, container, textScale: 2);
 
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.add));
+      await tester.pumpAndSettle();
 
-    for (final label in ['Text/Audio', 'Take photo', 'Files', 'Manual entry']) {
-      expect(find.text(label).hitTestable(), findsOneWidget);
-    }
-    final manualRow = find.widgetWithText(MenuItemButton, 'Manual entry');
-    expect(tester.getRect(manualRow).bottom, lessThan(tester.getRect(fab).top));
-    expect(tester.getRect(manualRow).right, tester.getRect(fab).right);
-    expect(tabBar, findsOneWidget);
-    expect(tester.takeException(), isNull);
+      for (final label in [
+        'Text/Audio',
+        'Take photo',
+        'Files',
+        'Manual entry',
+      ]) {
+        expect(find.text(label).hitTestable(), findsOneWidget);
+      }
+      final manualRow = find.widgetWithText(MenuItemButton, 'Manual entry');
+      expect(
+        tester.getRect(manualRow).bottom,
+        lessThan(tester.getRect(fab).top),
+      );
+      expect(tester.getRect(manualRow).right, tester.getRect(fab).right);
+      expect(tabBar, findsOneWidget);
+      expect(tester.takeException(), isNull);
 
-    await tester.tapAt(const Offset(20, 20));
-    await tester.pumpAndSettle();
-    expect(manual, findsNothing);
-    expect(fab, findsOneWidget);
-  });
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      expect(manual, findsNothing);
+      expect(fab, findsOneWidget);
+    },
+  );
 
-  testWidgets('a tab remains tappable and Back dismisses only the popup',
-      (tester) async {
+  testWidgets('a tab remains tappable and Back dismisses only the popup', (
+    tester,
+  ) async {
     final container = idleContainer();
     addTearDown(container.dispose);
     var tabTaps = 0;
@@ -421,8 +486,9 @@ void main() {
     expect(fab, findsOneWidget);
   });
 
-  testWidgets('keyboard focus moves through the menu and Escape dismisses it',
-      (tester) async {
+  testWidgets('keyboard focus moves through the menu and Escape dismisses it', (
+    tester,
+  ) async {
     final container = idleContainer();
     addTearDown(container.dispose);
     await pumpFab(tester, container);
@@ -443,8 +509,9 @@ void main() {
     expect(tabBar, findsOneWidget);
   });
 
-  testWidgets('the popup scrolls above the FAB on a short screen',
-      (tester) async {
+  testWidgets('the popup scrolls above the FAB on a short screen', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(568, 300);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -464,21 +531,143 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('manual option opens the unified editor with a fresh draft',
-      (tester) async {
+  testWidgets(
+    'a completed single transaction shows its details and opens its editor',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final directory = Directory.systemTemp.createTempSync(
+        'ai-activity-detail-test',
+      );
+      final database = MonekoDatabase.fromExistingDatabaseForTesting(
+        sqlite3.openInMemory(),
+      );
+      final repository = AiInputCaptureRepository(
+        database,
+        directory: () async => directory,
+      );
+      final capturedAt = DateTime.utc(2026, 10, 3, 12);
+      final input = await tester.runAsync(() async {
+        final capture = await repository.capture(
+          userId: 'owner',
+          body: {'userId': 'owner', 'text': 'Bakery 12.34 EUR'},
+          target: const {'spaceLabel': 'Personal'},
+          capturedAt: capturedAt,
+        );
+        final entry = ExpenseEntry(
+          id: capture.transactionId(0),
+          userId: 'owner',
+          date: capturedAt,
+          amountCents: 1234,
+          currency: 'EUR',
+          category: 'food',
+          createdAt: capturedAt,
+          merchant: 'Bakery',
+          type: 'expense',
+          clientRecordId: capture.transactionId(0),
+        );
+        await database.writeOptimisticTransaction(
+          entry: entry,
+          clientMutationId: 'activity-detail-child',
+          operation: 'create',
+          payload: {
+            'aiCaptureId': capture.id,
+            'requestBody': {'userId': 'owner'},
+            'transaction': entry.toJson(),
+          },
+        );
+        await database.markMutationSynced(capture.mutation.clientMutationId);
+        return capture;
+      });
+      expect(input, isNotNull);
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          aiInputCaptureRepositoryProvider.overrideWith(
+            (ref) async => repository,
+          ),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
+          sharedPreferencesProvider.overrideWithValue(
+            await SharedPreferences.getInstance(),
+          ),
+          appUserContactProvider.overrideWithValue(null),
+          appLockControllerProvider.overrideWith((ref) => _DisabledAppLock()),
+          householdRepositoryProvider.overrideWithValue(_HouseholdRepository()),
+          preloadedUserHouseholdsProvider('owner').overrideWith((ref) => []),
+          walletsByCurrencyStateProvider.overrideWith(
+            (ref, query) => const AsyncData([]),
+          ),
+          userCategoryListsProvider.overrideWith(
+            (ref) async => const UserCategoryLists(
+              expenseCategories: [],
+              incomeCategories: [],
+            ),
+          ),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+
+      await pumpFab(tester, container);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Bakery'), findsOneWidget);
+      expect(find.textContaining('12.34'), findsOneWidget);
+      final activityRow = container
+          .read(expenseActivityProvider('owner'))
+          .valueOrNull
+          ?.values
+          .single;
+      expect(activityRow?.transactionVisual?.category, 'food');
+      expect(activityRow?.transactionVisual?.merchant, 'Bakery');
+
+      await tester.tap(find.byKey(const ValueKey('expense-activity-pill')));
+      for (
+        var frame = 0;
+        frame < 10 && find.text('Category').evaluate().isEmpty;
+        frame++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('Category'), findsOneWidget);
+      expect(find.text('Bakery'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('manual option opens the unified editor with a fresh draft', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
-    final container = ProviderContainer(overrides: [
-      authProvider.overrideWith(_TestAuth.new),
-      sharedPreferencesProvider
-          .overrideWithValue(await SharedPreferences.getInstance()),
-      appUserContactProvider.overrideWithValue(null),
-      householdRepositoryProvider.overrideWithValue(_HouseholdRepository()),
-      preloadedUserHouseholdsProvider('owner').overrideWith((ref) => []),
-      walletsByCurrencyStateProvider
-          .overrideWith((ref, query) => const AsyncData([])),
-      userCategoryListsProvider.overrideWith((ref) async =>
-          const UserCategoryLists(expenseCategories: [], incomeCategories: [])),
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_TestAuth.new),
+        sharedPreferencesProvider.overrideWithValue(
+          await SharedPreferences.getInstance(),
+        ),
+        appUserContactProvider.overrideWithValue(null),
+        householdRepositoryProvider.overrideWithValue(_HouseholdRepository()),
+        preloadedUserHouseholdsProvider('owner').overrideWith((ref) => []),
+        walletsByCurrencyStateProvider.overrideWith(
+          (ref, query) => const AsyncData([]),
+        ),
+        userCategoryListsProvider.overrideWith(
+          (ref) async => const UserCategoryLists(
+            expenseCategories: [],
+            incomeCategories: [],
+          ),
+        ),
+      ],
+    );
     addTearDown(container.dispose);
     container.read(homeFilterProvider.notifier).setSelectedCurrency('EUR');
     await pumpFab(tester, container);

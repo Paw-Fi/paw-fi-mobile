@@ -43,33 +43,20 @@ void main() {
 
   group('shouldCreateStarterBudget', () {
     test('creates starter budget when budget row has no pockets yet', () {
-      expect(
-        shouldCreateStarterBudget(
-          forceSync: false,
-          hasExistingBudgetPockets: false,
-        ),
-        true,
-      );
+      expect(shouldCreateStarterBudget(hasExistingBudgetPockets: false), true);
     });
 
-    test('skips starter budget when pockets already exist', () {
-      expect(
-        shouldCreateStarterBudget(
-          forceSync: false,
-          hasExistingBudgetPockets: true,
-        ),
-        false,
-      );
-    });
-
-    test('forces starter recreation while onboarding sync is incomplete', () {
-      expect(
-        shouldCreateStarterBudget(
-          forceSync: true,
-          hasExistingBudgetPockets: true,
-        ),
-        true,
-      );
-    });
+    // Owner decision 2026-12-16: Pockets carry into later months and can hold
+    // explicitly chosen expenses, so onboarding never replaces them, also
+    // while its own sync is incomplete.
+    test(
+      'keeps existing pockets, also while onboarding sync is incomplete',
+      () {
+        expect(
+          shouldCreateStarterBudget(hasExistingBudgetPockets: true),
+          false,
+        );
+      },
+    );
   });
 }

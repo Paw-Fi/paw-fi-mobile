@@ -13,8 +13,8 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/core/util/logger.dart';
 import 'package:moneko/core/utils/financial_period.dart';
-import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
@@ -56,6 +56,20 @@ const _kPostGrantRefreshTimeout = Duration(seconds: 8);
 const _kTrialGrantProgressUpdateInterval = Duration(milliseconds: 750);
 const _kTrialGrantProgressStart = 0.1;
 const _kTrialGrantProgressCap = 0.6;
+
+/// The primary button continues only once setup succeeded. A failure offers
+/// a retry, or the dashboard once the starter Pockets were given up on.
+String onboardingPreparingPrimaryActionLabel(
+  AppLocalizations l10n, {
+  required bool isDone,
+  required String? setupError,
+}) {
+  if (isDone) return l10n.continueAction;
+  if (setupError == 'budget_validation_failed') {
+    return l10n.onboardingPreparingCtaOpenDashboard;
+  }
+  return l10n.onboardingPreparingCtaTryAgain;
+}
 
 double onboardingSubscriptionPreparationVisualProgress(Duration elapsed) {
   final progress = _kTrialGrantProgressStart +
@@ -285,44 +299,6 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
       } catch (_) {
         return const _ExistingAccountState.safeFallback();
       }
-    }
-
-    Future<bool> hasExistingBudgetPockets({
-      required String userId,
-      required String periodMonth,
-      required String currency,
-      required String? householdId,
-    }) async {
-      final budgetQuery = supabase
-          .from('budgets')
-          .select('id')
-          .eq('period_month', periodMonth)
-          .eq('currency', currency);
-
-      final budgetRow = householdId == null
-          ? await budgetQuery
-              .eq('user_id', userId)
-              .isFilter('household_id', null)
-              .limit(1)
-              .maybeSingle()
-          : await budgetQuery
-              .eq('household_id', householdId)
-              .limit(1)
-              .maybeSingle();
-
-      final budgetId = budgetRow?['id'] as String?;
-      if (budgetId == null || budgetId.isEmpty) {
-        return false;
-      }
-
-      final envelopeRow = await supabase
-          .from('budget_envelopes')
-          .select('id')
-          .eq('budget_id', budgetId)
-          .limit(1)
-          .maybeSingle();
-
-      return envelopeRow != null;
     }
 
     Future<bool> hasCompleteBudgetSetup({
@@ -595,8 +571,20 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
         await prefs.setBool(paywallReturnTrialGrantedKey(userId), true);
         await prefs.setBool(trialWelcomePendingKey(userId), true);
         return true;
-      } on TimeoutException catch (error) {
-      } catch (error) {
+      } on TimeoutException catch (error, stackTrace) {
+        appLog(
+          'Onboarding trial activation timed out',
+          name: 'OnboardingPreparing',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      } catch (error, stackTrace) {
+        appLog(
+          'Onboarding trial activation failed',
+          name: 'OnboardingPreparing',
+          error: error,
+          stackTrace: stackTrace,
+        );
         final message = error.toString().toLowerCase();
         if (message.contains('already granted') ||
             message.contains('already has active subscription access')) {
@@ -839,12 +827,6 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
         final recommendation =
             BudgetRecommender.recommend(context, preparedDraft);
         expectedPocketCount = recommendation.pockets.length;
-        final builtinRecommendationCategories = recommendation.pockets
-            .expand((pocket) => pocket.suggestedCategories)
-            .where((category) =>
-                resolveBuiltinCategoryKey(context, category) != null)
-            .map((category) => category.trim().toLowerCase())
-            .toSet();
         if (recommendation.hasBlockingError) {
           setProgressState(
             progressValue: 0.85,
@@ -852,15 +834,12 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
             done: false,
           );
         }
-        if (preparedDraft.monthlyBudget > 0) {
+        if (preparedDraft.monthlyBudget > 0 && shouldApplyStarterSync) {
           final financialMonthStartDay =
               ref.read(financialMonthStartDayProvider);
           final monthStart = financialCycleStartForDate(
             DateTime.now(),
             startDay: financialMonthStartDay,
-          );
-          final periodMonth = formatFinancialPeriodDate(
-            DateTime(monthStart.year, monthStart.month, 1),
           );
 
           final personalParams = PocketsScopeParams(
@@ -869,61 +848,42 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
             financialMonthStartDay: financialMonthStartDay,
           );
           final selectedCurrency = preparedDraft.selectedCurrency.toUpperCase();
-          final hasPersonalBudgetPockets = await hasExistingBudgetPockets(
+          // Saves the whole plan in one revisioned write, and keeps a month
+          // that already has Pockets in this currency unchanged.
+          await OnboardingBudgetSyncService.createStarterBudget(
+            ref: ref,
+            scopeParams: personalParams,
             userId: user.uid,
-            periodMonth: periodMonth,
-            currency: selectedCurrency,
-            householdId: null,
+            selectedCurrency: selectedCurrency,
+            totalBudget: preparedDraft.monthlyBudget,
+            pockets: recommendation.pockets,
           );
           if (!context.mounted) return;
-          if (shouldApplyStarterSync &&
-              shouldCreateStarterBudget(
-                forceSync: !wasAlreadySynced,
-                hasExistingBudgetPockets: hasPersonalBudgetPockets,
-              )) {
+
+          if (createdHouseholdId != null && createdHouseholdId.isNotEmpty) {
+            final householdParams = PocketsScopeParams(
+              scope: PocketsScopeType.household,
+              householdId: createdHouseholdId,
+              periodMonth: monthStart,
+              financialMonthStartDay: financialMonthStartDay,
+            );
             await OnboardingBudgetSyncService.createStarterBudget(
               ref: ref,
-              scopeParams: personalParams,
+              scopeParams: householdParams,
               userId: user.uid,
               selectedCurrency: selectedCurrency,
               totalBudget: preparedDraft.monthlyBudget,
               pockets: recommendation.pockets,
-              builtinCategoryNames: builtinRecommendationCategories,
             );
-          }
-
-          if (createdHouseholdId != null && createdHouseholdId.isNotEmpty) {
-            final hasHouseholdBudgetPockets = await hasExistingBudgetPockets(
-              userId: user.uid,
-              periodMonth: periodMonth,
-              currency: selectedCurrency,
-              householdId: createdHouseholdId,
-            );
-            if (!context.mounted) return;
-            if (shouldApplyStarterSync &&
-                shouldCreateStarterBudget(
-                  forceSync: !wasAlreadySynced,
-                  hasExistingBudgetPockets: hasHouseholdBudgetPockets,
-                )) {
-              final householdParams = PocketsScopeParams(
-                scope: PocketsScopeType.household,
-                householdId: createdHouseholdId,
-                periodMonth: monthStart,
-                financialMonthStartDay: financialMonthStartDay,
-              );
-              await OnboardingBudgetSyncService.createStarterBudget(
-                ref: ref,
-                scopeParams: householdParams,
-                userId: user.uid,
-                selectedCurrency: selectedCurrency,
-                totalBudget: preparedDraft.monthlyBudget,
-                pockets: recommendation.pockets,
-                builtinCategoryNames: builtinRecommendationCategories,
-              );
-            }
           }
         }
-      } catch (error) {
+      } catch (error, stackTrace) {
+        appLog(
+          'Onboarding starter Pockets failed',
+          name: 'OnboardingPreparing',
+          error: error,
+          stackTrace: stackTrace,
+        );
         bool hasRequiredBudgets = false;
         try {
           hasRequiredBudgets = await hasRequiredStarterBudgets(
@@ -1123,7 +1083,13 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
                                     : 52,
                             child: PrimaryAdaptiveButton(
                               onPressed: () => unawaited(onPrimaryActionTap()),
-                              child: Text(context.l10n.continueAction),
+                              child: Text(
+                                onboardingPreparingPrimaryActionLabel(
+                                  context.l10n,
+                                  isDone: isDone.value,
+                                  setupError: setupError.value,
+                                ),
+                              ),
                             ),
                           ),
                         if (kDebugMode && isPrimaryActionEnabled)

@@ -4,7 +4,8 @@ import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.d
 import 'package:moneko/features/onboarding/domain/preauth_budget_amounts.dart';
 
 OnboardingPreauthDraft derivePreauthBudgetProfile(
-    OnboardingPreauthDraft draft) {
+  OnboardingPreauthDraft draft,
+) {
   final normalizedHousingType = _normalizedHousingType(draft);
   final householdProfile = _householdProfileFor(draft, normalizedHousingType);
   final wantsSharedSpace = draft.billSplitFrequency != 'none';
@@ -22,107 +23,85 @@ OnboardingPreauthDraft derivePreauthBudgetProfile(
     bufferPreference: bufferPreference,
     planAheadSelections: planAheadSelections,
     housingType: normalizedHousingType,
+    // Mobile asks how the user saves, not how much. The starter plan derives
+    // savings from the current monthly amount, so an amount an earlier
+    // version pre-filled must not pin them when the user adjusts the total.
+    savingsAmount: 0,
+    savingsPercent: 0,
   );
 
   final monthlyBudget = draft.monthlyBudget > 0
       ? draft.monthlyBudget
       : estimateStarterMonthlyBudget(nextDraft);
-  nextDraft = nextDraft.copyWith(monthlyBudget: monthlyBudget);
-
-  final defaultSavingsPercent = _defaultSavingsPercent(nextDraft);
-  if (nextDraft.savingsMode == 'amount' && nextDraft.savingsAmount <= 0) {
-    final savingsIncrement =
-        preauthBudgetRangeForCurrency(nextDraft.selectedCurrency).rounding;
-    nextDraft = nextDraft.copyWith(
-      savingsAmount: _roundToIncrement(
-        monthlyBudget * defaultSavingsPercent,
-        savingsIncrement,
-      ),
-    );
-  }
-  if (nextDraft.savingsMode == 'percent' && nextDraft.savingsPercent <= 0) {
-    nextDraft = nextDraft.copyWith(savingsPercent: defaultSavingsPercent);
-  }
-
-  return nextDraft;
+  return nextDraft.copyWith(monthlyBudget: monthlyBudget);
 }
 
 double estimateStarterMonthlyBudget(OnboardingPreauthDraft draft) {
   final currency = draft.selectedCurrency.trim().toUpperCase();
   final range = preauthBudgetRangeForCurrency(currency);
-  final baseline = range.baseline;
 
-  var multiplier = 1.0;
-  multiplier *= switch (_normalizedHousingType(draft)) {
-    'mortgage' => 1.1,
-    'rent' => 1.0,
-    'family_home' => 0.78,
-    'paid_off' => 0.84,
-    _ => switch (draft.livingSituation) {
-        'family' => 0.82,
-        'owning' => 0.94,
-        _ => 1.0,
-      },
-  };
-
-  multiplier *= switch (draft.billSplitFrequency) {
-    'often' => 0.95,
-    'sometimes' => 0.98,
-    'rarely' => 1.0,
-    _ => 1.02,
-  };
-
-  multiplier *= switch (draft.subscriptionsLevel) {
-    'many' => 1.05,
-    'few' => 1.02,
-    'none' => 0.98,
+  // The starting amount is take-home pay, so only answers that say
+  // something about income move it: people living with family or studying
+  // usually have less to plan with. Spending habits shape the Pockets.
+  var multiplier = switch (_normalizedHousingType(draft)) {
+    'mortgage' => 1.05,
+    'family_home' => 0.85,
+    'not_sure' => draft.livingSituation == 'family' ? 0.85 : 1.0,
     _ => 1.0,
   };
+  if (draft.lifestyleFocus == 'student') {
+    multiplier *= 0.6;
+  }
 
-  multiplier *= switch (draft.eatingOutFrequency) {
-    'often' => 1.08,
-    'sometimes' => 1.03,
-    'rarely' => 0.97,
-    _ => 1.0,
-  };
-
-  multiplier *= switch (draft.lifestyleFocus) {
-    'student' => 0.82,
-    'freelancer' => 1.06,
-    'commuter' => 1.05,
-    'foodies' => 1.09,
-    _ => 1.0,
-  };
-
-  multiplier *= switch (draft.primaryGoal) {
-    'debt' => 0.96,
-    'save' => 0.98,
-    'travel' => 1.04,
-    _ => 1.0,
-  };
-
-  final estimated = (baseline * multiplier).clamp(range.min, range.max);
+  final estimated = (range.baseline * multiplier).clamp(range.min, range.max);
 
   return roundBudgetForCurrency(estimated.toDouble(), currency);
 }
 
-double _defaultSavingsPercent(OnboardingPreauthDraft draft) {
-  var percent = switch (draft.primaryGoal) {
-    'debt' => 0.05,
+/// Share of the monthly amount a starter plan saves.
+///
+/// The goal sets the rate and "not sure yet" saves a quarter less.
+/// Freelancers keep at least 10% for irregular income and students at most
+/// 8%. Savings, debt, taxes and a travel fund together stay at or below 30%
+/// so everyday needs remain covered, and a debt goal always pays more into
+/// debt than into savings.
+double starterSavingsRate(OnboardingPreauthDraft draft) {
+  var rate = switch (draft.primaryGoal) {
+    'save' => 0.20,
     'travel' => 0.08,
-    'save' => 0.15,
+    'debt' => 0.05,
     _ => 0.10,
   };
-
+  if (draft.savingsMode == 'not_sure' && draft.primaryGoal != 'debt') {
+    rate *= 0.75;
+  }
   if (draft.lifestyleFocus == 'student') {
-    percent = math.min(percent, 0.08);
+    rate = math.min(rate, 0.08);
   }
   if (draft.lifestyleFocus == 'freelancer') {
-    percent = math.max(percent, 0.12);
+    rate = math.max(rate, 0.10);
   }
-
-  return percent;
+  final otherCommitments =
+      starterTaxRate(draft) +
+      starterDebtPaymentRate(draft) +
+      starterTravelFundRate(draft);
+  rate = math.min(rate, math.max(0.05, 0.30 - otherCommitments));
+  if (draft.primaryGoal == 'debt') {
+    rate = math.min(rate, starterDebtPaymentRate(draft));
+  }
+  return rate;
 }
+
+/// Freelancers pay their own income tax, so their plan reserves a share.
+double starterTaxRate(OnboardingPreauthDraft draft) =>
+    draft.lifestyleFocus == 'freelancer' ? 0.15 : 0;
+
+/// A debt goal pays beyond typical minimums.
+double starterDebtPaymentRate(OnboardingPreauthDraft draft) =>
+    draft.primaryGoal == 'debt' ? 0.12 : 0;
+
+double starterTravelFundRate(OnboardingPreauthDraft draft) =>
+    draft.primaryGoal == 'travel' ? 0.07 : 0;
 
 String _normalizedHousingType(OnboardingPreauthDraft draft) {
   return switch (draft.housingType) {
@@ -132,10 +111,10 @@ String _normalizedHousingType(OnboardingPreauthDraft draft) {
     'paid_off' => 'paid_off',
     'not_sure' => 'not_sure',
     _ => switch (draft.livingSituation) {
-        'owning' => 'mortgage',
-        'family' => 'family_home',
-        _ => 'rent',
-      },
+      'owning' => 'mortgage',
+      'family' => 'family_home',
+      _ => 'rent',
+    },
   };
 }
 
@@ -197,11 +176,4 @@ List<String> _planAheadSelectionsFor(OnboardingPreauthDraft draft) {
       ..add('income_gap');
   }
   return selections.toList(growable: false);
-}
-
-double _roundToIncrement(double amount, double increment) {
-  if (amount <= 0 || increment <= 0) {
-    return 0;
-  }
-  return (amount / increment).round() * increment;
 }

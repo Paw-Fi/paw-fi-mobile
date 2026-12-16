@@ -36,43 +36,40 @@ void main() {
       httpClient: MockClient((request) async {
         requests.add(request);
         const json = {'content-type': 'application/json'};
-        final table = request.url.pathSegments.last;
-        if (request.method == 'GET' && table == 'budgets') {
-          // The month already has a USD budget with Pockets, and no EUR one.
-          final currency = request.url.queryParameters['currency'];
+        final name = request.url.pathSegments.last;
+        final params = jsonDecode(request.body) as Map<String, dynamic>;
+        if (name == 'get_pockets_month_v4') {
+          // The month already has USD Pockets, and no EUR plan.
+          final isUsd = params['p_currency'] == 'USD';
           return http.Response(
-            jsonEncode(
-              currency == null || currency == 'eq.USD'
+            jsonEncode({
+              'server_revision': isUsd ? 7 : 0,
+              'budget': isUsd ? {'id': 'usd-budget'} : null,
+              'envelopes': isUsd
                   ? [
-                      {'id': 'usd-budget'},
+                      {'id': 'usd-pocket', 'currency': 'USD'},
                     ]
                   : [],
-            ),
+            }),
             200,
             headers: json,
             request: request,
           );
         }
-        if (request.method == 'GET') {
-          return http.Response('[]', 200, headers: json, request: request);
-        }
-        if (request.method == 'POST' && table == 'budgets') {
+        if (name == 'save_pockets_month_v1') {
           return http.Response(
-            '{"id":"eur-budget"}',
-            201,
+            jsonEncode({
+              'success': true,
+              'revision': 1,
+              'budgetId': 'eur-budget',
+              'canonicalPocketIds': {'optimistic-onboarding-0': 'eur-pocket'},
+            }),
+            200,
             headers: json,
             request: request,
           );
         }
-        if (request.method == 'POST' && table == 'budget_envelopes') {
-          return http.Response(
-            '{"id":"eur-envelope"}',
-            201,
-            headers: json,
-            request: request,
-          );
-        }
-        return http.Response('', 201, request: request);
+        throw StateError('Unexpected ${request.method} ${request.url}');
       }),
     );
   });
@@ -95,7 +92,7 @@ void main() {
       ),
     );
 
-    await tester.runAsync(
+    final outcome = await tester.runAsync(
       () => OnboardingBudgetSyncService.createStarterBudget(
         ref: widgetRef,
         scopeParams: PocketsScopeParams(
@@ -103,7 +100,7 @@ void main() {
           periodMonth: DateTime(2026, 12, 1),
         ),
         userId: 'user-1',
-        selectedCurrency: 'EUR',
+        selectedCurrency: 'eur',
         totalBudget: 1000,
         pockets: [
           PocketTemplate(
@@ -113,29 +110,20 @@ void main() {
             suggestedCategories: const ['groceries'],
           ),
         ],
-        builtinCategoryNames: const {'groceries'},
       ),
     );
 
-    final budgetLookups = requests.where(
-      (request) =>
-          request.method == 'GET' && request.url.pathSegments.last == 'budgets',
-    );
-    expect(
-      budgetLookups.map((request) => request.url.queryParameters['currency']),
-      everyElement('eq.EUR'),
-    );
-    // The USD budget is neither rewritten nor emptied; a EUR budget is
-    // created beside it.
-    expect(
-      requests.where((request) => request.url.query.contains('usd-budget')),
-      isEmpty,
-    );
-    final created = requests.singleWhere(
-      (request) =>
-          request.method == 'POST' &&
-          request.url.pathSegments.last == 'budgets',
-    );
-    expect(jsonDecode(created.body)['currency'], 'EUR');
+    expect(outcome, StarterBudgetOutcome.created);
+    // Only the EUR month is read and saved; the USD budget and its Pockets
+    // are never part of a request.
+    final params = [
+      for (final request in requests)
+        jsonDecode(request.body) as Map<String, dynamic>,
+    ];
+    expect(params.map((p) => p['p_currency']), everyElement('EUR'));
+    expect(requests.where((r) => r.body.contains('usd-')), isEmpty);
+    final snapshot = params.last['p_snapshot'] as Map<String, dynamic>;
+    expect(snapshot['budgetId'], isNull);
+    expect(snapshot['pockets'], [containsPair('currency', 'EUR')]);
   });
 }

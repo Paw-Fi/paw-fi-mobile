@@ -4047,5 +4047,8 @@
   "transferRateUnavailable": "请输入汇率，或同时输入转出和到账金额。",
   "transferStaleRate": "当前使用已保存的预估汇率，请核对实际汇率。",
   "transferFeeExplanation": "手续费将从转出钱包扣除，并计入支出。",
-  "transferRateAsOf": "截至 {date} 的参考汇率"
+  "transferRateAsOf": "截至 {date} 的参考汇率",
+  "spaceAccessSaveHeldMessage": "尚未保存：你已不再是此空间的成员。",
+  "spaceAccessSaveReviewMessage": "你已不再是这笔支出原本所属空间的成员，因此未能保存到该空间。你可以将其保存到个人空间，或放弃这笔记录。",
+  "spaceAccessSaveToPersonal": "保存到个人空间"
 }

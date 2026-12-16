@@ -26,7 +26,9 @@ void main() {
     expect(derived.onboardingFocus, 'keep_shared_expenses');
     expect(derived.bufferPreference, 'extra');
     expect(derived.transportMode, 'mixed');
-    expect(derived.savingsPercent, greaterThan(0));
+    // Savings are not stored: the starter plan derives them from the
+    // current monthly amount.
+    expect(derived.savingsPercent, 0);
     expect(derived.planAheadSelections, contains('travel'));
     expect(derived.planAheadSelections, contains('taxes'));
   });

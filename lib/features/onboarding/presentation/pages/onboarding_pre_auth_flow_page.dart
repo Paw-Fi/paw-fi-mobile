@@ -714,6 +714,8 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
                           onPressed: _canContinuePreAuth(
                             currentPage: currentPage.value,
                             draft: draftState.value,
+                            hasBlockingRecommendation:
+                                hasBlockingRecommendation,
                           )
                               ? () => unawaited(next())
                               : null,
@@ -755,9 +757,14 @@ const _kPostQuestionStartStep = _kStepCalculating;
 bool _canContinuePreAuth({
   required int currentPage,
   required OnboardingPreauthDraft draft,
+  required bool hasBlockingRecommendation,
 }) {
   if (currentPage == _kStepCurrency) {
     return draft.selectedCurrency.trim().isNotEmpty;
+  }
+  // The starter plan's message asks for a higher total before continuing.
+  if (currentPage == _kStepStarter) {
+    return !hasBlockingRecommendation;
   }
   return true;
 }
@@ -2226,7 +2233,8 @@ _PreauthBudgetSliderConfig _preauthBudgetSliderConfig({
   final observedMax = values
       .where((value) => value.isFinite && value > 0)
       .fold<double>(0, math.max);
-  final candidateMax = math.max(range.baseline, observedMax).toDouble();
+  // The starting amount sits below the average, so leave room above it.
+  final candidateMax = math.max(range.baseline * 2.5, observedMax).toDouble();
   final max = _roundUpToChunk(
     candidateMax.clamp(range.min, range.max).toDouble(),
     range.rounding,

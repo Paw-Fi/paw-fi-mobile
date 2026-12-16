@@ -4051,5 +4051,8 @@
   "transferRateUnavailable": "Saisissez un taux de change ou les deux montants.",
   "transferStaleRate": "Estimation enregistrée. Vérifiez le taux de change qui vous a été appliqué.",
   "transferFeeExplanation": "Les frais sont prélevés sur le portefeuille d'origine et comptabilisés comme une dépense.",
-  "transferRateAsOf": "Taux de change suggéré au {date}"
+  "transferRateAsOf": "Taux de change suggéré au {date}",
+  "spaceAccessSaveHeldMessage": "Pas encore enregistré : vous ne faites plus partie de cet espace.",
+  "spaceAccessSaveReviewMessage": "Vous ne faites plus partie de l'espace auquel cette dépense était destinée. Elle n'y a donc pas été enregistrée. Enregistrez-la dans votre espace personnel ou abandonnez-la.",
+  "spaceAccessSaveToPersonal": "Enregistrer dans l'espace personnel"
 }

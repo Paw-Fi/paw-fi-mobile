@@ -4051,5 +4051,8 @@
   "transferRateUnavailable": "為替レート、または送金額と受取額の両方を入力してください。",
   "transferStaleRate": "保存されている参考レートです。実際に適用されたレートを確認してください。",
   "transferFeeExplanation": "手数料は送金元のウォレットから差し引かれ、支出として集計されます。",
-  "transferRateAsOf": "{date}時点の参考レート"
+  "transferRateAsOf": "{date}時点の参考レート",
+  "spaceAccessSaveHeldMessage": "まだ保存されていません。このスペースのメンバーではなくなっています。",
+  "spaceAccessSaveReviewMessage": "この支出の保存先だったスペースのメンバーではなくなったため、保存されていません。個人用スペースに保存するか、破棄してください。",
+  "spaceAccessSaveToPersonal": "個人用スペースに保存"
 }

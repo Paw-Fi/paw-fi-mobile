@@ -29,7 +29,6 @@ import 'package:moneko/features/subscription/presentation/providers/subscription
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
-import 'package:moneko/shared/widgets/messaging_app_logo.dart';
 import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
@@ -1506,32 +1505,13 @@ class _SubscriptionStep extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          _SubscriptionBenefitTile(
-            leading: Icon(
-              Icons.family_restroom_rounded,
-              color: colorScheme.primary,
-              size: 21,
-            ),
-            label: context.l10n.paywallBenefit0,
-          ),
+          _SubscriptionBenefitTile(label: context.l10n.paywallBenefit0),
           const SizedBox(height: 10),
           _SubscriptionBenefitTile(
-            leading: MessagingAppLogo(
-              type: MessagingAppLogoType.whatsapp,
-              color: colorScheme.primary,
-              size: 21,
-            ),
             label: context.l10n.plusLockedMessagingAppCapture,
           ),
           const SizedBox(height: 10),
-          _SubscriptionBenefitTile(
-            leading: Icon(
-              Icons.account_balance_wallet_rounded,
-              color: colorScheme.primary,
-              size: 21,
-            ),
-            label: autoCaptureLabel,
-          ),
+          _SubscriptionBenefitTile(label: autoCaptureLabel),
         ],
       ),
     );
@@ -1539,9 +1519,8 @@ class _SubscriptionStep extends StatelessWidget {
 }
 
 class _SubscriptionBenefitTile extends StatelessWidget {
-  const _SubscriptionBenefitTile({required this.leading, required this.label});
+  const _SubscriptionBenefitTile({required this.label});
 
-  final Widget leading;
   final String label;
 
   @override
@@ -1557,7 +1536,11 @@ class _SubscriptionBenefitTile extends StatelessWidget {
       ),
       child: Row(
         children: [
-          leading,
+          Icon(
+            Icons.check_circle_rounded,
+            color: colorScheme.primary,
+            size: 20,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -1567,11 +1550,6 @@ class _SubscriptionBenefitTile extends StatelessWidget {
                 color: colorScheme.foreground,
               ),
             ),
-          ),
-          Icon(
-            Icons.check_circle_rounded,
-            color: colorScheme.primary,
-            size: 20,
           ),
         ],
       ),

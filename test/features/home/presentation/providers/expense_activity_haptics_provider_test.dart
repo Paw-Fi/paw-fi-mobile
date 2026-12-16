@@ -13,6 +13,9 @@ ExpenseActivity _row(ExpenseActivityStatus status) => (
   saved: status == ExpenseActivityStatus.added ? 1 : 0,
   amount: null,
   currency: null,
+  transactionId: null,
+  transactionIsRecurring: false,
+  transactionVisual: null,
   showConfirmation: status == ExpenseActivityStatus.added,
 );
 

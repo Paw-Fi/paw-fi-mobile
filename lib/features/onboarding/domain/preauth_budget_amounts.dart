@@ -27,19 +27,22 @@ final manualPreauthBudgetInputPattern = RegExp(
 
 PreauthBudgetRange preauthBudgetRangeForCurrency(String currencyCode) {
   final normalized = currencyCode.trim().toUpperCase();
-  final baseline = _currencyBaselines[normalized] ?? 10000;
-  final rounding = _currencyRounding[normalized] ?? _niceNumber(baseline / 10);
-  final min =
-      _currencyMinimums[normalized] ?? math.max(rounding, baseline * 0.1);
-  final max = _currencyMaximums[normalized] ?? baseline * 3;
+  final baseline = _currencyBaselines[normalized] ?? _unknownCurrencyBaseline;
+  final rounding = _niceNumber(baseline / 100);
+  final min = math.max(rounding, (baseline * 0.1 / rounding).ceil() * rounding);
 
   return PreauthBudgetRange(
     baseline: baseline,
     min: min,
-    max: max,
+    max: baseline * 3,
     rounding: rounding,
   );
 }
+
+/// Friendly step for starter Pocket amounts: a tenth of the currency's
+/// budget rounding (USD 5, JPY 500, IDR 5,000).
+double preauthPocketStepForCurrency(String currencyCode) =>
+    preauthBudgetRangeForCurrency(currencyCode).rounding / 10;
 
 double roundBudgetForCurrency(double amount, String currencyCode) {
   final range = preauthBudgetRangeForCurrency(currencyCode);
@@ -84,118 +87,90 @@ double _niceNumber(double rawStep) {
   return math.max(1, niceFraction * magnitude);
 }
 
+/// Starting monthly amount per supported currency: slightly below (about
+/// 90% of) the average monthly take-home pay where the currency is used.
+/// Sources: national statistics, Eurostat and ILOSTAT averages as compiled
+/// by Wageberg (2026), with series older than 2024 brought up to current
+/// wage levels; currencies without a published series use approximate
+/// national figures. Users adjust the amount before anything is saved.
+/// Keep in sync with moneko-desktop preauth-onboarding.ts.
 const Map<String, double> _currencyBaselines = {
-  'USD': 10000,
-  'EUR': 10000,
-  'GBP': 10000,
-  'CHF': 10000,
-  'SGD': 12000,
-  'AUD': 10000,
-  'CAD': 10000,
-  'NZD': 10000,
-  'HKD': 60000,
-  'MOP': 60000,
-  'CNY': 20000,
-  'COP': 40000000,
-  'JPY': 300000,
-  'KRW': 6000000,
-  'MYR': 10000,
-  'INR': 100000,
-  'IQD': 15000000,
-  'IDR': 15000000,
-  'THB': 70000,
-  'PHP': 70000,
-  'VND': 25000000,
-  'PYG': 20000000,
-  'BRL': 12000,
-  'MXN': 30000,
-  'ZAR': 25000,
-  'TRY': 70000,
-  'NGN': 2000000,
-  'PKR': 300000,
-  'EGP': 70000,
-  'ETB': 1250000,
-  'GHS': 40000,
-  'KES': 120000,
-  'UAH': 250000,
-  'RUB': 150000,
-  'RSD': 120000,
-  'HUF': 300000,
-  'CZK': 60000,
-  'PLN': 12000,
-  'NOK': 50000,
-  'SEK': 40000,
-  'DKK': 40000,
-  'AED': 35000,
-  'AMD': 3500000,
-  'SAR': 12000,
-  'GTQ': 12000,
-  'CLP': 900000,
-  'DOP': 150000,
-  'LKR': 300000,
-  'MDL': 200000,
-  'JMD': 1500000,
-  'MWK': 20000000,
-  'MUR': 500000,
-  'XOF': 6000000,
+  'AED': 11500,
+  'AMD': 210000,
+  'ARS': 1100000,
+  'AUD': 4750,
+  'BDT': 14500,
+  'BOB': 2500,
+  'BRL': 2800,
+  'BZD': 1600,
+  'CAD': 4000,
+  'CHF': 4700,
+  'CLP': 710000,
+  'CNY': 4300,
+  'COP': 1650000,
+  'CRC': 490000,
+  'CZK': 32500,
+  'DKK': 21500,
+  'DOP': 25500,
+  'DZD': 40000,
+  'EGP': 9000,
+  'ETB': 9000,
+  'EUR': 2000,
+  'GBP': 2350,
+  'GHS': 1900,
+  'GTQ': 3100,
+  'HKD': 18000,
+  'HNL': 9400,
+  'HUF': 360000,
+  'IDR': 2700000,
+  'ILS': 9900,
+  'INR': 18000,
+  'IQD': 800000,
+  'JMD': 90000,
+  'JOD': 450,
+  'JPY': 220000,
+  'KES': 50000,
+  'KRW': 3350000,
+  'KZT': 305000,
+  'LKR': 40500,
+  'MAD': 3700,
+  'MDL': 12500,
+  'MMK': 360000,
+  'MOP': 16500,
+  'MUR': 28000,
+  'MVR': 13500,
+  'MWK': 135000,
+  'MXN': 9400,
+  'MYR': 3000,
+  'NGN': 100000,
+  'NOK': 38500,
+  'NPR': 27000,
+  'NZD': 4600,
+  'OMR': 580,
+  'PEN': 1550,
+  'PHP': 16000,
+  'PKR': 40000,
+  'PLN': 5700,
+  'PYG': 2800000,
+  'RON': 4750,
+  'RSD': 90000,
+  'RUB': 72000,
+  'SAR': 6300,
+  'SEK': 28000,
+  'SGD': 4000,
+  'SYP': 900000,
+  'THB': 14500,
+  'TRY': 37000,
+  'TWD': 41000,
+  'UAH': 18000,
+  'USD': 4650,
+  'UYU': 34500,
+  'VND': 6900000,
+  'XAF': 90000,
+  'XOF': 100000,
+  'ZAR': 20000,
+  'ZMW': 3800,
 };
 
-const Map<String, double> _currencyMinimums = {'JPY': 50000};
-
-const Map<String, double> _currencyMaximums = {};
-
-const Map<String, double> _currencyRounding = {
-  'USD': 50,
-  'EUR': 50,
-  'GBP': 50,
-  'CHF': 50,
-  'SGD': 50,
-  'AUD': 50,
-  'CAD': 50,
-  'NZD': 50,
-  'HKD': 500,
-  'MOP': 500,
-  'CNY': 100,
-  'COP': 50000,
-  'JPY': 5000,
-  'KRW': 50000,
-  'MYR': 50,
-  'INR': 1000,
-  'IQD': 500000,
-  'IDR': 500000,
-  'THB': 500,
-  'PHP': 500,
-  'VND': 500000,
-  'PYG': 500000,
-  'BRL': 100,
-  'MXN': 500,
-  'ZAR': 500,
-  'TRY': 1000,
-  'NGN': 50000,
-  'PKR': 5000,
-  'EGP': 1000,
-  'ETB': 1000,
-  'GHS': 500,
-  'KES': 5000,
-  'UAH': 10000,
-  'RUB': 5000,
-  'RSD': 5000,
-  'HUF': 10000,
-  'CZK': 1000,
-  'PLN': 100,
-  'NOK': 1000,
-  'SEK': 1000,
-  'DKK': 1000,
-  'AED': 500,
-  'AMD': 50000,
-  'SAR': 100,
-  'GTQ': 100,
-  'CLP': 50000,
-  'DOP': 5000,
-  'LKR': 10000,
-  'MDL': 10000,
-  'JMD': 50000,
-  'MWK': 500000,
-  'MUR': 50000,
-  'XOF': 5000,
-};
+/// Only reached for a code outside the supported currency list.
+const double _unknownCurrencyBaseline = 10000;

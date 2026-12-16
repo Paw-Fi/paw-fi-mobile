@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/onboarding/domain/onboarding_budget_sync_service.dart';
+import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,9 +25,27 @@ class _Analytics extends AnalyticsNotifier {
 typedef _Handler = http.Response Function(http.Request request);
 
 const _json = {'content-type': 'application/json'};
+const _readRpc = 'get_pockets_month_v4';
+const _saveRpc = 'save_pockets_month_v1';
 
 http.Response _ok(http.Request request, Object body, {int status = 200}) =>
     http.Response(jsonEncode(body), status, headers: _json, request: request);
+
+Map<String, dynamic> _month({
+  required int revision,
+  String? budgetId,
+  List<Map<String, dynamic>> envelopes = const [],
+}) => {
+  'server_revision': revision,
+  'budget': budgetId == null ? null : {'id': budgetId},
+  'envelopes': envelopes,
+};
+
+const _conflict = {
+  'success': false,
+  'code': 'REVISION_CONFLICT',
+  'currentRevision': 99,
+};
 
 void main() {
   final requests = <http.Request>[];
@@ -51,47 +70,74 @@ void main() {
 
   setUp(requests.clear);
 
-  Iterable<http.Request> requestsFor(String method, String table) =>
-      requests.where(
-        (request) =>
-            request.method == method && request.url.pathSegments.last == table,
-      );
+  List<Map<String, dynamic>> rpcCalls(String name) => [
+    for (final request in requests)
+      if (request.url.pathSegments.last == name)
+        jsonDecode(request.body) as Map<String, dynamic>,
+  ];
 
-  /// Answers inserts with generated ids and everything else with [rows].
+  /// Requests that write a table directly instead of through an RPC.
+  Iterable<http.Request> tableWrites() => requests.where(
+    (request) =>
+        request.method != 'GET' && !request.url.pathSegments.contains('rpc'),
+  );
+
+  /// Answers the month read with [reads] in order (the last one repeats) and
+  /// the month save with [saves] in order. A save of `null` succeeds.
   _Handler backend({
-    required List<Map<String, dynamic>> Function(int lookup) budgets,
-    List<Map<String, dynamic>> envelopes = const [],
-    http.Response Function(http.Request request)? budgetInsert,
+    required List<Map<String, dynamic>> reads,
+    List<Object?> saves = const [null],
   }) {
-    var budgetLookups = 0;
-    var envelopeInserts = 0;
+    var readCount = 0;
+    var saveCount = 0;
     return (request) {
-      final table = request.url.pathSegments.last;
-      if (request.method == 'GET' && table == 'budgets') {
-        return _ok(request, budgets(budgetLookups++));
+      final name = request.url.pathSegments.last;
+      if (name == _readRpc) {
+        final index = readCount < reads.length ? readCount : reads.length - 1;
+        readCount++;
+        return _ok(request, reads[index]);
       }
-      if (request.method == 'GET' && table == 'budget_envelopes') {
-        return _ok(request, envelopes);
+      if (name == _saveRpc) {
+        final index = saveCount < saves.length ? saveCount : saves.length - 1;
+        saveCount++;
+        final answer = saves[index];
+        if (answer is http.Response Function(http.Request)) {
+          return answer(request);
+        }
+        if (answer != null) return _ok(request, answer);
+        final params = jsonDecode(request.body) as Map<String, dynamic>;
+        final pockets = (params['p_snapshot']['pockets'] as List)
+            .cast<Map<String, dynamic>>();
+        return _ok(request, {
+          'success': true,
+          'revision': (params['p_expected_revision'] as int) + 1,
+          'budgetId': params['p_snapshot']['budgetId'] ?? 'new-budget',
+          'canonicalPocketIds': {
+            for (final (index, pocket) in pockets.indexed)
+              pocket['id']: 'pocket-$index',
+          },
+        });
       }
-      if (request.method == 'POST' && table == 'budgets') {
-        return budgetInsert?.call(request) ??
-            _ok(request, {'id': 'new-budget'}, status: 201);
+      if (name == 'user_transaction_categories') {
+        return http.Response('', 201, request: request);
       }
-      if (request.method == 'POST' && table == 'budget_envelopes') {
-        envelopeInserts++;
-        return _ok(request, {'id': 'envelope-$envelopeInserts'}, status: 201);
-      }
-      return http.Response('', 204, request: request);
+      throw StateError('Unexpected ${request.method} ${request.url}');
     };
   }
 
-  Future<({ProviderContainer container, List<String> refreshed, Object? error})>
+  Future<
+    ({
+      ProviderContainer container,
+      List<String> refreshed,
+      StarterBudgetOutcome? outcome,
+      Object? error,
+    })
+  >
   run(
     WidgetTester tester, {
     required PocketsScopeParams scopeParams,
     double totalBudget = 1000,
     List<PocketTemplate>? pockets,
-    Set<String> builtinCategoryNames = const {'groceries'},
     String currency = 'EUR',
   }) async {
     final refreshed = <String>[];
@@ -116,9 +162,10 @@ void main() {
       tester.element(find.byType(SizedBox)),
     );
 
+    StarterBudgetOutcome? outcome;
     final error = await tester.runAsync(() async {
       try {
-        await OnboardingBudgetSyncService.createStarterBudget(
+        outcome = await OnboardingBudgetSyncService.createStarterBudget(
           ref: widgetRef,
           scopeParams: scopeParams,
           userId: 'user-1',
@@ -134,29 +181,25 @@ void main() {
                   suggestedCategories: const ['Groceries'],
                 ),
               ],
-          builtinCategoryNames: builtinCategoryNames,
         );
         return null;
       } catch (error) {
         return error;
       }
     });
-    return (container: container, refreshed: refreshed, error: error);
+    return (
+      container: container,
+      refreshed: refreshed,
+      outcome: outcome,
+      error: error,
+    );
   }
 
   testWidgets(
-    'household budget replaces prior Pockets and splits cents by weight',
+    'household starter plan is one revisioned save with exact cents and '
+    'category keys',
     (tester) async {
-      handler = backend(
-        budgets: (_) => [
-          {'id': 'space-budget'},
-        ],
-        envelopes: [
-          {'id': 'old-1'},
-          {'id': 'old-2'},
-          {'id': null},
-        ],
-      );
+      handler = backend(reads: [_month(revision: 4, budgetId: 'space-budget')]);
 
       final result = await run(
         tester,
@@ -177,81 +220,86 @@ void main() {
           ),
           PocketTemplate(name: 'Fun', weight: 0.4, iconName: 'celebration'),
         ],
-        builtinCategoryNames: const {'groceries', 'rent'},
       );
 
-      // The Space budget is looked up by household, not by member.
-      final lookup = requestsFor('GET', 'budgets').single.url.queryParameters;
-      expect(lookup['household_id'], 'eq.space-1');
-      expect(lookup.containsKey('user_id'), isFalse);
-      expect(lookup['currency'], 'eq.EUR');
-      // A cycle starting on Nov 25 belongs to the November budget month.
-      expect(lookup['period_month'], 'eq.2026-11-01');
+      expect(result.error, isNull);
+      expect(result.outcome, StarterBudgetOutcome.created);
 
-      final update = requestsFor('PATCH', 'budgets').single;
-      expect(update.url.queryParameters['id'], 'eq.space-budget');
-      final budget = jsonDecode(update.body) as Map<String, dynamic>;
-      expect(budget['total_budget_cents'], 150050);
-      expect(budget['household_id'], 'space-1');
-      expect(budget['period_month'], '2026-11-01');
-      expect(requestsFor('POST', 'budgets'), isEmpty);
+      // The Space month is read by household; a cycle starting on Nov 25
+      // belongs to the November budget month.
+      final read = rpcCalls(_readRpc).single;
+      expect(read['p_scope'], 'household');
+      expect(read['p_household_id'], 'space-1');
+      expect(read['p_budget_month'], '2026-11-01');
+      expect(read['p_currency'], 'EUR');
+      expect(read['p_allow_currency_fallback'], false);
 
-      // Only real envelope ids are removed, children before parents.
-      final deletes = requests.where((r) => r.method == 'DELETE').toList();
-      expect(deletes.map((r) => r.url.pathSegments.last), [
-        'envelope_category_links',
-        'envelope_allocations',
-        'budget_envelopes',
+      final save = rpcCalls(_saveRpc).single;
+      expect(save['p_scope'], 'household');
+      expect(save['p_household_id'], 'space-1');
+      expect(save['p_period_month'], '2026-11-01');
+      expect(save['p_currency'], 'EUR');
+      expect(save['p_expected_revision'], 4);
+      expect(
+        save['p_mutation_id'],
+        'onboarding-starter:user-1:household:space-1:EUR:2026-11-01:4',
+      );
+      final snapshot = save['p_snapshot'] as Map<String, dynamic>;
+      expect(snapshot['budgetId'], 'space-budget');
+      expect(snapshot['totalBudgetCents'], 150050);
+      expect(snapshot['replaceMissingPockets'], false);
+      expect(snapshot['deletedPocketIds'], isEmpty);
+      final pockets = (snapshot['pockets'] as List).cast<Map>();
+      expect(pockets.map((p) => p['budgetAmountCents']), [90030, 60020]);
+      expect(pockets.map((p) => p['color']), ['#336699', null]);
+      expect(pockets.map((p) => p['currency']), everyElement('EUR'));
+      expect(pockets.map((p) => p['categories']), [
+        ['groceries', 'rent'],
+        isEmpty,
       ]);
-      expect(
-        deletes[0].url.queryParameters['envelope_id'],
-        'in.("old-1","old-2")',
-      );
-      expect(
-        deletes[1].url.queryParameters['envelope_id'],
-        'in.("old-1","old-2")',
-      );
-      expect(deletes[2].url.queryParameters['budget_id'], 'eq.space-budget');
 
-      final envelopes = requestsFor(
-        'POST',
-        'budget_envelopes',
-      ).map((r) => jsonDecode(r.body) as Map<String, dynamic>).toList();
-      expect(envelopes.map((e) => e['budget_amount_cents']), [90030, 60020]);
-      expect(envelopes.map((e) => e['color']), ['#336699', null]);
-      expect(envelopes.every((e) => e['household_id'] == 'space-1'), isTrue);
-      expect(envelopes.every((e) => e['currency'] == 'EUR'), isTrue);
-
-      final allocations = requestsFor('POST', 'envelope_allocations').toList();
-      expect(allocations, hasLength(2));
-      expect(
-        allocations.first.url.queryParameters['on_conflict'],
-        'envelope_id,period_month',
-      );
-      final allocation = jsonDecode(allocations.first.body);
-      expect(allocation['envelope_id'], 'envelope-1');
-      expect(allocation['amount_cents'], 90030);
-      expect(allocation['period_month'], '2026-11-01');
-
-      final links =
-          jsonDecode(requestsFor('POST', 'envelope_category_links').single.body)
-              as List;
-      expect(links, [
-        {'envelope_id': 'envelope-1', 'category': 'groceries'},
-        {'envelope_id': 'envelope-1', 'category': 'rent'},
-      ]);
-      // Built-in categories never create custom category rows.
-      expect(requestsFor('POST', 'user_transaction_categories'), isEmpty);
+      // Nothing is written outside the atomic save; built-in categories
+      // never create custom category rows.
+      expect(tableWrites(), isEmpty);
 
       expect(result.refreshed, ['user-1']);
       expect(result.container.read(widgetSyncVersionProvider), 1);
+      expect(result.container.read(pocketsRefreshSignalProvider), 1);
     },
   );
+
+  testWidgets('existing Pockets are kept, never replaced', (tester) async {
+    handler = backend(
+      reads: [
+        _month(
+          revision: 9,
+          budgetId: 'budget-1',
+          envelopes: [
+            {'id': 'old-1', 'currency': 'EUR'},
+          ],
+        ),
+      ],
+    );
+
+    final result = await run(
+      tester,
+      scopeParams: PocketsScopeParams(
+        scope: PocketsScopeType.personal,
+        periodMonth: DateTime(2026, 12, 1),
+      ),
+    );
+
+    expect(result.error, isNull);
+    expect(result.outcome, StarterBudgetOutcome.keptExisting);
+    expect(rpcCalls(_saveRpc), isEmpty);
+    expect(tableWrites(), isEmpty);
+    expect(result.refreshed, isEmpty);
+  });
 
   testWidgets('custom categories are upserted with the pocket icon key', (
     tester,
   ) async {
-    handler = backend(budgets: (_) => const []);
+    handler = backend(reads: [_month(revision: 0)]);
     const icons = {
       'house': 'apartment',
       'bolt': 'bolt',
@@ -293,22 +341,19 @@ void main() {
     );
 
     expect(result.error, isNull);
-    final lookup = requestsFor('GET', 'budgets').single.url.queryParameters;
-    expect(lookup['user_id'], 'eq.user-1');
-    expect(lookup['household_id'], 'is.null');
-    expect(lookup['period_month'], 'eq.2026-03-01');
+    final read = rpcCalls(_readRpc).single;
+    expect(read['p_scope'], 'personal');
+    expect(read['p_household_id'], isNull);
+    expect(read['p_budget_month'], '2026-03-01');
 
-    final created =
-        jsonDecode(requestsFor('POST', 'budgets').single.body)
-            as Map<String, dynamic>;
-    expect(created['household_id'], isNull);
-    expect(created['total_budget_cents'], 100000);
-
-    final upsert = requestsFor('POST', 'user_transaction_categories').single;
+    final upsert = tableWrites().single;
+    expect(upsert.url.pathSegments.last, 'user_transaction_categories');
     expect(
       upsert.url.queryParameters['on_conflict'],
       'user_id,name,transaction_type',
     );
+    // An existing custom category keeps the user's colour and icon.
+    expect(upsert.headers['Prefer'], contains('resolution=ignore-duplicates'));
     final categories = (jsonDecode(upsert.body) as List)
         .cast<Map<String, dynamic>>()
         .toList();
@@ -321,65 +366,95 @@ void main() {
     expect(categories.every((c) => c['user_id'] == 'user-1'), isTrue);
     expect(categories.first['color_argb'], 0xFF102030);
     expect(categories[1]['color_argb'], isNull);
+    // Custom categories exist before a Pocket links them.
+    expect(
+      requests.indexOf(upsert),
+      lessThan(requests.indexWhere((r) => r.url.pathSegments.last == _saveRpc)),
+    );
 
-    // Every pocket links its custom category and the built-in one.
-    final links =
-        jsonDecode(requestsFor('POST', 'envelope_category_links').single.body)
-            as List;
-    expect(links, hasLength(icons.length * 2));
-    // A new budget has no previous Pockets to delete.
-    expect(requests.where((r) => r.method == 'DELETE'), isEmpty);
+    // Each Pocket links its custom category; a built-in category belongs to
+    // one Pocket only.
+    final snapshot = rpcCalls(_saveRpc).single['p_snapshot'] as Map;
+    expect(snapshot['budgetId'], isNull);
+    expect(snapshot['totalBudgetCents'], 100000);
+    final pockets = (snapshot['pockets'] as List).cast<Map>();
+    expect(pockets.first['categories'], ['category 0', 'groceries']);
+    expect(pockets.skip(1).map((p) => p['categories']), [
+      for (var index = 1; index < icons.length; index++) ['category $index'],
+    ]);
+    expect(
+      pockets.fold<int>(0, (sum, p) => sum + (p['budgetAmountCents'] as int)),
+      100000,
+    );
   });
 
-  testWidgets('a concurrent budget insert is resolved by updating the winner', (
+  testWidgets('Pockets created meanwhile by another session are kept', (
     tester,
   ) async {
     handler = backend(
-      budgets: (lookup) => lookup == 0
-          ? const []
-          : [
-              {'id': 'raced-budget'},
-            ],
-      budgetInsert: (request) => _ok(request, {
-        'code': '23505',
-        'message': 'duplicate key value',
-      }, status: 409),
+      reads: [
+        _month(revision: 2),
+        _month(
+          revision: 3,
+          budgetId: 'raced-budget',
+          envelopes: [
+            {'id': 'raced-pocket', 'currency': 'EUR'},
+          ],
+        ),
+      ],
+      saves: [_conflict],
     );
 
     final result = await run(
       tester,
       scopeParams: PocketsScopeParams(
-        scope: PocketsScopeType.portfolio,
-        householdId: 'portfolio-1',
-        periodMonth: DateTime(2026, 6, 15),
+        scope: PocketsScopeType.personal,
+        periodMonth: DateTime(2026, 6, 1),
       ),
     );
 
     expect(result.error, isNull);
-    expect(requestsFor('GET', 'budgets'), hasLength(2));
-    expect(
-      requestsFor('GET', 'budgets').last.url.queryParameters['household_id'],
-      'eq.portfolio-1',
-    );
-    final update = requestsFor('PATCH', 'budgets').single;
-    expect(update.url.queryParameters['id'], 'eq.raced-budget');
-    expect(
-      jsonDecode(
-        requestsFor('POST', 'budget_envelopes').single.body,
-      )['budget_id'],
-      'raced-budget',
-    );
+    expect(result.outcome, StarterBudgetOutcome.keptExisting);
+    expect(rpcCalls(_readRpc), hasLength(2));
+    expect(rpcCalls(_saveRpc), hasLength(1));
+    expect(result.refreshed, isEmpty);
   });
 
-  testWidgets('a conflict whose winner cannot be found is not swallowed', (
-    tester,
-  ) async {
+  testWidgets(
+    'a concurrent change without Pockets is saved again at its new revision',
+    (tester) async {
+      handler = backend(
+        reads: [
+          _month(revision: 2),
+          _month(revision: 3, budgetId: 'raced-budget'),
+        ],
+        saves: [_conflict, null],
+      );
+
+      final result = await run(
+        tester,
+        scopeParams: PocketsScopeParams(
+          scope: PocketsScopeType.portfolio,
+          householdId: 'portfolio-1',
+          periodMonth: DateTime(2026, 6, 15),
+        ),
+      );
+
+      expect(result.error, isNull);
+      expect(result.outcome, StarterBudgetOutcome.created);
+      final saves = rpcCalls(_saveRpc);
+      expect(saves.map((save) => save['p_expected_revision']), [2, 3]);
+      expect(saves.last['p_household_id'], 'portfolio-1');
+      expect(saves.last['p_mutation_id'], endsWith(':3'));
+      expect(saves.last['p_snapshot']['budgetId'], 'raced-budget');
+      expect(result.refreshed, ['user-1']);
+    },
+  );
+
+  testWidgets('a repeated conflict is not swallowed', (tester) async {
     handler = backend(
-      budgets: (_) => const [],
-      budgetInsert: (request) => _ok(request, {
-        'code': '23505',
-        'message': 'duplicate key value',
-      }, status: 409),
+      reads: [_month(revision: 2), _month(revision: 3)],
+      saves: [_conflict, _conflict],
     );
 
     final result = await run(
@@ -389,22 +464,23 @@ void main() {
         periodMonth: DateTime(2026, 6, 1),
       ),
     );
-    expect(
-      result.error,
-      isA<PostgrestException>().having((e) => e.code, 'code', '23505'),
-    );
-    expect(requestsFor('POST', 'budget_envelopes'), isEmpty);
+
+    expect(result.error, isA<PocketMonthRevisionConflict>());
+    expect(rpcCalls(_saveRpc), hasLength(2));
+    expect(result.refreshed, isEmpty);
   });
 
-  testWidgets('non-conflict insert failures stop before writing Pockets', (
+  testWidgets('a rejected save is not swallowed and writes nothing else', (
     tester,
   ) async {
     handler = backend(
-      budgets: (_) => const [],
-      budgetInsert: (request) => _ok(request, {
-        'code': '42501',
-        'message': 'permission denied',
-      }, status: 403),
+      reads: [_month(revision: 0)],
+      saves: [
+        (http.Request request) => _ok(request, {
+          'code': '42501',
+          'message': 'permission denied',
+        }, status: 403),
+      ],
     );
 
     final result = await run(
@@ -414,12 +490,26 @@ void main() {
         periodMonth: DateTime(2026, 6, 1),
       ),
     );
-    expect(
-      result.error,
-      isA<PostgrestException>().having((e) => e.code, 'code', '42501'),
+
+    expect(result.error, isNotNull);
+    expect(result.outcome, isNull);
+    expect(tableWrites(), isEmpty);
+    expect(result.refreshed, isEmpty);
+  });
+
+  testWidgets('a month without a revision fails closed', (tester) async {
+    handler = backend(reads: [<String, dynamic>{}]);
+
+    final result = await run(
+      tester,
+      scopeParams: PocketsScopeParams(
+        scope: PocketsScopeType.personal,
+        periodMonth: DateTime(2026, 6, 1),
+      ),
     );
-    // Only the initial lookup ran; there was no conflict re-lookup.
-    expect(requestsFor('GET', 'budgets'), hasLength(1));
-    expect(requestsFor('POST', 'budget_envelopes'), isEmpty);
+
+    expect(result.error, isA<PocketMonthRevisionUnavailable>());
+    expect(rpcCalls(_saveRpc), isEmpty);
+    expect(tableWrites(), isEmpty);
   });
 }

@@ -11700,4 +11700,13 @@ class AppLocalizationsTh extends AppLocalizations {
   String transferRateAsOf(String date) {
     return 'อัตราแลกเปลี่ยนที่แนะนำ ณ วันที่ $date';
   }
+
+  @override
+  String get spaceAccessSaveHeldMessage => 'ยังไม่ได้บันทึก: คุณไม่ได้เป็นสมาชิกของพื้นที่นี้แล้ว';
+
+  @override
+  String get spaceAccessSaveReviewMessage => 'คุณไม่ได้เป็นสมาชิกของพื้นที่ที่จะบันทึกรายจ่ายนี้แล้ว จึงยังไม่ได้บันทึก คุณสามารถบันทึกในพื้นที่ส่วนตัวหรือทิ้งรายการนี้ได้';
+
+  @override
+  String get spaceAccessSaveToPersonal => 'บันทึกในพื้นที่ส่วนตัว';
 }

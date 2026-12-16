@@ -136,7 +136,9 @@ void main() {
     expect(recommendation.blockingError, blockingMessage);
   });
 
-  testWidgets('pocket names and categories are localized for persistence',
+  // Pocket links match expenses by their category key in every language, so
+  // a localized label would never count spending.
+  testWidgets('pocket names are localized and categories are keys',
       (tester) async {
     late OnboardingBudgetRecommendation recommendation;
     late String housingName;
@@ -178,11 +180,12 @@ void main() {
     final groceriesPocket = recommendation.pockets
         .firstWhere((pocket) => pocket.name == groceriesName);
 
-    expect(housingPocket.suggestedCategories, contains(rentLabel));
-    expect(groceriesPocket.suggestedCategories, contains(groceriesLabel));
+    expect(housingPocket.suggestedCategories, contains('rent'));
+    expect(groceriesPocket.suggestedCategories, contains('groceries'));
+    expect(housingPocket.suggestedCategories, isNot(contains(rentLabel)));
     expect(
-      housingPocket.suggestedCategories.contains('rent'),
-      false,
+      groceriesPocket.suggestedCategories,
+      isNot(contains(groceriesLabel)),
     );
   });
 
@@ -215,19 +218,25 @@ void main() {
     expect(withoutPets.pockets.any((p) => p.name == petsName), false);
   });
 
-  testWidgets('subscriptions many allocates more than subscriptions few',
+  // A plan keeps at most eight Pockets: a few subscriptions are part of Fun,
+  // and many get their own Pocket while the plan has room for it.
+  testWidgets('many subscriptions get their own pocket, a few stay in fun',
       (tester) async {
     late OnboardingBudgetRecommendation many;
     late OnboardingBudgetRecommendation few;
+    late OnboardingBudgetRecommendation crowded;
     late String subscriptionsName;
+    late String funName;
 
     await _withContext(tester, (context) {
       subscriptionsName = context.l10n.categorySubscriptions;
+      funName = context.l10n.fun;
       many = BudgetRecommender.recommend(
         context,
         OnboardingPreauthDraft.initial().copyWith(
           monthlyBudget: 2500,
           subscriptionsLevel: 'many',
+          eatingOutFrequency: 'rarely',
         ),
       );
       few = BudgetRecommender.recommend(
@@ -235,14 +244,44 @@ void main() {
         OnboardingPreauthDraft.initial().copyWith(
           monthlyBudget: 2500,
           subscriptionsLevel: 'few',
+          eatingOutFrequency: 'rarely',
+        ),
+      );
+      // A Dining out Pocket would make nine, so subscriptions join Fun.
+      crowded = BudgetRecommender.recommend(
+        context,
+        OnboardingPreauthDraft.initial().copyWith(
+          monthlyBudget: 2500,
+          subscriptionsLevel: 'many',
+          eatingOutFrequency: 'sometimes',
         ),
       );
       return const SizedBox.shrink();
     });
 
     expect(
-      _weightOf(many, subscriptionsName),
-      greaterThan(_weightOf(few, subscriptionsName)),
+      crowded.pockets.any((pocket) => pocket.name == subscriptionsName),
+      false,
+    );
+    expect(
+      crowded.pockets
+          .firstWhere((pocket) => pocket.name == funName)
+          .suggestedCategories,
+      contains('subscriptions'),
+    );
+
+    expect(_weightOf(many, subscriptionsName), greaterThan(0));
+    expect(
+      many.pockets
+          .firstWhere((pocket) => pocket.name == subscriptionsName)
+          .suggestedCategories,
+      ['subscriptions'],
+    );
+    expect(few.pockets.any((pocket) => pocket.name == subscriptionsName), false);
+    expect(
+      few.pockets.firstWhere((pocket) => pocket.name == funName)
+          .suggestedCategories,
+      contains('subscriptions'),
     );
   });
 
@@ -395,7 +434,7 @@ void main() {
   });
 
   testWidgets(
-      'suggested categories are localized and exclusive per recommendation',
+      'suggested categories are keys and exclusive per recommendation',
       (tester) async {
     late OnboardingBudgetRecommendation recommendation;
     late String rentLabel;
@@ -434,10 +473,10 @@ void main() {
       }
     }
 
-    expect(seen.contains(rentLabel), true);
-    expect(seen.contains(groceriesLabel), true);
-    expect(seen.contains('rent'), false);
-    expect(seen.contains('groceries'), false);
+    expect(seen.contains('rent'), true);
+    expect(seen.contains('groceries'), true);
+    expect(seen.contains(rentLabel), false);
+    expect(seen.contains(groceriesLabel), false);
   });
 
   testWidgets(
@@ -487,7 +526,8 @@ void main() {
         OnboardingPreauthDraft.initial().copyWith(
           monthlyBudget: 4200,
           householdProfile: 'couple',
-          billSplitFrequency: 'often',
+          // Splitting sometimes shares bills but keeps groceries separate.
+          billSplitFrequency: 'sometimes',
           onboardingFocus: 'split_bills',
         ),
       );
@@ -506,9 +546,11 @@ void main() {
         .where((pocket) => pocket.name == groceriesName)
         .toList();
 
-    expect(shared.suggestedCategories, contains(rentLabel));
-    expect(shared.suggestedCategories, contains(internetLabel));
-    expect(shared.suggestedCategories, isNot(contains(groceriesName)));
+    expect(shared.suggestedCategories, contains('rent'));
+    expect(shared.suggestedCategories, contains('internet & phone'));
+    expect(shared.suggestedCategories, isNot(contains(rentLabel)));
+    expect(shared.suggestedCategories, isNot(contains(internetLabel)));
+    expect(shared.suggestedCategories, isNot(contains('groceries')));
     if (housing.isNotEmpty) {
       expect(housing.first.suggestedCategories, isEmpty);
     }
@@ -516,7 +558,7 @@ void main() {
       expect(utilities.first.suggestedCategories, isEmpty);
     }
     if (groceries.isNotEmpty) {
-      expect(groceries.first.suggestedCategories, contains(groceriesName));
+      expect(groceries.first.suggestedCategories, contains('groceries'));
     }
   });
 
@@ -548,9 +590,7 @@ void main() {
         .where((pocket) => pocket.name == groceriesName)
         .toList();
 
-    expect(shared.suggestedCategories, contains(groceriesName));
-    if (groceries.isNotEmpty) {
-      expect(groceries.first.suggestedCategories, isEmpty);
-    }
+    expect(shared.suggestedCategories, contains('groceries'));
+    expect(groceries, isEmpty);
   });
 }

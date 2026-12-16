@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_cancellation_provider.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
@@ -12,6 +15,8 @@ import 'package:moneko/features/home/presentation/providers/expense_activity_pro
 import 'package:moneko/features/home/presentation/widgets/transaction_receipt_image.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
+import 'package:moneko/shared/widgets/transaction_category_avatar.dart';
+import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 
 typedef _Counts = ({
   int processing,
@@ -19,6 +24,8 @@ typedef _Counts = ({
   int added,
   bool confirmation,
 });
+
+typedef _PillState = ({_Counts counts, ExpenseActivity? transaction});
 
 _Counts _counts(Iterable<ExpenseActivity> rows) {
   var processing = 0, attention = 0, added = 0;
@@ -38,6 +45,88 @@ _Counts _counts(Iterable<ExpenseActivity> rows) {
     added: added,
     confirmation: confirmation,
   );
+}
+
+ExpenseActivity? _singleAddedTransaction(Map<String, ExpenseActivity> rows) {
+  if (rows.length != 1) return null;
+  final row = rows.values.single;
+  if (row.status != ExpenseActivityStatus.added ||
+      row.saved != 1 ||
+      row.transactionId == null ||
+      row.transactionIsRecurring) {
+    return null;
+  }
+  return row;
+}
+
+String _addedTransactionLabel(
+  BuildContext context,
+  ExpenseActivity row,
+  String fallback,
+) {
+  final currency = row.currency == null
+      ? null
+      : canonicalizeCurrencyCode(row.currency!);
+  final amount = row.amount != null && currency != null
+      ? formatCurrency(row.amount!, currency, context: context)
+      : null;
+  final label = [
+    if (row.title != null) row.title!,
+    if (amount != null) amount,
+    if (row.space != null) row.space!,
+  ].join(' \u00b7 ');
+  return label.isEmpty ? fallback : label;
+}
+
+Future<void> _openActivityTransaction(
+  BuildContext context, {
+  required String userId,
+  required ExpenseActivity activity,
+}) async {
+  final lookupId = activity.transactionId;
+  if (lookupId == null) return;
+  final container = ProviderScope.containerOf(context, listen: false);
+  bool ownsUnlockedActor() =>
+      container.read(authProvider).uid == userId &&
+      !container.read(appLockControllerProvider).shouldBlockApp;
+  if (!context.mounted || !ownsUnlockedActor()) return;
+  try {
+    final database =
+        container.read(localDatabaseProvider).valueOrNull ??
+        await container.read(localDatabaseProvider.future);
+    if (!context.mounted || !ownsUnlockedActor()) return;
+    if (database == null) {
+      AppToast.error(context, context.l10n.errorLoadingData);
+      return;
+    }
+    var current = await database.getTransactionByIdOrClientRecordId(
+      lookupId,
+      visibleOnly: true,
+    );
+    for (var attempt = 0; current == null && attempt < 3; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (!context.mounted || !ownsUnlockedActor()) return;
+      current = await database.getTransactionByIdOrClientRecordId(
+        lookupId,
+        visibleOnly: true,
+      );
+    }
+    if (!context.mounted || !ownsUnlockedActor()) return;
+    if (current == null || current.userId != userId || current.isRecurring) {
+      AppToast.error(context, context.l10n.expenseNotFoundOrDeleted);
+      return;
+    }
+    await showTransactionDetailsSheet(
+      context,
+      expense: current,
+      recurringTransactionsById: const {},
+      contact: container.read(appUserContactProvider),
+    );
+  } catch (_) {
+    if (context.mounted && ownsUnlockedActor()) {
+      AppToast.error(context, context.l10n.errorLoadingData);
+    }
+  }
 }
 
 class ExpenseActivityPill extends ConsumerWidget {
@@ -92,17 +181,29 @@ class ExpenseActivityPill extends ConsumerWidget {
     final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final activity = expenseActivityProvider(userId);
-    final counts = ref.watch(
-      activity.select(
-        (async) => _counts(async.valueOrNull?.values ?? const []),
-      ),
+    final _PillState state = ref.watch(
+      activity.select((async) {
+        final rows = async.valueOrNull ?? const <String, ExpenseActivity>{};
+        return (
+          counts: _counts(rows.values),
+          transaction: _singleAddedTransaction(rows),
+        );
+      }),
     );
+    final counts = state.counts;
+    final addedFallback = l10n.expenseActivityAdded(counts.added);
     final label = counts.attention > 0
         ? l10n.expenseActivityAttention(counts.attention)
         : counts.processing > 0
         ? l10n.expenseActivityProcessing(counts.processing)
         : counts.confirmation
-        ? l10n.expenseActivityAdded(counts.added)
+        ? state.transaction == null
+              ? addedFallback
+              : _addedTransactionLabel(
+                  context,
+                  state.transaction!,
+                  addedFallback,
+                )
         : null;
     final icon = counts.attention > 0
         ? Icon(Icons.info_outline, color: colors.primary, size: 15)
@@ -128,7 +229,19 @@ class ExpenseActivityPill extends ConsumerWidget {
                   liveRegion: true,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(24),
-                    onTap: () => _open(context, ref),
+                    onTap: () {
+                      final transaction = state.transaction;
+                      if (transaction == null) {
+                        _open(context, ref);
+                        return;
+                      }
+                      onOpen();
+                      _openActivityTransaction(
+                        context,
+                        userId: userId,
+                        activity: transaction,
+                      );
+                    },
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 48),
                       child: Align(
@@ -325,7 +438,6 @@ class _ActivityRow extends ConsumerWidget {
         l10n.expenseActivityAdded(row.saved),
       if (row.amount != null && currency != null)
         formatCurrency(row.amount!, currency, context: context),
-      if (row.space != null) row.space!,
     ].join(' \u00b7 ');
     final sourceIcon = Icon(icon, color: colors.mutedForeground);
     final resolveButton = IconButton(
@@ -344,24 +456,47 @@ class _ActivityRow extends ConsumerWidget {
       },
     );
     const thumbnailSize = 36.0;
-    return ListTile(
-      leading: row.imagePath == null && row.imageUrl == null
-          ? sourceIcon
-          : ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: SizedBox.square(
-                dimension: thumbnailSize,
-                child: TransactionReceiptImage(
-                  localImagePath: row.imagePath,
-                  imageUrl: row.imageUrl,
-                  fit: BoxFit.cover,
-                  cacheWidth:
-                      (thumbnailSize * MediaQuery.devicePixelRatioOf(context))
-                          .ceil(),
-                  placeholder: (_) => Center(child: sourceIcon),
-                  unavailable: (_) => Center(child: sourceIcon),
-                ),
+    final transactionVisual = row.transactionVisual;
+    final fallbackLeading = row.imagePath == null && row.imageUrl == null
+        ? sourceIcon
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: SizedBox.square(
+              dimension: thumbnailSize,
+              child: TransactionReceiptImage(
+                localImagePath: row.imagePath,
+                imageUrl: row.imageUrl,
+                fit: BoxFit.cover,
+                cacheWidth:
+                    (thumbnailSize * MediaQuery.devicePixelRatioOf(context))
+                        .ceil(),
+                placeholder: (_) => Center(child: sourceIcon),
+                unavailable: (_) => Center(child: sourceIcon),
               ),
+            ),
+          );
+    final canOpenTransaction =
+        row.status == ExpenseActivityStatus.added &&
+        row.saved == 1 &&
+        row.transactionId != null &&
+        !row.transactionIsRecurring;
+    return ListTile(
+      onTap: canOpenTransaction
+          ? () =>
+                _openActivityTransaction(context, userId: userId, activity: row)
+          : null,
+      leading: transactionVisual == null
+          ? fallbackLeading
+          : TransactionCategoryAvatar(
+              category: transactionVisual.category ?? 'other',
+              categoryIconKey: transactionVisual.categoryIconKey,
+              merchantId: transactionVisual.merchantId,
+              merchantDomain: transactionVisual.merchantDomain,
+              merchantLogoUrl: transactionVisual.merchantLogoUrl,
+              merchantStructuredName: transactionVisual.merchantStructuredName,
+              merchantName: transactionVisual.merchant,
+              useCustomCategoryStyleOverrides:
+                  transactionVisual.householdId?.trim().isEmpty ?? true,
             ),
       title: Text(
         row.title ?? fallback,

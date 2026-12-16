@@ -1,208 +1,274 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/utils/financial_period.dart';
+import 'package:moneko/features/home/presentation/constants/category_names.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
+import 'package:moneko/features/onboarding/domain/onboarding_account_sync_policy.dart';
+import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 
-class OnboardingBudgetSyncService {
-  static Future<void> createStarterBudget({
-    required WidgetRef ref,
-    required PocketsScopeParams scopeParams,
-    required String userId,
-    required String selectedCurrency,
-    required double totalBudget,
-    required List<PocketTemplate> pockets,
-    required Set<String> builtinCategoryNames,
-  }) async {
-    final month = scopeParams.periodMonth ?? DateTime.now();
-    final monthStart = financialCycleStartForDate(
-      month,
-      startDay: scopeParams.normalizedFinancialMonthStartDay,
-    );
-    final periodMonth = _formatDate(
-      DateTime(monthStart.year, monthStart.month, 1),
-    );
-    final householdId = scopeParams.scope == PocketsScopeType.personal
-        ? null
-        : scopeParams.householdId;
-    final nowIso = DateTime.now().toIso8601String();
+enum StarterBudgetOutcome {
+  /// The starter budget and Pockets were saved.
+  created,
 
-    String? budgetId = await _findBudgetId(
-      periodMonth: periodMonth,
-      currency: selectedCurrency,
-      userId: userId,
-      scope: scopeParams.scope,
-      householdId: householdId,
-    );
+  /// The month already had Pockets in this currency; nothing was written.
+  keptExisting,
+}
 
-    final budgetPayload = <String, dynamic>{
-      'user_id': userId,
-      'household_id': householdId,
-      'currency': selectedCurrency,
-      'period_month': periodMonth,
-      'total_budget_cents': (totalBudget * 100).round(),
-      'updated_at': nowIso,
-    };
+/// The starter plan as one Pocket month snapshot.
+class StarterPocketPlan {
+  const StarterPocketPlan({
+    required this.totalBudgetCents,
+    required this.pockets,
+    required this.customCategories,
+  });
 
-    if (budgetId != null) {
-      await supabase.from('budgets').update(budgetPayload).eq('id', budgetId);
-    } else {
-      try {
-        final response = await supabase
-            .from('budgets')
-            .insert(budgetPayload)
-            .select('id')
-            .single();
-        budgetId = response['id'] as String;
-      } catch (error) {
-        if (!_isConflictError(error)) rethrow;
-        budgetId = await _findBudgetId(
-          periodMonth: periodMonth,
-          currency: selectedCurrency,
-          userId: userId,
-          scope: scopeParams.scope,
-          householdId: householdId,
-        );
-        if (budgetId == null) rethrow;
-        await supabase.from('budgets').update(budgetPayload).eq('id', budgetId);
-      }
-    }
+  final int totalBudgetCents;
 
-    final persistedBudgetId = budgetId;
+  /// `save_pockets_month_v1` snapshot rows for the new Pockets.
+  final List<Map<String, dynamic>> pockets;
 
-    final existingEnvelopeRows = await supabase
-        .from('budget_envelopes')
-        .select('id')
-        .eq('budget_id', persistedBudgetId);
-    final existingEnvelopeIds = (existingEnvelopeRows as List?)
-            ?.cast<Map<String, dynamic>>()
-            .map((row) => row['id'] as String?)
-            .whereType<String>()
-            .toList() ??
-        const <String>[];
+  /// Linked categories that are not built in, as category rows without
+  /// their owner.
+  final List<Map<String, dynamic>> customCategories;
+}
 
-    if (existingEnvelopeIds.isNotEmpty) {
-      await supabase
-          .from('envelope_category_links')
-          .delete()
-          .inFilter('envelope_id', existingEnvelopeIds);
-      await supabase
-          .from('envelope_allocations')
-          .delete()
-          .inFilter('envelope_id', existingEnvelopeIds);
-      await supabase
-          .from('budget_envelopes')
-          .delete()
-          .eq('budget_id', persistedBudgetId);
-    }
-
-    final linksPayload = <Map<String, dynamic>>[];
-    final customCategoryPayload = <Map<String, dynamic>>[];
-    for (final template in pockets) {
-      final amountCents = (totalBudget * template.weight * 100).round();
-      final insertedEnvelope = await supabase
-          .from('budget_envelopes')
-          .insert(<String, dynamic>{
-            'user_id': userId,
-            'budget_id': persistedBudgetId,
-            'name': template.name,
-            'budget_amount_cents': amountCents,
-            'household_id': householdId,
-            'currency': selectedCurrency,
-            'color': template.color != null
-                ? '#${(template.color!.r * 255).round().toRadixString(16).padLeft(2, '0')}${(template.color!.g * 255).round().toRadixString(16).padLeft(2, '0')}${(template.color!.b * 255).round().toRadixString(16).padLeft(2, '0')}'
-                : null,
-            'icon': template.iconName,
-            'updated_at': nowIso,
-          })
-          .select('id')
-          .single();
-
-      final envelopeId = insertedEnvelope['id'] as String;
-
-      await supabase.from('envelope_allocations').upsert(
-        <String, dynamic>{
-          'envelope_id': envelopeId,
-          'period_month': periodMonth,
-          'amount_cents': amountCents,
-          'carryover_policy': 'carryover',
-          'updated_at': nowIso,
-        },
-        onConflict: 'envelope_id,period_month',
-      );
-
-      for (final category in template.suggestedCategories) {
-        linksPayload.add({
-          'envelope_id': envelopeId,
-          'category': category.toLowerCase(),
-        });
-        if (builtinCategoryNames.contains(category.trim().toLowerCase())) {
-          continue;
-        }
-        customCategoryPayload.add({
-          'user_id': userId,
-          'name': category.toLowerCase(),
+/// Builds the starter Pockets for one currency.
+///
+/// Amounts are whole cents that add up exactly to the total. Category links
+/// must be category keys: the server and both apps match a link to an
+/// expense by its exact key, so a localized recommender label is stored as
+/// its built-in key in any language, and a label that is not built in stays
+/// the user's own custom category. A category is linked to one Pocket only.
+StarterPocketPlan buildStarterPocketPlan({
+  required int totalBudgetCents,
+  required String currency,
+  required List<PocketTemplate> pockets,
+}) {
+  final amounts = rebalancePocketBudgetAmounts(
+    currentAmountsCents: [
+      for (final pocket in pockets) (totalBudgetCents * pocket.weight).round(),
+    ],
+    newTotalBudgetCents: totalBudgetCents,
+  );
+  final linked = <String>{};
+  final customCategories = <Map<String, dynamic>>[];
+  final rows = <Map<String, dynamic>>[];
+  for (var index = 0; index < pockets.length; index++) {
+    final template = pockets[index];
+    final categories = <String>[];
+    for (final label in template.suggestedCategories) {
+      final builtin = resolveBuiltinCategoryKeyAcrossLocales(label);
+      final key = builtin ?? label.trim().toLowerCase();
+      if (key.isEmpty || !linked.add(key)) continue;
+      categories.add(key);
+      if (builtin == null) {
+        customCategories.add({
+          'name': key,
           'transaction_type': 'expense',
           'color_argb': template.color?.toARGB32(),
           'icon_key': _iconKeyForPocketIcon(template.iconName),
         });
       }
     }
+    rows.add({
+      'id': 'optimistic-onboarding-$index',
+      'name': template.name.trim(),
+      'budgetAmountCents': amounts[index],
+      'currency': currency,
+      'icon': template.iconName,
+      'color': _hexColor(template),
+      'logoUrl': null,
+      'categories': categories,
+    });
+  }
+  return StarterPocketPlan(
+    totalBudgetCents: totalBudgetCents,
+    pockets: rows,
+    customCategories: customCategories,
+  );
+}
 
-    if (linksPayload.isNotEmpty) {
-      await supabase.from('envelope_category_links').insert(linksPayload);
+class OnboardingBudgetSyncService {
+  /// Creates the starter budget and Pockets of [scopeParams]'s current month
+  /// in [selectedCurrency] with one revisioned month save, so the plan is
+  /// written completely or not at all.
+  ///
+  /// Onboarding never deletes or overwrites a plan: a month that already has
+  /// Pockets in that currency (including Pockets continued from an earlier
+  /// month) is kept, and a retry after a save whose answer was lost finds the
+  /// saved Pockets and stops.
+  static Future<StarterBudgetOutcome> createStarterBudget({
+    required WidgetRef ref,
+    required PocketsScopeParams scopeParams,
+    required String userId,
+    required String selectedCurrency,
+    required double totalBudget,
+    required List<PocketTemplate> pockets,
+  }) async {
+    final monthStart = financialCycleStartForDate(
+      scopeParams.periodMonth ?? DateTime.now(),
+      startDay: scopeParams.normalizedFinancialMonthStartDay,
+    );
+    final month = _StarterMonthScope(
+      userId: userId,
+      scope: scopeParams.scope,
+      householdId: scopeParams.scope == PocketsScopeType.personal
+          ? null
+          : scopeParams.householdId,
+      budgetMonth: _formatDate(DateTime(monthStart.year, monthStart.month, 1)),
+      currency: selectedCurrency.trim().toUpperCase(),
+    );
+    final plan = buildStarterPocketPlan(
+      totalBudgetCents: (totalBudget * 100).round(),
+      currency: month.currency,
+      pockets: pockets,
+    );
+
+    var current = await _readMonth(month);
+    if (!shouldCreateStarterBudget(
+      hasExistingBudgetPockets: current.hasPockets,
+    )) {
+      return StarterBudgetOutcome.keptExisting;
     }
-
-    if (customCategoryPayload.isNotEmpty) {
-      await supabase.from('user_transaction_categories').upsert(
-            customCategoryPayload,
+    if (plan.customCategories.isNotEmpty) {
+      // Adds missing categories only; a category the user already has keeps
+      // its colour and icon.
+      await supabase
+          .from('user_transaction_categories')
+          .upsert(
+            [
+              for (final category in plan.customCategories)
+                {'user_id': userId, ...category},
+            ],
             onConflict: 'user_id,name,transaction_type',
+            ignoreDuplicates: true,
           );
     }
-
-    if (!ref.context.mounted) return;
-    ref.invalidate(pocketsProvider(scopeParams));
-    ref.read(analyticsProvider.notifier).refresh(userId);
-    ref.read(widgetSyncVersionProvider.notifier).state++;
-  }
-
-  /// A month holds one budget per currency (unique per owner or Space,
-  /// currency and month). Only the selected currency's budget may be
-  /// rewritten; another currency's budget and its Pockets stay untouched.
-  static Future<String?> _findBudgetId({
-    required String periodMonth,
-    required String currency,
-    required String userId,
-    required PocketsScopeType scope,
-    required String? householdId,
-  }) async {
-    var query = supabase
-        .from('budgets')
-        .select('id')
-        .eq('period_month', periodMonth)
-        .eq('currency', currency);
-
-    switch (scope) {
-      case PocketsScopeType.personal:
-        query = query.eq('user_id', userId).isFilter('household_id', null);
-        break;
-      case PocketsScopeType.portfolio:
-      case PocketsScopeType.household:
-        query = query.eq('household_id', householdId!);
-        break;
+    try {
+      await _save(month, current, plan);
+    } on PocketMonthRevisionConflict {
+      // Another session changed this month after it was read.
+      current = await _readMonth(month);
+      if (!shouldCreateStarterBudget(
+        hasExistingBudgetPockets: current.hasPockets,
+      )) {
+        return StarterBudgetOutcome.keptExisting;
+      }
+      await _save(month, current, plan);
     }
 
-    final row = await query.limit(1).maybeSingle();
-    return row?['id'] as String?;
+    if (ref.context.mounted) {
+      ref.invalidate(pocketsProvider(scopeParams));
+      ref.read(pocketsRefreshSignalProvider.notifier).state++;
+      ref.read(analyticsProvider.notifier).refresh(userId);
+      ref.read(widgetSyncVersionProvider.notifier).state++;
+    }
+    return StarterBudgetOutcome.created;
   }
 
-  static bool _isConflictError(Object error) {
-    return error is PostgrestException &&
-        (error.code == '23505' || error.code == '409');
+  /// Reads the month through the Pocket month read, which first continues
+  /// Pockets from an earlier month where persistence applies.
+  static Future<_StarterMonth> _readMonth(_StarterMonthScope month) async {
+    final response = await supabase.rpc(
+      'get_pockets_month_v4',
+      params: {
+        'p_user_id': month.userId,
+        'p_scope': month.scope.name,
+        'p_household_id': month.householdId,
+        'p_budget_month': month.budgetMonth,
+        'p_currency': month.currency,
+        'p_include_projected_recurring': false,
+        'p_allow_currency_fallback': false,
+      },
+    );
+    final payload = response is Map ? response : const {};
+    final revision = payload['server_revision'];
+    if (revision is! num || revision < 0 || revision != revision.toInt()) {
+      throw const PocketMonthRevisionUnavailable();
+    }
+    final budget = payload['budget'];
+    final budgetId = budget is Map ? budget['id']?.toString() : null;
+    final envelopes = payload['envelopes'];
+    return _StarterMonth(
+      revision: revision.toInt(),
+      budgetId: budgetId == null || budgetId.isEmpty ? null : budgetId,
+      hasPockets:
+          envelopes is List &&
+          envelopes.whereType<Map>().any(
+            (envelope) =>
+                (envelope['currency']?.toString() ?? month.currency)
+                    .trim()
+                    .toUpperCase() ==
+                month.currency,
+          ),
+    );
   }
+
+  static Future<void> _save(
+    _StarterMonthScope month,
+    _StarterMonth current,
+    StarterPocketPlan plan,
+  ) => savePocketMonthSnapshot(
+    userId: month.userId,
+    scope: month.scope.name,
+    householdId: month.householdId,
+    periodMonth: month.budgetMonth,
+    currency: month.currency,
+    expectedRevision: current.revision,
+    // One key per scope and read revision: a repeated request for the same
+    // revision replays the stored result instead of writing twice.
+    mutationId:
+        'onboarding-starter:${month.userId}:${month.scope.name}:'
+        '${month.householdId ?? 'personal'}:${month.currency}:'
+        '${month.budgetMonth}:${current.revision}',
+    snapshot: {
+      'budgetId': current.budgetId,
+      'totalBudgetCents': plan.totalBudgetCents,
+      'replaceMissingPockets': false,
+      'replaceCategories': true,
+      'deletedPocketIds': const <String>[],
+      'pockets': plan.pockets,
+    },
+  );
+}
+
+class _StarterMonthScope {
+  const _StarterMonthScope({
+    required this.userId,
+    required this.scope,
+    required this.householdId,
+    required this.budgetMonth,
+    required this.currency,
+  });
+
+  final String userId;
+  final PocketsScopeType scope;
+  final String? householdId;
+  final String budgetMonth;
+  final String currency;
+}
+
+class _StarterMonth {
+  const _StarterMonth({
+    required this.revision,
+    required this.budgetId,
+    required this.hasPockets,
+  });
+
+  final int revision;
+  final String? budgetId;
+  final bool hasPockets;
+}
+
+String? _hexColor(PocketTemplate template) {
+  final color = template.color;
+  if (color == null) return null;
+  String channel(double value) =>
+      (value * 255).round().toRadixString(16).padLeft(2, '0');
+  return '#${channel(color.r)}${channel(color.g)}${channel(color.b)}';
 }
 
 String _iconKeyForPocketIcon(String? iconName) {

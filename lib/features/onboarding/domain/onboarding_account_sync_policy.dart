@@ -10,9 +10,9 @@ bool hasMeaningfulOnboardingData({
       hasHouseholdMembership;
 }
 
-bool shouldCreateStarterBudget({
-  required bool forceSync,
-  required bool hasExistingBudgetPockets,
-}) {
-  return forceSync || !hasExistingBudgetPockets;
+/// Onboarding never deletes or overwrites a plan, also while its own sync is
+/// incomplete: Pockets carry into later months and can hold explicitly
+/// chosen expenses, so a month that already has Pockets keeps them.
+bool shouldCreateStarterBudget({required bool hasExistingBudgetPockets}) {
+  return !hasExistingBudgetPockets;
 }
