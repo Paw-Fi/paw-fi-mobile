@@ -11587,4 +11587,117 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get pocketsPersistentAnnouncementCta => 'เข้าใจแล้ว!';
+
+  @override
+  String get importReviewDestinationTitle => 'เลือกตำแหน่งที่จะบันทึก';
+
+  @override
+  String get importReviewDestinationDescription => 'คุณไม่สามารถเข้าถึงพื้นที่เดิมที่จะนำเข้ารายการเหล่านี้ได้แล้ว เลือกพื้นที่ที่จะบันทึกรายการเหล่านี้ หรือข้ามไปได้เลย';
+
+  @override
+  String get importReviewDestinationPersonal => 'ส่วนตัว';
+
+  @override
+  String get importReviewDestinationSpace => 'พื้นที่';
+
+  @override
+  String get spaceExpenseManageRestricted => 'เฉพาะผู้ที่เพิ่มรายจ่ายนี้ เจ้าของพื้นที่ หรือผู้ดูแลพื้นที่เท่านั้นที่แก้ไขได้';
+
+  @override
+  String get settledExpenseCannotBeDeleted => 'รายจ่ายนี้รวมอยู่ในการชำระยอดที่บันทึกไว้แล้ว จึงไม่สามารถลบได้ หากต้องการยกเลิกการชำระยอดนั้น โปรดติดต่อทีมช่วยเหลือ';
+
+  @override
+  String get formerSpaceBalancesTitle => 'ยอดค้างชำระจากพื้นที่ที่คุณออกแล้ว';
+
+  @override
+  String get formerSpaceBalancesDescription => 'คุณยังสามารถชำระยอดค้างกับแต่ละคนได้ โดยจะไม่มีการแชร์ข้อมูลอื่นจากพื้นที่เหล่านี้กับคุณ';
+
+  @override
+  String formerSpaceBalanceYouOwe(String name, String amount) {
+    return 'คุณต้องจ่ายให้ $name $amount';
+  }
+
+  @override
+  String formerSpaceBalanceOwesYou(String name, String amount) {
+    return '$name ต้องจ่ายให้คุณ $amount';
+  }
+
+  @override
+  String get formerSpaceBalanceUnknownPerson => 'อดีตสมาชิกของพื้นที่';
+
+  @override
+  String get formerSpaceBalanceSettle => 'ทำเครื่องหมายว่าชำระแล้ว';
+
+  @override
+  String get formerSpaceBalanceSettleConfirmTitle => 'ทำเครื่องหมายว่ายอดนี้ชำระแล้วไหม?';
+
+  @override
+  String formerSpaceBalanceSettleConfirmBody(String amount, String name) {
+    return 'ระบบจะบันทึกว่ามีการชำระเงินจำนวน $amount ระหว่างคุณกับ $name แล้ว';
+  }
+
+  @override
+  String get formerSpaceBalanceSettled => 'ชำระยอดเรียบร้อยแล้ว';
+
+  @override
+  String get formerSpaceBalanceChanged => 'ยอดค้างชำระมีการเปลี่ยนแปลง ตรวจสอบยอดใหม่แล้วลองอีกครั้ง';
+
+  @override
+  String get formerSpaceBalanceSettleFailed => 'บันทึกการชำระยอดไม่สำเร็จ โปรดลองอีกครั้ง';
+
+  @override
+  String get importReviewItemAlreadySaved => 'บันทึกแล้ว';
+
+  @override
+  String get importReviewItemSkipped => 'ข้ามแล้ว';
+
+  @override
+  String get importReviewItemNotSaved => 'บันทึกไม่สำเร็จ';
+
+  @override
+  String get pocketExplicitOnlySingleHint => 'นับรวมเฉพาะในงบประมาณที่คุณเลือกที่นี่';
+
+  @override
+  String get pocketChooseSingleHint => 'เลือกงบประมาณเพื่อให้รายจ่ายนี้นับรวมในงบประมาณนั้นเท่านั้น';
+
+  @override
+  String get transferSentAmount => 'จำนวนเงินที่ส่ง';
+
+  @override
+  String get transferReceivedAmount => 'จำนวนเงินที่ได้รับ';
+
+  @override
+  String get transferExchangeRate => 'อัตราแลกเปลี่ยน';
+
+  @override
+  String get transferFee => 'ค่าธรรมเนียม';
+
+  @override
+  String get transferTotalDeducted => 'ยอดหักทั้งหมด';
+
+  @override
+  String get transferSuggestedRate => 'อัตราแลกเปลี่ยนที่แนะนำ';
+
+  @override
+  String get transferCalculatedRate => 'คำนวณจากจำนวนเงิน';
+
+  @override
+  String get transferCustomRate => 'อัตราแลกเปลี่ยนของคุณ';
+
+  @override
+  String get transferSavedRate => 'อัตราแลกเปลี่ยนที่บันทึกไว้';
+
+  @override
+  String get transferRateUnavailable => 'กรอกอัตราแลกเปลี่ยนหรือยอดเงินทั้งสองยอด';
+
+  @override
+  String get transferStaleRate => 'ใช้อัตราแลกเปลี่ยนโดยประมาณที่บันทึกไว้ โปรดตรวจสอบอัตราแลกเปลี่ยนที่ใช้จริง';
+
+  @override
+  String get transferFeeExplanation => 'ค่าธรรมเนียมจะถูกหักจากกระเป๋าเงินต้นทางและนับเป็นรายจ่าย';
+
+  @override
+  String transferRateAsOf(String date) {
+    return 'อัตราแลกเปลี่ยนที่แนะนำ ณ วันที่ $date';
+  }
 }

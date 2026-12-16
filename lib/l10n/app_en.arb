@@ -4070,5 +4070,77 @@
   "nicknameSaveFailed": "Couldn't save your nickname. Please try again.",
   "pocketsPersistentAnnouncementTitle": "Hooray! Your Pockets are here to stay.",
   "pocketsPersistentAnnouncementBody": "Your Pockets and monthly budget amounts now carry forward automatically, every month.",
-  "pocketsPersistentAnnouncementCta": "Got it!"
+  "pocketsPersistentAnnouncementCta": "Got it!",
+  "importReviewDestinationTitle": "Choose where to save",
+  "importReviewDestinationDescription": "The Space this import was for is no longer available to you. Choose where to save these transactions, or skip them.",
+  "importReviewDestinationPersonal": "Personal",
+  "importReviewDestinationSpace": "Space",
+  "spaceExpenseManageRestricted": "Only the person who added this expense, the Space owner or a Space admin can change it.",
+  "settledExpenseCannotBeDeleted": "This expense is part of a recorded settlement, so it can't be deleted. Contact support if that settlement needs to be reversed.",
+  "formerSpaceBalancesTitle": "Balances from Spaces you left",
+  "formerSpaceBalancesDescription": "You can still settle these with each person. Nothing else from these Spaces is shared with you.",
+  "formerSpaceBalanceYouOwe": "You owe {name} {amount}",
+  "@formerSpaceBalanceYouOwe": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "formerSpaceBalanceOwesYou": "{name} owes you {amount}",
+  "@formerSpaceBalanceOwesYou": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "formerSpaceBalanceUnknownPerson": "A former Space member",
+  "formerSpaceBalanceSettle": "Mark as settled",
+  "formerSpaceBalanceSettleConfirmTitle": "Mark this balance as settled?",
+  "formerSpaceBalanceSettleConfirmBody": "This records that {amount} was paid between you and {name}.",
+  "@formerSpaceBalanceSettleConfirmBody": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "formerSpaceBalanceSettled": "Balance settled",
+  "formerSpaceBalanceChanged": "This balance changed. Check the new amount and try again.",
+  "formerSpaceBalanceSettleFailed": "Couldn't record the settlement. Please try again.",
+  "importReviewItemAlreadySaved": "Already saved",
+  "importReviewItemSkipped": "Skipped",
+  "importReviewItemNotSaved": "Could not be saved",
+  "pocketExplicitOnlySingleHint": "Counts only in the Pocket you choose here.",
+  "pocketChooseSingleHint": "Choose a Pocket to count this expense only there.",
+  "transferSentAmount": "Amount sent",
+  "transferReceivedAmount": "Amount received",
+  "transferExchangeRate": "Exchange rate",
+  "transferFee": "Fee",
+  "transferTotalDeducted": "Total deducted",
+  "transferSuggestedRate": "Suggested rate",
+  "transferCalculatedRate": "Calculated from the amounts",
+  "transferCustomRate": "Your rate",
+  "transferSavedRate": "Saved rate",
+  "transferRateUnavailable": "Enter a rate or both amounts",
+  "transferStaleRate": "Saved estimate. Check your actual exchange rate.",
+  "transferFeeExplanation": "The fee is taken from the sending wallet and counts as spending.",
+  "transferRateAsOf": "Suggested rate as of {date}",
+  "@transferRateAsOf": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  }
 }
