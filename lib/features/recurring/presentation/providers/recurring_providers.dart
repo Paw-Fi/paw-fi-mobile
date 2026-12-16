@@ -3923,6 +3923,12 @@ class RecurringTransactionSaveNotifier
             clientMutationId: mutationMetadata.clientMutationId,
             error: response.data,
           );
+          await reconcileRefusedTransactionEdits(
+            ref,
+            localDatabase,
+            ownerId: userId,
+            ids: [expenseId],
+          );
         }
         rollbackOptimisticExpense();
         final errorPayload = _buildFunctionErrorPayload(
@@ -3970,6 +3976,12 @@ class RecurringTransactionSaveNotifier
           ),
           clientMutationId: mutationMetadata.clientMutationId,
           error: e,
+        );
+        await reconcileRefusedTransactionEdits(
+          ref,
+          localDatabase,
+          ownerId: userId,
+          ids: [expenseId],
         );
       }
       rollbackOptimisticExpense();
@@ -4312,6 +4324,12 @@ class RecurringTransactionSaveNotifier
             clientMutationId: mutationMetadata.clientMutationId,
             error: response.data,
           );
+          await reconcileRefusedTransactionEdits(
+            ref,
+            localDatabase,
+            ownerId: userId,
+            ids: [expenseId],
+          );
         }
         rollbackOptimisticIncome();
         final errorPayload = _buildFunctionErrorPayload(
@@ -4355,6 +4373,12 @@ class RecurringTransactionSaveNotifier
           ),
           clientMutationId: mutationMetadata.clientMutationId,
           error: e,
+        );
+        await reconcileRefusedTransactionEdits(
+          ref,
+          localDatabase,
+          ownerId: userId,
+          ids: [expenseId],
         );
       }
       rollbackOptimisticIncome();

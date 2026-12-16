@@ -11,6 +11,7 @@ import 'package:moneko/core/monitoring/ai_capture_diagnostics.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/sync/category_learning_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
+import 'package:moneko/core/sync/mobile_sync_service.dart';
 import 'package:moneko/core/sync/outbox_session_recovery.dart';
 import 'package:moneko/features/households/data/services/shared_budget_identity.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
@@ -1439,6 +1440,92 @@ Future<void> _reconcileSyncedWalletMutation(
   await _clearWalletOptimisticState(ref, walletIds);
 }
 
+/// A refused edit restores the row it was made from. While the edit was
+/// pending, the delta left that row alone and moved on: another device's
+/// newer revision of it, or its removal, was skipped. Reading the rows again
+/// keeps the restored copy from being older than the server's, and drops a
+/// row the server no longer lists. Without an answer, the row's Space is
+/// marked for the next sync to compare with the server.
+Future<void> _reconcileRestoredTransactions(
+  Ref ref,
+  MonekoDatabase database,
+  LocalMutationOutboxData mutation,
+) async {
+  if (mutation.entityType != 'transaction' ||
+      (mutation.operation != 'update_transaction' &&
+          mutation.operation != 'batch_update_transaction')) {
+    return;
+  }
+  final owner = MonekoDatabase.transactionMutationOwner(
+    _decodePayload(mutation.payloadJson),
+  );
+  if (owner == null) return;
+  await reconcileRefusedTransactionEdits(
+    ref,
+    database,
+    ownerId: owner,
+    ids: mutation.entityId.split(','),
+  );
+}
+
+/// See [_reconcileRestoredTransactions]; also used by edits sent directly
+/// after their pending local write (recurring series edits).
+Future<void> reconcileRefusedTransactionEdits(
+  Ref ref,
+  MonekoDatabase database, {
+  required String ownerId,
+  required Iterable<String> ids,
+}) async {
+  final userId = ref.read(authProvider).uid;
+  final serverIds = [
+    for (final id in ids)
+      if (syncRecordIdChecksum(id.trim()) != null) id.trim(),
+  ];
+  if (userId.isEmpty || ownerId != userId || serverIds.isEmpty) return;
+  final listedAt = DateTime.now().toUtc();
+  try {
+    final reply = await ref
+        .read(mobileOutboxSupabaseClientProvider)
+        .rpc(
+          mobileSyncRowsRpcName,
+          params: {
+            'p_user_id': userId,
+            'p_kind': LocalSyncScopeKind.transactions.name,
+            'p_ids': serverIds,
+          },
+        );
+    // Only a well-formed listing may remove a row.
+    final listing = reply is Map ? reply['rows'] : null;
+    if (listing is! List) {
+      throw const FormatException('Transaction rows reply has no rows');
+    }
+    final rows = [
+      for (final row in listing.whereType<Map>())
+        ExpenseEntry.fromJson(Map<String, dynamic>.from(row)),
+    ];
+    if (ref.read(authProvider).uid != userId) return;
+    final listed = {for (final row in rows) row.id};
+    // Stored revisions are kept when newer; pending local work is untouched.
+    await database.upsertTransactions(rows);
+    await database.deleteSyncedTransactions(
+      serverIds.where((id) => !listed.contains(id)),
+      writtenBefore: listedAt,
+    );
+  } catch (_) {
+    if (ref.read(authProvider).uid != userId) return;
+    for (final id in serverIds) {
+      final row = await database.getTransactionByIdOrClientRecordId(id);
+      if (row == null) continue;
+      database.markSyncScope(
+        userId: userId,
+        scopeKey: localScopeKey(userId: userId, householdId: row.householdId),
+        kind: LocalSyncScopeKind.transactions,
+        isComplete: false,
+      );
+    }
+  }
+}
+
 Future<void> _handleCancelledMobileMutation(
   Ref ref,
   MonekoDatabase database,
@@ -1539,6 +1626,9 @@ Future<void> _handleCancelledMobileMutation(
   }
   if (mutation.entityType != 'wallet') {
     await database.markTransactionMutationExhausted(mutation: mutation);
+    if (error is NonRetryableLocalMutationException) {
+      await _reconcileRestoredTransactions(ref, database, mutation);
+    }
     final actorUserId = ref.read(authProvider).uid;
     final payload = _decodePayload(mutation.payloadJson);
     if (mutation.entityType == 'transaction' &&

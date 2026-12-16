@@ -34,8 +34,9 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-final RegExp _walletTransferExpenseIdPattern =
-    RegExp(r'^transfer:([^:]+):(in|out)$');
+final RegExp _walletTransferExpenseIdPattern = RegExp(
+  r'^transfer:([^:]+):(in|out)$',
+);
 
 String? extractWalletTransferIdFromExpenseId(String expenseId) =>
     _walletTransferExpenseIdPattern.firstMatch(expenseId)?.group(1);
@@ -106,9 +107,8 @@ class WalletTransferResult {
   });
 }
 
-typedef WalletTransferSubmit = Future<void> Function(
-  WalletTransferResult result,
-);
+typedef WalletTransferSubmit =
+    Future<void> Function(WalletTransferResult result);
 typedef WalletTransferDelete = Future<void> Function();
 
 Future<WalletTransferResult?> showWalletTransferSheet(
@@ -171,9 +171,11 @@ Future<bool> showWalletTransferEditorForExpense(
       context.mounted) {
     try {
       availableWallets = await ProviderScope.containerOf(context, listen: false)
-          .read(shortcutDestinationWalletsByHouseholdIdProvider(
-            transferExpense.householdId,
-          ).future);
+          .read(
+            shortcutDestinationWalletsByHouseholdIdProvider(
+              transferExpense.householdId,
+            ).future,
+          );
     } catch (_) {
       // Offline: the wallets already supplied are all there is.
     }
@@ -242,9 +244,10 @@ Future<bool> showWalletTransferEditorForExpense(
       }
     },
     onDelete: () async {
-      await ProviderScope.containerOf(context, listen: false)
-          .read(walletActionsProvider)
-          .deleteTransfer(transfer);
+      await ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(walletActionsProvider).deleteTransfer(transfer);
       updated = true;
       onDeleted?.call(transfer);
       if (context.mounted) {
@@ -336,17 +339,25 @@ class _WalletTransferSheet extends HookConsumerWidget {
     final initialWallNow = useMemoized(
       () => walletTransferWallNow(preferredTimezone: preferredTimezone),
     );
-    final selectedDate = useState<DateTime>(initialTransfer?.date ??
-        DateTime(
-            initialWallNow.year, initialWallNow.month, initialWallNow.day));
-    final selectedTime = useState<String?>(initialTransfer != null
-        ? initialTransfer!.time
-        : _formatTransferTime(TimeOfDay.fromDateTime(initialWallNow)));
+    final selectedDate = useState<DateTime>(
+      initialTransfer?.date ??
+          DateTime(
+            initialWallNow.year,
+            initialWallNow.month,
+            initialWallNow.day,
+          ),
+    );
+    final selectedTime = useState<String?>(
+      initialTransfer != null
+          ? initialTransfer!.time
+          : _formatTransferTime(TimeOfDay.fromDateTime(initialWallNow)),
+    );
     final isSaving = useState<bool>(false);
     final editingTransfer = initialTransfer;
     final isEditing = editingTransfer != null;
     final allowCloseWithUnsavedChanges = useState<bool>(false);
-    final hasUnsavedChanges = isEditing &&
+    final hasUnsavedChanges =
+        isEditing &&
         (fromIdState.value != editingTransfer.fromAccountId ||
             toIdState.value != editingTransfer.toAccountId ||
             draft.sourceCents != editingTransfer.amountCents ||
@@ -452,8 +463,9 @@ class _WalletTransferSheet extends HookConsumerWidget {
 
     Future<void> handleEditDate() async {
       final now = walletTransferWallNow(preferredTimezone: preferredTimezone);
-      final lastDate =
-          selectedDate.value.isAfter(now) ? selectedDate.value : now;
+      final lastDate = selectedDate.value.isAfter(now)
+          ? selectedDate.value
+          : now;
       final firstDate = selectedDate.value.isBefore(DateTime(2020))
           ? selectedDate.value
           : DateTime(2020);
@@ -473,7 +485,8 @@ class _WalletTransferSheet extends HookConsumerWidget {
         context,
         currentTime: selectedTime.value == null
             ? TimeOfDay.fromDateTime(
-                walletTransferWallNow(preferredTimezone: preferredTimezone))
+                walletTransferWallNow(preferredTimezone: preferredTimezone),
+              )
             : _parseTransferTime(selectedTime.value!),
       );
       if (result != null && context.mounted) {
@@ -621,7 +634,8 @@ class _WalletTransferSheet extends HookConsumerWidget {
     final hairlineColor = _hairlineColor(colorScheme);
 
     return PopScope(
-      canPop: !isSaving.value &&
+      canPop:
+          !isSaving.value &&
           (!hasUnsavedChanges || allowCloseWithUnsavedChanges.value),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !isSaving.value) {
@@ -651,8 +665,9 @@ class _WalletTransferSheet extends HookConsumerWidget {
                     title: context.l10n.transfer,
                     closeButton: MonekoSheetCloseButton(
                       icon: Icons.close,
-                      tooltip:
-                          MaterialLocalizations.of(context).closeButtonTooltip,
+                      tooltip: MaterialLocalizations.of(
+                        context,
+                      ).closeButtonTooltip,
                       onPressed: isBusy ? null : requestClose,
                     ),
                     confirmButton: _SaveIconButton(
@@ -674,7 +689,6 @@ class _WalletTransferSheet extends HookConsumerWidget {
                           // Amount Hero Section
                           _AmountHero(
                             symbol: symbol,
-                            currencyCode: currencyCode,
                             amount: getAmountValue(),
                             onTap: isBusy ? null : handleEditAmount,
                           ),
@@ -682,10 +696,12 @@ class _WalletTransferSheet extends HookConsumerWidget {
                           _TransferRoute(
                             fromWallet: fromWallet,
                             toWallet: toWallet,
-                            onSelectFrom:
-                                isBusy ? null : () => handleSelectFromWallet(),
-                            onSelectTo:
-                                isBusy ? null : () => handleSelectToWallet(),
+                            onSelectFrom: isBusy
+                                ? null
+                                : () => handleSelectFromWallet(),
+                            onSelectTo: isBusy
+                                ? null
+                                : () => handleSelectToWallet(),
                             onSwap: isBusy ? null : handleSwapDirection,
                           ),
                           const SizedBox(height: 8),
@@ -716,8 +732,9 @@ class _WalletTransferSheet extends HookConsumerWidget {
                               label: context.l10n.time,
                               value: selectedTime.value == null
                                   ? context.l10n.notSet
-                                  : _parseTransferTime(selectedTime.value!)
-                                      .format(context),
+                                  : _parseTransferTime(
+                                      selectedTime.value!,
+                                    ).format(context),
                               isPlaceholder: selectedTime.value == null,
                               onTap: isBusy ? null : handleEditTime,
                             ),
@@ -776,13 +793,15 @@ class _WalletTransferSheet extends HookConsumerWidget {
                                             strokeWidth: 2,
                                             valueColor:
                                                 AlwaysStoppedAnimation<Color>(
-                                              colorScheme.onPrimary,
-                                            ),
+                                                  colorScheme.onPrimary,
+                                                ),
                                           ),
                                         )
-                                      : Text(isEditing
-                                          ? context.l10n.saveChanges
-                                          : context.l10n.transfer),
+                                      : Text(
+                                          isEditing
+                                              ? context.l10n.saveChanges
+                                              : context.l10n.transfer,
+                                        ),
                                 ),
                                 if (isEditing && onDelete != null) ...[
                                   const SizedBox(height: 12),
@@ -839,8 +858,9 @@ class _WalletTransferSheet extends HookConsumerWidget {
                     title: title,
                     closeButton: MonekoSheetCloseButton(
                       icon: Icons.arrow_back,
-                      tooltip:
-                          MaterialLocalizations.of(context).backButtonTooltip,
+                      tooltip: MaterialLocalizations.of(
+                        context,
+                      ).backButtonTooltip,
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ),
@@ -883,15 +903,15 @@ Color _hairlineColor(ColorScheme colorScheme) =>
     colorScheme.mutedForeground.withValues(alpha: 0.2);
 
 TextStyle _fieldLabelStyle(ColorScheme colorScheme) => TextStyle(
-      fontSize: 13,
-      fontWeight: FontWeight.w500,
-      color: colorScheme.mutedForeground,
-    );
+  fontSize: 13,
+  fontWeight: FontWeight.w500,
+  color: colorScheme.mutedForeground,
+);
 
 Duration _motionDuration(BuildContext context, int milliseconds) =>
     MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : Duration(milliseconds: milliseconds);
+    ? Duration.zero
+    : Duration(milliseconds: milliseconds);
 
 class _SaveIconButton extends StatelessWidget {
   const _SaveIconButton({
@@ -950,13 +970,11 @@ class _SaveIconButton extends StatelessWidget {
 class _AmountHero extends StatelessWidget {
   const _AmountHero({
     required this.symbol,
-    required this.currencyCode,
     required this.amount,
     required this.onTap,
   });
 
   final String symbol;
-  final String currencyCode;
   final double amount;
   final VoidCallback? onTap;
 
@@ -979,22 +997,31 @@ class _AmountHero extends StatelessWidget {
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(_sheetGutter, 12, _sheetGutter, 26),
-          child: Column(
-            children: [
-              MonekoTextScale(
-                mode: MonekoTextScaling.constrained,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: AnimatedSwitcher(
+          padding: const EdgeInsets.fromLTRB(
+            _sheetGutter,
+            12,
+            _sheetGutter,
+            26,
+          ),
+          child: MonekoTextScale(
+            mode: MonekoTextScaling.constrained,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  AnimatedSwitcher(
                     duration: _motionDuration(context, 220),
                     switchInCurve: Curves.easeOutCubic,
                     switchOutCurve: Curves.easeIn,
                     transitionBuilder: (child, animation) => FadeTransition(
                       opacity: animation,
                       child: ScaleTransition(
-                        scale: Tween<double>(begin: 0.94, end: 1)
-                            .animate(animation),
+                        scale: Tween<double>(
+                          begin: 0.94,
+                          end: 1,
+                        ).animate(animation),
                         child: child,
                       ),
                     ),
@@ -1029,30 +1056,15 @@ class _AmountHero extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    currencyCode,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.6,
-                      color: colorScheme.mutedForeground,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 12),
                   Icon(
                     Icons.edit_outlined,
-                    size: 14,
+                    size: 22,
                     color: colorScheme.mutedForeground,
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1117,7 +1129,8 @@ class _TransferRoute extends StatelessWidget {
                     IgnorePointer(
                       child: Padding(
                         padding: const EdgeInsetsDirectional.only(
-                          start: _RouteStop.startInset +
+                          start:
+                              _RouteStop.startInset +
                               _RouteStop.iconExtent / 2 -
                               1,
                         ),
@@ -1125,8 +1138,9 @@ class _TransferRoute extends StatelessWidget {
                           width: 2,
                           height: 12,
                           decoration: BoxDecoration(
-                            color: colorScheme.mutedForeground
-                                .withValues(alpha: 0.3),
+                            color: colorScheme.mutedForeground.withValues(
+                              alpha: 0.3,
+                            ),
                             borderRadius: BorderRadius.circular(1),
                           ),
                         ),
@@ -1277,16 +1291,14 @@ class _RouteStop extends StatelessWidget {
                         Icon(
                           Icons.expand_more_rounded,
                           size: 18,
-                          color: colorScheme.mutedForeground
-                              .withValues(alpha: 0.7),
+                          color: colorScheme.mutedForeground.withValues(
+                            alpha: 0.7,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  if (isLargeText) ...[
-                    const SizedBox(height: 2),
-                    balance,
-                  ],
+                  if (isLargeText) ...[const SizedBox(height: 2), balance],
                 ],
               ),
             ),
@@ -1323,11 +1335,7 @@ class _SwapButton extends HookWidget {
         turns: halfTurns.value / 2,
         duration: _motionDuration(context, 320),
         curve: Curves.easeOutCubic,
-        child: Icon(
-          Icons.swap_vert,
-          size: 22,
-          color: colorScheme.foreground,
-        ),
+        child: Icon(Icons.swap_vert, size: 22, color: colorScheme.foreground),
       ),
       style: IconButton.styleFrom(
         padding: EdgeInsets.zero,
@@ -1547,17 +1555,11 @@ class _WalletOptionRow extends StatelessWidget {
                         color: colorScheme.mutedForeground,
                       ),
                     ),
-                    if (isLargeText) ...[
-                      const SizedBox(height: 2),
-                      balance,
-                    ],
+                    if (isLargeText) ...[const SizedBox(height: 2), balance],
                   ],
                 ),
               ),
-              if (!isLargeText) ...[
-                const SizedBox(width: 12),
-                balance,
-              ],
+              if (!isLargeText) ...[const SizedBox(width: 12), balance],
               // Reserved, so every balance ends on the same edge.
               SizedBox(
                 width: 28,
@@ -1585,12 +1587,16 @@ Future<WalletTransfer?> loadWalletTransferForExpense(
   String transferExpenseId, {
   List<WalletEntity> wallets = const [],
 }) async {
-  final database = await ProviderScope.containerOf(context, listen: false)
-      .read(localDatabaseProvider.future);
+  final database = await ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(localDatabaseProvider.future);
   // A fee row names its transfer.
-  final transferId = extractWalletTransferIdFromExpenseId(transferExpenseId) ??
-      (await database.getTransactionByIdOrClientRecordId(transferExpenseId))
-          ?.transferFeeTransferId;
+  final transferId =
+      extractWalletTransferIdFromExpenseId(transferExpenseId) ??
+      (await database.getTransactionByIdOrClientRecordId(
+        transferExpenseId,
+      ))?.transferFeeTransferId;
   if (transferId == null) return null;
   final pendingOutgoing = await database.getTransactionByIdOrClientRecordId(
     'transfer:$transferId:out',
@@ -1613,23 +1619,26 @@ Future<WalletTransfer?> loadWalletTransferForExpense(
     final row = await Supabase.instance.client
         .from('account_transfers')
         .select(
-            'id, from_account_id, to_account_id, amount_cents, currency, to_amount_cents, to_currency, exchange_rate::text, fee_amount_cents, fee_expense_id, transfer_contract_version, date, time, note, created_by_user_id, household_id, created_at, updated_at')
+          'id, from_account_id, to_account_id, amount_cents, currency, to_amount_cents, to_currency, exchange_rate::text, fee_amount_cents, fee_expense_id, transfer_contract_version, date, time, note, created_by_user_id, household_id, created_at, updated_at',
+        )
         .eq('id', transferId)
         .maybeSingle();
     if (row is Map<String, dynamic>) {
       final transfer = WalletTransfer.fromJson(row);
       // The legs only: the fee expense arrives with the sync, with the
       // details its owner gave it.
-      await database.upsertTransactions(buildWalletTransferFeedEntries(
-        transferJson: row,
-        fallbackUserId: row['created_by_user_id'] as String,
-        fromWallet: wallets
-            .where((wallet) => wallet.id == transfer.fromAccountId)
-            .firstOrNull,
-        toWallet: wallets
-            .where((wallet) => wallet.id == transfer.toAccountId)
-            .firstOrNull,
-      ).where((entry) => entry.transferFeeTransferId == null).toList());
+      await database.upsertTransactions(
+        buildWalletTransferFeedEntries(
+          transferJson: row,
+          fallbackUserId: row['created_by_user_id'] as String,
+          fromWallet: wallets
+              .where((wallet) => wallet.id == transfer.fromAccountId)
+              .firstOrNull,
+          toWallet: wallets
+              .where((wallet) => wallet.id == transfer.toAccountId)
+              .firstOrNull,
+        ).where((entry) => entry.transferFeeTransferId == null).toList(),
+      );
       // The stored transfer, with its exact rate.
       return transfer;
     }
@@ -1658,9 +1667,9 @@ Future<WalletTransfer> _transferFromLocalRows(
   ExpenseEntry outgoing,
   ExpenseEntry incoming,
 ) async {
-  final fee = (await database.getWalletTransferEntries(transferId))
-      .where((entry) => entry.transferFeeTransferId != null)
-      .firstOrNull;
+  final fee = (await database.getWalletTransferEntries(
+    transferId,
+  )).where((entry) => entry.transferFeeTransferId != null).firstOrNull;
   final currency = outgoing.currency ?? incoming.currency ?? 'USD';
   final toCurrency = incoming.currency ?? currency;
   return WalletTransfer(
@@ -1674,8 +1683,7 @@ Future<WalletTransfer> _transferFromLocalRows(
     exchangeRate: currency == toCurrency ? '1' : null,
     feeAmountCents: fee?.amountCents ?? 0,
     feeExpenseId: fee?.id,
-    transferContractVersion:
-        currency == toCurrency && fee == null ? 1 : 2,
+    transferContractVersion: currency == toCurrency && fee == null ? 1 : 2,
     date: outgoing.date,
     time: outgoing.transferTime,
     createdAt: outgoing.createdAt,

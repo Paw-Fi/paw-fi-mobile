@@ -2022,6 +2022,148 @@ void main() {
       );
     },
   );
+  group('a refused recurring edit is checked against the server', () {
+    // While the edit was in flight its row was pending, so a sync pull skipped
+    // another device's delete or newer revision of it. The rollback must not
+    // leave the pre-edit copy standing as confirmed.
+    const seriesId = '8b0f3c2e-5d1a-4e7b-9c6f-2a3b4c5d6e7f';
+    final rowReads = <Object?>[];
+
+    Future<http.Response> server(
+      http.Request request, {
+      required bool refuseWithStatus,
+      Map<String, dynamic>? newerRow,
+    }) async {
+      if (request.url.path.endsWith('/rest/v1/rpc/mobile_sync_rows_v1')) {
+        rowReads.add((jsonDecode(request.body) as Map)['p_ids']);
+        return http.Response(
+          jsonEncode({
+            'rows': [?newerRow],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      }
+      if (refuseWithStatus) {
+        return http.Response(
+          jsonEncode({
+            'success': false,
+            'error': 'Invalid',
+            'code': 'VALIDATION_ERROR',
+          }),
+          400,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      }
+      return _terminalResponse(request);
+    }
+
+    Future<List<ExpenseEntry>> run({
+      required String type,
+      required bool refuseWithStatus,
+      Map<String, dynamic>? newerRow,
+    }) async {
+      rowReads.clear();
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final original = _recurring(
+        type: type,
+        category: type == 'income' ? 'income:salary' : 'housing',
+      ).copyWith(id: seriesId);
+      await database.upsertTransactions([_entry(original)]);
+      requestHandler = (request) => server(
+        request,
+        refuseWithStatus: refuseWithStatus,
+        newerRow: newerRow,
+      );
+      final container = _container(database);
+      addTearDown(container.dispose);
+      container
+          .read(recurringTransactionsProvider(null).notifier)
+          .addRecurring(original);
+      final notifier = container.read(
+        recurringTransactionSaveProvider.notifier,
+      );
+      final saved = type == 'income'
+          ? await notifier.updateRecurringIncome(
+              userId: 'user_1',
+              expenseId: seriesId,
+              amount: 150,
+              category: 'income:salary',
+              currency: 'USD',
+              startDate: DateTime(2026, 2, 1),
+              frequency: 'monthly',
+              householdId: null,
+              previousHouseholdId: null,
+              accountId: 'wallet_usd',
+            )
+          : await notifier.updateRecurringExpense(
+              userId: 'user_1',
+              expenseId: seriesId,
+              amount: 150,
+              category: 'housing',
+              currency: 'USD',
+              startDate: DateTime(2026, 2, 1),
+              frequency: 'monthly',
+              householdId: null,
+              previousHouseholdId: null,
+              accountId: 'wallet_usd',
+            );
+      expect(saved, isNull);
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusCancelled,
+      );
+      expect(rowReads, [
+        [seriesId],
+      ]);
+      return database.getRecurringTransactions(
+        userId: 'user_1',
+        householdId: null,
+      );
+    }
+
+    Map<String, dynamic> newer(String type) => {
+      ..._entry(
+        _recurring(
+          type: type,
+          category: type == 'income' ? 'income:salary' : 'housing',
+        ).copyWith(id: seriesId, amount: 123),
+      ).toJson(),
+      'sync_revision': 7,
+    };
+
+    test(
+      'expense, refused in the reply: deleted elsewhere stays gone',
+      () async {
+        expect(await run(type: 'expense', refuseWithStatus: false), isEmpty);
+      },
+    );
+
+    test('expense, refused by status: the newer series is kept', () async {
+      final rows = await run(
+        type: 'expense',
+        refuseWithStatus: true,
+        newerRow: newer('expense'),
+      );
+      expect(rows.single.amountCents, 12300);
+    });
+
+    test('income, refused in the reply: the newer series is kept', () async {
+      final rows = await run(
+        type: 'income',
+        refuseWithStatus: false,
+        newerRow: newer('income'),
+      );
+      expect(rows.single.amountCents, 12300);
+    });
+
+    test('income, refused by status: deleted elsewhere stays gone', () async {
+      expect(await run(type: 'income', refuseWithStatus: true), isEmpty);
+    });
+  });
 }
 
 ProviderContainer _container(

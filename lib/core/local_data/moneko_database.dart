@@ -574,7 +574,7 @@ final String _localTransactionUpsertSql =
 /// read that is not the sync (a recurring list, a lookup by id, a wallet
 /// refresh): it may be filtered, shaped differently or older, and the sync
 /// brings any newer version anyway. Save replies use the local write path and
-/// are not affected. Between two rows without revisions the last-modified
+/// record the revision they carry. Between two rows without revisions the last-modified
 /// times decide.
 String _remoteRowIsNotOlder({
   required String revision,
@@ -628,6 +628,15 @@ final String _remoteTransactionRevisionSql =
         AND sync_status != '$localSyncStatusLocal'
         AND server_revision IS NOT ?2
         AND ${_remoteRowIsNotOlder(revision: '?2', updatedAt: '?3')}
+      ''';
+
+/// Records the revision a confirmed save reply carries, written through the
+/// local path; see [_remoteRowIsNotOlder].
+const String _confirmedTransactionRevisionSql = '''
+      UPDATE local_transactions
+      SET server_revision = ?2
+      WHERE id = ?1
+        AND (server_revision IS NULL OR server_revision < ?2)
       ''';
 
 /// A queued create whose server reply has not been reconciled yet.
@@ -7364,6 +7373,16 @@ class MonekoDatabase {
       entry.transferFeeTransferId,
       if (remoteWrite) entry.syncRevision,
     ]);
+    if (!remoteWrite &&
+        syncStatus == localSyncStatusSynced &&
+        entry.syncRevision != null) {
+      // A confirmed save reply is the server row at this revision: a sync
+      // page read before the save committed must not replace it. A restored
+      // original never lowers the revision already recorded.
+      _statement(
+        _confirmedTransactionRevisionSql,
+      ).execute([entry.id, entry.syncRevision]);
+    }
     if (remoteWrite && _db.updatedRows == 0) {
       final revision = entry.syncRevision;
       if (revision != null) {

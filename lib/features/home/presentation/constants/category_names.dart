@@ -1,68 +1,12 @@
 import 'package:moneko/features/import/data/worker_localizations.dart'
     if (dart.library.ui) 'package:moneko/l10n/app_localizations.dart';
+import 'category_catalog.generated.dart';
 
-/// Defaults shown for new selections. The full registry below still resolves saved categories.
-const defaultExpenseCategoryGroups = <String, List<String>>{
-  'food_and_shopping': [
-    'groceries',
-    'dining out',
-    'shopping',
-  ],
-  'home_and_living': [
-    'rent',
-    'mortgage',
-    'utilities',
-    'household',
-    'home maintenance',
-    'insurance',
-  ],
-  'transport_and_travel': [
-    'transportation',
-    'fuel gas',
-    'car maintenance',
-    'travel',
-  ],
-  'health_and_family': [
-    'healthcare',
-    'fitness',
-    'personal care',
-    'kids',
-    'pets',
-  ],
-  'work_and_education': [
-    'business expenses',
-    'education',
-  ],
-  'lifestyle': [
-    'entertainment',
-    'subscriptions',
-    'gifts and donations',
-  ],
-  'finance_and_others': [
-    'debt payments',
-    'taxes and fees',
-    'other',
-  ],
-};
-
-const defaultIncomeCategoryKeys = <String>[
-  'salary',
-  'bonus and tips',
-  'freelance income',
-  'rental income',
-  'investment income',
-  'pension',
-  'cashback',
-  'refunds',
-  'income',
-];
-
-const specialCategoryKeys = <String>[
-  'savings',
-  'investments',
-  'transfers',
-  'uncategorized',
-];
+export 'category_catalog.generated.dart'
+    show
+        defaultExpenseCategoryGroups,
+        defaultIncomeCategoryKeys,
+        specialCategoryKeys;
 
 const categoryPickerGroups = <String, List<String>>{
   ...defaultExpenseCategoryGroups,
@@ -75,39 +19,15 @@ const categoryPickerGroups = <String, List<String>>{
   'misc': ['uncategorized'],
 };
 
-const defaultCategoryGroupLabels = <String, String>{
-  'food_and_shopping': 'Food & Shopping',
-  'home_and_living': 'Home & Living',
-  'transport_and_travel': 'Transport & Travel',
-  'health_and_family': 'Health & Family',
-  'work_and_education': 'Work & Education',
-  'lifestyle': 'Lifestyle',
-  'finance_and_others': 'Finance & Others',
-};
+Map<String, String> _catalogForLocale(String name) {
+  final locale = name.replaceAll('-', '_');
+  return categoryCatalogTranslations[locale] ??
+      categoryCatalogTranslations[locale.split('_').first] ??
+      categoryCatalogTranslations['en']!;
+}
 
-const _defaultCategoryLabels = <String, String>{
-  'dining out': 'Dining Out',
-  'shopping': 'Shopping',
-  'utilities': 'Utilities',
-  'household': 'Household',
-  'home maintenance': 'Home Maintenance',
-  'fuel gas': 'Fuel',
-  'car maintenance': 'Car Maintenance',
-  'healthcare': 'Healthcare',
-  'fitness': 'Fitness',
-  'kids': 'Kids',
-  'pets': 'Pets',
-  'education': 'Education',
-  'entertainment': 'Entertainment',
-  'subscriptions': 'Subscriptions',
-  'gifts and donations': 'Gifts & Donations',
-  'taxes and fees': 'Taxes & Fees',
-  'bonus and tips': 'Bonus & Tips',
-  'investment income': 'Investment Income',
-  'transportation': 'Transport',
-  'business expenses': 'Work & Business',
-  'income': 'Other Income',
-};
+String? defaultCategoryGroupLabel(String name, String group) =>
+    _catalogForLocale(name)[group];
 
 // Plain-language category structure
 const List<String> _lifeAndHome = [
@@ -278,11 +198,7 @@ const List<String> _communityAndServices = [
   'environmental / green',
 ];
 
-const List<String> _misc = [
-  'miscellaneous',
-  'other',
-  'uncategorized',
-];
+const List<String> _misc = ['miscellaneous', 'other', 'uncategorized'];
 
 /// Grouped category structure for rendering grouped pickers
 const Map<String, List<String>> categoryGroups = {
@@ -302,21 +218,20 @@ final _translationsByLocale = <String, Map<String, String>>{};
 
 Map<String, String> categoryTranslationsForLocale(String name) =>
     _translationsByLocale.putIfAbsent(name, () {
+      final normalizedLocale = name.replaceAll('-', '_');
       final locales = AppLocalizations.supportedLocales;
-      final locale = locales.firstWhere((l) => l.toString() == name,
-          orElse: () => locales.firstWhere(
-              (l) => l.languageCode == name.split('_').first,
-              orElse: () => locales.firstWhere((l) => l.languageCode == 'en')));
-      final l10n = lookupAppLocalizations(locale);
-      return {
-        ..._categoryTranslationsFor(l10n),
-        // Existing translations remain available outside the English locale.
-        for (final entry in _defaultCategoryLabels.entries)
-          if (locale.languageCode == 'en' || !const {
-            'transportation', 'business expenses', 'income',
-          }.contains(entry.key))
-            entry.key: entry.value,
-      };
+      final locale = locales.firstWhere(
+        (l) => l.toString() == normalizedLocale,
+        orElse: () => locales.firstWhere(
+          (l) => l.languageCode == normalizedLocale.split('_').first,
+          orElse: () => locales.firstWhere((l) => l.languageCode == 'en'),
+        ),
+      );
+      final catalog = _catalogForLocale(locale.toString());
+      return Map.unmodifiable({
+        ..._categoryTranslationsFor(lookupAppLocalizations(locale)),
+        for (final key in catalogCategoryArtwork.keys) key: catalog[key]!,
+      });
     });
 
 Map<String, String> _categoryTranslationsFor(AppLocalizations l10n) {
@@ -482,13 +397,14 @@ final Set<String> _builtinCategoryKeys = <String>{
   ..._moneyInOut,
   ..._communityAndServices,
   ..._misc,
-  ..._defaultCategoryLabels.keys,
+  ...catalogCategoryArtwork.keys,
 };
 
 /// Availability for a saved preference includes the legacy built-ins.
 bool isSupportedBuiltinCategoryForType(String key, {required bool isIncome}) {
   final isKnownIncome =
-      incomeCategoryKeys.contains(key) || defaultIncomeCategoryKeys.contains(key);
+      incomeCategoryKeys.contains(key) ||
+      defaultIncomeCategoryKeys.contains(key);
   if (key == 'transfers' || key == 'other') return true;
   return _builtinCategoryKeys.contains(key) && isKnownIncome == isIncome;
 }
@@ -508,6 +424,12 @@ Map<String, String> _buildBuiltinCategoryLookupAcrossLocales() {
       final localizedKey = entry.value.trim().toLowerCase();
       if (localizedKey.isEmpty) continue;
       lookup.putIfAbsent(localizedKey, () => entry.key);
+    }
+  }
+  // Keep the older localized labels available to import and filter matching.
+  for (final catalog in categoryCatalogTranslations.values) {
+    for (final key in catalogCategoryArtwork.keys) {
+      lookup.putIfAbsent(catalog[key]!.trim().toLowerCase(), () => key);
     }
   }
   return Map<String, String>.unmodifiable(lookup);

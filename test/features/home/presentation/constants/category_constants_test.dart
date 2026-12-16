@@ -51,38 +51,51 @@ void main() {
     for (final key in customCategoryIconKeys) {
       final asset = getCustomCategoryIconImageAsset(key);
       expect(asset, isNotNull, reason: 'No image path for $key');
-      expect(File(asset!).existsSync(), isTrue,
-          reason: 'Missing image for $key');
+      expect(
+        File(asset!).existsSync(),
+        isTrue,
+        reason: 'Missing image for $key',
+      );
     }
   });
 
   test('every built-in category resolves to an existing image file', () {
     final categories = categoryColors.keys;
-    expect(categories, hasLength(145));
+    expect(categories, hasLength(151));
 
     for (final category in categories) {
       final asset = getCategoryImageAsset(category);
       expect(asset, isNotNull, reason: 'No image path for $category');
-      expect(File(asset!).existsSync(), isTrue,
-          reason: 'Missing image for $category');
+      expect(
+        File(asset!).existsSync(),
+        isTrue,
+        reason: 'Missing image for $category',
+      );
     }
   });
 
-  testWidgets('every category image is present in the Flutter asset bundle',
-      (tester) async {
-    final assets = (await AssetManifest.loadFromAssetBundle(rootBundle))
-        .listAssets()
-        .toSet();
+  testWidgets('every category image is present in the Flutter asset bundle', (
+    tester,
+  ) async {
+    final assets = (await AssetManifest.loadFromAssetBundle(
+      rootBundle,
+    )).listAssets().toSet();
     for (final category in [
       ...getExpenseCategories(),
-      ...getIncomeCategories()
+      ...getIncomeCategories(),
     ]) {
-      expect(assets, contains(getCategoryImageAsset(category)),
-          reason: category);
+      expect(
+        assets,
+        contains(getCategoryImageAsset(category)),
+        reason: category,
+      );
     }
     for (final key in customCategoryIconKeys) {
-      expect(assets, contains(getCustomCategoryIconImageAsset(key)),
-          reason: key);
+      expect(
+        assets,
+        contains(getCustomCategoryIconImageAsset(key)),
+        reason: key,
+      );
     }
   });
 
@@ -357,8 +370,10 @@ void main() {
 
     test('handles special characters', () {
       expect(normalizeCategory('food & drinks'), 'food & drinks');
-      expect(normalizeCategory('laundry / dry cleaning'),
-          'laundry / dry cleaning');
+      expect(
+        normalizeCategory('laundry / dry cleaning'),
+        'laundry / dry cleaning',
+      );
     });
 
     test('handles mixed case with spaces', () {
@@ -371,9 +386,13 @@ void main() {
     test('merges separator variants for built-in categories', () {
       expect(canonicalizeCategoryKey('takeout/delivery'), 'takeout & delivery');
       expect(
-          canonicalizeCategoryKey('Takeout / Delivery'), 'takeout & delivery');
-      expect(canonicalizeCategoryKey('takeout and delivery'),
-          'takeout & delivery');
+        canonicalizeCategoryKey('Takeout / Delivery'),
+        'takeout & delivery',
+      );
+      expect(
+        canonicalizeCategoryKey('takeout and delivery'),
+        'takeout & delivery',
+      );
     });
 
     test('preserves custom categories containing built-in words', () {
@@ -393,45 +412,97 @@ void main() {
     });
 
     test('falls back to the custom category key when no aliases exist', () {
-      expect(
-        categoryFeedFilterValuesForKey('weekend market'),
-        ['weekend market'],
-      );
+      expect(categoryFeedFilterValuesForKey('weekend market'), [
+        'weekend market',
+      ]);
     });
   });
 
-  test('the default catalogue contains 26 expense, 9 income and 4 special categories', () {
-    expect(
-      getExpenseCategories(),
-      [
-        'groceries', 'dining out', 'shopping',
-        'rent', 'mortgage', 'utilities', 'household', 'home maintenance', 'insurance',
-        'transportation', 'fuel gas', 'car maintenance', 'travel',
-        'healthcare', 'fitness', 'personal care', 'kids', 'pets',
-        'business expenses', 'education',
-        'entertainment', 'subscriptions', 'gifts and donations',
-        'debt payments', 'taxes and fees', 'other',
-        'savings', 'transfers', 'uncategorized',
-      ],
-    );
-    expect(
-      getIncomeCategories(),
-      [
-        'salary', 'bonus and tips', 'freelance income', 'rental income',
-        'investment income', 'pension', 'cashback', 'refunds', 'income',
-        'transfers', 'investments',
-      ],
-    );
-    expect({...getExpenseCategories(), ...getIncomeCategories()}, hasLength(39));
-  });
+  test(
+    'the default catalogue contains 38 expense, 10 income and 4 special categories',
+    () {
+      expect(getExpenseCategories(), [
+        'groceries',
+        'dining out',
+        'coffee & snacks',
+        'shopping',
+        'clothing & shoes',
+        'electronics & tech',
+        'rent',
+        'mortgage',
+        'utilities',
+        'household',
+        'home maintenance',
+        'insurance',
+        'internet & phone',
+        'furniture & appliances',
+        'transportation',
+        'fuel gas',
+        'car maintenance',
+        'parking & tolls',
+        'travel',
+        'flights',
+        'hotels',
+        'healthcare',
+        'pharmacy',
+        'fitness',
+        'personal care',
+        'kids',
+        'pets',
+        'business expenses',
+        'education',
+        'entertainment',
+        'subscriptions',
+        'hobbies',
+        'gifts',
+        'charity',
+        'debt payments',
+        'taxes',
+        'fees & charges',
+        'other',
+        'savings',
+        'transfers',
+        'uncategorized',
+      ]);
+      expect(getIncomeCategories(), [
+        'salary',
+        'bonus and tips',
+        'freelance income',
+        'rental income',
+        'investment income',
+        'pension',
+        'cashback',
+        'refunds',
+        'gift',
+        'income',
+        'transfers',
+        'investments',
+      ]);
+      expect({
+        ...getExpenseCategories(),
+        ...getIncomeCategories(),
+      }, hasLength(52));
+    },
+  );
 
   test('retains existing category keys and assets for historical entries', () {
     expect(canonicalizeCategoryKey('fuel / gas'), 'fuel / gas');
     expect(canonicalizeCategoryKey('fuel gas'), 'fuel gas');
-    expect(getCategoryImageAsset('fuel gas'), getCategoryImageAsset('fuel / gas'));
+    expect(
+      getCategoryImageAsset('fuel gas'),
+      getCategoryImageAsset('fuel / gas'),
+    );
     expect(normalizeCategory('restaurants'), 'restaurants');
-    expect(isSupportedBuiltinCategoryForType('restaurants', isIncome: false), isTrue);
-    expect(isSupportedBuiltinCategoryForType('interest income', isIncome: true), isTrue);
+    expect(normalizeCategory('gifts and donations'), 'gifts and donations');
+    expect(normalizeCategory('taxes and fees'), 'taxes and fees');
+    expect(
+      isSupportedBuiltinCategoryForType('restaurants', isIncome: false),
+      isTrue,
+    );
+    expect(
+      isSupportedBuiltinCategoryForType('interest income', isIncome: true),
+      isTrue,
+    );
   });
 
   test('uses the requested English labels', () {
@@ -441,6 +512,25 @@ void main() {
     expect(labels['income'], 'Other Income');
     expect(labels['fuel gas'], 'Fuel');
     expect(labels['bonus and tips'], 'Bonus & Tips');
+    expect(labels['hotels'], 'Accommodation');
+    expect(labels['gift'], 'Gifts Received');
+  });
+
+  test('each selectable category has localized labels and bundled artwork', () {
+    final keys = {...getExpenseCategories(), ...getIncomeCategories()};
+    for (final locale in AppLocalizations.supportedLocales) {
+      final labels = categoryTranslationsForLocale(locale.toString());
+      for (final key in keys) {
+        expect(labels[key], isNotEmpty, reason: '$locale/$key');
+        expect(getCategoryImageAsset(key), isNotNull, reason: key);
+      }
+    }
+    expect(categoryTranslationsForLocale('ja')['dining out'], '外食');
+    expect(categoryTranslationsForLocale('zh-TW')['gift'], '收到的禮物');
+    expect(
+      categoryTranslationsForLocale('ur')['fees & charges'],
+      'فیس اور چارجز',
+    );
   });
 
   group('resolveBuiltinCategoryKey', () {
@@ -471,8 +561,9 @@ void main() {
       expect(await resolveForLocale(tester, 'groceries'), 'groceries');
     });
 
-    testWidgets('returns canonical key for localized builtin category',
-        (tester) async {
+    testWidgets('returns canonical key for localized builtin category', (
+      tester,
+    ) async {
       late String localizedGroceries;
       await tester.pumpWidget(
         MaterialApp(
@@ -505,28 +596,30 @@ void main() {
   });
 
   group('resolveBuiltinCategoryKeyAcrossLocales', () {
-    test('resolves localized built-in categories across all supported locales',
-        () {
-      for (final locale in AppLocalizations.supportedLocales) {
-        final l10n = lookupAppLocalizations(locale);
+    test(
+      'resolves localized built-in categories across all supported locales',
+      () {
+        for (final locale in AppLocalizations.supportedLocales) {
+          final l10n = lookupAppLocalizations(locale);
 
-        expect(
-          resolveBuiltinCategoryKeyAcrossLocales(l10n.categorySoftwareTools),
-          'software tools',
-          reason: 'software tools should resolve for $locale',
-        );
-        expect(
-          resolveBuiltinCategoryKeyAcrossLocales(l10n.categoryLicensingFees),
-          'licensing & fees',
-          reason: 'licensing & fees should resolve for $locale',
-        );
-        expect(
-          resolveBuiltinCategoryKeyAcrossLocales(l10n.categoryUncategorized),
-          'uncategorized',
-          reason: 'uncategorized should resolve for $locale',
-        );
-      }
-    });
+          expect(
+            resolveBuiltinCategoryKeyAcrossLocales(l10n.categorySoftwareTools),
+            'software tools',
+            reason: 'software tools should resolve for $locale',
+          );
+          expect(
+            resolveBuiltinCategoryKeyAcrossLocales(l10n.categoryLicensingFees),
+            'licensing & fees',
+            reason: 'licensing & fees should resolve for $locale',
+          );
+          expect(
+            resolveBuiltinCategoryKeyAcrossLocales(l10n.categoryUncategorized),
+            'uncategorized',
+            reason: 'uncategorized should resolve for $locale',
+          );
+        }
+      },
+    );
 
     test('keeps custom categories unresolved', () {
       expect(resolveBuiltinCategoryKeyAcrossLocales('My custom label'), isNull);

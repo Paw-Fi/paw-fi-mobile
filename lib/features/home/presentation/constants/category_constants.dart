@@ -3,6 +3,12 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_icon_options.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
+import 'category_catalog.generated.dart'
+    show
+        catalogCategoryArtwork,
+        catalogCategoryColors,
+        expenseSpecialCategoryKeys,
+        incomeSpecialCategoryKeys;
 import 'category_names.dart';
 export 'category_names.dart';
 
@@ -115,49 +121,38 @@ Map<String, Color> _buildGroupColorMap(
   };
 }
 
-const _defaultCategoryArtwork = <String, String>{
-  'dining out': 'restaurants',
-  'shopping': 'clothing & shoes',
-  'utilities': 'electricity',
-  'household': 'household supplies',
-  'home maintenance': 'home repairs',
-  'fuel gas': 'fuel / gas',
-  'car maintenance': 'car repairs',
-  'healthcare': 'medical care',
-  'fitness': 'fitness & gym',
-  'kids': 'childcare',
-  'pets': 'pet supplies',
-  'education': 'courses & classes',
-  'entertainment': 'movies & shows',
-  'subscriptions': 'music & streaming',
-  'gifts and donations': 'gifts',
-  'taxes and fees': 'taxes',
-  'bonus and tips': 'bonus',
-  'investment income': 'interest income',
-};
-
 final Map<String, Color> _registeredCategoryColors = {
   ..._buildGroupColorMap(categoryGroups['life_and_home']!, _lifeAndHomePalette),
   ..._buildGroupColorMap(
-      categoryGroups['travel_and_transport']!, _travelAndTransportPalette),
+    categoryGroups['travel_and_transport']!,
+    _travelAndTransportPalette,
+  ),
   ..._buildGroupColorMap(
-      categoryGroups['health_and_wellness']!, _healthAndWellnessPalette),
+    categoryGroups['health_and_wellness']!,
+    _healthAndWellnessPalette,
+  ),
   ..._buildGroupColorMap(categoryGroups['kids']!, _kidsPalette),
   ..._buildGroupColorMap(categoryGroups['pets']!, _petsPalette),
   ..._buildGroupColorMap(
-      categoryGroups['work_and_learning']!, _workAndLearningPalette),
+    categoryGroups['work_and_learning']!,
+    _workAndLearningPalette,
+  ),
   ..._buildGroupColorMap(
-      categoryGroups['fun_and_social']!, _funAndSocialPalette),
+    categoryGroups['fun_and_social']!,
+    _funAndSocialPalette,
+  ),
   ..._buildGroupColorMap(categoryGroups['money_in_out']!, _moneyInOutPalette),
   ..._buildGroupColorMap(
-      categoryGroups['community_and_services']!, _communityAndServicesPalette),
+    categoryGroups['community_and_services']!,
+    _communityAndServicesPalette,
+  ),
   ..._buildGroupColorMap(categoryGroups['misc']!, _miscPalette),
 };
 
 final Map<String, Color> categoryColors = {
   ..._registeredCategoryColors,
-  for (final entry in _defaultCategoryArtwork.entries)
-    entry.key: _registeredCategoryColors[entry.value]!,
+  for (final entry in catalogCategoryColors.entries)
+    entry.key: Color(entry.value),
 };
 
 /// Available category image filenames, grouped by asset folder.
@@ -334,12 +329,11 @@ Color getCategoryColor(String? category, [BuildContext? context]) =>
 Color getSharedTransactionCategoryColor(
   String? category, [
   BuildContext? context,
-]) =>
-    _getCategoryColor(
-      category,
-      context: context,
-      useCustomStyleOverrides: false,
-    );
+]) => _getCategoryColor(
+  category,
+  context: context,
+  useCustomStyleOverrides: false,
+);
 
 Color _getCategoryColor(
   String? category, {
@@ -387,19 +381,22 @@ Color _getCategoryColor(
     // We import AppTheme if needed. Wait, is AppTheme imported?
     // We will ensure it is imported.
     return AppTheme.adaptCategoryColorForTheme(
-        baseColor, Theme.of(context).colorScheme);
+      baseColor,
+      Theme.of(context).colorScheme,
+    );
   }
 
   return baseColor;
 }
 
 /// Returns the bundled image for a built-in category, if available.
-String? getCategoryImageAsset(
-  String? category,
-) {
+String? getCategoryImageAsset(String? category) {
   final key = canonicalizeCategoryKey(category);
-  final artwork = _defaultCategoryArtwork[key] ?? key;
-  final filename = artwork.replaceAll(_categoryImageFilenameSeparators, '-');
+  final catalogArtwork = catalogCategoryArtwork[key];
+  if (catalogArtwork != null) {
+    return 'lib/assets/images/category/$catalogArtwork';
+  }
+  final filename = key.replaceAll(_categoryImageFilenameSeparators, '-');
   return _categoryImageAssetForFilename(filename);
 }
 
@@ -430,11 +427,12 @@ Widget buildCategoryIcon(
   final customIconKey = useCustomStyleOverrides
       ? getCustomCategoryStyleOverrides()[categoryKey]?.iconKey
       : null;
-  final asset = getCustomCategoryIconImageAsset(savedIconKey) ??
+  final asset =
+      getCustomCategoryIconImageAsset(savedIconKey) ??
       (customIconKey == null || customIconKey.isEmpty
           ? getCategoryImageAsset(category)
           : getCustomCategoryIconImageAsset(customIconKey) ??
-              getCategoryImageAsset(category));
+                getCategoryImageAsset(category));
 
   return _buildCategoryImage(
     asset ?? getCustomCategoryIconImageAsset('tag'),
@@ -443,10 +441,7 @@ Widget buildCategoryIcon(
   );
 }
 
-Widget buildCustomCategoryImage(
-  String? iconKey, {
-  double size = 20,
-}) {
+Widget buildCustomCategoryImage(String? iconKey, {double size = 20}) {
   return _buildCategoryImage(
     getCustomCategoryIconImageAsset(iconKey),
     size: size,
@@ -495,7 +490,7 @@ String? resolveBuiltinCategoryKey(BuildContext context, String? category) {
   return resolveBuiltinCategoryKeyAcrossLocales(rawValue);
 }
 
-/// Group title translations (English already provided; other locales can fill later)
+/// Group title translations for the active and historical category groups.
 String getCategoryGroupTranslation(BuildContext context, String groupKey) {
   final l10n = context.l10n;
   switch (groupKey) {
@@ -520,7 +515,7 @@ String getCategoryGroupTranslation(BuildContext context, String groupKey) {
     case 'misc':
       return l10n.categoryGroupMisc;
     default:
-      return defaultCategoryGroupLabels[groupKey] ??
+      return defaultCategoryGroupLabel(l10n.localeName, groupKey) ??
           _titleCase(groupKey.replaceAll('_', ' '));
   }
 }
@@ -528,22 +523,20 @@ String getCategoryGroupTranslation(BuildContext context, String groupKey) {
 /// Income defaults, plus the special categories already available for income.
 List<String> getIncomeCategories() => [
   ...defaultIncomeCategoryKeys,
-  'transfers',
-  'investments',
+  ...incomeSpecialCategoryKeys,
 ];
 
 /// Expense defaults, plus the special categories already available for expenses.
 List<String> getExpenseCategories() => [
   ...defaultExpenseCategoryGroups.values.expand((categories) => categories),
-  'savings',
-  'transfers',
-  'uncategorized',
+  ...expenseSpecialCategoryKeys,
 ];
 
 String _titleCase(String value) {
   return value
       .split(RegExp(r'\s+'))
-      .map((word) =>
-          word.isEmpty ? '' : word[0].toUpperCase() + word.substring(1))
+      .map(
+        (word) => word.isEmpty ? '' : word[0].toUpperCase() + word.substring(1),
+      )
       .join(' ');
 }

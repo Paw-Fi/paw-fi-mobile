@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/features/home/presentation/constants/category_names.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 
@@ -30,7 +31,9 @@ class OnboardingBudgetRecommendation {
 
 class BudgetRecommender {
   static OnboardingBudgetRecommendation recommend(
-      BuildContext context, OnboardingPreauthDraft draft) {
+    BuildContext context,
+    OnboardingPreauthDraft draft,
+  ) {
     final totalBudget = draft.monthlyBudget;
     if (totalBudget <= 0) {
       return OnboardingBudgetRecommendation(
@@ -51,16 +54,17 @@ class BudgetRecommender {
         : _estimatedUtilitiesAmount(draft, totalBudget);
     final housingKnownAmount =
         draft.housingType == 'rent' || draft.housingType == 'mortgage'
-            ? _safeAmount(draft.housingPayment)
-            : 0.0;
+        ? _safeAmount(draft.housingPayment)
+        : 0.0;
     final housingEstimatedAmount = _estimatedHousingAmount(draft, totalBudget);
     final housingAmount = housingKnownAmount > 0
         ? housingKnownAmount
         : (housingEstimatedAmount ?? 0.0);
     final debtMinimum = _safeAmount(draft.debtMinimumPayments);
     final savingsAmount = _computeSavingsAmount(draft, totalBudget);
-    final dependentsKnownAmount =
-        draft.hasDependents ? _safeAmount(draft.dependentsCostAmount) : 0.0;
+    final dependentsKnownAmount = draft.hasDependents
+        ? _safeAmount(draft.dependentsCostAmount)
+        : 0.0;
     final sharedBillsEnabled = _needsSharedBillsPocket(draft);
     final sharedGroceries =
         sharedBillsEnabled && draft.onboardingFocus == 'keep_shared_expenses';
@@ -76,7 +80,7 @@ class BudgetRecommender {
     if (sharedBillsEnabled) {
       final sharedFixed =
           (fixedAmounts.remove(context.l10n.categoryHousing) ?? 0) +
-              (fixedAmounts.remove(context.l10n.categoryUtilities) ?? 0);
+          (fixedAmounts.remove(context.l10n.categoryUtilities) ?? 0);
       if (sharedFixed > 0) {
         fixedAmounts[context.l10n.categorySharedBills] =
             (fixedAmounts[context.l10n.categorySharedBills] ?? 0) + sharedFixed;
@@ -89,10 +93,15 @@ class BudgetRecommender {
     if (leftover < 0) {
       return OnboardingBudgetRecommendation(
         recommendedTemplateId: _selectTemplateId(draft),
-        pockets:
-            _buildFixedOnlyPockets(context, totalBudget, fixedAmounts, draft),
+        pockets: _buildFixedOnlyPockets(
+          context,
+          totalBudget,
+          fixedAmounts,
+          draft,
+        ),
         fixedCostsExceedBudget: true,
-        blockingError: context.l10n
+        blockingError: context
+            .l10n
             .yourFixedCostsAreHigherThanYourTotalIncreaseYourTotalOrLowerAFixedAmountToContinue,
         totalBudget: totalBudget,
         fixedCostsTotal: fixedSubtotal,
@@ -166,10 +175,14 @@ class BudgetRecommender {
             variablePoints[context.l10n.categoryGroceries]! + 0.15;
         variablePoints[context.l10n.categoryTrueExpenses] =
             variablePoints[context.l10n.categoryTrueExpenses]! + 0.1;
-        variablePoints[context.l10n.fun] =
-            math.max(0.3, variablePoints[context.l10n.fun]! - 0.15);
+        variablePoints[context.l10n.fun] = math.max(
+          0.3,
+          variablePoints[context.l10n.fun]! - 0.15,
+        );
         variablePoints[context.l10n.categoryEverydaySpending] = math.max(
-            0.55, variablePoints[context.l10n.categoryEverydaySpending]! - 0.1);
+          0.55,
+          variablePoints[context.l10n.categoryEverydaySpending]! - 0.1,
+        );
         break;
       case 'freelancer':
         variablePoints[context.l10n.categoryBuffer] =
@@ -208,14 +221,14 @@ class BudgetRecommender {
     if (sharedBillsEnabled) {
       final movedPoints =
           (variablePoints.remove(context.l10n.categoryHousing) ?? 0) +
-              (variablePoints.remove(context.l10n.categoryUtilities) ?? 0) +
-              (sharedGroceries
-                  ? (variablePoints.remove(context.l10n.categoryGroceries) ?? 0)
-                  : 0);
+          (variablePoints.remove(context.l10n.categoryUtilities) ?? 0) +
+          (sharedGroceries
+              ? (variablePoints.remove(context.l10n.categoryGroceries) ?? 0)
+              : 0);
       if (movedPoints > 0) {
         variablePoints[context.l10n.categorySharedBills] =
             (variablePoints[context.l10n.categorySharedBills] ?? 0) +
-                movedPoints;
+            movedPoints;
       }
     }
 
@@ -223,20 +236,26 @@ class BudgetRecommender {
     if (planAheadCount > 0) {
       variablePoints[context.l10n.categoryTrueExpenses] =
           variablePoints[context.l10n.categoryTrueExpenses]! +
-              (0.2 * planAheadCount.clamp(1, 4));
+          (0.2 * planAheadCount.clamp(1, 4));
     }
 
     if (draft.primaryGoal == 'save') {
-      variablePoints[context.l10n.fun] =
-          math.max(0.3, variablePoints[context.l10n.fun]! - 0.2);
+      variablePoints[context.l10n.fun] = math.max(
+        0.3,
+        variablePoints[context.l10n.fun]! - 0.2,
+      );
     }
     if (draft.primaryGoal == 'debt') {
-      variablePoints[context.l10n.fun] =
-          math.max(0.25, variablePoints[context.l10n.fun]! - 0.25);
+      variablePoints[context.l10n.fun] = math.max(
+        0.25,
+        variablePoints[context.l10n.fun]! - 0.25,
+      );
     }
 
-    final variableSum =
-        variablePoints.values.fold<double>(0, (acc, value) => acc + value);
+    final variableSum = variablePoints.values.fold<double>(
+      0,
+      (acc, value) => acc + value,
+    );
     final amounts = <String, double>{...fixedAmounts};
     if (variableSum > 0 && leftover > 0) {
       for (final entry in variablePoints.entries) {
@@ -266,7 +285,9 @@ class BudgetRecommender {
   }
 
   static double _computeSavingsAmount(
-      OnboardingPreauthDraft draft, double total) {
+    OnboardingPreauthDraft draft,
+    double total,
+  ) {
     switch (draft.savingsMode) {
       case 'amount':
         return _safeAmount(draft.savingsAmount);
@@ -426,7 +447,8 @@ class BudgetRecommender {
 
     final result = <PocketTemplate>[];
     for (final entry in normalized.entries) {
-      final meta = _metaByPocketName(context)[entry.key] ??
+      final meta =
+          _metaByPocketName(context)[entry.key] ??
           _metaByPocketName(context)[context.l10n.categoryBuffer]!;
       result.add(
         PocketTemplate(
@@ -508,7 +530,12 @@ class BudgetRecommender {
       }
 
       final categories = <String>[];
-      for (final category in candidates) {
+      final additions = newPocketTemplateCategoryKeys(
+        candidates
+            .map(resolveBuiltinCategoryKeyAcrossLocales)
+            .whereType<String>(),
+      );
+      for (final category in [...candidates, ...additions]) {
         final localized = category.trim();
         if (localized.isEmpty) continue;
         final localizedKey = localized.toLowerCase();
@@ -521,9 +548,7 @@ class BudgetRecommender {
 
     for (final pocket in pockets) {
       final categories = suggestedByPocket[pocket.name] ?? const <String>[];
-      normalized.add(
-        pocket.copyWith(suggestedCategories: categories),
-      );
+      normalized.add(pocket.copyWith(suggestedCategories: categories));
     }
 
     return normalized;
@@ -579,7 +604,9 @@ class BudgetRecommender {
   }
 
   static void _normalizeWeights(
-      BuildContext context, List<PocketTemplate> pockets) {
+    BuildContext context,
+    List<PocketTemplate> pockets,
+  ) {
     if (pockets.isEmpty) return;
     final sum = pockets.fold<double>(0, (acc, p) => acc + p.weight);
     if (sum <= 0) return;
@@ -589,8 +616,10 @@ class BudgetRecommender {
       normalized.add(pocket.copyWith(weight: pocket.weight / sum));
     }
 
-    final normalizedSum =
-        normalized.fold<double>(0, (acc, p) => acc + p.weight);
+    final normalizedSum = normalized.fold<double>(
+      0,
+      (acc, p) => acc + p.weight,
+    );
     final delta = 1.0 - normalizedSum;
     final adjusted = <PocketTemplate>[...normalized];
     if (delta.abs() < 0.000001) {
@@ -600,8 +629,9 @@ class BudgetRecommender {
       return;
     }
 
-    final bufferIndex =
-        adjusted.indexWhere((p) => p.name == context.l10n.categoryBuffer);
+    final bufferIndex = adjusted.indexWhere(
+      (p) => p.name == context.l10n.categoryBuffer,
+    );
     final targetIndex = bufferIndex >= 0 ? bufferIndex : 0;
     final target = adjusted[targetIndex];
     adjusted[targetIndex] = target.copyWith(
@@ -627,190 +657,190 @@ class _PocketMeta {
 }
 
 Map<String, int> _pocketOrder(BuildContext context) => {
-      context.l10n.categoryHousing: 10,
-      context.l10n.categoryUtilities: 20,
-      context.l10n.categoryDebtPayments: 30,
-      context.l10n.categorySavingsFuture: 40,
-      context.l10n.categorySharedBills: 50,
-      context.l10n.categoryKidsDependents: 60,
-      context.l10n.categoryGroceries: 70,
-      context.l10n.categoryTransport: 90,
-      context.l10n.categorySubscriptions: 100,
-      context.l10n.categoryPets: 110,
-      context.l10n.categoryTravelEventFund: 120,
-      context.l10n.categoryTrueExpenses: 130,
-      context.l10n.categoryEverydaySpending: 140,
-      context.l10n.categoryBuffer: 160,
-    };
+  context.l10n.categoryHousing: 10,
+  context.l10n.categoryUtilities: 20,
+  context.l10n.categoryDebtPayments: 30,
+  context.l10n.categorySavingsFuture: 40,
+  context.l10n.categorySharedBills: 50,
+  context.l10n.categoryKidsDependents: 60,
+  context.l10n.categoryGroceries: 70,
+  context.l10n.categoryTransport: 90,
+  context.l10n.categorySubscriptions: 100,
+  context.l10n.categoryPets: 110,
+  context.l10n.categoryTravelEventFund: 120,
+  context.l10n.categoryTrueExpenses: 130,
+  context.l10n.categoryEverydaySpending: 140,
+  context.l10n.categoryBuffer: 160,
+};
 
 Map<String, _PocketMeta> _metaByPocketName(BuildContext context) => {
-      context.l10n.categoryHousing: _PocketMeta(
-        iconName: 'house',
-        categories: [
-          context.l10n.categoryRent,
-          context.l10n.categoryMortgage,
-          context.l10n.categoryHomeRepairs,
-          context.l10n.categoryHomeServices,
-          context.l10n.categoryHomeInsurance,
-          context.l10n.categoryRentersInsurance,
-        ],
-        color: const Color(0xFFEF4444),
-      ),
-      context.l10n.categoryUtilities: _PocketMeta(
-        iconName: 'bolt',
-        categories: [
-          context.l10n.categoryElectricity,
-          context.l10n.categoryWater,
-          context.l10n.categoryHeatingGas,
-          context.l10n.categoryInternet,
-          context.l10n.categoryPhoneBill,
-          context.l10n.categoryTrashRecycling,
-          context.l10n.categoryHomeSecurity,
-        ],
-        color: const Color(0xFF3B82F6),
-      ),
-      context.l10n.categoryDebtPayments: _PocketMeta(
-        iconName: 'credit_card',
-        categories: [
-          context.l10n.categoryDebtPayments,
-          context.l10n.categoryLoanPayments,
-        ],
-        color: const Color(0xFFB91C1C),
-      ),
-      context.l10n.categorySavingsFuture: _PocketMeta(
-        iconName: 'savings',
-        categories: [
-          context.l10n.categorySavings,
-          context.l10n.categoryInvestments,
-        ],
-        color: const Color(0xFF10B981),
-      ),
-      context.l10n.categorySharedBills: const _PocketMeta(
-        iconName: 'groups',
-        categories: [],
-        color: Color(0xFF0EA5E9),
-      ),
-      context.l10n.categoryKidsDependents: _PocketMeta(
-        iconName: 'child_care',
-        categories: [
-          context.l10n.categoryChildcare,
-          context.l10n.categorySchoolSupplies,
-          context.l10n.categoryKidsActivities,
-          context.l10n.categoryKidsClothing,
-          context.l10n.categoryToysGames,
-          context.l10n.categoryBabySupplies,
-        ],
-        color: const Color(0xFFF59E0B),
-      ),
-      context.l10n.categoryGroceries: _PocketMeta(
-        iconName: 'local_grocery_store',
-        categories: [
-          context.l10n.categoryGroceries,
-          context.l10n.categoryHouseholdSupplies,
-          context.l10n.categoryCleaningSupplies,
-        ],
-        color: const Color(0xFF14B8A6),
-      ),
-      context.l10n.categoryRestaurants: _PocketMeta(
-        iconName: 'restaurant',
-        categories: [
-          context.l10n.categoryRestaurants,
-          context.l10n.categoryTakeoutDelivery,
-          context.l10n.categoryCoffeeTea,
-          context.l10n.categoryBarsDrinks,
-        ],
-        color: const Color(0xFFEC4899),
-      ),
-      context.l10n.categoryTransport: _PocketMeta(
-        iconName: 'directions_car',
-        categories: [
-          context.l10n.categoryFuelGas,
-          context.l10n.categoryPublicTransport,
-          context.l10n.categoryTaxiRideApps,
-          context.l10n.categoryParking,
-          context.l10n.categoryTolls,
-          context.l10n.categoryCarRepairs,
-          context.l10n.categoryCarParts,
-          context.l10n.categoryCarRental,
-          context.l10n.categoryBikeScooter,
-        ],
-        color: const Color(0xFF6366F1),
-      ),
-      context.l10n.categorySubscriptions: _PocketMeta(
-        iconName: 'subscriptions',
-        categories: [
-          context.l10n.categoryMusicStreaming,
-          context.l10n.categorySoftwareTools,
-          context.l10n.categoryFitnessGym,
-          context.l10n.categoryCloudStorage,
-        ],
-        color: const Color(0xFF8B5CF6),
-      ),
-      context.l10n.categoryPets: _PocketMeta(
-        iconName: 'pets',
-        categories: [
-          context.l10n.categoryPetFood,
-          context.l10n.categoryPetSupplies,
-          context.l10n.categoryVetVisits,
-          context.l10n.categoryPetGrooming,
-          context.l10n.categoryPetInsurance,
-        ],
-        color: const Color(0xFFEAB308),
-      ),
-      context.l10n.categoryTravelEventFund: _PocketMeta(
-        iconName: 'flight',
-        categories: [
-          context.l10n.categoryTravel,
-          context.l10n.categoryFlights,
-          context.l10n.categoryConcertsEvents,
-          context.l10n.categoryGifts,
-        ],
-        color: const Color(0xFF06B6D4),
-      ),
-      context.l10n.categoryTrueExpenses: _PocketMeta(
-        iconName: 'calendar_today',
-        categories: [
-          context.l10n.categoryClothingShoes,
-          context.l10n.categoryAppliances,
-          context.l10n.categoryFurniture,
-          context.l10n.categoryPersonalCare,
-          context.l10n.categoryMedicalCare,
-          context.l10n.categoryCoursesClasses,
-        ],
-        color: const Color(0xFF6366F1),
-      ),
-      context.l10n.categoryEverydaySpending: _PocketMeta(
-        iconName: 'coffee',
-        categories: [
-          context.l10n.categoryCoffeeTea,
-          context.l10n.categorySnacks,
-          context.l10n.categoryPersonalCare,
-          context.l10n.categoryMiscellaneous,
-          context.l10n.categoryPharmacy,
-        ],
-        color: const Color(0xFFEA580C),
-      ),
-      context.l10n.fun: _PocketMeta(
-        iconName: 'celebration',
-        categories: [
-          context.l10n.categoryHobbies,
-          context.l10n.categoryMoviesShows,
-          context.l10n.categoryConcertsEvents,
-          context.l10n.categorySportsClubs,
-          context.l10n.categoryCraftsArt,
-          context.l10n.categoryDating,
-          context.l10n.categoryPartiesHosting,
-          context.l10n.categoryCollectibles,
-        ],
-        color: const Color(0xFFA855F7),
-      ),
-      context.l10n.categoryBuffer: const _PocketMeta(
-        iconName: 'account_balance_wallet',
-        categories: [],
-        color: Color(0xFF334155),
-      ),
-    };
+  context.l10n.categoryHousing: _PocketMeta(
+    iconName: 'house',
+    categories: [
+      context.l10n.categoryRent,
+      context.l10n.categoryMortgage,
+      context.l10n.categoryHomeRepairs,
+      context.l10n.categoryHomeServices,
+      context.l10n.categoryHomeInsurance,
+      context.l10n.categoryRentersInsurance,
+    ],
+    color: const Color(0xFFEF4444),
+  ),
+  context.l10n.categoryUtilities: _PocketMeta(
+    iconName: 'bolt',
+    categories: [
+      context.l10n.categoryElectricity,
+      context.l10n.categoryWater,
+      context.l10n.categoryHeatingGas,
+      context.l10n.categoryInternet,
+      context.l10n.categoryPhoneBill,
+      context.l10n.categoryTrashRecycling,
+      context.l10n.categoryHomeSecurity,
+    ],
+    color: const Color(0xFF3B82F6),
+  ),
+  context.l10n.categoryDebtPayments: _PocketMeta(
+    iconName: 'credit_card',
+    categories: [
+      context.l10n.categoryDebtPayments,
+      context.l10n.categoryLoanPayments,
+    ],
+    color: const Color(0xFFB91C1C),
+  ),
+  context.l10n.categorySavingsFuture: _PocketMeta(
+    iconName: 'savings',
+    categories: [
+      context.l10n.categorySavings,
+      context.l10n.categoryInvestments,
+    ],
+    color: const Color(0xFF10B981),
+  ),
+  context.l10n.categorySharedBills: const _PocketMeta(
+    iconName: 'groups',
+    categories: [],
+    color: Color(0xFF0EA5E9),
+  ),
+  context.l10n.categoryKidsDependents: _PocketMeta(
+    iconName: 'child_care',
+    categories: [
+      context.l10n.categoryChildcare,
+      context.l10n.categorySchoolSupplies,
+      context.l10n.categoryKidsActivities,
+      context.l10n.categoryKidsClothing,
+      context.l10n.categoryToysGames,
+      context.l10n.categoryBabySupplies,
+    ],
+    color: const Color(0xFFF59E0B),
+  ),
+  context.l10n.categoryGroceries: _PocketMeta(
+    iconName: 'local_grocery_store',
+    categories: [
+      context.l10n.categoryGroceries,
+      context.l10n.categoryHouseholdSupplies,
+      context.l10n.categoryCleaningSupplies,
+    ],
+    color: const Color(0xFF14B8A6),
+  ),
+  context.l10n.categoryRestaurants: _PocketMeta(
+    iconName: 'restaurant',
+    categories: [
+      context.l10n.categoryRestaurants,
+      context.l10n.categoryTakeoutDelivery,
+      context.l10n.categoryCoffeeTea,
+      context.l10n.categoryBarsDrinks,
+    ],
+    color: const Color(0xFFEC4899),
+  ),
+  context.l10n.categoryTransport: _PocketMeta(
+    iconName: 'directions_car',
+    categories: [
+      context.l10n.categoryFuelGas,
+      context.l10n.categoryPublicTransport,
+      context.l10n.categoryTaxiRideApps,
+      context.l10n.categoryParking,
+      context.l10n.categoryTolls,
+      context.l10n.categoryCarRepairs,
+      context.l10n.categoryCarParts,
+      context.l10n.categoryCarRental,
+      context.l10n.categoryBikeScooter,
+    ],
+    color: const Color(0xFF6366F1),
+  ),
+  context.l10n.categorySubscriptions: _PocketMeta(
+    iconName: 'subscriptions',
+    categories: [
+      context.l10n.categoryMusicStreaming,
+      context.l10n.categorySoftwareTools,
+      context.l10n.categoryFitnessGym,
+      context.l10n.categoryCloudStorage,
+    ],
+    color: const Color(0xFF8B5CF6),
+  ),
+  context.l10n.categoryPets: _PocketMeta(
+    iconName: 'pets',
+    categories: [
+      context.l10n.categoryPetFood,
+      context.l10n.categoryPetSupplies,
+      context.l10n.categoryVetVisits,
+      context.l10n.categoryPetGrooming,
+      context.l10n.categoryPetInsurance,
+    ],
+    color: const Color(0xFFEAB308),
+  ),
+  context.l10n.categoryTravelEventFund: _PocketMeta(
+    iconName: 'flight',
+    categories: [
+      context.l10n.categoryTravel,
+      context.l10n.categoryFlights,
+      context.l10n.categoryConcertsEvents,
+      context.l10n.categoryGifts,
+    ],
+    color: const Color(0xFF06B6D4),
+  ),
+  context.l10n.categoryTrueExpenses: _PocketMeta(
+    iconName: 'calendar_today',
+    categories: [
+      context.l10n.categoryClothingShoes,
+      context.l10n.categoryAppliances,
+      context.l10n.categoryFurniture,
+      context.l10n.categoryPersonalCare,
+      context.l10n.categoryMedicalCare,
+      context.l10n.categoryCoursesClasses,
+    ],
+    color: const Color(0xFF6366F1),
+  ),
+  context.l10n.categoryEverydaySpending: _PocketMeta(
+    iconName: 'coffee',
+    categories: [
+      context.l10n.categoryCoffeeTea,
+      context.l10n.categorySnacks,
+      context.l10n.categoryPersonalCare,
+      context.l10n.categoryMiscellaneous,
+      context.l10n.categoryPharmacy,
+    ],
+    color: const Color(0xFFEA580C),
+  ),
+  context.l10n.fun: _PocketMeta(
+    iconName: 'celebration',
+    categories: [
+      context.l10n.categoryHobbies,
+      context.l10n.categoryMoviesShows,
+      context.l10n.categoryConcertsEvents,
+      context.l10n.categorySportsClubs,
+      context.l10n.categoryCraftsArt,
+      context.l10n.categoryDating,
+      context.l10n.categoryPartiesHosting,
+      context.l10n.categoryCollectibles,
+    ],
+    color: const Color(0xFFA855F7),
+  ),
+  context.l10n.categoryBuffer: const _PocketMeta(
+    iconName: 'account_balance_wallet',
+    categories: [],
+    color: Color(0xFF334155),
+  ),
+};
 
 Set<String> _manualOnlyPockets(BuildContext context) => {
-      context.l10n.categoryBuffer,
-    };
+  context.l10n.categoryBuffer,
+};

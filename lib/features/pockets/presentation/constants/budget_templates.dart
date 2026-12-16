@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:moneko/features/home/presentation/constants/category_catalog.generated.dart';
 
 // -----------------------------------------------------------------------------
 // CORE MODEL
@@ -57,7 +58,8 @@ class BudgetTemplate {
 // -----------------------------------------------------------------------------
 
 class BudgetTemplates {
-  static List<BudgetTemplate> get all => [
+  static List<BudgetTemplate> get all =>
+      [
         // --- Shared: Couples ---
         _coupleStandardDink,
         _coupleAggressiveSavings,
@@ -89,7 +91,38 @@ class BudgetTemplates {
         _personalCarCommuter,
         _personalBiohacker,
         _personalTechGamer,
-      ];
+      ].map((template) {
+        final originalKeys = template.pockets
+            .expand((pocket) => pocket.suggestedCategories)
+            .toSet();
+        final owners = <String, int>{};
+        for (final pocket in template.pockets) {
+          for (final key in newPocketTemplateCategoryKeys(
+            pocket.suggestedCategories,
+          )) {
+            owners.update(key, (count) => count + 1, ifAbsent: () => 1);
+          }
+        }
+        return BudgetTemplate(
+          id: template.id,
+          translationKeyName: template.translationKeyName,
+          translationKeyDescription: template.translationKeyDescription,
+          iconName: template.iconName,
+          pockets: [
+            for (final pocket in template.pockets)
+              pocket.copyWith(
+                suggestedCategories: [
+                  ...pocket.suggestedCategories,
+                  ...newPocketTemplateCategoryKeys(
+                    pocket.suggestedCategories,
+                  ).where(
+                    (key) => !originalKeys.contains(key) && owners[key] == 1,
+                  ),
+                ],
+              ),
+          ],
+        );
+      }).toList();
 
   // ===========================================================================
   // GROUP 1: SHARED - COUPLES
@@ -112,7 +145,7 @@ class BudgetTemplates {
           'water',
           'internet',
           'groceries',
-          'household supplies'
+          'household supplies',
         ],
         color: const Color(0xFFEF4444), // Red
       ),
@@ -125,7 +158,7 @@ class BudgetTemplates {
           'movies & shows',
           'concerts & events',
           'travel',
-          'bars & drinks'
+          'bars & drinks',
         ],
         color: const Color(0xFF8B5CF6), // Purple
       ),
@@ -251,7 +284,7 @@ class BudgetTemplates {
           'restaurants',
           'bars & drinks',
           'coffee & tea',
-          'takeout & delivery'
+          'takeout & delivery',
         ],
         color: const Color(0xFFEC4899), // Pink
       ),
@@ -282,7 +315,7 @@ class BudgetTemplates {
           'home insurance',
           'electricity',
           'water',
-          'heating & gas'
+          'heating & gas',
         ],
         color: const Color(0xFF1E3A8A), // Dark Blue
       ),
@@ -295,7 +328,7 @@ class BudgetTemplates {
           'furniture',
           'home decor',
           'tools',
-          'garden'
+          'garden',
         ],
         color: const Color(0xFFE91E63), // Pink
       ),
@@ -332,7 +365,7 @@ class BudgetTemplates {
           'hotels',
           'travel activities',
           'travel insurance',
-          'passport & visa fees'
+          'passport & visa fees',
         ],
         color: const Color(0xFF0EA5E9), // Sky Blue
       ),
@@ -350,7 +383,7 @@ class BudgetTemplates {
         suggestedCategories: [
           'restaurants',
           'public transport',
-          'luggage & travel gear'
+          'luggage & travel gear',
         ],
         color: const Color(0xFFF43F5E), // Rose
       ),
@@ -384,7 +417,7 @@ class BudgetTemplates {
           'groceries',
           'utilities',
           'car insurance',
-          'fuel / gas'
+          'fuel / gas',
         ],
         color: const Color(0xFF1F2937), // Dark Grey
       ),
@@ -396,7 +429,7 @@ class BudgetTemplates {
           'school supplies',
           'kids clothing',
           'kids activities',
-          'toys & games'
+          'toys & games',
         ],
         color: const Color(0xFFFF9800), // Orange
       ),
@@ -407,7 +440,7 @@ class BudgetTemplates {
         suggestedCategories: [
           'restaurants',
           'family outings',
-          'streaming services'
+          'streaming services',
         ],
         color: const Color(0xFF8B5CF6), // Violet
       ),
@@ -419,7 +452,7 @@ class BudgetTemplates {
           'savings',
           'investments',
           'emergency fund',
-          'miscellaneous'
+          'miscellaneous',
         ],
         color: const Color(0xFF10B981), // Green
       ),
@@ -442,7 +475,7 @@ class BudgetTemplates {
           'groceries',
           'utilities',
           'medical care',
-          'transport'
+          'transport',
         ],
         color: const Color(0xFFDC2626), // Red
       ),
@@ -453,7 +486,7 @@ class BudgetTemplates {
         suggestedCategories: [
           'baby supplies',
           'kids clothing',
-          'school supplies'
+          'school supplies',
         ],
         color: const Color(0xFFF59E0B), // Amber
       ),
@@ -497,7 +530,7 @@ class BudgetTemplates {
           'vet visits',
           'pet insurance',
           'pet grooming',
-          'pet medicine'
+          'pet medicine',
         ],
         color: const Color(0xFFD97706), // Amber-700
       ),
@@ -533,7 +566,7 @@ class BudgetTemplates {
           'mortgage',
           'utilities',
           'groceries',
-          'phone bill'
+          'phone bill',
         ],
         color: const Color(0xFF64748B), // Slate
       ),
@@ -546,7 +579,7 @@ class BudgetTemplates {
           'pharmacy',
           'therapy',
           'health insurance',
-          'specialists'
+          'specialists',
         ],
         color: const Color(0xFFEF4444), // Red
       ),
@@ -558,7 +591,7 @@ class BudgetTemplates {
           'supplements',
           'healthy food',
           'fitness & gym',
-          'spa & massage'
+          'spa & massage',
         ],
         color: const Color(0xFF8B5CF6), // Violet
       ),
@@ -594,7 +627,7 @@ class BudgetTemplates {
           'sports clubs',
           'courses & classes',
           'sports & exercise',
-          'kids clothing'
+          'kids clothing',
         ],
         color: const Color(0xFFF59E0B), // Amber
       ),
@@ -630,7 +663,7 @@ class BudgetTemplates {
           'mortgage',
           'utilities',
           'cleaning supplies',
-          'home services'
+          'home services',
         ],
         color: const Color(0xFF57534E), // Stone
       ),
@@ -643,7 +676,7 @@ class BudgetTemplates {
           'alcohol',
           'parties & hosting',
           'gifts',
-          'decor'
+          'decor',
         ],
         color: const Color(0xFFEC4899), // Pink
       ),
@@ -684,7 +717,7 @@ class BudgetTemplates {
           'electricity',
           'water',
           'heating & gas',
-          'internet'
+          'internet',
         ],
         color: const Color(0xFF1E40AF), // Dark Blue
       ),
@@ -695,7 +728,7 @@ class BudgetTemplates {
         suggestedCategories: [
           'household supplies',
           'cleaning supplies',
-          'trash & recycling'
+          'trash & recycling',
         ],
         color: const Color(0xFF10B981), // Green
       ),
@@ -724,7 +757,7 @@ class BudgetTemplates {
           'bars & drinks',
           'parties & hosting',
           'games & apps',
-          'music & streaming'
+          'music & streaming',
         ],
         color: const Color(0xFF8B5CF6), // Violet
       ),
@@ -759,7 +792,7 @@ class BudgetTemplates {
         suggestedCategories: [
           'rent',
           'cleaning services',
-          'laundry / dry cleaning'
+          'laundry / dry cleaning',
         ],
         color: const Color(0xFF607D8B), // BlueGrey
       ),
@@ -771,7 +804,7 @@ class BudgetTemplates {
           'internet',
           'coworking space',
           'coffee & tea',
-          'software tools'
+          'software tools',
         ],
         color: const Color(0xFF2563EB), // Blue
       ),
@@ -783,7 +816,7 @@ class BudgetTemplates {
           'travel',
           'restaurants',
           'transport',
-          'activities'
+          'activities',
         ],
         color: const Color(0xFFF43F5E), // Rose
       ),
@@ -825,7 +858,7 @@ class BudgetTemplates {
         suggestedCategories: [
           'laundry / dry cleaning',
           'cleaning supplies',
-          'toiletries'
+          'toiletries',
         ],
         color: const Color(0xFF10B981), // Green
       ),
@@ -860,7 +893,7 @@ class BudgetTemplates {
         suggestedCategories: [
           'groceries',
           'household supplies',
-          'community events'
+          'community events',
         ],
         color: const Color(0xFF10B981), // Green
       ),
@@ -903,7 +936,7 @@ class BudgetTemplates {
           'electricity',
           'water',
           'internet',
-          'heating & gas'
+          'heating & gas',
         ],
         color: const Color(0xFFFBBF24), // Amber
       ),
@@ -936,7 +969,7 @@ class BudgetTemplates {
           'software tools',
           'home office',
           'professional services',
-          'ads & marketing'
+          'ads & marketing',
         ],
         color: const Color(0xFF2563EB), // Blue
       ),
@@ -978,7 +1011,7 @@ class BudgetTemplates {
         suggestedCategories: [
           'books & study materials',
           'courses & classes',
-          'tuition'
+          'tuition',
         ],
         color: const Color(0xFF3B82F6), // Blue
       ),
@@ -1014,7 +1047,7 @@ class BudgetTemplates {
           'clothing & shoes',
           'restaurants',
           'travel',
-          'hobbies'
+          'hobbies',
         ],
         color: const Color(0xFF8B5CF6), // Violet
       ),
@@ -1026,7 +1059,7 @@ class BudgetTemplates {
           'spa & massage',
           'beauty & cosmetics',
           'personal care',
-          'fitness & gym'
+          'fitness & gym',
         ],
         color: const Color(0xFFEC4899), // Pink
       ),
@@ -1045,7 +1078,7 @@ class BudgetTemplates {
           'investments',
           'savings',
           'emergency fund',
-          'miscellaneous'
+          'miscellaneous',
         ],
         color: const Color(0xFF10B981), // Green
       ),
@@ -1069,7 +1102,7 @@ class BudgetTemplates {
           'car repairs',
           'tolls',
           'parking',
-          'car wash'
+          'car wash',
         ],
         color: const Color(0xFFDC2626), // Red
       ),
@@ -1113,7 +1146,7 @@ class BudgetTemplates {
           'supplements',
           'sports & exercise',
           'wearables',
-          'coaching'
+          'coaching',
         ],
         color: const Color(0xFF10B981), // Green
       ),
@@ -1157,7 +1190,7 @@ class BudgetTemplates {
           'electronics',
           'software tools',
           'cloud storage',
-          'music & streaming'
+          'music & streaming',
         ],
         color: const Color(0xFF8B5CF6), // Violet
       ),
@@ -1170,7 +1203,7 @@ class BudgetTemplates {
           'internet',
           'electricity',
           'groceries',
-          'takeout & delivery'
+          'takeout & delivery',
         ],
         color: const Color(0xFF1F2937), // Dark Grey
       ),
@@ -1191,3 +1224,7 @@ class BudgetTemplates {
     ],
   );
 }
+
+Set<String> newPocketTemplateCategoryKeys(Iterable<String> categories) => {
+  for (final key in categories) ...?pocketTemplateCategoryAdditions[key],
+};
