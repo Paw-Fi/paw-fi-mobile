@@ -3422,6 +3422,11 @@ bool shouldRestoreOptimisticPockets({
 @foundation.visibleForTesting
 const Duration pocketsSilentReloadDebounce = Duration(milliseconds: 120);
 
+/// [PocketsState.error] while offline for a month this device never loaded.
+/// There is no trustworthy value, so the page shows its error and retry
+/// instead of an empty month (a zero budget and a "create a budget" prompt).
+const String pocketsOfflineUnavailableError = 'pockets_offline_unavailable';
+
 class PocketsNotifier extends StateNotifier<PocketsState> {
   PocketsNotifier(this.ref, this.params) : super(PocketsState.initial()) {
     // Auto-load once when the notifier is created.
@@ -3452,6 +3457,15 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     ref.listen<int>(pocketsRefreshSignalProvider, (previous, next) {
       if (previous == null || previous == next) return;
       _scheduleSilentReload();
+    });
+    // A month that could not be read offline loads once the device is back
+    // online.
+    ref.listen<AsyncValue<bool>>(networkReachabilityProvider, (previous, next) {
+      if (next.valueOrNull != true ||
+          state.error != pocketsOfflineUnavailableError) {
+        return;
+      }
+      unawaited(load());
     });
     ref.listen<List<ExpenseEntry>>(
       analyticsProvider.select((state) => state.pendingExpenses),
@@ -4419,28 +4433,16 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       }
 
       if (isOffline) {
-        if (state.hasDisplayData) {
-          state = state.copyWith(isLoading: false, clearError: true);
-        } else {
-          state = PocketsState(
+        if (!state.hasDisplayData) {
+          // Never loaded: an empty month would read as a zero budget and
+          // offer to create a plan the server may already have.
+          state = PocketsState.initial().copyWith(
             isLoading: false,
-            error: null,
-            saved: const [],
-            editing: const [],
-            budgetId: null,
-            periodMonth: monthStart,
-            financialMonthStartDay: financialMonthStartDay,
-            previousBudget: 0,
-            hasPreviousMonthPockets: false,
-            currency: selectedCurrency,
-            totalBudget: 0,
-            savedTotalBudget: 0,
-            unallocatedSpend: 0,
-            uncategorized: const [],
-            uncategorizedExpenses: const {},
-            envelopeCategories: const {},
+            error: pocketsOfflineUnavailableError,
           );
+          return;
         }
+        state = state.copyWith(isLoading: false, clearError: true);
         await _applyFastLocalPocketExpenseOverlay();
         return;
       }
@@ -6787,9 +6789,13 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     }
   }
 
+  /// [budgetAmountsCents], one per template, saves those exact amounts (an
+  /// AI first plan) with their sum as the month total, instead of splitting
+  /// [totalBudget] by weight in editor steps.
   Future<void> createBudgetFromTemplate({
     required double totalBudget,
     required List<PocketTemplate> pockets,
+    List<int>? budgetAmountsCents,
   }) async {
     if (!mounted) return;
     if (_isPreview) {
@@ -6829,10 +6835,17 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       final allocationStepCents = pocketBudgetAdjustmentStepCents(
         selectedCurrency,
       );
-      final totalBudgetCents = quantizePocketBudgetAmountCents(
-        (totalBudget * 100).round(),
-        stepCents: allocationStepCents,
-      );
+      final exactAmountsCents =
+          budgetAmountsCents != null &&
+              budgetAmountsCents.length == pockets.length
+          ? budgetAmountsCents
+          : null;
+      final totalBudgetCents = exactAmountsCents != null
+          ? exactAmountsCents.fold<int>(0, (sum, amount) => sum + amount)
+          : quantizePocketBudgetAmountCents(
+              (totalBudget * 100).round(),
+              stepCents: allocationStepCents,
+            );
       final normalizedTotalBudget = totalBudgetCents / 100.0;
       final weightedPocketAmounts = pockets
           .map(
@@ -6840,11 +6853,13 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                 (normalizedTotalBudget * template.weight * 100).round(),
           )
           .toList(growable: false);
-      final rebalancedPocketAmounts = rebalancePocketBudgetAmounts(
-        currentAmountsCents: weightedPocketAmounts,
-        newTotalBudgetCents: totalBudgetCents,
-        allocationStepCents: allocationStepCents,
-      );
+      final rebalancedPocketAmounts =
+          exactAmountsCents ??
+          rebalancePocketBudgetAmounts(
+            currentAmountsCents: weightedPocketAmounts,
+            newTotalBudgetCents: totalBudgetCents,
+            allocationStepCents: allocationStepCents,
+          );
       final now = DateTime.now();
       final optimisticPockets = pockets
           .asMap()

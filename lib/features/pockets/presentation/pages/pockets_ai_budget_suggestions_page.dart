@@ -10,6 +10,7 @@ import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
 import 'package:moneko/core/utils/financial_period.dart';
+import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_style_constants.dart';
@@ -355,42 +356,60 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                     }
 
                                     try {
-                                      final sourceSuggestedMap = <String, int>{
-                                        for (final s in data.suggestions)
-                                          s.envelopeId: s.amountCents,
-                                      };
-                                      var suggestedMap = sourceSuggestedMap;
+                                      if (isFirstPocketPlan(
+                                        data,
+                                        pocketMap.keys.toSet(),
+                                      )) {
+                                        // New Pockets only go into a month
+                                        // that still has none.
+                                        if (pocketsState.editing.isNotEmpty) {
+                                          throw const PocketsAiBudgetSuggestionsException(
+                                            'Your pockets changed while your plan was being prepared. Please try again.',
+                                            code: 'POCKETS_CHANGED',
+                                          );
+                                        }
+                                        await applyFirstPocketPlan(
+                                          pocketsNotifier,
+                                          data,
+                                        );
+                                      } else {
+                                        final sourceSuggestedMap = <String, int>{
+                                          for (final s in data.suggestions)
+                                            s.envelopeId: s.amountCents,
+                                        };
+                                        var suggestedMap = sourceSuggestedMap;
 
-                                      if (pocketsState.editing.isEmpty &&
-                                          (pocketsState
-                                                  .hasPreviousMonthPockets ||
-                                              data.usesPreviousMonthPockets) &&
-                                          scopeParams.periodMonth != null) {
-                                        final prevMonth =
-                                            previousFinancialCycleStart(
-                                          scopeParams.periodMonth!,
-                                          startDay: scopeParams
-                                              .normalizedFinancialMonthStartDay,
+                                        if (pocketsState.editing.isEmpty &&
+                                            (pocketsState
+                                                    .hasPreviousMonthPockets ||
+                                                data.usesPreviousMonthPockets) &&
+                                            scopeParams.periodMonth != null) {
+                                          final prevMonth =
+                                              previousFinancialCycleStart(
+                                            scopeParams.periodMonth!,
+                                            startDay: scopeParams
+                                                .normalizedFinancialMonthStartDay,
+                                          );
+                                          final copiedPocketIds =
+                                              await pocketsNotifier
+                                                  .copyPocketsFromMonth(
+                                                      prevMonth);
+                                          suggestedMap =
+                                              rebindCopiedPocketSuggestionAmounts(
+                                            sourceAmountsCents:
+                                                sourceSuggestedMap,
+                                            copiedPocketIds: copiedPocketIds,
+                                          );
+                                        }
+
+                                        pocketsNotifier
+                                            .applySuggestedPocketAmounts(
+                                          suggestedMap,
+                                          suggestedTotalBudgetCents:
+                                              data.suggestedTotalBudgetCents,
                                         );
-                                        final copiedPocketIds =
-                                            await pocketsNotifier
-                                                .copyPocketsFromMonth(
-                                                    prevMonth);
-                                        suggestedMap =
-                                            rebindCopiedPocketSuggestionAmounts(
-                                          sourceAmountsCents:
-                                              sourceSuggestedMap,
-                                          copiedPocketIds: copiedPocketIds,
-                                        );
+                                        await pocketsNotifier.saveChanges();
                                       }
-
-                                      pocketsNotifier
-                                          .applySuggestedPocketAmounts(
-                                        suggestedMap,
-                                        suggestedTotalBudgetCents:
-                                            data.suggestedTotalBudgetCents,
-                                      );
-                                      await pocketsNotifier.saveChanges();
 
                                       closeDialog();
                                       if (context.mounted) {
@@ -406,9 +425,10 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                       if (context.mounted) {
                                         AppToast.error(
                                           context,
-                                          error is PocketsAiBudgetSuggestionsException &&
-                                                  error.code ==
-                                                      'POCKETS_CHANGED'
+                                          error is PocketMonthRevisionConflict ||
+                                                  (error is PocketsAiBudgetSuggestionsException &&
+                                                      error.code ==
+                                                          'POCKETS_CHANGED')
                                               ? context.l10n
                                                   .pocketsChangedWhilePreparingPlan
                                               : error.toString(),

@@ -127,4 +127,61 @@ void main() {
       throwsA(isA<PocketsAiBudgetSuggestionsException>()),
     );
   });
+
+  test('parses and applies a first plan of brand-new pockets', () {
+    final plan = PocketsAiBudgetSuggestions.fromJson({
+      'success': true,
+      'usesPreviousMonthPockets': false,
+      'suggestions': {
+        'summary': '最初のプラン',
+        'total_suggested_cents': 40000,
+        'suggested_total_budget_cents': 40000,
+        'suggestions': [
+          {
+            'envelope_id': 'draft-1',
+            'pocket_name': ' 食費 ',
+            'suggested_amount_cents': 30000,
+            'reason': '食料品と外食の実績に基づく',
+            'new_pocket': true,
+            'categories': ['groceries', ' dining ', '', 7],
+          },
+          {
+            'envelope_id': 'draft-2',
+            'pocket_name': 'Transporte',
+            'suggested_amount_cents': 10000,
+            'reason': 'Basado en tus viajes',
+            'new_pocket': true,
+            'categories': ['transport'],
+          },
+        ],
+      },
+    });
+
+    expect(plan.suggestions.first.categories, ['groceries', 'dining']);
+    expect(isFirstPocketPlan(plan, const {}), isTrue);
+    expect(isFirstPocketPlan(plan, const {'draft-2'}), isFalse);
+
+    final templates = firstPlanPocketTemplates(plan);
+    expect(templates.map((template) => template.name), ['食費', 'Transporte']);
+    expect(templates.map((template) => template.weight), [0.75, 0.25]);
+    expect(templates.first.suggestedCategories, ['groceries', 'dining']);
+    expect(templates.last.suggestedCategories, ['transport']);
+  });
+
+  test('treats a plan for existing pockets as not a first plan', () {
+    const existing = PocketsAiBudgetSuggestions(
+      summary: '',
+      usesPreviousMonthPockets: false,
+      suggestions: [
+        PocketsAiBudgetSuggestion(
+          envelopeId: 'pocket-1',
+          pocketName: 'Groceries',
+          amountCents: 1000,
+          reason: 'Recent spending',
+        ),
+      ],
+    );
+    expect(isFirstPocketPlan(existing, const {}), isFalse);
+    expect(isFirstPocketPlan(existing, const {'pocket-1'}), isFalse);
+  });
 }

@@ -27,6 +27,7 @@ import 'package:moneko/features/pockets/presentation/widgets/simple_spending_lis
 import 'package:moneko/features/pockets/presentation/widgets/uncategorized_banner.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:reorderable_grid_view/reorderable_grid_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -197,27 +198,36 @@ class PocketsGridSection extends HookConsumerWidget {
     }
 
     if (state.error != null && !state.hasDisplayData) {
-      return Padding(
-        padding: const EdgeInsets.all(24),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                state.error!,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 15,
-                  color: colorScheme.destructive,
-                  fontWeight: FontWeight.w500,
+      return TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        builder: (context, opacity, child) =>
+            Opacity(opacity: opacity, child: child),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  pocketsLoadErrorMessage(context.l10n, state.error!),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: colorScheme.destructive,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              AdaptiveButton(
-                onPressed: notifier.refresh,
-                label: context.l10n.tryAgain,
-              ),
-            ],
+                const SizedBox(height: 12),
+                AdaptiveButton(
+                  onPressed: notifier.refresh,
+                  label: context.l10n.tryAgain,
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -1168,6 +1178,11 @@ class _RolloverSummaryRow extends StatelessWidget {
     );
   }
 }
+
+/// The message for a month that has no data to show.
+@visibleForTesting
+String pocketsLoadErrorMessage(AppLocalizations l10n, String error) =>
+    error == pocketsOfflineUnavailableError ? l10n.errorLoadingBudgets : error;
 
 String _formatSignedCurrencyCents(
   BuildContext context,

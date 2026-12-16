@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
+import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 import 'package:moneko/features/pockets/presentation/pages/pockets_ai_budget_suggestions_page.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_ai_budget_suggestions.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -13,18 +15,48 @@ import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
 class _TestPocketsNotifier extends StateNotifier<PocketsState>
     implements PocketsNotifier {
-  _TestPocketsNotifier(super.state, {this.saveCompleter});
+  _TestPocketsNotifier(
+    super.state, {
+    this.saveCompleter,
+    this.createFailure,
+  });
 
   final Completer<void>? saveCompleter;
+  final Object? createFailure;
+  final appliedAmounts = <Map<String, int>>[];
+  var saveCount = 0;
+  final createdBudgets = <({
+    double total,
+    List<PocketTemplate> pockets,
+    List<int>? amountsCents,
+  })>[];
 
   @override
   void applySuggestedPocketAmounts(
     Map<String, int> suggestedAmountsCents, {
     int? suggestedTotalBudgetCents,
-  }) {}
+  }) =>
+      appliedAmounts.add(suggestedAmountsCents);
 
   @override
-  Future<void> saveChanges() => saveCompleter?.future ?? Future.value();
+  Future<void> saveChanges() {
+    saveCount++;
+    return saveCompleter?.future ?? Future.value();
+  }
+
+  @override
+  Future<void> createBudgetFromTemplate({
+    required double totalBudget,
+    required List<PocketTemplate> pockets,
+    List<int>? budgetAmountsCents,
+  }) async {
+    createdBudgets.add((
+      total: totalBudget,
+      pockets: pockets,
+      amountsCents: budgetAmountsCents,
+    ));
+    if (createFailure != null) throw createFailure!;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -305,5 +337,136 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
+
+  group('first plan', () {
+    final scopeParams = PocketsScopeParams(
+      scope: PocketsScopeType.personal,
+      currency: 'EUR',
+      periodMonth: DateTime(2026, 12, 1),
+    );
+    final request = PocketsAiBudgetSuggestionsRequest(
+      scopeParams: scopeParams,
+      currency: 'EUR',
+      locale: 'en-US',
+    );
+    const plan = PocketsAiBudgetSuggestions(
+      summary: 'A first plan from your spending.',
+      totalSuggestedCents: 50000,
+      suggestedTotalBudgetCents: 50000,
+      usesPreviousMonthPockets: false,
+      suggestions: [
+        PocketsAiBudgetSuggestion(
+          envelopeId: 'draft-1',
+          pocketName: 'Lebensmittel',
+          amountCents: 30000,
+          reason: 'Based on groceries and dining.',
+          categories: ['groceries', 'dining'],
+        ),
+        PocketsAiBudgetSuggestion(
+          envelopeId: 'draft-2',
+          pocketName: 'Transport',
+          amountCents: 20000,
+          reason: 'Based on your trips.',
+          categories: ['transport'],
+        ),
+      ],
+    );
+
+    Future<_TestPocketsNotifier> pumpFirstPlan(
+      WidgetTester tester, {
+      Object? createFailure,
+    }) async {
+      final notifier = _TestPocketsNotifier(
+        PocketsState.initial().copyWith(
+          currency: 'EUR',
+          periodMonth: DateTime(2026, 12, 1),
+        ),
+        createFailure: createFailure,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            pocketsProvider(scopeParams).overrideWith((ref) => notifier),
+            pocketsAiBudgetSuggestionsProvider(request).overrideWith(
+              (ref) => Future.value(plan),
+            ),
+          ],
+          child: MaterialApp(
+            locale: const Locale('en', 'US'),
+            home: PocketsAiBudgetSuggestionsPage(
+              scopeParams: scopeParams,
+              currency: 'EUR',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Lebensmittel'), findsOneWidget);
+      await tester.ensureVisible(find.byType(PrimaryAdaptiveButton));
+      await tester.tap(find.byType(PrimaryAdaptiveButton));
+      await tester.pumpAndSettle();
+      return notifier;
+    }
+
+    testWidgets('Apply creates the suggested pockets with their categories',
+        (tester) async {
+      final notifier = await pumpFirstPlan(tester);
+
+      expect(notifier.createdBudgets, hasLength(1));
+      final created = notifier.createdBudgets.single;
+      expect(created.total, 500.0);
+      expect(
+        created.pockets.map((pocket) => pocket.name),
+        ['Lebensmittel', 'Transport'],
+      );
+      expect(created.pockets.map((pocket) => pocket.weight), [0.6, 0.4]);
+      expect(created.amountsCents, [30000, 20000]);
+      expect(
+        created.pockets.map((pocket) => pocket.suggestedCategories),
+        [
+          ['groceries', 'dining'],
+          ['transport'],
+        ],
+      );
+      expect(notifier.appliedAmounts, isEmpty);
+      expect(notifier.saveCount, 0);
+      expect(find.text('AI budget plan applied successfully!'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a failed first-plan save reports no success', (tester) async {
+      final notifier = await pumpFirstPlan(
+        tester,
+        createFailure: Exception('save rejected'),
+      );
+
+      expect(notifier.createdBudgets, hasLength(1));
+      expect(find.text('AI budget plan applied successfully!'), findsNothing);
+      expect(find.byType(BlockingProcessingDialog), findsNothing);
+      expect(find.text('Lebensmittel'), findsOneWidget);
+      // Let the error toast expire.
+      await tester.pump(const Duration(seconds: 8));
+    });
+
+    testWidgets('pockets created on another device meanwhile are reported',
+        (tester) async {
+      await pumpFirstPlan(
+        tester,
+        createFailure: const PocketMonthRevisionConflict(
+          expectedRevision: 0,
+          currentRevision: 1,
+        ),
+      );
+
+      expect(
+        find.text(
+          'Your pockets changed while your plan was being prepared. Please try again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('AI budget plan applied successfully!'), findsNothing);
+      await tester.pump(const Duration(seconds: 8));
+    });
   });
 }

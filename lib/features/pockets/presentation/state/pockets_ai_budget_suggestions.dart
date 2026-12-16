@@ -1,5 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
+import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -40,6 +41,7 @@ class PocketsAiBudgetSuggestion {
     this.incomingCarryCents,
     this.rolloverEnabled = false,
     this.remainingCents,
+    this.categories = const [],
   });
 
   factory PocketsAiBudgetSuggestion.fromJson(Map<String, dynamic> json) {
@@ -75,6 +77,13 @@ class PocketsAiBudgetSuggestion {
       remainingCents: json['remaining_cents'] is num
           ? (json['remaining_cents'] as num).toInt()
           : null,
+      categories: json['categories'] is List
+          ? (json['categories'] as List)
+              .whereType<String>()
+              .map((category) => category.trim())
+              .where((category) => category.isNotEmpty)
+              .toList(growable: false)
+          : const [],
     );
   }
 
@@ -91,6 +100,9 @@ class PocketsAiBudgetSuggestion {
   final int? incomingCarryCents;
   final bool rolloverEnabled;
   final int? remainingCents;
+
+  /// Category keys of a new Pocket in a first plan; empty otherwise.
+  final List<String> categories;
 }
 
 class PocketsAiBudgetInsight {
@@ -304,6 +316,64 @@ class PocketsAiBudgetSuggestions {
   final bool usesPreviousMonthPockets;
 }
 
+/// A first plan proposes brand-new Pockets because the Space had none in this
+/// currency: every suggestion has a name and categories and matches no
+/// existing Pocket.
+bool isFirstPocketPlan(
+  PocketsAiBudgetSuggestions plan,
+  Set<String> existingPocketIds,
+) =>
+    !plan.usesPreviousMonthPockets &&
+    plan.suggestions.isNotEmpty &&
+    plan.suggestions.every(
+      (suggestion) =>
+          !existingPocketIds.contains(suggestion.envelopeId) &&
+          (suggestion.pocketName?.trim().isNotEmpty ?? false) &&
+          suggestion.categories.isNotEmpty,
+    );
+
+/// The new Pockets of a first plan, for createBudgetFromTemplate, which saves
+/// them with their categories and the plan total in one month save.
+List<PocketTemplate> firstPlanPocketTemplates(
+  PocketsAiBudgetSuggestions plan,
+) {
+  final totalCents = plan.suggestions.fold<int>(
+    0,
+    (sum, suggestion) => sum + suggestion.amountCents,
+  );
+  return [
+    for (final suggestion in plan.suggestions)
+      PocketTemplate(
+        name: suggestion.pocketName!.trim(),
+        weight: totalCents == 0
+            ? 1 / plan.suggestions.length
+            : suggestion.amountCents / totalCents,
+        iconName: 'account_balance_wallet',
+        suggestedCategories: suggestion.categories,
+      ),
+  ];
+}
+
+/// Applies a first plan through the existing month save: its Pockets are
+/// created with their names, categories and amounts, and the month total is
+/// the plan total.
+Future<void> applyFirstPocketPlan(
+  PocketsNotifier notifier,
+  PocketsAiBudgetSuggestions plan,
+) {
+  final totalCents = plan.suggestions.fold<int>(
+    0,
+    (sum, suggestion) => sum + suggestion.amountCents,
+  );
+  return notifier.createBudgetFromTemplate(
+    totalBudget: totalCents / 100.0,
+    pockets: firstPlanPocketTemplates(plan),
+    budgetAmountsCents: [
+      for (final suggestion in plan.suggestions) suggestion.amountCents,
+    ],
+  );
+}
+
 class PocketsAiBudgetSuggestionsException implements Exception {
   const PocketsAiBudgetSuggestionsException(this.message, {this.code});
 
@@ -359,6 +429,8 @@ final pocketsAiBudgetSuggestionsProvider = FutureProvider.autoDispose
         'currency': request.currency.toUpperCase(),
         'cycleStart': _dateKey(periodMonth),
         'locale': request.locale,
+        // This client creates the Pockets of a first plan on Apply.
+        'canApplyFirstPlan': true,
       },
     );
   } on FunctionException catch (error) {
