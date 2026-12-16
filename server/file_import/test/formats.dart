@@ -152,15 +152,16 @@ Future<void> main() async {
     final api = FixtureBackend(entry.value),
         settings = job(entry.key, entry.value);
     final rows = await worker.ImportWorker(api, settings).plan();
-    check(rows.length == 1 && settings['skipped'] == 1,
-        'duplicate or sheet selection: ${entry.key}');
+    // Two identical rows in one file are two transactions.
+    check(rows.length == 2 && settings['skipped'] == 0,
+        'identical rows or sheet selection: ${entry.key}');
     check(
-        rows.single['amount'] == 12.34 &&
-            rows.single['category'] == 'groceries',
+        rows.every(
+            (r) => r['amount'] == 12.34 && r['category'] == 'groceries'),
         'amount/category: ${entry.key}');
-    check(rows.single['clientCreatedAt'] == '2025-07-01T10:00:00.000Z',
+    check(rows.every((r) => r['clientCreatedAt'] == '2025-07-01T10:00:00.000Z'),
         'historical DST');
-    check(rows.single['accountId'] == null, 'unassigned wallet');
+    check(rows.every((r) => r['accountId'] == null), 'unassigned wallet');
     api.close();
   }
   final document = pdf(7),

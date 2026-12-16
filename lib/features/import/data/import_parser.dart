@@ -541,6 +541,7 @@ ImportParsedRow parseRow(
   int index = 0,
   ImportDateOrderHint dateOrderHint = ImportDateOrderHint.auto,
   String? defaultCurrency,
+  String? chosenCurrency,
 }) {
   final errors = <String>[];
 
@@ -573,14 +574,37 @@ ImportParsedRow parseRow(
   }
 
   // The row's currency decides how a lone separator in its amounts is read.
-  final normalizedCurrency =
-      _normalizeCurrencyCode(currencyValue) ??
-      _inferCurrencyCodeFromCandidates([
-        amountValue,
-        debitValue,
-        creditValue,
-        balanceValue,
-      ]);
+  // A currency the row states (column, or a marker in its amounts) wins. An
+  // ambiguous marker ("$", "Rs", "¥", ...) takes [chosenCurrency], the
+  // user's choice for this import, only when that currency is written with
+  // it. Anything else stays as stated, so the row is reviewed instead of
+  // saved in another currency.
+  final statedText = _currencyText(currencyValue);
+  var normalizedCurrency = _normalizeCurrencyCode(currencyValue);
+  String? unrecognizedCurrency;
+  String? currencyMarker;
+  if (normalizedCurrency == null && statedText != null) {
+    currencyMarker = ambiguousCurrencyMarker(statedText);
+    if (currencyMarker == null) {
+      unrecognizedCurrency = _unrecognizedCurrencyText(currencyValue);
+    }
+  } else if (normalizedCurrency == null) {
+    final amountTexts = [amountValue, debitValue, creditValue, balanceValue];
+    normalizedCurrency = _inferCurrencyCodeFromCandidates(amountTexts);
+    for (final text in amountTexts) {
+      if (normalizedCurrency != null || text == null) break;
+      currencyMarker = ambiguousCurrencyMarker(text);
+      if (currencyMarker != null) break;
+      if (containsCurrencyMarker(text)) {
+        unrecognizedCurrency = _currencyMarkerText(text);
+        break;
+      }
+    }
+  }
+  if (currencyMarker != null) {
+    normalizedCurrency = importCurrencyForMarker(currencyMarker, chosenCurrency);
+    if (normalizedCurrency == null) unrecognizedCurrency = currencyMarker;
+  }
   final amountCurrency =
       normalizedCurrency ?? _normalizeCurrencyCode(defaultCurrency);
 
@@ -629,7 +653,8 @@ ImportParsedRow parseRow(
     category: normalizedCategory,
     description: finalDescription,
     merchant: finalMerchant,
-    currency: normalizedCurrency,
+    currency: normalizedCurrency ?? unrecognizedCurrency,
+    currencyMarker: currencyMarker,
     type: normalizedType,
     errors: errors,
     rawValues: row,
@@ -653,11 +678,41 @@ bool isBatchSaveCategorySafe(String? value) {
   return true;
 }
 
-String? _normalizeCurrencyCode(String? value) {
+String? _currencyText(String? value) {
   if (value == null) return null;
   final trimmed = value.trim().replaceAll(RegExp("[\"']"), '');
-  if (trimmed.isEmpty) return null;
-  return extractCanonicalCurrencyCode(trimmed);
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+String? _normalizeCurrencyCode(String? value) {
+  final text = _currencyText(value);
+  return text == null ? null : extractCanonicalCurrencyCode(text);
+}
+
+String? _unrecognizedCurrencyText(String? value) =>
+    _currencyText(value)?.toUpperCase();
+
+/// [currencyMarker]'s currency for the user's choice [chosenCurrency]: that
+/// currency when it is written with the marker, else null (review).
+String? importCurrencyForMarker(String currencyMarker, String? chosenCurrency) {
+  final chosen = chosenCurrency?.trim().toUpperCase();
+  return chosen != null &&
+          chosen.isNotEmpty &&
+          isCurrencyWrittenWith(chosen, currencyMarker)
+      ? chosen
+      : null;
+}
+
+// The currency part of an amount text: what is left without its digits,
+// separators, signs and spaces ("XYZ" of "-12.00 XYZ").
+String _currencyMarkerText(String amountText) {
+  const numeric = '0123456789.,\'’()+-−';
+  final buffer = StringBuffer();
+  for (final rune in amountText.trim().runes) {
+    final char = String.fromCharCode(rune);
+    if (!numeric.contains(char) && char.trim().isNotEmpty) buffer.write(char);
+  }
+  return buffer.toString().toUpperCase();
 }
 
 String? _inferCurrencyCodeFromCandidates(Iterable<String?> candidates) {

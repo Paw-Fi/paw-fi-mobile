@@ -17,12 +17,16 @@ class EditRowSheet extends ConsumerStatefulWidget {
   final GlobalKey<EditRowSheetState>? sheetKey;
   final bool showTypeToggle;
 
+  /// Selected when the row has no currency; null selects none.
+  final String? defaultCurrency;
+
   const EditRowSheet({
     super.key,
     required this.row,
     this.onSave,
     this.sheetKey,
     this.showTypeToggle = true,
+    this.defaultCurrency = 'USD',
   });
 
   @override
@@ -52,7 +56,10 @@ class EditRowSheetState extends ConsumerState<EditRowSheet> {
     _category = widget.row.category ?? '';
     _description = widget.row.description ?? '';
     _merchant = widget.row.merchant ?? '';
-    _currency = widget.row.currency ?? 'USD';
+    final stated = widget.row.currency?.trim();
+    _currency = stated != null && stated.isNotEmpty
+        ? stated
+        : (widget.defaultCurrency ?? '');
     _isIncome = widget.row.type?.toLowerCase() == 'income';
   }
 

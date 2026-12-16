@@ -29,6 +29,10 @@ class ImportWizardState {
   final String? errorMessage;
   final int importedCount;
   final int failedCount;
+
+  /// Rows of the last import left out as later occurrences of a recurring
+  /// series (not duplicates).
+  final int groupedCount;
   final String? targetHouseholdId;
   final bool targetIsPortfolio;
   final String? targetAccountId;
@@ -61,6 +65,7 @@ class ImportWizardState {
     this.errorMessage,
     this.importedCount = 0,
     this.failedCount = 0,
+    this.groupedCount = 0,
     this.targetHouseholdId,
     this.targetIsPortfolio = false,
     this.targetAccountId,
@@ -92,6 +97,7 @@ class ImportWizardState {
     bool clearErrorMessage = false,
     int? importedCount,
     int? failedCount,
+    int? groupedCount,
     String? targetHouseholdId,
     bool? targetIsPortfolio,
     String? targetAccountId,
@@ -129,6 +135,7 @@ class ImportWizardState {
           clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
       importedCount: importedCount ?? this.importedCount,
       failedCount: failedCount ?? this.failedCount,
+      groupedCount: groupedCount ?? this.groupedCount,
       targetHouseholdId: clearTargetHouseholdId
           ? null
           : (targetHouseholdId ?? this.targetHouseholdId),

@@ -309,6 +309,8 @@ class ImportWorker {
     }
     final rows = parseImportRows(table, mapping.mapping,
         defaultCurrency: job['currency'],
+        accountCurrency:
+            job['account_id'] == null ? null : job['account_currency'],
         existing: await existingExpenses(),
         targetAccountId: job['account_id']);
     tz.Location? location;
@@ -317,7 +319,8 @@ class ImportWorker {
     } on tz.LocationNotFoundException {/* Fixed-offset device timezone. */}
     final prepared = prepareImportTransactions(rows,
         defaultCurrency: job['currency'],
-        skipDuplicates: job['skip_duplicates'],
+        // Every row is sent; the server skips stored rows per occurrence.
+        skipDuplicates: false,
         selectedAccountId: job['account_id'],
         selectedAccountCurrency: job['account_currency'],
         timestampForDate: (d) => location == null
@@ -328,8 +331,8 @@ class ImportWorker {
       throw const InvalidImport(
           'Some rows need review. Choose Review before importing to check the highlighted rows. No transactions were saved.');
     }
-    transactions = prepared.transactions;
-    skipped = rows.length - transactions.length;
+    transactions = groupImportTransactions(prepared.transactions);
+    // Rows grouped into a recurring series are not skipped duplicates.
     final path = '$prefix/plan-$lease.gz';
     await activeForWrite();
     await api.write(path,
@@ -349,13 +352,16 @@ class ImportWorker {
       while (job['processed'] < transactions.length) {
         await active();
         final start = job['processed'] as int;
-        final end = min(start + 50, transactions.length);
+        final end = importBatchEnd(
+            transactions.cast<Map<String, dynamic>>(), start, 50);
         final response = await api.invoke('save-transactions-batch', {
           'userId': job['user_id'],
           'householdId': job['household_id'],
           'isPortfolio': job['is_portfolio'],
           'manualImportMode': true,
           'fileImportLease': lease,
+          // The server skips rows stored before this import, per
+          // occurrence; a group never splits rows that could be the same.
           'skipSemanticDuplicates': job['skip_duplicates'],
           'debugTraceId': "${job['id']}:$start",
           'transactions': [

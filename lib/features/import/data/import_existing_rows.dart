@@ -39,6 +39,23 @@ class ImportExistingRows {
         .toList(growable: false);
   }
 
+  /// The ids of the rows [datedBetween] returns that are only on this device:
+  /// their change is still queued.
+  Future<Set<String>> queuedIdsDatedBetween({
+    required String userId,
+    required String? householdId,
+    required DateTime first,
+    required DateTime last,
+  }) async {
+    final database = await _database();
+    return database.getQueuedTransactionIdsDatedBetween(
+      userId: userId,
+      householdId: householdId,
+      first: first,
+      last: last,
+    );
+  }
+
   /// Every Personal Space row, newest first, for recurring inference. Stops
   /// reading when [isCurrent] turns false.
   Future<List<ExpenseEntry>> personalHistory({

@@ -242,6 +242,8 @@ void main() {
   late _ExistingRows existing;
   late List<Map<String, dynamic>> sent;
   late List<Map<String, dynamic>> sentBodies;
+  // The rows the server holds, by description.
+  late List<String> serverStored;
 
   setUp(() {
     database = MonekoDatabase.inMemory();
@@ -249,13 +251,31 @@ void main() {
     existing = _ExistingRows(database);
     sent = [];
     sentBodies = [];
+    serverStored = [];
     handler = (request) async {
       expect(request.url.path, '/functions/v1/save-transactions-batch');
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       sentBodies.add(body);
-      sent.addAll((body['transactions'] as List).cast<Map<String, dynamic>>());
+      final rows = (body['transactions'] as List).cast<Map<String, dynamic>>();
+      sent.addAll(rows);
+      // As save-transactions-batch: with skipSemanticDuplicates, a row
+      // matching a stored row is skipped, once per stored row.
+      final stored = [...serverStored];
+      final results = [
+        for (final (index, row) in rows.indexed)
+          if (body['skipSemanticDuplicates'] == true &&
+              stored.remove(row['description']))
+            {
+              'index': index,
+              'success': false,
+              'duplicate': true,
+              'duplicateKind': 'semantic',
+            }
+          else
+            {'index': index, 'success': true, 'id': 'saved-$index'},
+      ];
       return http.Response(
-        jsonEncode({'success': true}),
+        jsonEncode({'success': true, 'results': results}),
         200,
         headers: {'content-type': 'application/json'},
       );
@@ -364,8 +384,12 @@ void main() {
     },
   );
 
+  // Owner decision (2026-12-16): the server is authoritative for stored
+  // duplicates, per occurrence; the device marking is a preview. Every row
+  // is sent with skipSemanticDuplicates.
   test('while the comparison runs nothing is sent, and an immediate import '
-      'leaves the duplicate out', () async {
+      'has the server skip the duplicate', () async {
+    serverStored = ['kira'];
     await database.upsertTransactions([
       _stored(
         'kira',
@@ -394,7 +418,9 @@ void main() {
     gate.complete();
     await importing;
 
-    expect(sent.map((transaction) => transaction['description']), ['kahve']);
+    expect(sent.map((transaction) => transaction['description']),
+        ['kira', 'kahve']);
+    expect(sentBodies.single['skipSemanticDuplicates'], isTrue);
     final state = stateOf(container);
     expect(state.importedCount, 1);
     expect(state.isCheckingDuplicates, isFalse);
@@ -501,8 +527,11 @@ void main() {
       false,
     ]);
 
+    // Lead decision (2026-12-16): a row matching a transaction only pending
+    // on this device is not sent; that transaction syncs by itself.
     await container.read(importWizardProvider.notifier).importRows();
     expect(sent.map((transaction) => transaction['description']), ['yeni']);
+    expect(sentBodies.single['skipSemanticDuplicates'], isTrue);
   });
 
   test(
@@ -522,6 +551,7 @@ void main() {
           description: 'eski',
         ),
       ]);
+      serverStored = ['kira', 'eski'];
       final container = await wizard();
       final notifier = container.read(importWizardProvider.notifier);
 
@@ -562,18 +592,21 @@ void main() {
       expect(state.parsedRows.map((row) => row.isDuplicate), [true, true]);
       expect(state.skipDuplicates, isTrue);
 
+      // Skipped again: the server skips both stored rows.
       await notifier.importRows();
-      expect(sent, isEmpty);
-      expect(stateOf(container).errorMessage, isNotNull);
+      expect(sentBodies.last['skipSemanticDuplicates'], isTrue);
+      expect(stateOf(container).importedCount, 0);
 
       // Chosen again on what is shown, both duplicates are imported.
       notifier.setSkipDuplicates(false);
+      sent.clear();
       await notifier.importRows();
       state = stateOf(container);
       expect(sent.map((transaction) => transaction['description']), [
         'kira',
         'eski',
       ]);
+      expect(sentBodies.last['skipSemanticDuplicates'], isFalse);
       expect(state.importedCount, 2);
     },
   );
@@ -600,6 +633,7 @@ void main() {
         description: 'kira',
       ),
     ]);
+    serverStored = ['ortak', 'market'];
     final container = await wizard(
       overrides: [
         cachedHouseholdExpensesProvider(
@@ -642,7 +676,10 @@ void main() {
     ]);
 
     await notifier.importRows();
-    expect(sent.map((transaction) => transaction['description']), ['kira']);
+    expect(sent.map((transaction) => transaction['description']),
+        ['ortak', 'kira', 'market']);
+    expect(sentBodies.single['skipSemanticDuplicates'], isTrue);
+    expect(stateOf(container).importedCount, 1);
     expect(sentBodies.single['householdId'], space);
   });
 
@@ -775,9 +812,10 @@ void main() {
       await importing;
       state = stateOf(container);
       expect(state.parsedRows.map((row) => row.isRecurring), [false, true]);
-      expect(sent, hasLength(1));
-      expect(sent.single['isRecurring'], isTrue);
-      expect(sent.single['date'], '2023-07-05');
+      // The stored 'kira' is sent too; the server skips it.
+      expect(sent.map((row) => row['description']), ['kira', 'Streamio']);
+      expect(sent.last['isRecurring'], isTrue);
+      expect(sent.last['date'], '2023-07-05');
 
       // Read once per session.
       notifier.updateParsedRow(state.parsedRows.last);

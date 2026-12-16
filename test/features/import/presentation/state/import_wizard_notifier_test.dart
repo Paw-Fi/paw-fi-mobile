@@ -175,7 +175,9 @@ void main() {
     });
   });
 
-  test('updateParsedRow revalidates and marks duplicates', () async {
+  // Owner decision (2026-12-16): identical rows in one file are separate
+  // transactions; only rows already stored are duplicates.
+  test('updateParsedRow revalidates and re-marks rows; identical rows in the file stay importable', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
 
@@ -223,7 +225,12 @@ void main() {
     );
 
     final updated = container.read(importWizardProvider).parsedRows;
-    expect(updated[1].isDuplicate, isTrue);
+    expect(updated[0].description, 'Dinner');
+    expect(updated[0].amountCents, 2200);
+    expect(updated.map((row) => row.isValid), [true, true]);
+    expect(updated.map((row) => row.isDuplicate), [false, false]);
+    expect(updated.map((row) => row.duplicateReason),
+        everyElement(DuplicateReason.none));
   });
 
   test('updateParsedRow applies validation errors', () async {

@@ -37,8 +37,13 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
     final settings = widget.state;
     final personalOnly = widget.personalOnly;
     final currency = ref.read(homeFilterProvider).selectedCurrency ??
-        ref.read(analyticsProvider).preferredCurrency ??
-        'USD';
+        ref.read(analyticsProvider).preferredCurrency;
+    if (currency == null || currency.trim().isEmpty) {
+      // Never assume a currency: the user chooses one first.
+      setState(() => message =
+          'Choose your currency in Moneko first, or choose Review before importing.');
+      return;
+    }
     final language =
         (ref.read(localeProvider) ?? Localizations.localeOf(context))
             .toLanguageTag();

@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:moneko/core/recurring/recurring_transaction_inference.dart';
 import 'package:moneko/core/utils/text_sanitizer.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/utils/currency_codes.dart';
 import '../domain/import_models.dart';
 import 'import_dedupe.dart';
 import 'import_parser.dart';
@@ -26,7 +27,9 @@ String? resolveImportAccountIdForCurrency({
   return normalizedAccountId;
 }
 
-({List<Map<String, dynamic>> transactions, int invalid})
+/// [grouped] counts the rows left out because they are later occurrences of
+/// a recurring series saved once as its template.
+({List<Map<String, dynamic>> transactions, int invalid, int grouped})
     prepareImportTransactions(List<ImportParsedRow> rows,
         {required bool skipDuplicates,
         required String defaultCurrency,
@@ -36,6 +39,7 @@ String? resolveImportAccountIdForCurrency({
   // 1. Filter importable rows, counting invalid ones upfront.
   final importableRows = <ImportParsedRow>[];
   int preFilterFailed = 0;
+  int grouped = 0;
 
   for (final row in rows) {
     if (!row.isValid) {
@@ -48,6 +52,7 @@ String? resolveImportAccountIdForCurrency({
     if (row.isRecurring &&
         row.recurringSeriesKey != null &&
         !row.isRecurringSeriesAnchor) {
+      grouped += 1;
       continue;
     }
     importableRows.add(row);
@@ -94,7 +99,47 @@ String? resolveImportAccountIdForCurrency({
     };
   }).toList(growable: false);
 
-  return (transactions: transactions, invalid: preFilterFailed);
+  return (transactions: transactions, invalid: preFilterFailed, grouped: grouped);
+}
+
+// The server skips a row as a stored duplicate per occurrence within one
+// request, keyed on what it stores (the server may resolve another category).
+// Rows that could share that key are sent in the same request.
+String _sameTransactionGroup(Map<String, dynamic> tx) => [
+      tx['type'],
+      tx['amount'],
+      tx['currency'],
+      tx['date'],
+      tx['description'] ?? '',
+      tx['accountId'] ?? '',
+    ].join('\u0000');
+
+/// [transactions] with rows that could be the same transaction adjacent, in
+/// first-appearance order.
+List<Map<String, dynamic>> groupImportTransactions(
+    List<Map<String, dynamic>> transactions) {
+  final groups = <String, List<Map<String, dynamic>>>{};
+  for (final tx in transactions) {
+    groups.putIfAbsent(_sameTransactionGroup(tx), () => []).add(tx);
+  }
+  return [for (final group in groups.values) ...group];
+}
+
+/// The end of the request starting at [start]: at most [maxSize] rows, ended
+/// early rather than splitting a group of rows that could be the same
+/// transaction (unless that group alone exceeds [maxSize]).
+int importBatchEnd(
+    List<Map<String, dynamic>> transactions, int start, int maxSize) {
+  var end = start + maxSize;
+  if (end >= transactions.length) return transactions.length;
+  final straddling = _sameTransactionGroup(transactions[end]);
+  var groupStart = end;
+  while (groupStart > start &&
+      _sameTransactionGroup(transactions[groupStart - 1]) == straddling) {
+    groupStart--;
+  }
+  if (groupStart > start) end = groupStart;
+  return end;
 }
 
 ImportTable analyzedItemsToImportTable(List<dynamic> items) {
@@ -182,6 +227,7 @@ List<dynamic> _filterAnalyzedItems(List<dynamic> items) {
 
 List<ImportParsedRow> parseImportRows(ImportTable table, ImportMapping mapping,
     {required String defaultCurrency,
+    String? accountCurrency,
     required List<ExpenseEntry> existing,
     String? targetAccountId,
     Set<int> deletedRowIndices = const {},
@@ -189,6 +235,7 @@ List<ImportParsedRow> parseImportRows(ImportTable table, ImportMapping mapping,
   return inferAndDedupeImportRows(
     parseImportTableRows(table, mapping,
         defaultCurrency: defaultCurrency,
+        accountCurrency: accountCurrency,
         deletedRowIndices: deletedRowIndices),
     existing,
     targetAccountId: targetAccountId,
@@ -196,11 +243,35 @@ List<ImportParsedRow> parseImportRows(ImportTable table, ImportMapping mapping,
   );
 }
 
+/// The user's currency choice for this import: the chosen wallet's currency,
+/// or without a wallet the import currency.
+String importChosenCurrency(
+        {String? accountCurrency, required String importCurrency}) =>
+    (accountCurrency?.trim().isNotEmpty ?? false)
+        ? accountCurrency!.trim().toUpperCase()
+        : importCurrency.trim().toUpperCase();
+
+/// Re-resolves a row whose currency came from an ambiguous marker after the
+/// import's currency choice changed.
+ImportParsedRow retargetCurrencyMarkerRow(ImportParsedRow row,
+    {String? accountCurrency, required String importCurrency}) {
+  final marker = row.currencyMarker;
+  if (marker == null) return row;
+  final chosen = importChosenCurrency(
+      accountCurrency: accountCurrency, importCurrency: importCurrency);
+  return validateImportRow(
+      row.copyWith(currency: importCurrencyForMarker(marker, chosen) ?? marker));
+}
+
 /// The table's rows parsed and validated, before recurring series and
-/// duplicates are marked.
+/// duplicates are marked. [accountCurrency] is the chosen wallet's currency.
 List<ImportParsedRow> parseImportTableRows(
     ImportTable table, ImportMapping mapping,
-    {required String defaultCurrency, Set<int> deletedRowIndices = const {}}) {
+    {required String defaultCurrency,
+    String? accountCurrency,
+    Set<int> deletedRowIndices = const {}}) {
+  final chosenCurrency = importChosenCurrency(
+      accountCurrency: accountCurrency, importCurrency: defaultCurrency);
   final rows = <ImportParsedRow>[];
   final dateOrderHint = inferDateOrderHint(
     table.rows,
@@ -214,6 +285,7 @@ List<ImportParsedRow> parseImportTableRows(
         index: i,
         dateOrderHint: dateOrderHint,
         defaultCurrency: defaultCurrency,
+        chosenCurrency: chosenCurrency,
       ).copyWith(
         merchantAutoResolutionBlocked:
             table.merchantAutoResolutionBlockedRowIndices.contains(i),
@@ -360,7 +432,13 @@ ImportParsedRow validateImportRow(ImportParsedRow row) {
     errors.add('invalid_category');
     issues.add(RowIssue.invalidCategory);
   }
-  if (row.currency == null || row.currency!.trim().isEmpty) {
+  final currency = row.currency?.trim();
+  if (currency == null || currency.isEmpty) {
+    // Neither the row nor the user named a currency.
+    errors.add('missing_currency');
+    issues.add(RowIssue.missingCurrency);
+  } else if (!isSupportedCurrencyCode(currency)) {
+    errors.add('invalid_currency');
     issues.add(RowIssue.missingCurrency);
   }
   final normalizedType = row.type?.trim().toLowerCase();

@@ -224,8 +224,10 @@ class _ImportWizardPageState extends ConsumerState<ImportWizardPage> {
 
       final succeeded = next.importedCount;
       final failed = next.failedCount;
+      // Rows grouped into a recurring series are not duplicates.
       final skipped =
-          (next.totalRows - succeeded - failed).clamp(0, next.totalRows);
+          (next.totalRows - succeeded - failed - next.groupedCount)
+              .clamp(0, next.totalRows);
 
       _isCompletionDialogVisible = true;
       try {

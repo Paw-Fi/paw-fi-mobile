@@ -64,7 +64,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
   /// The target Space's rows dated within the file's dates, read from
   /// SQLite for duplicate marking. Null until a read finishes.
-  ({_DuplicateRange range, List<ExpenseEntry> rows})? _comparisonRows;
+  ({_DuplicateRange range, List<ExpenseEntry> rows, Set<String> queued})?
+      _comparisonRows;
   _ComparisonLoad? _comparisonLoad;
 
   /// The Personal Space history, for recurring inference only. Read from
@@ -843,7 +844,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       _forgetExistingRows();
     }
     final updatedRows = _markRows(
-      state.parsedRows,
+      _retargetCurrencyMarkerRows(state.parsedRows, accountCurrency: null),
       householdId: normalized,
       targetAccountId: null,
     );
@@ -868,7 +869,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         (accountId?.trim().isEmpty ?? true) ? null : accountId!.trim();
     final normalizedCurrency = currency?.trim().toUpperCase();
     final updatedRows = _markRows(
-      state.parsedRows,
+      _retargetCurrencyMarkerRows(state.parsedRows,
+          accountCurrency: normalized == null ? null : normalizedCurrency),
       householdId: state.targetHouseholdId,
       targetAccountId: normalized,
     );
@@ -961,6 +963,10 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     if (pos < 0) return;
     if ((updated.merchant ?? '').trim() != (rows[pos].merchant ?? '').trim()) {
       updated = updated.copyWith(merchantAutoResolutionBlocked: false);
+    }
+    if (updated.currency != rows[pos].currency) {
+      // The currency the user picked no longer follows a marker.
+      updated = updated.copyWith(currencyMarker: null);
     }
     rows[pos] = applyImportDefaults(updated, _fallbackImportCurrency());
     final deduped = _markRows(
@@ -1096,6 +1102,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       isImporting: true,
       importedCount: 0,
       failedCount: 0,
+      groupedCount: 0,
       clearImportStatusMessage: true,
       clearErrorMessage: true,
     );
@@ -1105,27 +1112,29 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     await _settleExistingRows();
     if (!mounted) return;
 
-    final filterState = _ref.read(homeFilterProvider);
-    final analytics = _ref.read(analyticsProvider);
-    final defaultCurrency =
-        filterState.selectedCurrency ?? analytics.preferredCurrency ?? 'USD';
+    final defaultCurrency = _fallbackImportCurrency();
     final targetHouseholdId = state.targetHouseholdId;
     final targetIsPortfolio = state.targetIsPortfolio;
     final selectedAccountId = state.targetAccountId?.trim();
     final selectedAccountCurrency = state.targetAccountCurrency;
 
-    final plan = prepareImportTransactions(_rowsToImport(shownRows),
-        skipDuplicates: state.skipDuplicates,
+    // With duplicates skipped, every row is sent and the server skips the
+    // rows stored before, per occurrence (the marking here is a preview).
+    // Importing duplicates sends only the duplicates the user saw.
+    final plan = prepareImportTransactions(
+        state.skipDuplicates ? _rowsForServer() : _rowsToImport(shownRows),
+        skipDuplicates: false,
         defaultCurrency: defaultCurrency,
         selectedAccountId: selectedAccountId,
         selectedAccountCurrency: selectedAccountCurrency);
-    final transactions = plan.transactions;
+    final transactions = groupImportTransactions(plan.transactions);
     final preFilterFailed = plan.invalid;
     if (transactions.isEmpty) {
       state = state.copyWith(
         isImporting: false,
         importedCount: 0,
         failedCount: preFilterFailed,
+        groupedCount: plan.grouped,
         step: ImportStep.preview,
         clearImportStatusMessage: true,
         errorMessage: preFilterFailed > 0
@@ -1153,10 +1162,10 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     String? firstBatchFailureMessage;
 
     try {
-      for (var offset = 0; offset < transactions.length; offset += _batchSize) {
-        final end = (offset + _batchSize > transactions.length)
-            ? transactions.length
-            : offset + _batchSize;
+      for (var offset = 0, end = 0;
+          offset < transactions.length;
+          offset = end) {
+        end = importBatchEnd(transactions, offset, _batchSize);
         final chunk = transactions.sublist(offset, end);
 
         final body = <String, dynamic>{
@@ -1215,6 +1224,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       isImporting: false,
       importedCount: totalSucceeded,
       failedCount: totalFailed,
+      groupedCount: plan.grouped,
       step: ImportStep.preview,
       clearImportStatusMessage: true,
       errorMessage: firstBatchFailureMessage,
@@ -1225,6 +1235,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       {Set<int>? deletedRowIndices}) {
     return parseImportTableRows(table, mapping,
         defaultCurrency: _fallbackImportCurrency(),
+        accountCurrency:
+            state.targetAccountId == null ? null : state.targetAccountCurrency,
         deletedRowIndices: deletedRowIndices ?? state.deletedRowIndices);
   }
 
@@ -1349,6 +1361,33 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   /// Every row known so far that an imported row can duplicate: this
   /// device's pending rows, the rows read for the file's dates and, in a
   /// shared Space, the rows its transaction list holds.
+  /// The rows sent when the server decides stored duplicates: all of them
+  /// except one per transaction only pending on this device (written here,
+  /// not yet on the server), which syncs by itself.
+  List<ImportParsedRow> _rowsForServer() {
+    final target = _normalizedHouseholdId(state.targetHouseholdId);
+    final loaded = _comparisonRows;
+    final queued = loaded != null && loaded.range.householdId == target
+        ? loaded.queued
+        : const <String>{};
+    final pending = [
+      ..._pendingRowsFor(target),
+      if (loaded != null && loaded.range.householdId == target)
+        for (final row in loaded.rows)
+          if (queued.contains(row.id)) row,
+    ];
+    final pendingIds = {for (final row in pending) row.id};
+    return withoutPendingMatches(
+      state.parsedRows,
+      pending: pending,
+      synced: [
+        for (final row in _duplicateCandidatesFor(target))
+          if (!pendingIds.contains(row.id)) row,
+      ],
+      targetAccountId: state.targetAccountId,
+    );
+  }
+
   List<ExpenseEntry> _duplicateCandidatesFor(String? householdId) {
     final loaded = _comparisonRows;
     final stored = loaded != null && loaded.range.householdId == householdId
@@ -1456,23 +1495,32 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     _comparisonLoad = load;
     return load.done = () async {
       var rows = const <ExpenseEntry>[];
+      var queued = const <String>{};
       try {
         final userId = _ref.read(authProvider).uid;
         if (userId.isNotEmpty) {
-          rows = await _ref.read(importExistingRowsProvider).datedBetween(
-                userId: userId,
-                householdId: range.householdId,
-                first: range.first,
-                last: range.last,
-              );
+          final existing = _ref.read(importExistingRowsProvider);
+          rows = await existing.datedBetween(
+            userId: userId,
+            householdId: range.householdId,
+            first: range.first,
+            last: range.last,
+          );
+          queued = await existing.queuedIdsDatedBetween(
+            userId: userId,
+            householdId: range.householdId,
+            first: range.first,
+            last: range.last,
+          );
         }
       } catch (_) {
         // SQLite is unavailable: only the pending rows are known.
         rows = const <ExpenseEntry>[];
+        queued = const <String>{};
       }
       if (!mounted || !identical(_comparisonLoad, load)) return false;
       _comparisonLoad = null;
-      _comparisonRows = (range: range, rows: rows);
+      _comparisonRows = (range: range, rows: rows, queued: queued);
       return true;
     }();
   }
@@ -1528,6 +1576,25 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     );
   }
 
+  List<ImportParsedRow> _retargetCurrencyMarkerRows(List<ImportParsedRow> rows,
+          {required String? accountCurrency}) =>
+      [
+        for (final row in rows)
+          retargetCurrencyMarkerRow(row,
+              accountCurrency: accountCurrency,
+              importCurrency: _fallbackImportCurrency()),
+      ];
+
+  /// The user's currency choice for this import (the wallet's currency, else
+  /// the import currency), or null when there is none.
+  String? get chosenImportCurrency {
+    final chosen = importChosenCurrency(
+        accountCurrency:
+            state.targetAccountId == null ? null : state.targetAccountCurrency,
+        importCurrency: _fallbackImportCurrency());
+    return chosen.isEmpty ? null : chosen;
+  }
+
   String _fallbackImportCurrency() {
     final filterState = _ref.read(homeFilterProvider);
     final selectedCurrency = filterState.selectedCurrency?.trim().toUpperCase();
@@ -1541,7 +1608,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       return preferredCurrency;
     }
 
-    return 'USD';
+    // No currency chosen: rows that state none need the user's choice.
+    return '';
   }
 }
 

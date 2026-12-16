@@ -267,6 +267,10 @@ class ImportParsedRow {
   final String? recurringSeriesKey;
   final bool isRecurringSeriesAnchor;
 
+  /// The ambiguous marker ("$", "Rs", "¥", ...) the row's currency came from;
+  /// it follows the import's currency choice (see `retargetCurrencyMarkerRow`).
+  final String? currencyMarker;
+
   /// Legacy error strings for backward compatibility. Prefer [issues].
   final List<String> errors;
 
@@ -294,6 +298,7 @@ class ImportParsedRow {
     this.recurrenceRule,
     this.recurringSeriesKey,
     this.isRecurringSeriesAnchor = false,
+    this.currencyMarker,
     required this.errors,
     this.issues = const [],
     this.isDuplicate = false,
@@ -317,6 +322,7 @@ class ImportParsedRow {
     Object? recurrenceRule = _unset,
     Object? recurringSeriesKey = _unset,
     bool? isRecurringSeriesAnchor,
+    Object? currencyMarker = _unset,
     List<String>? errors,
     List<RowIssue>? issues,
     bool? isDuplicate,
@@ -344,6 +350,9 @@ class ImportParsedRow {
           : recurringSeriesKey as String?,
       isRecurringSeriesAnchor:
           isRecurringSeriesAnchor ?? this.isRecurringSeriesAnchor,
+      currencyMarker: currencyMarker == _unset
+          ? this.currencyMarker
+          : currencyMarker as String?,
       errors: errors ?? this.errors,
       issues: issues ?? this.issues,
       isDuplicate: isDuplicate ?? this.isDuplicate,

@@ -745,6 +745,8 @@ class PreviewStep extends ConsumerWidget {
         return EditRowSheet(
           key: sheetKey,
           row: row,
+          // The import's own choice, never a guessed currency.
+          defaultCurrency: notifier.chosenImportCurrency,
           onSave: (updatedRow) async {
             isSaving = true;
             notifier.updateParsedRow(updatedRow);

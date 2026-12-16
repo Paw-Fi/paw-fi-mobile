@@ -548,15 +548,11 @@ bool _looksLikeAmount(String value) {
   return RegExp(r'^\d[\d,.\s]*\d$|^\d$').hasMatch(noSign);
 }
 
-/// Quick heuristic: does this string look like a currency code?
-bool _looksLikeCurrency(String value) {
-  if (extractCanonicalCurrencyCode(value) != null) return true;
-  // 3-letter uppercase ISO 4217 codes.
-  if (RegExp(r'^[A-Z]{3}$').hasMatch(value.trim().toUpperCase())) return true;
-  // Common symbols.
-  if (RegExp(r'^[\$\€\£\¥\₩\₹]$').hasMatch(value.trim())) return true;
-  return false;
-}
+/// Does this value name a currency: a supported one or an ambiguous marker
+/// ("$", "Rs")? Other three-letter words ("POS", "DEB") do not.
+bool _looksLikeCurrency(String value) =>
+    extractCanonicalCurrencyCode(value) != null ||
+    ambiguousCurrencyMarker(value) != null;
 
 /// Quick heuristic: does this string look like a transaction type/direction?
 bool _looksLikeType(String value) {

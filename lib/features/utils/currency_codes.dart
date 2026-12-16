@@ -88,11 +88,122 @@ final List<String> _searchableCurrencyAliases =
         .where(
           (token) =>
               !const {'BS.', '₸', 'RF', 'ر.ع.', 'UYU\$'}.contains(token) &&
+              !_ambiguousCurrencyMarkers.contains(token) &&
               (token.length > 1 ||
                   RegExp(r'[^A-Z0-9]', unicode: true).hasMatch(token)),
         )
         .toList()
       ..sort((a, b) => b.length.compareTo(a.length));
+
+// Display symbols that several supported currencies use (for example "Rs"
+// for LKR and MUR): such a symbol alone names no single currency.
+final Set<String> _sharedCurrencySymbols = () {
+  final counts = <String, int>{};
+  for (final symbol in currencyOptions.values) {
+    final normalized = _normalizeCurrencyToken(symbol);
+    counts[normalized] = (counts[normalized] ?? 0) + 1;
+  }
+  return {
+    for (final entry in counts.entries)
+      if (entry.value > 1) entry.key
+  };
+}();
+
+// A bare "$" is written by many currencies (USD, CAD, MXN, ...); only a
+// prefixed form such as "US$" or "C$" names one.
+const String _dollarSign = r'$';
+
+// Markers that several currencies write, so they name none by themselves:
+// symbols the table shares ("Rs", "kr", "¥", "L"), the bare "$", "R" (the
+// rand, and how "R$", "Rs" and "Rp" begin) and "Dhs" (Moroccan and UAE).
+final Set<String> _ambiguousCurrencyMarkers = {
+  ..._sharedCurrencySymbols,
+  _dollarSign,
+  'R',
+  'DHS',
+  ..._markerWrittenForms.keys,
+};
+
+// For reading statements only, never for display: currency words in other
+// scripts that name one currency, and markers several currencies are
+// written with beyond their display symbols.
+const Map<String, String> _scriptCurrencyWords = {'원': 'KRW', '円': 'JPY'};
+const Map<String, Set<String>> _markerWrittenForms = {
+  '元': {'CNY', 'TWD', 'HKD'},
+  'RS': {'INR', 'PKR', 'LKR', 'NPR', 'MUR'},
+};
+final List<String> _ambiguousMarkersLongestFirst =
+    _ambiguousCurrencyMarkers.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+
+final RegExp _currencyCodeShape = RegExp(r'(?<![A-Z])([A-Z]{3})(?![A-Z])');
+final RegExp _currencySign = RegExp(r'\p{Sc}', unicode: true);
+
+/// Whether [code] is written with the ambiguous [marker]: its symbol is the
+/// marker, an alias names it by the marker, or the marker is "$" and its
+/// symbol has one.
+bool isCurrencyWrittenWith(String? code, String marker) {
+  final canonical = canonicalizeCurrencyCode(code);
+  final symbol = canonical == null ? null : currencyOptions[canonical];
+  if (symbol == null) return false;
+  if (marker == _dollarSign) return symbol.contains(_dollarSign);
+  return (_markerWrittenForms[marker]?.contains(canonical) ?? false) ||
+      _normalizeCurrencyToken(symbol) == marker ||
+      _currencyAliases[marker] == canonical;
+}
+
+/// The ambiguous marker [text] writes when it names no single currency.
+String? ambiguousCurrencyMarker(String? text) {
+  if (text == null) return null;
+  final raw = _normalizeCurrencyToken(text);
+  if (raw.isEmpty || extractCanonicalCurrencyCode(raw) != null) return null;
+  for (final marker in _ambiguousMarkersLongestFirst) {
+    if (marker == _dollarSign
+        ? _hasBareDollarSign(raw)
+        : _containsStandaloneAlias(raw, marker)) {
+      return marker;
+    }
+  }
+  return null;
+}
+
+/// Whether [text] states a currency at all: a supported or ambiguous one, a
+/// currency sign, or a code-shaped token that may name no supported currency.
+bool containsCurrencyMarker(String? text) {
+  if (text == null) return false;
+  final raw = _normalizeCurrencyToken(text);
+  return extractCanonicalCurrencyCode(raw) != null ||
+      ambiguousCurrencyMarker(raw) != null ||
+      _currencySign.hasMatch(raw) ||
+      _currencyCodeShape.hasMatch(raw);
+}
+
+// A "$" right after a letter belongs to a prefix ("US$", or an unknown one),
+// not a bare "$".
+bool _hasBareDollarSign(String text) {
+  for (var at = text.indexOf(_dollarSign);
+      at >= 0;
+      at = text.indexOf(_dollarSign, at + 1)) {
+    if (at == 0 || !_isCasedLetter(text[at - 1])) return true;
+  }
+  return false;
+}
+
+// A cased letter next to an alias makes it part of another word or code
+// ("RM" inside "RMB").
+bool _isCasedLetter(String char) => char.toUpperCase() != char.toLowerCase();
+
+bool _containsStandaloneAlias(String text, String token) {
+  for (var at = text.indexOf(token);
+      at >= 0;
+      at = text.indexOf(token, at + 1)) {
+    final end = at + token.length;
+    final before = at == 0 ? '' : text[at - 1];
+    final after = end >= text.length ? '' : text[end];
+    if (!_isCasedLetter(before) && !_isCasedLetter(after)) return true;
+  }
+  return false;
+}
 
 Map<String, String> _buildCurrencyAliases() {
   final aliases = <String, String>{};
@@ -117,7 +228,10 @@ Map<String, String> _buildCurrencyAliases() {
   aliases.addAll(const {
     'US\$': 'USD',
     'A\$': 'AUD',
+    'AU\$': 'AUD',
     'C\$': 'CAD',
+    'CA\$': 'CAD',
+    'RMB': 'CNY',
     'S\$': 'SGD',
     'HK\$': 'HKD',
     'MOP\$': 'MOP',
@@ -182,13 +296,16 @@ String? extractCanonicalCurrencyCode(String? text) {
   final raw = _normalizeCurrencyToken(text);
   if (raw.isEmpty) return null;
 
-  final exact = canonicalizeCurrencyCode(raw);
+  final exact = _ambiguousCurrencyMarkers.contains(raw)
+      ? null
+      : canonicalizeCurrencyCode(raw);
   if (exact != null && isSupportedCurrencyCode(exact)) {
     return exact;
   }
 
-  final isoMatch = RegExp(r'(?<![A-Z])([A-Z]{3})(?![A-Z])').allMatches(raw);
+  final isoMatch = _currencyCodeShape.allMatches(raw);
   for (final match in isoMatch) {
+    if (_ambiguousCurrencyMarkers.contains(match.group(1))) continue;
     final candidate = canonicalizeCurrencyCode(match.group(1));
     if (candidate != null && isSupportedCurrencyCode(candidate)) {
       return candidate;
@@ -196,11 +313,15 @@ String? extractCanonicalCurrencyCode(String? text) {
   }
 
   for (final token in _searchableCurrencyAliases) {
-    if (!raw.contains(token)) continue;
+    if (!_containsStandaloneAlias(raw, token)) continue;
     final candidate = _currencyAliases[token];
     if (candidate != null && isSupportedCurrencyCode(candidate)) {
       return candidate;
     }
+  }
+
+  for (final entry in _scriptCurrencyWords.entries) {
+    if (_containsStandaloneAlias(raw, entry.key)) return entry.value;
   }
 
   return null;
