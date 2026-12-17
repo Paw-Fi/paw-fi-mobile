@@ -369,7 +369,8 @@ void main() {
           currency: 'EUR',
           selectedCurrencies: ['USD', 'EUR'],
           financialMonthStartDay: 17,
-          includeUpcomingRecurring: true,
+          // Only confirmed recurring occurrences are spending (2026-12-17).
+          includeUpcomingRecurring: false,
           isBootstrapCurrency: false);
       expect(request.pocketsScope, ringKey);
       expect(request.query.startDate, DateTime(2026, 4, 17));

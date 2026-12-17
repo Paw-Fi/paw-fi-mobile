@@ -510,7 +510,9 @@ Future<PocketsRollbackRestoreResult> restorePocketsRollbackSnapshot(
   final financialMonthStartDay = normalizeFinancialMonthStartDay(
     (payload['financialMonthStartDay'] as num?)?.toInt(),
   );
-  final includeUpcomingRecurring = payload['includeUpcomingRecurring'] != false;
+  // Intents queued by older versions may carry true; every reader now uses
+  // the confirmed-only key.
+  const includeUpcomingRecurring = defaultIncludeUpcomingRecurringInPockets;
   final allowCurrencyFallback = payload['allowCurrencyFallback'] == true;
   final householdId = payload['householdId']?.toString();
   final periodMonth = _formatDate(rollbackState.periodMonth);
@@ -1045,17 +1047,16 @@ enum PocketsScopeType { personal, portfolio, household }
 
 const includeUpcomingRecurringInPocketsPreferenceKey =
     'include_upcoming_recurring_in_pockets';
-// CRITICAL: keep this default ON.
-// STRICT REQUIREMENT: pockets must include upcoming recurring expenses by
-// default. Reverting this to false hides scheduled bills from pocket spend
-// until the user discovers the toggle, which repeatedly gets reported as a
-// broken pockets calculation.
-const defaultIncludeUpcomingRecurringInPockets = true;
+// Owner rule (2026-12-17): a recurring occurrence is spending only once the
+// user confirms it. Unconfirmed occurrences, upcoming or overdue, never count
+// in Pocket spent/left, the Home budget header, its period ring or the home
+// screen widget. The server enforces the same rule for every client
+// (20261220110000_confirmed_only_recurring_spending.sql); a preference
+// stored by older versions is no longer read.
+const defaultIncludeUpcomingRecurringInPockets = false;
 
-// CRITICAL: this provider is the root recurring toggle for the pockets main
-// page, pocket details, and recurring-aware month RPC requests.
-// STRICT REQUIREMENT: keep this default-on unless the user explicitly opts
-// out, or recurring transactions disappear from pocket calculations again.
+// The recurring-inclusion flag of Pocket month reads. Always false; kept so
+// provider-family and cache keys stay stable.
 final includeUpcomingRecurringInPocketsProvider = StateProvider<bool>(
   (ref) => defaultIncludeUpcomingRecurringInPockets,
 );
@@ -1447,11 +1448,8 @@ Future<List<ExpenseEntry>> loadProjectedPocketMonthExpenses({
   Iterable<ExpenseEntry> confirmedOccurrenceSuppressionEntries =
       const <ExpenseEntry>[],
 }) async {
-  // CRITICAL: this projection is part of the pocket spend calculation for the
-  // selected month, not only the current month.
-  // STRICT REQUIREMENT: recurring schedules must be expanded month-by-month so
-  // a rule anchored on April 1 still counts inside the April pocket even when
-  // the user creates or edits that recurring transaction on April 3.
+  // Unconfirmed recurring occurrences are not Pocket spending (owner rule
+  // 2026-12-17); callers pass includeUpcomingRecurring = false.
   if (!includeUpcomingRecurring) {
     return const <ExpenseEntry>[];
   }
@@ -3661,9 +3659,9 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       financialMonthStartDay:
           (payload['financialMonthStartDay'] as num?)?.toInt() ??
           params.normalizedFinancialMonthStartDay,
-      includeUpcomingRecurring:
-          payload['includeUpcomingRecurring'] as bool? ??
-          params.includeUpcomingRecurring,
+      // Intents queued by older versions may carry true; read the
+      // confirmed-only instance the page shows.
+      includeUpcomingRecurring: defaultIncludeUpcomingRecurringInPockets,
     );
     await supabase.rpc(
       'get_pockets_month_v4',
@@ -4673,10 +4671,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           'p_household_id': householdId,
           'p_budget_month': budgetMonth,
           'p_currency': selectedCurrency,
-          // CRITICAL: the user's recurring-in-pockets preference must reach the
-          // RPC layer.
-          // STRICT REQUIREMENT: if this flag stops being forwarded, the
-          // backend and mobile calculation paths diverge and pockets regress.
+          // Always false: only confirmed recurring occurrences are spending.
+          // The server ignores true from older clients.
           'p_include_projected_recurring': includeUpcomingRecurring,
           'p_allow_currency_fallback': allowCurrencyFallback,
         },
@@ -5065,12 +5061,9 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         actualExpenses: actualExpensesWithPending,
       );
 
-      // CRITICAL: keep projected recurring expenses in the monthly pocket
-      // calculation.
-      // STRICT REQUIREMENT: pocket totals/spent amounts must include recurring
-      // transactions for every viewed month, otherwise historical pocket
-      // balances ignore scheduled bills and the recurring-in-pockets
-      // regression returns.
+      // Unconfirmed recurring occurrences are not spending (owner rule
+      // 2026-12-17): the flag is always false and the server returns no
+      // forecast rows, so this list holds actual rows only.
       final monthlyExpenses = <ExpenseEntry>[
         ...actualExpensesWithPending,
         ...projectedRecurringExpenses,

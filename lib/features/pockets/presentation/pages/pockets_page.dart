@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -60,10 +59,9 @@ class PocketsPage extends HookConsumerWidget {
     // it was restored during app bootstrap. Existing budgets in another
     // currency must never replace the active Home selection.
     const isBootstrapCurrency = false;
-    // CRITICAL: keep the main pockets page subscribed to the recurring toggle.
-    // STRICT REQUIREMENT: every month scope built below must carry this flag
-    // so recurring transactions stay included in pocket totals for the viewed
-    // month instead of silently dropping back out.
+    // Every month scope built below carries the recurring-inclusion flag so
+    // provider-family keys match other readers (always false: only confirmed
+    // recurring occurrences are spending).
     final includeUpcomingRecurring = ref.watch(
       includeUpcomingRecurringInPocketsProvider,
     );
@@ -425,39 +423,6 @@ class PocketsPage extends HookConsumerWidget {
         user.uid,
       ],
     );
-
-    useEffect(() {
-      final initialValue = ref.read(includeUpcomingRecurringInPocketsProvider);
-
-      Future<void>(() async {
-        try {
-          final prefs = await SharedPreferences.getInstance();
-          if (!context.mounted) {
-            return;
-          }
-          final storedValue =
-              prefs.getBool(includeUpcomingRecurringInPocketsPreferenceKey) ??
-              // CRITICAL: keep the first-run fallback aligned with the provider
-              // default.
-              // STRICT REQUIREMENT: do not change this fallback to false.
-              // Doing so reintroduces the recurring-in-pockets regression for
-              // users who do not yet have a saved preference.
-              defaultIncludeUpcomingRecurringInPockets;
-          final currentValue = ref.read(
-            includeUpcomingRecurringInPocketsProvider,
-          );
-          if (currentValue == initialValue && storedValue != currentValue) {
-            ref.read(includeUpcomingRecurringInPocketsProvider.notifier).state =
-                storedValue;
-          }
-        } finally {
-          if (context.mounted) {
-            recurringPreferenceReady.value = true;
-          }
-        }
-      });
-      return null;
-    }, const []);
 
     if (!recurringPreferenceReady.value) {
       return const StatusBarOverlayRegion(

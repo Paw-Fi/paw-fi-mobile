@@ -2893,13 +2893,19 @@ void main() {
   });
 
   group('includeUpcomingRecurringInPocketsProvider', () {
-    test('defaults to counting upcoming recurring payments as spent', () {
+    // Owner rule (2026-12-17): only confirmed occurrences are spending.
+    test('never counts unconfirmed recurring payments as spent', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
       expect(
         container.read(includeUpcomingRecurringInPocketsProvider),
-        isTrue,
+        isFalse,
+      );
+      expect(
+        const PocketsScopeParams(scope: PocketsScopeType.personal)
+            .includeUpcomingRecurring,
+        isFalse,
       );
     });
   });
