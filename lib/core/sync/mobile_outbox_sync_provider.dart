@@ -43,6 +43,7 @@ import 'package:moneko/features/recurring/presentation/providers/recurring_provi
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
+import 'package:moneko/features/home/presentation/utils/transaction_edit_intent.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
 import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
@@ -718,7 +719,22 @@ Future<void> _dispatchMobileMutation(
   LocalMutationOutboxData mutation, {
   void Function(SettlementWriteStatusV2)? onSettlementResult,
 }) async {
-  final payload = _decodePayload(mutation.payloadJson);
+  // A wallet created on this device is sent under the ID the server stored.
+  // The ordering keeps a write naming it behind its create; one whose create
+  // was refused is refused here, as the server would refuse the local ID.
+  final walletReferences = await database.resolveLocalWalletReferences(
+    mutation,
+  );
+  switch (walletReferences.status) {
+    case LocalWalletReferenceStatus.pending:
+      throw const DeferredLocalMutationException();
+    case LocalWalletReferenceStatus.refused:
+      throw const NonRetryableLocalMutationException(localWalletNotCreatedCode);
+    case LocalWalletReferenceStatus.ready:
+      break;
+  }
+  final payload =
+      walletReferences.payload ?? _decodePayload(mutation.payloadJson);
   final sessionRevision = database.transactionSessionRevision;
   final manual =
       mutation.entityType == 'transaction' &&
@@ -1148,6 +1164,25 @@ Future<void> _dispatchMobileMutation(
       final expenseId = payload['expenseId'] ?? mutation.entityId;
       final updates =
           _mapValue(payload['updates']) ?? const <String, dynamic>{};
+      // An edit that changes nothing (queued by 6.0.0 as `updates: {}` with
+      // only the Portfolio scope marker) is refused by update-expense as
+      // empty. It is complete as it is: confirm the unchanged row.
+      if (isNoOpTransactionEdit(
+        updates: updates,
+        extraBody: _mapValue(payload['extraBody']),
+      )) {
+        final original = _mapValue(payload['originalEntry']);
+        if (original == null) {
+          await database.markMutationSynced(mutation.clientMutationId);
+        } else {
+          await database.markOptimisticTransactionUpdateSynced(
+            entry: ExpenseEntry.fromJson(original),
+            clientMutationId: mutation.clientMutationId,
+          );
+        }
+        _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
+        return;
+      }
       final baseline = transactionEditBaseline(payload, updates);
       final responseBody = await invokeManualFunction('update-expense', {
         ..._metadataFromPayload(payload),
@@ -1188,18 +1223,16 @@ Future<void> _dispatchMobileMutation(
         payload,
         batchUpdates,
       );
-      final responseBody = await invokeManualFunction(
-        'update-transactions-batch',
-        {
-          ..._metadataFromPayload(payload),
-          'transactionIds': payload['transactionIds'],
-          'householdId': payload['householdId'],
-          'currencies': payload['currencies'],
-          'updates': batchUpdates,
-          'descriptorsById': payload['descriptorsById'],
-          if (baselinesById != null) 'baselinesById': baselinesById,
-        },
-      );
+      final responseBody =
+          await invokeManualFunction('update-transactions-batch', {
+            ..._metadataFromPayload(payload),
+            'transactionIds': payload['transactionIds'],
+            'householdId': payload['householdId'],
+            'currencies': payload['currencies'],
+            'updates': batchUpdates,
+            'descriptorsById': payload['descriptorsById'],
+            if (baselinesById != null) 'baselinesById': baselinesById,
+          });
       checkManualSession();
       final responseData = responseBody['data'];
       if (responseData is! List) {
@@ -1428,7 +1461,22 @@ Future<void> _reconcileSyncedWalletMutation(
   Map<String, dynamic> payload,
   Map<String, dynamic> responseBody,
 ) async {
-  if (payload['functionName'] == 'create-wallet-transfer') {
+  if (payload['functionName'] == 'save-wallet') {
+    // Writes queued with the wallet's local ID now name the stored wallet.
+    final saved =
+        _mapValue(responseBody['data']) ??
+        _mapValue(responseBody['wallet']) ??
+        _mapValue(responseBody['account']);
+    final savedId = saved?['id'];
+    if (savedId is String &&
+        await database.retargetLocalWallet(
+          localWalletId: mutation.entityId,
+          serverWalletId: savedId,
+        )) {
+      ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+      ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+    }
+  } else if (payload['functionName'] == 'create-wallet-transfer') {
     final savedTransfer = _mapValue(responseBody['data']);
     if (savedTransfer == null) {
       throw StateError('Transfer sync succeeded without a saved transfer');
@@ -1490,7 +1538,8 @@ Future<void> _reconcileRestoredTransactions(
 ) async {
   if (mutation.entityType != 'transaction' ||
       (mutation.operation != 'update_transaction' &&
-          mutation.operation != 'batch_update_transaction')) {
+          mutation.operation != 'batch_update_transaction' &&
+          mutation.operation != 'delete_transaction')) {
     return;
   }
   final owner = MonekoDatabase.transactionMutationOwner(
@@ -2057,7 +2106,9 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
         originalStackTrace: stackTrace,
       );
     }
-    if (functionName == 'update-expense' &&
+    // A refused edit or delete is final: cancel it and restore the row now,
+    // not after the durable-write retry budget runs out.
+    if (const {'update-expense', 'delete-expense'}.contains(functionName) &&
         const {400, 403, 404}.contains(error.status) &&
         const {
           'VALIDATION_ERROR',
@@ -2112,6 +2163,16 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
         _isTerminalRecurringOccurrenceCode(code)) {
       throw NonRetryableLocalMutationException(
         responseBody?['error']?.toString() ?? '$functionName failed',
+        originalError: responseBody,
+      );
+    }
+    // A multi-row delete whose every row was refused (not found or not
+    // permitted) answers 200 with failedIds: final, like a refused single row.
+    if (functionName == 'delete-expense' &&
+        responseBody?['deletedCount'] == 0 &&
+        responseBody?['failedIds'] is List) {
+      throw NonRetryableLocalMutationException(
+        responseBody?['error']?.toString() ?? 'Transaction delete refused',
         originalError: responseBody,
       );
     }
@@ -2351,8 +2412,7 @@ Future<String> _uploadQueuedReceiptImage(
     // may already reference. Only an explicit duplicate confirms it exists:
     // an earlier attempt of this mutation uploaded it, so reuse it. Only the
     // owner can write under receipts/<owner>/.
-    if (error.error != 'Duplicate' &&
-        error.error != 'ResourceAlreadyExists') {
+    if (error.error != 'Duplicate' && error.error != 'ResourceAlreadyExists') {
       rethrow;
     }
   }

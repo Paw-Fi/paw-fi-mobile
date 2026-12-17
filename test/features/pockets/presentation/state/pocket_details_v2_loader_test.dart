@@ -40,6 +40,11 @@ class _Feed extends EmptyTransactionsFeedService {
       ];
 }
 
+// Stored transactions have UUID ids; only those can take Pocket decisions.
+const _eurGroceriesId = '7a0c2f4e-1b3d-4c5e-8f60-000000000001';
+const _usdAddedId = '7a0c2f4e-1b3d-4c5e-8f60-000000000002';
+const _usdGroceriesId = '7a0c2f4e-1b3d-4c5e-8f60-000000000003';
+
 ExpenseEntry _expense(String id, String currency, int cents, String category) =>
     ExpenseEntry(
       id: id,
@@ -69,9 +74,9 @@ void main() {
     rolloverGroupId: 'pocket-1',
     lastUpdated: DateTime(2026, 9, 1),
   );
-  final eurGroceries = _expense('eur-groceries', 'EUR', 4000, 'groceries');
-  final usdAdded = _expense('usd-added', 'USD', 20000, 'travel');
-  final usdGroceries = _expense('usd-groceries', 'USD', 3000, 'groceries');
+  final eurGroceries = _expense(_eurGroceriesId, 'EUR', 4000, 'groceries');
+  final usdAdded = _expense(_usdAddedId, 'USD', 20000, 'travel');
+  final usdGroceries = _expense(_usdGroceriesId, 'USD', 3000, 'groceries');
 
   ProviderContainer container() {
     final pockets = PocketsState.initial().copyWith(
@@ -109,7 +114,7 @@ void main() {
               'spent_cents': 21000,
               'members': [
                 {
-                  'expense_id': 'eur-groceries',
+                  'expense_id': _eurGroceriesId,
                   'date': '2026-09-10',
                   'category': 'groceries',
                   'currency': 'EUR',
@@ -119,7 +124,7 @@ void main() {
                   'membership': 'category',
                 },
                 {
-                  'expense_id': 'usd-added',
+                  'expense_id': _usdAddedId,
                   'date': '2026-09-10',
                   'category': 'travel',
                   'currency': 'USD',
@@ -142,7 +147,7 @@ void main() {
   test('an expense added in another currency is listed natively', () async {
     final assignments = PocketAssignmentIndex.from(const [
       PocketAssignment(
-        expenseId: 'usd-added',
+        expenseId: _usdAddedId,
         pocketId: 'pocket-1',
         state: PocketAssignmentState.include,
       ),
@@ -165,16 +170,16 @@ void main() {
     // that nobody added is still not a member of a EUR Pocket.
     expect(
       {for (final row in rows.transactions) row.id: row.currency},
-      {'eur-groceries': 'EUR', 'usd-added': 'USD'},
+      {_eurGroceriesId: 'EUR', _usdAddedId: 'USD'},
     );
     expect(
-      rows.transactions.singleWhere((row) => row.id == 'usd-added').amountCents,
+      rows.transactions.singleWhere((row) => row.id == _usdAddedId).amountCents,
       20000,
     );
     // Totals use the Pocket contribution in EUR.
     expect(
       {for (final row in rows.aggregateTransactions) row.id: row.amountCents},
-      {'eur-groceries': 4000, 'usd-added': 17000},
+      {_eurGroceriesId: 4000, _usdAddedId: 17000},
     );
     expect(rows.aggregateTransactions.map((row) => row.currency).toSet(), {
       'EUR',
@@ -189,8 +194,8 @@ void main() {
     );
 
     expect(candidates.map((row) => row.id).toSet(), {
-      'usd-added',
-      'usd-groceries',
+      _usdAddedId,
+      _usdGroceriesId,
     });
   });
 }

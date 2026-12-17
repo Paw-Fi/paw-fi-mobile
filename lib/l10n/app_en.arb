@@ -4147,5 +4147,7 @@
   "spaceAccessSaveReviewMessage": "You're no longer a member of the Space this expense was for, so it wasn't saved there. Save it to Personal, or discard it.",
   "spaceAccessSaveToPersonal": "Save to Personal",
   "expenseActivityStillSaving": "This expense is still being saved. It'll open once it's ready.",
-  "expenseActivityCouldNotOpen": "We couldn't open this expense right now. Check your connection and try again."
+  "expenseActivityCouldNotOpen": "We couldn't open this expense right now. Check your connection and try again.",
+  "recurringPaymentCouldNotOpen": "Couldn't open this recurring payment. Check your connection and try again.",
+  "recurringPaymentNoLongerExists": "This recurring payment no longer exists."
 }

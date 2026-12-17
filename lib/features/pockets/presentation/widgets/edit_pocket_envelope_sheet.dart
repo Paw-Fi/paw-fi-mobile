@@ -3,7 +3,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/theme/app_theme.dart';
@@ -26,6 +28,7 @@ import 'package:moneko/features/pockets/presentation/state/pockets_providers.dar
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pocket_currency_tracking_switch.dart';
+import 'package:moneko/features/pockets/presentation/widgets/pocket_editor_form_parts.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
 import 'package:moneko/features/pockets/presentation/utils/pocket_budget_amount_steps.dart';
@@ -37,13 +40,18 @@ import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
+import 'package:moneko/shared/widgets/moneko_tab_bar_view.dart';
 import 'package:moneko/shared/widgets/rounded_logo_picker.dart';
 import 'package:moneko/core/utils/money_parser.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 
-const _autoAdjustOtherPocketsPreferenceKey =
-    'pockets_auto_adjust_other_pockets';
 const _pocketRolloverHelpPreferenceKey = 'has_seen_pocket_rollover_help';
+
+// One vertical rhythm for the whole editor: label to field, field to field,
+// and group to group.
+const double _labelGap = 8;
+const double _fieldGap = 20;
+const double _sectionGap = 28;
 
 class EditPocketEnvelopeSheet extends HookConsumerWidget {
   const EditPocketEnvelopeSheet({
@@ -114,7 +122,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
   final MonekoSheetConfirmController? confirmController;
 
   Future<bool?> _confirmDelete(
-      BuildContext context, AppLocalizations l10n) async {
+    BuildContext context,
+    AppLocalizations l10n,
+  ) async {
     final result = await MonekoAlertDialog.show(
       context: context,
       title: l10n.pocketDeleteTitle,
@@ -167,7 +177,8 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       // Convert to ARGB32 int first (replaces deprecated .value)
       // Note: toARGB32() returns int in 0xAARRGGBB format
       // We need #RRGGBB
-      final value = (template!.color!.r * 255).round() << 16 |
+      final value =
+          (template!.color!.r * 255).round() << 16 |
           (template!.color!.g * 255).round() << 8 |
           (template!.color!.b * 255).round();
 
@@ -175,8 +186,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       return '#$hex';
     }
 
-    final selectedColor =
-        useState<String?>(existingEnvelope?.color ?? getTemplateColorHex());
+    final selectedColor = useState<String?>(
+      existingEnvelope?.color ?? getTemplateColorHex(),
+    );
 
     final selectedLogoUrl = useState<String?>(existingEnvelope?.logoUrl);
     final selectedIcon = useState<String?>(
@@ -186,10 +198,11 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
           : (existingEnvelope?.icon ?? template?.iconName),
     );
     final isLoading = useState<bool>(false);
+    final appearanceExpanded = useState<bool>(false);
     final prefs = ref.read(sharedPreferencesProvider);
-    final autoAdjustOtherPockets = useState<bool>(
-      prefs.getBool(_autoAdjustOtherPocketsPreferenceKey) ?? false,
-    );
+    // Balanced rewrites other Pockets' budgets, so every edit starts in Manual
+    // and Balanced is chosen per edit, never carried over from an old setting.
+    final autoAdjustOtherPockets = useState<bool>(false);
     final rolloverEnabled = useState<bool>(
       existingEnvelope?.rolloverEnabled ?? false,
     );
@@ -203,10 +216,8 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       text: existingEnvelope?.openingRolloverCents == null
           ? ''
           : existingEnvelope!.openingRolloverCents == 0
-              ? ''
-              : formatAmount(
-                  centsToAmount(existingEnvelope!.openingRolloverCents),
-                ),
+          ? ''
+          : formatAmount(centsToAmount(existingEnvelope!.openingRolloverCents)),
     );
     useListenable(openingRolloverController);
     final rolloverCapController = useTextEditingController(
@@ -230,8 +241,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
           .toInt(),
       stepCents: allocationStepCents,
     );
-    final previewShare =
-        maxBudgetCents > 0 ? (previewAmountCents / maxBudgetCents) * 100 : 0.0;
+    final previewShare = maxBudgetCents > 0
+        ? (previewAmountCents / maxBudgetCents) * 100
+        : 0.0;
     final sliderPercent = previewShare.clamp(0.0, 100.0);
     final siblingPockets = allPockets
         .where((pocket) => pocket.id != existingEnvelope?.id)
@@ -270,30 +282,21 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       );
     }
 
-    final previewSiblingAmounts =
-        buildRebalancedSiblingAmounts(previewAmountCents);
-    final previewAllocatedCents = previewAmountCents +
+    final previewSiblingAmounts = buildRebalancedSiblingAmounts(
+      previewAmountCents,
+    );
+    final previewAllocatedCents =
+        previewAmountCents +
         previewSiblingAmounts.fold<int>(0, (sum, amount) => sum + amount);
-    final previewExceededBudgetCents =
-        math.max(0, previewAllocatedCents - totalBudgetCents);
+    final previewExceededBudgetCents = math.max(
+      0,
+      previewAllocatedCents - totalBudgetCents,
+    );
     final l10n = context.l10n;
     final hasAmount = amountController.text.isNotEmpty;
-    final autoAdjustTitle =
-        autoAdjustOtherPockets.value ? l10n.balancedMode : l10n.manualMode;
-    final autoAdjustSubtitle = autoAdjustOtherPockets.value
-        ? l10n.autoAdjustSubtitle
-        : l10n.manualAdjustSubtitle;
-    final autoAdjustAccent = autoAdjustOtherPockets.value
-        ? colorScheme.primary
-        : colorScheme.warning;
 
     void setAutoAdjustOtherPockets(bool value) {
       autoAdjustOtherPockets.value = value;
-      unawaited(
-        prefs
-            .setBool(_autoAdjustOtherPocketsPreferenceKey, value)
-            .then<void>((_) {}),
-      );
     }
 
     void setRolloverEnabled(bool value) {
@@ -335,10 +338,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       return null;
     }, [isEditing ? existingEnvelope!.id : null]);
 
-    final lists = ref.watch(userCategoryListsProvider).maybeWhen(
-          data: (value) => value,
-          orElse: () => null,
-        );
+    final lists = ref
+        .watch(userCategoryListsProvider)
+        .maybeWhen(data: (value) => value, orElse: () => null);
     final allCategories = lists?.expenseCategories ?? getExpenseCategories();
     final builtinExpenseCategories = getExpenseCategories().toSet();
     final customExpenseCategories = allCategories
@@ -423,8 +425,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       final existingCarryCents = rolloverEnabledValue
           ? (existingEnvelope?.inheritedCarryCents ?? 0)
           : 0;
-      final existingOverride =
-          rolloverEnabledValue ? existingEnvelope?.carryOverrideCents : null;
+      final existingOverride = rolloverEnabledValue
+          ? existingEnvelope?.carryOverrideCents
+          : null;
       final optimisticRolloverBreakdown = calculatePocketRolloverBreakdownCents(
         baseBudgetCents: clampedAmountCents,
         spentCents: ((existingEnvelope?.spent ?? 0) * 100).round(),
@@ -456,17 +459,22 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
 
       // Offline mode: Return data directly without DB calls
       if (onSaveOffline != null) {
-        final derivedWeight =
-            totalBudgetCents > 0 ? clampedAmountCents / totalBudgetCents : 0.0;
+        final derivedWeight = totalBudgetCents > 0
+            ? clampedAmountCents / totalBudgetCents
+            : 0.0;
         final newTemplate = PocketTemplate(
           name: name,
           weight: derivedWeight,
           iconName: selectedIcon.value ?? 'category',
           suggestedCategories: selectedCategories.value,
           color: selectedColor.value != null
-              ? Color(int.parse(selectedColor.value!.replaceFirst('#', ''),
-                      radix: 16) +
-                  0xFF000000)
+              ? Color(
+                  int.parse(
+                        selectedColor.value!.replaceFirst('#', ''),
+                        radix: 16,
+                      ) +
+                      0xFF000000,
+                )
               : null,
         );
         onSaveOffline!(newTemplate);
@@ -511,8 +519,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       );
       PocketsMutationHandle? queuedMutation;
       try {
-        final rebalancedSiblingAmounts =
-            buildRebalancedSiblingAmounts(clampedAmountCents);
+        final rebalancedSiblingAmounts = buildRebalancedSiblingAmounts(
+          clampedAmountCents,
+        );
         final optimisticEnvelopeId = isEditing
             ? existingEnvelope!.id
             : 'optimistic-pocket-${DateTime.now().microsecondsSinceEpoch}';
@@ -520,7 +529,8 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
           for (var index = 0; index < siblingPockets.length; index++)
             siblingPockets[index].id: rebalancedSiblingAmounts[index],
         };
-        final shouldWriteRolloverFields = rolloverEnabledValue ||
+        final shouldWriteRolloverFields =
+            rolloverEnabledValue ||
             rolloverNegativeValue ||
             rolloverCapCentsValue != null ||
             openingRolloverCentsValue != 0 ||
@@ -652,10 +662,10 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
             optimisticEnvelopeId: normalizedCategories,
           },
         );
-        queuedMutation =
-            await pocketsNotifier.queueCurrentPocketsSnapshotForSync(
-          rollbackState: previousPocketsState,
-        );
+        queuedMutation = await pocketsNotifier
+            .queueCurrentPocketsSnapshotForSync(
+              rollbackState: previousPocketsState,
+            );
 
         final writeResult = await pocketsNotifier
             .persistQueuedPocketsSnapshotNow(queuedMutation);
@@ -664,7 +674,8 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
             : writeResult.canonicalPocketIds[optimisticEnvelopeId];
         if (envelopeId == null || envelopeId.isEmpty) {
           throw StateError(
-              'The saved Pocket ID was not returned by the server');
+            'The saved Pocket ID was not returned by the server',
+          );
         }
         await pocketsNotifier.markQueuedPocketsSnapshotSynced(queuedMutation);
 
@@ -678,8 +689,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
 
         if (context.mounted) {
           Navigator.of(context).pop();
-          final message =
-              isEditing ? l10n.budgetUpdated : l10n.budgetCreatedSuccessfully;
+          final message = isEditing
+              ? l10n.budgetUpdated
+              : l10n.budgetCreatedSuccessfully;
           AppToast.success(context, message);
         }
       } catch (e) {
@@ -725,10 +737,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
 
       if (ref.read(previewModeProvider).isActive) {
         Navigator.of(context, rootNavigator: true).pop();
-        AppToast.info(
-          context,
-          context.l10n.previewPocketRemovalSkipped,
-        );
+        AppToast.info(context, context.l10n.previewPocketRemovalSkipped);
         return;
       }
 
@@ -775,11 +784,11 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
           totalBudget: totalBudget,
           budgetId: budgetId,
         );
-        queuedMutation =
-            await pocketsNotifier.queueCurrentPocketsSnapshotForSync(
-          deletedPocketIds: [existingEnvelope!.id],
-          rollbackState: previousPocketsState,
-        );
+        queuedMutation = await pocketsNotifier
+            .queueCurrentPocketsSnapshotForSync(
+              deletedPocketIds: [existingEnvelope!.id],
+              rollbackState: previousPocketsState,
+            );
 
         await pocketsNotifier.persistQueuedPocketsSnapshotNow(queuedMutation);
         await pocketsNotifier.markQueuedPocketsSnapshotSynced(queuedMutation);
@@ -843,6 +852,98 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       return null;
     }, [confirmController, isLoading.value]);
 
+    void openCategoryPicker() {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: colorScheme.surface.withValues(alpha: 0.0),
+        builder: (sheetContext) {
+          return CategoryPickerBottomSheet(
+            title: l10n.selectCategoriesMultiple,
+            allCategories: allCategories,
+            customCategories: customExpenseCategories,
+            selectedCategories: selectedCategories.value,
+            onChanged: (value) {
+              selectedCategories.value = List<String>.from(value);
+            },
+          );
+        },
+      );
+    }
+
+    Future<void> openAmountKeypad() async {
+      final hexColor = selectedColor.value ?? '#6B7280';
+      final pocketColor = Color(
+        int.parse(hexColor.replaceFirst('#', ''), radix: 16) + 0xFF000000,
+      );
+      final iconData = getPocketIconData(selectedIcon.value ?? 'category');
+      final displayName = nameController.text.trim().isEmpty
+          ? l10n.thisPocketFallback
+          : nameController.text.trim();
+
+      final header = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: pocketColor.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(100),
+          border: Border.all(
+            color: pocketColor.withValues(alpha: 0.25),
+            width: 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(iconData, size: 12, color: pocketColor),
+            const SizedBox(width: 6),
+            Text(
+              displayName,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: colorScheme.foreground,
+              ),
+            ),
+          ],
+        ),
+      );
+
+      final value = await showCalculatorKeypadSheet(
+        context: context,
+        initialValue: amountController.text,
+        prefix: resolveCurrencySymbol(currency),
+        header: header,
+      );
+      if (value != null) {
+        final normalizedValue = normalizeEnteredAmountText(value);
+        amountController.value = TextEditingValue(
+          text: normalizedValue,
+          selection: TextSelection.collapsed(offset: normalizedValue.length),
+        );
+      }
+    }
+
+    void setAmountFromSliderPercent(double value) {
+      final pct = value.clamp(0.0, 100.0);
+      final newCents = quantizePocketBudgetAmountCents(
+        ((pct / 100.0) * maxBudgetCents)
+            .round()
+            .clamp(0, maxBudgetCents)
+            .toInt(),
+        stepCents: allocationStepCents,
+      );
+      amountController.value = TextEditingValue(
+        text: formatAmount(centsToAmount(newCents)),
+      );
+    }
+
+    final currencySymbol = resolveCurrencySymbol(currency);
+    final accentColor = _hexOrPrimary(selectedColor.value, colorScheme);
+    final animationDuration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+
     return PopScope(
       canPop: !isLoading.value,
       child: SafeArea(
@@ -876,542 +977,105 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        context.l10n.pocketNameLabel,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: colorScheme.mutedForeground,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      CustomTextField(
-                        controller: nameController,
-                        placeholder: context.l10n.pocketNamePlaceholder,
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        context.l10n.pocketCategoriesLabel,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: colorScheme.mutedForeground,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      GestureDetector(
-                        onTap: () {
-                          showModalBottomSheet<void>(
-                            context: context,
-                            isScrollControlled: true,
-                            useSafeArea: true,
-                            backgroundColor:
-                                colorScheme.surface.withValues(alpha: 0.0),
-                            builder: (sheetContext) {
-                              return CategoryPickerBottomSheet(
-                                title: context.l10n.selectCategoriesMultiple,
-                                allCategories: allCategories,
-                                customCategories: customExpenseCategories,
-                                selectedCategories: selectedCategories.value,
-                                onChanged: (value) {
-                                  selectedCategories.value =
-                                      List<String>.from(value);
-                                },
-                              );
-                            },
-                          );
-                        },
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: colorScheme.card,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: colorScheme.border),
+                      // Identity: the avatar opens color and icon, so those
+                      // two rows stay out of sight until someone wants them.
+                      Row(
+                        children: [
+                          _PocketAvatarButton(
+                            key: const ValueKey('pocket_avatar_button'),
+                            icon: getPocketIconData(
+                              selectedIcon.value ?? 'category',
+                            ),
+                            logoUrl: selectedLogoUrl.value,
+                            accentColor: accentColor,
+                            semanticLabel:
+                                '${l10n.pocketColorLabel} / ${l10n.pocketIconLabel}',
+                            onTap: () => appearanceExpanded.value =
+                                !appearanceExpanded.value,
                           ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: selectedCategories.value.isEmpty
-                                    ? Text(
-                                        pocketFeatures.canAssignTransactions
-                                            ? l10n.pocketCategoriesOptionalHint
-                                            : context.l10n.tapToSelectCategories,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          color: colorScheme.mutedForeground,
-                                        ),
-                                      )
-                                    : Wrap(
-                                        spacing: 6,
-                                        runSpacing: 6,
-                                        children: [
-                                          for (final cat
-                                              in selectedCategories.value)
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 4,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: colorScheme.primary
-                                                    .withValues(alpha: 0.1),
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                              ),
-                                              child: Text(
-                                                getCategoryTranslation(
-                                                    context, cat),
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: colorScheme.primary,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                              ),
-                              Icon(
-                                Icons.chevron_right,
-                                color: colorScheme.mutedForeground,
-                                size: 20,
-                              ),
-                            ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: CustomTextField(
+                              controller: nameController,
+                              placeholder: l10n.pocketNamePlaceholder,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                      PocketCurrencyTrackingSwitch(
-                        isVisible: pocketFeatures.canTrackAllCurrencies,
-                        value: includeOtherCurrencies.value,
-                        currency: selectedCurrency,
-                        onChanged: isLoading.value
+                      AnimatedSize(
+                        duration: animationDuration,
+                        curve: Curves.easeOutCubic,
+                        alignment: AlignmentDirectional.topStart,
+                        child: appearanceExpanded.value
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 16),
+                                child: _PocketAppearancePanel(
+                                  selectedColor: selectedColor.value,
+                                  onColorChanged: (color) =>
+                                      selectedColor.value = color,
+                                  selectedIcon: selectedIcon.value,
+                                  selectedLogoUrl: selectedLogoUrl.value,
+                                  accentColor: accentColor,
+                                  logoPickerEnabled: !ref
+                                      .read(previewModeProvider)
+                                      .isActive,
+                                  onIconSelected: (iconName) {
+                                    selectedIcon.value = iconName;
+                                    selectedLogoUrl.value = null;
+                                  },
+                                  onLogoChanged: (value) {
+                                    selectedLogoUrl.value = value;
+                                    if (value != null) {
+                                      selectedIcon.value = null;
+                                    }
+                                  },
+                                ),
+                              )
+                            : const SizedBox(width: double.infinity),
+                      ),
+                      const SizedBox(height: _fieldGap),
+                      PocketEditorFieldLabel(l10n.pocketCategoriesLabel),
+                      const SizedBox(height: _labelGap),
+                      _CategoryPickerField(
+                        categories: selectedCategories.value,
+                        placeholder: pocketFeatures.canAssignTransactions
+                            ? l10n.pocketCategoriesOptionalHint
+                            : l10n.tapToSelectCategories,
+                        onTap: openCategoryPicker,
+                      ),
+                      const SizedBox(height: _sectionGap),
+                      // It decides how the amount below affects the other
+                      // Pockets. With none, there is nothing to rebalance, so
+                      // the choice would only add noise.
+                      if (siblingPockets.isNotEmpty) ...[
+                        _OtherPocketsModeSelector(
+                          autoAdjust: autoAdjustOtherPockets.value,
+                          enabled: !isLoading.value,
+                          onChanged: setAutoAdjustOtherPockets,
+                        ),
+                        const SizedBox(height: _sectionGap),
+                      ],
+                      PocketEditorFieldLabel(l10n.budgetAmount),
+                      const SizedBox(height: _labelGap),
+                      _BudgetAmountCard(
+                        key: const ValueKey('pocket_budget_amount_card'),
+                        amountText: hasAmount
+                            ? '$currencySymbol${amountController.text}'
+                            : null,
+                        totalText:
+                            '$currencySymbol${formatLocalizedAmount(totalBudget)}',
+                        percentText: '${previewShare.toStringAsFixed(2)}%',
+                        sliderPercent: sliderPercent,
+                        onAmountTap: openAmountKeypad,
+                        onSliderChanged:
+                            (maxBudgetCents <= 0 || isLoading.value)
                             ? null
-                            : (value) => includeOtherCurrencies.value = value,
+                            : setAmountFromSliderPercent,
+                        exceededText: previewExceededBudgetCents > 0
+                            ? '${l10n.budgetExceededByLabel} ${formatLocalizedAmount(previewExceededBudgetCents / 100.0)}'
+                            : null,
                       ),
-                      const SizedBox(height: 20),
-                      Text(
-                        context.l10n.pocketColorLabel,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: colorScheme.mutedForeground,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      ColorSelectionSwatchRow(
-                        selectedHex: selectedColor.value,
-                        onChanged: (color) => selectedColor.value = color,
-                        presetColors: AppTheme.pocketPresetColors,
-                        sweepColors: AppTheme.pocketColorSweep,
-                        fallbackColor: AppTheme.pocketDefaultBlue,
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        context.l10n.pocketIconLabel,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: colorScheme.mutedForeground,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 44,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: pocketIconNames.length + 1,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(width: 12),
-                          itemBuilder: (context, index) {
-                            final selectedHex = selectedColor.value;
-                            final selectedColorValue = selectedHex != null
-                                ? Color(int.parse(
-                                        selectedHex.replaceFirst('#', ''),
-                                        radix: 16) +
-                                    0xFF000000)
-                                : colorScheme.primary;
-
-                            if (index == 0) {
-                              return RoundedLogoPicker(
-                                logoUrl: selectedLogoUrl.value,
-                                storagePathPrefix:
-                                    StorageConfig.pocketLogosPath,
-                                onChanged: (value) {
-                                  selectedLogoUrl.value = value;
-                                  if (value != null) {
-                                    selectedIcon.value = null;
-                                  }
-                                },
-                                fallbackIcon: getPocketIconData(
-                                  selectedIcon.value ?? 'category',
-                                ),
-                                accentColor: selectedColorValue,
-                                enabled:
-                                    !ref.read(previewModeProvider).isActive,
-                              );
-                            }
-
-                            final iconName = pocketIconNames[index - 1];
-
-                            final iconData = getPocketIconData(iconName);
-                            final isSelected = selectedLogoUrl.value == null &&
-                                selectedIcon.value == iconName;
-
-                            return GestureDetector(
-                              onTap: () {
-                                selectedIcon.value = iconName;
-                                selectedLogoUrl.value = null;
-                              },
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? selectedColorValue.withValues(
-                                          alpha: 0.1)
-                                      : colorScheme.card,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: isSelected
-                                        ? selectedColorValue
-                                        : colorScheme.border,
-                                  ),
-                                ),
-                                child: Icon(
-                                  iconData,
-                                  color: isSelected
-                                      ? selectedColorValue
-                                      : colorScheme.mutedForeground,
-                                  size: 20,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: colorScheme.card,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: colorScheme.border),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: 4),
-                            Text(
-                              context.l10n.budgetAmount,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: colorScheme.mutedForeground,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: isLoading.value
-                                  ? null
-                                  : () {
-                                      setAutoAdjustOtherPockets(
-                                        !autoAdjustOtherPockets.value,
-                                      );
-                                    },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                curve: Curves.easeOutCubic,
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.sheetElementBackground,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: colorScheme.border),
-                                ),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              AnimatedSwitcher(
-                                                duration: const Duration(
-                                                  milliseconds: 180,
-                                                ),
-                                                child: Text(
-                                                  autoAdjustTitle,
-                                                  key:
-                                                      ValueKey(autoAdjustTitle),
-                                                  style: TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: autoAdjustAccent,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Tooltip(
-                                                message: l10n
-                                                    .balancedManualModeTooltip,
-                                                triggerMode:
-                                                    TooltipTriggerMode.tap,
-                                                child: Icon(
-                                                  Icons.help_outline_rounded,
-                                                  size: 18,
-                                                  color: autoAdjustAccent,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 3),
-                                          AnimatedSwitcher(
-                                            duration: const Duration(
-                                              milliseconds: 180,
-                                            ),
-                                            child: Align(
-                                              key: ValueKey(autoAdjustSubtitle),
-                                              alignment: Alignment.centerLeft,
-                                              child: Text(
-                                                autoAdjustSubtitle,
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  height: 1.25,
-                                                  color: colorScheme
-                                                      .mutedForeground,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    AdaptiveSwitch(
-                                      value: autoAdjustOtherPockets.value,
-                                      onChanged: isLoading.value
-                                          ? null
-                                          : setAutoAdjustOtherPockets,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            GestureDetector(
-                              onTap: () async {
-                                final hexColor =
-                                    selectedColor.value ?? '#6B7280';
-                                final pocketColor = Color(int.parse(
-                                        hexColor.replaceFirst('#', ''),
-                                        radix: 16) +
-                                    0xFF000000);
-                                final iconName =
-                                    selectedIcon.value ?? 'category';
-                                final iconData = getPocketIconData(iconName);
-                                final displayName =
-                                    nameController.text.trim().isEmpty
-                                        ? context.l10n.thisPocketFallback
-                                        : nameController.text.trim();
-
-                                final header = Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: pocketColor.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(100),
-                                    border: Border.all(
-                                      color:
-                                          pocketColor.withValues(alpha: 0.25),
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        iconData,
-                                        size: 12,
-                                        color: pocketColor,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        displayName,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                          color: colorScheme.foreground,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-
-                                final value = await showCalculatorKeypadSheet(
-                                  context: context,
-                                  initialValue: amountController.text,
-                                  prefix: resolveCurrencySymbol(currency),
-                                  header: header,
-                                );
-                                if (value != null) {
-                                  final normalizedValue =
-                                      normalizeEnteredAmountText(
-                                    value,
-                                  );
-                                  amountController.value = TextEditingValue(
-                                    text: normalizedValue,
-                                    selection: TextSelection.collapsed(
-                                      offset: normalizedValue.length,
-                                    ),
-                                  );
-                                }
-                              },
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 12),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.sheetElementBackground,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: colorScheme.border),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              hasAmount
-                                                  ? '${resolveCurrencySymbol(currency)}${amountController.text}'
-                                                  : l10n.tapToSet,
-                                              style: TextStyle(
-                                                fontSize: 16,
-                                                color: hasAmount
-                                                    ? colorScheme.onSurface
-                                                    : colorScheme.onSurface
-                                                        .withValues(
-                                                        alpha: 0.3,
-                                                      ),
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Icon(
-                                            Icons.edit_outlined,
-                                            size: 16,
-                                            color: colorScheme.mutedForeground,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '${previewShare.toStringAsFixed(2)}%',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: colorScheme.mutedForeground,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            SizedBox(
-                              width: double.infinity,
-                              child: AdaptiveSlider(
-                                value: sliderPercent,
-                                min: 0,
-                                max: 100,
-                                divisions: 100,
-                                onChanged:
-                                    (maxBudgetCents <= 0 || isLoading.value)
-                                        ? null
-                                        : (value) {
-                                            final pct = value.clamp(0.0, 100.0);
-                                            final newCents =
-                                                quantizePocketBudgetAmountCents(
-                                              ((pct / 100.0) * maxBudgetCents)
-                                                  .round()
-                                                  .clamp(0, maxBudgetCents)
-                                                  .toInt(),
-                                              stepCents: allocationStepCents,
-                                            );
-                                            amountController.value =
-                                                TextEditingValue(
-                                              text: formatAmount(
-                                                  centsToAmount(newCents)),
-                                            );
-                                          },
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  '${resolveCurrencySymbol(currency)}0',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: colorScheme.mutedForeground,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                Text(
-                                  '${resolveCurrencySymbol(currency)}${formatLocalizedNumber(context, double.parse(formatAmount(totalBudget)))}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: colorScheme.mutedForeground,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 200),
-                              child: previewExceededBudgetCents > 0
-                                  ? Padding(
-                                      key: const ValueKey(
-                                          'budget_exceeded_warning'),
-                                      padding: const EdgeInsets.only(top: 12),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            Icons.warning_amber_rounded,
-                                            size: 16,
-                                            color: colorScheme.error,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              '${context.l10n.budgetExceededByLabel} ${formatLocalizedAmount(previewExceededBudgetCents / 100.0)}',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: colorScheme.error,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  : const SizedBox.shrink(
-                                      key: ValueKey('no_budget_warning'),
-                                    ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: _fieldGap),
                       _BudgetDistributionPreview(
                         totalBudget: totalBudget,
                         otherPockets: siblingPockets,
@@ -1419,24 +1083,38 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                         currentAmountCents: previewAmountCents,
                         currentPocketColor: selectedColor.value,
                         currentPocketName: nameController.text.trim().isEmpty
-                            ? context.l10n.thisPocketFallback
+                            ? l10n.thisPocketFallback
                             : nameController.text.trim(),
                         colorScheme: colorScheme,
                         showUnassignedBudget: !autoAdjustOtherPockets.value,
                       ),
-                      const SizedBox(height: 16),
-                      _RolloverSettingsSection(
-                        colorScheme: colorScheme,
-                        currency: currency,
-                        rolloverEnabled: rolloverEnabled.value,
-                        rolloverNegative: rolloverNegative.value,
-                        openingRolloverController: openingRolloverController,
-                        rolloverCapController: rolloverCapController,
-                        onRolloverEnabledChanged:
-                            isLoading.value ? null : setRolloverEnabled,
-                        onRolloverNegativeChanged: isLoading.value
-                            ? null
-                            : (value) => rolloverNegative.value = value,
+                      const SizedBox(height: _sectionGap),
+                      PocketEditorGroup(
+                        children: [
+                          _RolloverSettingsSection(
+                            currency: currency,
+                            rolloverEnabled: rolloverEnabled.value,
+                            rolloverNegative: rolloverNegative.value,
+                            openingRolloverController:
+                                openingRolloverController,
+                            rolloverCapController: rolloverCapController,
+                            onRolloverEnabledChanged: isLoading.value
+                                ? null
+                                : setRolloverEnabled,
+                            onRolloverNegativeChanged: isLoading.value
+                                ? null
+                                : (value) => rolloverNegative.value = value,
+                          ),
+                          if (pocketFeatures.canTrackAllCurrencies)
+                            PocketCurrencyTrackingSwitch(
+                              value: includeOtherCurrencies.value,
+                              currency: selectedCurrency,
+                              onChanged: isLoading.value
+                                  ? null
+                                  : (value) =>
+                                        includeOtherCurrencies.value = value,
+                            ),
+                        ],
                       ),
                       if (isEditing) ...[
                         const SizedBox(height: 24),
@@ -1445,7 +1123,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
                           child: PlainAdaptiveButton(
                             onPressed: isLoading.value ? null : handleDelete,
                             child: Text(
-                              context.l10n.delete,
+                              l10n.delete,
                               style: TextStyle(
                                 color: colorScheme.destructive,
                                 fontWeight: FontWeight.w600,
@@ -1466,9 +1144,506 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
   }
 }
 
+/// The Pocket's icon (or logo) on its color. Tapping it opens color and icon
+/// choices; the small badge says there is more behind it.
+class _PocketAvatarButton extends StatelessWidget {
+  const _PocketAvatarButton({
+    super.key,
+    required this.icon,
+    required this.logoUrl,
+    required this.accentColor,
+    required this.semanticLabel,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String? logoUrl;
+  final Color accentColor;
+  final String semanticLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final hasLogo = logoUrl?.trim().isNotEmpty == true;
+    final fallback = Icon(icon, size: 24, color: accentColor);
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              width: pocketEditorFieldMinHeight,
+              height: pocketEditorFieldMinHeight,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(pocketEditorFieldRadius),
+              ),
+              child: hasLogo
+                  ? CachedNetworkImage(
+                      imageUrl: logoUrl!,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => Center(child: fallback),
+                      errorWidget: (_, __, ___) => Center(child: fallback),
+                    )
+                  : Center(child: fallback),
+            ),
+            Positioned(
+              right: -4,
+              bottom: -4,
+              child: Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: colorScheme.sheetElementBackground,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: colorScheme.homeCardShadow,
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  Icons.palette_outlined,
+                  size: 12,
+                  color: colorScheme.mutedForeground,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PocketAppearancePanel extends StatelessWidget {
+  const _PocketAppearancePanel({
+    required this.selectedColor,
+    required this.onColorChanged,
+    required this.selectedIcon,
+    required this.selectedLogoUrl,
+    required this.accentColor,
+    required this.logoPickerEnabled,
+    required this.onIconSelected,
+    required this.onLogoChanged,
+  });
+
+  final String? selectedColor;
+  final ValueChanged<String> onColorChanged;
+  final String? selectedIcon;
+  final String? selectedLogoUrl;
+  final Color accentColor;
+  final bool logoPickerEnabled;
+  final ValueChanged<String> onIconSelected;
+  final ValueChanged<String?> onLogoChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        PocketEditorFieldLabel(l10n.pocketColorLabel),
+        const SizedBox(height: _labelGap),
+        ColorSelectionSwatchRow(
+          selectedHex: selectedColor,
+          onChanged: onColorChanged,
+          presetColors: AppTheme.pocketPresetColors,
+          sweepColors: AppTheme.pocketColorSweep,
+          fallbackColor: AppTheme.pocketDefaultBlue,
+        ),
+        const SizedBox(height: _fieldGap),
+        PocketEditorFieldLabel(l10n.pocketIconLabel),
+        const SizedBox(height: _labelGap),
+        _PocketIconRow(
+          selectedIcon: selectedIcon,
+          selectedLogoUrl: selectedLogoUrl,
+          accentColor: accentColor,
+          logoPickerEnabled: logoPickerEnabled,
+          onIconSelected: onIconSelected,
+          onLogoChanged: onLogoChanged,
+        ),
+      ],
+    );
+  }
+}
+
+/// Opens the category picker. Shares the field surface with the name input so
+/// the rows line up.
+class _CategoryPickerField extends StatelessWidget {
+  const _CategoryPickerField({
+    required this.categories,
+    required this.placeholder,
+    required this.onTap,
+  });
+
+  final List<String> categories;
+  final String placeholder;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return PocketEditorFieldSurface(
+      onTap: onTap,
+      child: Row(
+        children: [
+          Expanded(
+            child: categories.isEmpty
+                ? Text(
+                    placeholder,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w400,
+                      color: colorScheme.mutedForeground,
+                    ),
+                  )
+                : Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final category in categories)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.primary.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            getCategoryTranslation(context, category),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          const SizedBox(width: 8),
+          Icon(
+            Icons.chevron_right,
+            color: colorScheme.mutedForeground,
+            size: 20,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The budget amount, its share of the total and the slider as one card. The
+/// amount is the one large number in the sheet.
+class _BudgetAmountCard extends StatelessWidget {
+  const _BudgetAmountCard({
+    super.key,
+    required this.amountText,
+    required this.totalText,
+    required this.percentText,
+    required this.sliderPercent,
+    required this.onAmountTap,
+    required this.onSliderChanged,
+    required this.exceededText,
+  });
+
+  final String? amountText;
+  final String totalText;
+  final String percentText;
+  final double sliderPercent;
+  final VoidCallback onAmountTap;
+  final ValueChanged<double>? onSliderChanged;
+  final String? exceededText;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final colorScheme = Theme.of(context).colorScheme;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      decoration: pocketEditorSurfaceDecoration(colorScheme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onAmountTap,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: amountText ?? l10n.tapToSet,
+                          style: amountText != null
+                              ? TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w700,
+                                  color: colorScheme.foreground,
+                                )
+                              : TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w400,
+                                  color: colorScheme.mutedForeground,
+                                ),
+                        ),
+                        TextSpan(
+                          text: '  /  $totalText',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: colorScheme.mutedForeground,
+                          ),
+                        ),
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              start: 10,
+                            ),
+                            child: Icon(
+                              Icons.edit_outlined,
+                              size: 16,
+                              color: colorScheme.mutedForeground,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  percentText,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.mutedForeground,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          SizedBox(
+            width: double.infinity,
+            child: AdaptiveSlider(
+              value: sliderPercent,
+              min: 0,
+              max: 100,
+              divisions: 100,
+              onChanged: onSliderChanged,
+            ),
+          ),
+          AnimatedSize(
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            alignment: AlignmentDirectional.topStart,
+            child: AnimatedSwitcher(
+              duration: duration,
+              child: exceededText != null
+                  ? Padding(
+                      key: const ValueKey('budget_exceeded_warning'),
+                      padding: const EdgeInsets.only(top: 4, bottom: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            size: 16,
+                            color: colorScheme.error,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              exceededText!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colorScheme.error,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : const SizedBox(
+                      key: ValueKey('no_budget_warning'),
+                      width: double.infinity,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PocketIconRow extends StatelessWidget {
+  const _PocketIconRow({
+    required this.selectedIcon,
+    required this.selectedLogoUrl,
+    required this.accentColor,
+    required this.logoPickerEnabled,
+    required this.onIconSelected,
+    required this.onLogoChanged,
+  });
+
+  final String? selectedIcon;
+  final String? selectedLogoUrl;
+  final Color accentColor;
+  final bool logoPickerEnabled;
+  final ValueChanged<String> onIconSelected;
+  final ValueChanged<String?> onLogoChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: pocketIconNames.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return RoundedLogoPicker(
+              logoUrl: selectedLogoUrl,
+              storagePathPrefix: StorageConfig.pocketLogosPath,
+              onChanged: onLogoChanged,
+              fallbackIcon: getPocketIconData(selectedIcon ?? 'category'),
+              accentColor: accentColor,
+              enabled: logoPickerEnabled,
+            );
+          }
+
+          final iconName = pocketIconNames[index - 1];
+          final isSelected =
+              selectedLogoUrl == null && selectedIcon == iconName;
+
+          return GestureDetector(
+            onTap: () => onIconSelected(iconName),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              curve: Curves.easeOut,
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? accentColor.withValues(alpha: 0.14)
+                    : colorScheme.sheetElementBackground,
+                shape: BoxShape.circle,
+                border: isSelected
+                    ? Border.all(color: accentColor, width: 1.5)
+                    : null,
+              ),
+              child: Icon(
+                getPocketIconData(iconName),
+                color: isSelected ? accentColor : colorScheme.mutedForeground,
+                size: 20,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Balanced vs. manual handling of the other Pockets. This is a choice between
+/// two named options, not an on/off setting, so it is a segmented control; the
+/// caption beneath explains the selected option.
+class _OtherPocketsModeSelector extends StatelessWidget {
+  const _OtherPocketsModeSelector({
+    required this.autoAdjust,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final bool autoAdjust;
+  final bool enabled;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final colorScheme = Theme.of(context).colorScheme;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        IgnorePointer(
+          ignoring: !enabled,
+          child: MonekoSegmentedControl(
+            // Manual, the default, comes first.
+            labels: [l10n.manualMode, l10n.balancedMode],
+            selectedIndex: autoAdjust ? 1 : 0,
+            height: 44,
+            onValueChanged: (index) {
+              final nextAutoAdjust = index == 1;
+              if (nextAutoAdjust == autoAdjust) return;
+              HapticFeedback.selectionClick();
+              onChanged(nextAutoAdjust);
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+        AnimatedSize(
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          alignment: AlignmentDirectional.topStart,
+          child: AnimatedSwitcher(
+            duration: duration,
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              alignment: AlignmentDirectional.topStart,
+              children: [...previousChildren, ?currentChild],
+            ),
+            child: SizedBox(
+              key: ValueKey(autoAdjust),
+              width: double.infinity,
+              child: Text(
+                autoAdjust
+                    ? l10n.autoAdjustSubtitle
+                    : l10n.manualAdjustSubtitle,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.3,
+                  color: colorScheme.mutedForeground,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Rollover is a switch row; its extra settings appear beneath it as rows of
+/// the same group, and the long example sits behind the info hint.
 class _RolloverSettingsSection extends StatelessWidget {
   const _RolloverSettingsSection({
-    required this.colorScheme,
     required this.currency,
     required this.rolloverEnabled,
     required this.rolloverNegative,
@@ -1478,7 +1653,6 @@ class _RolloverSettingsSection extends StatelessWidget {
     required this.onRolloverNegativeChanged,
   });
 
-  final ColorScheme colorScheme;
   final String currency;
   final bool rolloverEnabled;
   final bool rolloverNegative;
@@ -1489,228 +1663,70 @@ class _RolloverSettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final currencySymbol = resolveCurrencySymbol(currency);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.card,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: rolloverEnabled ? colorScheme.primary : colorScheme.border,
+    return Column(
+      children: [
+        PocketEditorSwitchRow(
+          title: l10n.pocketRolloverSettingsTitle,
+          description: l10n.pocketRolloverSettingsDescription,
+          infoMessage: l10n.pocketRolloverSettingsExample(currencySymbol),
+          value: rolloverEnabled,
+          onChanged: onRolloverEnabledChanged,
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.replay_rounded,
-                  size: 18,
-                  color: colorScheme.primary,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.l10n.pocketRolloverSettingsTitle,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: colorScheme.foreground,
+        AnimatedSize(
+          duration: duration,
+          curve: Curves.easeInOut,
+          alignment: AlignmentDirectional.topStart,
+          child: AnimatedSwitcher(
+            duration: duration,
+            child: rolloverEnabled
+                ? Column(
+                    key: const ValueKey('rollover_settings_enabled'),
+                    children: [
+                      const PocketEditorDivider(),
+                      PocketEditorSwitchRow(
+                        title: l10n.pocketRolloverCarryOverspendingLabel,
+                        description:
+                            l10n.pocketRolloverOverspendingEnabledDescription,
+                        value: rolloverNegative,
+                        onChanged: onRolloverNegativeChanged,
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      context.l10n.pocketRolloverSettingsDescription,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.25,
-                        color: colorScheme.mutedForeground,
+                      const PocketEditorDivider(),
+                      PocketEditorValueRow(
+                        label: l10n.pocketRolloverOpeningLabel,
+                        infoMessage: l10n.pocketRolloverOpeningDescription,
+                        controller: openingRolloverController,
+                        hint: '${currencySymbol}0',
+                        symbol: currencySymbol,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          signed: true,
+                          decimal: true,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              AdaptiveSwitch(
-                value: rolloverEnabled,
-                onChanged: onRolloverEnabledChanged,
-              ),
-            ],
-          ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeInOut,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              child: rolloverEnabled
-                  ? Padding(
-                      key: const ValueKey('rollover_settings_enabled'),
-                      padding: const EdgeInsets.only(top: 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: colorScheme.sheetElementBackground,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: colorScheme.border),
-                            ),
-                            child: Text(
-                              context.l10n.pocketRolloverSettingsExample(
-                                  currencySymbol),
-                              style: TextStyle(
-                                fontSize: 12,
-                                height: 1.35,
-                                color: colorScheme.mutedForeground,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      context.l10n
-                                          .pocketRolloverCarryOverspendingLabel,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: colorScheme.foreground,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      rolloverNegative
-                                          ? context.l10n
-                                              .pocketRolloverOverspendingEnabledDescription
-                                          : context.l10n
-                                              .pocketRolloverOverspendingDisabledDescription,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: colorScheme.mutedForeground,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              AdaptiveSwitch(
-                                value: rolloverNegative,
-                                onChanged: onRolloverNegativeChanged,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            context.l10n.pocketRolloverOpeningLabel,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.foreground,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          CustomTextField(
-                            controller: openingRolloverController,
-                            placeholder: '${currencySymbol}0',
-                            keyboardType: const TextInputType.numberWithOptions(
-                              signed: true,
-                              decimal: true,
-                            ),
-                            prefixIcon: _CurrencyPrefix(
-                              symbol: currencySymbol,
-                              colorScheme: colorScheme,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            context.l10n.pocketRolloverOpeningDescription,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.25,
-                              color: colorScheme.mutedForeground,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            context.l10n.pocketNextCycleCarryLimit,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.foreground,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          CustomTextField(
-                            controller: rolloverCapController,
-                            placeholder:
-                                context.l10n.pocketRolloverUnlimitedPlaceholder,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            prefixIcon: _CurrencyPrefix(
-                              symbol: currencySymbol,
-                              colorScheme: colorScheme,
-                            ),
-                          ),
-                        ],
+                      const PocketEditorDivider(),
+                      PocketEditorValueRow(
+                        label: l10n.pocketNextCycleCarryLimit,
+                        controller: rolloverCapController,
+                        hint: l10n.pocketRolloverUnlimitedPlaceholder,
+                        symbol: currencySymbol,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                       ),
-                    )
-                  : const SizedBox.shrink(
-                      key: ValueKey('rollover_settings_disabled'),
-                    ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CurrencyPrefix extends StatelessWidget {
-  const _CurrencyPrefix({
-    required this.symbol,
-    required this.colorScheme,
-  });
-
-  final String symbol;
-  final ColorScheme colorScheme;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      widthFactor: 1.0,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 14, end: 8),
-        child: Text(
-          symbol,
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: colorScheme.mutedForeground,
+                    ],
+                  )
+                : const SizedBox(
+                    key: ValueKey('rollover_settings_disabled'),
+                    width: double.infinity,
+                  ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -1751,8 +1767,8 @@ class _BudgetDistributionPreview extends StatelessWidget {
               : otherPockets[index].name,
           share: totalBudgetCents > 0
               ? (math.max(0, otherPocketAmountsCents[index]) /
-                      totalBudgetCents) *
-                  100
+                        totalBudgetCents) *
+                    100
               : 0.0,
           color: _hexOrPrimary(otherPockets[index].color, colorScheme),
         ),
@@ -1767,28 +1783,34 @@ class _BudgetDistributionPreview extends StatelessWidget {
         isCurrent: true,
       ),
     ];
-    final totalAllocatedShare =
-        rawSegments.fold<double>(0.0, (sum, segment) => sum + segment.share);
-    final unassignedShare =
-        (100.0 - totalAllocatedShare).clamp(0.0, 100.0).toDouble();
+    final totalAllocatedShare = rawSegments.fold<double>(
+      0.0,
+      (sum, segment) => sum + segment.share,
+    );
+    final unassignedShare = (100.0 - totalAllocatedShare)
+        .clamp(0.0, 100.0)
+        .toDouble();
     final visibleSegments = <_Segment>[];
     var remainingCapacity = 100.0;
     for (final segment in rawSegments) {
       if (remainingCapacity <= 0) break;
-      final visibleShare =
-          segment.share.clamp(0.0, remainingCapacity).toDouble();
+      final visibleShare = segment.share
+          .clamp(0.0, remainingCapacity)
+          .toDouble();
       if (visibleShare > 0) {
         visibleSegments.add(segment.copyWith(share: visibleShare));
         remainingCapacity -= visibleShare;
       }
     }
     if (showUnassignedBudget && unassignedShare > 0) {
-      visibleSegments.add(_Segment(
-        label: l10n.unassigned,
-        share: unassignedShare,
-        color: unassignedColor,
-        isUnassigned: true,
-      ));
+      visibleSegments.add(
+        _Segment(
+          label: l10n.unassigned,
+          share: unassignedShare,
+          color: unassignedColor,
+          isUnassigned: true,
+        ),
+      );
     }
     final legendSegments = <_Segment>[
       ...rawSegments.where((segment) => segment.share > 0),
@@ -1801,82 +1823,63 @@ class _BudgetDistributionPreview extends StatelessWidget {
         ),
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.card,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colorScheme.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                context.l10n.budgetImpactTitle,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: colorScheme.foreground,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              height: 12,
-              width: double.infinity,
-              color: colorScheme.surfaceContainerHighest,
-              child: Row(
-                children: [
-                  for (final seg in visibleSegments)
-                    if (seg.share > 0)
-                      Flexible(
-                        flex: math.max(1, (seg.share * 10).round()),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          decoration: BoxDecoration(
-                            color: seg.color,
-                            border: seg.isUnassigned
-                                ? Border.all(
-                                    color: colorScheme.outline
-                                        .withValues(alpha: 0.12),
-                                  )
-                                : null,
-                          ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        PocketEditorFieldLabel(context.l10n.budgetImpactTitle),
+        const SizedBox(height: 12),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Container(
+            height: 12,
+            width: double.infinity,
+            color: colorScheme.surfaceContainerHighest,
+            child: Row(
+              children: [
+                for (final seg in visibleSegments)
+                  if (seg.share > 0)
+                    Flexible(
+                      flex: math.max(1, (seg.share * 10).round()),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        decoration: BoxDecoration(
+                          color: seg.color,
+                          border: seg.isUnassigned
+                              ? Border.all(
+                                  color: colorScheme.outline.withValues(
+                                    alpha: 0.12,
+                                  ),
+                                )
+                              : null,
                         ),
                       ),
-                  if (!showUnassignedBudget && remainingCapacity > 0)
-                    Flexible(
-                      flex: math.max(1, (remainingCapacity * 10).round()),
-                      child: Container(
-                        color: colorScheme.surface.withValues(alpha: 0.0),
-                      ),
                     ),
-                ],
-              ),
+                if (!showUnassignedBudget && remainingCapacity > 0)
+                  Flexible(
+                    flex: math.max(1, (remainingCapacity * 10).round()),
+                    child: Container(
+                      color: colorScheme.surface.withValues(alpha: 0.0),
+                    ),
+                  ),
+              ],
             ),
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            children: [
-              for (final seg in legendSegments)
-                _LegendItem(
-                  color: seg.color,
-                  label: seg.label,
-                  colorScheme: colorScheme,
-                  outlined: seg.isUnassigned,
-                ),
-            ],
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            for (final seg in legendSegments)
+              _LegendItem(
+                color: seg.color,
+                label: seg.label,
+                colorScheme: colorScheme,
+                outlined: seg.isUnassigned,
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -1942,9 +1945,7 @@ class _LegendItem extends StatelessWidget {
             color: color,
             shape: BoxShape.circle,
             border: outlined
-                ? Border.all(
-                    color: colorScheme.outline.withValues(alpha: 0.35),
-                  )
+                ? Border.all(color: colorScheme.outline.withValues(alpha: 0.35))
                 : null,
           ),
         ),

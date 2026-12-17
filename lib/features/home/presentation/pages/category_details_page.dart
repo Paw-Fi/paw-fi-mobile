@@ -1205,12 +1205,8 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
         isIncome: (item.type ?? 'expense').toLowerCase() == 'income',
         showYouLabel: item.userId != null && item.userId == currentUserId,
         onTap: () {
-          if (extractRecurringTransactionIdFromProjectedExpenseId(
-                originalItem.id,
-              ) !=
-              null) {
-            return;
-          }
+          // Projected recurring rows open their recurring editor through the
+          // router, like every other row.
           unawaited(
             showTransactionDetailsSheet(
               context,

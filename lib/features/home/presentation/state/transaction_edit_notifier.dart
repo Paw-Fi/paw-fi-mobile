@@ -16,6 +16,7 @@ import 'package:moneko/features/home/presentation/state/dashboard_user_context_p
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_state.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
+import 'package:moneko/features/home/presentation/utils/transaction_edit_intent.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
@@ -85,6 +86,11 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         error: _spaceRoleRequiredMessage,
       );
       return TransactionEditResult.failed;
+    }
+    // Nothing to change: update-expense refuses an empty edit, so saving
+    // it is a success without a request.
+    if (isNoOpTransactionEdit(updates: updates, extraBody: extraBody)) {
+      return TransactionEditResult.saved;
     }
     state = state.copyWith(
       isLoading: true,

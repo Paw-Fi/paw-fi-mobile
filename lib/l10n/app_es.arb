@@ -4058,5 +4058,7 @@
   "spaceAccessSaveReviewMessage": "Ya no eres miembro del espacio al que iba destinado este gasto, por lo que no se guardó allí. Guárdalo en tu espacio personal o descártalo.",
   "spaceAccessSaveToPersonal": "Guardar en Personal",
   "expenseActivityStillSaving": "Este gasto aún se está guardando. Se abrirá en cuanto esté listo.",
-  "expenseActivityCouldNotOpen": "No hemos podido abrir este gasto. Comprueba tu conexión a Internet y vuelve a intentarlo."
+  "expenseActivityCouldNotOpen": "No hemos podido abrir este gasto. Comprueba tu conexión a Internet y vuelve a intentarlo.",
+  "recurringPaymentCouldNotOpen": "No se pudo abrir este pago recurrente. Comprueba tu conexión y vuelve a intentarlo.",
+  "recurringPaymentNoLongerExists": "Este pago recurrente ya no existe."
 }

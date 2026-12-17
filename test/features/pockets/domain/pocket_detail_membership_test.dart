@@ -5,9 +5,13 @@ import 'package:moneko/features/pockets/domain/pocket_detail_membership.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_v2_loader.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
+import 'package:uuid/uuid.dart';
 
 void main() {
   const pocketId = 'lineage-1';
+
+  /// Stored transaction id (server ids are UUIDs) for a readable name.
+  String stored(String name) => const Uuid().v5(Namespace.url.value, name);
 
   ExpenseEntry expense(
     String id, {
@@ -17,6 +21,8 @@ void main() {
     int multiplier = 1,
     String type = 'expense',
     int day = 10,
+    String? idempotencyKey,
+    String? parentRecurringId,
   }) => ExpenseEntry(
     id: id,
     date: DateTime(2026, 12, day),
@@ -26,6 +32,8 @@ void main() {
     category: category,
     type: type,
     analyticsSpendingMultiplier: multiplier,
+    idempotencyKey: idempotencyKey,
+    parentRecurringId: parentRecurringId,
   );
 
   PocketAssignment decision(
@@ -60,17 +68,18 @@ void main() {
 
   group('resolvePocketDetailMembership', () {
     test('server membership decides synced rows and excluded rows', () {
+      final removed = stored('removed');
       final server = PocketPeriodMembers.fromJson({
         'members': [member('a'), member('manual', membership: 'manual')],
         'excluded': [
-          {'expense_id': 'removed', 'date': '2026-12-10'},
+          {'expense_id': removed, 'date': '2026-12-10'},
         ],
       });
       final result = resolvePocketDetailMembership(
         rows: [
           expense('a'),
           expense('manual', category: 'travel'),
-          expense('removed'),
+          expense(removed),
           expense('other', category: 'travel'),
         ],
         pocketId: pocketId,
@@ -79,25 +88,26 @@ void main() {
         categories: const ['groceries'],
         assignments: PocketAssignmentIndex.from([
           decision('manual', PocketAssignmentState.include),
-          decision('removed', PocketAssignmentState.exclude),
+          decision(removed, PocketAssignmentState.exclude),
         ]),
         server: server,
       );
       expect(result.source, PocketDetailMembershipSource.server);
       expect(result.membersById.keys, unorderedEquals(['a', 'manual']));
       expect(result.membersById['manual']!.membership, PocketMembership.manual);
-      expect(result.removed.map((row) => row.expense.id), ['removed']);
+      expect(result.removed.map((row) => row.expense.id), [removed]);
       expect(result.removed.single.categoryMatches, isTrue);
     });
 
     test('pending decisions and local edits override the server read', () {
+      final a = stored('a');
       final server = PocketPeriodMembers.fromJson({
-        'members': [member('a'), member('b')],
+        'members': [member(a), member('b')],
         'excluded': const [],
       });
       final result = resolvePocketDetailMembership(
         rows: [
-          expense('a'),
+          expense(a),
           expense('b'),
           expense('c', category: 'travel'),
           expense('optimistic_new'),
@@ -107,7 +117,7 @@ void main() {
         tracksAllCurrencies: false,
         categories: const ['groceries'],
         assignments: PocketAssignmentIndex.from([
-          decision('a', PocketAssignmentState.exclude, pending: true),
+          decision(a, PocketAssignmentState.exclude, pending: true),
           decision('c', PocketAssignmentState.include, pending: true),
         ]),
         server: server,
@@ -119,8 +129,27 @@ void main() {
       );
       expect(result.membersById['c']!.isPendingDecision, isTrue);
       expect(result.membersById['c']!.membership, PocketMembership.manual);
-      expect(result.removed.single.expense.id, 'a');
+      expect(result.removed.single.expense.id, a);
       expect(result.removed.single.isPendingDecision, isTrue);
+    });
+
+    test('rows the server cannot resolve are not offered for Add back', () {
+      final occurrence = expense(
+        'optimistic-recurring-occurrence-${stored('series')}-2026-12-17',
+        parentRecurringId: stored('series'),
+        idempotencyKey: 'recurring-occurrence-key',
+      );
+      final result = resolvePocketDetailMembership(
+        rows: [occurrence],
+        pocketId: pocketId,
+        pocketCurrency: 'USD',
+        tracksAllCurrencies: false,
+        categories: const ['groceries'],
+        assignments: PocketAssignmentIndex.from([
+          decision(occurrence.id, PocketAssignmentState.exclude),
+        ]),
+      );
+      expect(result.removed, isEmpty);
     });
 
     test('without a server read every row follows the local rules', () {
@@ -298,42 +327,87 @@ void main() {
   });
 
   group('selectPocketCandidateExpenses', () {
-    test('offers eligible non-members in any currency (manual adds convert)', () {
-      final candidates = selectPocketCandidateExpenses(
-        rows: [
-          expense('member'),
-          expense('travel', category: 'travel'),
-          expense('eur', category: 'travel', currency: 'EUR'),
-          expense('removed'),
-          expense('listed', category: 'travel'),
-          expense('transfer', category: 'travel', multiplier: 0),
-          expense('income', category: 'travel', type: 'income', multiplier: 0),
-        ],
-        pocketId: pocketId,
-        pocketCurrency: 'USD',
-        tracksAllCurrencies: false,
-        categories: const ['groceries'],
-        assignments: PocketAssignmentIndex.from([
-          decision('removed', PocketAssignmentState.exclude),
-        ]),
-        excludedIds: const {'listed'},
-      );
-      expect(
-        candidates.map((row) => row.id),
-        unorderedEquals(['travel', 'eur']),
-      );
-    });
+    test(
+      'offers eligible non-members in any currency (manual adds convert)',
+      () {
+        final candidates = selectPocketCandidateExpenses(
+          rows: [
+            expense(stored('member')),
+            expense(stored('travel'), category: 'travel'),
+            expense(stored('eur'), category: 'travel', currency: 'EUR'),
+            expense(stored('removed')),
+            expense(stored('listed'), category: 'travel'),
+            expense(stored('transfer'), category: 'travel', multiplier: 0),
+            expense(
+              stored('income'),
+              category: 'travel',
+              type: 'income',
+              multiplier: 0,
+            ),
+          ],
+          pocketId: pocketId,
+          pocketCurrency: 'USD',
+          tracksAllCurrencies: false,
+          categories: const ['groceries'],
+          assignments: PocketAssignmentIndex.from([
+            decision(stored('removed'), PocketAssignmentState.exclude),
+          ]),
+          excludedIds: {stored('listed')},
+        );
+        expect(
+          candidates.map((row) => row.id),
+          unorderedEquals([stored('travel'), stored('eur')]),
+        );
+      },
+    );
 
     test('all-currency Pockets offer every currency', () {
       final candidates = selectPocketCandidateExpenses(
-        rows: [expense('eur', category: 'travel', currency: 'EUR')],
+        rows: [expense(stored('eur'), category: 'travel', currency: 'EUR')],
         pocketId: pocketId,
         pocketCurrency: 'USD',
         tracksAllCurrencies: true,
         categories: const ['groceries'],
         assignments: PocketAssignmentIndex.empty,
       );
-      expect(candidates.map((row) => row.id), ['eur']);
+      expect(candidates.map((row) => row.id), [stored('eur')]);
+    });
+
+    test('offers stored rows and keyed pending saves, never rows the server '
+        'cannot resolve', () {
+      final series = stored('series');
+      final candidates = selectPocketCandidateExpenses(
+        rows: [
+          expense(stored('synced'), category: 'travel'),
+          // Offline save-expense create: resolved through its save key.
+          expense(
+            'optimistic_1',
+            category: 'travel',
+            idempotencyKey: 'mobile:optimistic_1',
+          ),
+          // Confirmed recurring occurrence that has not synced: no receipt.
+          expense(
+            'optimistic-recurring-occurrence-$series-2026-12-17',
+            category: 'travel',
+            parentRecurringId: series,
+            idempotencyKey: 'recurring-occurrence-key',
+          ),
+          expense(
+            buildProjectedRecurringExpenseId(series, DateTime(2026, 12, 18)),
+            category: 'travel',
+          ),
+          expense('local-without-key', category: 'travel'),
+        ],
+        pocketId: pocketId,
+        pocketCurrency: 'USD',
+        tracksAllCurrencies: false,
+        categories: const ['groceries'],
+        assignments: PocketAssignmentIndex.empty,
+      );
+      expect(
+        candidates.map((row) => row.id),
+        unorderedEquals([stored('synced'), 'optimistic_1']),
+      );
     });
   });
 

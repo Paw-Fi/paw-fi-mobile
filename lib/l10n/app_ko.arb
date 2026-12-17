@@ -3869,5 +3869,7 @@
   "spaceAccessSaveReviewMessage": "이 지출을 기록하려던 스페이스의 멤버가 아니어서 저장되지 않았어요. 개인 스페이스에 저장하거나 삭제할 수 있어요.",
   "spaceAccessSaveToPersonal": "개인 스페이스에 저장",
   "expenseActivityStillSaving": "아직 지출을 저장하고 있어요. 저장이 완료되면 자동으로 열려요.",
-  "expenseActivityCouldNotOpen": "지금은 이 지출을 열 수 없어요. 인터넷 연결을 확인한 후 다시 시도해 주세요."
+  "expenseActivityCouldNotOpen": "지금은 이 지출을 열 수 없어요. 인터넷 연결을 확인한 후 다시 시도해 주세요.",
+  "recurringPaymentCouldNotOpen": "이 반복 결제를 열지 못했어요. 연결 상태를 확인한 후 다시 시도해 주세요.",
+  "recurringPaymentNoLongerExists": "이 반복 결제는 더 이상 존재하지 않아요."
 }

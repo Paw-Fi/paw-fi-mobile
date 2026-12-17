@@ -11,6 +11,7 @@ library;
 
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+import 'package:moneko/features/pockets/domain/pocket_transaction_reference.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 
 /// Server conversion status of one member row.
@@ -344,7 +345,8 @@ PocketDetailMembership resolvePocketDetailMembership({
       );
       continue;
     }
-    if (!autoCurrency) continue;
+    // "Add back" is a decision: only rows the server can resolve are offered.
+    if (!autoCurrency || !canReferencePocketTransaction(expense)) continue;
     final isExcluded = useLocal
         ? assignments.stateFor(expense.id, pocketId) ==
               PocketAssignmentState.exclude
@@ -433,6 +435,9 @@ List<ExpenseEntry> selectPocketCandidateExpenses({
   final result = <ExpenseEntry>[];
   for (final expense in rows) {
     if (!_isEligibleActualRow(expense) || !seen.add(expense.id)) continue;
+    // Adding is a decision: rows the server cannot resolve yet (such as an
+    // unsynced recurring occurrence) are offered once they sync.
+    if (!canReferencePocketTransaction(expense)) continue;
     if (excludedIds.contains(expense.id)) continue;
     if (assignments.stateFor(expense.id, pocketId) ==
         PocketAssignmentState.exclude) {

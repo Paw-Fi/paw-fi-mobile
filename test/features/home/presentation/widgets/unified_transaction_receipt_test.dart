@@ -146,6 +146,11 @@ void main() {
     ExpenseEntry? edited,
     bool useRealEditor = false,
     List<WalletEntity> wallets = const [],
+    HouseholdScope scope = const HouseholdScope(
+      viewMode: ViewMode.personal,
+      selected: SelectedHouseholdState(),
+      portfolioHouseholdIds: {},
+    ),
   }) async {
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(
@@ -166,13 +171,7 @@ void main() {
         ],
         sharedPreferencesProvider.overrideWithValue(preferences),
         preloadedUserHouseholdsProvider('owner').overrideWith((ref) => []),
-        householdScopeProvider.overrideWithValue(
-          const HouseholdScope(
-            viewMode: ViewMode.personal,
-            selected: SelectedHouseholdState(),
-            portfolioHouseholdIds: {},
-          ),
-        ),
+        householdScopeProvider.overrideWithValue(scope),
         walletsByCurrencyProvider.overrideWith((ref, query) async => wallets),
         expenseSaveNotifierProvider.overrideWith(
           (ref) => save = _ReceiptSave(ref),
@@ -432,6 +431,81 @@ void main() {
     expect(find.text('Pending'), findsNothing);
     await tester.pump(const Duration(seconds: 8));
     await tester.pumpWidget(const SizedBox());
+  });
+
+  group('a Save with nothing changed', () {
+    const portfolioId = '22222222-2222-4222-8222-222222222222';
+    const portfolioScope = HouseholdScope(
+      viewMode: ViewMode.household,
+      selected: SelectedHouseholdState(householdId: portfolioId),
+      portfolioHouseholdIds: {portfolioId},
+    );
+    // Production 6.0.0: a portfolio expense without a wallet, saved after its
+    // Pocket was changed from the sheet's own row, sent `updates: {}` and was
+    // refused ("Failed to update expense").
+    final portfolioExpense = expense.copyWith(householdId: portfolioId);
+
+    testWidgets('in portfolio view is reported as done without a request', (
+      tester,
+    ) async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      await openSheet(
+        tester,
+        database: database,
+        edited: portfolioExpense,
+        useRealEditor: true,
+        scope: portfolioScope,
+      );
+      await saveSheet(tester);
+      await tester.pumpAndSettle();
+
+      expect(await database.getOutboxMutations(), isEmpty);
+      expect(sheetClosed, isTrue);
+      expect(find.text('Expense updated successfully'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('in personal view is reported as done without a request', (
+      tester,
+    ) async {
+      await openSheet(tester);
+      await saveSheet(tester);
+      await tester.pumpAndSettle();
+
+      expect(edit.patches, isEmpty);
+      expect(sheetClosed, isTrue);
+      expect(find.text('Expense updated successfully'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a category edit in portfolio view is still sent', (
+      tester,
+    ) async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      await openSheet(
+        tester,
+        database: database,
+        edited: portfolioExpense.copyWith(category: 'car repairs'),
+        useRealEditor: true,
+        scope: portfolioScope,
+      );
+      await selectGroceries(tester);
+      await saveSheet(tester);
+      await tester.pumpAndSettle();
+
+      final payload =
+          jsonDecode((await database.getOutboxMutations()).single.payloadJson)
+              as Map;
+      expect(payload['updates']['category'], 'groceries');
+      expect(payload['extraBody'], {'isPortfolio': true});
+      expect(find.text('Expense updated successfully'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   testWidgets('a late Done tap in the iOS time picker leaves the editor open', (

@@ -36,6 +36,7 @@ import 'package:moneko/features/home/presentation/state/expense_save_providers.d
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/features/home/presentation/utils/payer_resolver.dart';
+import 'package:moneko/features/home/presentation/utils/transaction_edit_intent.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_config_codec.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
 import 'package:moneko/features/home/presentation/widgets/remember_category_prompt.dart';
@@ -4757,13 +4758,18 @@ class _UnifiedTransactionSheetV2State
           updates.remove('created_at');
         }
 
-        if (updates.isEmpty && extraBody == null) {
-          if (!mounted) {
-            closeDialog();
-            return;
-          }
+        // Nothing in the sheet changed (changes made from the sheet's own
+        // rows, such as its Pocket, are saved separately). The scope marker
+        // alone is not a change: sending it would be refused as empty.
+        if (isNoOpTransactionEdit(updates: updates, extraBody: extraBody)) {
           closeDialog();
+          if (!mounted || !toastContext.mounted) return;
           Navigator.of(context).pop();
+          AppToast.success(
+            toastContext,
+            toastContext.l10n.expenseUpdatedSuccessfully,
+            duration: const Duration(seconds: 4),
+          );
           return;
         }
 

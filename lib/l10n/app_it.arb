@@ -4003,5 +4003,7 @@
   "spaceAccessSaveReviewMessage": "Non fai più parte dello spazio a cui era destinata questa spesa, quindi non è stata salvata. Salvala nel tuo spazio personale oppure scartala.",
   "spaceAccessSaveToPersonal": "Salva nello spazio personale",
   "expenseActivityStillSaving": "Questa spesa è ancora in fase di salvataggio. Si aprirà appena sarà pronta.",
-  "expenseActivityCouldNotOpen": "Al momento non siamo riusciti ad aprire questa spesa. Controlla la tua connessione Internet e riprova."
+  "expenseActivityCouldNotOpen": "Al momento non siamo riusciti ad aprire questa spesa. Controlla la tua connessione Internet e riprova.",
+  "recurringPaymentCouldNotOpen": "Non è stato possibile aprire questo pagamento ricorrente. Controlla la connessione e riprova.",
+  "recurringPaymentNoLongerExists": "Questo pagamento ricorrente non esiste più."
 }

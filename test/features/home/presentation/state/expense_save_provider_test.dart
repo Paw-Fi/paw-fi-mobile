@@ -1,4 +1,9 @@
 import 'dart:convert';
+import 'dart:async';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -229,4 +234,86 @@ void main() {
       ],
     });
   });
+
+  test(
+    'an expense in a wallet created offline is left to the outbox',
+    () async {
+      // Production class: the wallet's local ID reached save-expense, which
+      // refused it, and the expense was rolled back.
+      const localWallet = '${localWalletIdPrefix}1';
+      var directSaves = 0;
+      requestHandler = (request) async {
+        if (request.url.path.endsWith('/functions/v1/save-expense')) {
+          directSaves += 1;
+        }
+        return http.Response(
+          jsonEncode({'success': false, 'error': 'unexpected request'}),
+          404,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      };
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      await database.enqueueMutation(
+        clientMutationId: 'mobile:wallet_save-wallet_1',
+        entityType: 'wallet',
+        entityId: localWallet,
+        operation: 'invoke_function',
+        payload: {
+          'functionName': 'save-wallet',
+          'userId': 'user_1',
+          'requestBody': {'name': 'Travel', 'currency': 'EUR'},
+        },
+      );
+      var drains = 0;
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          mobileOutboxDrainerProvider.overrideWithValue(
+            MobileOutboxDrainer(() {
+              drains += 1;
+              return Completer<SyncCoordinator>().future;
+            }),
+          ),
+          householdScopeProvider.overrideWithValue(
+            const HouseholdScope(
+              viewMode: ViewMode.personal,
+              selected: SelectedHouseholdState(),
+              portfolioHouseholdIds: {},
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final saved = await container
+          .read(expenseSaveNotifierProvider.notifier)
+          .saveExpense(
+            expense: ParsedExpense(
+              amount: 12.50,
+              category: 'food',
+              currency: 'EUR',
+              currencySymbol: 'EUR',
+              date: DateTime(2026, 4, 20),
+              description: 'Lunch',
+            ),
+            accountId: localWallet,
+            clientRecordId: 'optimistic_wallet_expense',
+            clientMutationId: 'mobile:optimistic_wallet_expense',
+            idempotencyKey: 'mobile:optimistic_wallet_expense',
+            invalidateProviders: false,
+          );
+
+      expect(directSaves, 0, reason: 'never sent with the local wallet ID');
+      expect(saved?.id, 'optimistic_wallet_expense');
+      expect(drains, 1, reason: 'handed to the outbox');
+      final create = (await database.getOutboxMutations()).singleWhere(
+        (mutation) =>
+            mutation.clientMutationId == 'mobile:optimistic_wallet_expense',
+      );
+      expect(create.status, localMutationStatusQueued);
+    },
+  );
 }

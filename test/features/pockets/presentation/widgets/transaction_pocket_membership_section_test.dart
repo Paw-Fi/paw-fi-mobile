@@ -2,10 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
+import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
+import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
+import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
+import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/presentation/widgets/transaction_pocket_membership_section.dart';
+import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 
 void main() {
   final month = DateTime(2026, 12, 1);
@@ -129,4 +137,79 @@ void main() {
     expect(find.byType(InkWell), findsNothing);
     expect(find.text('Groceries'), findsNothing);
   });
+
+  group('rows a Pocket decision can name', () {
+    const seriesId = '3f1a7c52-9d4e-4b8a-a1c2-6e0f9b8d7c11';
+    final admitted = stateWith(const []).copyWith(
+      isLoading: false,
+      features: const PocketFeatures(
+        transactionAssignments: true,
+        membersCapable: true,
+      ),
+    );
+
+    Future<void> pumpSection(WidgetTester tester, ExpenseEntry row) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            householdScopeProvider.overrideWithValue(
+              const HouseholdScope(
+                viewMode: ViewMode.personal,
+                selected: SelectedHouseholdState(),
+                portfolioHouseholdIds: {},
+              ),
+            ),
+            financialMonthStartDayProvider.overrideWithValue(1),
+            selectedHomeCurrencyCodeProvider.overrideWithValue('USD'),
+            homeFilterProvider.overrideWith((ref) => HomeFilterNotifier()),
+            pocketAssignmentsAvailableHintProvider.overrideWith((ref) => true),
+            pocketsProvider.overrideWith(
+              (ref, params) => _FakePockets(admitted),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: TransactionPocketMembershipSection(expense: row),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    ExpenseEntry row(String id) => ExpenseEntry(
+      id: id,
+      date: DateTime(2026, 12, 5),
+      createdAt: month,
+      amountCents: 2500,
+      currency: 'USD',
+      category: 'groceries',
+    );
+
+    testWidgets('a stored transaction shows the Pockets row', (tester) async {
+      await pumpSection(tester, row('8b2d4f60-7a1c-4e3b-9f5d-2c1e0a9b8d33'));
+      expect(find.byKey(const ValueKey('pockets-visible')), findsOneWidget);
+    });
+
+    testWidgets('a projected recurring row hides the Pockets row', (
+      tester,
+    ) async {
+      await pumpSection(
+        tester,
+        row(buildProjectedRecurringExpenseId(seriesId, DateTime(2026, 12, 5))),
+      );
+      expect(find.byKey(const ValueKey('pockets-visible')), findsNothing);
+      expect(find.byKey(const ValueKey('pockets-hidden')), findsOneWidget);
+    });
+  });
+}
+
+class _FakePockets extends StateNotifier<PocketsState>
+    implements PocketsNotifier {
+  _FakePockets(super.state);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

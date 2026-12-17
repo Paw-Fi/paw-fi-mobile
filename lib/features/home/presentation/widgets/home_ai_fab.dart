@@ -1113,6 +1113,24 @@ Future<void> _persistAiTransactions(
     return;
   }
 
+  // A save naming a wallet created on this device is sent by the outbox,
+  // which first resolves the wallet's server ID; sent here it would be
+  // refused and the entry lost.
+  final queuedDatabase = localDatabase;
+  if (queuedLocally && queuedDatabase != null) {
+    for (final prepared in preparedMutations) {
+      if (await queuedDatabase.mutationWaitsForEarlierWrite(
+        prepared.metadata.clientMutationId,
+      )) {
+        scheduleMobileOutboxDrain(
+          container,
+          maxMutations: max(20, preparedMutations.length),
+        );
+        return;
+      }
+    }
+  }
+
   try {
     final batches = chunkList(batchTransactions, _maxBatchSize);
     var batchOffset = 0;

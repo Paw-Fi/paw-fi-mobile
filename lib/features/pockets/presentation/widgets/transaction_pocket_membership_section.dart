@@ -13,6 +13,7 @@ import 'package:moneko/features/home/presentation/state/home_filter_provider.dar
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+import 'package:moneko/features/pockets/domain/pocket_transaction_reference.dart';
 import 'package:moneko/features/pockets/presentation/pocket_picker_labels.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
@@ -309,10 +310,13 @@ PocketMembership? transactionPocketMembership(
   );
 }
 
+/// Rows a Pocket decision can name: projected recurring rows and unsynced
+/// recurring occurrences get the row once they are stored.
 bool _isEligible(ExpenseEntry expense) =>
     expense.type != 'income' &&
     !expense.isRecurring &&
-    expense.effectiveSpendingMultiplier != 0;
+    expense.effectiveSpendingMultiplier != 0 &&
+    canReferencePocketTransaction(expense);
 
 String _memberNames(
   BuildContext context,

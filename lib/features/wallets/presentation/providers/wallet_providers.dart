@@ -756,7 +756,7 @@ class WalletActions {
     final user = ref.read(authProvider);
     final authHeaders = _requireAuthHeaders();
     final optimisticId =
-        'optimistic-wallet-${DateTime.now().microsecondsSinceEpoch}';
+        '$localWalletIdPrefix${DateTime.now().microsecondsSinceEpoch}';
     final optimisticWallet = WalletEntity(
       id: optimisticId,
       userId: user.uid,
@@ -801,13 +801,25 @@ class WalletActions {
         body: requestBody,
       );
       _throwIfFailed(response.data, 'Failed to create wallet');
-      await queued.database.markMutationSynced(queued.clientMutationId);
-      clearOptimisticWallet(optimisticId);
-
       final payload = response.data;
       final saved = payload is Map<String, dynamic>
           ? payload['data'] ?? payload['wallet'] ?? payload['account']
           : null;
+      final savedId = saved is Map<String, dynamic> ? saved['id'] : null;
+      // Writes queued meanwhile with the local ID now name the stored wallet.
+      final movedWrites = await queued.database.retargetLocalWallet(
+        localWalletId: optimisticId,
+        serverWalletId: savedId is String ? savedId : '',
+        syncedClientMutationId: queued.clientMutationId,
+      );
+      if (movedWrites) {
+        ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+        ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+        // The writes that waited for this wallet can be sent now.
+        unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
+      }
+      clearOptimisticWallet(optimisticId);
+
       if (saved is Map<String, dynamic>) {
         final savedWallet = WalletEntity.fromJson(saved);
         final hasCurrentBalance = saved['current_balance_cents'] is num;
@@ -1222,6 +1234,15 @@ class WalletActions {
   }) async {
     final clientMutationId = _walletMutationId(transferMutationEntityId);
     try {
+      // A transfer naming a wallet created on this device is sent by the
+      // outbox, after that wallet's create and under its stored ID.
+      if (await _sendsAfterEarlierChange((
+        database: localDatabase,
+        clientMutationId: clientMutationId,
+      ))) {
+        _invalidateAll();
+        return null;
+      }
       final response = await supabase.functions.invoke(
         'create-wallet-transfer',
         headers: authHeaders,

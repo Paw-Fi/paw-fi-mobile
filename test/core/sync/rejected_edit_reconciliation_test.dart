@@ -32,6 +32,9 @@ void main() {
   var editStatus = 404;
   var rowsAvailable = true;
   final rowReads = <List<Object?>>[];
+  var deleteCalls = 0;
+  var editCalls = 0;
+  var deleteAnswersBatchRefusal = false;
 
   http.Response reply(http.Request request, int status, Object body) =>
       http.Response(
@@ -54,10 +57,27 @@ void main() {
         final path = request.url.path;
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         if (path.endsWith('/functions/v1/update-expense')) {
+          editCalls += 1;
           return reply(request, editStatus, {
             'success': false,
             'code': editStatus == 404 ? 'NOT_FOUND' : 'VALIDATION_ERROR',
             'error': 'refused',
+          });
+        }
+        if (path.endsWith('/functions/v1/delete-expense')) {
+          deleteCalls += 1;
+          if (deleteAnswersBatchRefusal) {
+            return reply(request, 200, {
+              'success': false,
+              'deletedCount': 0,
+              'failedCount': 1,
+              'failedIds': [_rowId],
+            });
+          }
+          return reply(request, 403, {
+            'success': false,
+            'code': 'UNAUTHORIZED',
+            'error': 'You do not have permission to delete this expense',
           });
         }
         if (path.endsWith('/rest/v1/rpc/mobile_sync_rows_v1')) {
@@ -83,6 +103,9 @@ void main() {
   Future<void> start() async {
     server.clear();
     rowReads.clear();
+    deleteCalls = 0;
+    editCalls = 0;
+    deleteAnswersBatchRefusal = false;
     editStatus = 404;
     rowsAvailable = true;
     db = MonekoDatabase.inMemory();
@@ -210,5 +233,106 @@ void main() {
 
     expect((await local())!.amountCents, 3300);
     expect(db.completeSyncScopeKeys('owner'), isEmpty);
+  });
+
+  Future<void> deleteConfirmedRow() async {
+    final confirmed = ExpenseEntry.fromJson(serverRow(amountCents: 3300));
+    await db.upsertTransactions([confirmed]);
+    await db.writeOptimisticTransactionDelete(
+      entries: [confirmed],
+      clientMutationId: 'delete-1',
+      payload: {
+        'userId': 'owner',
+        'expenseIds': [_rowId],
+      },
+    );
+    expect(await local(), isNull);
+  }
+
+  test('a queued delete the server refuses is cancelled and the row restored '
+      'on the first attempt', () async {
+    await start();
+    // Still on the server (for example, the user lost the right to delete it).
+    server[_rowId] = serverRow(amountCents: 3300);
+    await deleteConfirmedRow();
+
+    await coordinator.drainOutbox();
+
+    expect(deleteCalls, 1);
+    expect(
+      (await db.getOutboxMutations()).single.status,
+      localMutationStatusCancelled,
+      reason: 'final at once, not after the retry budget',
+    );
+    expect((await local())?.amountCents, 3300);
+    expect(container.read(appMutationErrorProvider), isNotNull);
+  });
+
+  test(
+    'a refused delete of a row deleted elsewhere does not restore it',
+    () async {
+      await start();
+      await deleteConfirmedRow();
+      // Gone from the server: nothing to bring back.
+
+      await coordinator.drainOutbox();
+
+      expect(rowReads, [
+        [_rowId],
+      ]);
+      expect(await local(), isNull);
+    },
+  );
+
+  test(
+    'a delete answered "every row refused" (200, failedIds) is final',
+    () async {
+      await start();
+      deleteAnswersBatchRefusal = true;
+      server[_rowId] = serverRow(amountCents: 3300);
+      await deleteConfirmedRow();
+
+      await coordinator.drainOutbox();
+
+      expect(deleteCalls, 1);
+      expect(
+        (await db.getOutboxMutations()).single.status,
+        localMutationStatusCancelled,
+      );
+      expect((await local())?.amountCents, 3300);
+    },
+  );
+
+  test('an empty Portfolio edit queued by 6.0.0 completes without a request '
+      'or an error', () async {
+    // Ticket 2026-12-17: update-expense refused `updates: {}` (400 "updates
+    // object is required...") and the app showed it as an error.
+    await start();
+    editStatus = 400;
+    final confirmed = ExpenseEntry.fromJson(serverRow(amountCents: 3300));
+    await db.upsertTransactions([confirmed]);
+    await db.writeOptimisticTransactionUpdate(
+      originalEntry: confirmed,
+      updatedEntry: confirmed,
+      clientMutationId: 'edit-empty',
+      payload: {
+        'userId': 'owner',
+        'expenseId': _rowId,
+        'updates': <String, dynamic>{},
+        'extraBody': {'isPortfolio': true},
+      },
+    );
+
+    await coordinator.drainOutbox();
+
+    expect(editCalls, 0);
+    expect(
+      (await db.getOutboxMutations()).single.status,
+      localMutationStatusSynced,
+    );
+    expect(container.read(appMutationErrorProvider), isNull);
+    final row = (await local())!;
+    expect(row.amountCents, 3300);
+    expect(await db.getActiveManualTransactionMutations('owner'), isEmpty);
   });
 }

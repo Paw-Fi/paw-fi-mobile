@@ -4000,5 +4000,7 @@
   "spaceAccessSaveReviewMessage": "你已不再是這筆支出原本所屬空間的成員，因此未能儲存至該空間。你可以將它儲存至個人空間，或捨棄這筆紀錄。",
   "spaceAccessSaveToPersonal": "儲存至個人空間",
   "expenseActivityStillSaving": "這筆支出正在儲存，完成後會自動開啟。",
-  "expenseActivityCouldNotOpen": "暫時無法開啟這筆支出，請確認網路連線後再試一次。"
+  "expenseActivityCouldNotOpen": "暫時無法開啟這筆支出，請確認網路連線後再試一次。",
+  "recurringPaymentCouldNotOpen": "無法開啟這筆定期付款，請確認網路連線後再試一次。",
+  "recurringPaymentNoLongerExists": "此定期付款已不存在。"
 }

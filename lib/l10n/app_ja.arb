@@ -4056,5 +4056,7 @@
   "spaceAccessSaveReviewMessage": "この支出の保存先だったスペースのメンバーではなくなったため、保存されていません。個人用スペースに保存するか、破棄してください。",
   "spaceAccessSaveToPersonal": "個人用スペースに保存",
   "expenseActivityStillSaving": "この支出はまだ保存中です。保存が完了すると自動的に開きます。",
-  "expenseActivityCouldNotOpen": "現在、この支出を開けません。インターネット接続を確認して、もう一度お試しください。"
+  "expenseActivityCouldNotOpen": "現在、この支出を開けません。インターネット接続を確認して、もう一度お試しください。",
+  "recurringPaymentCouldNotOpen": "この定期支払いを開けませんでした。接続を確認して、もう一度お試しください。",
+  "recurringPaymentNoLongerExists": "この定期支払いは存在しません。"
 }

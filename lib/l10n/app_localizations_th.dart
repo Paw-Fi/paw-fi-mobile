@@ -11715,4 +11715,10 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get expenseActivityCouldNotOpen => 'ขณะนี้ยังเปิดรายจ่ายนี้ไม่ได้ ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
+
+  @override
+  String get recurringPaymentCouldNotOpen => 'เปิดรายการชำระเงินที่เกิดซ้ำนี้ไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง';
+
+  @override
+  String get recurringPaymentNoLongerExists => 'ไม่มีรายการชำระเงินที่เกิดซ้ำนี้แล้ว';
 }

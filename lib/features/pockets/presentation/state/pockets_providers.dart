@@ -28,6 +28,7 @@ import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+import 'package:moneko/features/pockets/domain/pocket_transaction_reference.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
@@ -7636,12 +7637,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           pocketDecisionChange(entry.key, entry.value),
     ];
     if (changes.isEmpty) return true;
-    await _queuePocketMembershipChanges(
+    return _queuePocketMembershipChanges(
       userId: userId,
       expense: expense,
       changes: changes,
     );
-    return true;
   }
 
   int _assignmentMutationSequence = 0;
@@ -7650,17 +7650,22 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   /// per expense, see [pocketPolicyOutboxId]), shows them at once and
   /// dispatches the batch. Decisions of one expense are applied by the
   /// server in the order the user made them, whatever was queued offline.
-  Future<void> _queuePocketMembershipChanges({
+  /// Returns false, writing nothing, when the server cannot resolve the
+  /// transaction yet ([resolvePocketTransactionReference]).
+  Future<bool> _queuePocketMembershipChanges({
     required String userId,
     required ExpenseEntry expense,
     required List<Map<String, dynamic>> changes,
   }) async {
     final database = await _readMutationDatabase();
+    final outbox = await database.getOutboxMutations();
+    final reference = resolvePocketTransactionReference(expense, outbox);
+    if (reference == null) return false;
     final outboxId = pocketPolicyOutboxId(
       userId: userId,
       expenseRef: expense.id,
     );
-    var merged = await _queuedPocketMembershipChanges(database, outboxId);
+    var merged = _queuedPocketMembershipChanges(outbox, outboxId);
     for (final change in changes) {
       merged = mergePocketMembershipChanges(merged, change);
     }
@@ -7669,9 +7674,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     final payload = buildPocketMembershipPayload(
       userId: userId,
       expenseId: expense.id,
-      clientSaveKey: _isOptimisticPocketExpenseId(expense.id)
-          ? expense.idempotencyKey
-          : null,
+      clientSaveKey: reference.clientSaveKey,
       changes: merged,
       localRevision: localRevision,
     );
@@ -7714,19 +7717,20 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     }
     ref.read(pocketsRefreshSignalProvider.notifier).state++;
     unawaited(_dispatchQueuedPocketAssignment(database, outboxId, payload));
+    return true;
   }
 
   /// Changes still queued in the expense's membership slot.
-  Future<List<Map<String, dynamic>>> _queuedPocketMembershipChanges(
-    MonekoDatabase database,
+  List<Map<String, dynamic>> _queuedPocketMembershipChanges(
+    List<LocalMutationOutboxData> outbox,
     String outboxId,
-  ) async {
+  ) {
     const pendingStatuses = {
       localMutationStatusQueued,
       localMutationStatusSyncing,
       localMutationStatusFailed,
     };
-    for (final mutation in await database.getOutboxMutations()) {
+    for (final mutation in outbox) {
       if (mutation.clientMutationId != outboxId ||
           !pendingStatuses.contains(mutation.status)) {
         continue;
@@ -7762,12 +7766,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     final userId = ref.read(authProvider).uid;
     if (userId.isEmpty || expense.id.isEmpty) return false;
     if (!state.assignmentIndex.isExplicitOnly(expense.id)) return true;
-    await _queuePocketMembershipChanges(
+    return _queuePocketMembershipChanges(
       userId: userId,
       expense: expense,
       changes: const [pocketRestoreChange],
     );
-    return true;
   }
 
   Future<void> _dispatchQueuedPocketAssignment(

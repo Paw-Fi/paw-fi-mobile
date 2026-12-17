@@ -4056,5 +4056,7 @@
   "spaceAccessSaveReviewMessage": "Vous ne faites plus partie de l'espace auquel cette dépense était destinée. Elle n'y a donc pas été enregistrée. Enregistrez-la dans votre espace personnel ou abandonnez-la.",
   "spaceAccessSaveToPersonal": "Enregistrer dans l'espace personnel",
   "expenseActivityStillSaving": "Cette dépense est en cours d'enregistrement. Elle s'ouvrira dès que tout sera prêt.",
-  "expenseActivityCouldNotOpen": "Nous n'avons pas pu ouvrir cette dépense pour le moment. Vérifiez votre connexion Internet et réessayez."
+  "expenseActivityCouldNotOpen": "Nous n'avons pas pu ouvrir cette dépense pour le moment. Vérifiez votre connexion Internet et réessayez.",
+  "recurringPaymentCouldNotOpen": "Impossible d'ouvrir ce paiement récurrent. Vérifiez votre connexion et réessayez.",
+  "recurringPaymentNoLongerExists": "Ce paiement récurrent n'existe plus."
 }

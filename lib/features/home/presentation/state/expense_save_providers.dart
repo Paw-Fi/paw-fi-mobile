@@ -26,6 +26,8 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/utils/image_compressor.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart'
+    show drainMobileOutbox;
 
 String? receiptStoragePathFromPublicUrl(String? publicUrl) {
   if (publicUrl == null || publicUrl.trim().isEmpty) return null;
@@ -271,6 +273,19 @@ class ExpenseSaveNotifier extends StateNotifier<AsyncValue<void>> {
           ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
           ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
         } catch (error) {}
+      }
+
+      // A save that names a wallet created on this device, or that must wait
+      // for an earlier write, is sent by the outbox, which first resolves the
+      // wallet's server ID. Sent from here it would be refused and lost.
+      if (database != null &&
+          queuedMutationId != null &&
+          await database.mutationWaitsForEarlierWrite(queuedMutationId)) {
+        unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
+        ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+        ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+        state = const AsyncValue.data(null);
+        return optimisticEntry;
       }
 
       // Call save-expense edge function

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/ui/widgets/custom_text_field.dart';
 import 'package:moneko/features/auth/domain/app_user.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
@@ -13,10 +14,12 @@ import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/presentation/widgets/edit_pocket_envelope_sheet.dart';
+import 'package:moneko/features/pockets/presentation/widgets/pocket_editor_form_parts.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/l10n/app_localizations_en.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
+import 'package:moneko/shared/widgets/moneko_tab_bar_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _TestAuth extends Auth {
@@ -105,19 +108,30 @@ void main() {
     currencyTracking: currencyTracking,
   );
   final baseCurrencyPocket = pocketTracking('base');
+  final otherPocket = PocketEnvelope(
+    id: 'other',
+    name: 'Rent',
+    budgetAmountCents: 20000,
+    spent: 0,
+    currency: 'EUR',
+    lastUpdated: DateTime(2026, 12),
+    rolloverGroupId: 'other-lineage',
+  );
 
   Future<_FakePockets> pumpSheet(
     WidgetTester tester, {
     required PocketFeatures features,
     PocketEnvelope? existing,
+    List<PocketEnvelope> others = const [],
+    Map<String, Object> storedPreferences = const {},
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(storedPreferences);
     final prefs = await SharedPreferences.getInstance();
     final notifier = _FakePockets(
       PocketsState.initial().copyWith(
         features: features,
-        saved: [?existing],
-        editing: [?existing],
+        saved: [?existing, ...others],
+        editing: [?existing, ...others],
       ),
     );
     final container = ProviderContainer(
@@ -149,7 +163,7 @@ void main() {
               totalBudget: 1000,
               unallocatedBudget: 1000,
               budgetId: 'budget',
-              allPockets: [?existing],
+              allPockets: [?existing, ...others],
             ),
           ),
         ),
@@ -221,15 +235,169 @@ void main() {
     await tester.pump(const Duration(seconds: 8));
   });
 
+  testWidgets('every surface shares the name field edges', (tester) async {
+    await pumpSheet(tester, features: allFeatures, others: [otherPocket]);
+    Rect around(Finder child, Type surface) => tester.getRect(
+      find.ancestor(of: child, matching: find.byType(surface)),
+    );
+    final name = tester.getRect(find.byType(CustomTextField).first);
+    final avatar = tester.getRect(
+      find.byKey(const ValueKey('pocket_avatar_button')),
+    );
+    final categories = around(
+      find.text(l10n.pocketCategoriesOptionalHint),
+      PocketEditorFieldSurface,
+    );
+    final amount = tester.getRect(
+      find.byKey(const ValueKey('pocket_budget_amount_card')),
+    );
+    final modes = tester.getRect(find.byType(MonekoSegmentedControl));
+    final settings = around(
+      find.text(l10n.pocketRolloverSettingsTitle),
+      PocketEditorGroup,
+    );
+
+    expect(name.left, greaterThan(avatar.right));
+    expect(avatar.height, name.height);
+    expect(categories.height, name.height);
+    for (final rect in [categories, amount, modes, settings]) {
+      expect(rect.left, avatar.left);
+      expect(rect.right, name.right);
+    }
+  });
+
+  testWidgets('color and icon stay behind the avatar until asked for', (
+    tester,
+  ) async {
+    await pumpSheet(tester, features: allFeatures);
+    expect(find.text(l10n.pocketColorLabel), findsNothing);
+    expect(find.text(l10n.pocketIconLabel), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('pocket_avatar_button')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.pocketColorLabel), findsOneWidget);
+    expect(find.text(l10n.pocketIconLabel), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('pocket_avatar_button')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.pocketColorLabel), findsNothing);
+  });
+
+  testWidgets(
+    'the allocation bar always shows; the mode control needs others',
+    (tester) async {
+      await pumpSheet(tester, features: allFeatures);
+      expect(find.text(l10n.budgetImpactTitle), findsOneWidget);
+      expect(find.byType(MonekoSegmentedControl), findsNothing);
+      expect(find.text(l10n.balancedMode), findsNothing);
+
+      await pumpSheet(tester, features: allFeatures, others: [otherPocket]);
+      expect(find.text(l10n.budgetImpactTitle), findsOneWidget);
+      expect(find.byType(MonekoSegmentedControl), findsOneWidget);
+    },
+  );
+
+  testWidgets('budget mode is a two-option control with stable labels', (
+    tester,
+  ) async {
+    await pumpSheet(tester, features: allFeatures, others: [otherPocket]);
+    Future<void> pickMode(String label) async {
+      final option = find.text(label);
+      await tester.ensureVisible(option);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+    }
+
+    // Both options are always visible; only the explanation follows the
+    // selection. There is no switch whose title changes with its value.
+    expect(find.text(l10n.balancedMode), findsOneWidget);
+    expect(find.text(l10n.manualMode), findsOneWidget);
+    expect(find.text(l10n.manualAdjustSubtitle), findsOneWidget);
+    expect(find.text(l10n.autoAdjustSubtitle), findsNothing);
+    // Manual is the default and sits on the left.
+    expect(
+      tester.getCenter(find.text(l10n.manualMode)).dx,
+      lessThan(tester.getCenter(find.text(l10n.balancedMode)).dx),
+    );
+
+    await pickMode(l10n.balancedMode);
+    expect(find.text(l10n.balancedMode), findsOneWidget);
+    expect(find.text(l10n.manualMode), findsOneWidget);
+    expect(find.text(l10n.autoAdjustSubtitle), findsOneWidget);
+    expect(find.text(l10n.manualAdjustSubtitle), findsNothing);
+
+    await pickMode(l10n.manualMode);
+    expect(find.text(l10n.manualAdjustSubtitle), findsOneWidget);
+  });
+
+  testWidgets(
+    'every edit opens in Manual, even after an old Balanced setting',
+    (tester) async {
+      // The old switch stored its value; that must not decide the mode now.
+      await pumpSheet(
+        tester,
+        features: allFeatures,
+        others: [otherPocket],
+        storedPreferences: {'pockets_auto_adjust_other_pockets': true},
+      );
+      expect(find.text(l10n.manualAdjustSubtitle), findsOneWidget);
+      expect(find.text(l10n.autoAdjustSubtitle), findsNothing);
+    },
+  );
+
+  testWidgets('rollover switches keep their title and description', (
+    tester,
+  ) async {
+    await pumpSheet(tester, features: allFeatures);
+    Future<void> tapRow(String title) async {
+      final row = find.text(title);
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text(l10n.pocketRolloverCarryOverspendingLabel), findsNothing);
+    await tapRow(l10n.pocketRolloverSettingsTitle);
+    expect(find.text(l10n.pocketRolloverSettingsTitle), findsOneWidget);
+    expect(find.text(l10n.pocketRolloverSettingsDescription), findsOneWidget);
+    expect(
+      find.text(l10n.pocketRolloverCarryOverspendingLabel),
+      findsOneWidget,
+    );
+    expect(find.text(l10n.pocketRolloverOpeningLabel), findsOneWidget);
+    expect(find.text(l10n.pocketNextCycleCarryLimit), findsOneWidget);
+
+    for (var toggle = 0; toggle < 2; toggle++) {
+      await tapRow(l10n.pocketRolloverCarryOverspendingLabel);
+      expect(
+        find.text(l10n.pocketRolloverCarryOverspendingLabel),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l10n.pocketRolloverOverspendingEnabledDescription),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l10n.pocketRolloverOverspendingDisabledDescription),
+        findsNothing,
+      );
+    }
+  });
+
   testWidgets(
     'new Pockets track every currency by default, without a category',
     (tester) async {
       final notifier = await pumpSheet(tester, features: allFeatures);
       expect(find.text(l10n.pocketCategoriesOptionalHint), findsOneWidget);
       expect(find.text(l10n.pocketAutoAddOtherCurrencies), findsOneWidget);
+      // The long explanation is a tap-to-read hint, not a paragraph in the row.
+      expect(
+        find.byTooltip(l10n.pocketAutoAddOtherCurrenciesHint('EUR')),
+        findsOneWidget,
+      );
       expect(
         find.text(l10n.pocketAutoAddOtherCurrenciesHint('EUR')),
-        findsOneWidget,
+        findsNothing,
       );
 
       await enterNameAndAmount(tester);

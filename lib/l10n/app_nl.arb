@@ -4003,5 +4003,7 @@
   "spaceAccessSaveReviewMessage": "Je bent geen lid meer van de ruimte waarvoor deze uitgave bedoeld was. Daarom is de uitgave daar niet opgeslagen. Sla deze op in je persoonlijke ruimte of verwijder deze.",
   "spaceAccessSaveToPersonal": "Opslaan in Persoonlijk",
   "expenseActivityStillSaving": "Deze uitgave wordt nog opgeslagen. Zodra dit klaar is, wordt de uitgave automatisch geopend.",
-  "expenseActivityCouldNotOpen": "We konden deze uitgave niet openen. Controleer je internetverbinding en probeer het opnieuw."
+  "expenseActivityCouldNotOpen": "We konden deze uitgave niet openen. Controleer je internetverbinding en probeer het opnieuw.",
+  "recurringPaymentCouldNotOpen": "Deze terugkerende betaling kon niet worden geopend. Controleer je verbinding en probeer het opnieuw.",
+  "recurringPaymentNoLongerExists": "Deze terugkerende betaling bestaat niet meer."
 }

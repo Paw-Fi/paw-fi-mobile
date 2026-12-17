@@ -30,14 +30,31 @@ const String localHouseholdSettlementMutationOperation =
 const String localRecurringOccurrenceConfirmationMutationOperation =
     'confirm_recurring_occurrence';
 
+/// The ID a wallet created on this device carries until `save-wallet` stores
+/// it. The server refuses it, so no queued write may send it.
+const String localWalletIdPrefix = 'optimistic-wallet-';
+
+/// Code of a queued write refused on this device because it names a wallet
+/// created here whose create the server refused.
+const String localWalletNotCreatedCode = 'LOCAL_WALLET_NOT_CREATED';
+
+/// Whether a queued write naming wallets created on this device can be sent:
+/// [ready] with their stored IDs, [pending] while a create is still queued,
+/// [refused] when a create was refused and the write can never be stored.
+enum LocalWalletReferenceStatus { ready, pending, refused }
+
 bool _isTransactionUpdateOperation(String operation) =>
     operation == 'update_transaction' ||
     operation == 'batch_update_transaction' ||
     operation == 'update_recurring_occurrence' ||
     operation == 'skip_recurring_occurrence';
 
+/// Operations whose cancellation restores the rows they hid. A refused delete
+/// left its rows on the server; the restored copies are then checked against
+/// it like a refused edit (`reconcileRefusedTransactionEdits`).
 bool _isTransactionDeleteOperation(String operation) =>
-    operation == 'unconfirm_recurring_occurrence';
+    operation == 'unconfirm_recurring_occurrence' ||
+    operation == 'delete_transaction';
 
 // 16: transactions sync by server revision. The upgrade drops every copy held
 // on behalf of other people, so nothing a member restricted stays on a device.
@@ -2629,6 +2646,12 @@ class MonekoDatabase {
           mutation,
         );
         for (final original in originals) {
+          // Only a server row can be restored as the server's copy; a local
+          // id was never stored there.
+          if (mutation.operation == 'delete_transaction' &&
+              syncRecordIdChecksum(original.id) == null) {
+            continue;
+          }
           touched.add(_SummaryKey.fromEntry(original));
           _deleteTransactionTombstone(original.id);
           _upsertTransaction(
@@ -5682,6 +5705,7 @@ class MonekoDatabase {
     _db.execute('DELETE FROM local_category_remaps');
     _db.execute('DELETE FROM local_category_preferences');
     _db.execute('DELETE FROM local_remembered_descriptions');
+    _db.execute('DELETE FROM local_wallet_id_aliases');
   }
 
   Future<bool> isTransactionsFeedCacheComplete(
@@ -6414,10 +6438,14 @@ class MonekoDatabase {
 
   /// True while an older pending write targets the same item as the queued
   /// [clientMutationId] (see [_serverOrderKeys]): the outbox sends it after
-  /// that write, so nothing else may send it first.
+  /// that write, so nothing else may send it first. Also true when it names a
+  /// wallet created on this device: only the outbox sends that wallet's
+  /// stored ID ([resolveLocalWalletReferences]).
   Future<bool> mutationWaitsForEarlierWrite(String clientMutationId) async {
     for (final (mutation, ready) in _activeMutationsInServerOrder()) {
-      if (mutation.clientMutationId == clientMutationId) return !ready;
+      if (mutation.clientMutationId == clientMutationId) {
+        return !ready || _sentLocalWalletIds(mutation).isNotEmpty;
+      }
     }
     return false;
   }
@@ -6454,7 +6482,15 @@ class MonekoDatabase {
     final waiting = <int>{};
     for (final mutation in [...mutations]..sort((a, b) => a.id - b.id)) {
       final keys = _serverOrderKeys(mutation);
-      if (keys.any(claimed.contains)) waiting.add(mutation.id);
+      // A write naming a wallet created on this device waits for that
+      // wallet's queued create and changes, without holding up other writes
+      // naming the same wallet.
+      final walletKeys = _sentLocalWalletIds(
+        mutation,
+      ).map((id) => 'wallet:$id');
+      if (keys.any(claimed.contains) || walletKeys.any(claimed.contains)) {
+        waiting.add(mutation.id);
+      }
       claimed.addAll(keys);
     }
     return [
@@ -6502,10 +6538,12 @@ class MonekoDatabase {
   /// earlier one. An edit or delete of a transfer whose create is still
   /// queued waits for it (it carries the transfer's local ID until the create
   /// is stored) instead of being picked and put back on every drain, which
-  /// would hold up every unrelated change queued after it.
+  /// would hold up every unrelated change queued after it. A wallet's create
+  /// comes before every write naming it (see [_sentLocalWalletIds]).
   Set<String> _walletServerOrderKeys(LocalMutationOutboxData mutation) {
     final payload = _tryDecodeJsonObject(mutation.payloadJson) ?? const {};
     return switch (payload['functionName']) {
+      'save-wallet' ||
       'update-wallet' ||
       'archive-wallet' ||
       'restore-wallet' ||
@@ -6515,6 +6553,214 @@ class MonekoDatabase {
       'delete-wallet-transfer' => {'wallet_transfer:${mutation.entityId}'},
       _ => const {},
     };
+  }
+
+  /// IDs of wallets created on this device that [mutation] sends to the
+  /// server: in its request (`requestBody`, a transaction edit's `updates` or
+  /// `extraBody`), under any field (`accountId`, `fromAccountId`, ...). The
+  /// rows a rejection restores are not sent and do not count.
+  Set<String> _sentLocalWalletIds(LocalMutationOutboxData mutation) {
+    if (!mutation.payloadJson.contains(localWalletIdPrefix)) return const {};
+    final payload = _tryDecodeJsonObject(mutation.payloadJson);
+    if (payload == null) return const {};
+    final ids = <String>{};
+    void visit(Object? value) {
+      switch (value) {
+        case final Map<dynamic, dynamic> map:
+          map.values.forEach(visit);
+        case final List<dynamic> list:
+          list.forEach(visit);
+        case final String text when text.startsWith(localWalletIdPrefix):
+          ids.add(text);
+      }
+    }
+
+    for (final field in const ['requestBody', 'updates', 'extraBody']) {
+      visit(payload[field]);
+    }
+    return ids;
+  }
+
+  /// The payload of a queued write as it may be sent: each wallet created on
+  /// this device that it names replaced by the ID the server stored (null
+  /// when it names none). Pending while such a wallet's create is still
+  /// queued; refused when the create was refused or its stored ID is unknown,
+  /// as the server would refuse the local ID.
+  Future<({LocalWalletReferenceStatus status, Map<String, dynamic>? payload})>
+  resolveLocalWalletReferences(LocalMutationOutboxData mutation) async {
+    final localIds = _sentLocalWalletIds(mutation);
+    if (localIds.isEmpty) {
+      return (status: LocalWalletReferenceStatus.ready, payload: null);
+    }
+    final aliases = <String, String>{};
+    var pending = false;
+    for (final localId in localIds) {
+      final alias = _db.select(
+        'SELECT server_id FROM local_wallet_id_aliases WHERE local_id = ?',
+        [localId],
+      );
+      if (alias.isNotEmpty) {
+        aliases[localId] = alias.first['server_id'] as String;
+      } else if (_hasActiveLocalWalletCreate(localId)) {
+        pending = true;
+      } else {
+        return (status: LocalWalletReferenceStatus.refused, payload: null);
+      }
+    }
+    if (pending) {
+      return (status: LocalWalletReferenceStatus.pending, payload: null);
+    }
+    return (
+      status: LocalWalletReferenceStatus.ready,
+      payload: _withWalletIds(
+        _tryDecodeJsonObject(mutation.payloadJson)!,
+        aliases,
+      ),
+    );
+  }
+
+  bool _hasActiveLocalWalletCreate(String localWalletId) => _db
+      .select(
+        '''
+    SELECT 1 FROM local_mutation_outbox
+    WHERE entity_type = 'wallet' AND entity_id = ?
+      AND json_valid(payload_json)
+      AND json_extract(payload_json, '\$.functionName') = 'save-wallet'
+      AND status IN (?, ?, ?)
+    LIMIT 1
+    ''',
+        [
+          localWalletId,
+          localMutationStatusQueued,
+          localMutationStatusFailed,
+          localMutationStatusSyncing,
+        ],
+      )
+      .isNotEmpty;
+
+  /// The wallet created on this device as [localWalletId] was stored as
+  /// [serverWalletId]. In one transaction: remembers the stored ID, moves
+  /// every write still waiting to be sent (queued, failed or held for review;
+  /// not one being sent) and every local row from the local ID to it, and,
+  /// when [syncedClientMutationId] is given, marks that create synced. The
+  /// rows' wallet binding then survives the create, and nothing sends the
+  /// local ID. True when a queued write or local row named the local ID.
+  Future<bool> retargetLocalWallet({
+    required String localWalletId,
+    required String serverWalletId,
+    String? syncedClientMutationId,
+  }) async {
+    final localId = localWalletId.trim();
+    final serverId = serverWalletId.trim();
+    final retarget =
+        localId.startsWith(localWalletIdPrefix) &&
+        serverId.isNotEmpty &&
+        serverId != localId;
+    if (!retarget && syncedClientMutationId == null) return false;
+    final touched = <_SummaryKey>{};
+    var changed = false;
+    _runInTransaction(() {
+      if (retarget) {
+        _db.execute(
+          'INSERT OR REPLACE INTO local_wallet_id_aliases VALUES (?, ?, ?)',
+          [localId, serverId, _instant(DateTime.now().toUtc())],
+        );
+        changed = _retargetPendingWalletReferences(
+          localId: localId,
+          serverId: serverId,
+        );
+        for (final row in _db.select(
+          'SELECT id FROM local_transactions WHERE wallet_id = ?',
+          [localId],
+        )) {
+          changed = true;
+          final key = _summaryKeyForTransactionId(row['id'] as String);
+          if (key != null) touched.add(key);
+        }
+        _db.execute(
+          'UPDATE local_transactions SET wallet_id = ? WHERE wallet_id = ?',
+          [serverId, localId],
+        );
+      }
+      if (syncedClientMutationId != null) {
+        _markMutationStatus(
+          clientMutationId: syncedClientMutationId,
+          status: localMutationStatusSynced,
+        );
+      }
+      for (final key in touched) {
+        _rebuildSummary(key);
+      }
+    });
+    _notifyChanged();
+    return changed;
+  }
+
+  /// True when a write was moved.
+  bool _retargetPendingWalletReferences({
+    required String localId,
+    required String serverId,
+  }) {
+    var changed = false;
+    final rows = _db.select(
+      '''
+      SELECT client_mutation_id, entity_type, entity_id, payload_json
+      FROM local_mutation_outbox
+      WHERE status IN (?, ?, ?)
+        AND (entity_id = ? OR instr(payload_json, ?) > 0)
+      ''',
+      [
+        localMutationStatusQueued,
+        localMutationStatusFailed,
+        localMutationStatusNeedsReview,
+        localId,
+        localId,
+      ],
+    );
+    for (final row in rows) {
+      final payload = _tryDecodeJsonObject(row['payload_json'] as String);
+      if (payload == null) continue;
+      // The create itself keeps its local ID; it is marked synced instead.
+      if (row['entity_type'] == 'wallet' &&
+          payload['functionName'] == 'save-wallet') {
+        continue;
+      }
+      final entityId = row['entity_id'] as String;
+      changed = true;
+      _db.execute(
+        '''
+        UPDATE local_mutation_outbox
+        SET entity_id = ?, payload_json = ?, updated_at = ?
+        WHERE client_mutation_id = ?
+        ''',
+        [
+          entityId == localId ? serverId : entityId,
+          jsonEncode(_withWalletIds(payload, {localId: serverId})),
+          _instant(DateTime.now().toUtc()),
+          row['client_mutation_id'],
+        ],
+      );
+    }
+    return changed;
+  }
+
+  /// [payload] with every value naming a key of [walletIds] replaced by its
+  /// value, at any depth (requests, queued rows, rows a rejection restores).
+  static Map<String, dynamic> _withWalletIds(
+    Map<String, dynamic> payload,
+    Map<String, String> walletIds,
+  ) {
+    if (walletIds.isEmpty) return payload;
+    Object? rewrite(Object? value) => switch (value) {
+      final Map<dynamic, dynamic> map => {
+        for (final entry in map.entries)
+          entry.key.toString(): rewrite(entry.value),
+      },
+      final List<dynamic> list => list.map(rewrite).toList(growable: false),
+      final String text => walletIds[text] ?? text,
+      _ => value,
+    };
+    return Map<String, dynamic>.from(rewrite(payload) as Map);
   }
 
   void _requeueExpiredSyncingMutations(DateTime now) {
@@ -7082,6 +7328,15 @@ class MonekoDatabase {
       'CREATE INDEX IF NOT EXISTS idx_local_json_cache_namespace_updated '
       'ON local_json_cache(namespace, updated_at DESC);',
     );
+    // Stored IDs of wallets created on this device, for a write that still
+    // names the local ID after the create was stored.
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS local_wallet_id_aliases (
+        local_id TEXT PRIMARY KEY,
+        server_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    ''');
     _db.execute('''
       CREATE TABLE IF NOT EXISTS local_category_remaps (
         user_id TEXT NOT NULL,

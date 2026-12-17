@@ -4055,5 +4055,7 @@
   "spaceAccessSaveReviewMessage": "Bạn không còn là thành viên của không gian dự định lưu khoản chi này, nên khoản chi chưa được lưu vào đó. Bạn có thể lưu vào không gian cá nhân hoặc bỏ khoản chi này.",
   "spaceAccessSaveToPersonal": "Lưu vào không gian cá nhân",
   "expenseActivityStillSaving": "Khoản chi này đang được lưu. Khoản chi sẽ tự động mở khi lưu xong.",
-  "expenseActivityCouldNotOpen": "Hiện chưa thể mở khoản chi này. Hãy kiểm tra kết nối Internet rồi thử lại."
+  "expenseActivityCouldNotOpen": "Hiện chưa thể mở khoản chi này. Hãy kiểm tra kết nối Internet rồi thử lại.",
+  "recurringPaymentCouldNotOpen": "Không thể mở khoản thanh toán định kỳ này. Hãy kiểm tra kết nối rồi thử lại.",
+  "recurringPaymentNoLongerExists": "Khoản thanh toán định kỳ này không còn tồn tại."
 }
