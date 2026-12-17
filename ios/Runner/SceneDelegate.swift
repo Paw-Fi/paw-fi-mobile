@@ -59,7 +59,7 @@ import receive_sharing_intent
   }
 
   func forward(url: URL, isInitial: Bool = false) {
-    let sharing = SwiftReceiveSharingIntentPlugin.instance
+    let sharing = ReceiveSharingIntentPlugin.instance
     if sharing.hasMatchingSchemePrefix(url: url) {
       if isInitial {
         _ = sharing.application(

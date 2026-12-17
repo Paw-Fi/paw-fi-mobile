@@ -95,12 +95,12 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(Set(requests[1].keys), ["action", "resolutionVersion", "budgetConfirmation"])
   }
 
-  private func withSharedPhoto(_ test: (SwiftReceiveSharingIntentPlugin, URL) throws -> Void) throws {
+  private func withSharedPhoto(_ test: (ReceiveSharingIntentPlugin, URL) throws -> Void) throws {
     let groupId = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "AppGroupId") as? String)
     let defaults = try XCTUnwrap(UserDefaults(suiteName: groupId))
     let previousMedia = defaults.object(forKey: "ShareKey")
     let previousMessage = defaults.object(forKey: "ShareMessageKey")
-    let plugin = SwiftReceiveSharingIntentPlugin.instance
+    let plugin = ReceiveSharingIntentPlugin.instance
     let photo = FileManager.default.temporaryDirectory.appendingPathComponent("receipt-旅行.jpg")
     try Data([0xff, 0xd8, 0xff, 0xd9]).write(to: photo)
     defer {

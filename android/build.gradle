@@ -46,10 +46,13 @@ subprojects { subproject ->
     }
 
     subproject.plugins.withId("com.android.library") {
+        if (subproject.file("src/main/kotlin").exists()) {
+            subproject.plugins.apply("kotlin-android")
+        }
         // Flutter plugins can pin older compile SDKs than their resolved AndroidX dependencies.
         subproject.androidComponents.finalizeDsl { library ->
-            if (library.compileSdk != null && library.compileSdk < 36) {
-                library.compileSdk = 36
+            if (library.compileSdk != null && library.compileSdk < 37) {
+                library.compileSdk = 37
             }
         }
         def androidExtension = subproject.extensions.findByName("android")

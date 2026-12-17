@@ -661,10 +661,10 @@ packages:
     dependency: "direct main"
     description:
       name: firebase_performance
-      sha256: a372e9479b5be725cd6ef62488afc07e1afd9a66627096a0f9d8b59c0ed3ed0d
+      sha256: "3119b1efe866e4b67b6a6be7bebee55a32fd81ef6b99b955d9d1f31c70afa78b"
       url: "https://pub.dev"
     source: hosted
-    version: "0.11.1+5"
+    version: "0.11.3"
   firebase_performance_platform_interface:
     dependency: transitive
     description:
