@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
-import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/features/home/data/repositories/expense_activity_transaction_repository.dart';
+import 'package:moneko/features/home/presentation/expense_activity_l10n.dart';
 import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
@@ -25,7 +26,9 @@ typedef _Counts = ({
   bool confirmation,
 });
 
-typedef _PillState = ({_Counts counts, ExpenseActivity? transaction});
+typedef _AddedTransaction = ({String captureId, ExpenseActivity activity});
+
+typedef _PillState = ({_Counts counts, _AddedTransaction? transaction});
 
 _Counts _counts(Iterable<ExpenseActivity> rows) {
   var processing = 0, attention = 0, added = 0;
@@ -47,16 +50,16 @@ _Counts _counts(Iterable<ExpenseActivity> rows) {
   );
 }
 
-ExpenseActivity? _singleAddedTransaction(Map<String, ExpenseActivity> rows) {
+_AddedTransaction? _singleAddedTransaction(Map<String, ExpenseActivity> rows) {
   if (rows.length != 1) return null;
-  final row = rows.values.single;
+  final MapEntry(key: captureId, value: row) = rows.entries.single;
   if (row.status != ExpenseActivityStatus.added ||
       row.saved != 1 ||
       row.transactionId == null ||
       row.transactionIsRecurring) {
     return null;
   }
-  return row;
+  return (captureId: captureId, activity: row);
 }
 
 String _addedTransactionLabel(
@@ -78,54 +81,64 @@ String _addedTransactionLabel(
   return label.isEmpty ? fallback : label;
 }
 
+/// Opens the transaction an added entry advertises. A save still being
+/// written or confirmed is not an error; only a transaction that is gone for
+/// the owner is reported as deleted, and the entry then stops advertising it.
 Future<void> _openActivityTransaction(
   BuildContext context, {
   required String userId,
+  required String captureId,
   required ExpenseActivity activity,
 }) async {
-  final lookupId = activity.transactionId;
-  if (lookupId == null) return;
+  if (activity.transactionId == null) return;
   final container = ProviderScope.containerOf(context, listen: false);
   bool ownsUnlockedActor() =>
       container.read(authProvider).uid == userId &&
       !container.read(appLockControllerProvider).shouldBlockApp;
   if (!context.mounted || !ownsUnlockedActor()) return;
+  final opening = container.read(
+    expenseActivityOpeningProvider(userId).notifier,
+  );
+  if (opening.state != null) return;
+  opening.state = captureId;
+  void finishOpening() {
+    if (opening.mounted && opening.state == captureId) opening.state = null;
+  }
+
   try {
-    final database =
-        container.read(localDatabaseProvider).valueOrNull ??
-        await container.read(localDatabaseProvider.future);
-    if (!context.mounted || !ownsUnlockedActor()) return;
-    if (database == null) {
-      AppToast.error(context, context.l10n.errorLoadingData);
-      return;
-    }
-    var current = await database.getTransactionByIdOrClientRecordId(
-      lookupId,
-      visibleOnly: true,
+    final repository = await container.read(
+      expenseActivityTransactionRepositoryProvider.future,
     );
-    for (var attempt = 0; current == null && attempt < 3; attempt++) {
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      if (!context.mounted || !ownsUnlockedActor()) return;
-      current = await database.getTransactionByIdOrClientRecordId(
-        lookupId,
-        visibleOnly: true,
-      );
-    }
     if (!context.mounted || !ownsUnlockedActor()) return;
-    if (current == null || current.userId != userId || current.isRecurring) {
-      AppToast.error(context, context.l10n.expenseNotFoundOrDeleted);
-      return;
-    }
-    await showTransactionDetailsSheet(
-      context,
-      expense: current,
-      recurringTransactionsById: const {},
-      contact: container.read(appUserContactProvider),
+    final result = await repository.resolve(
+      userId: userId,
+      captureId: captureId,
+      transactionId: activity.transactionId,
     );
+    finishOpening();
+    if (!context.mounted || !ownsUnlockedActor()) return;
+    final l10n = context.l10n;
+    switch (result.status) {
+      case ExpenseActivityTransactionStatus.found:
+        await showTransactionDetailsSheet(
+          context,
+          expense: result.entry!,
+          recurringTransactionsById: const {},
+          contact: container.read(appUserContactProvider),
+        );
+      case ExpenseActivityTransactionStatus.saving:
+        AppToast.info(context, l10n.expenseActivityStillSaving);
+      case ExpenseActivityTransactionStatus.unavailable:
+        AppToast.warning(context, l10n.expenseNotFoundOrDeleted);
+      case ExpenseActivityTransactionStatus.unreachable:
+        AppToast.warning(context, l10n.expenseActivityCouldNotOpen);
+    }
   } catch (_) {
     if (context.mounted && ownsUnlockedActor()) {
       AppToast.error(context, context.l10n.errorLoadingData);
     }
+  } finally {
+    finishOpening();
   }
 }
 
@@ -190,6 +203,7 @@ class ExpenseActivityPill extends ConsumerWidget {
         );
       }),
     );
+    final isOpening = ref.watch(expenseActivityOpeningProvider(userId)) != null;
     final counts = state.counts;
     final addedFallback = l10n.expenseActivityAdded(counts.added);
     final label = counts.attention > 0
@@ -201,19 +215,20 @@ class ExpenseActivityPill extends ConsumerWidget {
               ? addedFallback
               : _addedTransactionLabel(
                   context,
-                  state.transaction!,
+                  state.transaction!.activity,
                   addedFallback,
                 )
         : null;
+    final motion = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
     final icon = counts.attention > 0
         ? Icon(Icons.info_outline, color: colors.primary, size: 15)
         : counts.processing > 0
         ? const _ActivitySpinner()
         : Icon(Icons.check_rounded, color: colors.primary, size: 15);
     return AnimatedSwitcher(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 180),
+      duration: motion,
       child: label == null
           ? const SizedBox.shrink()
           : Padding(
@@ -239,7 +254,8 @@ class ExpenseActivityPill extends ConsumerWidget {
                       _openActivityTransaction(
                         context,
                         userId: userId,
-                        activity: transaction,
+                        captureId: transaction.captureId,
+                        activity: transaction.activity,
                       );
                     },
                     child: ConstrainedBox(
@@ -274,10 +290,24 @@ class ExpenseActivityPill extends ConsumerWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                Icon(
-                                  Icons.chevron_right,
-                                  size: 16,
-                                  color: colors.mutedForeground,
+                                SizedBox.square(
+                                  dimension: 16,
+                                  child: AnimatedSwitcher(
+                                    duration: motion,
+                                    switchInCurve: Curves.easeOut,
+                                    switchOutCurve: Curves.easeIn,
+                                    child: isOpening
+                                        ? const Center(
+                                            key: ValueKey('opening'),
+                                            child: _ActivitySpinner(),
+                                          )
+                                        : Icon(
+                                            Icons.chevron_right,
+                                            key: const ValueKey('chevron'),
+                                            size: 16,
+                                            color: colors.mutedForeground,
+                                          ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -398,6 +428,7 @@ class _ActivityRow extends ConsumerWidget {
     final row = ref.watch(
       expenseActivityProvider(userId).select((value) => value.valueOrNull?[id]),
     );
+    final isOpening = ref.watch(expenseActivityOpeningProvider(userId)) == id;
     if (row == null) return const SizedBox.shrink();
     final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
@@ -482,8 +513,12 @@ class _ActivityRow extends ConsumerWidget {
         !row.transactionIsRecurring;
     return ListTile(
       onTap: canOpenTransaction
-          ? () =>
-                _openActivityTransaction(context, userId: userId, activity: row)
+          ? () => _openActivityTransaction(
+              context,
+              userId: userId,
+              captureId: id,
+              activity: row,
+            )
           : null,
       leading: transactionVisual == null
           ? fallbackLeading
@@ -530,9 +565,17 @@ class _ActivityRow extends ConsumerWidget {
             }
           },
         ),
-        ExpenseActivityStatus.added => Icon(
-          Icons.check_rounded,
-          color: colors.primary,
+        ExpenseActivityStatus.added => AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          child: isOpening
+              ? const _ActivitySpinner(key: ValueKey('opening'))
+              : Icon(
+                  Icons.check_rounded,
+                  key: const ValueKey('added'),
+                  color: colors.primary,
+                ),
         ),
         ExpenseActivityStatus.offline => Icon(
           Icons.cloud_off_outlined,
@@ -549,7 +592,7 @@ class _ActivityRow extends ConsumerWidget {
 }
 
 class _ActivitySpinner extends StatelessWidget {
-  const _ActivitySpinner();
+  const _ActivitySpinner({super.key});
 
   @override
   Widget build(BuildContext context) {

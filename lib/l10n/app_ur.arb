@@ -4000,5 +4000,7 @@
   "transferRateAsOf": "{date} کی تجویز کردہ شرحِ مبادلہ",
   "spaceAccessSaveHeldMessage": "ابھی محفوظ نہیں ہوا: آپ اب اس اسپیس کے رکن نہیں ہیں۔",
   "spaceAccessSaveReviewMessage": "آپ اب اس اسپیس کے رکن نہیں ہیں جس کے لیے یہ خرچ درج کیا گیا تھا، اس لیے وہاں محفوظ نہیں ہوا۔ اسے ذاتی اسپیس میں محفوظ کریں یا ضائع کر دیں۔",
-  "spaceAccessSaveToPersonal": "ذاتی اسپیس میں محفوظ کریں"
+  "spaceAccessSaveToPersonal": "ذاتی اسپیس میں محفوظ کریں",
+  "expenseActivityStillSaving": "یہ خرچ ابھی محفوظ ہو رہا ہے۔ محفوظ ہوتے ہی یہ خود بخود کھل جائے گا۔",
+  "expenseActivityCouldNotOpen": "فی الحال یہ خرچ نہیں کھل سکا۔ اپنا انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔"
 }

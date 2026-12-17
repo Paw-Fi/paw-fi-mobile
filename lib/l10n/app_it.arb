@@ -4001,5 +4001,7 @@
   "transferRateAsOf": "Tasso di cambio suggerito al {date}",
   "spaceAccessSaveHeldMessage": "Non ancora salvato: non fai più parte di questo spazio.",
   "spaceAccessSaveReviewMessage": "Non fai più parte dello spazio a cui era destinata questa spesa, quindi non è stata salvata. Salvala nel tuo spazio personale oppure scartala.",
-  "spaceAccessSaveToPersonal": "Salva nello spazio personale"
+  "spaceAccessSaveToPersonal": "Salva nello spazio personale",
+  "expenseActivityStillSaving": "Questa spesa è ancora in fase di salvataggio. Si aprirà appena sarà pronta.",
+  "expenseActivityCouldNotOpen": "Al momento non siamo riusciti ad aprire questa spesa. Controlla la tua connessione Internet e riprova."
 }

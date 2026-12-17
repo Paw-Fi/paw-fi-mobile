@@ -4054,5 +4054,7 @@
   "transferRateAsOf": "{date}時点の参考レート",
   "spaceAccessSaveHeldMessage": "まだ保存されていません。このスペースのメンバーではなくなっています。",
   "spaceAccessSaveReviewMessage": "この支出の保存先だったスペースのメンバーではなくなったため、保存されていません。個人用スペースに保存するか、破棄してください。",
-  "spaceAccessSaveToPersonal": "個人用スペースに保存"
+  "spaceAccessSaveToPersonal": "個人用スペースに保存",
+  "expenseActivityStillSaving": "この支出はまだ保存中です。保存が完了すると自動的に開きます。",
+  "expenseActivityCouldNotOpen": "現在、この支出を開けません。インターネット接続を確認して、もう一度お試しください。"
 }

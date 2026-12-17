@@ -4054,5 +4054,7 @@
   "transferRateAsOf": "Vorgeschlagener Wechselkurs vom {date}",
   "spaceAccessSaveHeldMessage": "Noch nicht gespeichert: Du bist kein Mitglied dieses Bereichs mehr.",
   "spaceAccessSaveReviewMessage": "Du bist kein Mitglied des Bereichs mehr, für den diese Ausgabe vorgesehen war. Daher wurde sie dort nicht gespeichert. Speichere sie in deinem persönlichen Bereich oder verwirf sie.",
-  "spaceAccessSaveToPersonal": "Im persönlichen Bereich speichern"
+  "spaceAccessSaveToPersonal": "Im persönlichen Bereich speichern",
+  "expenseActivityStillSaving": "Diese Ausgabe wird noch gespeichert. Sie öffnet sich automatisch, sobald sie bereit ist.",
+  "expenseActivityCouldNotOpen": "Diese Ausgabe konnte gerade nicht geöffnet werden. Prüfe deine Internetverbindung und versuche es erneut."
 }

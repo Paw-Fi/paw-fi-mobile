@@ -11709,4 +11709,10 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get spaceAccessSaveToPersonal => 'บันทึกในพื้นที่ส่วนตัว';
+
+  @override
+  String get expenseActivityStillSaving => 'กำลังบันทึกรายจ่ายนี้ เมื่อบันทึกเสร็จแล้ว รายการจะเปิดขึ้นโดยอัตโนมัติ';
+
+  @override
+  String get expenseActivityCouldNotOpen => 'ขณะนี้ยังเปิดรายจ่ายนี้ไม่ได้ ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
 }

@@ -674,7 +674,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
 
         // Keep the active page on its optimistic SQLite-backed state while the
         // backend response reconciles in place.
-        await pocketsNotifier.load(bypassCache: true);
+        await pocketsNotifier.load(bypassCache: true, force: true);
 
         if (context.mounted) {
           Navigator.of(context).pop();
@@ -793,7 +793,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
 
         // Keep the active page on its optimistic SQLite-backed state while the
         // backend response reconciles in place.
-        await pocketsNotifier.load(bypassCache: true);
+        await pocketsNotifier.load(bypassCache: true, force: true);
 
         if (context.mounted) {
           Navigator.of(context).pop(); // close sheet

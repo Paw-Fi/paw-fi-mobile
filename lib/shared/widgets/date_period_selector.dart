@@ -13,12 +13,17 @@ class DatePeriodRingStatus {
     required this.color,
     this.percentage,
     this.hasTransactions = false,
+    this.isUnknown = false,
   });
 
   final double progress;
   final Color color;
   final int? percentage;
   final bool hasTransactions;
+
+  /// Progress is not known (still loading or the read failed): the ring stays
+  /// empty and shows no percentage instead of a false 0 %.
+  final bool isUnknown;
 }
 
 class _DatePeriodSnapScrollPhysics extends ScrollPhysics {
@@ -549,27 +554,46 @@ class _PeriodItem extends StatelessWidget {
   Widget _buildCircleContent(ColorScheme colors, Color textForeground) {
     if (mode == HomePeriodMode.monthly && status != null) {
       final pct = status!.percentage ?? (status!.progress * 100).round();
+      final fontWeight = selected ? FontWeight.w800 : FontWeight.w700;
       return SizedBox(
         width: 26,
         height: 26,
-        child: Center(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 1.5),
-              child: AnimatedAmountText(
-                value: pct.toDouble(),
-                symbol: '',
-                suffix: '%',
-                decimalDigits: 0,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
-                  color: enabled ? status!.color : textForeground,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          switchInCurve: Curves.easeOut,
+          switchOutCurve: Curves.easeIn,
+          child: status!.isUnknown
+              ? Center(
+                  key: const ValueKey('unknown'),
+                  child: Text(
+                    '–',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: fontWeight,
+                      color: textForeground.withValues(alpha: 0.6),
+                    ),
+                  ),
+                )
+              : Center(
+                  key: const ValueKey('known'),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                      child: AnimatedAmountText(
+                        value: pct.toDouble(),
+                        symbol: '',
+                        suffix: '%',
+                        decimalDigits: 0,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: fontWeight,
+                          color: enabled ? status!.color : textForeground,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ),
         ),
       );
     }

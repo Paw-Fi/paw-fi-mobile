@@ -17,6 +17,7 @@ import 'package:moneko/features/households/presentation/pages/household_onboardi
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
+import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 
 import 'package:moneko/features/pockets/presentation/widgets/pockets_grid_section.dart';
@@ -153,6 +154,19 @@ class PocketsPage extends HookConsumerWidget {
         includeUpcomingRecurring,
       ],
     );
+
+    // Reads of the month on screen start before neighbour prefetches, only
+    // while the Pockets tab is shown.
+    final isPocketsTabVisible = tabIndex == 2;
+    useEffect(() {
+      if (!isPocketsTabVisible) return null;
+      final foreground = ref.read(pocketsForegroundMonthProvider.notifier);
+      return publishPocketsForegroundMonth(
+        foreground,
+        currentMonthState.value,
+        schedule: WidgetsBinding.instance.addPostFrameCallback,
+      );
+    }, [currentMonthState.value, isPocketsTabVisible]);
 
     // Handle navigation when the shell has already mounted the Pockets tab.
     useEffect(() {

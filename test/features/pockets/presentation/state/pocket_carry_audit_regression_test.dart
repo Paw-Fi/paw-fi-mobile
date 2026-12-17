@@ -94,7 +94,7 @@ class _AuditPockets extends PocketsNotifier {
         });
   }
   @override
-  Future<void> load({bool bypassCache = false}) async {}
+  Future<void> load({bool bypassCache = false, bool force = false}) async {}
 }
 
 class _Write {

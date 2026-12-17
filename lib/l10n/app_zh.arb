@@ -4050,5 +4050,7 @@
   "transferRateAsOf": "截至 {date} 的参考汇率",
   "spaceAccessSaveHeldMessage": "尚未保存：你已不再是此空间的成员。",
   "spaceAccessSaveReviewMessage": "你已不再是这笔支出原本所属空间的成员，因此未能保存到该空间。你可以将其保存到个人空间，或放弃这笔记录。",
-  "spaceAccessSaveToPersonal": "保存到个人空间"
+  "spaceAccessSaveToPersonal": "保存到个人空间",
+  "expenseActivityStillSaving": "这笔支出正在保存，完成后会自动打开。",
+  "expenseActivityCouldNotOpen": "暂时无法打开这笔支出，请检查网络连接后重试。"
 }

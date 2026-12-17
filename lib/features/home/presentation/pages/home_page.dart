@@ -34,6 +34,7 @@ import 'package:moneko/features/home/presentation/widgets/connect_social_banner.
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets.dart';
+import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:go_router/go_router.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
@@ -499,6 +500,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                   )
                   .refresh(user.uid);
 
+              // An explicit pull re-reads Pocket months that are backing off
+              // after a failed read.
+              ref.read(pocketsMonthRequestGateProvider).resetBackoff();
               // Publish related invalidations together so Home providers see a
               // single settled refresh generation instead of starting one
               // request for each signal at different points in the workflow.

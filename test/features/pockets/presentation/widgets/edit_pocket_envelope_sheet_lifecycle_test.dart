@@ -73,7 +73,7 @@ class _PendingPockets extends StateNotifier<PocketsState>
   }
 
   @override
-  Future<void> load({bool bypassCache = false}) async {
+  Future<void> load({bool bypassCache = false, bool force = false}) async {
     reloaded = true;
   }
 

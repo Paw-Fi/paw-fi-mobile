@@ -5,6 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/monitoring/auth_logout_debug_telemetry.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/auth/presentation/states/auth_session_renewed_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
@@ -50,6 +51,14 @@ class Auth extends _$Auth {
 
       final event = data.event;
       final session = data.session;
+
+      if (isSameUserSessionRenewal(
+        previousUserId: previousUserId,
+        event: event,
+        sessionUserId: session?.user.id,
+      )) {
+        ref.read(authSessionRenewedSignalProvider.notifier).state++;
+      }
 
       if (session != null) {
         unawaited(

@@ -4,8 +4,41 @@ import 'dart:convert';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/mobile_sync_provider.dart';
 import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
+import 'package:moneko/features/home/data/repositories/expense_activity_transaction_repository.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Finds the transaction an activity entry advertises; see
+/// [ExpenseActivityTransactionRepository].
+final expenseActivityTransactionRepositoryProvider =
+    FutureProvider<ExpenseActivityTransactionRepository>((ref) async {
+      final sync = await ref.watch(mobileSyncServiceProvider.future);
+      // Read when a lookup runs: opening a row found locally needs no client.
+      SupabaseClient client() => ref.read(mobileOutboxSupabaseClientProvider);
+      return ExpenseActivityTransactionRepository(
+        database: sync.database,
+        fetchRows: sync.fetchRows,
+        findBySaveKeys: ({required userId, required saveKeys}) =>
+            supabaseExpenseSaveKeyLookup(
+              client(),
+              userId: userId,
+              saveKeys: saveKeys,
+            ),
+        isSpaceMember: ({required userId, required householdId}) =>
+            supabaseSpaceMembershipLookup(
+              client(),
+              userId: userId,
+              householdId: householdId,
+            ),
+      );
+    });
+
+/// The capture whose transaction the pill is opening, if any.
+final expenseActivityOpeningProvider = StateProvider.autoDispose
+    .family<String?, String>((ref, userId) => null);
 
 enum ExpenseActivityStatus {
   queued,
@@ -126,11 +159,12 @@ final expenseActivityProvider = StreamProvider.autoDispose
                   ? ExpenseActivityStatus.analyzing
                   : ExpenseActivityStatus.queued;
               final isAdded = status == ExpenseActivityStatus.added;
-              // Until its transactions exist, an added entry is timed from
-              // when its analysis came back.
+              // An added entry is timed from when it was added: the later of
+              // its hand-off and the server's first confirmation of its
+              // saves, never from later bookkeeping on their rows. Until its
+              // transactions exist, from when its analysis came back.
               final updated =
-                  row.lastChildUpdate ??
-                  (isAdded ? row.capture.updatedAt : null);
+                  row.addedAt ?? (isAdded ? row.capture.updatedAt : null);
               // Transactions this entry produced: saved ones and, while it
               // counts as added, the ones still syncing or about to be
               // written.
@@ -139,11 +173,12 @@ final expenseActivityProvider = StreamProvider.autoDispose
                   ? written
                   : readyItems.length;
               if (status == ExpenseActivityStatus.added) {
+                // Never expires while any of its saves is still pending.
                 if (added == 0 ||
                     updated == null ||
-                    !updated.add(recent).isAfter(now))
+                    (complete && !updated.add(recent).isAfter(now)))
                   continue;
-                expireAt(updated.add(recent));
+                if (complete) expireAt(updated.add(recent));
                 expireAt(updated.add(confirmation));
               }
               final transaction = row.transactionJson != null

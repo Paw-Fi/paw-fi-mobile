@@ -830,6 +830,14 @@ class MonekoDatabase {
   /// means it was handed off locally, not that any transaction was saved.
   /// The transaction is a saved child's when there is one, otherwise one still
   /// being synced, so a handed-off entry can be described before it syncs.
+  ///
+  /// A settled capture is recent while it was added at or after
+  /// [recentSince]: the later of when its transactions were handed off (the
+  /// children's `created_at`) and when the server first confirmed them
+  /// (`\$.syncedAt`, stamped once by [_markMutationStatus]). Neither moves
+  /// afterwards: status, retry and id bookkeeping on the outbox rows moves
+  /// `updated_at` and must not bring an old capture back. Rows written before
+  /// the stamp existed are timed from hand-off alone.
   List<
     ({
       LocalMutationOutboxData capture,
@@ -837,7 +845,7 @@ class MonekoDatabase {
       int held,
       int saved,
       int failed,
-      DateTime? lastChildUpdate,
+      DateTime? addedAt,
       String? transactionJson,
       String? localReceiptImagePath,
       String? receiptImageUrl,
@@ -852,7 +860,8 @@ class MonekoDatabase {
           SUM(status = 'needs_review') AS held,
           SUM(status = 'synced') AS saved,
           SUM(status = 'cancelled') AS failed,
-          MAX(updated_at) AS last_update,
+          MAX(created_at) AS handed_off_at,
+          MAX(json_extract(payload_json, '\$.syncedAt')) AS confirmed_at,
           COALESCE(
             MAX(CASE WHEN status = 'synced'
               THEN json_extract(payload_json, '\$.transaction') END),
@@ -874,7 +883,9 @@ class MonekoDatabase {
         GROUP BY capture_id
       )
       SELECT source.*, child.pending, child.held, child.saved, child.failed,
-        child.last_update, child.transaction_json, child.local_receipt_image_path,
+        MAX(child.handed_off_at, COALESCE(child.confirmed_at, child.handed_off_at))
+          AS added_at,
+        child.transaction_json, child.local_receipt_image_path,
         CASE WHEN child.receipt_record_id IS NOT NULL THEN (
           SELECT tx.receipt_image_url FROM local_transactions tx
           WHERE tx.client_record_id = child.receipt_record_id
@@ -891,7 +902,8 @@ class MonekoDatabase {
         AND COALESCE(json_extract(source.payload_json, '\$.activityDismissed'), 0) = 0
         AND (source.status != 'synced' OR child.pending > 0 OR child.held > 0
           OR child.failed > 0
-          OR child.last_update >= ?)
+          OR MAX(child.handed_off_at,
+            COALESCE(child.confirmed_at, child.handed_off_at)) >= ?)
       ORDER BY source.created_at DESC
       ''',
       [userId, userId, userId, _instant(recentSince)],
@@ -904,9 +916,7 @@ class MonekoDatabase {
           held: (row['held'] as int?) ?? 0,
           saved: (row['saved'] as int?) ?? 0,
           failed: (row['failed'] as int?) ?? 0,
-          lastChildUpdate: DateTime.tryParse(
-            row['last_update'] as String? ?? '',
-          ),
+          addedAt: DateTime.tryParse(row['added_at'] as String? ?? ''),
           transactionJson: row['transaction_json'] as String?,
           localReceiptImagePath: row['local_receipt_image_path'] as String?,
           receiptImageUrl: row['receipt_image_url'] as String?,
@@ -926,6 +936,152 @@ class MonekoDatabase {
       [captureId, userId],
     );
     if (_lastStatementChangedRow()) _aiInputChanges.add(null);
+  }
+
+  /// Where the transaction an AI capture produced stands on this device.
+  ///
+  /// The row is matched by every id the capture's rows carry: the optimistic
+  /// id, the server id it was reconciled to (kept in `client_record_id`) and
+  /// the save key (`idempotency_key`). [visible] is the owner's current,
+  /// non-recurring row. [removed]: a matching row was deleted, turned
+  /// recurring or is someone else's, or a deletion of it is recorded.
+  /// [pending]: the capture is not handed off yet or one of its saves is
+  /// still unconfirmed. [ids] are every id known for the transaction and
+  /// [saveKeys] the save keys its creates were sent with.
+  ({
+    ExpenseEntry? visible,
+    bool removed,
+    bool pending,
+    Set<String> ids,
+    Set<String> saveKeys,
+  })
+  readAiCaptureTransaction({
+    required String userId,
+    required String captureId,
+    String? transactionId,
+  }) {
+    String? text(Object? value) =>
+        value is String && value.trim().isNotEmpty ? value.trim() : null;
+    final capture = _db.select(
+      '''
+      SELECT status FROM local_mutation_outbox
+      WHERE entity_type = 'ai_input' AND operation = 'analyze_ai_input'
+        AND entity_id = ? AND json_valid(payload_json)
+        AND json_extract(payload_json, '\$.userId') = ?
+      LIMIT 1
+      ''',
+      [captureId, userId],
+    );
+    final children = _db.select(
+      '''
+      SELECT client_mutation_id, entity_id, status,
+        json_extract(payload_json, '\$.transaction.id') AS transaction_id,
+        json_extract(payload_json, '\$.transaction.client_record_id')
+          AS client_record_id,
+        json_extract(payload_json, '\$.requestBody.idempotencyKey')
+          AS request_key,
+        json_extract(payload_json, '\$.idempotencyKey') AS payload_key
+      FROM local_mutation_outbox
+      WHERE entity_type = 'transaction' AND operation = 'create'
+        AND status != ? AND json_valid(payload_json)
+        AND json_extract(payload_json, '\$.aiCaptureId') = ?
+        AND json_extract(payload_json, '\$.requestBody.userId') = ?
+      ''',
+      [localMutationStatusCancelled, captureId, userId],
+    );
+    final ids = <String>{
+      ?text(transactionId),
+      for (final child in children) ...[
+        ?text(child['entity_id']),
+        ?text(child['transaction_id']),
+        ?text(child['client_record_id']),
+      ],
+    };
+    final keys = <String>{
+      for (final child in children) ...[
+        ?text(child['client_mutation_id']),
+        ?text(child['request_key']),
+        ?text(child['payload_key']),
+      ],
+    };
+    String marks(int count) => List.filled(count, '?').join(', ');
+    final rows = <Row>[];
+    if (ids.isNotEmpty || keys.isNotEmpty) {
+      rows.addAll(
+        _db.select(
+          '''
+          SELECT * FROM local_transactions
+          WHERE id IN (${marks(ids.length)})
+            OR client_record_id IN (${marks(ids.length)})
+            OR idempotency_key IN (${marks(keys.length)})
+          ''',
+          [...ids, ...ids, ...keys],
+        ),
+      );
+    }
+    for (final row in rows) {
+      ids.addAll([?text(row['id']), ?text(row['client_record_id'])]);
+    }
+    ExpenseEntry? visible;
+    for (final row in rows) {
+      if (row['deleted_at'] == null &&
+          row['sync_status'] != localSyncStatusFailed &&
+          row['user_id'] == userId &&
+          row['is_recurring'] != 1) {
+        visible = _entryFromTransactionRow(row);
+        break;
+      }
+    }
+    final removed =
+        visible == null &&
+        (rows.any(
+              (row) =>
+                  row['deleted_at'] != null ||
+                  row['user_id'] != userId ||
+                  row['is_recurring'] == 1,
+            ) ||
+            (ids.isNotEmpty &&
+                _db.select(
+                  'SELECT 1 FROM local_transaction_tombstones '
+                  'WHERE transaction_id IN (${marks(ids.length)}) LIMIT 1',
+                  [...ids],
+                ).isNotEmpty) ||
+            // A queued or confirmed delete names the row as it was, with
+            // its optimistic id and save key, after the row itself is gone.
+            _db
+                .select(
+                  '''
+              SELECT 1
+              FROM (
+                SELECT payload_json FROM local_mutation_outbox
+                WHERE entity_type = 'transaction'
+                  AND operation = 'delete_transaction'
+                  AND status != ? AND json_valid(payload_json)
+              ) deletion, json_each(deletion.payload_json, '\$.originalEntries') original
+              WHERE json_extract(original.value, '\$.id') IN (${marks(ids.length)})
+                OR json_extract(original.value, '\$.client_record_id')
+                  IN (${marks(ids.length)})
+                OR json_extract(original.value, '\$.idempotency_key')
+                  IN (${marks(keys.length)})
+              LIMIT 1
+              ''',
+                  [localMutationStatusCancelled, ...ids, ...ids, ...keys],
+                )
+                .isNotEmpty);
+    final pending =
+        capture.isNotEmpty &&
+        (capture.single['status'] != localMutationStatusSynced ||
+            children.any(
+              (child) => child['status'] != localMutationStatusSynced,
+            ) ||
+            rows.any((row) => row['sync_status'] == localSyncStatusLocal));
+    return (
+      visible: visible,
+      removed: removed,
+      pending: pending,
+      ids: ids,
+      saveKeys: keys,
+    );
   }
 
   Future<bool> holdAiInputForForeground(
@@ -6624,17 +6780,32 @@ class MonekoDatabase {
     return _lastStatementChangedRow();
   }
 
+  /// The first time an AI transaction create becomes synced, its payload
+  /// records when (`\$.syncedAt`); later status writes leave it as it is.
+  /// SET expressions read the row as it was before the update. Takes the new
+  /// status and the time.
+  static const _firstAiSaveConfirmation = '''
+    CASE WHEN ? = 'synced' AND status != 'synced'
+        AND entity_type = 'transaction' AND operation = 'create'
+        AND json_valid(payload_json)
+        AND json_extract(payload_json, '\$.aiCaptureId') IS NOT NULL
+        AND json_extract(payload_json, '\$.syncedAt') IS NULL
+      THEN json_set(payload_json, '\$.syncedAt', ?)
+      ELSE payload_json END''';
+
   void _markMutationStatus({
     required String clientMutationId,
     required String status,
   }) {
+    final now = _instant(DateTime.now());
     _db.execute(
       '''
       UPDATE local_mutation_outbox
-      SET status = ?, updated_at = ?
+      SET status = ?, updated_at = ?,
+        payload_json = $_firstAiSaveConfirmation
       WHERE client_mutation_id = ?
       ''',
-      [status, _instant(DateTime.now()), clientMutationId],
+      [status, now, status, now, clientMutationId],
     );
   }
 
@@ -6648,17 +6819,21 @@ class MonekoDatabase {
       expectedStatuses.length,
       '?',
     ).join(', ');
+    final now = _instant(DateTime.now());
     _db.execute(
       '''
       UPDATE local_mutation_outbox
-      SET status = ?, updated_at = ?
+      SET status = ?, updated_at = ?,
+        payload_json = $_firstAiSaveConfirmation
       WHERE client_mutation_id = ?
         AND payload_json = ?
         AND status IN ($statusPlaceholders)
       ''',
       [
         status,
-        _instant(DateTime.now()),
+        now,
+        status,
+        now,
         clientMutationId,
         expectedPayloadJson,
         ...expectedStatuses,

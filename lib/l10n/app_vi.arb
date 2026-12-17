@@ -4053,5 +4053,7 @@
   "transferRateAsOf": "Tỷ giá đề xuất tính đến ngày {date}",
   "spaceAccessSaveHeldMessage": "Chưa lưu: bạn không còn là thành viên của không gian này.",
   "spaceAccessSaveReviewMessage": "Bạn không còn là thành viên của không gian dự định lưu khoản chi này, nên khoản chi chưa được lưu vào đó. Bạn có thể lưu vào không gian cá nhân hoặc bỏ khoản chi này.",
-  "spaceAccessSaveToPersonal": "Lưu vào không gian cá nhân"
+  "spaceAccessSaveToPersonal": "Lưu vào không gian cá nhân",
+  "expenseActivityStillSaving": "Khoản chi này đang được lưu. Khoản chi sẽ tự động mở khi lưu xong.",
+  "expenseActivityCouldNotOpen": "Hiện chưa thể mở khoản chi này. Hãy kiểm tra kết nối Internet rồi thử lại."
 }

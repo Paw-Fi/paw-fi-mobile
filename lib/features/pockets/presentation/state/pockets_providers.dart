@@ -21,6 +21,7 @@ import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/auth/presentation/states/auth_session_renewed_provider.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
@@ -31,6 +32,7 @@ import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_p
 import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
+import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_cache_store.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 
@@ -580,6 +582,10 @@ void _invalidatePocketsCachesForUser(
 // Global cache invalidation hooks.
 // We keep this provider separate so it can listen once per ProviderContainer.
 final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
+  // Reads sent before a change are not shared with the reloads it triggers.
+  void invalidateSharedReads() =>
+      ref.read(pocketsMonthRequestGateProvider).invalidate();
+
   // Clear all caches when auth user changes (login/logout).
   ref.listen(authProvider, (previous, next) {
     if (previous == null) {
@@ -588,6 +594,9 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
     final prevId = previous.uid;
     final nextId = next.uid;
     if (prevId != nextId) {
+      ref.read(pocketsMonthRequestGateProvider)
+        ..invalidate()
+        ..resetBackoff();
       _pocketsMonthCache.clear();
       if (prevId.isNotEmpty) {
         unawaited(clearPocketsCachesForUser(ref, userId: prevId));
@@ -598,6 +607,16 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
     }
   });
 
+  // A read refused by an expired session (for example a resume resync that
+  // ran before the token refresh) is re-read once the session is renewed.
+  // Mounted months reload only when something was actually backing off.
+  ref.listen(authSessionRenewedSignalProvider, (previous, next) {
+    if (previous == null || previous == next) return;
+    if (ref.read(pocketsMonthRequestGateProvider).resetBackoff()) {
+      ref.read(pocketsRefreshSignalProvider.notifier).state++;
+    }
+  });
+
   // Invalidate caches when the active account scope changes (personal/portfolio/household)
   // or when household selection changes. Even though cache keys include these fields,
   // explicit invalidation keeps memory bounded and ensures we don't serve stale data
@@ -605,6 +624,7 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
   ref.listen(viewModeProvider, (previous, next) {
     if (previous == null) return;
     if (previous.mode != next.mode) {
+      invalidateSharedReads();
       final uid = ref.read(authProvider).uid;
       if (uid.isNotEmpty) {
         _invalidatePocketsCachesForUser(ref, uid);
@@ -619,6 +639,7 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
     final prevId = previous.householdId ?? previous.household?.id;
     final nextId = next.householdId ?? next.household?.id;
     if (prevId != nextId) {
+      invalidateSharedReads();
       final uid = ref.read(authProvider).uid;
       if (uid.isNotEmpty) {
         _invalidatePocketsCachesForUser(ref, uid);
@@ -632,6 +653,7 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
   ref.listen(transactionsFeedRefreshSignalProvider, (previous, next) {
     if (previous == null) return;
     if (previous != next) {
+      invalidateSharedReads();
       final uid = ref.read(authProvider).uid;
       if (uid.isNotEmpty) {
         _invalidatePocketsCachesForUser(ref, uid);
@@ -645,6 +667,7 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
   ref.listen(dashboardRefreshSignalProvider, (previous, next) {
     if (previous == null) return;
     if (previous != next) {
+      invalidateSharedReads();
       final uid = ref.read(authProvider).uid;
       if (uid.isNotEmpty) {
         _invalidatePocketsCachesForUser(ref, uid);
@@ -659,6 +682,7 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
   // rings) in sync with the optimistic persisted pocket snapshot.
   ref.listen(pocketsRefreshSignalProvider, (previous, next) {
     if (previous == null || previous == next) return;
+    invalidateSharedReads();
     final uid = ref.read(authProvider).uid;
     if (uid.isNotEmpty) {
       _invalidatePocketsCachesForUser(ref, uid);
@@ -3662,7 +3686,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       );
     }
     native._prepareFreshMutationReload();
-    await native._load(bypassCache: true);
+    await native._load(bypassCache: true, force: true);
     if (!native.mounted ||
         native.state.error != null ||
         native.state.serverRevision == null ||
@@ -3767,7 +3791,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         if (!retired) throw StateError('The saved Pocket plan was replaced.');
         if (!mounted) return;
         _prepareFreshMutationReload();
-        await _load(bypassCache: true);
+        await _load(bypassCache: true, force: true);
         ref.read(pocketsRefreshSignalProvider.notifier).state++;
         return;
       }
@@ -3828,7 +3852,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     }
     if (!mounted) return;
     _prepareFreshMutationReload();
-    await _load(bypassCache: reapply);
+    await _load(bypassCache: reapply, force: true);
     ref.read(pocketsRefreshSignalProvider.notifier).state++;
   }
 
@@ -4106,7 +4130,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   /// 3. Fallback to 'USD'
   ///
   /// No polling required - just use what's available.
-  Future<void> load({bool bypassCache = false}) async {
+  ///
+  /// [force] marks an explicit user action (retry, a user's own edit): it
+  /// reads the month even while automatic reads of it are backing off.
+  Future<void> load({bool bypassCache = false, bool force = false}) async {
     if (!mounted) return;
     // Avoid duplicate loads if already loading
     if (state.isLoading && _hasLoadedOnce) return;
@@ -4120,7 +4147,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     }
 
     try {
-      await _load(bypassCache: bypassCache);
+      await _load(bypassCache: bypassCache, force: force);
     } finally {
       if (mounted && _hasPendingSilentReload && !state.hasChanges) {
         unawaited(_drainPendingSilentReload());
@@ -4158,10 +4185,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       }
     }
 
-    await load(bypassCache: true);
+    await load(bypassCache: true, force: true);
   }
 
-  Future<void> _load({bool bypassCache = false}) async {
+  Future<void> _load({bool bypassCache = false, bool force = false}) async {
     final refreshRevision = _refreshRevision;
 
     if (!mounted || _stagedEnvelopeSnapshot != null) return;
@@ -4447,6 +4474,32 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         return;
       }
 
+      // A month whose last read failed is not re-read automatically until its
+      // backoff expires. A visible month stays as it is (local rows still
+      // apply); a month never loaded keeps its error, never an empty month.
+      final blockingError = force
+          ? null
+          : _blockingMonthReadError(
+              userId: authUser.uid,
+              scopeType: scopeType,
+              householdId: householdId,
+              periodMonth: periodMonth,
+              initialCurrency: initialCurrency,
+              allowCurrencyFallback: allowCurrencyFallback,
+            );
+      if (blockingError != null) {
+        if (state.hasDisplayData) {
+          state = state.copyWith(isLoading: false);
+          await _applyFastLocalPocketExpenseOverlay();
+        } else {
+          state = state.copyWith(
+            isLoading: false,
+            error: ErrorHandler.getUserFriendlyMessage(blockingError),
+          );
+        }
+        return;
+      }
+
       // No cache (or bypass requested), show loader.
 
       state = state.copyWith(isLoading: true, clearError: true);
@@ -4460,6 +4513,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         initialCurrency: initialCurrency,
         allowCurrencyFallback: allowCurrencyFallback,
         showLoadingIndicator: true,
+        force: force,
       );
       if (!mounted) return;
       if (_refreshRevision != refreshRevision) {
@@ -4491,6 +4545,72 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         error.message.toLowerCase().contains(functionName.toLowerCase());
   }
 
+  String _monthRequestKey({
+    required String userId,
+    required PocketsScopeType scopeType,
+    required String? householdId,
+    required String periodMonth,
+    required String currency,
+    required bool allowCurrencyFallback,
+  }) => pocketsMonthRequestKey(
+    userId: userId,
+    scope: scopeType.name,
+    householdId: householdId,
+    budgetMonth: _budgetMonthForPeriod(periodMonth),
+    currency: currency,
+    includeProjectedRecurring: params.includeUpcomingRecurring,
+    allowCurrencyFallback: allowCurrencyFallback,
+  );
+
+  /// The failure that keeps automatic reads of this month backing off, if
+  /// any of the reads it needs is still backing off.
+  Object? _blockingMonthReadError({
+    required String userId,
+    required PocketsScopeType scopeType,
+    required String? householdId,
+    required String periodMonth,
+    required String initialCurrency,
+    required bool allowCurrencyFallback,
+  }) {
+    final gate = ref.read(pocketsMonthRequestGateProvider);
+    final selectedCurrencies = params.normalizedSelectedCurrencies;
+    final reads = selectedCurrencies != null && selectedCurrencies.length > 1
+        ? [for (final currency in selectedCurrencies) (currency, false)]
+        : [(initialCurrency, allowCurrencyFallback)];
+    for (final (currency, allowFallback) in reads) {
+      final error = gate.blockingError(
+        _monthRequestKey(
+          userId: userId,
+          scopeType: scopeType,
+          householdId: householdId,
+          periodMonth: periodMonth,
+          currency: currency,
+          allowCurrencyFallback: allowFallback,
+        ),
+      );
+      if (error != null) return error;
+    }
+    return null;
+  }
+
+  /// Reads of the month the user is looking at (Home period or Pockets page)
+  /// start before neighbour preloads.
+  bool _isForegroundMonth(DateTime monthStart) {
+    bool isMonth(DateTime? date) =>
+        date != null &&
+        financialCycleStartForDate(
+              date,
+              startDay: params.normalizedFinancialMonthStartDay,
+            ) ==
+            monthStart;
+    if (isMonth(ref.read(pocketsForegroundMonthProvider))) return true;
+    final homeSelection = homePeriodSelectionProvider(
+      ref.read(authProvider).uid,
+    );
+    return ref.exists(homeSelection) &&
+        isMonth(ref.read(homeSelection).selectedDate);
+  }
+
   Future<Map<String, dynamic>> _fetchPocketsMonthPayload({
     required String userId,
     required PocketsScopeType scopeType,
@@ -4499,11 +4619,46 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required String selectedCurrency,
     required bool includeUpcomingRecurring,
     required bool allowCurrencyFallback,
+    required bool highPriority,
+    required bool force,
+  }) {
+    // Identical overlapping reads from any provider instance share one call.
+    return ref
+        .read(pocketsMonthRequestGateProvider)
+        .run(
+          pocketsMonthRequestKey(
+            userId: userId,
+            scope: scopeType.name,
+            householdId: householdId,
+            budgetMonth: _budgetMonthForPeriod(periodMonth),
+            currency: selectedCurrency,
+            includeProjectedRecurring: includeUpcomingRecurring,
+            allowCurrencyFallback: allowCurrencyFallback,
+          ),
+          () => _sendPocketsMonthRead(
+            userId: userId,
+            scopeType: scopeType,
+            householdId: householdId,
+            periodMonth: periodMonth,
+            selectedCurrency: selectedCurrency,
+            includeUpcomingRecurring: includeUpcomingRecurring,
+            allowCurrencyFallback: allowCurrencyFallback,
+          ),
+          highPriority: highPriority,
+          force: force,
+        );
+  }
+
+  Future<Map<String, dynamic>> _sendPocketsMonthRead({
+    required String userId,
+    required PocketsScopeType scopeType,
+    required String? householdId,
+    required String periodMonth,
+    required String selectedCurrency,
+    required bool includeUpcomingRecurring,
+    required bool allowCurrencyFallback,
   }) async {
-    final periodStart = DateTime.parse(periodMonth);
-    final budgetMonth = _formatDate(
-      DateTime(periodStart.year, periodStart.month, 1),
-    );
+    final budgetMonth = _budgetMonthForPeriod(periodMonth);
     try {
       final response = await supabase.rpc(
         'get_pockets_month_v4',
@@ -4583,12 +4738,14 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required String initialCurrency,
     required bool allowCurrencyFallback,
     required bool showLoadingIndicator,
+    bool force = false,
   }) async {
     final refreshRevision = _refreshRevision;
     final existingInFlight = _pocketsMonthCache.getInFlight(cacheKey);
     if (existingInFlight != null) {
       return existingInFlight;
     }
+    final highPriority = force || _isForegroundMonth(monthStart);
 
     Future<PocketsState> doFetch() async {
       final authUser = ref.read(authProvider);
@@ -4611,6 +4768,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                   selectedCurrency: currency,
                   includeUpcomingRecurring: cacheKey.includeUpcomingRecurring,
                   allowCurrencyFallback: false,
+                  highPriority: highPriority,
+                  force: force,
                 ),
               ),
             )
@@ -4623,6 +4782,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                 selectedCurrency: selectedCurrency,
                 includeUpcomingRecurring: cacheKey.includeUpcomingRecurring,
                 allowCurrencyFallback: allowCurrencyFallback,
+                highPriority: highPriority,
+                force: force,
               ),
             ];
       final payload = payloads.firstWhere(
@@ -5922,7 +6083,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           throw Exception('No pockets found for the previous month');
         }
         _prepareFreshMutationReload();
-        await _load(bypassCache: true);
+        await _load(bypassCache: true, force: true);
         ref.read(analyticsProvider.notifier).refresh(authUser.uid);
         ref.read(widgetSyncVersionProvider.notifier).state++;
         return copiedPocketIds;
@@ -6183,7 +6344,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       }
 
       _prepareFreshMutationReload();
-      await _load(bypassCache: true);
+      await _load(bypassCache: true, force: true);
 
       // Refresh analytics + widgets so other surfaces reflect the copied pockets.
       ref.read(analyticsProvider.notifier).refresh(authUser.uid);
@@ -6320,7 +6481,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     }
     try {
       _prepareFreshMutationReload();
-      await _load(bypassCache: true);
+      await _load(bypassCache: true, force: true);
       if (mounted && _latestPocketsMutationRevision == mutation.revision) {
         final userId = ref.read(authProvider).uid;
         if (userId.isNotEmpty) {
@@ -6527,7 +6688,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
 
       // Reload from backend to ensure consistency
       _prepareFreshMutationReload();
-      await _load(bypassCache: true);
+      await _load(bypassCache: true, force: true);
       if (!mounted || ref.read(authProvider).uid != authUser.uid) return;
 
       // Also refresh analytics so widgets and summaries reflect updated
@@ -6937,7 +7098,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
 
       // 4. Refresh
       _prepareFreshMutationReload();
-      await _load(bypassCache: true);
+      await _load(bypassCache: true, force: true);
       ref.read(analyticsProvider.notifier).refresh(authUser.uid);
       ref.read(widgetSyncVersionProvider.notifier).state++;
       await markQueuedPocketsSnapshotSynced(queuedMutation);
@@ -7732,7 +7893,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       _pendingCategoryAssignments.remove(mutationId);
       _prepareFreshMutationReload();
       if (!state.hasChanges) {
-        await _load(bypassCache: true);
+        await _load(bypassCache: true, force: true);
       }
 
       if (!mounted) return;
@@ -7784,7 +7945,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         state = state.copyWith(error: message);
         _prepareFreshMutationReload();
         if (!state.hasChanges) {
-          unawaited(_load(bypassCache: true));
+          unawaited(_load(bypassCache: true, force: true));
         }
       }
     }
@@ -8274,6 +8435,12 @@ bool _shouldKeepQueuedLocalMutation(Object error) {
 
 bool shouldKeepQueuedPocketsMutation(Object error) =>
     _shouldKeepQueuedLocalMutation(error);
+
+/// `p_budget_month` of a financial period: the first of its calendar month.
+String _budgetMonthForPeriod(String periodMonth) {
+  final periodStart = DateTime.parse(periodMonth);
+  return _formatDate(DateTime(periodStart.year, periodStart.month, 1));
+}
 
 String _formatDate(DateTime date) {
   final y = date.year.toString().padLeft(4, '0');

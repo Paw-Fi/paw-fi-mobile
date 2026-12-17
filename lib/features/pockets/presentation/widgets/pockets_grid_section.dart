@@ -398,7 +398,7 @@ class PocketsGridSection extends HookConsumerWidget {
         );
         final nativeProvider = pocketsProvider(nativeParams);
         final nativeNotifier = ref.read(nativeProvider.notifier);
-        await nativeNotifier.load();
+        await nativeNotifier.load(force: true);
         if (!context.mounted) return;
 
         final nativeState = ref.read(nativeProvider);
@@ -469,7 +469,7 @@ class PocketsGridSection extends HookConsumerWidget {
         );
         final nativeProvider = pocketsProvider(nativeParams);
         final nativeNotifier = ref.read(nativeProvider.notifier);
-        await nativeNotifier.load();
+        await nativeNotifier.load(force: true);
         final loadedNativeState = ref.read(nativeProvider);
         if (loadedNativeState.error != null &&
             !loadedNativeState.hasDisplayData) {

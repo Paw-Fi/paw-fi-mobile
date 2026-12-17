@@ -695,5 +695,39 @@
     "zh": "保存到个人空间",
     "zh_TW": "儲存至個人空間",
     "vi": "Lưu vào không gian cá nhân"
+  },
+  "expenseActivityStillSaving": {
+    "en": "This expense is still being saved. It'll open once it's ready.",
+    "de": "Diese Ausgabe wird noch gespeichert. Sie öffnet sich automatisch, sobald sie bereit ist.",
+    "es": "Este gasto aún se está guardando. Se abrirá en cuanto esté listo.",
+    "fr": "Cette dépense est en cours d'enregistrement. Elle s'ouvrira dès que tout sera prêt.",
+    "it": "Questa spesa è ancora in fase di salvataggio. Si aprirà appena sarà pronta.",
+    "ja": "この支出はまだ保存中です。保存が完了すると自動的に開きます。",
+    "ko": "아직 지출을 저장하고 있어요. 저장이 완료되면 자동으로 열려요.",
+    "nl": "Deze uitgave wordt nog opgeslagen. Zodra dit klaar is, wordt de uitgave automatisch geopend.",
+    "ur": "یہ خرچ ابھی محفوظ ہو رہا ہے۔ محفوظ ہوتے ہی یہ خود بخود کھل جائے گا۔",
+    "ru": "Расход ещё сохраняется. Он откроется автоматически, как только сохранение завершится.",
+    "th": "กำลังบันทึกรายจ่ายนี้ เมื่อบันทึกเสร็จแล้ว รายการจะเปิดขึ้นโดยอัตโนมัติ",
+    "uk": "Витрата ще зберігається. Вона відкриється автоматично після завершення збереження.",
+    "zh": "这笔支出正在保存，完成后会自动打开。",
+    "zh_TW": "這筆支出正在儲存，完成後會自動開啟。",
+    "vi": "Khoản chi này đang được lưu. Khoản chi sẽ tự động mở khi lưu xong."
+  },
+  "expenseActivityCouldNotOpen": {
+    "en": "We couldn't open this expense right now. Check your connection and try again.",
+    "de": "Diese Ausgabe konnte gerade nicht geöffnet werden. Prüfe deine Internetverbindung und versuche es erneut.",
+    "es": "No hemos podido abrir este gasto. Comprueba tu conexión a Internet y vuelve a intentarlo.",
+    "fr": "Nous n'avons pas pu ouvrir cette dépense pour le moment. Vérifiez votre connexion Internet et réessayez.",
+    "it": "Al momento non siamo riusciti ad aprire questa spesa. Controlla la tua connessione Internet e riprova.",
+    "ja": "現在、この支出を開けません。インターネット接続を確認して、もう一度お試しください。",
+    "ko": "지금은 이 지출을 열 수 없어요. 인터넷 연결을 확인한 후 다시 시도해 주세요.",
+    "nl": "We konden deze uitgave niet openen. Controleer je internetverbinding en probeer het opnieuw.",
+    "ur": "فی الحال یہ خرچ نہیں کھل سکا۔ اپنا انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
+    "ru": "Не удалось открыть этот расход. Проверьте подключение к интернету и попробуйте ещё раз.",
+    "th": "ขณะนี้ยังเปิดรายจ่ายนี้ไม่ได้ ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง",
+    "uk": "Не вдалося відкрити цю витрату. Перевірте підключення до інтернету й спробуйте ще раз.",
+    "zh": "暂时无法打开这笔支出，请检查网络连接后重试。",
+    "zh_TW": "暫時無法開啟這筆支出，請確認網路連線後再試一次。",
+    "vi": "Hiện chưa thể mở khoản chi này. Hãy kiểm tra kết nối Internet rồi thử lại."
   }
 }

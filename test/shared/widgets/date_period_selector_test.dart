@@ -350,4 +350,34 @@ void main() {
     expect(visiblePeriods, hasLength(7));
     expect(visiblePeriods, contains(DateTime(2026, 7, 1)));
   });
+
+  testWidgets('a month with unknown progress shows no percentage, never 0%',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DatePeriodSelector(
+            mode: HomePeriodMode.monthly,
+            selectedDate: DateTime(2026, 7, 1),
+            now: DateTime(2026, 7, 26),
+            financialMonthStartDay: 1,
+            statusForPeriod: (_) => const DatePeriodRingStatus(
+              progress: 0,
+              color: Colors.grey,
+              isUnknown: true,
+            ),
+            onDateSelected: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('0%'), findsNothing);
+    expect(find.text('–'), findsWidgets);
+    final indicator = tester.widget<CircularProgressIndicator>(
+      find.byType(CircularProgressIndicator).first,
+    );
+    expect(indicator.value, 0);
+  });
 }

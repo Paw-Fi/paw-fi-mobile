@@ -26,7 +26,7 @@ class _TestAuth extends Auth {
 class _SaveOnlyPockets extends PocketsNotifier {
   _SaveOnlyPockets(super.ref, super.params);
   @override
-  Future<void> load({bool bypassCache = false}) async {}
+  Future<void> load({bool bypassCache = false, bool force = false}) async {}
   Future<void> loadAfterDisposal() => super.load();
   Future<void> reloadFromSource() => super.load(bypassCache: true);
 

@@ -488,7 +488,9 @@ final monthlyIntroInsightsProvider =
   return evaluateMonthlyIntroInsights(
     currentMonth: currentMonth,
     currency: params.currency,
-    previousPocketsState: previousPocketsState,
+    // A previous month that could not be read is unknown, not zero spending.
+    previousPocketsState:
+        previousPocketsState.hasDisplayData ? previousPocketsState : null,
     recurringExpenses: recurringExpenses.valueOrNull ?? const [],
     monthsUsingMoneko: monthsUsingMoneko,
     twoMonthsAgoSpend: twoMonthsAgoSpend,

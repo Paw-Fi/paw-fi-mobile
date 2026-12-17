@@ -98,6 +98,8 @@ class _HomePeriodSelectorState extends ConsumerState<HomePeriodSelector> {
           )
         : visiblePeriods;
     final statusByPeriod = <DateTime, DatePeriodRingStatus>{};
+    final unknownStatus =
+        homeBudgetRingUnknownStatus(Theme.of(context).colorScheme);
 
     if (state.mode == HomePeriodMode.monthly) {
       for (final period in periodsToLoad) {
@@ -128,10 +130,10 @@ class _HomePeriodSelectorState extends ConsumerState<HomePeriodSelector> {
           includeUpcomingRecurring: includeRecurring,
           isBootstrapCurrency: isBootstrapCurrency,
         )));
-        final ratio = pockets.totalBudget <= 0
-            ? 0.0
-            : pockets.totalSpent / pockets.totalBudget;
-        statusByPeriod[period] = _statusForProgress(context, ratio);
+        statusByPeriod[period] = homeBudgetRingStatusForPockets(
+          Theme.of(context).colorScheme,
+          pockets,
+        );
       }
     }
 
@@ -143,8 +145,7 @@ class _HomePeriodSelectorState extends ConsumerState<HomePeriodSelector> {
         now: now,
         financialMonthStartDay: financialStartDay,
         statusForPeriod: state.mode == HomePeriodMode.monthly
-            ? (period) =>
-                statusByPeriod[period] ?? _statusForProgress(context, 0)
+            ? (period) => statusByPeriod[period] ?? unknownStatus
             : null,
         minimumAvailableDate:
             previewMode.isActive ? previewFirstCycle : accountCreatedAt,
@@ -214,6 +215,30 @@ DatePeriodRingStatus homeBudgetRingStatus(ColorScheme colors, double value) {
     progress: progress,
     color: budgetCompanionReactionForProgress(value).accent(colors),
     percentage: (progress * 100).round(),
+  );
+}
+
+/// Ring of one month. A month without a trustworthy read (loading or failed)
+/// is unknown, never 0 %; a month read before keeps its ratio while it
+/// refreshes.
+DatePeriodRingStatus homeBudgetRingStatusForPockets(
+  ColorScheme colors,
+  PocketsState pockets,
+) {
+  if (!pockets.hasDisplayData) return homeBudgetRingUnknownStatus(colors);
+  final ratio = pockets.totalBudget <= 0
+      ? 0.0
+      : pockets.totalSpent / pockets.totalBudget;
+  return homeBudgetRingStatus(colors, ratio);
+}
+
+/// A month whose budget progress is not known: a neutral empty ring without a
+/// percentage, in the same space as a known ring.
+DatePeriodRingStatus homeBudgetRingUnknownStatus(ColorScheme colors) {
+  return DatePeriodRingStatus(
+    progress: 0,
+    color: colors.outline.withValues(alpha: 0.48),
+    isUnknown: true,
   );
 }
 

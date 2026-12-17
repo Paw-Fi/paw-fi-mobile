@@ -55,6 +55,24 @@ String _buildAnchorDateYmd(DateTime startDate) {
   );
 }
 
+/// `anchor_date` for an edit of an existing recurring template. The anchor
+/// moves only when the user moves the start date (the row `date` the editor
+/// shows); then anchor_date = date = the new start. Any other edit keeps the
+/// stored anchor, which may legitimately differ from `date`: the server's
+/// series guard treats an anchor change of a series with history as a
+/// schedule change and refuses it.
+@visibleForTesting
+String recurringEditAnchorDateYmd({
+  required RecurringTransaction? original,
+  required DateTime startDate,
+}) {
+  final startYmd = _buildAnchorDateYmd(startDate);
+  final storedAnchor = original?.recurrenceRule?.anchorDate;
+  if (original == null || storedAnchor == null) return startYmd;
+  if (formatDateOnlyYmd(original.date) != startYmd) return startYmd;
+  return formatDateOnlyYmd(storedAnchor);
+}
+
 String _buildClientCreatedAtIso(Ref ref) {
   return DateTime.now().toUtc().toIso8601String();
 }
@@ -3648,7 +3666,10 @@ class RecurringTransactionSaveNotifier
       // Keep the row's `date` aligned with the user-selected schedule day.
       // This value is date-only and is used across the UI for calendar semantics.
       final formattedAccountingDate = dateFormatter.format(startDate);
-      final anchorDateYmd = _buildAnchorDateYmd(startDate);
+      final anchorDateYmd = recurringEditAnchorDateYmd(
+        original: originalExpense,
+        startDate: startDate,
+      );
       final endDateYmd = _buildEndDateYmd(endDate);
 
       // Server-owned keys (stopped_at, has_dated_terms, replaces_series_id)
@@ -4074,7 +4095,10 @@ class RecurringTransactionSaveNotifier
       final dateFormatter = DateFormat('yyyy-MM-dd');
       // Keep the row's `date` aligned with the user-selected schedule day.
       final formattedAccountingDate = dateFormatter.format(startDate);
-      final anchorDateYmd = _buildAnchorDateYmd(startDate);
+      final anchorDateYmd = recurringEditAnchorDateYmd(
+        original: originalIncome,
+        startDate: startDate,
+      );
       final endDateYmd = _buildEndDateYmd(endDate);
 
       // Server-owned keys (stopped_at, has_dated_terms, replaces_series_id)

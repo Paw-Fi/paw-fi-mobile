@@ -167,7 +167,7 @@ void _retryBudgetCompanion(
         .refresh(request.query.userId);
   }
   if (request.mode != HomePeriodMode.daily && !data.summary.hasValue) {
-    ref.read(pocketsProvider(request.pocketsScope).notifier).load();
+    ref.read(pocketsProvider(request.pocketsScope).notifier).load(force: true);
   }
 }
 

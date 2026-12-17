@@ -24,7 +24,7 @@ class _TestPockets extends PocketsNotifier {
   }
 
   @override
-  Future<void> load({bool bypassCache = false}) async {}
+  Future<void> load({bool bypassCache = false, bool force = false}) async {}
 
   void replacePockets(List<PocketEnvelope> pockets) {
     state = state.copyWith(editing: pockets, saved: pockets);
