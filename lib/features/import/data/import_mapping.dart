@@ -138,8 +138,7 @@ MappingResult autoMapFieldsWithConfidence(
     final samplesToTest =
         sampleRows.length > 10 ? sampleRows.sublist(0, 10) : sampleRows;
     for (final row in samplesToTest) {
-      final parsed = parseRow(row, testMapping);
-      if (parsed.isValid) valid++;
+      if (_confirmsMapping(row, testMapping)) valid++;
     }
     sampleValidRate =
         samplesToTest.isEmpty ? null : valid / samplesToTest.length;
@@ -520,6 +519,34 @@ bool _looksLikeDate(String value) {
   // ISO date at start: "2024-01-15T..."
   if (RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch(value)) return true;
   return false;
+}
+
+/// Whether a sample row shows that [mapping] found the right columns: it can be
+/// read, or its only fault is an amount beside text that is not read here
+/// ("12.00 DR"). That row needs review, its columns do not.
+bool _confirmsMapping(List<String> row, ImportMapping mapping) {
+  final parsed = parseRow(row, mapping);
+  if (parsed.isValid) return true;
+  if (parsed.amountCents != null ||
+      parsed.errors.any((error) => error != 'invalid_amount')) {
+    return false;
+  }
+  String cell(ImportField field) {
+    final column = mapping.fieldToColumnIndex[field];
+    return column == null || column >= row.length ? '' : row[column].trim();
+  }
+
+  // The cells the amount is read from (parseRow).
+  final amount = mapping.hasSplitDebitCredit ? '' : cell(ImportField.amount);
+  final cells = [
+    if (amount.isNotEmpty)
+      amount
+    else ...[
+      cell(ImportField.debit),
+      cell(ImportField.credit),
+    ],
+  ].where((value) => value.isNotEmpty);
+  return cells.isNotEmpty && cells.every(_looksLikeAmount);
 }
 
 /// Quick heuristic: does this string look like a monetary amount?

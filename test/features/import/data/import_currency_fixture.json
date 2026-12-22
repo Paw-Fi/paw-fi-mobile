@@ -1423,6 +1423,450 @@
         "type": "expense",
         "currencyReview": false
       }
+    },
+    {
+      "note": "the currency column wins over another currency in the amount",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-€12.00", "USD"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "trailing minus",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00-"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "trailing minus after a decimal comma",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12,00-"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "trailing typographic minus",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.50−"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1250,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "trailing minus before the currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00- EUR"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "trailing minus after a space",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00 -"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "trailing plus",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00+"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "income",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "leading and trailing minus",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00-"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "minus inside parentheses",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "(-12.00)"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "apostrophe grouping",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "1'234.50"],
+      "importCurrency": "CHF",
+      "expect": {
+        "currency": "CHF",
+        "amountCents": 123450,
+        "type": "income",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "typographic apostrophe grouping",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "1’234.50"],
+      "importCurrency": "CHF",
+      "expect": {
+        "currency": "CHF",
+        "amountCents": 123450,
+        "type": "income",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "apostrophe grouping with a decimal comma",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1'234,50"],
+      "importCurrency": "CHF",
+      "expect": {
+        "currency": "CHF",
+        "amountCents": 123450,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "repeated apostrophe grouping",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12'345'678.90"],
+      "importCurrency": "CHF",
+      "expect": {
+        "currency": "CHF",
+        "amountCents": 1234567890,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "apostrophe grouping with a trailing minus",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "1'234.50-"],
+      "importCurrency": "CHF",
+      "expect": {
+        "currency": "CHF",
+        "amountCents": 123450,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "space grouping with a decimal comma",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1 234,56"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 123456,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "space grouping with a decimal point",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1 234.56"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 123456,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "space grouping without decimals",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1 234 567"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 123456700,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "point grouping with a decimal comma",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1.234.567,89"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 123456789,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "comma grouping with a decimal point",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1,234,567.89"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 123456789,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "comma grouping without decimals",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1,234,567"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 123456700,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Indian grouping",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12,34,567.89"],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "INR",
+        "amountCents": 123456789,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Indian grouping without decimals",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12,34,567"],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "INR",
+        "amountCents": 123456700,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "decimal comma",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12,50"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1250,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "one decimal",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12,5"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1250,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a lone point before three digits groups thousands",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1.234"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 123400,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a lone comma before three digits groups thousands",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1,234"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 123400,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a lone point groups thousands in a currency without decimals",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-100.000 ₫"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "VND",
+        "amountCents": 10000000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a lone point follows the row's currency, not the import's",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1.234 USD"],
+      "importCurrency": "JOD",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 123400,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a lone point is a decimal in a three-decimal currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1.234 JOD"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "JOD",
+        "amountCents": 123,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a lone point after a zero is a decimal",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-0.250"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 25,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a third decimal is rounded",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1,234.567"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 123457,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Arabic decimal separator before three digits",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-١٫٢٣٤"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 123,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Arabic thousands separator",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-١٬٢٣٤"],
+      "importCurrency": "JOD",
+      "expect": {
+        "currency": "JOD",
+        "amountCents": 123400,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a dash in the debit column is an empty cell",
+      "headers": ["Date", "Description", "Debit", "Credit"],
+      "row": ["2026-12-16", "Synthetic shop", "-", "12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "income",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a dash in the credit column is an empty cell",
+      "headers": ["Date", "Description", "Debit", "Credit"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00", "—"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "trailing minus in the debit column",
+      "headers": ["Date", "Description", "Debit", "Credit"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00-", ""],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a dash alone is no amount",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "expense",
+        "currencyReview": false
+      }
     }
   ]
 }
