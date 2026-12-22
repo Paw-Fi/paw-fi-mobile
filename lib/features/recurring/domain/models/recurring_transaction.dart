@@ -354,6 +354,7 @@ class RecurringTransaction {
     bool? analyticsCountsTowardIncome,
     DateTime? serverNextOccurrenceDate,
     DateTime? serverLatestActionableOccurrenceDate,
+    bool? hasHistory,
     bool clearServerNextOccurrenceDate = false,
     bool clearAccountId = false,
     bool clearServerLatestActionableOccurrenceDate = false,
@@ -395,7 +396,7 @@ class RecurringTransaction {
       serverNextOccurrenceDate: clearServerNextOccurrenceDate
           ? null
           : serverNextOccurrenceDate ?? this.serverNextOccurrenceDate,
-      hasHistory: hasHistory,
+      hasHistory: hasHistory ?? this.hasHistory,
       scheduledElapsed: scheduledElapsed,
       serverLatestActionableOccurrenceDate:
           clearServerLatestActionableOccurrenceDate

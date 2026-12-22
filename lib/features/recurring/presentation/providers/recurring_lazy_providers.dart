@@ -249,8 +249,16 @@ class RecurringSeriesOptimisticNotifier
           scope.normalizedCurrencies.contains(
             transaction.currency.trim().toUpperCase(),
           )) {
+        // A series edit is built without the server's history flag. History
+        // is never removed by an edit, so a known one is kept: otherwise the
+        // pending edit offers Delete, which the server refuses.
+        final overlay =
+            transaction.hasHistory == null &&
+                previous?.transaction.hasHistory == true
+            ? transaction.copyWith(hasHistory: true)
+            : transaction;
         byId[transaction.id] = RecurringSeriesSummary(
-          transaction: transaction,
+          transaction: overlay,
           nextOccurrenceDate: transaction.serverNextOccurrenceDate ??
               previous?.nextOccurrenceDate ??
               transaction.getNextOccurrence(DateTime.now()),
@@ -517,6 +525,24 @@ final recurringReadRemoteDataSourceProvider =
     ref.watch(supabaseClientProvider),
   );
 });
+
+/// After a RECURRING_HAS_HISTORY refusal, marks the series established in the
+/// cached reads so the list and sheet offer Stop instead of Delete at once.
+/// Call before publishing the recurring refresh signal. A failure only defers
+/// the mark to the next fetch.
+Future<void> rememberRecurringSeriesHistory(
+  Ref ref, {
+  required String userId,
+  required Set<String> recurringIds,
+}) async {
+  try {
+    final repository = await ref.read(recurringReadRepositoryProvider.future);
+    await repository.markSeriesHasHistory(
+      userId: userId,
+      recurringIds: recurringIds,
+    );
+  } catch (_) {}
+}
 
 final recurringReadRepositoryProvider =
     FutureProvider<RecurringReadRepository>((ref) async {

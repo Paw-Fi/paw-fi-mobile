@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -233,6 +234,133 @@ void main() {
     expect(cached?.items.single.transaction.description, 'Local edit');
   });
 
+  test('queued recurring update keeps the history of the stored series',
+      () async {
+    remote.responses['recurring-read:listSeries'] = {
+      'success': true,
+      'data': {
+        'items': [
+          {..._seriesSummaryJson, 'has_history': true},
+        ],
+        'has_more': false,
+        'next_cursor': null,
+      },
+    };
+    const scope = RecurringReadScope(
+      userId: _userId,
+      householdId: null,
+      currencies: ['USD'],
+    );
+    await repository.fetchSeriesPage(scope: scope);
+    await database.writeOptimisticTransactionUpdate(
+      originalEntry: _recurringEntry('Music'),
+      updatedEntry: _recurringEntry('Local edit'),
+      clientMutationId: 'update-recurring-history',
+      payload: const {'functionName': 'update-expense'},
+    );
+
+    final cached = await repository.readCachedSeriesPage(scope: scope);
+
+    // A pending edit must not offer Delete for an established series.
+    expect(cached?.items.single.transaction.description, 'Local edit');
+    expect(cached?.items.single.transaction.hasHistory, isTrue);
+  });
+
+  group('a history refusal never replaces a newer cached page', () {
+    const scope = RecurringReadScope(
+      userId: _userId,
+      householdId: null,
+      currencies: ['USD'],
+    );
+    const otherId = '55555555-5555-4555-8555-555555555555';
+    final older = {
+      'items': [
+        {..._seriesSummaryJson, 'has_history': false},
+      ],
+      'has_more': false,
+      'next_cursor': null,
+    };
+    final newer = {
+      'items': [
+        {..._seriesSummaryJson, 'has_history': false},
+        {..._seriesSummaryJson, 'id': otherId},
+      ],
+      'has_more': false,
+      'next_cursor': null,
+    };
+    List<Object?> ids(RecurringSeriesPage? page) => [
+      for (final item in page!.items) item.transaction.id,
+    ];
+
+    test('a page written after the mark read it is kept', () async {
+      remote.responses['recurring-read:listSeries'] = {
+        'success': true,
+        'data': older,
+      };
+      await repository.fetchSeriesPage(scope: scope);
+      var wroteNewer = false;
+      await database.rewriteJsonCacheByPrefix(
+        namespace: 'recurring_series_page_v1',
+        cacheKeyPrefix: '$_userId|',
+        rewrite: (page) {
+          // Another writer stores a newer page between read and write.
+          wroteNewer = true;
+          unawaited(
+            database.upsertJsonCache(
+              namespace: 'recurring_series_page_v1',
+              cacheKey: '$_userId|personal|USD|first|50',
+              payload: newer,
+            ),
+          );
+          return {...page, 'items': const []};
+        },
+      );
+
+      expect(wroteNewer, isTrue);
+      expect(ids(await repository.readCachedSeriesPage(scope: scope)), [
+        _seriesId,
+        otherId,
+      ]);
+    });
+
+    for (final markFirst in [true, false]) {
+      test('a fetch and a mark running together '
+          '(${markFirst ? 'mark' : 'fetch'} first)', () async {
+        remote.responses['recurring-read:listSeries'] = {
+          'success': true,
+          'data': older,
+        };
+        await repository.fetchSeriesPage(scope: scope);
+        remote.responses['recurring-read:listSeries'] = {
+          'success': true,
+          'data': newer,
+        };
+        final gate = remote.gate = Completer<void>();
+        final fetch = repository.fetchSeriesPage(scope: scope);
+        Future<void>? mark;
+        if (markFirst) {
+          mark = repository.markSeriesHasHistory(
+            userId: _userId,
+            recurringIds: {_seriesId},
+          );
+        }
+        gate.complete();
+        await fetch;
+        mark ??= repository.markSeriesHasHistory(
+          userId: _userId,
+          recurringIds: {_seriesId},
+        );
+        await mark;
+
+        final cached = await repository.readCachedSeriesPage(scope: scope);
+        expect(ids(cached), [_seriesId, otherId]);
+        if (!markFirst) {
+          expect(cached!.items.first.transaction.hasHistory, isTrue);
+        }
+      });
+    }
+  });
+
   test('queued recurring update retains due time in its cached overlay',
       () async {
     remote.responses['recurring-read:listSeries'] = {
@@ -318,6 +446,9 @@ class _FakeRecurringReadRemoteDataSource
   final Map<String, dynamic> responses = {};
   final List<String> calls = [];
 
+  /// When set, replies wait for it (a read in flight).
+  Completer<void>? gate;
+
   @override
   Future<dynamic> invoke(
     String functionName, {
@@ -326,6 +457,7 @@ class _FakeRecurringReadRemoteDataSource
     final operation = body['operation']?.toString() ?? 'none';
     final key = '$functionName:$operation';
     calls.add(key);
+    await gate?.future;
     return responses[key];
   }
 }

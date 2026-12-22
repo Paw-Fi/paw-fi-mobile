@@ -12,6 +12,7 @@ import 'package:moneko/features/home/presentation/state/category_preferences_pro
     show categoryLearningErrorFeature;
 import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
+import 'package:moneko/features/recurring/presentation/recurring_space_l10n.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
 const transactionEditErrorFeature = 'transaction_edit';
@@ -114,6 +115,10 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         return;
       }
       final message = switch (next.feature) {
+        _ when next.code == recurringHasHistoryCode =>
+          l10n.recurringHasHistoryCannotDelete,
+        _ when next.code == recurringSpaceRoleRequiredCode =>
+          l10n.recurringSpaceManageRestricted,
         _ when ErrorHandler.transactionWriteRefusalMessage(next.code) != null =>
           ErrorHandler.transactionWriteRefusalMessage(next.code)!,
         'recurring' => l10n.failedToSaveRecurringTransaction,

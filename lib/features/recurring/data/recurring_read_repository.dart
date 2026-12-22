@@ -283,6 +283,43 @@ class RecurringReadRepository {
     return RecurringOccurrenceDetail.fromJson(data);
   }
 
+  /// The server refused to delete one of [recurringIds] because the series
+  /// has due or recorded occurrences (RECURRING_HAS_HISTORY). Its cached list
+  /// rows and detail are marked established, so the next read already hides
+  /// Delete and offers Stop. History is never removed, so the mark cannot go
+  /// stale; the cache keeps its age and the next fetch replaces it.
+  Future<void> markSeriesHasHistory({
+    required String userId,
+    required Set<String> recurringIds,
+  }) async {
+    if (recurringIds.isEmpty) return;
+    bool isUnmarked(Object? item) =>
+        item is Map &&
+        recurringIds.contains(item['id']) &&
+        item['has_history'] != true;
+    await _database.rewriteJsonCacheByPrefix(
+      namespace: _seriesPageNamespace,
+      cacheKeyPrefix: '$userId|',
+      rewrite: (page) {
+        final items = page['items'];
+        if (items is! List || !items.any(isUnmarked)) return null;
+        return {
+          ...page,
+          'items': [
+            for (final item in items)
+              isUnmarked(item) ? {...item as Map, 'has_history': true} : item,
+          ],
+        };
+      },
+    );
+    await _database.rewriteJsonCacheByPrefix(
+      namespace: _seriesDetailNamespace,
+      cacheKeyPrefix: '$userId|',
+      rewrite: (detail) =>
+          isUnmarked(detail) ? {...detail, 'has_history': true} : null,
+    );
+  }
+
   Future<void> invalidateScope(RecurringReadScope scope) async {
     final scopeKey = _scopeKey(scope);
     await _database.deleteJsonCacheByPrefix(
@@ -336,8 +373,13 @@ class RecurringReadRepository {
           overlay.deletedIds.contains(entry.id)) {
         continue;
       }
-      final transaction = _recurringTransactionFromEntry(entry);
       final previous = byId[entry.id];
+      // A pending local edit does not carry the server's history flag, and
+      // an edit never removes history: keep a known one.
+      final transaction = _recurringTransactionFromEntry(
+        entry,
+        hasHistory: previous?.transaction.hasHistory == true ? true : null,
+      );
       final sameRule = mapEquals(
         previous?.transaction.recurrenceRule?.toJson(),
         transaction.recurrenceRule?.toJson(),
@@ -369,7 +411,10 @@ class RecurringReadRepository {
     );
   }
 
-  RecurringTransaction _recurringTransactionFromEntry(ExpenseEntry entry) {
+  RecurringTransaction _recurringTransactionFromEntry(
+    ExpenseEntry entry, {
+    bool? hasHistory,
+  }) {
     final rawRule = entry.recurrenceRuleJson;
     return RecurringTransaction(
       id: entry.id,
@@ -399,6 +444,7 @@ class RecurringReadRepository {
       analyticsIsFinal: entry.analyticsIsFinal,
       analyticsSpendingMultiplier: entry.analyticsSpendingMultiplier,
       analyticsCountsTowardIncome: entry.analyticsCountsTowardIncome,
+      hasHistory: hasHistory,
     );
   }
 

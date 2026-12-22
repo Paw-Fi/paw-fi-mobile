@@ -35,6 +35,7 @@ import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
 import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
+import 'package:moneko/features/recurring/presentation/recurring_space_l10n.dart';
 
 class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
   _TestRecurringSaveNotifier(Ref ref) : super(ref);
@@ -362,13 +363,17 @@ class _FakeHouseholdRepository implements HouseholdRepository {
   Stream<List<SharedBudget>>? watchHouseholdBudgets(String householdId) => null;
 }
 
-HouseholdMember _member(String userId, String name) {
+HouseholdMember _member(
+  String userId,
+  String name, {
+  HouseholdRole role = HouseholdRole.member,
+}) {
   final now = DateTime(2025, 1, 1);
   return HouseholdMember(
     id: 'm_$userId',
     householdId: 'h1',
     userId: userId,
-    role: HouseholdRole.member,
+    role: role,
     joinedAt: now,
     createdAt: now,
     updatedAt: now,
@@ -1660,6 +1665,101 @@ void main() {
     expect(recurringNotifier!.skipCalled, isFalse);
     await tester.pump(const Duration(seconds: 6));
   });
+
+  // Owner decision 2026-12-22: only its creator, the Space owner or a Space
+  // admin saves, stops, replaces or deletes another member's series.
+  for (final role in [HouseholdRole.member, HouseholdRole.admin]) {
+    final allowed = role == HouseholdRole.admin;
+    testWidgets(
+      "another member's series is ${allowed ? 'managed by an admin' : 'read-only for a member'}",
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final prefs = await SharedPreferences.getInstance();
+        final householdRepository = _FakeHouseholdRepository(
+          members: [
+            _member('user_1', 'Me', role: role),
+            _member('user_2', 'Other'),
+          ],
+          splits: const [],
+        );
+        final transaction = _recurringExpense(
+          id: 'exp_other',
+          householdId: 'h1',
+        ).copyWith(userId: 'user_2');
+
+        final container = ProviderContainer(
+          overrides: [
+            authProvider.overrideWith(() => _MockAuth()),
+            ..._defaultWalletOverrides(),
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            householdRepositoryProvider.overrideWithValue(householdRepository),
+            householdMembersProvider('h1').overrideWith(
+              (ref) =>
+                  HouseholdMembersNotifier(householdRepository, 'h1')
+                    ..state = AsyncValue.data(householdRepository.members),
+            ),
+            recurringTransactionsProvider('h1').overrideWith(
+              (ref) =>
+                  _TestRecurringTransactionsNotifier(ref, 'h1', transaction),
+            ),
+            householdScopeProvider.overrideWith((ref) {
+              final viewMode = ref.watch(viewModeProvider).mode;
+              final selected = ref.watch(selectedHouseholdProvider);
+              return HouseholdScope(
+                viewMode: viewMode,
+                selected: selected,
+                portfolioHouseholdIds: const {},
+              );
+            }),
+            selectedHouseholdProvider.overrideWith(
+              (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
+            ),
+            viewModeProvider.overrideWith(
+              (ref) => ViewModeNotifier()..setMode(ViewMode.personal),
+            ),
+            homeFilterProvider.overrideWith(
+              (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: AddRecurringSheet(
+                  type: 'expense',
+                  existingTransaction: transaction,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final context = tester.element(find.byType(AddRecurringSheet));
+        final l10n = AppLocalizations.of(context)!;
+        final matcher = allowed ? findsOneWidget : findsNothing;
+        expect(find.byType(MonekoSheetConfirmButton), matcher);
+        expect(find.byKey(const ValueKey('recurring-stop-schedule')), matcher);
+        expect(find.text(l10n.deleteRecurringTransaction), matcher);
+        // A member is told why the series is read-only.
+        expect(
+          find.text(l10n.recurringSpaceManageRestricted),
+          allowed ? findsNothing : findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 6));
+      },
+    );
+  }
 
   testWidgets('Delete dialog cancellation leaves the series unchanged', (
     tester,

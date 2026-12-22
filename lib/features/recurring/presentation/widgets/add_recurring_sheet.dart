@@ -14,6 +14,7 @@ import 'package:moneko/features/recurring/domain/recurring_classification.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/pending_reminder_history_provider.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
@@ -35,6 +36,8 @@ import 'package:moneko/features/wallets/presentation/providers/wallet_providers.
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
+import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
+import 'package:moneko/features/recurring/presentation/recurring_space_l10n.dart';
 import 'package:moneko/features/households/presentation/utils/household_split_update_intent.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
@@ -878,8 +881,21 @@ class AddRecurringSheet extends HookConsumerWidget {
     final lifecyclePending =
         existingTransaction != null &&
         lifecycleState?.valueOrNull?.contains(existingTransaction!.id) == true;
+    // Another member's Space series is read-only unless the user is its
+    // creator, the Space owner or an admin: no save, stop, replacement or
+    // delete. Unknown while the role loads: the server decides.
+    final managementRefused =
+        existingTransaction != null &&
+        ref.watch(
+              canManageSpaceTransactionProvider((
+                householdId: existingTransaction!.householdId,
+                transactionUserId: existingTransaction!.userId,
+              )),
+            ) ==
+            false;
     final canManageSchedule =
         existingTransaction != null &&
+        !managementRefused &&
         !isStopped &&
         existingTransaction!.bankAccountId == null &&
         !existingTransaction!.providerRecurring;
@@ -1042,7 +1058,7 @@ class AddRecurringSheet extends HookConsumerWidget {
     }
 
     Future<void> handleSave() async {
-      if (lifecyclePending) return;
+      if (lifecyclePending || managementRefused) return;
       final occurrenceCount = useCount.value
           ? int.tryParse(countController.text.trim())
           : null;
@@ -1815,8 +1831,12 @@ class AddRecurringSheet extends HookConsumerWidget {
           return;
         }
 
-        final message =
-            (result.error != null && result.error!.trim().isNotEmpty)
+        final spaceRefusal = recurringSpaceRefusalMessage(l10n, result.code);
+        final message = result.code == recurringHasHistoryCode
+            ? l10n.recurringHasHistoryCannotDelete
+            : spaceRefusal != null
+            ? spaceRefusal
+            : (result.error != null && result.error!.trim().isNotEmpty)
             ? result.error!
             : l10n.failedToDeleteRecurringTransaction;
         AppToast.error(toastContext, message);
@@ -2097,7 +2117,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                     onClose: isLoading.value
                         ? null
                         : () => Navigator.of(context).pop(),
-                    onConfirm: handleSave,
+                    onConfirm: managementRefused ? null : handleSave,
                     isConfirmLoading: isLoading.value,
                   ),
                   SliverToBoxAdapter(
@@ -2927,6 +2947,28 @@ class AddRecurringSheet extends HookConsumerWidget {
                                     )
                                   : const SizedBox.shrink(),
                             ),
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeInOut,
+                              child: managementRefused
+                                  ? Padding(
+                                      key: const ValueKey(
+                                        'recurring-space-manage-restricted',
+                                      ),
+                                      padding: const EdgeInsets.only(
+                                        bottom: 12,
+                                      ),
+                                      child: Text(
+                                        context
+                                            .l10n
+                                            .recurringSpaceManageRestricted,
+                                        style: TextStyle(
+                                          color: colorScheme.mutedForeground,
+                                        ),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
                             if (scheduleLocked && canManageSchedule) ...[
                               Text(
                                 context.l10n.recurringScheduleLockedHint,
@@ -2961,7 +3003,8 @@ class AddRecurringSheet extends HookConsumerWidget {
                                     : handleStop,
                                 child: Text(context.l10n.recurringStopSchedule),
                               ),
-                            if (existingTransaction!.hasHistory != true) ...[
+                            if (existingTransaction!.hasHistory != true &&
+                                !managementRefused) ...[
                               const SizedBox(height: 12),
                               DestructiveAdaptiveButton(
                                 onPressed: lifecyclePending || isLoading.value

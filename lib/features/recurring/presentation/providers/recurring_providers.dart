@@ -10,6 +10,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
@@ -264,12 +265,15 @@ class DeleteRecurringResult {
   final bool success;
   final String? error;
 
-  const DeleteRecurringResult._({required this.success, this.error});
+  /// The server's refusal code, such as [recurringHasHistoryCode].
+  final String? code;
+
+  const DeleteRecurringResult._({required this.success, this.error, this.code});
 
   const DeleteRecurringResult.success() : this._(success: true);
 
-  const DeleteRecurringResult.failure([String? error])
-    : this._(success: false, error: error);
+  const DeleteRecurringResult.failure([String? error, String? code])
+    : this._(success: false, error: error, code: code);
 }
 
 const String recurringOccurrenceConfirmationOperation =
@@ -2383,6 +2387,14 @@ class RecurringTransactionsNotifier
           (response.status >= 400
               ? 'Request failed (${response.status})'
               : null);
+      final errorCode = ErrorHandler.backendErrorCode(payload);
+      if (errorCode == recurringHasHistoryCode) {
+        await rememberRecurringSeriesHistory(
+          ref,
+          userId: userId,
+          recurringIds: {transactionId},
+        );
+      }
 
       if (deletedEntries.isNotEmpty) {
         await localDatabase?.rollbackOptimisticTransactionDelete(
@@ -2399,11 +2411,20 @@ class RecurringTransactionsNotifier
       }
       _publishRecurringMutation(ref);
       await refresh(userId);
-      return DeleteRecurringResult.failure(errorMessage);
+      return DeleteRecurringResult.failure(errorMessage, errorCode);
     } catch (e) {
       if (localDatabase != null && _shouldKeepQueuedLocalMutation(e)) {
         ref.invalidate(pocketsProvider);
         return const DeleteRecurringResult.success();
+      }
+      final errorCode = ErrorHandler.backendErrorCode(e);
+      // The series is established: the list and sheet offer Stop from now on.
+      if (errorCode == recurringHasHistoryCode) {
+        await rememberRecurringSeriesHistory(
+          ref,
+          userId: userId,
+          recurringIds: {transactionId},
+        );
       }
       if (deletedEntries.isNotEmpty) {
         await localDatabase?.rollbackOptimisticTransactionDelete(
@@ -2422,6 +2443,7 @@ class RecurringTransactionsNotifier
       await refresh(userId);
       return DeleteRecurringResult.failure(
         ErrorHandler.getUserFriendlyMessage(e),
+        errorCode,
       );
     }
   }

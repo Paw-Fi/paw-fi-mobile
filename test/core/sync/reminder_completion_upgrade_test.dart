@@ -9,6 +9,8 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -73,6 +75,14 @@ void main() {
         }
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         sent.add(body);
+        // Another member's Space series the actor may not stop.
+        if (body['operation'] == 'stop') {
+          return reply(403, {
+            'success': false,
+            'code': 'OCCURRENCE_SPACE_ROLE_REQUIRED',
+            'error': 'refused',
+          });
+        }
         final key = body['idempotencyKey'] as String;
         if (key.length > 128) {
           return reply(400, {
@@ -181,6 +191,53 @@ void main() {
       expect(sent.first['notes'], 'Paid at the counter');
     },
   );
+
+  test("a queued stop of another member's Space series is final and says "
+      'who may change it', () async {
+    final db = MonekoDatabase.inMemory();
+    final container = ProviderContainer(
+      overrides: [
+        localDatabaseProvider.overrideWith((ref) async => db),
+        authProvider.overrideWith(_Auth.new),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+    sent.clear();
+    await db.enqueueMutation(
+      clientMutationId: 'series:$_series:1',
+      entityType: 'recurring_occurrence',
+      entityId: _series,
+      operation: 'invoke_function',
+      payload: {
+        'userId': _actor,
+        'householdId': 'space-1',
+        'functionName': 'recurring-lifecycle',
+        'requestBody': {'recurringId': _series, 'operation': 'stop'},
+      },
+    );
+    final live = await container.read(
+      mobileOutboxSyncCoordinatorProvider.future,
+    );
+    await SyncCoordinator(
+      database: db,
+      dispatchMutation: live.dispatchMutation,
+      onMutationCancelled: live.onMutationCancelled,
+    ).drainOutbox(maxMutations: 1);
+
+    expect(sent.map((body) => body['operation']), ['stop']);
+    final stop = (await db.getOutboxMutations()).single;
+    expect(
+      stop.status,
+      localMutationStatusCancelled,
+      reason: 'final at once, not after the retry budget',
+    );
+    final event = container.read(appMutationErrorProvider);
+    expect(event?.feature, 'recurring');
+    expect(event?.code, recurringSpaceRoleRequiredCode);
+  });
 
   test('only receipt IDs the server can never have accepted change', () async {
     final db = MonekoDatabase.inMemory();

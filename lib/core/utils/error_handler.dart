@@ -317,6 +317,9 @@ class ErrorHandler {
     final refusal = transactionWriteRefusalMessage(code);
     if (refusal != null) return refusal;
 
+    // Answered with 403, but a rule rather than a permission.
+    if (code == 'RECURRING_HAS_HISTORY') return recurringHasHistoryMessage;
+
     if (code == 'UNAUTHORIZED' || error.status == 401 || error.status == 403) {
       return 'You don\'t have permission to do that.';
     }
@@ -471,6 +474,11 @@ class ErrorHandler {
     return null;
   }
 
+  /// English fallback of `recurringHasHistoryCannotDelete`, for callers
+  /// without localizations.
+  static const recurringHasHistoryMessage =
+      "This schedule has history, so it can't be deleted. Stop it instead.";
+
   static const settledWalletLockedMessage =
       'This wallet holds shared expenses that are part of a recorded settlement, so it can\'t be deleted. Contact support if that settlement needs to be reversed.';
 
@@ -483,6 +491,9 @@ class ErrorHandler {
         return 'This expense is part of a recorded settlement, so it can\'t be deleted. Contact support if that settlement needs to be reversed.';
       case 'SPACE_ROLE_REQUIRED':
         return 'Only the person who added this expense, the Space owner or a Space admin can change it.';
+      case 'RECURRING_SPACE_ROLE_REQUIRED':
+      case 'OCCURRENCE_SPACE_ROLE_REQUIRED':
+        return 'Only the person who added this recurring payment, the Space owner or a Space admin can change it.';
     }
     return null;
   }

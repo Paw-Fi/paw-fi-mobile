@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   group('ErrorHandler.getUserFriendlyMessage', () {
@@ -45,6 +46,36 @@ void main() {
       );
 
       expect(message, 'This took too long. Try a smaller file.');
+    });
+
+    test('a 403 refusing a series with history is not a permission error', () {
+      const refused = FunctionException(
+        status: 403,
+        details: {
+          'success': false,
+          'code': 'RECURRING_HAS_HISTORY',
+          'error': 'A recurring series with history cannot be deleted. Stop it instead.',
+        },
+      );
+      for (final context in [
+        BackendErrorContext.generic,
+        BackendErrorContext.deleteExpense,
+      ]) {
+        expect(
+          ErrorHandler.getUserFriendlyMessage(refused, context: context),
+          ErrorHandler.recurringHasHistoryMessage,
+        );
+      }
+      expect(ErrorHandler.backendErrorCode(refused), 'RECURRING_HAS_HISTORY');
+      expect(
+        ErrorHandler.getUserFriendlyMessage(
+          const FunctionException(
+            status: 403,
+            details: {'success': false, 'code': 'UNAUTHORIZED'},
+          ),
+        ),
+        "You don't have permission to do that.",
+      );
     });
 
     test('does not leak FunctionException dump text', () {

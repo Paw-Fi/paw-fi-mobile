@@ -10,6 +10,28 @@ const _refusingFunctions = {
   'update-transactions-batch',
 };
 
+/// Another member's Shared-Space recurring series (owner decision
+/// 2026-12-22): only its creator, the Space owner or a Space admin deletes,
+/// stops or replaces it or sets a new future amount while recording a
+/// payment.
+const _recurringSeriesFunctions = {
+  'delete-recurring-template',
+  'recurring-lifecycle',
+  'confirm-recurring-occurrence',
+  'update-recurring-occurrence',
+  'save-recurring-occurrence-override',
+};
+
+/// The same refusal as answered by the occurrence and lifecycle endpoints:
+/// installed apps treat only OCCURRENCE_ codes as final for those durable
+/// writes.
+const occurrenceSpaceRoleRequiredCode = 'OCCURRENCE_SPACE_ROLE_REQUIRED';
+
+/// Client-side code: [spaceRoleRequiredCode] or
+/// [occurrenceSpaceRoleRequiredCode] answered for a recurring series, so the
+/// app explains it with the recurring copy.
+const recurringSpaceRoleRequiredCode = 'RECURRING_SPACE_ROLE_REQUIRED';
+
 /// The refusal code when [functionName] answered [status] with [code] because
 /// the expense is settled or the user may not change another member's
 /// expense; otherwise null.
@@ -18,6 +40,13 @@ String? transactionWriteRefusalCode(
   int status,
   String? code,
 ) {
+  if (_recurringSeriesFunctions.contains(functionName)) {
+    return (code == spaceRoleRequiredCode ||
+                code == occurrenceSpaceRoleRequiredCode) &&
+            status == 403
+        ? recurringSpaceRoleRequiredCode
+        : null;
+  }
   if (!_refusingFunctions.contains(functionName)) return null;
   if (code == settledExpenseLockedCode &&
       functionName == 'delete-expense' &&
@@ -31,7 +60,14 @@ String? transactionWriteRefusalCode(
 }
 
 bool isTransactionWriteRefusalCode(String? code) =>
-    code == settledExpenseLockedCode || code == spaceRoleRequiredCode;
+    code == settledExpenseLockedCode ||
+    code == spaceRoleRequiredCode ||
+    code == recurringSpaceRoleRequiredCode;
+
+/// A recurring series with due or recorded occurrences cannot be deleted; it
+/// is stopped instead. The server answers 403 with this code
+/// (delete-recurring-template, delete-expense): a rule, not a permission.
+const recurringHasHistoryCode = 'RECURRING_HAS_HISTORY';
 
 /// A queued keyed save was refused because the user no longer belongs to the
 /// Shared Space it names (save-expense 403 UNAUTHORIZED, nothing stored). A

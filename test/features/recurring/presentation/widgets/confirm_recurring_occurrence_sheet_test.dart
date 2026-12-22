@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/widgets/confirm_recurring_occurrence_sheet.dart';
@@ -334,6 +335,96 @@ void main() {
         tester.widget<DatePickerDialog>(find.byType(DatePickerDialog)).lastDate,
         DateTime(2100, 12, 31));
   });
+
+  _futureAmountTests();
+}
+
+// Owner decision 2026-12-22: a new future amount changes another member's
+// Space series, so only its creator, the Space owner or an admin is offered it.
+void _futureAmountTests() {
+  for (final canManage in [false, true]) {
+    testWidgets(
+      'the future-amount option is ${canManage ? 'offered' : 'hidden'} '
+      'when the user ${canManage ? 'may' : 'may not'} change the series',
+      (tester) async {
+        const walletQuery = WalletsCurrencyQuery(
+          householdId: 'h1',
+          currency: 'USD',
+        );
+        final date = DateTime(2026, 7, 1);
+        final recurringTransaction = RecurringTransaction(
+          id: 'recurring-id',
+          userId: 'other-member',
+          date: date,
+          category: 'housing',
+          amount: 100,
+          currency: 'USD',
+          ownerType: 'household',
+          privacyScope: 'full',
+          householdId: 'h1',
+          type: 'expense',
+          attachments: const [],
+          createdAt: date,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              walletsByCurrencyProvider(
+                walletQuery,
+              ).overrideWith((ref) async => []),
+              canManageSpaceTransactionProvider((
+                householdId: 'h1',
+                transactionUserId: 'other-member',
+              )).overrideWith((ref) => canManage),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: FilledButton(
+                    onPressed: () => showConfirmRecurringOccurrenceSheet(
+                      context: context,
+                      recurringTransaction: recurringTransaction,
+                      scheduledOccurrenceDate: date,
+                      existingOccurrence: RecurringOccurrenceTimelineItem(
+                        scheduledOccurrenceDate: date,
+                        status: 'confirmed',
+                        amountCents: 10000,
+                        actualTransaction: ExpenseEntry(
+                          id: 'actual-id',
+                          date: date,
+                          amountCents: 10000,
+                          currency: 'USD',
+                          createdAt: date,
+                        ),
+                      ),
+                    ),
+                    child: const Text('Open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        // Change the payment's own amount: always allowed.
+        await tester.tap(find.text('Tap to edit amount'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.refresh));
+        await tester.tap(find.text('2'));
+        await tester.tap(find.byIcon(Icons.check));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Update future default amount'),
+          canManage ? findsOneWidget : findsNothing,
+        );
+      },
+    );
+  }
 }
 
 WalletEntity _wallet(String id, String name) => WalletEntity(

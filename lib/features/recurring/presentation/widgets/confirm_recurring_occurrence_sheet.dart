@@ -17,6 +17,7 @@ import 'package:moneko/features/recurring/domain/models/recurring_transaction.da
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
 import 'package:moneko/features/recurring/presentation/utils/recurring_occurrence_schedule.dart';
 import 'package:moneko/features/recurring/presentation/widgets/bulk_confirm_past_occurrences_sheet.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
@@ -494,8 +495,13 @@ class _ConfirmRecurringOccurrenceFormState
   bool get _isReminder =>
       widget.existingOccurrence?.isReminderCompleted == true ||
       widget.recurringTransaction.recurrenceRule?.isReminder == true;
+  // A new future amount changes another member's Space series: only its
+  // creator, the Space owner or an admin. Unknown while the role loads: the
+  // option stays and the server decides.
+  bool _futureAmountRefused = false;
   bool get _canUpdateFutureAmount =>
       !_isReminder &&
+      !_futureAmountRefused &&
       widget.recurringTransaction.recurrenceRule?.hasDatedTerms != true;
   bool get _isSettlementLocked =>
       widget.existingOccurrence?.isSettlementLocked == true;
@@ -902,6 +908,17 @@ class _ConfirmRecurringOccurrenceFormState
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final transaction = widget.recurringTransaction;
+    // Only a Space series with a known creator can be another member's.
+    _futureAmountRefused =
+        transaction.householdId != null &&
+        transaction.userId != null &&
+        ref.watch(
+              canManageSpaceTransactionProvider((
+                householdId: transaction.householdId,
+                transactionUserId: transaction.userId,
+              )),
+            ) ==
+            false;
     final walletsAsync = _isReminder
         ? const AsyncData(<WalletEntity>[])
         : ref.watch(

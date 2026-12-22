@@ -33,6 +33,8 @@ import 'package:moneko/shared/widgets/spotlight/spotlight_controller.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_step.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
+import 'package:moneko/features/recurring/presentation/recurring_space_l10n.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
@@ -1228,6 +1230,7 @@ class _RecurringTransactionsPageState
     if (!mounted) return;
 
     final failedDeleteMessage = l10n.failedToDeleteRecurringTransaction;
+    final hasHistoryMessage = l10n.recurringHasHistoryCannotDelete;
     final deleteMessage = '${l10n.delete}...';
     final recurringDeletedMessage = l10n.recurringTransactionDeleted;
     final unauthenticatedMessage = l10n.userNotAuthenticated;
@@ -1276,9 +1279,16 @@ class _RecurringTransactionsPageState
         if (operationResult.error == 'preview_mode_blocked') {
           return;
         }
-        final message =
-            (operationResult.error != null &&
-                operationResult.error!.trim().isNotEmpty)
+        final spaceRefusal = recurringSpaceRefusalMessage(
+          l10n,
+          operationResult.code,
+        );
+        final message = operationResult.code == recurringHasHistoryCode
+            ? hasHistoryMessage
+            : spaceRefusal != null
+            ? spaceRefusal
+            : (operationResult.error != null &&
+                  operationResult.error!.trim().isNotEmpty)
             ? operationResult.error!
             : failedDeleteMessage;
         if (!toastContext.mounted) return;

@@ -609,6 +609,111 @@ void main() {
     },
   );
 
+  test('a series with history refused with 403 is reported by its code, not as '
+      'a permission failure', () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    requestHandler = (request) async =>
+        request.url.path.endsWith('/delete-recurring-template')
+        ? http.Response(
+            jsonEncode({
+              'success': false,
+              'code': 'RECURRING_HAS_HISTORY',
+              'error':
+                  'A recurring series with history cannot be deleted. '
+                  'Stop it instead.',
+            }),
+            403,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          )
+        : _terminalResponse(request);
+    final container = _container(database);
+    addTearDown(container.dispose);
+    final recurring = _recurring(householdId: 'household_1');
+    final notifier = container.read(
+      recurringTransactionsProvider('household_1').notifier,
+    );
+    notifier.addRecurring(recurring);
+
+    final result = await notifier.deleteRecurring(
+      'user_1',
+      recurring.id,
+      transaction: recurring,
+    );
+
+    expect(result.success, isFalse);
+    expect(result.code, 'RECURRING_HAS_HISTORY');
+    expect(result.error, isNot(contains('permission')));
+    expect(
+      (await database.getOutboxMutations()).single.status,
+      localMutationStatusCancelled,
+    );
+  });
+
+  test('after a history refusal the cached series offers Stop, not Delete, '
+      'without a new read', () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final recurring = _recurring(householdId: 'household_1');
+    const scope = RecurringReadScope(
+      userId: 'user_1',
+      householdId: 'household_1',
+      currencies: ['USD'],
+    );
+    // The list as last read, before the first occurrence was due.
+    await database.upsertJsonCache(
+      namespace: 'recurring_series_page_v1',
+      cacheKey: 'user_1|household_1|USD|first|50',
+      payload: {
+        'items': [
+          {...recurring.toJson(), 'has_history': false},
+        ],
+        'has_more': false,
+      },
+    );
+    // Recurring reads cannot reach the server here (no session), so the
+    // list can only learn the history from the refusal itself.
+    requestHandler = (request) async {
+      return request.url.path.endsWith('/delete-recurring-template')
+          ? http.Response(
+              jsonEncode({
+                'success': false,
+                'code': 'RECURRING_HAS_HISTORY',
+                'error': 'A recurring series with history cannot be deleted.',
+              }),
+              403,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            )
+          : _terminalResponse(request);
+    };
+    final container = _container(database);
+    addTearDown(container.dispose);
+    const query = RecurringSeriesPageQuery(scope: scope);
+    expect(
+      (await container.read(recurringSeriesPageProvider(query).future))
+          .items
+          .single
+          .transaction
+          .hasHistory,
+      isFalse,
+      reason: 'Delete is offered before the refusal',
+    );
+
+    final result = await container
+        .read(recurringTransactionsProvider('household_1').notifier)
+        .deleteRecurring('user_1', recurring.id, transaction: recurring);
+
+    expect(result.code, 'RECURRING_HAS_HISTORY');
+    // The list and the sheet hide Delete and show Stop schedule when
+    // hasHistory is true (recurring_series_group_sliver, add_recurring_sheet).
+    final series = (await container.read(
+      recurringSeriesPageProvider(query).future,
+    )).items.single.transaction;
+    expect(series.hasHistory, isTrue);
+  });
+
   test(
     'current-month occurrence edit adjusts the recurring header before replay',
     () async {

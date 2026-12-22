@@ -283,6 +283,23 @@ void main() {
         'Original');
   });
 
+  test('a pending series edit keeps the history of the stored series', () {
+    final notifier = RecurringSeriesOptimisticNotifier();
+    final base = [
+      RecurringSeriesSummary(
+        transaction: _transaction('Original').copyWith(hasHistory: true),
+        nextOccurrenceDate: DateTime(2026, 8, 15),
+        latestActionableOccurrenceDate: null,
+      ),
+    ];
+
+    notifier.upsert(mutationId: 'edit', transaction: _transaction('Edited'));
+
+    final applied = notifier.apply(_scope, base).single.transaction;
+    expect(applied.description, 'Edited');
+    expect(applied.hasHistory, isTrue);
+  });
+
   test('series overlay applies a current-month confirmation delta', () {
     final notifier = RecurringSeriesOptimisticNotifier();
     final base = [

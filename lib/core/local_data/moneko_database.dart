@@ -5324,6 +5324,49 @@ class MonekoDatabase {
     return _lastStatementChangedRow();
   }
 
+  /// Rewrites the cached payloads of [namespace] whose key starts with
+  /// [cacheKeyPrefix] in one transaction. [rewrite] returns the new payload,
+  /// or null to keep it. A row is replaced only if it still holds the payload
+  /// that was read, so a newer write (a fetched page) is never overwritten;
+  /// the cache keeps its age.
+  Future<void> rewriteJsonCacheByPrefix({
+    required String namespace,
+    required String cacheKeyPrefix,
+    required Map<String, dynamic>? Function(Map<String, dynamic> payload)
+    rewrite,
+  }) async {
+    _runInTransaction(() {
+      final rows = _db.select(
+        '''
+        SELECT cache_key, payload_json
+        FROM local_json_cache
+        WHERE namespace = ? AND cache_key LIKE ?
+        ''',
+        [namespace, '$cacheKeyPrefix%'],
+      );
+      for (final row in rows) {
+        final read = row['payload_json']?.toString() ?? '';
+        final payload = _tryDecodeJsonObject(read);
+        final rewritten = payload == null ? null : rewrite(payload);
+        if (rewritten == null) continue;
+        _db.execute(
+          '''
+          UPDATE local_json_cache
+          SET payload_json = ?, updated_at = ?
+          WHERE namespace = ? AND cache_key = ? AND payload_json = ?
+          ''',
+          [
+            jsonEncode(rewritten),
+            _instant(DateTime.now().toUtc()),
+            namespace,
+            row['cache_key'],
+            read,
+          ],
+        );
+      }
+    });
+  }
+
   Future<void> deleteJsonCacheByPrefix({
     required String namespace,
     required String cacheKeyPrefix,

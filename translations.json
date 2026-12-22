@@ -100,5 +100,22 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "recurringSpaceManageRestricted": {
+    "en": "Only the person who added this recurring payment, the Space owner or a Space admin can change it.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }

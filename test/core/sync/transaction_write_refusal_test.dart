@@ -30,6 +30,38 @@ void main() {
       }
     });
 
+    test("another member's recurring series is refused with its own code", () {
+      for (final name in [
+        'delete-recurring-template',
+        'recurring-lifecycle',
+        'confirm-recurring-occurrence',
+        'update-recurring-occurrence',
+        'save-recurring-occurrence-override',
+      ]) {
+        // The database's code, and the one the occurrence and lifecycle
+        // endpoints answer so installed apps treat it as final.
+        for (final code in [
+          'SPACE_ROLE_REQUIRED',
+          'OCCURRENCE_SPACE_ROLE_REQUIRED',
+        ]) {
+          expect(
+            transactionWriteRefusalCode(name, 403, code),
+            recurringSpaceRoleRequiredCode,
+            reason: '$name $code',
+          );
+        }
+        expect(
+          transactionWriteRefusalCode(name, 403, 'OCCURRENCE_UNAUTHORIZED'),
+          isNull,
+          reason: name,
+        );
+      }
+      expect(
+        isTransactionWriteRefusalCode(recurringSpaceRoleRequiredCode),
+        isTrue,
+      );
+    });
+
     test('other answers keep their existing handling', () {
       expect(
         transactionWriteRefusalCode('delete-expense', 403, 'UNAUTHORIZED'),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/pending_reminder_history_provider.dart';
@@ -117,6 +118,16 @@ class _RecurringSeriesRow extends ConsumerWidget {
               ),
             ),
           );
+    // Another member's Space series: only its creator, the Space owner or an
+    // admin deletes it. Unknown while the role loads: the server decides.
+    final managementRefused =
+        ref.watch(
+          canManageSpaceTransactionProvider((
+            householdId: transaction.householdId,
+            transactionUserId: transaction.userId,
+          )),
+        ) ==
+        false;
     return RecurringTransactionCard(
       transaction: transaction,
       isPending: pending,
@@ -133,7 +144,8 @@ class _RecurringSeriesRow extends ConsumerWidget {
       onDelete:
           onTransactionDelete == null ||
               transaction.hasHistory == true ||
-              pending
+              pending ||
+              managementRefused
           ? null
           : () => onTransactionDelete!(transaction),
     );

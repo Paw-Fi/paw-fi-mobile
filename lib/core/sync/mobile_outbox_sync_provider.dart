@@ -1725,6 +1725,12 @@ Future<void> _handleCancelledMobileMutation(
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: mutation.clientMutationId,
       feature: 'recurring',
+      // Another member's series the user may not stop or replace.
+      code:
+          error is NonRetryableLocalMutationException &&
+              error.message == recurringSpaceRoleRequiredCode
+          ? error.message
+          : null,
       originalError: diagnosticError,
       ownerId: recurringOutboxMutationActor(mutation),
       stackTrace: stackTrace,
@@ -1785,17 +1791,42 @@ Future<void> _handleCancelledMobileMutation(
       // restored local-first source so the skipped occurrence cannot linger.
       ref.invalidate(recurringTransactionsProvider);
     }
+    // A refused delete of an established series: the app now offers Stop.
+    if (error is NonRetryableLocalMutationException &&
+        error.message == recurringHasHistoryCode) {
+      // Recurring reads are cached per acting user.
+      final actor = payload['userId'];
+      final recurringId = payload['recurringId'];
+      if (actor is String && actor.isNotEmpty) {
+        await rememberRecurringSeriesHistory(
+          ref,
+          userId: actor,
+          recurringIds: {
+            if (recurringId is String) recurringId,
+            ...mutation.entityId.split(','),
+          },
+        );
+      }
+    }
     _publishRecurringMutationSurfaces(ref);
     final pocketRejection =
         error is NonRetryableLocalMutationException &&
             isPocketSaveRejectionCode(error.message)
         ? error.message
         : null;
-    final writeRefusal =
+    final refusal =
         error is NonRetryableLocalMutationException &&
-            isTransactionWriteRefusalCode(error.message)
+            (isTransactionWriteRefusalCode(error.message) ||
+                error.message == recurringHasHistoryCode)
         ? error.message
         : null;
+    // A template edit (update-expense) of another member's series is
+    // explained with the recurring copy.
+    final writeRefusal =
+        refusal == spaceRoleRequiredCode &&
+            mutation.operation.contains('recurring')
+        ? recurringSpaceRoleRequiredCode
+        : refusal;
     if (pocketRejection != null || silent) {
       ref.read(pocketsRefreshSignalProvider.notifier).state += 1;
     }
@@ -2065,9 +2096,10 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     // Preserve retry semantics for auth, throttling, transport and server errors.
     final details = _mapValue(error.details);
     final code = details?['code']?.toString() ?? '';
+    // The code (not the server's English text) lets the app explain it.
     if (_isProtectedSeriesDeleteError(functionName, code)) {
       throw NonRetryableLocalMutationException(
-        details?['error']?.toString() ?? code,
+        recurringHasHistoryCode,
         originalError: error,
         originalStackTrace: stackTrace,
       );
@@ -2147,7 +2179,7 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     final status = responseBody?['status'];
     if (_isProtectedSeriesDeleteError(functionName, code)) {
       throw NonRetryableLocalMutationException(
-        responseBody?['error']?.toString() ?? code,
+        recurringHasHistoryCode,
         originalError: responseBody,
       );
     }
@@ -2227,7 +2259,7 @@ bool _isTerminalRecurringOccurrenceCode(String code) =>
 bool _isProtectedSeriesDeleteError(String? functionName, String code) =>
     (functionName == 'delete-expense' ||
         functionName == 'delete-recurring-template') &&
-    code == 'RECURRING_HAS_HISTORY';
+    code == recurringHasHistoryCode;
 
 Future<Map<String, dynamic>> _invokeRecurringOccurrenceConfirmation(
   Map<String, dynamic>? body, {
