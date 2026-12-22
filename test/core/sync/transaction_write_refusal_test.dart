@@ -93,6 +93,36 @@ void main() {
       );
     });
 
+    test('a future amount the shared split cannot follow is final', () {
+      for (final name in [
+        'confirm-recurring-occurrence',
+        'update-recurring-occurrence',
+        'save-recurring-occurrence-override',
+      ]) {
+        expect(
+          transactionWriteRefusalCode(
+            name,
+            400,
+            'OCCURRENCE_SHARED_SPLIT_REVIEW_REQUIRED',
+          ),
+          recurringSharedSplitReviewCode,
+          reason: name,
+        );
+      }
+      expect(
+        transactionWriteRefusalCode(
+          'update-expense',
+          400,
+          'OCCURRENCE_SHARED_SPLIT_REVIEW_REQUIRED',
+        ),
+        isNull,
+      );
+      expect(
+        isTransactionWriteRefusalCode(recurringSharedSplitReviewCode),
+        isTrue,
+      );
+    });
+
     test('recognises refusal codes carried by a cancelled mutation', () {
       expect(isTransactionWriteRefusalCode(settledExpenseLockedCode), isTrue);
       expect(isTransactionWriteRefusalCode(spaceRoleRequiredCode), isTrue);
@@ -160,6 +190,20 @@ void main() {
         message,
       );
       expect(ErrorHandler.transactionWriteRefusalMessage('NOT_FOUND'), isNull);
+    });
+
+    test('a future amount the shared split cannot follow says what to do', () {
+      final message = ErrorHandler.getUserFriendlyMessage(
+        const FunctionException(
+          status: 400,
+          details: {
+            'success': false,
+            'code': 'OCCURRENCE_SHARED_SPLIT_REVIEW_REQUIRED',
+          },
+        ),
+      );
+      expect(message, contains('series editor'));
+      expect(message, contains('without updating future payments'));
     });
   });
 }

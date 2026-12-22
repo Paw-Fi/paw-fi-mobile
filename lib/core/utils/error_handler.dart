@@ -479,6 +479,10 @@ class ErrorHandler {
   static const recurringHasHistoryMessage =
       "This schedule has history, so it can't be deleted. Stop it instead.";
 
+  /// English fallback of `recurringSharedSplitReviewRequired`.
+  static const recurringSharedSplitReviewMessage =
+      'This recurring payment\'s shared split needs a review in the series editor before its future amount can change. You can still record this payment without updating future payments.';
+
   static const settledWalletLockedMessage =
       'This wallet holds shared expenses that are part of a recorded settlement, so it can\'t be deleted. Contact support if that settlement needs to be reversed.';
 
@@ -494,6 +498,8 @@ class ErrorHandler {
       case 'RECURRING_SPACE_ROLE_REQUIRED':
       case 'OCCURRENCE_SPACE_ROLE_REQUIRED':
         return 'Only the person who added this recurring payment, the Space owner or a Space admin can change it.';
+      case 'OCCURRENCE_SHARED_SPLIT_REVIEW_REQUIRED':
+        return recurringSharedSplitReviewMessage;
     }
     return null;
   }

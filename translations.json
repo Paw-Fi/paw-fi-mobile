@@ -50,6 +50,23 @@
     "zh_TW": "",
     "vi": ""
   },
+  "recurringSharedSplitReviewRequired": {
+    "en": "This recurring payment's shared split needs a review in the series editor before its future amount can change. You can still record this payment without updating future payments.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "recurringPaymentCouldNotOpen": {
     "en": "Couldn't open this recurring payment. Check your connection and try again.",
     "de": "Diese wiederkehrende Zahlung konnte nicht geöffnet werden. Prüfe deine Internetverbindung und versuche es erneut.",

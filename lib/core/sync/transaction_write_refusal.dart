@@ -27,6 +27,12 @@ const _recurringSeriesFunctions = {
 /// writes.
 const occurrenceSpaceRoleRequiredCode = 'OCCURRENCE_SPACE_ROLE_REQUIRED';
 
+/// A new future amount on a split Space series whose shared split the series
+/// editor would not re-split either (a settled line, a payer who left the
+/// Space): final (400), nothing was recorded.
+const recurringSharedSplitReviewCode =
+    'OCCURRENCE_SHARED_SPLIT_REVIEW_REQUIRED';
+
 /// Client-side code: [spaceRoleRequiredCode] or
 /// [occurrenceSpaceRoleRequiredCode] answered for a recurring series, so the
 /// app explains it with the recurring copy.
@@ -41,6 +47,9 @@ String? transactionWriteRefusalCode(
   String? code,
 ) {
   if (_recurringSeriesFunctions.contains(functionName)) {
+    if (code == recurringSharedSplitReviewCode && status == 400) {
+      return recurringSharedSplitReviewCode;
+    }
     return (code == spaceRoleRequiredCode ||
                 code == occurrenceSpaceRoleRequiredCode) &&
             status == 403
@@ -62,7 +71,8 @@ String? transactionWriteRefusalCode(
 bool isTransactionWriteRefusalCode(String? code) =>
     code == settledExpenseLockedCode ||
     code == spaceRoleRequiredCode ||
-    code == recurringSpaceRoleRequiredCode;
+    code == recurringSpaceRoleRequiredCode ||
+    code == recurringSharedSplitReviewCode;
 
 /// A recurring series with due or recorded occurrences cannot be deleted; it
 /// is stopped instead. The server answers 403 with this code

@@ -7,6 +7,11 @@ extension RecurringSpaceL10nX on AppLocalizations {
   String get recurringSpaceManageRestricted =>
       'Only the person who added this recurring payment, the Space owner or '
       'a Space admin can change it.';
+
+  String get recurringSharedSplitReviewRequired =>
+      "This recurring payment's shared split needs a review in the series "
+      'editor before its future amount can change. You can still record this '
+      'payment without updating future payments.';
 }
 
 /// Copy for a refused change of another member's Shared-Space series (stop,
