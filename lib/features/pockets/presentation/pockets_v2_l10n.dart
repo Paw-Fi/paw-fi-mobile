@@ -44,6 +44,8 @@ extension PocketsV2L10nX on AppLocalizations {
   String pocketsEarlierChangeNeedsReview(String reviewTitle) =>
       'An earlier Pockets change needs your review first. Open '
       '"$reviewTitle" on the Pockets page, then try again.';
+  String get pocketsMonthAlreadyPlanned =>
+      'This month already has a plan. Edit it on the Pockets page instead.';
   String get pocketAddExpenses => 'Add expenses';
   String get pocketAddExpensesEmpty => 'No other expenses in this period';
   String get pocketRemoveFromPocket => 'Remove from Pocket';

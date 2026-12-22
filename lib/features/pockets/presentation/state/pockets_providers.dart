@@ -5987,7 +5987,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   /// queued. [allowQueue] lets a copy whose write cannot reach the server
   /// stay queued ([PocketsChangeQueued]); false makes it online-only, as for
   /// [saveChanges]. A copy across several currencies is all or none: see
-  /// [_copyPocketsForCurrencies].
+  /// [_copyPocketsForCurrencies]. A change of the destination still waiting
+  /// to sync or be reviewed is never replaced: [PocketsEarlierChangeWaiting].
   Future<Map<String, String>> copyPocketsFromMonth(
     DateTime sourceMonth, {
     bool allowQueue = true,
@@ -6093,13 +6094,12 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     }
 
     if (!mounted) return const <String, String>{};
-    if (!allowQueue) {
-      await _requireNoWaitingPocketsChange(
-        periodMonth: _formatDate(state.periodMonth),
-        currency: _resolveWriteCurrency(),
-      );
-      if (!mounted) return const <String, String>{};
-    }
+    await _requireNoWaitingPocketsChange(
+      periodMonth: _formatDate(targetMonthStart),
+      currency: effectiveCurrency,
+      report: allowQueue,
+    );
+    if (!mounted) return const <String, String>{};
     state = state.copyWith(isLoading: false, clearError: true);
 
     final previousState = state;
@@ -6356,7 +6356,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       );
       queuedMutation = await queueCurrentPocketsSnapshotForSync(
         rollbackState: previousState,
-        onlyIfNoWaitingChange: !allowQueue,
+        onlyIfNoWaitingChange: true,
       );
 
       if (!allowQueue) await _claimOwnChangeForSend(queuedMutation);
@@ -6394,6 +6394,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             silent: true,
           );
         }
+        if (allowQueue) _reportEarlierChangeWaiting(e);
         rethrow;
       }
       if (queuedMutation != null && e is PocketMonthRevisionConflict) {
@@ -7152,7 +7153,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   /// AI first plan) with their sum as the month total, instead of splitting
   /// [totalBudget] by weight in editor steps.
   ///
-  /// [allowQueue] false makes it online-only, as for [saveChanges].
+  /// [allowQueue] false makes it online-only, as for [saveChanges]. It starts
+  /// from a month shown as empty, so it never replaces a change still waiting
+  /// to sync or be reviewed ([PocketsEarlierChangeWaiting]), nor, from the
+  /// template sheet, a plan that has synced since
+  /// ([PocketsMonthAlreadyPlanned]).
   Future<void> createBudgetFromTemplate({
     required double totalBudget,
     required List<PocketTemplate> pockets,
@@ -7171,17 +7176,22 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       return;
     }
 
-    if (!allowQueue) {
-      await _requireNoWaitingPocketsChange(
-        periodMonth: _formatDate(
-          financialCycleStartForDate(
-            params.periodMonth ?? DateTime.now(),
-            startDay: params.normalizedFinancialMonthStartDay,
-          ),
+    await _requireNoWaitingPocketsChange(
+      periodMonth: _formatDate(
+        financialCycleStartForDate(
+          params.periodMonth ?? DateTime.now(),
+          startDay: params.normalizedFinancialMonthStartDay,
         ),
-        currency: _resolveWriteCurrency(),
-      );
-      if (!mounted) return;
+      ),
+      currency: _resolveWriteCurrency(),
+      report: allowQueue,
+    );
+    if (!mounted) return;
+    if (allowQueue && (state.editing.isNotEmpty || state.totalBudget != 0)) {
+      final planned = PocketsMonthAlreadyPlanned();
+      _emitPocketsFailure(message: _l10n.pocketsMonthAlreadyPlanned);
+      markPocketsFailureReported(planned);
+      throw planned;
     }
     final previousState = state;
     state = state.copyWith(isLoading: false, clearError: true);
@@ -7294,7 +7304,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         totalBudgetCents: totalBudgetCents,
         pockets: optimisticPockets,
         rollbackState: previousState,
-        onlyIfNoWaitingChange: !allowQueue,
+        onlyIfNoWaitingChange: true,
       );
       await _persistCurrentStateSnapshot(
         userId: authUser.uid,
@@ -7328,6 +7338,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             silent: true,
           );
         }
+        if (allowQueue) _reportEarlierChangeWaiting(e);
         rethrow;
       }
       if (queuedMutation != null && e is PocketMonthRevisionConflict) {
@@ -8689,9 +8700,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         entityId:
             '${scopeType.name}:${householdId ?? 'personal'}:$periodMonth:$currency',
         build: (existingMutations) {
-          // Checked in the same transaction as the write: an online-only
-          // step never replaces a change that has not synced, and no change
-          // but its own review replaces a copy made across currencies.
+          // Checked in the same transaction as the write: a copy, template or
+          // online-only step never replaces a change that has not synced, and
+          // no change but its own review replaces a copy made across
+          // currencies.
           for (final row in existingMutations) {
             if (row.clientMutationId == mutation.clientMutationId &&
                 _isWaitingOutboxStatus(row.status) &&
@@ -8829,7 +8841,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     } on _WaitingOutboxRow catch (waiting) {
       final refused = _earlierChangeWaiting(waiting.status);
       _refusedStepRevisions[refused] = mutation.revision;
-      // Online-only steps leave it to their caller.
+      // The step that asked for the check reports it, or leaves it to its
+      // caller.
       if (!onlyIfNoWaitingChange) _reportEarlierChangeWaiting(refused);
       throw refused;
     }
@@ -9049,12 +9062,14 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       'mobile:pockets_${userId}_${scopeType.name}_${householdId ?? 'personal'}_${periodMonth}_$currency'
           .replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
 
-  /// Online-only steps do not start while an earlier change to the same
-  /// month is still waiting to sync: their outbox row would replace it, and
-  /// cancelling that row offline would lose the earlier change.
+  /// Copies, templates and online-only steps do not start while an earlier
+  /// change to the same month is still waiting to sync: their outbox row
+  /// would replace it, and the earlier change would be lost. [report] says so
+  /// app-wide; online-only steps leave it to their caller.
   Future<void> _requireNoWaitingPocketsChange({
     required String periodMonth,
     required String currency,
+    bool report = false,
   }) async {
     final mutationId = _pocketsMutationId(
       userId: ref.read(authProvider).uid,
@@ -9067,7 +9082,9 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     for (final row in await database.getOutboxMutations()) {
       if (row.clientMutationId == mutationId &&
           _isWaitingOutboxStatus(row.status)) {
-        throw _earlierChangeWaiting(row.status);
+        final waiting = _earlierChangeWaiting(row.status);
+        if (report) _reportEarlierChangeWaiting(waiting);
+        throw waiting;
       }
     }
   }
@@ -9538,6 +9555,13 @@ class PocketsEarlierChangeWaiting implements Exception {
 
   @override
   String toString() => 'PocketsEarlierChangeWaiting';
+}
+
+/// A template did not start: the month already has Pockets or a budget, which
+/// it would replace. Nothing was changed or queued.
+class PocketsMonthAlreadyPlanned implements Exception {
+  @override
+  String toString() => 'PocketsMonthAlreadyPlanned';
 }
 
 /// An online-only Pockets step reached the server, but the server could not

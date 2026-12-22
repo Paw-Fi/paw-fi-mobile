@@ -120,6 +120,8 @@ void main() {
   // Currencies whose write cannot reach the server.
   var writeOfflineFor = <String>{};
   final writes = <String>[];
+  // The month plans those writes carried.
+  final sentPlans = <Map<String, dynamic>>[];
   // Currencies the server saved a copy for.
   final saved = <String>{};
   // Runs as a write reaches the server / as the source is read.
@@ -158,6 +160,7 @@ void main() {
           final params = jsonDecode(request.body) as Map<String, dynamic>;
           final currency = params['p_currency'] as String;
           writes.add(currency);
+          sentPlans.add(params['p_snapshot'] as Map<String, dynamic>);
           await onWrite?.call();
           if (write == _Net.offline || writeOfflineFor.contains(currency)) {
             throw http.ClientException(_offline);
@@ -311,6 +314,7 @@ void main() {
     write = _Net.ok;
     writeOfflineFor = {};
     writes.clear();
+    sentPlans.clear();
     saved.clear();
     onWrite = null;
     onSourceRead = null;
@@ -457,6 +461,157 @@ void main() {
           expect(writes, isEmpty);
         },
       );
+    });
+
+    // The month looks empty here, but a new Pocket and a 900 budget saved
+    // offline still wait: replacing them would lose them for good.
+    for (final step in ['copy', 'template']) {
+      for (final status in [
+        localMutationStatusQueued,
+        localMutationStatusFailed,
+        localMutationStatusSyncing,
+        localMutationStatusNeedsReview,
+      ]) {
+        test('a $step while an earlier change is $status: refused, said once; '
+            'the change is untouched and still sent', () async {
+          write = _Net.offline;
+          final offline = await start(single);
+          final editor = offline.container.read(
+            pocketsProvider(single).notifier,
+          );
+          editor.applyOptimisticPockets(
+            pockets: [
+              PocketEnvelope(
+                id: 'optimistic-pocket-new',
+                name: 'Climbing',
+                budgetAmountCents: 90000,
+                spent: 0,
+                currency: 'EUR',
+                lastUpdated: DateTime(2026, 10),
+              ),
+            ],
+            totalBudget: 900,
+          );
+          await editor.queueCurrentPocketsSnapshotForSync();
+          var earlier = (await database.getOutboxMutations()).single;
+          switch (status) {
+            case localMutationStatusFailed:
+              await database.markMutationFailed(
+                clientMutationId: earlier.clientMutationId,
+                error: _offline,
+                retryAfter: DateTime.now(),
+              );
+            case localMutationStatusSyncing:
+              await database.markMutationSyncing(earlier.clientMutationId);
+            case localMutationStatusNeedsReview:
+              await database.markMutationNeedsReviewIfPayloadMatches(
+                clientMutationId: earlier.clientMutationId,
+                expectedPayloadJson: earlier.payloadJson,
+                error: const PocketMonthRevisionConflict(
+                  expectedRevision: 0,
+                  currentRevision: 1,
+                ),
+              );
+          }
+          earlier = (await database.getOutboxMutations()).single;
+          expect(earlier.status, status);
+
+          write = _Net.ok;
+          final (:container, :events) = await start(single);
+          final notifier = container.read(pocketsProvider(single).notifier);
+          final error = await fails(
+            () => step == 'copy'
+                ? notifier.copyPocketsFromMonth(DateTime(2026, 9))
+                : notifier.createBudgetFromTemplate(
+                    totalBudget: 500,
+                    pockets: [
+                      PocketTemplate(name: 'Food', weight: 1, iconName: 'food'),
+                    ],
+                  ),
+          );
+
+          final held = status == localMutationStatusNeedsReview;
+          expect(
+            error,
+            isA<PocketsEarlierChangeWaiting>().having(
+              (waiting) => waiting.needsReview,
+              'needsReview',
+              held,
+            ),
+          );
+          expect(isReportedPocketsFailure(error), isTrue);
+          expect(
+            events.single.message,
+            contains(held ? 'needs your review first' : 'still syncing'),
+          );
+          expect(writes, isEmpty);
+          expect(container.read(pocketsProvider(single)).saved, isEmpty);
+          final row = (await database.getOutboxMutations()).single;
+          expect(row.status, status);
+          expect(row.payloadJson, earlier.payloadJson);
+          if (held) return;
+
+          // The production outbox sends what the user entered.
+          final outbox = await container.read(
+            mobileOutboxSyncCoordinatorProvider.future,
+          );
+          await SyncCoordinator(
+            database: database,
+            now: () => DateTime.now().toUtc().add(const Duration(hours: 1)),
+            dispatchMutation: outbox.dispatchMutation,
+            onMutationNeedsReview: outbox.onMutationNeedsReview,
+          ).drainOutbox();
+          expect(sentPlans.single['totalBudgetCents'], 90000);
+          expect(
+            [
+              for (final pocket in sentPlans.single['pockets'] as List)
+                (pocket as Map)['name'],
+            ],
+            ['Climbing'],
+          );
+          if (step == 'copy') return;
+
+          // Trying again once it synced must not replace it either.
+          events.clear();
+          await notifier.reloadFromServer();
+          final again = await fails(
+            () => notifier.createBudgetFromTemplate(
+              totalBudget: 500,
+              pockets: [
+                PocketTemplate(name: 'Food', weight: 1, iconName: 'food'),
+              ],
+            ),
+          );
+          expect(again, isA<PocketsMonthAlreadyPlanned>());
+          expect(isReportedPocketsFailure(again), isTrue);
+          expect(events.single.message, contains('already has a plan'));
+          expect(sentPlans, hasLength(1));
+        });
+      }
+    }
+
+    test('a change queued while the copy reads last month is not replaced '
+        'either, and it is said once', () async {
+      write = _Net.offline;
+      final other = await start(single);
+      final (:container, :events) = await start(single);
+      String? earlier;
+      onSourceRead = () async {
+        if (earlier != null) return;
+        await other.container
+            .read(pocketsProvider(single).notifier)
+            .queueCurrentPocketsSnapshotForSync();
+        earlier = (await database.getOutboxMutations()).single.payloadJson;
+      };
+
+      final error = await copyFails(container, single);
+
+      expect(error, isA<PocketsEarlierChangeWaiting>());
+      expect(isReportedPocketsFailure(error), isTrue);
+      expect(events.single.message, contains('still syncing'));
+      expect(writes, isEmpty);
+      expect((await database.getOutboxMutations()).single.payloadJson, earlier);
+      expect(container.read(pocketsProvider(single)).saved, isEmpty);
     });
 
     test('a rejected write is reported once and cancelled', () async {

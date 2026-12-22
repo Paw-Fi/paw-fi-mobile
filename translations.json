@@ -237,6 +237,23 @@
     "zh_TW": "",
     "vi": ""
   },
+  "pocketsMonthAlreadyPlanned": {
+    "en": "This month already has a plan. Edit it on the Pockets page instead.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "pocketsAiPlanNeedsReview": {
     "en": "Your plan is kept on this device but needs your review before it is saved. Open \"{reviewTitle}\" on the Pockets page.",
     "de": "",
