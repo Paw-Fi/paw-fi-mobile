@@ -127,6 +127,107 @@ class NotificationCaptureBridgeTest {
         }
     }
 
+    @Test fun undecryptableKeysetIsResetOnceAndReopened() {
+        val restored = context.getSharedPreferences("restored_capture_auth", 0)
+        var opens = 0
+        var resets = 0
+        val (storage, failure) = NotificationCaptureConfig.openAuthStorageForTest(
+            open = {
+                opens++
+                if (resets == 0) {
+                    throw java.security.GeneralSecurityException(
+                        "keyset read", javax.crypto.AEADBadTagException("tag mismatch"),
+                    )
+                }
+                restored
+            },
+            reset = { resets++ },
+        )
+        assertSame(restored, storage)
+        assertNull(failure)
+        assertEquals(1, resets)
+        assertEquals(3, opens)
+    }
+
+    @Test fun onlyKnownUnreadableKeysetSignaturesQualifyForReset() {
+        val unreadable = listOf(
+            javax.crypto.AEADBadTagException("tag mismatch"),
+            com.google.crypto.tink.shaded.protobuf.InvalidProtocolBufferException("truncated"),
+            java.io.IOException("read", com.google.crypto.tink.shaded.protobuf
+                .InvalidProtocolBufferException("truncated")),
+            java.security.GeneralSecurityException("invalid keyset, corrupted key material"),
+        )
+        unreadable.forEach {
+            assertTrue(it.toString(), NotificationCaptureConfig.isUnreadableKeysetFailure(it))
+        }
+    }
+
+    @Test fun unrelatedAuthStorageFailuresNeverDeleteTheStore() {
+        val unrelated = listOf(
+            java.io.IOException("disk"),
+            IllegalStateException("state"),
+            java.security.KeyStoreException("the master key exists but is unusable",
+                java.security.GeneralSecurityException("keystore")),
+            java.security.ProviderException("keystore"),
+            java.security.GeneralSecurityException("cannot read or generate keyset"),
+        )
+        for (error in unrelated) {
+            var opens = 0
+            val (storage, failure) = NotificationCaptureConfig.openAuthStorageForTest(
+                open = {
+                    opens++
+                    throw error
+                },
+                reset = { fail("Unrelated failure must keep the store: $error") },
+            )
+            assertFalse(NotificationCaptureConfig.isUnreadableKeysetFailure(error))
+            assertNull(storage)
+            assertEquals(2, opens)
+            assertEquals("encrypted_preferences", failure?.get("stage"))
+            assertEquals(listOf(error.javaClass.name) +
+                listOfNotNull(error.cause?.javaClass?.name), failure?.get("exceptionTypes"))
+        }
+    }
+
+    @Test fun flakyAuthStorageOpenIsRetriedWithoutDiscardingTheStore() {
+        val existing = context.getSharedPreferences("existing_capture_auth", 0)
+        var opens = 0
+        val (storage, _) = NotificationCaptureConfig.openAuthStorageForTest(
+            open = {
+                opens++
+                if (opens == 1) throw javax.crypto.AEADBadTagException("busy")
+                existing
+            },
+            reset = { fail("A store that opens on retry must keep its queued captures") },
+        )
+        assertSame(existing, storage)
+        assertEquals(2, opens)
+    }
+
+    @Test fun authStorageThatStaysUnreadableReportsOnlySafeDetailsInConfig() {
+        var resets = 0
+        val (storage, failure) = NotificationCaptureConfig.openAuthStorageForTest(
+            open = { throw javax.crypto.AEADBadTagException("private key alias") },
+            reset = { resets++ },
+        )
+        assertNull(storage)
+        assertEquals(1, resets)
+        NotificationCaptureBridge(context, messenger, gate) { appContext ->
+            NotificationCaptureConfig(appContext, null, failure)
+        }
+        messenger.call("getConfig") { value ->
+            val config = value as Map<*, *>
+            assertEquals(false, config["hasAuthStorage"])
+            assertEquals(
+                mapOf(
+                    "stage" to "encrypted_preferences",
+                    "exceptionTypes" to listOf("javax.crypto.AEADBadTagException"),
+                ),
+                config["authStorageFailure"],
+            )
+        }
+    }
+
     private class CaptureMessenger : BinaryMessenger {
         private val codec = StandardMethodCodec.INSTANCE
         private var handler: BinaryMessenger.BinaryMessageHandler? = null

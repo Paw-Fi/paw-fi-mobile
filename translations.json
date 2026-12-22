@@ -1,4 +1,21 @@
 {
+  "notificationCaptureSecureStorageUnavailable": {
+    "en": "Secure storage on this device couldn't be opened. Restart Moneko and try again. If it keeps happening, contact support.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "recurringPaymentCouldNotOpen": {
     "en": "Couldn't open this recurring payment. Check your connection and try again.",
     "de": "Diese wiederkehrende Zahlung konnte nicht geöffnet werden. Prüfe deine Internetverbindung und versuche es erneut.",

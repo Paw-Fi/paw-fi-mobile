@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/services/notification_capture_service.dart';
+import 'package:moneko/core/ui/notifications/issue_report.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
@@ -133,6 +134,51 @@ void main() {
 
     expect(copied.expiresAt, 1893457000);
     expect(copied.isAccessTokenExpired, isFalse);
+  });
+
+  test('unavailable secure storage reports only stage and exception types',
+      () {
+    final config = NotificationCaptureConfig.fromMap({
+      'hasAuthStorage': false,
+      'authStorageFailure': {
+        'stage': 'master_key',
+        'exceptionTypes': [
+          'java.security.KeyStoreException',
+          'android.security.KeyStoreException',
+          'com.google.crypto.tink.shaded.protobuf.InvalidProtocolBufferException',
+          'javax.crypto.AEADBadTagException',
+        ],
+        'keyStoreErrorCode': -49,
+      },
+    }).copyWith(enabled: false);
+
+    expect(config.hasAuthStorage, isFalse);
+    final diagnostics = notificationCaptureStorageDiagnostics(config);
+    expect(diagnostics, {
+      'feature': 'android_notification_capture',
+      'operation': 'open_secure_storage',
+      'code': 'master_key',
+      'errorCode': 'java.security.KeyStoreException>'
+          'android.security.KeyStoreException>'
+          'com.google.crypto.tink.shaded.protobuf.InvalidProtocolBufferException>'
+          'javax.crypto.AEADBadTagException',
+      'keyStoreErrorCode': -49,
+    });
+    // The issue-report allow-list keeps the full names and the numeric code.
+    expect(safeIssueContext(diagnostics), diagnostics);
+    expect(
+      safeIssueContext({'keyStoreErrorCode': 'not a number'}),
+      isEmpty,
+    );
+    expect(
+      notificationCaptureStorageDiagnostics(
+        NotificationCaptureConfig.fromMap({'hasAuthStorage': false}),
+      ),
+      {
+        'feature': 'android_notification_capture',
+        'operation': 'open_secure_storage',
+      },
+    );
   });
 
   test('retryable in-progress captures remain pending', () {

@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/services/notification_capture_service.dart';
+import 'package:moneko/core/ui/notifications/issue_report.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -70,6 +71,7 @@ class _CaptureFixture {
   bool access = false;
   bool nativeEnabled = false;
   bool failSettingsLaunch = false;
+  bool hasAuthStorage = true;
   int saveStatus = 200;
   String saveBody = '{"contactId":"contact"}';
   int settingsLaunches = 0;
@@ -91,9 +93,18 @@ class _CaptureFixture {
           'enabled': nativeEnabled,
           'scopeId': 'personal',
           'scopeName': 'Personal',
-          'hasAuthStorage': true,
-          'hasCredentials': true,
-          'isReady': true,
+          'hasAuthStorage': hasAuthStorage,
+          'hasCredentials': hasAuthStorage,
+          'isReady': hasAuthStorage,
+          if (!hasAuthStorage)
+            'authStorageFailure': {
+              'stage': 'encrypted_preferences',
+              'exceptionTypes': [
+                'java.security.GeneralSecurityException',
+                'javax.crypto.AEADBadTagException',
+              ],
+              'keyStoreErrorCode': -49,
+            },
           'hasNotificationAccess': access,
           'enabledPackages': ['test.bank'],
           'recentApps': [
@@ -592,6 +603,38 @@ void main() {
     await fixture.leave(tester);
     fixture.access = true;
     await fixture.resume(tester);
+    fixture.expectDisabled(tester);
+    // Drain the error toast animation before widget-test teardown.
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+      'unavailable secure storage explains what to do and keeps Report issue',
+      (tester) async {
+    fixture.hasAuthStorage = false;
+    fixture.access = true;
+    await fixture.mount(tester);
+    await fixture.tapEnable(tester);
+    expect(
+      find.text("Secure storage on this device couldn't be opened. Restart "
+          'Moneko and try again. If it keeps happening, contact support.'),
+      findsOneWidget,
+    );
+    expect(find.text('Report issue'), findsOneWidget);
+    final report = tester
+        .widget<ValueListenableBuilder<IssueReportState>>(
+            find.byType(ValueListenableBuilder<IssueReportState>))
+        .valueListenable as IssueReport;
+    expect(report.snapshot['context'], {
+      'feature': 'android_notification_capture',
+      'operation': 'open_secure_storage',
+      'code': 'encrypted_preferences',
+      'errorCode': 'java.security.GeneralSecurityException>'
+          'javax.crypto.AEADBadTagException',
+      'keyStoreErrorCode': -49,
+    });
+    expect(fixture.settingsLaunches, 0);
     fixture.expectDisabled(tester);
     // Drain the error toast animation before widget-test teardown.
     await tester.pump(const Duration(seconds: 8));

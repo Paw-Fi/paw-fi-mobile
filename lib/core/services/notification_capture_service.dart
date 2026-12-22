@@ -126,6 +126,9 @@ class NotificationCaptureConfig {
     required this.hasNotificationAccess,
     required this.enabledPackages,
     required this.recentApps,
+    this.authStorageFailureStage,
+    this.authStorageFailureTypes = const [],
+    this.authStorageKeyStoreErrorCode,
   });
 
   final bool enabled;
@@ -144,6 +147,11 @@ class NotificationCaptureConfig {
   final List<String> enabledPackages;
   final List<RecentNotificationApp> recentApps;
 
+  /// Native secure-storage failure stage and exception class names (no messages).
+  final String? authStorageFailureStage;
+  final List<String> authStorageFailureTypes;
+  final int? authStorageKeyStoreErrorCode;
+
   factory NotificationCaptureConfig.fromMap(Map<String, dynamic> map) {
     final rawApps = map['recentApps'] as List<dynamic>? ?? [];
     final rawPackages = map['enabledPackages'] as List<dynamic>? ?? [];
@@ -152,6 +160,10 @@ class NotificationCaptureConfig {
       final trimmed = raw?.trim();
       return trimmed == null || trimmed.isEmpty ? null : trimmed;
     }
+
+    final rawFailure = map['authStorageFailure'];
+    final failure = rawFailure is Map ? rawFailure : const {};
+    final rawFailureTypes = failure['exceptionTypes'];
 
     return NotificationCaptureConfig(
       enabled: map['enabled'] as bool? ?? false,
@@ -174,6 +186,12 @@ class NotificationCaptureConfig {
                 Map<String, dynamic>.from(e),
               ))
           .toList(),
+      authStorageFailureStage: optionalString(failure['stage']),
+      authStorageFailureTypes: rawFailureTypes is List
+          ? rawFailureTypes.whereType<String>().toList()
+          : const [],
+      authStorageKeyStoreErrorCode:
+          (failure['keyStoreErrorCode'] as num?)?.toInt(),
     );
   }
 
@@ -215,6 +233,9 @@ class NotificationCaptureConfig {
           hasNotificationAccess ?? this.hasNotificationAccess,
       enabledPackages: enabledPackages ?? this.enabledPackages,
       recentApps: recentApps ?? this.recentApps,
+      authStorageFailureStage: authStorageFailureStage,
+      authStorageFailureTypes: authStorageFailureTypes,
+      authStorageKeyStoreErrorCode: authStorageKeyStoreErrorCode,
     );
   }
 
@@ -236,6 +257,24 @@ class NotificationCaptureConfig {
     recentApps: [],
   );
 }
+
+/// Issue-report context for an unavailable native capture store: full
+/// exception class names (no messages) and the Keystore error code, so a
+/// report can tell a broken Keystore key from a store that could not be
+/// opened. R8 may rename non-platform (e.g. Tink shaded) classes in release.
+Map<String, dynamic> notificationCaptureStorageDiagnostics(
+  NotificationCaptureConfig config,
+) =>
+    {
+      'feature': 'android_notification_capture',
+      'operation': 'open_secure_storage',
+      if (config.authStorageFailureStage != null)
+        'code': config.authStorageFailureStage,
+      if (config.authStorageFailureTypes.isNotEmpty)
+        'errorCode': config.authStorageFailureTypes.join('>'),
+      if (config.authStorageKeyStoreErrorCode != null)
+        'keyStoreErrorCode': config.authStorageKeyStoreErrorCode,
+    };
 
 /// Flutter service bridging to the native Android MethodChannel for
 /// notification-based transaction capture configuration.

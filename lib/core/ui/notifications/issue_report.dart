@@ -44,6 +44,9 @@ Map<String, dynamic> safeIssueContext(Map<String, dynamic> context) {
         entry.key: entry.value is String
             ? redactIssueText(entry.value as String)
             : entry.value,
+    // Android Keystore (KeyMint) numeric error code; numbers only.
+    if (context['keyStoreErrorCode'] is num)
+      'keyStoreErrorCode': context['keyStoreErrorCode'],
     if (context['selectedCurrencies'] is List)
       'selectedCurrencies': List.unmodifiable(
         (context['selectedCurrencies'] as List)

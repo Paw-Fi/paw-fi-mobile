@@ -108,6 +108,8 @@ dependencies {
     // NotificationCompat.setRequestPromotedOngoing requires AndroidX Core 1.17+.
     implementation 'androidx.core:core:1.17.0'
     implementation 'androidx.security:security-crypto:1.1.0-alpha06'
+    // Already resolved transitively; declared because the capture store matches its exception types.
+    implementation 'com.google.crypto.tink:tink-android:1.9.0'
     implementation 'androidx.work:work-runtime-ktx:2.10.1'
     implementation 'com.google.firebase:firebase-crashlytics:20.0.4'
     testImplementation 'junit:junit:4.13.2'

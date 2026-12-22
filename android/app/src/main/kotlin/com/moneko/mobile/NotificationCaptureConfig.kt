@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.security.KeyStoreException
 import android.util.Log
+import javax.crypto.AEADBadTagException
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.NetworkType
@@ -11,11 +12,13 @@ import androidx.work.workDataOf
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.google.crypto.tink.shaded.protobuf.InvalidProtocolBufferException
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.GeneralSecurityException
 import java.util.concurrent.TimeUnit
 import java.util.UUID
 
@@ -78,16 +81,74 @@ class NotificationCaptureConfig internal constructor(
             } catch (error: Exception) {
                 return AuthStorage(null, authStorageFailureDetails("master_key", error))
             }
-            return try {
-                AuthStorage(EncryptedSharedPreferences.create(
-                    context, AUTH_PREFS_NAME, masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-                ))
-            } catch (error: Exception) {
-                AuthStorage(null, authStorageFailureDetails("encrypted_preferences", error))
-            }
+            return openAuthStorage(
+                open = {
+                    EncryptedSharedPreferences.create(
+                        context, AUTH_PREFS_NAME, masterKey,
+                        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+                    )
+                },
+                reset = { context.deleteSharedPreferences(AUTH_PREFS_NAME) },
+            )
         }
+
+        /**
+         * A store whose keyset no longer matches this device's Keystore key (for example
+         * restored from a backup made before it was excluded) fails on every launch.
+         * It only caches credentials Flutter re-syncs and captures nobody can decrypt,
+         * so reset it once, and only for a positively identified unreadable keyset.
+         * Any other failure keeps the store and reports its diagnostics.
+         *
+         * Holds [pendingCaptureLock]: every queue and credential write in this
+         * (single) process takes it, so none can interleave with the delete.
+         */
+        private fun openAuthStorage(
+            open: () -> SharedPreferences,
+            reset: () -> Unit,
+        ): AuthStorage = synchronized(pendingCaptureLock) {
+            var failure: Exception
+            try {
+                return AuthStorage(open())
+            } catch (error: Exception) {
+                failure = error
+            }
+            // A plain retry separates a flaky Keystore call from an unreadable store.
+            try {
+                return AuthStorage(open())
+            } catch (error: Exception) {
+                failure = error
+            }
+            if (isUnreadableKeysetFailure(failure)) {
+                try {
+                    Log.w("MonekoCaptureConfig", "Resetting unreadable capture store")
+                    reset()
+                    return AuthStorage(open())
+                } catch (error: Exception) {
+                    failure = error
+                }
+            }
+            AuthStorage(null, authStorageFailureDetails("encrypted_preferences", failure))
+        }
+
+        internal fun openAuthStorageForTest(
+            open: () -> SharedPreferences,
+            reset: () -> Unit,
+        ): Pair<SharedPreferences?, Map<String, Any>?> =
+            openAuthStorage(open, reset).let { it.preferences to it.failure }
+
+        // Tink 1.9 keyset read: a different Keystore key fails the GCM tag check,
+        // corrupt bytes fail proto parsing. An unusable master key is a
+        // java.security.KeyStoreException and must not discard the store.
+        private const val TINK_CORRUPT_KEYSET = "invalid keyset, corrupted key material"
+
+        internal fun isUnreadableKeysetFailure(error: Throwable): Boolean =
+            generateSequence(error) { it.cause }.take(5).any {
+                it is AEADBadTagException ||
+                    it is InvalidProtocolBufferException ||
+                    (it.javaClass == GeneralSecurityException::class.java &&
+                        it.message == TINK_CORRUPT_KEYSET)
+            }
 
         internal fun authStorageFailureDetails(stage: String, error: Exception): Map<String, Any> {
             // Messages and stack traces can contain file paths and key aliases.
@@ -285,7 +346,7 @@ class NotificationCaptureConfig internal constructor(
     }
 
     fun toConfigMap(): Map<String, Any> {
-        return mapOf(
+        val base = mapOf(
             "enabled" to isEnabled,
             "scopeId" to scopeId,
             "scopeName" to scopeName,
@@ -309,6 +370,8 @@ class NotificationCaptureConfig internal constructor(
                 )
             }
         )
+        // Stage and exception types only, so an unavailable store is diagnosable.
+        return authStorageFailure?.let { base + ("authStorageFailure" to it) } ?: base
     }
 
     fun syncAuthContext(
