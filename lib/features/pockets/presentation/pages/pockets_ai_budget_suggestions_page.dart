@@ -14,6 +14,7 @@ import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart'
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_style_constants.dart';
+import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_ai_budget_suggestions.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
@@ -73,6 +74,15 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isApplying = useState(false);
+    // Source-to-copied Pocket IDs from a copy this page already made, so a
+    // retry after a failed save applies the plan to those Pockets.
+    final copiedPocketIdsRef = useRef<Map<String, String>?>(null);
+    // A copy of last month's Pockets held for review: the plan cannot be
+    // applied from here until it is reviewed.
+    final heldCopyRef = useRef<PocketsChangeNeedsReview?>(null);
+    // Each copied source Pocket's lineage, to find its copy in this month
+    // when the copy's own ID mapping was lost.
+    final copyLineageRef = useRef<Map<String, String?>?>(null);
     final locale = Localizations.localeOf(context).toLanguageTag();
 
     final request = useMemoized(
@@ -356,6 +366,17 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                     }
 
                                     try {
+                                      final heldCopy = heldCopyRef.value;
+                                      if (heldCopy != null) {
+                                        if (await pocketsNotifier
+                                            .isPocketsChangeHeldForReview(
+                                          heldCopy,
+                                        )) {
+                                          throw heldCopy;
+                                        }
+                                        // Reviewed: carry on.
+                                        heldCopyRef.value = null;
+                                      }
                                       if (isFirstPocketPlan(
                                         data,
                                         pocketMap.keys.toSet(),
@@ -368,9 +389,12 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                             code: 'POCKETS_CHANGED',
                                           );
                                         }
+                                        // Applying a plan is online-only:
+                                        // it never queues part of itself.
                                         await applyFirstPocketPlan(
                                           pocketsNotifier,
                                           data,
+                                          allowQueue: false,
                                         );
                                       } else {
                                         final sourceSuggestedMap = <String, int>{
@@ -379,7 +403,89 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                         };
                                         var suggestedMap = sourceSuggestedMap;
 
-                                        if (pocketsState.editing.isEmpty &&
+                                        final copiedEarlier =
+                                            copiedPocketIdsRef.value;
+                                        final lineage = copyLineageRef.value;
+                                        final editingIds = {
+                                          for (final pocket
+                                              in pocketsState.editing)
+                                            pocket.id,
+                                        };
+                                        // Suggestions for last month's
+                                        // Pockets carry their IDs: never
+                                        // apply by them in this month.
+                                        final usesSourceIds =
+                                            (data.usesPreviousMonthPockets ||
+                                                    lineage != null) &&
+                                                data.suggestions.any(
+                                                  (suggestion) => !editingIds
+                                                      .contains(suggestion
+                                                          .envelopeId),
+                                                );
+                                        if (pocketsState.editing.isNotEmpty &&
+                                            (copiedEarlier != null ||
+                                                usesSourceIds)) {
+                                          var editing = pocketsState.editing;
+                                          bool hasTemporaryIds(
+                                            List<PocketEnvelope> pockets,
+                                          ) =>
+                                              pockets.any(
+                                                (pocket) => pocket.id
+                                                    .startsWith('optimistic-'),
+                                              );
+                                          if (lineage != null &&
+                                              hasTemporaryIds(editing)) {
+                                            // Copies not yet shown by their
+                                            // saved IDs: read the month.
+                                            final reloaded =
+                                                await pocketsNotifier
+                                                    .reloadFromServer();
+                                            editing = ref
+                                                .read(pocketsProvider(
+                                                    scopeParams))
+                                                .editing;
+                                            if (!reloaded ||
+                                                hasTemporaryIds(editing)) {
+                                              throw PocketsCopiedApplyAgain(
+                                                copiedPocketIds:
+                                                    copiedEarlier ?? const {},
+                                                sourceRolloverGroupIds:
+                                                    lineage,
+                                              );
+                                            }
+                                          }
+                                          // Rebinding refuses a source
+                                          // Pocket without a known copy.
+                                          suggestedMap =
+                                              rebindCopiedPocketSuggestionAmounts(
+                                            sourceAmountsCents:
+                                                sourceSuggestedMap,
+                                            copiedPocketIds: {
+                                              if (lineage != null)
+                                                ...copiedPocketIdsByLineage(
+                                                  sourceRolloverGroupIds:
+                                                      lineage,
+                                                  pockets: editing,
+                                                ),
+                                              ...?copiedEarlier,
+                                            },
+                                          );
+                                          // Every amount must land on a
+                                          // Pocket in this month.
+                                          final shownIds = {
+                                            for (final pocket in editing)
+                                              pocket.id,
+                                          };
+                                          if (suggestedMap.keys.any(
+                                            (id) => !shownIds.contains(id),
+                                          )) {
+                                            throw const PocketsAiBudgetSuggestionsException(
+                                              'Your pockets changed while your plan was being prepared. Please try again.',
+                                              code: 'POCKETS_CHANGED',
+                                            );
+                                          }
+                                        } else if (pocketsState
+                                                .editing.isEmpty &&
                                             (pocketsState
                                                     .hasPreviousMonthPockets ||
                                                 data.usesPreviousMonthPockets) &&
@@ -393,7 +499,11 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                           final copiedPocketIds =
                                               await pocketsNotifier
                                                   .copyPocketsFromMonth(
-                                                      prevMonth);
+                                            prevMonth,
+                                            allowQueue: false,
+                                          );
+                                          copiedPocketIdsRef.value =
+                                              copiedPocketIds;
                                           suggestedMap =
                                               rebindCopiedPocketSuggestionAmounts(
                                             sourceAmountsCents:
@@ -408,7 +518,9 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                           suggestedTotalBudgetCents:
                                               data.suggestedTotalBudgetCents,
                                         );
-                                        await pocketsNotifier.saveChanges();
+                                        await pocketsNotifier.saveChanges(
+                                          allowQueue: false,
+                                        );
                                       }
 
                                       closeDialog();
@@ -422,7 +534,103 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                       }
                                     } catch (error) {
                                       closeDialog();
-                                      if (context.mounted) {
+                                      if (error is PocketsOfflineUnavailable &&
+                                          error.copiedPocketIds.isNotEmpty) {
+                                        copiedPocketIdsRef.value =
+                                            error.copiedPocketIds;
+                                      }
+                                      if (context.mounted &&
+                                          error is PocketsOfflineUnavailable) {
+                                        // Nothing was queued; the plan stays
+                                        // here to try again.
+                                        AppToast.error(
+                                          context,
+                                          context.l10n
+                                              .pocketsAiPlanOfflineFailed,
+                                        );
+                                      } else if (context.mounted &&
+                                          error is PocketsCopiedApplyAgain) {
+                                        // The copy was applied; the plan was
+                                        // not. It stays here, bound to the
+                                        // copies.
+                                        copiedPocketIdsRef.value =
+                                            error.copiedPocketIds;
+                                        copyLineageRef.value =
+                                            error.sourceRolloverGroupIds;
+                                        AppToast.info(
+                                          context,
+                                          context
+                                              .l10n.pocketsAiCopiedApplyAgain,
+                                        );
+                                      } else if (context.mounted &&
+                                          error is PocketsChangeStillSyncing) {
+                                        // Still being sent: not failed, not
+                                        // known to be saved. The plan stays.
+                                        if (error.isCopy) {
+                                          copyLineageRef.value =
+                                              error.sourceRolloverGroupIds;
+                                        }
+                                        AppToast.info(
+                                          context,
+                                          context.l10n.pocketsAiStillSaving,
+                                        );
+                                      } else if (error
+                                          is PocketsChangeSuperseded) {
+                                        // A newer change to the month owns
+                                        // the screen; nothing to say.
+                                      } else if (context.mounted &&
+                                          error is PocketsChangeNeedsReview &&
+                                          error.isCopy) {
+                                        // Only the copy is held; the plan was
+                                        // not applied. It stays here.
+                                        heldCopyRef.value = error;
+                                        copyLineageRef.value =
+                                            error.sourceRolloverGroupIds;
+                                        final l10n = context.l10n;
+                                        AppToast.info(
+                                          context,
+                                          l10n.pocketsAiCopyNeedsReview(
+                                            l10n.pocketPlanNeedsReview,
+                                          ),
+                                        );
+                                      } else if (context.mounted &&
+                                          error is PocketsChangeNeedsReview) {
+                                        // Reached the server, which could not
+                                        // confirm it: held for review.
+                                        // The plan is on the Pockets page,
+                                        // under its review banner.
+                                        final l10n = context.l10n;
+                                        AppToast.info(
+                                          context,
+                                          l10n.pocketsAiPlanNeedsReview(
+                                            l10n.pocketPlanNeedsReview,
+                                          ),
+                                        );
+                                        Navigator.of(context).pop();
+                                      } else if (error
+                                          is PocketMonthWriteDeferred) {
+                                        // Kept for the account that made it;
+                                        // its outbox decides. Not offline.
+                                      } else if (context.mounted &&
+                                          error
+                                              is PocketsEarlierChangeWaiting) {
+                                        // Not offline: an earlier change has
+                                        // to sync, or be reviewed, first.
+                                        final l10n = context.l10n;
+                                        AppToast.info(
+                                          context,
+                                          error.needsReview
+                                              ? l10n
+                                                  .pocketsEarlierChangeNeedsReview(
+                                                  l10n.pocketPlanNeedsReview,
+                                                )
+                                              : l10n
+                                                  .pocketsEarlierChangeSyncing,
+                                        );
+                                      } else if (context.mounted &&
+                                          // A rejected change is reported
+                                          // app-wide; do not repeat it.
+                                          !isReportedPocketsFailure(error)) {
                                         AppToast.error(
                                           context,
                                           error is PocketMonthRevisionConflict ||
@@ -431,7 +639,9 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                                           'POCKETS_CHANGED')
                                               ? context.l10n
                                                   .pocketsChangedWhilePreparingPlan
-                                              : error.toString(),
+                                              // Never raw exception text.
+                                              : context.l10n
+                                                  .pocketsAiPlanApplyFailed,
                                         );
                                       }
                                     } finally {

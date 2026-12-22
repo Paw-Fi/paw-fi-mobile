@@ -65,7 +65,8 @@ class PocketsPlanReviewBanner extends HookWidget {
         if (result?.confirmed != true || !context.mounted) return;
         await resolve(row, !discard);
       } catch (error) {
-        if (context.mounted) {
+        // A rejected re-apply is reported app-wide; do not repeat it.
+        if (context.mounted && !isReportedPocketsFailure(error)) {
           AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
         }
       } finally {

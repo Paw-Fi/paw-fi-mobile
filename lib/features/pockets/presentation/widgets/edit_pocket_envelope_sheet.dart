@@ -712,18 +712,22 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
         if (queuedMutation != null) {
           await pocketsNotifier.cancelQueuedPocketsSnapshot(queuedMutation, e);
         }
-        await pocketsNotifier.restoreOptimisticPockets(
-          previousPocketsState,
-          mutation: queuedMutation,
-        );
-        if (context.mounted) {
-          AppToast.error(
-            context,
+        final message =
             pocketFeatureErrorMessage(l10n, e) ??
-                (isMissingRolloverColumnError(e)
-                    ? rolloverBackendUnavailableMessage
-                    : ErrorHandler.getUserFriendlyMessage(e)),
-          );
+            (isMissingRolloverColumnError(e)
+                ? rolloverBackendUnavailableMessage
+                : ErrorHandler.getUserFriendlyMessage(e));
+        // A queued change's rollback reports it app-wide, with this text
+        // when it is localized.
+        await pocketsNotifier.restoreOptimisticPockets(
+          queuedMutation == null
+              ? previousPocketsState
+              : previousPocketsState.copyWith(error: message),
+          mutation: queuedMutation,
+          reportMessage: pocketFeatureErrorMessage(l10n, e),
+        );
+        if (context.mounted && !pocketsNotifier.hasReportedFailure) {
+          AppToast.error(context, message);
         }
       } finally {
         if (context.mounted) {
@@ -828,11 +832,15 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
         if (queuedMutation != null) {
           await pocketsNotifier.cancelQueuedPocketsSnapshot(queuedMutation, e);
         }
+        // A queued change's rollback reports it app-wide with this text.
         await pocketsNotifier.restoreOptimisticPockets(
-          previousPocketsState,
+          queuedMutation == null
+              ? previousPocketsState
+              : previousPocketsState.copyWith(error: l10n.failedToDeletePocket),
           mutation: queuedMutation,
+          reportMessage: l10n.failedToDeletePocket,
         );
-        if (context.mounted) {
+        if (context.mounted && !pocketsNotifier.hasReportedFailure) {
           AppToast.error(context, l10n.failedToDeletePocket);
         }
       } finally {

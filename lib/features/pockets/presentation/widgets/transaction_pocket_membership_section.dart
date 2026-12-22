@@ -22,6 +22,7 @@ import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
 import 'package:moneko/shared/widgets/moneko_input.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
+import 'package:moneko/shared/widgets/sheet_scrollable_body.dart';
 
 /// Secondary "Pockets" row in transaction details (Pockets V2).
 ///
@@ -163,10 +164,11 @@ class TransactionPocketPicker extends HookConsumerWidget {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        // The choices scroll inside the height-bounded sheet so every
+        // Pocket and the actions below stay reachable.
+        child: SheetScrollableBody(
+          scrollKey: const ValueKey('pocket-picker-list'),
+          header: [
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
               child: Text(
@@ -179,6 +181,8 @@ class TransactionPocketPicker extends HookConsumerWidget {
                 ),
               ),
             ),
+          ],
+          children: [
             // An explicit-only expense can also be in no Pocket.
             if (isExplicitOnly)
               _PocketChoiceTile(
@@ -196,6 +200,8 @@ class TransactionPocketPicker extends HookConsumerWidget {
                 idleColor: colorScheme.mutedForeground,
                 onTap: () => choose(pocket.rolloverGroupId!),
               ),
+          ],
+          footer: [
             const SizedBox(height: 12),
             PrimaryAdaptiveButton(
               onPressed: isSaving.value ? null : () => unawaited(save()),

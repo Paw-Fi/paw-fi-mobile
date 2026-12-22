@@ -32,6 +32,7 @@ import 'package:moneko/features/wallets/presentation/widgets/create_edit_wallet_
 import 'package:moneko/features/wallets/presentation/widgets/wallet_stack_card.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_switch.dart';
+import 'package:moneko/shared/widgets/sheet_scrollable_body.dart';
 import 'package:moneko/shared/widgets/shimmering_text.dart';
 import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -661,37 +662,12 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
       isScrollControlled: true,
       title: context.l10n.plaidOverrideClassification,
       onClose: () => Navigator.of(context).pop(),
-      builder: (sheetContext) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (transaction.needsClassificationReview)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(
-                context.l10n.plaidClassificationNeedsReviewDescription,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.mutedForeground,
-                ),
-              ),
-            ),
-          for (final analyticsClass in analyticsClasses)
-            ListTile(
-              title: Text(
-                context.l10n.plaidAnalyticsClassLabel(analyticsClass),
-              ),
-              selected: transaction.analyticsClass == analyticsClass,
-              onTap: () => Navigator.of(sheetContext).pop(analyticsClass),
-            ),
-          if (transaction.hasUserClassificationOverride)
-            ListTile(
-              leading: const Icon(Icons.restore),
-              title: Text(
-                context.l10n.plaidRestoreProviderClassification,
-              ),
-              onTap: () => Navigator.of(sheetContext).pop('provider'),
-            ),
-          const SizedBox(height: 12),
-        ],
+      builder: (sheetContext) => PlaidClassificationOptions(
+        analyticsClasses: analyticsClasses,
+        currentClass: transaction.analyticsClass,
+        needsReview: transaction.needsClassificationReview,
+        canRestoreProvider: transaction.hasUserClassificationOverride,
+        onSelected: (value) => Navigator.of(sheetContext).pop(value),
       ),
     );
     if (selectedClass == null || !mounted) return;
@@ -2445,4 +2421,64 @@ String? _resolveCurrencyCode(List<SyncedTransaction> transactions) {
     }
   }
   return null;
+}
+
+/// Choices of the classification override sheet. The list scrolls inside
+/// the height-bounded sheet so every class and the restore row stay
+/// reachable on small screens.
+class PlaidClassificationOptions extends StatelessWidget {
+  const PlaidClassificationOptions({
+    super.key,
+    required this.analyticsClasses,
+    required this.currentClass,
+    required this.needsReview,
+    required this.canRestoreProvider,
+    required this.onSelected,
+  });
+
+  final List<String> analyticsClasses;
+  final String? currentClass;
+  final bool needsReview;
+  final bool canRestoreProvider;
+
+  /// Called with the chosen class, or `'provider'` to restore it.
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SheetScrollableBody(
+      scrollKey: const ValueKey('plaid-classification-list'),
+      header: [
+        if (needsReview)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Text(
+              context.l10n.plaidClassificationNeedsReviewDescription,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.mutedForeground,
+              ),
+            ),
+          ),
+      ],
+      children: [
+        for (final analyticsClass in analyticsClasses)
+          ListTile(
+            title: Text(
+              context.l10n.plaidAnalyticsClassLabel(analyticsClass),
+            ),
+            selected: currentClass == analyticsClass,
+            onTap: () => onSelected(analyticsClass),
+          ),
+        if (canRestoreProvider)
+          ListTile(
+            leading: const Icon(Icons.restore),
+            title: Text(
+              context.l10n.plaidRestoreProviderClassification,
+            ),
+            onTap: () => onSelected('provider'),
+          ),
+      ],
+      footer: const [SizedBox(height: 12)],
+    );
+  }
 }

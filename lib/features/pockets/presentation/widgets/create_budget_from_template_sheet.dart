@@ -177,7 +177,8 @@ class CreateBudgetFromTemplateSheet extends HookConsumerWidget {
         }
       } catch (e) {
         closeDialog();
-        if (toastContext.mounted) {
+        // A rejected plan is reported app-wide; do not repeat it.
+        if (toastContext.mounted && !isReportedPocketsFailure(e)) {
           AppToast.error(toastContext, ErrorHandler.getUserFriendlyMessage(e));
         }
       } finally {

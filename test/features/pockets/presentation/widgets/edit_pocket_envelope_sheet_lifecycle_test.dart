@@ -52,6 +52,7 @@ class _PendingPockets extends StateNotifier<PocketsState>
     PocketsState? rollbackState,
     bool replaceCategories = true,
     List<Map>? carryOverrides,
+    bool onlyIfNoWaitingChange = false,
   }) async => const PocketsMutationHandle(
     clientMutationId: 'mutation',
     revision: 'revision',
@@ -90,6 +91,7 @@ class _PendingPockets extends StateNotifier<PocketsState>
     PocketsState previousState, {
     PocketsMutationHandle? mutation,
     bool useDurableRollback = false,
+    String? reportMessage,
   }) async {
     restored = true;
     state = previousState;

@@ -51,6 +51,7 @@ class _FakePockets extends StateNotifier<PocketsState>
     PocketsState? rollbackState,
     bool replaceCategories = true,
     List<Map>? carryOverrides,
+    bool onlyIfNoWaitingChange = false,
   }) async => const PocketsMutationHandle(
     clientMutationId: 'mutation',
     revision: 'revision',
@@ -75,10 +76,15 @@ class _FakePockets extends StateNotifier<PocketsState>
     PocketsState previousState, {
     PocketsMutationHandle? mutation,
     bool useDurableRollback = false,
+    String? reportMessage,
   }) async {
     restored = true;
     state = previousState;
   }
+
+  // This rollback reports nothing app-wide, so the sheet shows the error.
+  @override
+  bool get hasReportedFailure => false;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

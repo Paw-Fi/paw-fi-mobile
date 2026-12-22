@@ -8,6 +8,7 @@ class HeaderMonthLabel extends StatelessWidget {
     this.textKey,
     this.fontSize = 12,
     this.leadingLabel,
+    this.periodLabel,
   });
 
   final DateTime month;
@@ -15,12 +16,15 @@ class HeaderMonthLabel extends StatelessWidget {
   final double fontSize;
   final String? leadingLabel;
 
+  /// Replaces the month name, e.g. with a financial cycle's date range.
+  final String? periodLabel;
+
   static String format(BuildContext context, DateTime month) =>
       MaterialLocalizations.of(context).formatMonthYear(month);
 
   @override
   Widget build(BuildContext context) {
-    final monthLabel = format(context, month);
+    final monthLabel = periodLabel ?? format(context, month);
     final animationLabel = '${leadingLabel ?? ''}|$monthLabel';
     final textStyle = TextStyle(
       color: Theme.of(context).colorScheme.mutedForeground,
@@ -51,11 +55,7 @@ class HeaderMonthLabel extends StatelessWidget {
                 ),
               ),
             ],
-            Text(
-              monthLabel,
-              key: textKey,
-              style: textStyle,
-            ),
+            Text(monthLabel, key: textKey, style: textStyle),
           ],
         ),
       ),

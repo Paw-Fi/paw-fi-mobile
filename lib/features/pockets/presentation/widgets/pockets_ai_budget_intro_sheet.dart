@@ -215,7 +215,14 @@ class PocketsAiBudgetIntroSheet extends HookConsumerWidget {
                                       context.l10n.budgetCreatedSuccessfully);
                                   Navigator.of(context).pop();
                                 } catch (error) {
-                                  if (context.mounted) {
+                                  if (!context.mounted) return;
+                                  if (error is PocketsChangeQueued) {
+                                    // Queued on this device: it syncs later.
+                                    AppToast.info(context,
+                                        context.l10n.offlineSyncMessage);
+                                    Navigator.of(context).pop();
+                                  } else if (!isReportedPocketsFailure(error)) {
+                                    // A rejected copy is reported app-wide.
                                     AppToast.error(
                                         context,
                                         ErrorHandler.getUserFriendlyMessage(

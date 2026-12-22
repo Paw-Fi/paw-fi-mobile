@@ -13,6 +13,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
+import 'package:moneko/core/app/locale_provider.dart';
+import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/core/preview/preview_data.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
@@ -31,6 +34,7 @@ import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 import 'package:moneko/features/pockets/domain/pocket_transaction_reference.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
@@ -3516,6 +3520,24 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   final Ref ref;
   final PocketsScopeParams params;
   Future<MonekoDatabase>? _mutationDatabase;
+  String? _reportedFailure;
+
+  /// Whether the current state error is a rejected change that was already
+  /// reported through the app-level mutation error, so screens must not
+  /// show it again.
+  bool get hasReportedFailure =>
+      mounted && _reportedFailure != null && state.error == _reportedFailure;
+
+  /// [hasReportedFailure] for [error], the state error a screen observed.
+  bool isReportedMutationError(String? error) =>
+      error != null && error == _reportedFailure && hasReportedFailure;
+
+  @override
+  set state(PocketsState value) {
+    // The report covers this error only while it stays the state's error.
+    if (value.error != _reportedFailure) _reportedFailure = null;
+    super.state = value;
+  }
 
   Future<MonekoDatabase> _readMutationDatabase() {
     final existing = _mutationDatabase;
@@ -3841,10 +3863,15 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       } catch (error) {
         if (!_shouldKeepQueuedLocalMutation(error)) {
           await native.cancelQueuedPocketsSnapshot(replacement, error);
-          await native.restoreOptimisticPockets(
-            previous,
+          if (await native._restoreOptimisticPockets(
+            previous.copyWith(
+              error: ErrorHandler.getUserFriendlyMessage(error),
+            ),
             mutation: replacement,
-          );
+            reportMessage: _failureReportMessage(error),
+          )) {
+            markPocketsFailureReported(error);
+          }
           rethrow;
         }
       }
@@ -5954,7 +5981,16 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   /// A month copy creates new envelope rows, so callers that hold source-month
   /// envelope IDs (for example AI suggestions) must use this mapping before
   /// applying any changes to the copied pockets.
-  Future<Map<String, String>> copyPocketsFromMonth(DateTime sourceMonth) async {
+  ///
+  /// A copy depends on server reads, so offline it fails before anything is
+  /// queued. [allowQueue] (single currency only) lets a copy whose write
+  /// cannot reach the server stay queued ([PocketsChangeQueued]); false makes
+  /// it online-only, as for [saveChanges]. A copy across several currencies
+  /// is always online-only: it keeps the currencies the server confirmed.
+  Future<Map<String, String>> copyPocketsFromMonth(
+    DateTime sourceMonth, {
+    bool allowQueue = true,
+  }) async {
     if (state.isLoading) {
       throw StateError('Wait for pockets to finish loading before copying');
     }
@@ -6042,28 +6078,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     }
     final targetPeriodMonth = _formatBudgetMonth(targetMonthStart);
 
-    var currentBudgetId = state.budgetId?.trim();
-    if (currentBudgetId == null || currentBudgetId.isEmpty) {
-      final existingTargetBudget = await _findBudgetRowForPeriod(
-        periodMonth: targetPeriodMonth,
-        isHousehold: isHouseholdScope,
-        householdId: householdId,
-        userId: authUser.uid,
-        currency: effectiveCurrency,
-      );
-      var resolvedTargetBudget = existingTargetBudget;
-      resolvedTargetBudget ??= await _findBudgetRowForPeriod(
-        periodMonth: _formatDate(targetMonthStart),
-        isHousehold: isHouseholdScope,
-        householdId: householdId,
-        userId: authUser.uid,
-        currency: effectiveCurrency,
-      );
-      currentBudgetId = (resolvedTargetBudget?['id'] as String?)?.trim();
-    }
-
     final selectedCurrencies = params.normalizedSelectedCurrencies;
     if (selectedCurrencies != null && selectedCurrencies.length > 1) {
+      final confirmedCurrencies = <String>[];
+      final attemptedCurrencies = <String>[];
       try {
         final copiedPocketIds = await _copyPocketsForCurrencies(
           userId: authUser.uid,
@@ -6072,6 +6090,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           sourceMonthStart: sourceMonthStart,
           targetMonthStart: targetMonthStart,
           currencies: selectedCurrencies,
+          confirmedCurrencies: confirmedCurrencies,
+          attemptedCurrencies: attemptedCurrencies,
         );
         if (copiedPocketIds.isEmpty) {
           throw Exception('No pockets found for the previous month');
@@ -6083,20 +6103,104 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         return copiedPocketIds;
       } catch (e) {
         if (!mounted) return const <String, String>{};
-        state = state.copyWith(
-          isLoading: false,
-          error: ErrorHandler.getUserFriendlyMessage(e),
-        );
+        var reloaded = false;
+        if (attemptedCurrencies.isNotEmpty) {
+          // Copies the server confirmed stay; a write whose answer was lost
+          // may have saved too. Show what the server actually has.
+          _prepareFreshMutationReload();
+          try {
+            await _load(bypassCache: true, force: true);
+            reloaded = true;
+          } catch (_) {
+            // The reload is best effort; the next read shows them.
+          }
+          if (!mounted) return const <String, String>{};
+          ref.read(analyticsProvider.notifier).refresh(authUser.uid);
+          ref.read(widgetSyncVersionProvider.notifier).state++;
+        }
+        if (e is PocketsOfflineUnavailable) {
+          if (!allowQueue) rethrow;
+          // A write whose answer was lost counts as copied when the reload
+          // shows it: the report says what actually happened.
+          final shown = reloaded
+              ? {
+                  for (final pocket in state.saved)
+                    pocket.currency.toUpperCase(),
+                }
+              : const <String>{};
+          final copied = [
+            ...e.copiedCurrencies,
+            for (final currency in e.notCopiedCurrencies)
+              if (attemptedCurrencies.contains(currency) &&
+                  shown.contains(currency))
+                currency,
+          ];
+          final notCopied = [
+            for (final currency in e.notCopiedCurrencies)
+              if (!copied.contains(currency)) currency,
+          ];
+          if (notCopied.isEmpty) return e.copiedPocketIds;
+          final l10n = _l10n;
+          _emitPocketsFailure(
+            message: copied.isEmpty
+                ? l10n.pocketsCopyOfflineFailed
+                : l10n.pocketsCopyPartlyOfflineFailed(
+                    copied.join(', '),
+                    notCopied.join(', '),
+                  ),
+          );
+          markPocketsFailureReported(e);
+          rethrow;
+        }
+        final message = ErrorHandler.getUserFriendlyMessage(e);
+        if (!isReportedPocketsFailure(e)) {
+          _emitPocketsFailure(
+            message: _failureReportMessage(e, unqueuedCopy: true),
+          );
+          markPocketsFailureReported(e);
+        }
+        _reportedFailure = message;
+        state = state.copyWith(isLoading: false, error: message);
         rethrow;
       }
     }
 
     if (!mounted) return const <String, String>{};
+    if (!allowQueue) {
+      await _requireNoWaitingPocketsChange(
+        periodMonth: _formatDate(state.periodMonth),
+        currency: _resolveWriteCurrency(),
+      );
+      if (!mounted) return const <String, String>{};
+    }
     state = state.copyWith(isLoading: false, clearError: true);
 
     final previousState = state;
     PocketsMutationHandle? queuedMutation;
+    var sourceRolloverGroupIds = const <String, String?>{};
     try {
+      // The destination budget is read inside the try: offline, the copy
+      // fails before anything is queued and is reported once.
+      var currentBudgetId = state.budgetId?.trim();
+      if (currentBudgetId == null || currentBudgetId.isEmpty) {
+        final existingTargetBudget = await _findBudgetRowForPeriod(
+          periodMonth: targetPeriodMonth,
+          isHousehold: isHouseholdScope,
+          householdId: householdId,
+          userId: authUser.uid,
+          currency: effectiveCurrency,
+        );
+        var resolvedTargetBudget = existingTargetBudget;
+        resolvedTargetBudget ??= await _findBudgetRowForPeriod(
+          periodMonth: _formatDate(targetMonthStart),
+          isHousehold: isHouseholdScope,
+          householdId: householdId,
+          userId: authUser.uid,
+          currency: effectiveCurrency,
+        );
+        currentBudgetId = (resolvedTargetBudget?['id'] as String?)?.trim();
+      }
+
       // Debug: list candidate budgets for the source period for this user/scope.
       // This helps detect currency mismatches (e.g., source pockets exist in EUR but effectiveCurrency is USD).
       try {
@@ -6222,6 +6326,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           .map((row) => row['id'] as String?)
           .whereType<String>()
           .toList();
+      sourceRolloverGroupIds = {
+        for (final row in envRows)
+          if (row['id'] is String)
+            row['id'] as String: row['rollover_group_id'] as String?,
+      };
 
       final allocationsRes = await supabase
           .from('envelope_allocations')
@@ -6320,8 +6429,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       );
       queuedMutation = await queueCurrentPocketsSnapshotForSync(
         rollbackState: previousState,
+        onlyIfNoWaitingChange: !allowQueue,
       );
 
+      if (!allowQueue) await _claimOwnChangeForSend(queuedMutation);
       final writeResult = await persistQueuedPocketsSnapshotNow(queuedMutation);
       if (!mounted ||
           _latestPocketsMutationRevision != queuedMutation.revision) {
@@ -6345,27 +6456,60 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       ref.read(widgetSyncVersionProvider.notifier).state++;
       await markQueuedPocketsSnapshotSynced(queuedMutation);
       return copiedPocketIds;
-    } catch (e) {
+    } catch (e, stackTrace) {
+      if (e is PocketsEarlierChangeWaiting) {
+        // Refused before queueing: the earlier change's row is untouched.
+        // A newer change made meanwhile keeps the screen.
+        if (mounted &&
+            _refusedStepRevisions[e] == _latestPocketsMutationRevision) {
+          await _restoreOptimisticPockets(
+            previousState.copyWith(isLoading: false, clearError: true),
+            silent: true,
+          );
+        }
+        rethrow;
+      }
       if (queuedMutation != null && e is PocketMonthRevisionConflict) {
         await _handlePocketRevisionConflict(queuedMutation, e);
+        if (!allowQueue) await _releaseOwnChange(queuedMutation);
         rethrow;
       }
-      if (queuedMutation != null && _shouldKeepQueuedLocalMutation(e)) {
+      if (!allowQueue) {
+        if (await _endOnlineOnlyFailure(
+          e,
+          stackTrace,
+          previousState: previousState,
+          mutation: queuedMutation,
+          isCopy: true,
+          sourceRolloverGroupIds: sourceRolloverGroupIds,
+        )) {
+          return _copyAppliedByOutbox(sourceRolloverGroupIds, authUser.uid);
+        }
+      } else if (queuedMutation != null && _shouldKeepQueuedLocalMutation(e)) {
         ref.read(analyticsProvider.notifier).refresh(authUser.uid);
         ref.read(widgetSyncVersionProvider.notifier).state++;
-        rethrow;
+        Error.throwWithStackTrace(PocketsChangeQueued(e), stackTrace);
       }
-      if (queuedMutation != null) {
+      // Online-only steps cancel only a change they claimed (above).
+      if (allowQueue && queuedMutation != null) {
         await cancelQueuedPocketsSnapshot(queuedMutation, e);
       }
       if (!mounted) rethrow;
-      await restoreOptimisticPockets(
+      if (await _restoreOptimisticPockets(
         previousState.copyWith(
           isLoading: false,
           error: ErrorHandler.getUserFriendlyMessage(e),
         ),
         mutation: queuedMutation,
-      );
+        reloadBeforeReport: _mayHideCommittedWrite(e),
+        reportFailure: true,
+        reportMessage: _failureReportMessage(
+          e,
+          unqueuedCopy: queuedMutation == null,
+        ),
+      )) {
+        markPocketsFailureReported(e);
+      }
       rethrow;
     }
   }
@@ -6546,18 +6690,32 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     );
   }
 
-  Future<void> saveChanges() => _saveChanges();
+  /// [allowQueue] false makes the save online-only: offline, nothing is
+  /// queued, the edits are restored and [PocketsOfflineUnavailable] is
+  /// thrown unreported.
+  Future<void> saveChanges({bool allowQueue = true}) =>
+      _saveChanges(allowQueue: allowQueue);
 
   Future<void> _saveChanges({
     PocketsState? rollbackState,
     String? carryPocketId,
     int? carryOverrideCents,
+    bool allowQueue = true,
   }) async {
     if (!mounted) return;
     if (!state.hasChanges && carryPocketId == null) return;
     if (_isPreview) {
       _showPreviewModeToast();
       return;
+    }
+    // Only this save's own rejection counts as reported for its callers.
+    _reportedFailure = null;
+    if (!allowQueue) {
+      await _requireNoWaitingPocketsChange(
+        periodMonth: _formatDate(state.periodMonth),
+        currency: _resolveWriteCurrency(),
+      );
+      if (!mounted) return;
     }
     final previousState = rollbackState ?? state;
     PocketsMutationHandle? queuedMutation;
@@ -6636,6 +6794,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             ? null
             : previousState.serverRevision,
         carryPocketId: carryPocketId,
+        onlyIfNoWaitingChange: !allowQueue,
       );
       didQueue = true;
       if (carryPocketId != null) {
@@ -6669,6 +6828,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       // of waiting for a later Pockets-page visit or remote refresh.
       ref.read(pocketsRefreshSignalProvider.notifier).state++;
 
+      if (!allowQueue) await _claimOwnChangeForSend(queuedMutation);
       await persistQueuedPocketsSnapshotNow(queuedMutation);
       if (!mounted) return;
       if (_latestPocketsMutationRevision != queuedMutation.revision) {
@@ -6693,12 +6853,37 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       // reflect the latest pocket configuration.
       ref.read(widgetSyncVersionProvider.notifier).state++;
       await markQueuedPocketsSnapshotSynced(queuedMutation);
-    } catch (e) {
-      if (queuedMutation != null && e is PocketMonthRevisionConflict) {
-        await _handlePocketRevisionConflict(queuedMutation, e);
+    } catch (e, stackTrace) {
+      if (e is PocketsEarlierChangeWaiting) {
+        // Refused before queueing: the earlier change's row is untouched.
+        // A newer change made meanwhile keeps the screen.
+        if (mounted &&
+            _refusedStepRevisions[e] == _latestPocketsMutationRevision) {
+          await _restoreOptimisticPockets(
+            previousState.copyWith(isLoading: false, clearError: true),
+            silent: true,
+          );
+        }
         rethrow;
       }
-      if (didQueue &&
+      if (queuedMutation != null && e is PocketMonthRevisionConflict) {
+        await _handlePocketRevisionConflict(queuedMutation, e);
+        if (!allowQueue) await _releaseOwnChange(queuedMutation);
+        rethrow;
+      }
+      if (!allowQueue) {
+        if (await _endOnlineOnlyFailure(
+          e,
+          stackTrace,
+          previousState: previousState,
+          mutation: queuedMutation,
+          isCopy: false,
+          useDurableRollback: carryPocketId != null,
+        )) {
+          await _reloadAfterOutboxApplied(ref.read(authProvider).uid);
+          return;
+        }
+      } else if (didQueue &&
           queuedMutation != null &&
           _shouldKeepQueuedLocalMutation(e)) {
         if (!mounted) return;
@@ -6708,18 +6893,24 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         ref.read(widgetSyncVersionProvider.notifier).state++;
         return;
       }
-      if (queuedMutation != null) {
+      // Online-only steps cancel only a change they claimed (above).
+      if (allowQueue && queuedMutation != null) {
         await cancelQueuedPocketsSnapshot(queuedMutation, e);
       }
       if (!mounted) rethrow;
       final errorMessage = isMissingRolloverColumnError(e)
           ? rolloverBackendUnavailableMessage
           : ErrorHandler.getUserFriendlyMessage(e);
-      await restoreOptimisticPockets(
+      if (await _restoreOptimisticPockets(
         previousState.copyWith(error: errorMessage),
         mutation: queuedMutation,
         useDurableRollback: carryPocketId != null,
-      );
+        reloadBeforeReport: _mayHideCommittedWrite(e),
+        reportFailure: true,
+        reportMessage: _failureReportMessage(e),
+      )) {
+        markPocketsFailureReported(e);
+      }
       rethrow;
     }
   }
@@ -6775,11 +6966,14 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     return queueCurrentPocketsSnapshotForSync(rollbackState: rollbackState);
   }
 
+  /// [onlyIfNoWaitingChange] refuses, with [PocketsEarlierChangeWaiting],
+  /// to replace a change to this month that has not synced yet.
   Future<PocketsMutationHandle> queueCurrentPocketsSnapshotForSync({
     List<String> deletedPocketIds = const [],
     PocketsState? rollbackState,
     bool replaceCategories = true,
     List<Map>? carryOverrides,
+    bool onlyIfNoWaitingChange = false,
   }) async {
     final staged = _stagedEnvelopeSnapshot;
     final authUser = ref.read(authProvider);
@@ -6817,6 +7011,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       replaceCategories: replaceCategories,
       rollbackState: rollbackState,
       carryOverrides: carryOverrides,
+      onlyIfNoWaitingChange: onlyIfNoWaitingChange,
     );
     await _persistCurrentStateSnapshot(
       userId: authUser.uid,
@@ -6889,20 +7084,46 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     );
   }
 
+  /// Restores [previousState] after a rejected change; a queued [mutation]
+  /// reports its failure once, app-wide.
+  ///
+  /// [reportMessage] must be localized text; without it the report shows
+  /// the translated generic Pockets failure.
   Future<void> restoreOptimisticPockets(
     PocketsState previousState, {
     PocketsMutationHandle? mutation,
     bool useDurableRollback = false,
+    String? reportMessage,
+  }) => _restoreOptimisticPockets(
+    previousState,
+    mutation: mutation,
+    useDurableRollback: useDurableRollback,
+    reportMessage: reportMessage,
+  );
+
+  /// [reportFailure] also reports a change that never reached the queue;
+  /// [silent] reports nothing, for a caller that says what failed.
+  /// Returns whether the failure was reported.
+  Future<bool> _restoreOptimisticPockets(
+    PocketsState previousState, {
+    PocketsMutationHandle? mutation,
+    bool useDurableRollback = false,
+    bool reportFailure = false,
+    String? reportMessage,
+    bool silent = false,
+    bool reloadBeforeReport = false,
   }) async {
-    if (!mounted) return;
+    if (!mounted) return false;
+    // An earlier report never covers this rollback.
+    _reportedFailure = null;
     final currentMutation = mutation == null
         ? null
         : await _currentPocketsMutation(mutation);
-    if (!mounted) return;
+    if (!mounted) return false;
     if (currentMutation != null &&
         (jsonDecode(currentMutation.payloadJson) as Map)['userId'] !=
             ref.read(authProvider).uid) {
-      return;
+      return false;
     }
     if (mutation != null &&
         !shouldRestoreOptimisticPockets(
@@ -6911,7 +7132,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           currentMutation: currentMutation,
         )) {
       _prepareFreshMutationReload();
-      return;
+      return false;
     }
     final durableRollback = useDurableRollback && currentMutation != null
         ? (jsonDecode(currentMutation.payloadJson) as Map)['rollbackState']
@@ -6923,6 +7144,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         : previousState;
     _stagedEnvelopeSnapshot = null;
     _prepareFreshMutationReload();
+    final reports = !silent && (mutation != null || reportFailure);
+    if (reports) _reportedFailure = restored.error;
     state = restored;
     final authUser = ref.read(authProvider);
     if (!authUser.isEmpty) {
@@ -6934,23 +7157,68 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         currency: restored.currency,
       );
     }
-    if (!mounted || ref.read(authProvider).uid != authUser.uid) return;
+    if (!mounted || ref.read(authProvider).uid != authUser.uid) return false;
     ref.read(pocketsRefreshSignalProvider.notifier).state++;
-    if (mutation != null) {
-      ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
-        id: mutation.clientMutationId,
-        feature: 'pockets',
+    if (reloadBeforeReport) {
+      // The write may have been saved behind the error: show the month as
+      // the server has it before saying it failed.
+      _prepareFreshMutationReload();
+      try {
+        await _load(bypassCache: true, force: true);
+      } catch (_) {
+        // Best effort; the next read shows it.
+      }
+      if (!mounted || ref.read(authProvider).uid != authUser.uid) {
+        return false;
+      }
+    }
+    if (reports) {
+      _emitPocketsFailure(
+        id: mutation?.clientMutationId,
+        message: reportMessage,
       );
     }
+    return reports;
+  }
+
+  /// The user's localized texts; the notifier has no BuildContext.
+  AppLocalizations get _l10n => lookupAppLocalizations(
+    resolveSupportedAppLocale(ref.read(localeProvider)),
+  );
+
+  /// Localized text for a rejected change, or null for the translated
+  /// generic Pockets failure; never raw English. A copy that could not reach
+  /// the server before anything was queued says so.
+  String? _failureReportMessage(Object error, {bool unqueuedCopy = false}) {
+    final l10n = _l10n;
+    if (unqueuedCopy && _isConnectionFailure(error)) {
+      return l10n.pocketsCopyOfflineFailed;
+    }
+    return pocketFeatureErrorMessage(l10n, error);
+  }
+
+  /// Shows a rejected Pocket change once, app-wide. [message] must be
+  /// localized.
+  void _emitPocketsFailure({String? id, String? message}) {
+    ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+      id:
+          id ??
+          'pockets-${params.hashCode}-${DateTime.now().microsecondsSinceEpoch}',
+      feature: 'pockets',
+      message: message,
+    );
   }
 
   /// [budgetAmountsCents], one per template, saves those exact amounts (an
   /// AI first plan) with their sum as the month total, instead of splitting
   /// [totalBudget] by weight in editor steps.
+  ///
+  /// [allowQueue] false makes it online-only, as for [saveChanges].
   Future<void> createBudgetFromTemplate({
     required double totalBudget,
     required List<PocketTemplate> pockets,
     List<int>? budgetAmountsCents,
+    bool allowQueue = true,
   }) async {
     if (!mounted) return;
     if (_isPreview) {
@@ -6964,6 +7232,18 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       return;
     }
 
+    if (!allowQueue) {
+      await _requireNoWaitingPocketsChange(
+        periodMonth: _formatDate(
+          financialCycleStartForDate(
+            params.periodMonth ?? DateTime.now(),
+            startDay: params.normalizedFinancialMonthStartDay,
+          ),
+        ),
+        currency: _resolveWriteCurrency(),
+      );
+      if (!mounted) return;
+    }
     final previousState = state;
     state = state.copyWith(isLoading: false, clearError: true);
     PocketsMutationHandle? queuedMutation;
@@ -7075,6 +7355,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         totalBudgetCents: totalBudgetCents,
         pockets: optimisticPockets,
         rollbackState: previousState,
+        onlyIfNoWaitingChange: !allowQueue,
       );
       await _persistCurrentStateSnapshot(
         userId: authUser.uid,
@@ -7084,6 +7365,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         currency: selectedCurrency,
       );
 
+      if (!allowQueue) await _claimOwnChangeForSend(queuedMutation);
       await persistQueuedPocketsSnapshotNow(queuedMutation);
       if (!mounted ||
           _latestPocketsMutationRevision != queuedMutation.revision) {
@@ -7096,27 +7378,57 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       ref.read(analyticsProvider.notifier).refresh(authUser.uid);
       ref.read(widgetSyncVersionProvider.notifier).state++;
       await markQueuedPocketsSnapshotSynced(queuedMutation);
-    } catch (e) {
-      if (queuedMutation != null && e is PocketMonthRevisionConflict) {
-        await _handlePocketRevisionConflict(queuedMutation, e);
+    } catch (e, stackTrace) {
+      if (e is PocketsEarlierChangeWaiting) {
+        // Refused before queueing: the earlier change's row is untouched.
+        // A newer change made meanwhile keeps the screen.
+        if (mounted &&
+            _refusedStepRevisions[e] == _latestPocketsMutationRevision) {
+          await _restoreOptimisticPockets(
+            previousState.copyWith(isLoading: false, clearError: true),
+            silent: true,
+          );
+        }
         rethrow;
       }
-      if (queuedMutation != null && _shouldKeepQueuedLocalMutation(e)) {
+      if (queuedMutation != null && e is PocketMonthRevisionConflict) {
+        await _handlePocketRevisionConflict(queuedMutation, e);
+        if (!allowQueue) await _releaseOwnChange(queuedMutation);
+        rethrow;
+      }
+      if (!allowQueue) {
+        if (await _endOnlineOnlyFailure(
+          e,
+          stackTrace,
+          previousState: previousState,
+          mutation: queuedMutation,
+          isCopy: false,
+        )) {
+          await _reloadAfterOutboxApplied(authUser.uid);
+          return;
+        }
+      } else if (queuedMutation != null && _shouldKeepQueuedLocalMutation(e)) {
         ref.read(analyticsProvider.notifier).refresh(authUser.uid);
         ref.read(widgetSyncVersionProvider.notifier).state++;
         return;
       }
-      if (queuedMutation != null) {
+      // Online-only steps cancel only a change they claimed (above).
+      if (allowQueue && queuedMutation != null) {
         await cancelQueuedPocketsSnapshot(queuedMutation, e);
       }
       if (!mounted) rethrow;
-      await restoreOptimisticPockets(
+      if (await _restoreOptimisticPockets(
         previousState.copyWith(
           isLoading: false,
           error: ErrorHandler.getUserFriendlyMessage(e),
         ),
         mutation: queuedMutation,
-      );
+        reloadBeforeReport: _mayHideCommittedWrite(e),
+        reportFailure: true,
+        reportMessage: _failureReportMessage(e),
+      )) {
+        markPocketsFailureReported(e);
+      }
       rethrow;
     }
   }
@@ -7128,275 +7440,333 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required DateTime sourceMonthStart,
     required DateTime targetMonthStart,
     required Iterable<String> currencies,
+    required List<String> confirmedCurrencies,
+    required List<String> attemptedCurrencies,
   }) async {
     final sourcePeriodMonth = _formatBudgetMonth(sourceMonthStart);
     final targetPeriodMonth = _formatBudgetMonth(targetMonthStart);
     final isHouseholdScope = scopeType == PocketsScopeType.household;
     final isScopedToHousehold = scopeType != PocketsScopeType.personal;
-    final copiedCurrencies = <String>{};
+    final ordered = <String>{
+      for (final rawCurrency in currencies)
+        if (rawCurrency.trim().isNotEmpty) rawCurrency.trim().toUpperCase(),
+    }.toList(growable: false);
     final copiedPocketIds = <String, String>{};
 
-    for (final rawCurrency in currencies) {
-      final currency = rawCurrency.trim().toUpperCase();
-      if (currency.isEmpty || !copiedCurrencies.add(currency)) continue;
-
-      var sourceBudgetRow = await _findBudgetRowForPeriod(
-        periodMonth: sourcePeriodMonth,
-        isHousehold: isHouseholdScope,
-        householdId: householdId,
-        userId: userId,
-        currency: currency,
-      );
-      sourceBudgetRow ??= await _findBudgetRowForPeriod(
-        periodMonth: _formatDate(sourceMonthStart),
-        isHousehold: isHouseholdScope,
-        householdId: householdId,
-        userId: userId,
-        currency: currency,
-      );
-      final sourceBudgetId = sourceBudgetRow?['id'] as String?;
-      final sourceTotalBudgetCents =
-          (sourceBudgetRow?['total_budget_cents'] as num?)?.toInt() ?? 0;
-      if (sourceBudgetId == null || sourceBudgetId.isEmpty) continue;
-
-      List<Map<String, dynamic>> envRows;
+    // Online-only: each currency is written directly, never queued. Offline,
+    // the currencies the server already confirmed stay copied.
+    for (var position = 0; position < ordered.length; position++) {
+      final currency = ordered[position];
       try {
-        var envelopesQuery = supabase
-            .from('budget_envelopes')
-            .select(
-              'id,name,budget_amount_cents,color,icon,logo_url,rollover_group_id,rollover_enabled,rollover_negative,rollover_cap_cents,opening_rollover_cents',
-            )
-            .eq('currency', currency)
-            .eq('budget_id', sourceBudgetId);
-        envelopesQuery = _applyAccountScopeFilter(
-          envelopesQuery,
-          userId,
-          scope: scopeType,
-          householdId: householdId,
-        );
-        final envelopesRes = await envelopesQuery.order('name');
-        envRows = (envelopesRes as List?)?.cast<Map<String, dynamic>>() ?? [];
-      } catch (e) {
-        if (!isMissingRolloverColumnError(e)) rethrow;
-
-        var envelopesQuery = supabase
-            .from('budget_envelopes')
-            .select('id,name,budget_amount_cents,color,icon,logo_url')
-            .eq('currency', currency)
-            .eq('budget_id', sourceBudgetId);
-        envelopesQuery = _applyAccountScopeFilter(
-          envelopesQuery,
-          userId,
-          scope: scopeType,
-          householdId: householdId,
-        );
-        final envelopesRes = await envelopesQuery.order('name');
-        envRows = (envelopesRes as List?)?.cast<Map<String, dynamic>>() ?? [];
-      }
-      if (envRows.isEmpty) continue;
-
-      var targetBudgetRow = await _findBudgetRowForPeriod(
-        periodMonth: targetPeriodMonth,
-        isHousehold: isHouseholdScope,
-        householdId: householdId,
-        userId: userId,
-        currency: currency,
-      );
-      targetBudgetRow ??= await _findBudgetRowForPeriod(
-        periodMonth: _formatDate(targetMonthStart),
-        isHousehold: isHouseholdScope,
-        householdId: householdId,
-        userId: userId,
-        currency: currency,
-      );
-      var targetBudgetId = (targetBudgetRow?['id'] as String?)?.trim();
-      final targetTotalBudgetCents =
-          (targetBudgetRow?['total_budget_cents'] as num?)?.toInt() ?? 0;
-
-      final sourceEnvIds = envRows
-          .map((row) => row['id'] as String?)
-          .whereType<String>()
-          .toList(growable: false);
-      final allocationsRes = await supabase
-          .from('envelope_allocations')
-          .select('envelope_id,amount_cents')
-          .eq('period_month', sourcePeriodMonth)
-          .inFilter('envelope_id', sourceEnvIds);
-      final allocationRows =
-          (allocationsRes as List?)?.cast<Map<String, dynamic>>() ?? [];
-      final allocationCentsByEnvelopeId = <String, int>{
-        for (final row in allocationRows)
-          if ((row['envelope_id'] as String?) != null)
-            if (((row['amount_cents'] as num?)?.toInt() ?? 0) > 0)
-              (row['envelope_id'] as String): (row['amount_cents'] as num?)!
-                  .toInt(),
-      };
-
-      final categoryLinksRes = await supabase
-          .from('envelope_category_links')
-          .select('envelope_id,category')
-          .inFilter('envelope_id', sourceEnvIds);
-      final categoryLinksRows =
-          (categoryLinksRes as List?)?.cast<Map<String, dynamic>>() ?? [];
-      final categoriesByEnvelopeId = <String, List<String>>{};
-      for (final row in categoryLinksRows) {
-        final envId = row['envelope_id'] as String?;
-        final category = (row['category'] as String?)?.toLowerCase().trim();
-        if (envId == null || envId.isEmpty) continue;
-        if (category == null || category.isEmpty) continue;
-        categoriesByEnvelopeId
-            .putIfAbsent(envId, () => <String>[])
-            .add(category);
-      }
-
-      final copiedAt = DateTime.now();
-      final optimisticPockets = <PocketEnvelope>[];
-      final categoriesByOptimisticId = <String, List<String>>{};
-      for (var index = 0; index < envRows.length; index++) {
-        final row = envRows[index];
-        final sourceEnvId = row['id'] as String?;
-        if (sourceEnvId == null || sourceEnvId.isEmpty) continue;
-        final name = row['name'] as String? ?? '';
-        final rawAmountCents =
-            allocationCentsByEnvelopeId[sourceEnvId] ??
-            (row['budget_amount_cents'] as num?)?.toInt() ??
-            0;
-        final amountCents = normalizePocketBudgetAmountCentsForCurrency(
-          rawAmountCents,
-          currency,
-        );
-        final optimisticId =
-            'optimistic-pocket-${copiedAt.microsecondsSinceEpoch}-$index';
-        optimisticPockets.add(
-          PocketEnvelope(
-            id: optimisticId,
-            name: name,
-            budgetAmountCents: amountCents,
-            spent: 0,
-            currency: currency,
-            icon: row['icon']?.toString(),
-            color: row['color'] as String?,
-            logoUrl: row['logo_url'] as String?,
-            householdId: isScopedToHousehold ? householdId : null,
-            rolloverGroupId: row['rollover_group_id'] as String?,
-            rolloverEnabled: row['rollover_enabled'] == true,
-            rolloverNegative: row['rollover_negative'] == true,
-            rolloverCapCents: (row['rollover_cap_cents'] as num?)?.toInt(),
-            openingRolloverCents: 0,
-            hasRolloverFields: _rowHasRolloverFields(row),
-            lastUpdated: copiedAt,
-          ),
-        );
-        categoriesByOptimisticId[optimisticId] =
-            categoriesByEnvelopeId[sourceEnvId] ?? const <String>[];
-      }
-
-      if (optimisticPockets.isEmpty) continue;
-
-      final serverPayload = await supabase.rpc(
-        'get_pockets_month_v4',
-        params: <String, dynamic>{
-          'p_user_id': userId,
-          'p_scope': scopeType.name,
-          'p_household_id': householdId,
-          'p_budget_month': targetPeriodMonth,
-          'p_currency': currency,
-          'p_include_projected_recurring': true,
-          'p_allow_currency_fallback': false,
-        },
-      );
-      if (serverPayload is! Map ||
-          (serverPayload['server_revision'] as num?) == null) {
-        throw const PocketMonthRevisionUnavailable();
-      }
-      final expectedRevision = (serverPayload['server_revision'] as num)
-          .toInt();
-      final effectiveTotalBudgetCents = targetTotalBudgetCents > 0
-          ? targetTotalBudgetCents
-          : sourceTotalBudgetCents;
-      final mutation = _nextPocketsMutation(
-        userId: userId,
-        scopeType: scopeType,
-        householdId: householdId,
-        periodMonth: targetPeriodMonth,
-        currency: currency,
-      );
-      final database = await ref.read(localDatabaseProvider.future);
-      final payload =
-          buildPocketsMonthMutationPayload(
-              userId: userId,
-              scopeType: scopeType,
-              householdId: householdId,
-              periodMonth: targetPeriodMonth,
-              currency: currency,
-              budgetId: targetBudgetId,
-              totalBudgetCents: effectiveTotalBudgetCents,
-              pockets: optimisticPockets,
-              envelopeCategories: categoriesByOptimisticId,
-              mutationRevision: mutation.revision,
-              expectedServerRevision: expectedRevision,
-              replaceCategories: false,
-            )
-            ..['replaceMissingPockets'] = false
-            ..addAll({
-              'selectedCurrencies': <String>[currency],
-              'financialMonthStartDay': params.normalizedFinancialMonthStartDay,
-              'includeUpcomingRecurring': params.includeUpcomingRecurring,
-              'allowCurrencyFallback': false,
-            });
-      await database.enqueueMutation(
-        clientMutationId: mutation.clientMutationId,
-        entityType: 'pockets_month',
-        entityId:
-            '${scopeType.name}:${householdId ?? 'personal'}:$targetPeriodMonth:$currency',
-        operation: 'save_pockets_month',
-        payload: payload,
-      );
-      final queued = await _currentPocketsMutation(mutation);
-      if (queued == null) {
-        throw StateError('Unable to queue the copied Pocket plan');
-      }
-      late final PocketMonthWriteResult writeResult;
-      try {
-        writeResult = await savePocketMonthSnapshot(
+        await _copyPocketsForCurrency(
           userId: userId,
-          scope: scopeType.name,
+          scopeType: scopeType,
           householdId: householdId,
-          periodMonth: targetPeriodMonth,
+          sourceMonthStart: sourceMonthStart,
+          sourcePeriodMonth: sourcePeriodMonth,
+          targetMonthStart: targetMonthStart,
+          targetPeriodMonth: targetPeriodMonth,
+          isHouseholdScope: isHouseholdScope,
+          isScopedToHousehold: isScopedToHousehold,
           currency: currency,
-          expectedRevision: expectedRevision,
-          mutationId: '${mutation.clientMutationId}:${mutation.revision}',
-          snapshot: payload,
+          copiedPocketIds: copiedPocketIds,
+          confirmedCurrencies: confirmedCurrencies,
+          attemptedCurrencies: attemptedCurrencies,
         );
-      } on PocketMonthRevisionConflict catch (error) {
-        await database.markMutationNeedsReviewIfPayloadMatches(
-          clientMutationId: queued.clientMutationId,
-          expectedPayloadJson: queued.payloadJson,
-          error: error,
+      } catch (error, stackTrace) {
+        // Only a failure to reach the server is "offline"; anything the
+        // server answered is reported as such.
+        if (!_isConnectionFailure(error)) rethrow;
+        Error.throwWithStackTrace(
+          PocketsOfflineUnavailable(
+            error,
+            copiedCurrencies: List.unmodifiable(confirmedCurrencies),
+            notCopiedCurrencies: List.unmodifiable(ordered.skip(position)),
+            copiedPocketIds: Map.unmodifiable(copiedPocketIds),
+          ),
+          stackTrace,
         );
-        ref
-            .read(appMutationErrorProvider.notifier)
-            .state = AppMutationErrorEvent(
-          id: queued.clientMutationId,
-          feature: 'pockets',
-        );
-        rethrow;
-      }
-      await database.markMutationSyncedIfPayloadMatches(
-        clientMutationId: queued.clientMutationId,
-        expectedPayloadJson: queued.payloadJson,
-      );
-      for (var index = 0; index < optimisticPockets.length; index++) {
-        final sourceId = envRows[index]['id']?.toString();
-        final optimisticId = optimisticPockets[index].id;
-        final canonicalId = writeResult.canonicalPocketIds[optimisticId];
-        if (sourceId != null && canonicalId != null) {
-          copiedPocketIds[sourceId] = canonicalId;
-        }
       }
     }
 
     return copiedPocketIds;
+  }
+
+  /// Copies one currency's Pockets; adds it to [confirmedCurrencies] once
+  /// the server confirmed the write.
+  Future<void> _copyPocketsForCurrency({
+    required String userId,
+    required PocketsScopeType scopeType,
+    required String? householdId,
+    required DateTime sourceMonthStart,
+    required String sourcePeriodMonth,
+    required DateTime targetMonthStart,
+    required String targetPeriodMonth,
+    required bool isHouseholdScope,
+    required bool isScopedToHousehold,
+    required String currency,
+    required Map<String, String> copiedPocketIds,
+    required List<String> confirmedCurrencies,
+    required List<String> attemptedCurrencies,
+  }) async {
+    var sourceBudgetRow = await _findBudgetRowForPeriod(
+      periodMonth: sourcePeriodMonth,
+      isHousehold: isHouseholdScope,
+      householdId: householdId,
+      userId: userId,
+      currency: currency,
+    );
+    sourceBudgetRow ??= await _findBudgetRowForPeriod(
+      periodMonth: _formatDate(sourceMonthStart),
+      isHousehold: isHouseholdScope,
+      householdId: householdId,
+      userId: userId,
+      currency: currency,
+    );
+    final sourceBudgetId = sourceBudgetRow?['id'] as String?;
+    final sourceTotalBudgetCents =
+        (sourceBudgetRow?['total_budget_cents'] as num?)?.toInt() ?? 0;
+    if (sourceBudgetId == null || sourceBudgetId.isEmpty) return;
+
+    List<Map<String, dynamic>> envRows;
+    try {
+      var envelopesQuery = supabase
+          .from('budget_envelopes')
+          .select(
+            'id,name,budget_amount_cents,color,icon,logo_url,rollover_group_id,rollover_enabled,rollover_negative,rollover_cap_cents,opening_rollover_cents',
+          )
+          .eq('currency', currency)
+          .eq('budget_id', sourceBudgetId);
+      envelopesQuery = _applyAccountScopeFilter(
+        envelopesQuery,
+        userId,
+        scope: scopeType,
+        householdId: householdId,
+      );
+      final envelopesRes = await envelopesQuery.order('name');
+      envRows = (envelopesRes as List?)?.cast<Map<String, dynamic>>() ?? [];
+    } catch (e) {
+      if (!isMissingRolloverColumnError(e)) rethrow;
+
+      var envelopesQuery = supabase
+          .from('budget_envelopes')
+          .select('id,name,budget_amount_cents,color,icon,logo_url')
+          .eq('currency', currency)
+          .eq('budget_id', sourceBudgetId);
+      envelopesQuery = _applyAccountScopeFilter(
+        envelopesQuery,
+        userId,
+        scope: scopeType,
+        householdId: householdId,
+      );
+      final envelopesRes = await envelopesQuery.order('name');
+      envRows = (envelopesRes as List?)?.cast<Map<String, dynamic>>() ?? [];
+    }
+    if (envRows.isEmpty) return;
+
+    var targetBudgetRow = await _findBudgetRowForPeriod(
+      periodMonth: targetPeriodMonth,
+      isHousehold: isHouseholdScope,
+      householdId: householdId,
+      userId: userId,
+      currency: currency,
+    );
+    targetBudgetRow ??= await _findBudgetRowForPeriod(
+      periodMonth: _formatDate(targetMonthStart),
+      isHousehold: isHouseholdScope,
+      householdId: householdId,
+      userId: userId,
+      currency: currency,
+    );
+    var targetBudgetId = (targetBudgetRow?['id'] as String?)?.trim();
+    final targetTotalBudgetCents =
+        (targetBudgetRow?['total_budget_cents'] as num?)?.toInt() ?? 0;
+
+    final sourceEnvIds = envRows
+        .map((row) => row['id'] as String?)
+        .whereType<String>()
+        .toList(growable: false);
+    final allocationsRes = await supabase
+        .from('envelope_allocations')
+        .select('envelope_id,amount_cents')
+        .eq('period_month', sourcePeriodMonth)
+        .inFilter('envelope_id', sourceEnvIds);
+    final allocationRows =
+        (allocationsRes as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final allocationCentsByEnvelopeId = <String, int>{
+      for (final row in allocationRows)
+        if ((row['envelope_id'] as String?) != null)
+          if (((row['amount_cents'] as num?)?.toInt() ?? 0) > 0)
+            (row['envelope_id'] as String): (row['amount_cents'] as num?)!
+                .toInt(),
+    };
+
+    final categoryLinksRes = await supabase
+        .from('envelope_category_links')
+        .select('envelope_id,category')
+        .inFilter('envelope_id', sourceEnvIds);
+    final categoryLinksRows =
+        (categoryLinksRes as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final categoriesByEnvelopeId = <String, List<String>>{};
+    for (final row in categoryLinksRows) {
+      final envId = row['envelope_id'] as String?;
+      final category = (row['category'] as String?)?.toLowerCase().trim();
+      if (envId == null || envId.isEmpty) continue;
+      if (category == null || category.isEmpty) continue;
+      categoriesByEnvelopeId.putIfAbsent(envId, () => <String>[]).add(category);
+    }
+
+    final copiedAt = DateTime.now();
+    final optimisticPockets = <PocketEnvelope>[];
+    final sourceIdByOptimisticId = <String, String>{};
+    final categoriesByOptimisticId = <String, List<String>>{};
+    for (var index = 0; index < envRows.length; index++) {
+      final row = envRows[index];
+      final sourceEnvId = row['id'] as String?;
+      if (sourceEnvId == null || sourceEnvId.isEmpty) continue;
+      final name = row['name'] as String? ?? '';
+      final rawAmountCents =
+          allocationCentsByEnvelopeId[sourceEnvId] ??
+          (row['budget_amount_cents'] as num?)?.toInt() ??
+          0;
+      final amountCents = normalizePocketBudgetAmountCentsForCurrency(
+        rawAmountCents,
+        currency,
+      );
+      final optimisticId =
+          'optimistic-pocket-${copiedAt.microsecondsSinceEpoch}-$index';
+      optimisticPockets.add(
+        PocketEnvelope(
+          id: optimisticId,
+          name: name,
+          budgetAmountCents: amountCents,
+          spent: 0,
+          currency: currency,
+          icon: row['icon']?.toString(),
+          color: row['color'] as String?,
+          logoUrl: row['logo_url'] as String?,
+          householdId: isScopedToHousehold ? householdId : null,
+          rolloverGroupId: row['rollover_group_id'] as String?,
+          rolloverEnabled: row['rollover_enabled'] == true,
+          rolloverNegative: row['rollover_negative'] == true,
+          rolloverCapCents: (row['rollover_cap_cents'] as num?)?.toInt(),
+          openingRolloverCents: 0,
+          hasRolloverFields: _rowHasRolloverFields(row),
+          lastUpdated: copiedAt,
+        ),
+      );
+      sourceIdByOptimisticId[optimisticId] = sourceEnvId;
+      categoriesByOptimisticId[optimisticId] =
+          categoriesByEnvelopeId[sourceEnvId] ?? const <String>[];
+    }
+
+    if (optimisticPockets.isEmpty) return;
+
+    final serverPayload = await supabase.rpc(
+      'get_pockets_month_v4',
+      params: <String, dynamic>{
+        'p_user_id': userId,
+        'p_scope': scopeType.name,
+        'p_household_id': householdId,
+        'p_budget_month': targetPeriodMonth,
+        'p_currency': currency,
+        'p_include_projected_recurring': true,
+        'p_allow_currency_fallback': false,
+      },
+    );
+    if (serverPayload is! Map ||
+        (serverPayload['server_revision'] as num?) == null) {
+      throw const PocketMonthRevisionUnavailable();
+    }
+    final expectedRevision = (serverPayload['server_revision'] as num).toInt();
+    // Idempotent: a source Pocket whose lineage this month already has (an
+    // earlier copy whose answer was lost) is mapped to it, not copied again.
+    final existingIdByLineage = <String, String>{
+      for (final envelope
+          in (serverPayload['envelopes'] is List
+                  ? serverPayload['envelopes'] as List
+                  : const [])
+              .whereType<Map>())
+        if (envelope['rollover_group_id'] is String && envelope['id'] is String)
+          envelope['rollover_group_id'] as String: envelope['id'] as String,
+    };
+    final pocketsToWrite = <PocketEnvelope>[];
+    for (final pocket in optimisticPockets) {
+      final existingId = existingIdByLineage[pocket.rolloverGroupId];
+      if (pocket.rolloverGroupId != null && existingId != null) {
+        copiedPocketIds[sourceIdByOptimisticId[pocket.id]!] = existingId;
+      } else {
+        pocketsToWrite.add(pocket);
+      }
+    }
+    if (pocketsToWrite.isEmpty) {
+      confirmedCurrencies.add(currency);
+      return;
+    }
+    final effectiveTotalBudgetCents = targetTotalBudgetCents > 0
+        ? targetTotalBudgetCents
+        : sourceTotalBudgetCents;
+    final mutation = _nextPocketsMutation(
+      userId: userId,
+      scopeType: scopeType,
+      householdId: householdId,
+      periodMonth: targetPeriodMonth,
+      currency: currency,
+    );
+    final payload =
+        buildPocketsMonthMutationPayload(
+            userId: userId,
+            scopeType: scopeType,
+            householdId: householdId,
+            periodMonth: targetPeriodMonth,
+            currency: currency,
+            budgetId: targetBudgetId,
+            totalBudgetCents: effectiveTotalBudgetCents,
+            pockets: pocketsToWrite,
+            envelopeCategories: {
+              for (final pocket in pocketsToWrite)
+                pocket.id: categoriesByOptimisticId[pocket.id]!,
+            },
+            mutationRevision: mutation.revision,
+            expectedServerRevision: expectedRevision,
+            replaceCategories: false,
+          )
+          ..['replaceMissingPockets'] = false
+          ..addAll({
+            'selectedCurrencies': <String>[currency],
+            'financialMonthStartDay': params.normalizedFinancialMonthStartDay,
+            'includeUpcomingRecurring': params.includeUpcomingRecurring,
+            'allowCurrencyFallback': false,
+          });
+    late final PocketMonthWriteResult writeResult;
+    attemptedCurrencies.add(currency);
+    try {
+      writeResult = await savePocketMonthSnapshot(
+        userId: userId,
+        scope: scopeType.name,
+        householdId: householdId,
+        periodMonth: targetPeriodMonth,
+        currency: currency,
+        expectedRevision: expectedRevision,
+        mutationId: '${mutation.clientMutationId}:${mutation.revision}',
+        snapshot: payload,
+      );
+    } on PocketMonthRevisionConflict catch (error) {
+      // Changed on the server meanwhile: reported; the reload shows it.
+      _emitPocketsFailure(
+        id: mutation.clientMutationId,
+        message: _failureReportMessage(error),
+      );
+      markPocketsFailureReported(error);
+      rethrow;
+    }
+    confirmedCurrencies.add(currency);
+    for (final pocket in pocketsToWrite) {
+      final canonicalId = writeResult.canonicalPocketIds[pocket.id];
+      if (canonicalId != null) {
+        copiedPocketIds[sourceIdByOptimisticId[pocket.id]!] = canonicalId;
+      }
+    }
   }
 
   static final Set<String> _capabilityRegisteredUsers = <String>{};
@@ -7859,6 +8229,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required String mutationId,
   }) async {
     MonekoDatabase? database;
+    var wasQueued = false;
     try {
       final resolvedDatabase = await ref.read(localDatabaseProvider.future);
       database = resolvedDatabase;
@@ -7873,6 +8244,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           'category': normalizedCategory,
         },
       );
+      wasQueued = true;
       await _persistCurrentStateSnapshot(
         userId: ref.read(authProvider).uid,
         scopeType: params.scope,
@@ -7900,7 +8272,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       ref.read(analyticsProvider.notifier).refresh(authUser.uid);
       ref.read(widgetSyncVersionProvider.notifier).state++;
     } catch (e) {
-      if (_shouldKeepQueuedLocalMutation(e)) {
+      // Kept only once enqueued; otherwise nothing would ever sync it.
+      if (wasQueued && _shouldKeepQueuedLocalMutation(e)) {
         final authUser = ref.read(authProvider);
         ref.read(analyticsProvider.notifier).refresh(authUser.uid);
         ref.read(widgetSyncVersionProvider.notifier).state++;
@@ -8014,137 +8387,157 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     PocketsState? rollbackState,
     String? carryPocketId,
     List<Map>? carryOverrides,
+    bool onlyIfNoWaitingChange = false,
   }) async {
     final database = await ref.read(localDatabaseProvider.future);
     if (!mounted || ref.read(authProvider).uid != userId) {
       throw StateError('The Pocket editor must reload before saving');
     }
-    return database.enqueuePocketMonthMutation(
-      clientMutationId: mutation.clientMutationId,
-      entityId:
-          '${scopeType.name}:${householdId ?? 'personal'}:$periodMonth:$currency',
-      build: (existingMutations) {
-        final effectiveRollbackState =
-            rollbackState == null || carryOverrides != null
-            ? rollbackState
-            : resolvePocketsRollbackStateForReplacement(
+    try {
+      return await database.enqueuePocketMonthMutation(
+        clientMutationId: mutation.clientMutationId,
+        entityId:
+            '${scopeType.name}:${householdId ?? 'personal'}:$periodMonth:$currency',
+        build: (existingMutations) {
+          // Checked in the same transaction as the write: an online-only
+          // step never replaces a change that has not synced.
+          if (onlyIfNoWaitingChange) {
+            for (final row in existingMutations) {
+              if (row.clientMutationId == mutation.clientMutationId &&
+                  _isWaitingOutboxStatus(row.status)) {
+                throw _WaitingOutboxRow(row.status);
+              }
+            }
+          }
+          final effectiveRollbackState =
+              rollbackState == null || carryOverrides != null
+              ? rollbackState
+              : resolvePocketsRollbackStateForReplacement(
+                  existingMutations: existingMutations,
+                  clientMutationId: mutation.clientMutationId,
+                  currentRollbackState: rollbackState,
+                );
+          final effectiveDeletedPocketIds =
+              resolvePocketsDeletedPocketIdsForReplacement(
                 existingMutations: existingMutations,
                 clientMutationId: mutation.clientMutationId,
-                currentRollbackState: rollbackState,
+                currentDeletedPocketIds: deletedPocketIds,
               );
-        final effectiveDeletedPocketIds =
-            resolvePocketsDeletedPocketIdsForReplacement(
-              existingMutations: existingMutations,
-              clientMutationId: mutation.clientMutationId,
-              currentDeletedPocketIds: deletedPocketIds,
-            );
-        final payload =
-            buildPocketsMonthMutationPayload(
-              userId: userId,
-              scopeType: scopeType,
-              householdId: householdId,
-              periodMonth: periodMonth,
-              currency: currency,
-              budgetId: budgetId,
-              totalBudgetCents: totalBudgetCents,
-              pockets: pockets,
-              envelopeCategories:
-                  envelopeCategories ?? state.envelopeCategories,
-              deletedPocketIds: effectiveDeletedPocketIds,
-              mutationRevision: mutation.revision,
-              expectedServerRevision:
-                  expectedServerRevision ?? state.serverRevision,
-              replaceCategories: replaceCategories,
-              rollbackState: effectiveRollbackState,
-            )..addAll({
-              'selectedCurrencies': params.normalizedSelectedCurrencies,
-              'financialMonthStartDay': params.normalizedFinancialMonthStartDay,
-              'includeUpcomingRecurring': params.includeUpcomingRecurring,
-              'allowCurrencyFallback': params.isBootstrapCurrency,
-            });
-        final predecessor = existingMutations
-            .where(
-              (row) =>
-                  row.clientMutationId == mutation.clientMutationId &&
-                  const {
-                    localMutationStatusQueued,
-                    localMutationStatusFailed,
-                    localMutationStatusSyncing,
-                  }.contains(row.status),
-            )
-            .firstOrNull;
-        Map<String, dynamic>? prior;
-        if (predecessor != null) {
-          try {
-            final decoded = jsonDecode(predecessor.payloadJson);
-            if (decoded is Map) prior = Map<String, dynamic>.from(decoded);
-          } on FormatException {
-            if (carryPocketId != null) rethrow;
+          final payload =
+              buildPocketsMonthMutationPayload(
+                userId: userId,
+                scopeType: scopeType,
+                householdId: householdId,
+                periodMonth: periodMonth,
+                currency: currency,
+                budgetId: budgetId,
+                totalBudgetCents: totalBudgetCents,
+                pockets: pockets,
+                envelopeCategories:
+                    envelopeCategories ?? state.envelopeCategories,
+                deletedPocketIds: effectiveDeletedPocketIds,
+                mutationRevision: mutation.revision,
+                expectedServerRevision:
+                    expectedServerRevision ?? state.serverRevision,
+                replaceCategories: replaceCategories,
+                rollbackState: effectiveRollbackState,
+              )..addAll({
+                'selectedCurrencies': params.normalizedSelectedCurrencies,
+                'financialMonthStartDay':
+                    params.normalizedFinancialMonthStartDay,
+                'includeUpcomingRecurring': params.includeUpcomingRecurring,
+                'allowCurrencyFallback': params.isBootstrapCurrency,
+              });
+          final predecessor = existingMutations
+              .where(
+                (row) =>
+                    row.clientMutationId == mutation.clientMutationId &&
+                    const {
+                      localMutationStatusQueued,
+                      localMutationStatusFailed,
+                      localMutationStatusSyncing,
+                    }.contains(row.status),
+              )
+              .firstOrNull;
+          Map<String, dynamic>? prior;
+          if (predecessor != null) {
+            try {
+              final decoded = jsonDecode(predecessor.payloadJson);
+              if (decoded is Map) prior = Map<String, dynamic>.from(decoded);
+            } on FormatException {
+              if (carryPocketId != null) rethrow;
+            }
           }
-        }
-        if (carryOverrides != null) {
-          payload.addAll({
-            'carryOverridesOnly': true,
-            'replaceCategories': false,
-            'pockets': carryOverrides,
-          });
-        } else if (carryPocketId != null) {
-          final carry = pockets.singleWhere(
-            (pocket) => pocket.id == carryPocketId,
-          );
-          final previousPockets =
-              (prior?['pockets'] as List?)?.cast<Map>() ?? [];
-          final carryEdit = {
-            'id': carry.id,
-            'carryOverrideCents': carry.carryOverrideCents,
-          };
-          if (prior != null && prior['carryOverridesOnly'] != true) {
-            // This is a replacement of an already authorized month save. Retain
-            // its exact allocations and category intentions when combining it.
-            final found = previousPockets.any(
-              (pocket) => pocket['id'] == carry.id,
-            );
-            payload.addAll({
-              'totalBudgetCents': prior['totalBudgetCents'],
-              'replaceCategories': prior['replaceCategories'],
-              'replaceMissingPockets': prior['replaceMissingPockets'],
-              'pockets': [
-                for (final pocket in previousPockets)
-                  pocket['id'] == carry.id ? {...pocket, ...carryEdit} : pocket,
-                if (!found)
-                  (payload['pockets'] as List).cast<Map>().singleWhere(
-                    (pocket) => pocket['id'] == carry.id,
-                  ),
-              ],
-            });
-          } else {
+          if (carryOverrides != null) {
             payload.addAll({
               'carryOverridesOnly': true,
               'replaceCategories': false,
-              'pockets': [
-                for (final pocket in previousPockets)
-                  if (pocket['id'] != carry.id) pocket,
-                carryEdit,
-              ],
+              'pockets': carryOverrides,
             });
+          } else if (carryPocketId != null) {
+            final carry = pockets.singleWhere(
+              (pocket) => pocket.id == carryPocketId,
+            );
+            final previousPockets =
+                (prior?['pockets'] as List?)?.cast<Map>() ?? [];
+            final carryEdit = {
+              'id': carry.id,
+              'carryOverrideCents': carry.carryOverrideCents,
+            };
+            if (prior != null && prior['carryOverridesOnly'] != true) {
+              // This is a replacement of an already authorized month save. Retain
+              // its exact allocations and category intentions when combining it.
+              final found = previousPockets.any(
+                (pocket) => pocket['id'] == carry.id,
+              );
+              payload.addAll({
+                'totalBudgetCents': prior['totalBudgetCents'],
+                'replaceCategories': prior['replaceCategories'],
+                'replaceMissingPockets': prior['replaceMissingPockets'],
+                'pockets': [
+                  for (final pocket in previousPockets)
+                    pocket['id'] == carry.id
+                        ? {...pocket, ...carryEdit}
+                        : pocket,
+                  if (!found)
+                    (payload['pockets'] as List).cast<Map>().singleWhere(
+                      (pocket) => pocket['id'] == carry.id,
+                    ),
+                ],
+              });
+            } else {
+              payload.addAll({
+                'carryOverridesOnly': true,
+                'replaceCategories': false,
+                'pockets': [
+                  for (final pocket in previousPockets)
+                    if (pocket['id'] != carry.id) pocket,
+                  carryEdit,
+                ],
+              });
+            }
+          } else if (prior?['carryOverridesOnly'] == true) {
+            final previousOverrides = <Object?, Object?>{
+              for (final row in (prior!['pockets'] as List).cast<Map>())
+                row['id']: row['carryOverrideCents'],
+            };
+            payload['pockets'] = [
+              for (final row in (payload['pockets'] as List).cast<Map>())
+                {
+                  ...row,
+                  if (previousOverrides.containsKey(row['id']))
+                    'carryOverrideCents': previousOverrides[row['id']],
+                },
+            ];
           }
-        } else if (prior?['carryOverridesOnly'] == true) {
-          final previousOverrides = <Object?, Object?>{
-            for (final row in (prior!['pockets'] as List).cast<Map>())
-              row['id']: row['carryOverrideCents'],
-          };
-          payload['pockets'] = [
-            for (final row in (payload['pockets'] as List).cast<Map>())
-              {
-                ...row,
-                if (previousOverrides.containsKey(row['id']))
-                  'carryOverrideCents': previousOverrides[row['id']],
-              },
-          ];
-        }
-        return payload;
-      },
-    );
+          return payload;
+        },
+      );
+    } on _WaitingOutboxRow catch (waiting) {
+      final refused = _earlierChangeWaiting(waiting.status);
+      _refusedStepRevisions[refused] = mutation.revision;
+      throw refused;
+    }
   }
 
   Future<PocketMonthWriteResult> persistQueuedPocketsSnapshotNow(
@@ -8219,6 +8612,57 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       }
       rethrow;
     }
+    // The server saved it: synced now, before anything below can fail.
+    // (Only this payload; a newer one replacing it stays pending.)
+    await database.markMutationSyncedIfPayloadMatches(
+      clientMutationId: queued.clientMutationId,
+      expectedPayloadJson: queued.payloadJson,
+    );
+    _claimedOwnChangeRevisions.remove(mutation.revision);
+    try {
+      await _followUpPocketsWrite(
+        mutation,
+        queued: queued,
+        result: result,
+        database: database,
+        userId: userId,
+        currency: currency,
+        expectedRevision: expectedRevision,
+        isEnvelopeWrite: isEnvelopeWrite,
+      );
+    } catch (error, stackTrace) {
+      // Never a failure of the save: show the month as the server has it.
+      foundation.debugPrint(
+        'Pocket save follow-up failed after the server saved it: '
+        '$error\n$stackTrace',
+      );
+      if (mounted && ref.read(authProvider).uid == userId) {
+        _prepareFreshMutationReload();
+        try {
+          await _load(bypassCache: true, force: true);
+        } catch (_) {
+          // Best effort; the next read shows it.
+        }
+      }
+    }
+    if (isEnvelopeWrite && mounted && ref.read(authProvider).uid == userId) {
+      ref.read(pocketsRefreshSignalProvider.notifier).state++;
+    }
+    return result;
+  }
+
+  /// After the server saved [queued]: this view takes its canonical IDs and
+  /// revision, or a newer queued change is retargeted onto them.
+  Future<void> _followUpPocketsWrite(
+    PocketsMutationHandle mutation, {
+    required LocalMutationOutboxData queued,
+    required PocketMonthWriteResult result,
+    required MonekoDatabase database,
+    required String userId,
+    required String currency,
+    required int? expectedRevision,
+    required bool isEnvelopeWrite,
+  }) async {
     final currentQueued = await _currentQueuedPocketsMutation(mutation);
     if (mounted &&
         ref.read(authProvider).uid == userId &&
@@ -8275,14 +8719,6 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         );
       }
     }
-    await database.markMutationSyncedIfPayloadMatches(
-      clientMutationId: queued.clientMutationId,
-      expectedPayloadJson: queued.payloadJson,
-    );
-    if (isEnvelopeWrite && mounted && ref.read(authProvider).uid == userId) {
-      ref.read(pocketsRefreshSignalProvider.notifier).state++;
-    }
-    return result;
   }
 
   PocketsMutationHandle _nextPocketsMutation({
@@ -8292,9 +8728,13 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required String periodMonth,
     required String currency,
   }) {
-    final mutationId =
-        'mobile:pockets_${userId}_${scopeType.name}_${householdId ?? 'personal'}_${periodMonth}_$currency'
-            .replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
+    final mutationId = _pocketsMutationId(
+      userId: userId,
+      scopeType: scopeType,
+      householdId: householdId,
+      periodMonth: periodMonth,
+      currency: currency,
+    );
     final revision =
         '${DateTime.now().microsecondsSinceEpoch}_${++_pocketsMutationSequence}';
     _latestPocketsMutationRevision = revision;
@@ -8302,6 +8742,304 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       clientMutationId: mutationId,
       revision: revision,
     );
+  }
+
+  String _pocketsMutationId({
+    required String userId,
+    required PocketsScopeType scopeType,
+    required String? householdId,
+    required String periodMonth,
+    required String currency,
+  }) =>
+      'mobile:pockets_${userId}_${scopeType.name}_${householdId ?? 'personal'}_${periodMonth}_$currency'
+          .replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
+
+  /// Online-only steps do not start while an earlier change to the same
+  /// month is still waiting to sync: their outbox row would replace it, and
+  /// cancelling that row offline would lose the earlier change.
+  Future<void> _requireNoWaitingPocketsChange({
+    required String periodMonth,
+    required String currency,
+  }) async {
+    final mutationId = _pocketsMutationId(
+      userId: ref.read(authProvider).uid,
+      scopeType: params.scope,
+      householdId: params.householdId,
+      periodMonth: periodMonth,
+      currency: currency,
+    );
+    final database = await _readMutationDatabase();
+    for (final row in await database.getOutboxMutations()) {
+      if (row.clientMutationId == mutationId &&
+          _isWaitingOutboxStatus(row.status)) {
+        throw _earlierChangeWaiting(row.status);
+      }
+    }
+  }
+
+  /// A queued earlier change is synced now, as MainShell's silent resync
+  /// does, unless the device is known to be offline; not awaited.
+  PocketsEarlierChangeWaiting _earlierChangeWaiting(String status) {
+    if (status == localMutationStatusQueued &&
+        ref.read(networkReachabilityProvider).valueOrNull != false) {
+      unawaited(
+        ref
+            .read(mobileOutboxDrainerProvider)
+            .drain()
+            .then<void>((_) {}, onError: (Object _) {}),
+      );
+    }
+    return PocketsEarlierChangeWaiting(
+      needsReview: status == localMutationStatusNeedsReview,
+    );
+  }
+
+  /// How an online-only step ends after a failure, decided from its own
+  /// outbox row. The step cancels the row only when it holds the row's
+  /// claim; when the outbox drain holds it, the step waits (bounded) for the
+  /// drain's result instead. Then, by the row's status:
+  /// - cancelled by the step: no connection -> the screen restored,
+  ///   unreported [PocketsOfflineUnavailable]; a server answer -> returns
+  ///   false, and the caller restores and reports it;
+  /// - cancelled by the outbox: it restored and reported it; rethrown as
+  ///   reported;
+  /// - synced: applied, the step succeeded -> returns true;
+  /// - held for review -> [PocketsChangeNeedsReview], the screen kept;
+  /// - still the outbox's after waiting -> [PocketsChangeStillSyncing];
+  /// - replaced by a newer change -> [PocketsChangeSuperseded], the screen
+  ///   left to that change.
+  /// A write deferred to the original actor's outbox goes back to it.
+  Future<bool> _endOnlineOnlyFailure(
+    Object error,
+    StackTrace stackTrace, {
+    required PocketsState previousState,
+    PocketsMutationHandle? mutation,
+    bool useDurableRollback = false,
+    required bool isCopy,
+    Map<String, String?> sourceRolloverGroupIds = const {},
+  }) async {
+    if (error is PocketMonthWriteDeferred) {
+      if (mutation != null) await _releaseOwnChange(mutation);
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    if (mutation != null) {
+      // Not sent because the drain held it: already waited for.
+      final own = error is _OwnChangeHeldByOutbox
+          ? (claimed: false, status: error.status)
+          : await _claimOwnChange(mutation);
+      _claimedOwnChangeRevisions.remove(mutation.revision);
+      if (own.claimed) await cancelQueuedPocketsSnapshot(mutation, error);
+      final status = own.claimed
+          ? (await _currentQueuedPocketsMutation(mutation))?.status
+          : own.status;
+      if (status == localMutationStatusSynced) return true;
+      if (status == localMutationStatusNeedsReview) {
+        if (mounted) {
+          ref.read(widgetSyncVersionProvider.notifier).state++;
+        }
+        Error.throwWithStackTrace(
+          PocketsChangeNeedsReview(
+            error,
+            isCopy: isCopy,
+            mutation: mutation,
+            sourceRolloverGroupIds: sourceRolloverGroupIds,
+          ),
+          stackTrace,
+        );
+      }
+      // Still the outbox's (sending, or given back but claimed again by it):
+      // kept as it is, never cancelled or called superseded.
+      if (!own.claimed &&
+          (status == localMutationStatusSyncing ||
+              status == localMutationStatusQueued ||
+              status == localMutationStatusFailed)) {
+        Error.throwWithStackTrace(
+          PocketsChangeStillSyncing(
+            isCopy: isCopy,
+            sourceRolloverGroupIds: sourceRolloverGroupIds,
+          ),
+          stackTrace,
+        );
+      }
+      if (status == localMutationStatusCancelled && !own.claimed) {
+        // The outbox rejected it, restored the month and reported it.
+        markPocketsFailureReported(error);
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      if (status != localMutationStatusCancelled) {
+        Error.throwWithStackTrace(PocketsChangeSuperseded(error), stackTrace);
+      }
+    }
+    if (_isConnectionFailure(error)) {
+      await _failOnlineOnly(
+        error,
+        stackTrace,
+        previousState: previousState,
+        mutation: mutation,
+        useDurableRollback: useDurableRollback,
+      );
+    }
+    return false;
+  }
+
+  /// Revisions of own changes an online-only step has claimed for sending.
+  final _claimedOwnChangeRevisions = <String>{};
+
+  /// Claims an online-only step's own change before it is sent, so the outbox
+  /// drain cannot send (or the step cancel) a change the other is sending.
+  /// Throws [_OwnChangeHeldByOutbox] when the drain holds it.
+  Future<void> _claimOwnChangeForSend(PocketsMutationHandle mutation) async {
+    final own = await _claimOwnChange(mutation);
+    if (!own.claimed) throw _OwnChangeHeldByOutbox(own.status);
+  }
+
+  /// The step's claim on its own change. A change the drain is sending is
+  /// waited for (bounded); if the drain gives it back for a retry, the step
+  /// claims it. A crash leaves a claimed change `syncing`; the outbox
+  /// requeues it once its lease expires.
+  Future<({bool claimed, String? status})> _claimOwnChange(
+    PocketsMutationHandle mutation,
+  ) async {
+    if (_claimedOwnChangeRevisions.contains(mutation.revision)) {
+      return (claimed: true, status: localMutationStatusSyncing);
+    }
+    var waited = false;
+    // Bounded: claim, or wait once for the drain and claim what it gives back.
+    for (var attempt = 0; attempt < 4; attempt++) {
+      final row = await _currentQueuedPocketsMutation(mutation);
+      if (row == null) return (claimed: false, status: null);
+      if (row.status == localMutationStatusQueued ||
+          row.status == localMutationStatusFailed) {
+        final database = await _readMutationDatabase();
+        await debugBeforeOwnChangeClaim?.call();
+        if (await database.markMutationSyncingIfPayloadMatches(
+          clientMutationId: row.clientMutationId,
+          expectedPayloadJson: row.payloadJson,
+        )) {
+          _claimedOwnChangeRevisions.add(mutation.revision);
+          return (claimed: true, status: localMutationStatusSyncing);
+        }
+        continue; // The drain claimed it meanwhile.
+      }
+      if (row.status == localMutationStatusSyncing && !waited) {
+        waited = true;
+        await _awaitOutboxDrain();
+        continue;
+      }
+      return (claimed: false, status: row.status);
+    }
+    final row = await _currentQueuedPocketsMutation(mutation);
+    return (claimed: false, status: row?.status);
+  }
+
+  /// Test seam: runs just before a step claims its own change.
+  @foundation.visibleForTesting
+  Future<void> Function()? debugBeforeOwnChangeClaim;
+
+  /// Gives a claimed own change back to the outbox (queued).
+  Future<void> _releaseOwnChange(PocketsMutationHandle mutation) async {
+    if (!_claimedOwnChangeRevisions.remove(mutation.revision)) return;
+    final row = await _currentQueuedPocketsMutation(mutation);
+    if (row == null || row.status != localMutationStatusSyncing) return;
+    final database = await _readMutationDatabase();
+    await database.deferMutationIfPayloadMatches(
+      clientMutationId: row.clientMutationId,
+      expectedPayloadJson: row.payloadJson,
+    );
+  }
+
+  /// Joins the outbox drain in progress (or runs one), bounded.
+  Future<void> _awaitOutboxDrain() async {
+    if (!mounted) return;
+    try {
+      await ref
+          .read(mobileOutboxDrainerProvider)
+          .drain()
+          .timeout(ref.read(pocketsOwnChangeOutboxWaitProvider));
+    } catch (_) {
+      // Bounded and best effort: the change's status afterwards decides.
+    }
+  }
+
+  /// After the outbox applied an online-only step's own change: the month
+  /// as the server has it. Best effort; true when it was reloaded.
+  Future<bool> _reloadAfterOutboxApplied(String userId) async {
+    if (!mounted) return false;
+    _prepareFreshMutationReload();
+    try {
+      await _load(bypassCache: true, force: true);
+    } catch (_) {
+      return false;
+    }
+    if (!mounted || ref.read(authProvider).uid != userId) return false;
+    ref.read(analyticsProvider.notifier).refresh(userId);
+    ref.read(widgetSyncVersionProvider.notifier).state++;
+    return true;
+  }
+
+  /// A copy the outbox applied: its source-to-copy IDs come from the
+  /// reloaded month by lineage. Incomplete -> [PocketsCopiedApplyAgain].
+  Future<Map<String, String>> _copyAppliedByOutbox(
+    Map<String, String?> sourceRolloverGroupIds,
+    String userId,
+  ) async {
+    final reloaded = await _reloadAfterOutboxApplied(userId);
+    final copiedPocketIds = reloaded
+        ? copiedPocketIdsByLineage(
+            sourceRolloverGroupIds: sourceRolloverGroupIds,
+            pockets: state.saved,
+          )
+        : const <String, String>{};
+    if (copiedPocketIds.length < sourceRolloverGroupIds.length) {
+      throw PocketsCopiedApplyAgain(
+        copiedPocketIds: copiedPocketIds,
+        sourceRolloverGroupIds: sourceRolloverGroupIds,
+      );
+    }
+    return copiedPocketIds;
+  }
+
+  /// Reads the month from the server now, past caches. False when it failed.
+  Future<bool> reloadFromServer() async {
+    if (!mounted) return false;
+    _prepareFreshMutationReload();
+    try {
+      await _load(bypassCache: true, force: true);
+    } catch (_) {
+      return false;
+    }
+    return mounted && state.error == null;
+  }
+
+  /// Whether a held change is still waiting for the user's review.
+  Future<bool> isPocketsChangeHeldForReview(
+    PocketsChangeNeedsReview held,
+  ) async {
+    final mutation = held.mutation;
+    if (mutation == null) return false;
+    return (await _currentQueuedPocketsMutation(mutation))?.status ==
+        localMutationStatusNeedsReview;
+  }
+
+  /// Ends an online-only step that could not reach the server, after its
+  /// own claimed change was cancelled: the screen is restored, without a
+  /// report.
+  Future<Never> _failOnlineOnly(
+    Object error,
+    StackTrace stackTrace, {
+    required PocketsState previousState,
+    PocketsMutationHandle? mutation,
+    bool useDurableRollback = false,
+  }) async {
+    if (mounted) {
+      await _restoreOptimisticPockets(
+        previousState.copyWith(isLoading: false, clearError: true),
+        mutation: mutation,
+        useDurableRollback: useDurableRollback,
+        silent: true,
+      );
+    }
+    Error.throwWithStackTrace(PocketsOfflineUnavailable(error), stackTrace);
   }
 
   void _showPreviewModeToast() {
@@ -8431,6 +9169,212 @@ bool _shouldKeepQueuedLocalMutation(Object error) {
 
 bool shouldKeepQueuedPocketsMutation(Object error) =>
     _shouldKeepQueuedLocalMutation(error);
+
+/// A Pockets change that is saved on this device and queued, and will sync:
+/// the server was unreachable only after the change was queued. Thrown in
+/// place of that failure, so callers can say "will sync" from the fact that
+/// it was queued, never from the type of the error.
+class PocketsChangeQueued implements Exception {
+  const PocketsChangeQueued(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => 'PocketsChangeQueued($cause)';
+}
+
+/// An online-only Pockets action (`allowQueue: false`, or a copy across
+/// several currencies) could not reach the server. Nothing of it is queued
+/// and the screen shows only what the server confirmed. Thrown unreported
+/// for `allowQueue: false`, so the caller says what could not be done.
+class PocketsOfflineUnavailable implements Exception {
+  const PocketsOfflineUnavailable(
+    this.cause, {
+    this.copiedCurrencies = const [],
+    this.notCopiedCurrencies = const [],
+    this.copiedPocketIds = const {},
+  });
+
+  final Object cause;
+
+  /// For a copy across currencies: those the server confirmed, and their
+  /// source-to-copied Pocket IDs.
+  final List<String> copiedCurrencies;
+  final List<String> notCopiedCurrencies;
+  final Map<String, String> copiedPocketIds;
+
+  @override
+  String toString() => 'PocketsOfflineUnavailable';
+}
+
+/// An online-only Pockets step did not start: an earlier change to the same
+/// month has not synced yet, and [needsReview] when it is held for the
+/// user's review. Nothing was changed or queued. Thrown unreported, so the
+/// caller says so instead of an offline message.
+class PocketsEarlierChangeWaiting implements Exception {
+  const PocketsEarlierChangeWaiting({required this.needsReview});
+
+  final bool needsReview;
+
+  @override
+  String toString() => 'PocketsEarlierChangeWaiting';
+}
+
+/// An online-only Pockets step reached the server, but the server could not
+/// confirm the write's revision: the change is kept on this device, held for
+/// the user's review (the Pockets page's review banner). Not offline, and
+/// not reported: the caller points to the review.
+class PocketsChangeNeedsReview implements Exception {
+  const PocketsChangeNeedsReview(
+    this.cause, {
+    this.isCopy = false,
+    this.mutation,
+    this.sourceRolloverGroupIds = const {},
+  });
+
+  final Object cause;
+
+  /// The held step was a copy of last month's Pockets, not a plan's amounts.
+  final bool isCopy;
+
+  /// The held step's own change, to tell when its review is resolved.
+  final PocketsMutationHandle? mutation;
+
+  /// For a held copy: each source Pocket's lineage, to find its copy later.
+  final Map<String, String?> sourceRolloverGroupIds;
+
+  @override
+  String toString() => 'PocketsChangeNeedsReview';
+}
+
+/// An online-only copy of last month's Pockets was applied (by the outbox,
+/// while the step failed), but not every copy could be matched to its source
+/// Pocket. Nothing else is applied; the caller asks to apply again. Unreported.
+class PocketsCopiedApplyAgain implements Exception {
+  const PocketsCopiedApplyAgain({
+    required this.copiedPocketIds,
+    required this.sourceRolloverGroupIds,
+  });
+
+  /// The copies that could be matched, by source Pocket ID.
+  final Map<String, String> copiedPocketIds;
+  final Map<String, String?> sourceRolloverGroupIds;
+
+  @override
+  String toString() => 'PocketsCopiedApplyAgain';
+}
+
+/// An online-only step's own change is still being sent by the outbox (it
+/// held the change first) after waiting for it: kept, not cancelled, its
+/// outcome not known yet. Unreported.
+class PocketsChangeStillSyncing implements Exception {
+  const PocketsChangeStillSyncing({
+    this.isCopy = false,
+    this.sourceRolloverGroupIds = const {},
+  });
+
+  final bool isCopy;
+  final Map<String, String?> sourceRolloverGroupIds;
+
+  @override
+  String toString() => 'PocketsChangeStillSyncing';
+}
+
+/// How long an online-only step waits for the outbox to finish sending the
+/// step's own change when the outbox took it first.
+final pocketsOwnChangeOutboxWaitProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 60),
+);
+
+/// The outbox held an online-only step's own change, so the step did not
+/// send it; [status] is the change's status after waiting.
+class _OwnChangeHeldByOutbox implements Exception {
+  const _OwnChangeHeldByOutbox(this.status);
+
+  final String? status;
+
+  @override
+  String toString() => 'Pocket change is being sent by the outbox ($status)';
+}
+
+/// An online-only step failed after a newer change to the same month
+/// replaced it: the screen is the newer change's. Unreported.
+class PocketsChangeSuperseded implements Exception {
+  const PocketsChangeSuperseded(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => 'PocketsChangeSuperseded';
+}
+
+/// Matches source Pockets to their copies in a month by lineage
+/// (`rollover_group_id`): source Pocket ID -> copied Pocket ID. Sources
+/// without a lineage, or whose copy is not there, are left out.
+Map<String, String> copiedPocketIdsByLineage({
+  required Map<String, String?> sourceRolloverGroupIds,
+  required Iterable<PocketEnvelope> pockets,
+}) {
+  final copyByLineage = <String, String>{};
+  for (final pocket in pockets) {
+    final lineage = pocket.rolloverGroupId;
+    if (lineage != null) copyByLineage.putIfAbsent(lineage, () => pocket.id);
+  }
+  return {
+    for (final MapEntry(key: sourceId, value: lineage)
+        in sourceRolloverGroupIds.entries)
+      if (lineage != null && copyByLineage[lineage] != null)
+        sourceId: copyByLineage[lineage]!,
+  };
+}
+
+/// A gateway's 502/504 answer: the write may have been committed behind it.
+bool _mayHideCommittedWrite(Object error) =>
+    error is PostgrestException && const {'502', '504'}.contains(error.code);
+
+/// The step whose queue write was refused, by its mutation revision.
+final _refusedStepRevisions = Expando<String>('refusedPocketsStepRevisions');
+
+/// A failure to reach the server at all (no response), as opposed to an
+/// answer the server gave. Only this makes an online-only step "offline".
+/// A PostgrestException is a server-coded answer (a statement timeout too),
+/// never a connection failure, whatever its text says.
+bool _isConnectionFailure(Object error) =>
+    error is! PostgrestException && ErrorHandler.isTransportFailure(error);
+
+/// Every outbox status but synced and cancelled is still waiting to sync.
+bool _isWaitingOutboxStatus(String status) =>
+    status != localMutationStatusSynced &&
+    status != localMutationStatusCancelled;
+
+/// Found inside the queue transaction; converted outside it.
+class _WaitingOutboxRow implements Exception {
+  const _WaitingOutboxRow(this.status);
+
+  final String status;
+}
+
+final _reportedPocketsFailures = Expando<bool>('reportedPocketsFailures');
+
+/// Whether [error], thrown by a Pockets change, was already shown app-wide
+/// by its rollback, so whoever catches it must not show it again. Errors
+/// that cannot carry the mark (strings, numbers) are never reported.
+bool isReportedPocketsFailure(Object error) {
+  try {
+    return _reportedPocketsFailures[error] ?? false;
+  } on ArgumentError {
+    return false;
+  }
+}
+
+/// Records that the rollback of [error] reported it app-wide.
+void markPocketsFailureReported(Object error) {
+  try {
+    _reportedPocketsFailures[error] = true;
+  } on ArgumentError {
+    // Not markable; its catcher reports it instead.
+  }
+}
 
 /// `p_budget_month` of a financial period: the first of its calendar month.
 String _budgetMonthForPeriod(String periodMonth) {

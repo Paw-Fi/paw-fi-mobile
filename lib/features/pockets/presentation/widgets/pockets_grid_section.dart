@@ -46,6 +46,7 @@ class PocketsGridSection extends HookConsumerWidget {
     required this.showSwipeHint,
     this.uncategorizedExpenses = const {},
     this.onDateSelected,
+    this.canOpenNextPeriod = false,
   });
 
   final PocketsScopeParams scopeParams;
@@ -55,6 +56,9 @@ class PocketsGridSection extends HookConsumerWidget {
   final bool showSwipeHint;
   final Map<String, List<Map<String, dynamic>>> uncategorizedExpenses;
   final ValueChanged<DateTime>? onDateSelected;
+
+  /// The next financial period has a saved plan and may be opened.
+  final bool canOpenNextPeriod;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -94,6 +98,12 @@ class PocketsGridSection extends HookConsumerWidget {
       return null;
     }, []);
 
+    final currentTabIndex = ref.watch(mainShellTabIndexProvider);
+    // The shell keeps visited tabs and neighbouring months mounted. Only the
+    // month on screen reports a failure recorded over visible data; others
+    // keep their data and never replay the error later.
+    final isOnScreen = isActiveMonth && currentTabIndex == 2;
+
     useEffect(() {
       final error = state.error;
       if (error == null || !state.hasDisplayData) {
@@ -102,13 +112,13 @@ class PocketsGridSection extends HookConsumerWidget {
       }
       if (error == lastShownError.value) return null;
       lastShownError.value = error;
+      // A rejected change is reported app-wide by its save.
+      if (!isOnScreen || notifier.isReportedMutationError(error)) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) AppToast.error(context, error);
       });
       return null;
     }, [state.error]);
-
-    final currentTabIndex = ref.watch(mainShellTabIndexProvider);
 
     // Key for the budget amount column inside the header card; we
     // anchor the spotlight here so only the label+amount are
@@ -477,7 +487,13 @@ class PocketsGridSection extends HookConsumerWidget {
         }
 
         nativeNotifier.updateTotalBudget(amount);
-        await nativeNotifier.saveChanges();
+        try {
+          await nativeNotifier.saveChanges();
+        } catch (error) {
+          // A rejected save is reported app-wide; do not repeat it.
+          if (isReportedPocketsFailure(error)) return;
+          rethrow;
+        }
         final savedNativeState = ref.read(nativeProvider);
         if (savedNativeState.error != null) {
           throw Exception(savedNativeState.error);
@@ -608,17 +624,19 @@ class PocketsGridSection extends HookConsumerWidget {
                 await notifier.saveChanges();
               } catch (error) {
                 if (!context.mounted || !notifier.mounted) return;
-                // The state listener displays failures recorded by the save.
-                if (ref.read(pocketsProvider(scopeParams)).error == null) {
-                  AppToast.error(
-                    context,
-                    ErrorHandler.getUserFriendlyMessage(error),
-                  );
-                }
+                // A rejected save is reported app-wide; do not repeat it.
+                if (isReportedPocketsFailure(error)) return;
+                final recorded = ref.read(pocketsProvider(scopeParams)).error;
+                if (recorded != null) lastShownError.value = recorded;
+                AppToast.error(
+                  context,
+                  recorded ?? ErrorHandler.getUserFriendlyMessage(error),
+                );
               }
             },
             currency: effectiveCurrency,
             onDateSelected: onDateSelected,
+            canOpenNextPeriod: canOpenNextPeriod,
             isSkeleton: isLoading,
             amountSpotlightKey: amountSpotlightKey,
             showSwipeHint: showSwipeHint,

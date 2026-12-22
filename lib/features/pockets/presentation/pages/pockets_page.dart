@@ -17,6 +17,7 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
+import 'package:moneko/features/pockets/presentation/state/pocket_plan_exists_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 
 import 'package:moneko/features/pockets/presentation/widgets/pockets_grid_section.dart';
@@ -107,15 +108,82 @@ class PocketsPage extends HookConsumerWidget {
 
     // Use a large initial page index to allow swiping into the past
     const initialPage = 1000;
+
+    // The scope of the Pockets month starting at [month].
+    PocketsScopeParams scopeParamsFor(DateTime month) =>
+        switch (householdScope.activeAccountType) {
+          ActiveWalletType.personal => PocketsScopeParams(
+            scope: PocketsScopeType.personal,
+            periodMonth: month,
+            currency: resolvedSelectedCurrency,
+            selectedCurrencies: selectedCurrencies,
+            financialMonthStartDay: financialMonthStartDay,
+            isBootstrapCurrency: isBootstrapCurrency,
+            includeUpcomingRecurring: includeUpcomingRecurring,
+          ),
+          ActiveWalletType.portfolio =>
+            householdScope.activeAccountHouseholdId == null
+                ? PocketsScopeParams(
+                    scope: PocketsScopeType.personal,
+                    periodMonth: month,
+                    currency: resolvedSelectedCurrency,
+                    selectedCurrencies: selectedCurrencies,
+                    financialMonthStartDay: financialMonthStartDay,
+                    isBootstrapCurrency: isBootstrapCurrency,
+                    includeUpcomingRecurring: includeUpcomingRecurring,
+                  )
+                : PocketsScopeParams(
+                    scope: PocketsScopeType.portfolio,
+                    householdId: householdScope.activeAccountHouseholdId,
+                    periodMonth: month,
+                    currency: resolvedSelectedCurrency,
+                    selectedCurrencies: selectedCurrencies,
+                    financialMonthStartDay: financialMonthStartDay,
+                    isBootstrapCurrency: isBootstrapCurrency,
+                    includeUpcomingRecurring: includeUpcomingRecurring,
+                  ),
+          ActiveWalletType.household => PocketsScopeParams(
+            scope: PocketsScopeType.household,
+            householdId: resolvedHouseholdId,
+            periodMonth: month,
+            currency: resolvedSelectedCurrency,
+            selectedCurrencies: selectedCurrencies,
+            financialMonthStartDay: financialMonthStartDay,
+            isBootstrapCurrency: isBootstrapCurrency,
+            includeUpcomingRecurring: includeUpcomingRecurring,
+          ),
+        };
+
+    // The next financial period opens only when a plan is already saved for
+    // it (for example planned before the cycle start day changed). Without
+    // one, future periods stay closed.
+    final nextPeriodPlan = ref.watch(
+      pocketPlanExistsProvider(
+        scopeParamsFor(
+          addFinancialCycles(initialMonth, 1, startDay: financialMonthStartDay),
+        ),
+      ),
+    );
+    final hasNextPeriodPlan = nextPeriodPlan.valueOrNull?.exists ?? false;
+    final lastPage = hasNextPeriodPlan ? initialPage + 1 : initialPage;
+
     final request = ref.watch(pocketsMonthNavigationProvider);
     final tabIndex = ref.watch(mainShellTabIndexProvider);
-    final requestedPage = request != null && request.userId == user.uid
-        ? (initialPage +
-                  (request.month.year - initialMonth.year) * 12 +
-                  request.month.month -
-                  initialMonth.month)
-              .clamp(0, initialPage)
+    final unclampedRequestedPage = request != null && request.userId == user.uid
+        ? initialPage +
+              (request.month.year - initialMonth.year) * 12 +
+              request.month.month -
+              initialMonth.month
         : initialPage;
+    final requestedPage = unclampedRequestedPage.clamp(0, lastPage);
+    // A request for the next period waits for the server's answer (or its
+    // failure): a cached answer may be out of date, and acting on it would
+    // consume the request on the wrong period.
+    final isAwaitingNextPeriodPlan =
+        unclampedRequestedPage > initialPage &&
+        (nextPeriodPlan.isLoading ||
+            (!nextPeriodPlan.hasError &&
+                !(nextPeriodPlan.valueOrNull?.isSettled ?? false)));
     final requestedMonth = addFinancialCycles(
       initialMonth,
       requestedPage - initialPage,
@@ -125,6 +193,9 @@ class PocketsPage extends HookConsumerWidget {
     final settledPageIndexState = useState<int>(requestedPage);
     final currentPageIndexState = useState<int>(requestedPage);
     final pendingJumpTargetIndexState = useState<int?>(null);
+    // The settled page when a request started waiting for the next
+    // period's plan answer.
+    final waitingFromPageRef = useRef<int?>(null);
     final currentMonthState = useState(requestedMonth);
     final prefetchUnlockedState = useState(false);
 
@@ -167,17 +238,39 @@ class PocketsPage extends HookConsumerWidget {
     }, [currentMonthState.value, isPocketsTabVisible]);
 
     // Handle navigation when the shell has already mounted the Pockets tab.
+    // A request that waited for the plan answer is dropped if the user went
+    // elsewhere meanwhile (another tab or another month): a late answer
+    // must not move them.
     useEffect(() {
-      if (request == null || tabIndex != 2) return null;
+      if (request == null) {
+        waitingFromPageRef.value = null;
+        return null;
+      }
+      final waitingFromPage = waitingFromPageRef.value;
+      final leftWhileWaiting = tabIndex != 2 && waitingFromPage != null;
+      if (!leftWhileWaiting && tabIndex != 2) return null;
+      if (!leftWhileWaiting && isAwaitingNextPeriodPlan) {
+        waitingFromPageRef.value ??= settledPageIndexState.value;
+        return null;
+      }
       var cancelled = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (cancelled ||
             !context.mounted ||
-            ref.read(pocketsMonthNavigationProvider) != request ||
-            ref.read(mainShellTabIndexProvider) != 2) {
+            ref.read(pocketsMonthNavigationProvider) != request) {
           return;
         }
-        if (request.userId == user.uid) {
+        if (leftWhileWaiting) {
+          waitingFromPageRef.value = null;
+          ref.read(pocketsMonthNavigationProvider.notifier).state = null;
+          return;
+        }
+        if (ref.read(mainShellTabIndexProvider) != 2) return;
+        waitingFromPageRef.value = null;
+        final movedWhileWaiting =
+            waitingFromPage != null &&
+            waitingFromPage != settledPageIndexState.value;
+        if (request.userId == user.uid && !movedWhileWaiting) {
           pendingJumpTargetIndexState.value = requestedPage;
           if (pageController.hasClients) {
             pageController.jumpToPage(requestedPage);
@@ -190,7 +283,7 @@ class PocketsPage extends HookConsumerWidget {
         ref.read(pocketsMonthNavigationProvider.notifier).state = null;
       });
       return () => cancelled = true;
-    }, [request, tabIndex, user.uid, requestedMonth]);
+    }, [request, tabIndex, user.uid, requestedMonth, isAwaitingNextPeriodPlan]);
 
     // Track the currently visible page during manual swipes so we can start
     // loading as the user drags. During programmatic jumps, we suppress this
@@ -502,48 +595,7 @@ class PocketsPage extends HookConsumerWidget {
     }
 
     // Determine parameters for the currently viewed month (for the bottom bar).
-    final currentScopeParams = switch (householdScope.activeAccountType) {
-      ActiveWalletType.personal => PocketsScopeParams(
-        scope: PocketsScopeType.personal,
-        periodMonth: currentMonthState.value,
-        currency: resolvedSelectedCurrency,
-        selectedCurrencies: selectedCurrencies,
-        financialMonthStartDay: financialMonthStartDay,
-        isBootstrapCurrency: isBootstrapCurrency,
-        includeUpcomingRecurring: includeUpcomingRecurring,
-      ),
-      ActiveWalletType.portfolio =>
-        householdScope.activeAccountHouseholdId == null
-            ? PocketsScopeParams(
-                scope: PocketsScopeType.personal,
-                periodMonth: currentMonthState.value,
-                currency: resolvedSelectedCurrency,
-                selectedCurrencies: selectedCurrencies,
-                financialMonthStartDay: financialMonthStartDay,
-                isBootstrapCurrency: isBootstrapCurrency,
-                includeUpcomingRecurring: includeUpcomingRecurring,
-              )
-            : PocketsScopeParams(
-                scope: PocketsScopeType.portfolio,
-                householdId: householdScope.activeAccountHouseholdId,
-                periodMonth: currentMonthState.value,
-                currency: resolvedSelectedCurrency,
-                selectedCurrencies: selectedCurrencies,
-                financialMonthStartDay: financialMonthStartDay,
-                isBootstrapCurrency: isBootstrapCurrency,
-                includeUpcomingRecurring: includeUpcomingRecurring,
-              ),
-      ActiveWalletType.household => PocketsScopeParams(
-        scope: PocketsScopeType.household,
-        householdId: resolvedHouseholdId,
-        periodMonth: currentMonthState.value,
-        currency: resolvedSelectedCurrency,
-        selectedCurrencies: selectedCurrencies,
-        financialMonthStartDay: financialMonthStartDay,
-        isBootstrapCurrency: isBootstrapCurrency,
-        includeUpcomingRecurring: includeUpcomingRecurring,
-      ),
-    };
+    final currentScopeParams = scopeParamsFor(currentMonthState.value);
 
     final currentPocketsState = ref.watch(pocketsProvider(currentScopeParams));
     final currentPocketsNotifier = ref.read(
@@ -584,7 +636,8 @@ class PocketsPage extends HookConsumerWidget {
             PageView.builder(
               controller: pageController,
               allowImplicitScrolling: true,
-              itemCount: initialPage + 1, // Prevent swiping to future months
+              // Future periods stay closed unless the next one has a plan.
+              itemCount: lastPage + 1,
               onPageChanged: (index) {
                 if (!hasDismissedSwipeHintState.value && index != initialPage) {
                   hasDismissedSwipeHintState.value = true;
@@ -687,11 +740,16 @@ class PocketsPage extends HookConsumerWidget {
                               ActiveWalletType.household,
                           isActiveMonth: scopeParams == currentScopeParams,
                           showSwipeHint: !hasDismissedSwipeHintState.value,
+                          canOpenNextPeriod: hasNextPeriodPlan,
                           onDateSelected: (date) {
                             final diffYears = date.year - initialMonth.year;
                             final diffMonths = date.month - initialMonth.month;
                             final totalMonthDiff = diffYears * 12 + diffMonths;
-                            final int targetPage = initialPage + totalMonthDiff;
+                            final int targetPage =
+                                (initialPage + totalMonthDiff).clamp(
+                                  0,
+                                  lastPage,
+                                );
 
                             // Allow prefetching the target month without triggering loads
                             // for all intermediate months during the animation.
@@ -849,7 +907,10 @@ class PocketsPage extends HookConsumerWidget {
                                               );
                                             }
                                           } catch (e) {
-                                            if (context.mounted) {
+                                            // A rejected save is reported
+                                            // app-wide; do not repeat it.
+                                            if (context.mounted &&
+                                                !isReportedPocketsFailure(e)) {
                                               AppToast.error(
                                                 context,
                                                 ErrorHandler.getUserFriendlyMessage(
@@ -906,6 +967,7 @@ class _PocketsMonthView extends HookConsumerWidget {
     required this.isActiveMonth,
     required this.showSwipeHint,
     this.onDateSelected,
+    this.canOpenNextPeriod = false,
   });
 
   final PocketsScopeParams scopeParams;
@@ -914,6 +976,7 @@ class _PocketsMonthView extends HookConsumerWidget {
   final bool isActiveMonth;
   final bool showSwipeHint;
   final ValueChanged<DateTime>? onDateSelected;
+  final bool canOpenNextPeriod;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1094,6 +1157,7 @@ class _PocketsMonthView extends HookConsumerWidget {
                     showSwipeHint: showSwipeHint,
                     uncategorizedExpenses: pocketsState.uncategorizedExpenses,
                     onDateSelected: onDateSelected,
+                    canOpenNextPeriod: canOpenNextPeriod,
                   ),
                 ],
               ),

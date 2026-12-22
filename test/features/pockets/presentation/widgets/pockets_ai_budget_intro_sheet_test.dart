@@ -16,6 +16,8 @@ import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../helpers/toast_counting.dart';
+
 class _TestAuth extends Auth {
   @override
   AppUser build() =>
@@ -34,7 +36,10 @@ class _CopyPockets extends StateNotifier<PocketsState>
   void replace(PocketsState next) => state = next;
 
   @override
-  Future<Map<String, String>> copyPocketsFromMonth(DateTime sourceMonth) {
+  Future<Map<String, String>> copyPocketsFromMonth(
+    DateTime sourceMonth, {
+    bool allowQueue = true,
+  }) {
     copiedMonths.add(sourceMonth);
     return pending.future;
   }
@@ -67,7 +72,8 @@ void main() {
   );
 
   Future<void> openCopySheet(WidgetTester tester, _CopyPockets notifier,
-      Future<DateTime?> history) async {
+      Future<DateTime?> history,
+      {ToastCounter? toasts}) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         authProvider.overrideWith(_TestAuth.new),
@@ -79,6 +85,7 @@ void main() {
         )).overrideWithValue(insight),
       ],
       child: MaterialApp(
+          builder: toasts?.builder,
           home: Scaffold(
               body: Consumer(
         builder: (context, ref, _) => TextButton(
@@ -264,6 +271,66 @@ void main() {
         expect(find.text("Copy last month's pockets"), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpAndSettle();
+    });
+  }
+
+  for (final outcome in [
+    'unreported',
+    'reported',
+    'offline before queueing',
+    'queued',
+  ]) {
+    testWidgets('a copy failing $outcome shows one message at most',
+        (tester) async {
+      final toasts = ToastCounter();
+      final notifier = _CopyPockets();
+      await openCopySheet(tester, notifier, Future.value(DateTime(2026, 7)),
+          toasts: toasts);
+      await tester.ensureVisible(find.text("Copy last month's pockets"));
+      await tester.tap(find.text("Copy last month's pockets"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy pockets'));
+      await tester.pumpAndSettle();
+      toasts.count = 0;
+
+      final Object error = switch (outcome) {
+        // Only the notifier knows that the copy was queued, and says so.
+        'queued' => PocketsChangeQueued(TimeoutException('offline')),
+        // Offline before anything was queued: a failure, not "will sync".
+        'offline before queueing' => TimeoutException('offline'),
+        _ => StateError('Copy rejected'),
+      };
+      // The notifier reports a failed copy app-wide and marks it.
+      if (outcome == 'reported' || outcome == 'offline before queueing') {
+        markPocketsFailureReported(error);
+      }
+      notifier.pending.completeError(error);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      switch (outcome) {
+        case 'unreported':
+          expect(toasts.count, 1);
+          expect(find.byType(PocketsAiBudgetIntroSheet), findsOneWidget);
+        case 'reported':
+          expect(toasts.count, 0);
+          expect(find.byType(PocketsAiBudgetIntroSheet), findsOneWidget);
+        case 'offline before queueing':
+          // Already reported by the notifier; no "will sync" claim.
+          expect(toasts.count, 0);
+          expect(find.byType(PocketsAiBudgetIntroSheet), findsOneWidget);
+        case 'queued':
+          // Queued, not failed: a sync notice, and the sheet closes.
+          expect(toasts.count, 1);
+          expect(find.text('Copy rejected'), findsNothing);
+          expect(
+              find.text("You can keep logging expenses offline, and "
+                  "everything will sync once you're back online."),
+              findsOneWidget);
+          expect(find.byType(PocketsAiBudgetIntroSheet), findsNothing);
+      }
       await tester.pump(const Duration(seconds: 8));
       await tester.pumpAndSettle();
     });

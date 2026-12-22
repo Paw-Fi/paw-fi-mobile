@@ -357,10 +357,12 @@ List<PocketTemplate> firstPlanPocketTemplates(
 /// Applies a first plan through the existing month save: its Pockets are
 /// created with their names, categories and amounts, and the month total is
 /// the plan total.
+/// [allowQueue] as for [PocketsNotifier.createBudgetFromTemplate].
 Future<void> applyFirstPocketPlan(
   PocketsNotifier notifier,
-  PocketsAiBudgetSuggestions plan,
-) {
+  PocketsAiBudgetSuggestions plan, {
+  bool allowQueue = true,
+}) {
   final totalCents = plan.suggestions.fold<int>(
     0,
     (sum, suggestion) => sum + suggestion.amountCents,
@@ -371,6 +373,7 @@ Future<void> applyFirstPocketPlan(
     budgetAmountsCents: [
       for (final suggestion in plan.suggestions) suggestion.amountCents,
     ],
+    allowQueue: allowQueue,
   );
 }
 

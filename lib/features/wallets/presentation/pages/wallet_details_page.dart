@@ -25,6 +25,7 @@ import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_prov
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_snapshot_math.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
+import 'package:moneko/features/wallets/presentation/widgets/bank_connection_choice_sheet.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_icon_resolver.dart';
 import 'package:moneko/features/wallets/presentation/widgets/create_edit_wallet_sheet.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_sheet.dart';
@@ -1600,48 +1601,14 @@ Future<BankConnection?> _selectPlaidActionConnection(
     backgroundColor: Theme.of(context).colorScheme.sheetBackground,
     showDragHandle: true,
     useSafeArea: true,
-    builder: (context) {
-      final colorScheme = Theme.of(context).colorScheme;
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.l10n.chooseBankToReview,
-                style: TextStyle(
-                  color: colorScheme.foreground,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                context.l10n.openBankConnectionNeedsAttention,
-                style: TextStyle(color: colorScheme.mutedForeground),
-              ),
-              const SizedBox(height: 16),
-              for (final connection in connections)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.account_balance_rounded,
-                    color: colorScheme.primary,
-                  ),
-                  title: Text(_bankConnectionDisplayName(context, connection)),
-                  subtitle: Text(
-                    _bankConnectionActionDescription(context, connection),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).pop(connection),
-                ),
-            ],
-          ),
-        ),
-      );
-    },
+    builder: (context) => BankConnectionChoiceSheet(
+      title: context.l10n.chooseBankToReview,
+      description: context.l10n.openBankConnectionNeedsAttention,
+      connections: connections,
+      nameOf: (connection) => _bankConnectionDisplayName(context, connection),
+      detailOf: (connection) =>
+          _bankConnectionActionDescription(context, connection),
+    ),
   );
 }
 
@@ -1664,55 +1631,20 @@ Future<BankConnection?> _selectManualSyncBankConnection(
     backgroundColor: Theme.of(context).colorScheme.sheetBackground,
     showDragHandle: true,
     useSafeArea: true,
-    builder: (context) {
-      final colorScheme = Theme.of(context).colorScheme;
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.l10n.chooseBankToSync,
-                style: TextStyle(
-                  color: colorScheme.foreground,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
+    builder: (context) => BankConnectionChoiceSheet(
+      title: context.l10n.chooseBankToSync,
+      description: context.l10n.manualSyncPullsLatestTransactions,
+      connections: connections,
+      nameOf: (connection) => _bankConnectionDisplayName(context, connection),
+      detailOf: (connection) => _manualSyncRemaining(connection, nowUtc) == null
+          ? context.l10n.syncNowAvailable
+          : context.l10n.availableInDuration(
+              _formatDurationCompact(
+                context,
+                _manualSyncRemaining(connection, nowUtc)!,
               ),
-              const SizedBox(height: 8),
-              Text(
-                context.l10n.manualSyncPullsLatestTransactions,
-                style: TextStyle(color: colorScheme.mutedForeground),
-              ),
-              const SizedBox(height: 16),
-              for (final connection in connections)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.account_balance_rounded,
-                    color: colorScheme.primary,
-                  ),
-                  title: Text(_bankConnectionDisplayName(context, connection)),
-                  subtitle: Text(
-                    _manualSyncRemaining(connection, nowUtc) == null
-                        ? context.l10n.syncNowAvailable
-                        : context.l10n.availableInDuration(
-                            _formatDurationCompact(
-                              context,
-                              _manualSyncRemaining(connection, nowUtc)!,
-                            ),
-                          ),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).pop(connection),
-                ),
-            ],
-          ),
-        ),
-      );
-    },
+            ),
+    ),
   );
 }
 

@@ -21,6 +21,32 @@ extension PocketsV2L10nX on AppLocalizations {
       "This option isn't available for this Space yet.";
   String get pocketClientUpgradeRequiredError =>
       'Everyone in this Space needs the latest Moneko version to use this.';
+  String get pocketsCopyOfflineFailed =>
+      "Couldn't copy your Pockets while offline. Try again when you're back "
+      'online.';
+  String pocketsCopyPartlyOfflineFailed(String copied, String notCopied) =>
+      "Copied for $copied. $notCopied couldn't be copied while offline. Try "
+      "again when you're back online.";
+  String get pocketsAiPlanOfflineFailed =>
+      "Couldn't apply your plan while offline. Try again when you're back "
+      'online.';
+  String pocketsAiPlanNeedsReview(String reviewTitle) =>
+      'Your plan is kept on this device but needs your review before it '
+      'is saved. Open "$reviewTitle" on the Pockets page.';
+  String pocketsAiCopyNeedsReview(String reviewTitle) =>
+      "Last month's Pockets were copied but need your review before your "
+      'plan can be applied. Open "$reviewTitle" on the Pockets page first.';
+  String get pocketsAiCopiedApplyAgain =>
+      "Last month's Pockets were copied. Tap Apply again.";
+  String get pocketsAiStillSaving =>
+      'Your Pockets are still being saved. Try again in a moment.';
+  String get pocketsAiPlanApplyFailed =>
+      "Couldn't apply your plan. Please try again.";
+  String get pocketsEarlierChangeSyncing =>
+      'An earlier Pockets change is still syncing. Try again in a moment.';
+  String pocketsEarlierChangeNeedsReview(String reviewTitle) =>
+      'An earlier Pockets change needs your review first. Open '
+      '"$reviewTitle" on the Pockets page, then try again.';
   String get pocketAddExpenses => 'Add expenses';
   String get pocketAddExpensesEmpty => 'No other expenses in this period';
   String get pocketRemoveFromPocket => 'Remove from Pocket';

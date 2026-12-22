@@ -14,6 +14,7 @@ import 'package:moneko/features/pockets/presentation/state/pockets_providers.dar
 import 'package:moneko/features/pockets/presentation/widgets/transaction_pocket_membership_section.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
 void main() {
   final month = DateTime(2026, 12, 1);
@@ -204,6 +205,91 @@ void main() {
       expect(find.byKey(const ValueKey('pockets-hidden')), findsOneWidget);
     });
   });
+
+  testWidgets(
+    'the Pocket picker scrolls many Pockets on a small screen and keeps Done reachable',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final many = [
+        for (var index = 0; index < 18; index++)
+          pocket('Pocket $index', 'lineage-$index'),
+      ];
+      final admitted = PocketsState.initial().copyWith(
+        saved: many,
+        isLoading: false,
+        features: const PocketFeatures(
+          transactionAssignments: true,
+          membersCapable: true,
+        ),
+      );
+      final row = ExpenseEntry(
+        id: '8b2d4f60-7a1c-4e3b-9f5d-2c1e0a9b8d33',
+        date: DateTime(2026, 12, 5),
+        createdAt: month,
+        amountCents: 2500,
+        currency: 'USD',
+        category: 'groceries',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            householdScopeProvider.overrideWithValue(
+              const HouseholdScope(
+                viewMode: ViewMode.personal,
+                selected: SelectedHouseholdState(),
+                portfolioHouseholdIds: {},
+              ),
+            ),
+            financialMonthStartDayProvider.overrideWithValue(1),
+            selectedHomeCurrencyCodeProvider.overrideWithValue('USD'),
+            homeFilterProvider.overrideWith((ref) => HomeFilterNotifier()),
+            pocketAssignmentsAvailableHintProvider.overrideWith((ref) => true),
+            pocketsProvider.overrideWith(
+              (ref, params) => _FakePockets(admitted),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: TransactionPocketMembershipSection(expense: row),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('pockets-visible')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final screen = tester.getRect(find.byType(Scaffold).first);
+      final done = find.widgetWithText(PrimaryAdaptiveButton, 'Done');
+      expect(done, findsOneWidget);
+      expect(screen.contains(tester.getRect(done).bottomCenter), isTrue);
+
+      final last = find.text('Pocket 17');
+      await tester.dragUntilVisible(
+        last,
+        find.byKey(const ValueKey('pocket-picker-list')),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      expect(screen.contains(tester.getCenter(last)), isTrue);
+      await tester.tap(last);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.ancestor(of: last, matching: find.byType(Row)).first,
+          matching: find.byIcon(Icons.radio_button_checked_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(screen.contains(tester.getRect(done).bottomCenter), isTrue);
+    },
+  );
 }
 
 class _FakePockets extends StateNotifier<PocketsState>

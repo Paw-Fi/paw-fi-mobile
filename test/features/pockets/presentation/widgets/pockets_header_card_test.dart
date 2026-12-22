@@ -1,6 +1,7 @@
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:moneko/features/pockets/presentation/widgets/pockets_header_card.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -133,5 +134,67 @@ void main() {
 
     expect(editedCurrency, 'USD');
     expect(editedAmount, 275);
+  });
+
+  group('the Pockets page header names the financial cycle', () {
+    Future<String> pumpLabel(
+      WidgetTester tester, {
+      required DateTime periodMonth,
+      required int startDay,
+    }) async {
+      final theme = ThemeData.light(useMaterial3: true);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: theme,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: PocketsHeaderCard(
+                  isSeamless: true,
+                  totalBudget: 6000,
+                  periodMonth: periodMonth,
+                  financialMonthStartDay: startDay,
+                  colorScheme: theme.colorScheme,
+                  onTotalChanged: (_) {},
+                  currency: 'MYR',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return tester
+          .widget<Text>(
+            find.byKey(const ValueKey('pockets-header-month-label')),
+          )
+          .data!;
+    }
+
+    testWidgets('a cycle starting on the 1st shows its month', (tester) async {
+      final label = await pumpLabel(
+        tester,
+        periodMonth: DateTime(2026, 11),
+        startDay: 1,
+      );
+      expect(label, 'November 2026');
+    });
+
+    testWidgets('a cycle starting later shows its dates, not its first month', (
+      tester,
+    ) async {
+      // 29 Nov - 28 Dec is mostly December; "November 2026" misled users.
+      final label = await pumpLabel(
+        tester,
+        periodMonth: DateTime(2026, 11, 29),
+        startDay: 29,
+      );
+      expect(label, isNot('November 2026'));
+      expect(label, contains('29'));
+      expect(label, contains('28'));
+      expect(label, contains('Dec'));
+    });
   });
 }

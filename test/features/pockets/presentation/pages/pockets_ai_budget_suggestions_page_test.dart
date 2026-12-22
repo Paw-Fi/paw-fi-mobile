@@ -19,16 +19,53 @@ class _TestPocketsNotifier extends StateNotifier<PocketsState>
     super.state, {
     this.saveCompleter,
     this.createFailure,
+    this.copiedPockets = const {},
+    this.copyFailure,
   });
+
+  /// Thrown by every copy; a [PocketsCopiedApplyAgain] after the copies
+  /// are on screen, as the notifier's reload puts them there.
+  final Object? copyFailure;
+
+  /// Whether a held copy is still waiting for its review.
+  var heldForReview = true;
+
+  /// What a reload from the server shows, and whether it succeeds.
+  PocketsState? stateAfterReload;
+  var reloadSucceeds = true;
+  var reloads = 0;
+
+  @override
+  Future<bool> reloadFromServer() async {
+    reloads++;
+    if (stateAfterReload != null) state = stateAfterReload!;
+    return reloadSucceeds;
+  }
+
+  @override
+  Future<bool> isPocketsChangeHeldForReview(
+    PocketsChangeNeedsReview held,
+  ) async =>
+      heldForReview;
 
   final Completer<void>? saveCompleter;
   final Object? createFailure;
+
+  /// Source-to-copied Pocket IDs a copy returns; it also puts the copies on
+  /// screen.
+  final Map<String, String> copiedPockets;
   final appliedAmounts = <Map<String, int>>[];
   var saveCount = 0;
+  final saveAllowsQueue = <bool>[];
+  final copyAllowsQueue = <bool>[];
+
+  /// Thrown by the next saves, in order.
+  final saveFailures = <Object>[];
   final createdBudgets = <({
     double total,
     List<PocketTemplate> pockets,
     List<int>? amountsCents,
+    bool allowQueue,
   })>[];
 
   @override
@@ -39,9 +76,38 @@ class _TestPocketsNotifier extends StateNotifier<PocketsState>
       appliedAmounts.add(suggestedAmountsCents);
 
   @override
-  Future<void> saveChanges() {
+  Future<void> saveChanges({bool allowQueue = true}) {
     saveCount++;
+    saveAllowsQueue.add(allowQueue);
+    if (saveFailures.isNotEmpty) return Future.error(saveFailures.removeAt(0));
     return saveCompleter?.future ?? Future.value();
+  }
+
+  @override
+  Future<Map<String, String>> copyPocketsFromMonth(
+    DateTime sourceMonth, {
+    bool allowQueue = true,
+  }) async {
+    copyAllowsQueue.add(allowQueue);
+    if (copyFailure != null && copyFailure is! PocketsCopiedApplyAgain) {
+      throw copyFailure!;
+    }
+    state = state.copyWith(
+      editing: [
+        for (final id in copiedPockets.values)
+          PocketEnvelope(
+            id: id,
+            name: 'Copied $id',
+            budgetAmountCents: 1000,
+            spent: 0,
+            currency: 'EUR',
+            lastUpdated: DateTime(2026, 12),
+            rolloverGroupId: 'lineage-$id',
+          ),
+      ],
+    );
+    if (copyFailure != null) throw copyFailure!;
+    return copiedPockets;
   }
 
   @override
@@ -49,11 +115,13 @@ class _TestPocketsNotifier extends StateNotifier<PocketsState>
     required double totalBudget,
     required List<PocketTemplate> pockets,
     List<int>? budgetAmountsCents,
+    bool allowQueue = true,
   }) async {
     createdBudgets.add((
       total: totalBudget,
       pockets: pockets,
       amountsCents: budgetAmountsCents,
+      allowQueue: allowQueue,
     ));
     if (createFailure != null) throw createFailure!;
   }
@@ -449,6 +517,127 @@ void main() {
       await tester.pump(const Duration(seconds: 8));
     });
 
+    testWidgets(
+        'offline, a first plan queues nothing: one "could not apply" message '
+        'and the plan stays to try again', (tester) async {
+      final notifier = await pumpFirstPlan(
+        tester,
+        createFailure: PocketsOfflineUnavailable(TimeoutException('offline')),
+      );
+
+      // Online-only: the notifier is told not to queue it.
+      expect(notifier.createdBudgets.single.allowQueue, isFalse);
+      expect(
+        find.text("Couldn't apply your plan while offline. Try again when "
+            "you're back online."),
+        findsOneWidget,
+      );
+      expect(
+        find.text('You can keep logging expenses offline, and everything '
+            "will sync once you're back online."),
+        findsNothing,
+      );
+      expect(find.text('AI budget plan applied successfully!'), findsNothing);
+      expect(find.byType(BlockingProcessingDialog), findsNothing);
+      expect(find.text('Lebensmittel'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
+    });
+
+    for (final needsReview in [false, true]) {
+      testWidgets(
+          'an earlier change that has not synced '
+          '(${needsReview ? 'held for review' : 'still syncing'}) is named '
+          'as such, not as offline', (tester) async {
+        await pumpFirstPlan(
+          tester,
+          createFailure: PocketsEarlierChangeWaiting(needsReview: needsReview),
+        );
+
+        expect(
+          find.text(
+            needsReview
+                ? 'An earlier Pockets change needs your review first. Open '
+                    '"Review saved Pocket plan" on the Pockets page, then try '
+                    'again.'
+                : 'An earlier Pockets change is still syncing. Try again in '
+                    'a moment.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text("Couldn't apply your plan while offline. Try again when "
+              "you're back online."),
+          findsNothing,
+        );
+        expect(find.text('AI budget plan applied successfully!'), findsNothing);
+        expect(find.text('Lebensmittel'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 8));
+      });
+    }
+
+    testWidgets(
+        'a plan the server could not confirm is held for review: the user is '
+        'pointed to the review, never told it is offline', (tester) async {
+      await pumpFirstPlan(
+        tester,
+        createFailure: const PocketsChangeNeedsReview(
+          PocketMonthRevisionUnavailable(),
+        ),
+      );
+
+      expect(
+        find.text('Your plan is kept on this device but needs your review '
+            'before it is saved. Open "Review saved Pocket plan" on the '
+            'Pockets page.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text("Couldn't apply your plan while offline. Try again when "
+            "you're back online."),
+        findsNothing,
+      );
+      expect(find.text('AI budget plan applied successfully!'), findsNothing);
+      await tester.pump(const Duration(seconds: 8));
+    });
+
+    testWidgets('an unexpected failure shows a localized message, never raw '
+        'exception text', (tester) async {
+      await pumpFirstPlan(
+        tester,
+        createFailure: StateError('Raw English failure text'),
+      );
+
+      expect(
+        find.text("Couldn't apply your plan. Please try again."),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Raw English failure text'), findsNothing);
+      await tester.pump(const Duration(seconds: 8));
+    });
+
+    testWidgets(
+        'a write deferred to the account that made it shows no offline, '
+        'success or raw error message', (tester) async {
+      await pumpFirstPlan(
+        tester,
+        createFailure: const PocketMonthWriteDeferred(),
+      );
+
+      expect(
+        find.text("Couldn't apply your plan while offline. Try again when "
+            "you're back online."),
+        findsNothing,
+      );
+      expect(find.text('AI budget plan applied successfully!'), findsNothing);
+      // Its raw English text is never shown.
+      expect(
+        find.text(const PocketMonthWriteDeferred().toString()),
+        findsNothing,
+      );
+      expect(find.byType(BlockingProcessingDialog), findsNothing);
+      await tester.pump(const Duration(seconds: 8));
+    });
+
     testWidgets('pockets created on another device meanwhile are reported',
         (tester) async {
       await pumpFirstPlan(
@@ -467,6 +656,473 @@ void main() {
       );
       expect(find.text('AI budget plan applied successfully!'), findsNothing);
       await tester.pump(const Duration(seconds: 8));
+    });
+  });
+
+  testWidgets(
+      'a plan for copied Pockets whose save fails offline applies to the same '
+      'copies when tried again', (tester) async {
+    final scopeParams = PocketsScopeParams(
+      scope: PocketsScopeType.personal,
+      currency: 'EUR',
+      periodMonth: DateTime(2026, 12, 1),
+    );
+    final request = PocketsAiBudgetSuggestionsRequest(
+      scopeParams: scopeParams,
+      currency: 'EUR',
+      locale: 'en-US',
+    );
+    const plan = PocketsAiBudgetSuggestions(
+      summary: 'Last month, adjusted.',
+      totalSuggestedCents: 40000,
+      suggestedTotalBudgetCents: 40000,
+      usesPreviousMonthPockets: true,
+      suggestions: [
+        PocketsAiBudgetSuggestion(
+          envelopeId: 'source-food',
+          pocketName: 'Food',
+          amountCents: 40000,
+          reason: 'Based on last month.',
+        ),
+      ],
+    );
+    final notifier = _TestPocketsNotifier(
+      PocketsState.initial().copyWith(
+        isLoading: false,
+        currency: 'EUR',
+        periodMonth: DateTime(2026, 12, 1),
+        hasPreviousMonthPockets: true,
+      ),
+      copiedPockets: const {'source-food': 'copied-food'},
+    )..saveFailures.add(PocketsOfflineUnavailable(TimeoutException('x')));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pocketsProvider(scopeParams).overrideWith((ref) => notifier),
+          pocketsAiBudgetSuggestionsProvider(request).overrideWith(
+            (ref) => Future.value(plan),
+          ),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en', 'US'),
+          home: PocketsAiBudgetSuggestionsPage(
+            scopeParams: scopeParams,
+            currency: 'EUR',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> apply() async {
+      await tester.ensureVisible(find.byType(PrimaryAdaptiveButton));
+      await tester.tap(find.byType(PrimaryAdaptiveButton));
+      await tester.pumpAndSettle();
+    }
+
+    await apply();
+    expect(notifier.copyAllowsQueue, [false]);
+    expect(notifier.saveAllowsQueue, [false]);
+    expect(
+      find.text("Couldn't apply your plan while offline. Try again when "
+          "you're back online."),
+      findsOneWidget,
+    );
+    expect(find.text('AI budget plan applied successfully!'), findsNothing);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+
+    // Tried again: no second copy, and the amounts go to the copies.
+    await apply();
+    expect(notifier.copyAllowsQueue, [false]);
+    expect(notifier.appliedAmounts.last, {'copied-food': 40000});
+    expect(notifier.saveAllowsQueue, [false, false]);
+    expect(find.text('AI budget plan applied successfully!'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets(
+      'a held copy of last month\'s Pockets keeps the plan here, unapplied, '
+      'and says so; trying again does not copy again', (tester) async {
+    final scopeParams = PocketsScopeParams(
+      scope: PocketsScopeType.personal,
+      currency: 'EUR',
+      periodMonth: DateTime(2026, 12, 1),
+    );
+    final request = PocketsAiBudgetSuggestionsRequest(
+      scopeParams: scopeParams,
+      currency: 'EUR',
+      locale: 'en-US',
+    );
+    const plan = PocketsAiBudgetSuggestions(
+      summary: 'Last month, adjusted.',
+      totalSuggestedCents: 40000,
+      suggestedTotalBudgetCents: 40000,
+      usesPreviousMonthPockets: true,
+      suggestions: [
+        PocketsAiBudgetSuggestion(
+          envelopeId: 'source-food',
+          pocketName: 'Food',
+          amountCents: 40000,
+          reason: 'Based on last month.',
+        ),
+      ],
+    );
+    final notifier = _TestPocketsNotifier(
+      PocketsState.initial().copyWith(
+        isLoading: false,
+        currency: 'EUR',
+        periodMonth: DateTime(2026, 12, 1),
+        hasPreviousMonthPockets: true,
+      ),
+      copyFailure: const PocketsChangeNeedsReview(
+        PocketMonthRevisionUnavailable(),
+        isCopy: true,
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pocketsProvider(scopeParams).overrideWith((ref) => notifier),
+          pocketsAiBudgetSuggestionsProvider(request).overrideWith(
+            (ref) => Future.value(plan),
+          ),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en', 'US'),
+          home: PocketsAiBudgetSuggestionsPage(
+            scopeParams: scopeParams,
+            currency: 'EUR',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    const heldCopy = "Last month's Pockets were copied but need your review "
+        'before your plan can be applied. Open "Review saved Pocket plan" on '
+        'the Pockets page first.';
+    Future<void> apply() async {
+      await tester.ensureVisible(find.byType(PrimaryAdaptiveButton));
+      await tester.tap(find.byType(PrimaryAdaptiveButton));
+      await tester.pumpAndSettle();
+    }
+
+    await apply();
+    expect(find.text(heldCopy), findsOneWidget);
+    expect(
+      find.text('Your plan is kept on this device but needs your review '
+          'before it is saved. Open "Review saved Pocket plan" on the '
+          'Pockets page.'),
+      findsNothing,
+    );
+    expect(notifier.appliedAmounts, isEmpty);
+    expect(notifier.saveCount, 0);
+    // The plan stays here.
+    expect(find.text('Food'), findsWidgets);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+
+    await apply();
+    expect(find.text(heldCopy), findsOneWidget);
+    expect(notifier.copyAllowsQueue, [false]);
+    expect(notifier.saveCount, 0);
+    expect(find.text('AI budget plan applied successfully!'), findsNothing);
+    await tester.pump(const Duration(seconds: 8));
+  });
+
+  group('a plan for last month\'s Pockets', () {
+    final scopeParams = PocketsScopeParams(
+      scope: PocketsScopeType.personal,
+      currency: 'EUR',
+      periodMonth: DateTime(2026, 12, 1),
+    );
+    final request = PocketsAiBudgetSuggestionsRequest(
+      scopeParams: scopeParams,
+      currency: 'EUR',
+      locale: 'en-US',
+    );
+    const plan = PocketsAiBudgetSuggestions(
+      summary: 'Last month, adjusted.',
+      totalSuggestedCents: 40000,
+      suggestedTotalBudgetCents: 40000,
+      usesPreviousMonthPockets: true,
+      suggestions: [
+        PocketsAiBudgetSuggestion(
+          envelopeId: 'source-food',
+          pocketName: 'Food',
+          amountCents: 40000,
+          reason: 'Based on last month.',
+        ),
+      ],
+    );
+    const lineage = {'source-food': 'lineage-copied-food'};
+    PocketEnvelope copiedFood({String? rolloverGroupId}) => PocketEnvelope(
+          id: 'copied-food',
+          name: 'Food',
+          budgetAmountCents: 1000,
+          spent: 0,
+          currency: 'EUR',
+          lastUpdated: DateTime(2026, 12),
+          rolloverGroupId: rolloverGroupId,
+        );
+    PocketsState month({List<PocketEnvelope> pockets = const []}) =>
+        PocketsState.initial().copyWith(
+          isLoading: false,
+          currency: 'EUR',
+          periodMonth: DateTime(2026, 12, 1),
+          hasPreviousMonthPockets: true,
+          saved: pockets,
+          editing: pockets,
+        );
+    const applied = 'AI budget plan applied successfully!';
+
+    Future<void> pumpPage(
+      WidgetTester tester,
+      _TestPocketsNotifier notifier,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            pocketsProvider(scopeParams).overrideWith((ref) => notifier),
+            pocketsAiBudgetSuggestionsProvider(request).overrideWith(
+              (ref) => Future.value(plan),
+            ),
+          ],
+          child: MaterialApp(
+            locale: const Locale('en', 'US'),
+            home: PocketsAiBudgetSuggestionsPage(
+              scopeParams: scopeParams,
+              currency: 'EUR',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> apply(WidgetTester tester) async {
+      await tester.ensureVisible(find.byType(PrimaryAdaptiveButton));
+      await tester.tap(find.byType(PrimaryAdaptiveButton));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> clearToast(WidgetTester tester) async {
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+        'a held copy, once reviewed, lets the plan apply to the copies',
+        (tester) async {
+      final notifier = _TestPocketsNotifier(
+        month(),
+        copyFailure: const PocketsChangeNeedsReview(
+          PocketMonthRevisionUnavailable(),
+          isCopy: true,
+          sourceRolloverGroupIds: lineage,
+        ),
+      );
+      await pumpPage(tester, notifier);
+      await apply(tester);
+      await clearToast(tester);
+
+      // Reviewed and kept: the copies are now the month's Pockets.
+      notifier.heldForReview = false;
+      notifier.state = month(
+        pockets: [copiedFood(rolloverGroupId: 'lineage-copied-food')],
+      );
+      await tester.pumpAndSettle();
+      await apply(tester);
+
+      expect(notifier.copyAllowsQueue, [false]);
+      expect(notifier.appliedAmounts, [
+        {'copied-food': 40000},
+      ]);
+      expect(notifier.saveCount, 1);
+      expect(find.text(applied), findsOneWidget);
+      await clearToast(tester);
+    });
+
+    testWidgets(
+        'a copy applied while its step failed asks to apply again; applying '
+        'again binds the plan to the copies, without copying again',
+        (tester) async {
+      final notifier = _TestPocketsNotifier(
+        month(),
+        copiedPockets: const {'source-food': 'copied-food'},
+        copyFailure: const PocketsCopiedApplyAgain(
+          copiedPocketIds: {},
+          sourceRolloverGroupIds: lineage,
+        ),
+      );
+      await pumpPage(tester, notifier);
+
+      await apply(tester);
+      expect(
+        find.text("Last month's Pockets were copied. Tap Apply again."),
+        findsOneWidget,
+      );
+      expect(notifier.appliedAmounts, isEmpty);
+      expect(notifier.saveCount, 0);
+      expect(find.text(applied), findsNothing);
+      await clearToast(tester);
+
+      await apply(tester);
+      expect(notifier.copyAllowsQueue, [false]);
+      expect(notifier.appliedAmounts, [
+        {'copied-food': 40000},
+      ]);
+      expect(notifier.saveCount, 1);
+      expect(find.text(applied), findsOneWidget);
+      await clearToast(tester);
+    });
+
+    testWidgets(
+        'Pockets in the month but no known copies: never applied by last '
+        'month\'s IDs', (tester) async {
+      final notifier = _TestPocketsNotifier(
+        month(pockets: [copiedFood()]),
+      );
+      await pumpPage(tester, notifier);
+
+      await apply(tester);
+
+      expect(notifier.appliedAmounts, isEmpty);
+      expect(notifier.saveCount, 0);
+      expect(
+        find.text('Your pockets changed while your plan was being prepared. '
+            'Please try again.'),
+        findsOneWidget,
+      );
+      expect(find.text(applied), findsNothing);
+      await clearToast(tester);
+    });
+
+    testWidgets('a copy still being sent by the outbox: the plan stays, '
+        'nothing is applied', (tester) async {
+      final notifier = _TestPocketsNotifier(
+        month(),
+        copyFailure: const PocketsChangeStillSyncing(
+          isCopy: true,
+          sourceRolloverGroupIds: lineage,
+        ),
+      );
+      await pumpPage(tester, notifier);
+
+      await apply(tester);
+
+      expect(
+        find.text('Your Pockets are still being saved. Try again in a moment.'),
+        findsOneWidget,
+      );
+      expect(notifier.appliedAmounts, isEmpty);
+      expect(notifier.saveCount, 0);
+      expect(find.text(applied), findsNothing);
+      expect(find.text('Food'), findsWidgets);
+      await clearToast(tester);
+    });
+
+    // A copy whose Pockets still have their temporary IDs on screen.
+    const tempLineage = {'source-food': 'lineage-optimistic-pocket-1'};
+    _TestPocketsNotifier copiedWithTemporaryIds() => _TestPocketsNotifier(
+          month(),
+          copiedPockets: const {'source-food': 'optimistic-pocket-1'},
+          copyFailure: const PocketsCopiedApplyAgain(
+            copiedPocketIds: {},
+            sourceRolloverGroupIds: tempLineage,
+          ),
+        );
+
+    testWidgets(
+        'copies shown by temporary IDs are read again first; the plan is '
+        'applied to their saved IDs', (tester) async {
+      final notifier = copiedWithTemporaryIds();
+      notifier.stateAfterReload = month(
+        pockets: [copiedFood(rolloverGroupId: 'lineage-optimistic-pocket-1')],
+      );
+      await pumpPage(tester, notifier);
+      await apply(tester);
+      await clearToast(tester);
+
+      await apply(tester);
+
+      expect(notifier.reloads, 1);
+      expect(notifier.appliedAmounts, [
+        {'copied-food': 40000},
+      ]);
+      expect(notifier.saveCount, 1);
+      expect(find.text(applied), findsOneWidget);
+      await clearToast(tester);
+    });
+
+    for (final (name, reloadSucceeds) in [
+      ('still temporary after reading again', true),
+      ('reading again failed', false),
+    ]) {
+      testWidgets('copies shown by temporary IDs, $name: asks to apply again '
+          'and saves nothing', (tester) async {
+        final notifier = copiedWithTemporaryIds()
+          ..reloadSucceeds = reloadSucceeds;
+        await pumpPage(tester, notifier);
+        await apply(tester);
+        await clearToast(tester);
+
+        await apply(tester);
+
+        expect(notifier.reloads, 1);
+        expect(
+          find.text("Last month's Pockets were copied. Tap Apply again."),
+          findsOneWidget,
+        );
+        expect(notifier.appliedAmounts, isEmpty);
+        expect(notifier.saveCount, 0);
+        expect(find.text(applied), findsNothing);
+        await clearToast(tester);
+      });
+    }
+
+    testWidgets('a known copy that is no longer in the month: refused, '
+        'nothing applied', (tester) async {
+      final notifier = _TestPocketsNotifier(
+        month(),
+        copiedPockets: const {'source-food': 'copied-food'},
+        copyFailure: const PocketsCopiedApplyAgain(
+          copiedPocketIds: {'source-food': 'removed-food'},
+          sourceRolloverGroupIds: {},
+        ),
+      );
+      await pumpPage(tester, notifier);
+      await apply(tester);
+      await clearToast(tester);
+
+      await apply(tester);
+
+      expect(notifier.appliedAmounts, isEmpty);
+      expect(notifier.saveCount, 0);
+      expect(
+        find.text('Your pockets changed while your plan was being prepared. '
+            'Please try again.'),
+        findsOneWidget,
+      );
+      await clearToast(tester);
+    });
+
+    testWidgets('a copy replaced by a newer change shows nothing',
+        (tester) async {
+      final notifier = _TestPocketsNotifier(
+        month(),
+        copyFailure: const PocketsChangeSuperseded('replaced'),
+      );
+      await pumpPage(tester, notifier);
+
+      await apply(tester);
+
+      expect(find.text(applied), findsNothing);
+      expect(
+        find.text("Couldn't apply your plan. Please try again."),
+        findsNothing,
+      );
+      expect(notifier.saveCount, 0);
+      await clearToast(tester);
     });
   });
 }

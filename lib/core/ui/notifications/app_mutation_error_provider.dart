@@ -55,6 +55,7 @@ class AppMutationErrorEvent {
     this.ownerId,
     this.transactionLabel,
     this.code,
+    this.message,
     this.originalError,
     this.stackTrace,
     this.diagnostics = const {},
@@ -65,6 +66,10 @@ class AppMutationErrorEvent {
   final String? ownerId;
   final String? transactionLabel;
   final String? code;
+
+  /// The user-facing failure text, when the feature already has a more
+  /// specific one than its generic message.
+  final String? message;
   final Object? originalError;
   final StackTrace? stackTrace;
   final Map<String, dynamic> diagnostics;
@@ -114,7 +119,7 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }
-      final message = switch (next.feature) {
+      final featureMessage = switch (next.feature) {
         _ when next.code == recurringHasHistoryCode =>
           l10n.recurringHasHistoryCannotDelete,
         _ when next.code == recurringSpaceRoleRequiredCode =>
@@ -132,6 +137,7 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
           '${next.transactionLabel}\n${l10n.failedToLoadImage}. ${l10n.addReceiptPhoto}',
         _ => l10n.errorLoadingData,
       };
+      final message = next.message ?? featureMessage;
       AppToast.error(
         context,
         message,

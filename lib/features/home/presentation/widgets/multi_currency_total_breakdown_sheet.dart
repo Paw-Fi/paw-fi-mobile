@@ -9,6 +9,7 @@ import 'package:moneko/features/home/presentation/utils/transactions_amounts.dar
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/currency_flags.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
+import 'package:moneko/shared/widgets/sheet_scrollable_body.dart';
 
 void showMultiCurrencyTotalBreakdownSheet({
   required BuildContext context,
@@ -46,10 +47,11 @@ void showMultiCurrencyTotalBreakdownSheet({
           right: 24,
           bottom: MediaQuery.of(context).padding.bottom + 24,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        // The total stays on top; the currency rows scroll when many
+        // currencies have spending.
+        child: SheetScrollableBody(
+          scrollKey: const ValueKey('currency-breakdown-list'),
+          header: [
             Text(
               complete
                   ? '${isEstimated ? '≈ ' : ''}${formatTransactionsAmount(context, totalSpent, targetCurrency)}'
@@ -65,6 +67,8 @@ void showMultiCurrencyTotalBreakdownSheet({
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 32),
+          ],
+          children: [
             ...spending.map((typeTotal) {
               final converted = rates.tryConvert(
                 typeTotal.expenseTotal,

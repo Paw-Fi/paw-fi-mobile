@@ -37,6 +37,7 @@ class PocketsHeaderCard extends StatelessWidget {
     this.onSave,
     required this.currency,
     this.onDateSelected,
+    this.canOpenNextPeriod = false,
     this.isSkeleton = false,
     this.amountSpotlightKey,
     this.showSwipeHint = false,
@@ -69,6 +70,10 @@ class PocketsHeaderCard extends StatelessWidget {
   final Future<void> Function()? onSave;
   final String currency;
   final ValueChanged<DateTime>? onDateSelected;
+
+  /// The month picker may go one period past the current one, which has a
+  /// saved plan.
+  final bool canOpenNextPeriod;
   final bool isSkeleton;
   final GlobalKey? amountSpotlightKey;
   final bool showSwipeHint;
@@ -401,6 +406,11 @@ class PocketsHeaderCard extends StatelessWidget {
                 textKey: const ValueKey('pockets-header-month-label'),
                 fontSize: 13,
                 leadingLabel: context.l10n.monthlyBudget,
+                // A cycle not starting on the 1st names its dates, not the
+                // month it starts in.
+                periodLabel: normalizedFinancialStartDay == 1
+                    ? null
+                    : monthLabel,
               )
             else
               monthSelector,
@@ -753,10 +763,17 @@ class PocketsHeaderCard extends StatelessWidget {
     final minDate = DateTime(2020);
     final normalizedFinancialStartDay =
         normalizeFinancialMonthStartDay(financialMonthStartDay);
-    final maxDate = financialCycleStartForDate(
+    final currentPeriod = financialCycleStartForDate(
       now,
       startDay: normalizedFinancialStartDay,
     );
+    final maxDate = canOpenNextPeriod
+        ? addFinancialCycles(
+            currentPeriod,
+            1,
+            startDay: normalizedFinancialStartDay,
+          )
+        : currentPeriod;
     DateTime tempDate = financialCycleStartForMonth(
       periodMonth,
       startDay: normalizedFinancialStartDay,

@@ -10,6 +10,7 @@ import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/widgets/widgets.dart';
+import 'package:moneko/features/home/presentation/widgets/transaction_category_filter_sheet.dart';
 import 'package:moneko/features/home/presentation/widgets/transactions_period_summary.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
@@ -22,7 +23,6 @@ import 'package:moneko/features/home/presentation/utils/transaction_grouping.dar
 import 'package:moneko/features/home/presentation/utils/transactions_amounts.dart';
 import 'package:moneko/features/home/presentation/utils/transactions_fx_coverage.dart';
 import 'package:moneko/features/home/presentation/utils/transactions_page_derived_data.dart';
-import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/auto_paginated_scroll.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart'
@@ -2461,115 +2461,31 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            return Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        context.l10n.filterTransactions,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: colorScheme.foreground,
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(Icons.close, color: colorScheme.foreground),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    context.l10n.category,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.foreground,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: availableCategories.map((category) {
-                      final isSelected = selectedCategory == category;
-                      return GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            selectedCategory = category;
-                          });
-                          setModalState(() {});
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? colorScheme.primary
-                                : colorScheme.muted,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: isSelected
-                                  ? colorScheme.primary
-                                  : colorScheme.border,
-                            ),
-                          ),
-                          child: Text(
-                            category.toLowerCase() == 'all'
-                                ? context.l10n.allCategories
-                                : getCategoryTranslation(context, category),
-                            style: TextStyle(
-                              color: isSelected
-                                  ? colorScheme.primaryForeground
-                                  : colorScheme.foreground,
-                              fontWeight: isSelected
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: PrimaryAdaptiveButton(
-                          onPressed: () {
-                            setState(() {
-                              selectedCategory = 'all';
-                              searchQuery = '';
-                              _debouncedSearchQuery = '';
-                              _searchDebounce?.cancel();
-                              _searchController.clear();
-                              _selectedDateFilter = DateRangeFilter.last7Days;
-                              _customStart = null;
-                              _customEnd = null;
-                            });
-                            unawaited(_persistDateFilterPreference());
-                            Navigator.pop(context);
-                          },
-                          child: Text(context.l10n.reset),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: PrimaryAdaptiveButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: Text(context.l10n.apply),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+            return TransactionCategoryFilterSheet(
+              categories: availableCategories,
+              selectedCategory: selectedCategory,
+              onClose: () => Navigator.pop(context),
+              onSelected: (category) {
+                setState(() {
+                  selectedCategory = category;
+                });
+                setModalState(() {});
+              },
+              onReset: () {
+                setState(() {
+                  selectedCategory = 'all';
+                  searchQuery = '';
+                  _debouncedSearchQuery = '';
+                  _searchDebounce?.cancel();
+                  _searchController.clear();
+                  _selectedDateFilter = DateRangeFilter.last7Days;
+                  _customStart = null;
+                  _customEnd = null;
+                });
+                unawaited(_persistDateFilterPreference());
+                Navigator.pop(context);
+              },
+              onApply: () => Navigator.pop(context),
             );
           },
         );
