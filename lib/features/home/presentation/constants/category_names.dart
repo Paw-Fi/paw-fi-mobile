@@ -1,6 +1,7 @@
 import 'package:moneko/features/import/data/worker_localizations.dart'
     if (dart.library.ui) 'package:moneko/l10n/app_localizations.dart';
 import 'category_catalog.generated.dart';
+import 'user_custom_category_names.dart';
 
 export 'category_catalog.generated.dart'
     show
@@ -614,6 +615,10 @@ String canonicalizeCategoryKey(String? category) {
   if (_builtinCategoryKeys.contains(rawKey)) {
     return rawKey;
   }
+  // A user's own category is never read as a built-in look-alike.
+  if (getUserCustomCategoryNames().contains(rawKey)) {
+    return rawKey;
+  }
 
   final localized = _builtinCategoryLookupAcrossLocales[rawKey];
   if (localized != null) {
@@ -652,7 +657,10 @@ List<String> categoryFeedFilterValuesForKey(String? category) {
   final canonical = canonicalizeCategoryKey(category);
   final values = <String>{canonical};
 
+  final userNames = getUserCustomCategoryNames();
   for (final entry in _categoryAliasMappings.entries) {
+    // A user's own category is its own filter, not part of a built-in.
+    if (userNames.contains(entry.key.trim().toLowerCase())) continue;
     if (canonicalizeCategoryKey(entry.value) == canonical) {
       values.add(entry.key.trim().toLowerCase());
     }
@@ -673,6 +681,10 @@ String normalizeCategory(String rawCategory) {
 
   // Preserve canonical categories before attempting alias lookups
   if (_builtinCategoryKeys.contains(normalized)) {
+    return normalized;
+  }
+  // A user's own category keeps its name (owner rule 2026-12-16).
+  if (getUserCustomCategoryNames().contains(normalized)) {
     return normalized;
   }
 

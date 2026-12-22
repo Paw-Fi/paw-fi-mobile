@@ -431,7 +431,7 @@ final aiBackgroundExecutionProvider = Provider<AiBackgroundExecution>((ref) {
     }
   });
   ref.listen(aiProcessingConsentProvider, (_, next) {
-    if (!next.mayProcess) unawaited(owner.revoke(clearOrphans: true));
+    if (!next.mayContinue) unawaited(owner.revoke(clearOrphans: true));
   });
   publishVisibility();
   ref.onDispose(() {

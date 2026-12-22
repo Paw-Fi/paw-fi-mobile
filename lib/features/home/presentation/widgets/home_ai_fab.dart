@@ -36,6 +36,7 @@ import 'package:moneko/core/utils/image_picker_guard.dart';
 import 'package:moneko/core/utils/text_sanitizer.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
+import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
@@ -413,6 +414,10 @@ String resolveAiParsedCategory({
   final fallback = isIncome ? 'income' : 'other';
   final category = rawCategory?.toString().trim() ?? '';
   final normalizedCategory = normalizeCategory(category);
+  // The user's own category is kept (owner rule 2026-12-16).
+  if (getUserCustomCategoryNames().contains(normalizedCategory)) {
+    return normalizedCategory;
+  }
   final builtinCategory = resolveBuiltinCategoryKeyAcrossLocales(
     normalizedCategory,
   );
@@ -2399,7 +2404,7 @@ Future<void> _processExpense(
           (consentOwner.isCurrentActor &&
               providerContainer
                   .read(aiProcessingConsentProvider)
-                  .mayProcess)) &&
+                  .mayContinue)) &&
       executionLease?.isInterrupted != true &&
       (canPresent() || executionLease?.canRunInBackground == true);
   Future<void> pauseForInput([

@@ -622,11 +622,50 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           clientMutationId: mutationMetadata.clientMutationId,
           error: e,
         );
+        // The restored copy is checked against the server, as for a refused
+        // queued delete: a row it no longer has ("not found") must not come
+        // back until a restart, and a row changed elsewhere shows its values.
+        await reconcileRefusedTransactionEdits(
+          ref,
+          localDatabase,
+          ownerId: user.uid,
+          ids: ids,
+        );
+      }
+
+      // Only rows the check kept come back, with their current values; a row
+      // the server no longer has must not return through an in-memory overlay.
+      var restoredTargets = serverTargets;
+      var restoredPending = removedPendingExpenses;
+      if (localDatabase != null) {
+        final kept = <ExpenseEntry>[];
+        for (final entry in serverTargets) {
+          final row = await localDatabase.getTransactionByIdOrClientRecordId(
+            entry.id,
+          );
+          if (row != null) kept.add(row);
+        }
+        final keptIds = {for (final entry in kept) entry.id};
+        final dropped = serverTargets
+            .where((entry) => !keptIds.contains(entry.id))
+            .toList(growable: false);
+        restoredTargets = kept;
+        restoredPending = removedPendingExpenses
+            .where((entry) => keptIds.contains(entry.id))
+            .toList(growable: false);
+        for (final householdId in _entriesByHousehold(dropped).keys) {
+          try {
+            await clearHouseholdTransactionPersistentCacheForHousehold(
+              householdId,
+            );
+          } catch (error) {}
+        }
+        _clearOptimisticDeletedIds(dropped);
       }
 
       _rollbackOptimisticDeleteToProviders(
-        serverTargets,
-        removedPendingExpenses: removedPendingExpenses,
+        restoredTargets,
+        removedPendingExpenses: restoredPending,
       );
       await _refreshAfterLocalTransactionMutation(user.uid);
       state = state.copyWith(

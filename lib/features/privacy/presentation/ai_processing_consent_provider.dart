@@ -51,6 +51,14 @@ class AiProcessingConsentState {
       !isCommitting &&
       error == null &&
       consent?.isCurrent == true;
+
+  /// Work already authorized keeps running while the current grant is re-read
+  /// (every AI entry point re-checks consent); it stops once the choice is
+  /// withdrawn, being changed, or cannot be read. New work still needs
+  /// [mayProcess].
+  bool get mayContinue =>
+      mayProcess ||
+      (isLoading && !isSaving && error == null && consent?.isCurrent == true);
 }
 
 class AiProcessingConsentNotifier

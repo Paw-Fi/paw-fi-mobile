@@ -11,6 +11,8 @@ import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
+import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -35,6 +37,7 @@ void main() {
   var deleteCalls = 0;
   var editCalls = 0;
   var deleteAnswersBatchRefusal = false;
+  var deleteStatus = 403;
 
   http.Response reply(http.Request request, int status, Object body) =>
       http.Response(
@@ -74,7 +77,10 @@ void main() {
               'failedIds': [_rowId],
             });
           }
-          return reply(request, 403, {
+          if (deleteStatus == 404) {
+            return reply(request, 404, {'error': 'Expense not found'});
+          }
+          return reply(request, deleteStatus, {
             'success': false,
             'code': 'UNAUTHORIZED',
             'error': 'You do not have permission to delete this expense',
@@ -106,6 +112,7 @@ void main() {
     deleteCalls = 0;
     editCalls = 0;
     deleteAnswersBatchRefusal = false;
+    deleteStatus = 403;
     editStatus = 404;
     rowsAvailable = true;
     db = MonekoDatabase.inMemory();
@@ -334,5 +341,69 @@ void main() {
     final row = (await local())!;
     expect(row.amountCents, 3300);
     expect(await db.getActiveManualTransactionMutations('owner'), isEmpty);
+  });
+
+  // Support tickets (several users, up to 6.0.1): deleting a row from a list or
+  // its detail showed "not found" and the row stayed until the app restarted.
+  // The direct delete restored its copy without asking the server.
+  group('a delete sent directly that the server refuses', () {
+    Future<ExpenseEntry> confirmedRow() async {
+      final confirmed = ExpenseEntry.fromJson(serverRow(amountCents: 3300));
+      await db.upsertTransactions([confirmed]);
+      return confirmed;
+    }
+
+    test('does not bring back a row the server no longer has', () async {
+      await start();
+      deleteStatus = 404;
+      final row = await confirmedRow();
+
+      final deleted = await container
+          .read(transactionEditProvider.notifier)
+          .deleteExpensesOptimistically([row]);
+
+      expect(deleted, isFalse);
+      expect(deleteCalls, 1);
+      expect(rowReads, [
+        [_rowId],
+      ]);
+      expect(await local(), isNull);
+      expect(await db.hasPendingTransactionUpdatesOrDeletes(), isFalse);
+    });
+
+    test('does not bring back a Space row the server no longer has', () async {
+      await start();
+      deleteStatus = 404;
+      final row = (await confirmedRow()).copyWith(householdId: 'space-1');
+      await db.upsertTransactions([row]);
+
+      final deleted = await container
+          .read(transactionEditProvider.notifier)
+          .deleteExpensesOptimistically([row]);
+
+      expect(deleted, isFalse);
+      expect(await local(), isNull);
+      final overlay =
+          container.read(householdOptimisticExpensesProvider)['space-1'] ??
+              const <ExpenseEntry>[];
+      expect(overlay.where((entry) => entry.id == _rowId), isEmpty);
+    });
+
+    test('restores a row the server still has, with its current values',
+        () async {
+      await start();
+      server[_rowId] = serverRow(amountCents: 3700, revision: 2);
+      final row = await confirmedRow();
+
+      final deleted = await container
+          .read(transactionEditProvider.notifier)
+          .deleteExpensesOptimistically([row]);
+
+      expect(deleted, isFalse);
+      expect(container.read(transactionEditProvider).error, isNotNull);
+      final restored = (await local())!;
+      expect(restored.amountCents, 3700);
+      expect(restored.syncRevision, 2);
+    });
   });
 }

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
 
@@ -135,5 +136,16 @@ void main() {
             isIncome: false,
             isInteractive: true),
         throwsFormatException);
+  });
+
+  test('a background capture keeps the user category it was given', () {
+    setUserCustomCategoryNames(['Vacation']);
+    addTearDown(() => setUserCustomCategoryNames(const <String>[]));
+    expect(
+        resolveAiParsedCategory(
+            rawCategory: 'Vacation',
+            rawDescription: 'Lisbon',
+            isIncome: false),
+        'vacation');
   });
 }

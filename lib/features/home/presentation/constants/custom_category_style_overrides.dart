@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+export 'user_custom_category_names.dart';
+
 class CustomCategoryStyle {
   const CustomCategoryStyle({
     required this.colorArgb,

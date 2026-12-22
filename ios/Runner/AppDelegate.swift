@@ -1741,7 +1741,7 @@ struct CaptureWalletTransactionIntent: AppIntent {
 
   @Parameter(
     title: "Currency (Optional, e.g. USD, GBP)",
-    description: "Leave blank to use your Moneko preferred currency."
+    description: "Leave blank to use the destination wallet's currency, or your Moneko preferred currency if no wallet is set."
   )
   var currencyCode: String?
 

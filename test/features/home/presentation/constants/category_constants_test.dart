@@ -6,11 +6,63 @@ import 'package:flutter/services.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_icon_options.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
+import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
 void main() {
   tearDown(() {
+    setUserCustomCategoryNames(const <String>[]);
     setCustomCategoryStyleOverrides(<String, CustomCategoryStyle>{});
+  });
+
+  // Support tickets: a custom "vacation" showed and saved as Travel; Production
+  // has users whose own "car", "lunch", "transport" or "gas" categories were
+  // shown as Car repairs, Food & drinks, Public transport, Heating & gas.
+  group("a user's own category is never read as a built-in look-alike", () {
+    setUp(() => setUserCustomCategoryNames(
+          ['Vacation', 'car', ' Lunch ', 'gas', 'transport', 'Reisen'],
+        ));
+
+    test('keeps its key, label source and grouping', () {
+      for (final name in ['vacation', 'car', 'lunch', 'gas', 'transport']) {
+        expect(canonicalizeCategoryKey(name), name);
+        expect(canonicalizeCategoryKey(name.toUpperCase()), name);
+        expect(normalizeCategory(name), name);
+        expect(resolveBuiltinCategoryKeyAcrossLocales(name), isNull);
+      }
+      // A custom name that is a built-in label in another language.
+      expect(canonicalizeCategoryKey('Reisen'), 'reisen');
+    });
+
+    test('AI results keep the user category', () {
+      final parsed = ParsedExpense.fromJson({
+        'amount': 120,
+        'category': 'Vacation',
+        'currency': 'EUR',
+        'date': '2026-12-18',
+      });
+      expect(parsed.category, 'vacation');
+    });
+
+    test('a built-in filter does not include a user category', () {
+      expect(categoryFeedFilterValuesForKey('travel'), isNot(contains('vacation')));
+      expect(categoryFeedFilterValuesForKey('car repairs'), isNot(contains('car')));
+      expect(categoryFeedFilterValuesForKey('vacation'), ['vacation']);
+      setUserCustomCategoryNames(const <String>[]);
+      expect(categoryFeedFilterValuesForKey('travel'), contains('vacation'));
+    });
+
+    test('built-in names and other aliases are unchanged', () {
+      expect(canonicalizeCategoryKey('travel'), 'travel');
+      expect(normalizeCategory('hotel'), 'hotels');
+      expect(canonicalizeCategoryKey('dining'), 'restaurants');
+    });
+
+    test('without a custom category the alias still applies', () {
+      setUserCustomCategoryNames(const <String>[]);
+      expect(normalizeCategory('vacation'), 'travel');
+      expect(canonicalizeCategoryKey('car'), 'car repairs');
+    });
   });
 
   group('shared transaction category styling', () {

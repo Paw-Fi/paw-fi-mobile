@@ -11,10 +11,14 @@ import 'package:moneko/features/home/presentation/constants/category_constants.d
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart';
+import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
+import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class UserCategoryLists {
@@ -92,6 +96,15 @@ class UserCategoryConfig {
   }
 }
 
+String userCustomCategoryNamesPreferenceKey(String userId) =>
+    'user_custom_category_names_v1_$userId';
+
+bool _sameNames(Iterable<String> a, Iterable<String> b) {
+  final left = {for (final name in a) name.trim().toLowerCase()};
+  final right = {for (final name in b) name.trim().toLowerCase()};
+  return left.length == right.length && left.containsAll(right);
+}
+
 String _normalizeCategoryName(String raw) {
   return raw.trim().toLowerCase();
 }
@@ -137,6 +150,7 @@ final userCategoryConfigProvider =
   final baseIncome = getIncomeCategories();
 
   if (user.uid.isEmpty) {
+    setUserCustomCategoryNames(const <String>[]);
     setCustomCategoryStyleOverrides(<String, CustomCategoryStyle>{});
     return UserCategoryConfig(
       visibleExpenseCategories: baseExpense,
@@ -146,6 +160,18 @@ final userCategoryConfigProvider =
       customCategories: const <UserCustomCategory>[],
     );
   }
+
+  // This account's own category names apply before the network read, so a
+  // slow or offline start never shows them as built-in look-alikes, and the
+  // previous account's names stop applying at once.
+  final customNamesKey = userCustomCategoryNamesPreferenceKey(user.uid);
+  SharedPreferences? preferences;
+  try {
+    preferences = ref.read(sharedPreferencesProvider);
+  } catch (_) {}
+  final cachedCustomNames =
+      preferences?.getStringList(customNamesKey) ?? const <String>[];
+  setUserCustomCategoryNames(cachedCustomNames);
 
   final rowsFuture = supabase
       .from('user_transaction_categories')
@@ -252,6 +278,19 @@ final userCategoryConfigProvider =
   final visibleExpense = expenseSet.toList()..sort((a, b) => a.compareTo(b));
   final visibleIncome = incomeSet.toList()..sort((a, b) => a.compareTo(b));
 
+  final customNames = customCategories.map((c) => c.name).toList();
+  setUserCustomCategoryNames(customNames);
+  unawaited(
+    preferences?.setStringList(customNamesKey, customNames) ?? Future.value(),
+  );
+  if (!_sameNames(cachedCustomNames, customNames)) {
+    // Totals and groups already computed with the previous names regroup.
+    Future.microtask(() {
+      if (ref.read(authProvider).uid != user.uid) return;
+      ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+      ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+    });
+  }
   setCustomCategoryStyleOverrides(styleOverrides);
 
   return UserCategoryConfig(
