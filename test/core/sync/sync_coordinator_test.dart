@@ -938,6 +938,50 @@ void main() {
     expect(exhausted, ['poison']);
   });
 
+  group('an unkeyed transaction create', () {
+    Future<LocalMutationOutboxData> drainWith(Object error) async {
+      await database.enqueueMutation(
+        clientMutationId: 'legacy-create',
+        entityType: 'transaction',
+        entityId: 'optimistic-legacy',
+        operation: 'create',
+        payload: {
+          'functionName': 'save-expense',
+          'requestBody': {'userId': 'owner'},
+        },
+      );
+      await SyncCoordinator(
+        database: database,
+        maxAttempts: 1,
+        dispatchMutation: (_) async => throw error,
+      ).drainOutbox();
+      return (await database.getOutboxMutations()).single;
+    }
+
+    test('stays queued after a TLS failure: no answer arrived', () async {
+      final row = await drainWith(
+        const FunctionsFetchException(
+          details: HandshakeException('Handshake error in client'),
+        ),
+      );
+      expect(row.status, localMutationStatusFailed);
+      expect(row.retryAfter, isNotNull);
+    });
+
+    test(
+      'ends at its attempt budget on a refusal, whatever its text',
+      () async {
+        final row = await drainWith(
+          const FunctionsHttpException(
+            status: 422,
+            details: {'code': 'VALIDATION_ERROR', 'error': 'Request timed out'},
+          ),
+        );
+        expect(row.status, localMutationStatusCancelled);
+      },
+    );
+  });
+
   test('durable settlement mutations never use generic cancellation', () async {
     final now = DateTime.utc(2026, 4, 8, 12);
     await database.enqueueHouseholdSettlementMutation(

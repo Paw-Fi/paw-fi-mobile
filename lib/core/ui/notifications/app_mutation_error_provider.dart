@@ -42,6 +42,9 @@ const walletChangeErrorFeature = 'wallet_change';
 /// undone.
 const transferChangeErrorFeature = 'transfer_change';
 
+/// A queued settlement was refused by the server and undone.
+const householdSettlementRefusedFeature = 'household_settlement_refused';
+
 /// A queued edit reached the server after the transaction had changed
 /// elsewhere; the newer values were kept and are now shown. A notice, not a
 /// failure: nothing that was confirmed is lost.
@@ -134,6 +137,8 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         transactionEditErrorFeature => l10n.failedToUpdateExpense,
         walletChangeErrorFeature => l10n.walletChangeNotSaved,
         transferChangeErrorFeature => l10n.transferChangeNotSaved,
+        householdSettlementRefusedFeature =>
+          l10n.formerSpaceBalanceSettleFailed,
         pocketSaveRejectedFeature => l10n.pocketSaveRejectedMessage(next.code),
         'receipt' =>
           '${next.transactionLabel}\n${l10n.failedToLoadImage}. ${l10n.addReceiptPhoto}',

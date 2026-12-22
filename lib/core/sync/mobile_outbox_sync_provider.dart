@@ -197,35 +197,7 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
         }
       }
       if (!isDurableHouseholdSettlementMutation(mutation)) return;
-      final actorUserId = ref.read(authProvider).uid;
-      final payload = LocalHouseholdSettlementMutationPayload.fromJson(
-        _decodePayload(mutation.payloadJson),
-      );
-      final payment = pendingSettlementPaymentRecord(
-        currentUserId: actorUserId,
-        memberUserId: payload.memberUserId,
-        mode: payload.mode,
-        amountCents: payload.amountCents,
-        currency: payload.currency,
-        clientMutationId: payload.clientMutationId,
-      );
-      if (payment != null) {
-        ref
-            .read(optimisticSettlementPaymentsProvider.notifier)
-            .removePayment(mutation.entityId, payment);
-      }
-      ref.invalidate(
-        pendingHouseholdSettlementPaymentsProvider(mutation.entityId),
-      );
-      ref
-          .read(
-            householdRemoteMutationRefreshSignalProvider(
-              mutation.entityId,
-            ).notifier,
-          )
-          .state++;
-      ref.invalidate(householdPairwiseSettlementBalancesV2Provider);
-      ref.invalidate(householdSettlementCalculationV3Provider);
+      _releaseSettlementOverlay(ref, mutation);
       if (settlementResults.remove(mutation.clientMutationId) ==
           SettlementWriteStatusV2.snapshotConflict) {
         ref
@@ -1612,6 +1584,38 @@ Future<void> reconcileRefusedTransactionEdits(
   }
 }
 
+/// A settlement attempt is resolved (recorded or refused): it no longer
+/// overlays the balances, which are read again from the server.
+void _releaseSettlementOverlay(Ref ref, LocalMutationOutboxData mutation) {
+  final actorUserId = ref.read(authProvider).uid;
+  final payload = LocalHouseholdSettlementMutationPayload.fromJson(
+    _decodePayload(mutation.payloadJson),
+  );
+  final payment = pendingSettlementPaymentRecord(
+    currentUserId: actorUserId,
+    memberUserId: payload.memberUserId,
+    mode: payload.mode,
+    amountCents: payload.amountCents,
+    currency: payload.currency,
+    clientMutationId: payload.clientMutationId,
+  );
+  if (payment != null) {
+    ref
+        .read(optimisticSettlementPaymentsProvider.notifier)
+        .removePayment(mutation.entityId, payment);
+  }
+  ref.invalidate(pendingHouseholdSettlementPaymentsProvider(mutation.entityId));
+  ref
+      .read(
+        householdRemoteMutationRefreshSignalProvider(
+          mutation.entityId,
+        ).notifier,
+      )
+      .state++;
+  ref.invalidate(householdPairwiseSettlementBalancesV2Provider);
+  ref.invalidate(householdSettlementCalculationV3Provider);
+}
+
 Future<void> _handleCancelledMobileMutation(
   Ref ref,
   MonekoDatabase database,
@@ -1629,6 +1633,24 @@ Future<void> _handleCancelledMobileMutation(
   }
   if (isCategoryLearningMutation(mutation)) {
     await handleCancelledCategoryLearningMutation(ref, database, mutation);
+    return;
+  }
+  if (isDurableHouseholdSettlementMutation(mutation)) {
+    // The settlement was refused and nothing was recorded: the balance
+    // returns to the server's and the user is told.
+    _releaseSettlementOverlay(ref, mutation);
+    if (silent) return;
+    ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+      id: mutation.clientMutationId,
+      feature: householdSettlementRefusedFeature,
+      originalError: diagnosticError,
+      stackTrace: stackTrace,
+      diagnostics: {
+        'operation': mutation.operation,
+        'entityType': mutation.entityType,
+        'householdId': mutation.entityId,
+      },
+    );
     return;
   }
   if (mutation.entityType == pocketAssignmentEntityType) {

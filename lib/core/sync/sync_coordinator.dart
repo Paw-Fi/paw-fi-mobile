@@ -83,10 +83,20 @@ bool transactionSyncNeedsAttention({
 }) =>
     attemptCount >= transactionSyncAttentionAttempts &&
     lastError != null &&
-    (lastError.startsWith('FunctionException(') ||
+    // A server's answer (a statement timeout or gateway error too) is never
+    // an offline connection, whatever its text says. The stored error keeps
+    // only its text, so the answer is recognised by its exception type.
+    (_serverAnswerErrorTypes.any(lastError.startsWith) ||
         // The request was sent but the server never answered.
         lastError.startsWith('TimeoutException') ||
         !ErrorHandler.isTransportFailure(lastError));
+
+const _serverAnswerErrorTypes = [
+  'FunctionException(',
+  'FunctionsHttpException(',
+  'FunctionsRelayException(',
+  'PostgrestException(',
+];
 
 /// Manual edits, deletes and batch edits replay the same request under the
 /// same mutation ID, so they never roll back for an infrastructure failure.

@@ -20,6 +20,7 @@ import 'package:moneko/features/households/domain/utils/settlement_net_calculato
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_derived_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/households/presentation/utils/pending_settlement_payment.dart';
 
 const householdId = '00000000-0000-0000-0000-000000000001';
 
@@ -117,6 +118,97 @@ void main() {
         isEmpty);
     expect(container.read(appMutationErrorProvider)?.id, 'conflict');
   });
+
+  test(
+    'background refusal undoes the pending payment and tells the user once',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      await database.enqueueHouseholdSettlementMutation(
+        householdId: householdId,
+        memberUserId: 'alex',
+        mode: 'to_member',
+        amountCents: 4000,
+        currency: 'EUR',
+        note: null,
+        expectedSnapshotToken: 'v1:${List.filled(64, 'a').join()}',
+        clientMutationId: 'refused',
+      );
+      var requests = 0;
+      final transport = SupabaseClient(
+        'https://settlement.test',
+        'test-key',
+        httpClient: MockClient((request) async {
+          requests++;
+          return http.Response(
+            jsonEncode({
+              'code': 'P0001',
+              'message':
+                  'households_settle_amount_and_notify: '
+                  'actor not member of household',
+              'details': null,
+              'hint': null,
+            }),
+            400,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(transport.dispose);
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_Auth.new),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          mobileOutboxSupabaseClientProvider.overrideWithValue(transport),
+        ],
+      );
+      addTearDown(container.dispose);
+      final payment = pendingSettlementPaymentRecord(
+        currentUserId: 'me',
+        memberUserId: 'alex',
+        mode: 'to_member',
+        amountCents: 4000,
+        currency: 'EUR',
+        clientMutationId: 'refused',
+      )!;
+      container
+          .read(optimisticSettlementPaymentsProvider.notifier)
+          .addPayment(householdId, payment);
+      expect(
+        await container.read(
+          pendingHouseholdSettlementPaymentsProvider(householdId).future,
+        ),
+        hasLength(1),
+      );
+
+      final coordinator = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      expect(await coordinator.drainOutbox(), 0);
+
+      expect(
+        (await database.getHouseholdSettlementMutation('refused'))!.status,
+        localMutationStatusCancelled,
+      );
+      expect(
+        await container.read(
+          pendingHouseholdSettlementPaymentsProvider(householdId).future,
+        ),
+        isEmpty,
+      );
+      expect(
+        container.read(optimisticSettlementPaymentsProvider)[householdId] ??
+            const [],
+        isEmpty,
+      );
+      final event = container.read(appMutationErrorProvider);
+      expect(event?.id, 'refused');
+      expect(event?.feature, householdSettlementRefusedFeature);
+      expect(await coordinator.drainOutbox(), 0);
+      expect(requests, 1);
+    },
+  );
 
   test('a late old event response cannot overwrite a newer persisted snapshot',
       () async {

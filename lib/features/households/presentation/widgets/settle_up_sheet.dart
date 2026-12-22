@@ -1314,7 +1314,16 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       if (!attemptPersisted) {
         _pendingSettlementAttempt = null;
       }
-      if (mounted) {
+      final refusedAttempt = _pendingSettlementAttempt;
+      // Nothing was recorded and resending would be refused again: undo the
+      // pending payment now instead of leaving it to the outbox.
+      if (refusedAttempt != null &&
+          isHouseholdSettlementRefusal(e) &&
+          await _cancelRefusedSettlementAttempt(refusedAttempt, e)) {
+        if (mounted) {
+          AppToast.error(context, context.l10n.formerSpaceBalanceSettleFailed);
+        }
+      } else if (mounted) {
         AppToast.error(context, '${context.l10n.error}: $e');
       }
     } finally {
@@ -1329,6 +1338,54 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
         }
       }
     }
+  }
+
+  /// Cancels the refused queued attempt and undoes its pending payment.
+  /// False when the outbox is sending it or already recorded it: the outbox
+  /// then resolves it.
+  Future<bool> _cancelRefusedSettlementAttempt(
+    _PendingSettlementAttempt attempt,
+    Object error,
+  ) async {
+    try {
+      final database = (await ref.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      )).database;
+      final queued = await database.getHouseholdSettlementMutation(
+        attempt.clientMutationId,
+      );
+      if (queued == null ||
+          queued.status == localMutationStatusSyncing ||
+          queued.status == localMutationStatusSynced) {
+        return false;
+      }
+      // The outbox may claim the row after the read above: only a row still
+      // waiting is cancelled here.
+      final cancelled = await database.markMutationCancelledIfPayloadMatches(
+        clientMutationId: queued.clientMutationId,
+        expectedPayloadJson: queued.payloadJson,
+        error: error,
+        includeSyncing: false,
+      );
+      if (!cancelled) return false;
+    } catch (_) {
+      // The queued attempt stays; the outbox reaches the same refusal and
+      // cancels it.
+      return false;
+    }
+    final pendingPayment = _pendingOptimisticPayment;
+    if (pendingPayment != null) {
+      ref
+          .read(optimisticSettlementPaymentsProvider.notifier)
+          .removePayment(attempt.householdId, pendingPayment);
+      _pendingOptimisticPayment = null;
+    }
+    ref.invalidate(
+      pendingHouseholdSettlementPaymentsProvider(attempt.householdId),
+    );
+    _pendingSettlementAttempt = null;
+    if (mounted) await _refreshSettlementData(attempt.currency);
+    return true;
   }
 
   Future<SettlementWriteResultV2> _submitSettlementAttempt(

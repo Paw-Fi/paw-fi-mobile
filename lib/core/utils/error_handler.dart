@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:moneko/core/network/network_request_evidence.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum BackendErrorContext {
@@ -504,28 +505,76 @@ class ErrorHandler {
     return null;
   }
 
-  /// Checks if error is retryable
+  /// Whether the same request can succeed later: no answer arrived (offline,
+  /// DNS, TLS, a dropped connection, a timeout), or the server could not
+  /// finish it (408/425/429/5xx, a transient database or PostgREST code).
+  /// Any other server answer is a decision about the request and is final,
+  /// whatever its text says.
   static bool isRetryable(dynamic error) {
+    if (error is TimeoutException ||
+        error is FunctionsFetchException ||
+        error is AuthRetryableFetchException ||
+        isNetworkConnectionFailure(error)) {
+      return true;
+    }
     final normalized = _normalizeBackendError(error);
-    final status = normalized.status;
-    final code = normalized.code?.trim().toUpperCase();
+    final code = normalized.code?.trim().toUpperCase() ?? '';
+    // postgrest-dart keeps the HTTP status only when the body is not JSON,
+    // and then reports it as the code.
+    final status =
+        normalized.status ??
+        (error is PostgrestException && code.length == 3
+            ? int.tryParse(code)
+            : null);
     if (status == 408 ||
         status == 425 ||
         status == 429 ||
         (status != null && status >= 500)) {
       return true;
     }
-    if (code == 'RATE_LIMIT' || code == 'SERVER_ERROR') {
+    if (code == 'RATE_LIMIT' ||
+        code == 'SERVER_ERROR' ||
+        isTransientDatabaseCode(code)) {
       return true;
     }
+    if (code.isNotEmpty ||
+        (status != null && status > 0) ||
+        error is FunctionException) {
+      return false;
+    }
 
+    // Last resort for uncoded errors only: transport failures that arrive as
+    // plain text (for example wrapped by another layer).
     final errorString = error.toString().toLowerCase();
     return _looksLikeTransportFailure(errorString) ||
-        errorString.contains('status: 502') ||
-        errorString.contains('status: 503') ||
-        errorString.contains('status: 504') ||
         errorString.contains('service is temporarily unavailable') ||
         errorString.contains('supabase_edge_runtime_error');
+  }
+
+  /// A database answer that reports the server could not finish rather than
+  /// a refusal: PostgreSQL classes 08 (connection), 40 (rollback, such as
+  /// serialization failure 40001 and deadlock 40P01), 53 (insufficient
+  /// resources), 57 (operator intervention, such as statement timeout 57014),
+  /// XX (internal), a lock or idle-transaction timeout (55P03, 25P03), and
+  /// PostgREST failing to reach its database (PGRST000-003).
+  static bool isTransientDatabaseCode(String? code) {
+    final normalized = code?.trim().toUpperCase() ?? '';
+    return const {
+          'PGRST000',
+          'PGRST001',
+          'PGRST002',
+          'PGRST003',
+          '55P03',
+          '25P03',
+        }.contains(normalized) ||
+        (normalized.length == 5 &&
+            const {
+              '08',
+              '40',
+              '53',
+              '57',
+              'XX',
+            }.contains(normalized.substring(0, 2)));
   }
 
   /// True when the request most likely never reached a server response, such

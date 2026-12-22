@@ -222,6 +222,161 @@ void main() {
     expect(pending.single.payloadJson, mutation.payloadJson);
   });
 
+  group('a database error from the settlement RPC', () {
+    Future<
+      ({
+        MonekoDatabase database,
+        LocalMutationOutboxData mutation,
+        List<Object> cancelled,
+        int Function() requests,
+        SyncCoordinator Function(DateTime) coordinator,
+      })
+    >
+    setUpRpcError(int status, Object body) async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final mutation = await _enqueue(database, 'refused');
+      var requests = 0;
+      final client = SupabaseClient(
+        'https://settlement.test',
+        'test-key',
+        httpClient: MockClient((request) async {
+          requests++;
+          return http.Response(
+            body is String ? body : jsonEncode(body),
+            status,
+            headers: {
+              'content-type': body is String ? 'text/html' : 'application/json',
+            },
+            request: request,
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final cancelled = <Object>[];
+      return (
+        database: database,
+        mutation: mutation,
+        cancelled: cancelled,
+        requests: () => requests,
+        coordinator: (DateTime now) => SyncCoordinator(
+          database: database,
+          now: () => now,
+          dispatchMutation: (queued) => dispatchHouseholdSettlementMutation(
+            client,
+            queued,
+            jsonDecode(queued.payloadJson) as Map<String, dynamic>,
+          ),
+          onMutationCancelled: (_, error) async => cancelled.add(error),
+        ),
+      );
+    }
+
+    test(
+      'that refuses the request is final: cancelled once, never resent',
+      () async {
+        final setup = await setUpRpcError(400, {
+          'code': 'P0001',
+          'message':
+              'households_settle_amount_and_notify: actor not member of household',
+          'details': null,
+          'hint': null,
+        });
+        var now = DateTime.now().toUtc();
+        expect(await setup.coordinator(now).drainOutbox(), 0);
+        final row = await setup.database.getHouseholdSettlementMutation(
+          setup.mutation.clientMutationId,
+        );
+        expect(row!.status, localMutationStatusCancelled);
+        expect(setup.cancelled, hasLength(1));
+        final error =
+            setup.cancelled.single as NonRetryableLocalMutationException;
+        expect(error.message, householdSettlementRefusedCode);
+        expect((error.originalError as PostgrestException).code, 'P0001');
+        // No longer an unresolved attempt: the pending overlay is gone and a
+        // new settlement can be queued.
+        expect(
+          await setup.database.getPendingHouseholdSettlementMutations(
+            householdId: setup.mutation.entityId,
+          ),
+          isEmpty,
+        );
+        now = now.add(const Duration(hours: 1));
+        await setup.coordinator(now).drainOutbox();
+        expect(setup.requests(), 1);
+      },
+    );
+
+    for (final (status, body) in <(int, Object)>[
+      (
+        500,
+        {
+          'code': '57014',
+          'message': 'canceling statement due to statement timeout',
+        },
+      ),
+      (409, {'code': '40001', 'message': 'could not serialize access'}),
+      (409, {'code': '40P01', 'message': 'deadlock detected'}),
+      (503, {'code': 'PGRST001', 'message': 'Database client error'}),
+      (504, {'code': 'PGRST003', 'message': 'Timed out acquiring connection'}),
+      (401, {'code': 'PGRST303', 'message': 'JWT expired'}),
+      (401, {'code': '42501', 'message': 'permission denied for function'}),
+      (502, '<html>Bad gateway</html>'),
+      // A split is between its write steps; settles once it is finalized.
+      (
+        400,
+        {'code': 'P0001', 'message': 'settlement_data_incomplete_split_group'},
+      ),
+      (
+        400,
+        {
+          'code': '25006',
+          'message': 'cannot execute in a read-only transaction',
+        },
+      ),
+      (404, {'code': '42883', 'message': 'function does not exist'}),
+    ]) {
+      test(
+        'that is transient or about the session keeps it queued: $body',
+        () async {
+          final setup = await setUpRpcError(status, body);
+          expect(
+            await setup.coordinator(DateTime.now().toUtc()).drainOutbox(),
+            0,
+          );
+          final pending = await setup.database
+              .getPendingHouseholdSettlementMutations(
+                householdId: setup.mutation.entityId,
+              );
+          expect(pending.single.status, localMutationStatusFailed);
+          expect(pending.single.payloadJson, setup.mutation.payloadJson);
+          expect(setup.cancelled, isEmpty);
+        },
+      );
+    }
+  });
+
+  test('a cancel outside the drain leaves a row being sent to the drain',
+      () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final mutation = await _enqueue(database, 'sending');
+    await database.markMutationSyncing(mutation.clientMutationId);
+    Future<bool> cancel({required bool includeSyncing}) =>
+        database.markMutationCancelledIfPayloadMatches(
+          clientMutationId: mutation.clientMutationId,
+          expectedPayloadJson: mutation.payloadJson,
+          error: 'refused',
+          includeSyncing: includeSyncing,
+        );
+    expect(await cancel(includeSyncing: false), isFalse);
+    expect(
+      (await database.getHouseholdSettlementMutation('sending'))!.status,
+      localMutationStatusSyncing,
+    );
+    expect(await cancel(includeSyncing: true), isTrue);
+  });
+
   test('overlapping drains claim a queued settlement only once locally',
       () async {
     final database = MonekoDatabase.inMemory();

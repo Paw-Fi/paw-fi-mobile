@@ -386,6 +386,40 @@ void main() {
       });
     });
 
+    test('a stored server answer is never read as an offline device', () {
+      bool needsAttention(Object error) => transactionSyncNeedsAttention(
+        attemptCount: transactionSyncAttentionAttempts,
+        lastError: error.toString(),
+      );
+
+      // The server answered; its text mentions a timeout or a connection.
+      for (final answer in <Object>[
+        const FunctionsHttpException(
+          status: 500,
+          details: {
+            'code': 'SERVER_ERROR',
+            'error': 'canceling statement due to statement timeout',
+          },
+        ),
+        const FunctionsRelayException(status: 504, details: 'Gateway Timeout'),
+        const PostgrestException(
+          message: 'canceling statement due to statement timeout',
+          code: '57014',
+        ),
+      ]) {
+        expect(needsAttention(answer), isTrue, reason: '$answer');
+      }
+      // No answer arrived: the device is offline.
+      for (final offline in <Object>[
+        const FunctionsFetchException(
+          details: SocketException('Failed host lookup: example.test'),
+        ),
+        const SocketException('Connection refused'),
+      ]) {
+        expect(needsAttention(offline), isFalse, reason: '$offline');
+      }
+    });
+
     test('only the signed-in owner\'s manual writes are reported', () async {
       await queueEdit('mine');
       await queueEdit('theirs', expenseId: 'shared', owner: 'someone else');

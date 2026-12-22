@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
@@ -332,4 +333,226 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  for (final outboxClaimsFirst in [false, true]) {
+    testWidgets(
+      outboxClaimsFirst
+          ? 'a refused settlement the outbox is already sending is left '
+              'to the outbox'
+          : 'a refused settlement is undone at once, explained, and never '
+              'queued',
+      (tester) async {
+        tester.view.physicalSize = const Size(900, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final raw = sqlite3.openInMemory();
+        final database = MonekoDatabase.fromExistingDatabaseForTesting(raw);
+        if (outboxClaimsFirst) {
+          // The outbox claims the queued row just before the sheet cancels it.
+          raw.execute('''
+            CREATE TEMP TRIGGER outbox_claims_first
+            BEFORE UPDATE OF status ON local_mutation_outbox
+            WHEN NEW.status = 'cancelled' AND OLD.status != 'syncing'
+            BEGIN
+              UPDATE local_mutation_outbox SET status = 'syncing'
+              WHERE id = OLD.id;
+              SELECT RAISE(IGNORE);
+            END
+          ''');
+        }
+        addTearDown(database.close);
+        final service = _Service();
+        final repository = _Repository();
+        final client = _Client();
+        final auth = _AuthClient();
+        final user = _User();
+        final actor = _ids['A']!;
+        final other = _ids['B']!;
+        when(() => user.id).thenReturn(actor);
+        when(() => auth.currentUser).thenReturn(user);
+        when(() => client.auth).thenReturn(auth);
+        final date = DateTime.utc(2026, 10, 12);
+        final members = [
+          for (final e in {'A': actor, 'B': other}.entries)
+            HouseholdMember(
+              id: e.value,
+              householdId: _household,
+              userId: e.value,
+              role: HouseholdRole.member,
+              userName: e.key,
+              joinedAt: date,
+              createdAt: date,
+              updatedAt: date,
+            ),
+        ];
+        when(
+          () => repository.getHouseholdMembers(_household),
+        ).thenAnswer((_) async => members);
+        final splits = [
+          ExpenseSplitGroup(
+            id: 'group-B',
+            householdId: _household,
+            expenseId: 'expense-B',
+            payerUserId: other,
+            splitType: SplitType.amount,
+            currency: 'EUR',
+            totalAmountCents: 10000,
+            createdAt: date,
+            updatedAt: date,
+            splitLines: [
+              ExpenseSplitLine(
+                id: 'line-B',
+                splitGroupId: 'group-B',
+                userId: actor,
+                amountCents: 10000,
+                isSettled: false,
+                createdAt: date,
+                updatedAt: date,
+              ),
+            ],
+          ),
+        ];
+        when(
+          () => repository.getHouseholdSplits(householdId: _household),
+        ).thenAnswer((_) async => splits);
+        final balance = {
+          'other_user_id': other,
+          'currency': 'EUR',
+          'split_to_cents': 10000,
+          'split_from_cents': 0,
+          'paid_to_cents': 0,
+          'paid_from_cents': 0,
+          'net_cents': 10000,
+        };
+        when(
+          () => service.getPairwiseSettlementBalancesV2(
+            householdId: _household,
+            currency: 'EUR',
+          ),
+        ).thenAnswer((_) async => [balance]);
+        when(
+          () => service.getSettlementCalculationV3(
+            householdId: _household,
+            memberUserId: other,
+            currency: 'EUR',
+          ),
+        ).thenAnswer(
+          (_) async => {
+            ...balance,
+            'snapshot_version': 1,
+            'snapshot_token': 'v1:${List.filled(64, 'a').join()}',
+            'household_id': _household,
+            'member_user_id': other,
+            'rows': <dynamic>[],
+          },
+        );
+        when(
+          () => service.getHouseholdSettlementEvents(_household),
+        ).thenAnswer((_) async => []);
+        var writes = 0;
+        when(
+          () => service.settleAmountAndNotifyV2(
+            householdId: _household,
+            memberUserId: other,
+            mode: any(named: 'mode'),
+            amountCents: any(named: 'amountCents'),
+            currency: 'EUR',
+            expectedSnapshotToken: any(named: 'expectedSnapshotToken'),
+            clientMutationId: any(named: 'clientMutationId'),
+            settlementNote: any(named: 'settlementNote'),
+          ),
+        ).thenAnswer((_) async {
+          writes++;
+          throw const PostgrestException(
+            message:
+                'households_settle_amount_and_notify: '
+                'member not member of household',
+            code: 'P0001',
+          );
+        });
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authProvider.overrideWith(() => _Auth(actor)),
+              localDatabaseProvider.overrideWith((ref) async => database),
+              supabaseClientProvider.overrideWithValue(client),
+              mobileOutboxSupabaseClientProvider.overrideWithValue(client),
+              householdServiceProvider.overrideWithValue(service),
+              householdRepositoryProvider.overrideWithValue(repository),
+              homeFilterProvider.overrideWith(
+                (ref) => HomeFilterNotifier()..setSelectedCurrency('EUR'),
+              ),
+              cachedHouseholdExpensesProvider.overrideWith((ref, p) async => []),
+              cachedHouseholdSplitsProvider.overrideWith(
+                (ref, p) async => splits,
+              ),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('en'),
+              home: Scaffold(
+                body: ListView(
+                  children: [
+                    SettlementSuggestionsCard(
+                      householdId: _household,
+                      currency: 'EUR',
+                      selectedCurrencies: const ['EUR'],
+                      currentUserId: actor,
+                      members: members,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('You owe B'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Settle').last);
+        for (
+          var wait = 0;
+          wait < 30 && find.byType(TextField).evaluate().length < 2;
+          wait++
+        ) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await tester.enterText(find.byType(TextField).first, '40.00');
+        await tester.tap(find.text('Settle').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(writes, 1);
+        expect(find.textContaining('PostgrestException'), findsNothing);
+        final pending = await database.getPendingHouseholdSettlementMutations(
+          householdId: _household,
+        );
+        final rows = await database.getOutboxMutations();
+        if (outboxClaimsFirst) {
+          // Left to the outbox, which resolves it: still pending, not undone.
+          expect(
+            find.text("Couldn't record the settlement. Please try again."),
+            findsNothing,
+          );
+          expect(pending, hasLength(1));
+          expect(rows.single.status, localMutationStatusSyncing);
+        } else {
+          expect(
+            find.text("Couldn't record the settlement. Please try again."),
+            findsOneWidget,
+          );
+          expect(pending, isEmpty);
+          expect(rows.single.status, localMutationStatusCancelled);
+        }
+        // The sheet stays open.
+        expect(find.byType(SettleUpSheet), findsOneWidget);
+        // Let the error toast's timer run out.
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 }

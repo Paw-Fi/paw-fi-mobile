@@ -7053,10 +7053,13 @@ class MonekoDatabase {
     return _lastStatementChangedRow();
   }
 
+  /// [includeSyncing] false leaves a row that is being sent untouched, for a
+  /// caller other than the drain that is sending it.
   Future<bool> markMutationCancelledIfPayloadMatches({
     required String clientMutationId,
     required String expectedPayloadJson,
     required Object error,
+    bool includeSyncing = true,
   }) async {
     _db.execute(
       '''
@@ -7077,7 +7080,7 @@ class MonekoDatabase {
         expectedPayloadJson,
         localMutationStatusQueued,
         localMutationStatusFailed,
-        localMutationStatusSyncing,
+        includeSyncing ? localMutationStatusSyncing : localMutationStatusFailed,
       ],
     );
     return _lastStatementChangedRow();

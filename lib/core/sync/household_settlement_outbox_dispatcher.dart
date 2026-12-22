@@ -1,4 +1,5 @@
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -7,6 +8,27 @@ const Set<String> householdSettlementTerminalStatuses = <String>{
   'snapshot_conflict',
   'nothing_to_settle',
 };
+
+/// The settlement RPC refused a queued settlement; it was cancelled.
+const householdSettlementRefusedCode = 'HOUSEHOLD_SETTLEMENT_REFUSED';
+
+/// Raised (P0001) while a split the settlement covers is between its write
+/// steps; the same request succeeds once that split is finalized.
+const _incompleteSplitGroupToken = 'settlement_data_incomplete_split_group';
+
+/// True when the settlement RPC refused the request itself: its own checks
+/// (P0001), invalid data (class 22) or a violated constraint (class 23).
+/// Everything else keeps the attempt queued: a split still being written,
+/// transient database codes, missing privilege or session, read-only or
+/// system states, PostgREST codes and transport failures.
+bool isHouseholdSettlementRefusal(Object error) {
+  if (error is! PostgrestException) return false;
+  final code = error.code?.trim().toUpperCase() ?? '';
+  if (code == 'P0001') {
+    return error.message.trim() != _incompleteSplitGroupToken;
+  }
+  return code.length == 5 && (code.startsWith('22') || code.startsWith('23'));
+}
 
 Future<String> dispatchHouseholdSettlementMutation(
   SupabaseClient client,
@@ -23,19 +45,31 @@ Future<String> dispatchHouseholdSettlementMutation(
     throw StateError('Settlement mutation identity does not match its payload');
   }
 
-  final result = await client.rpc(
-    'households_settle_amount_and_notify_v2',
-    params: <String, dynamic>{
-      'p_household_id': payload.householdId,
-      'p_member_user_id': payload.memberUserId,
-      'p_mode': payload.mode,
-      'p_amount_cents': payload.amountCents,
-      'p_currency': payload.currency,
-      'p_settlement_note': payload.note,
-      'p_expected_snapshot_token': payload.expectedSnapshotToken,
-      'p_client_mutation_id': payload.clientMutationId,
-    },
-  );
+  final Object? result;
+  try {
+    result = await client.rpc(
+      'households_settle_amount_and_notify_v2',
+      params: <String, dynamic>{
+        'p_household_id': payload.householdId,
+        'p_member_user_id': payload.memberUserId,
+        'p_mode': payload.mode,
+        'p_amount_cents': payload.amountCents,
+        'p_currency': payload.currency,
+        'p_settlement_note': payload.note,
+        'p_expected_snapshot_token': payload.expectedSnapshotToken,
+        'p_client_mutation_id': payload.clientMutationId,
+      },
+    );
+  } on PostgrestException catch (error, stackTrace) {
+    if (!isHouseholdSettlementRefusal(error)) rethrow;
+    // Nothing was recorded and the same request is refused again: cancel it
+    // so the pending payment is undone and the user is told.
+    throw NonRetryableLocalMutationException(
+      householdSettlementRefusedCode,
+      originalError: error,
+      originalStackTrace: stackTrace,
+    );
+  }
   final resultMap = result is Map<String, dynamic>
       ? result
       : result is Map
