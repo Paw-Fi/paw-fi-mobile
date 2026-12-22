@@ -1950,6 +1950,30 @@ class _UnifiedTransactionSheetV2State
     return options == null ? null : _currentPocket(options);
   }
 
+  /// A saved transaction without a wallet keeps none until the user picks one
+  /// or moves it to another Space, which starts with its default wallet. Until
+  /// that Space's wallets can be shown it keeps none: the server must not bind
+  /// one the user never saw.
+  bool get _keepsStoredNoWallet {
+    final existing = widget.existingExpense;
+    if (existing == null || isNewExpense || existing.walletId != null) {
+      return false;
+    }
+    final householdId = _resolveAccountTarget().householdId;
+    return !_hasManuallyChangedAccountSelection ||
+        householdId == existing.householdId ||
+        !ref
+            .read(
+              walletsByCurrencyStateProvider(
+                WalletsCurrencyQuery(
+                  householdId: householdId,
+                  currency: currency.trim().toUpperCase(),
+                ),
+              ),
+            )
+            .hasValue;
+  }
+
   String? _resolveDefaultFinancialAccountId(List<WalletEntity> accounts) {
     for (final account in accounts) {
       if (account.isDefault) return account.id;
@@ -1969,11 +1993,9 @@ class _UnifiedTransactionSheetV2State
         if (account.id == selectedId) return account.name;
       }
     }
-    // An existing transaction without a wallet keeps none unless one is picked.
-    if (!isNewExpense && widget.existingExpense?.walletId == null) {
+    if (_keepsStoredNoWallet || _hasChosenNoWallet) {
       return context.l10n.noWallet;
     }
-    if (_hasChosenNoWallet) return context.l10n.noWallet;
 
     final fallbackId = _resolveDefaultFinancialAccountId(accounts);
     if (fallbackId != null) {
@@ -1985,24 +2007,17 @@ class _UnifiedTransactionSheetV2State
     return context.l10n.tapToSet;
   }
 
-  /// "No wallet" is offered for a new transaction, and for one that has no
-  /// wallet; an assigned transaction's wallet is only changed, never removed.
-  bool get _offersNoWallet =>
-      isNewExpense || widget.existingExpense?.walletId == null;
-
   Future<void> _handleEditFinancialAccount(List<WalletEntity> accounts) async {
     if (accounts.isEmpty) return;
 
     const ({WalletEntity? wallet}) noWallet = (wallet: null);
     final choices = [
-      if (_offersNoWallet) noWallet,
+      noWallet,
       for (final account in accounts) (wallet: account as WalletEntity?),
     ];
     final showsNoWallet =
         _hasChosenNoWallet ||
-        (!isNewExpense &&
-            widget.existingExpense?.walletId == null &&
-            _selectedFinancialAccountId == null);
+        (_keepsStoredNoWallet && _selectedFinancialAccountId == null);
     final initialId = showsNoWallet
         ? null
         : _selectedFinancialAccountId ??
@@ -2022,8 +2037,10 @@ class _UnifiedTransactionSheetV2State
 
     if (selected == null || !mounted) return;
     final selectedId = selected.wallet?.id;
+    // Picking "No wallet" is a choice even where none was shown already: an
+    // unsynced transaction without one may still be given the default wallet.
     if (selectedId == _selectedFinancialAccountId &&
-        (selectedId != null || showsNoWallet)) {
+        (selectedId != null || _hasChosenNoWallet)) {
       return;
     }
 
@@ -2036,7 +2053,8 @@ class _UnifiedTransactionSheetV2State
 
   void _syncSelectedFinancialAccountWithScope(List<WalletEntity> accounts) {
     final desiredId = () {
-      if (accounts.isEmpty) return null;
+      // "No wallet" stays chosen whatever the currency's wallets are.
+      if (accounts.isEmpty || _hasChosenNoWallet) return null;
 
       final currentId = _selectedFinancialAccountId;
       final currentExists =
@@ -2051,9 +2069,8 @@ class _UnifiedTransactionSheetV2State
             accounts.any((account) => account.id == boundWalletId)) {
           return boundWalletId;
         }
-        // A transaction without a wallet keeps none until the user picks one:
-        // editing another field must not bind it (and move a balance).
-        if (boundWalletId == null) return null;
+        // Editing another field must not bind it (and move a balance).
+        if (_keepsStoredNoWallet) return null;
 
         return _resolveDefaultFinancialAccountId(accounts);
       }
@@ -2061,9 +2078,6 @@ class _UnifiedTransactionSheetV2State
       if (_hasManuallySelectedFinancialAccount && currentExists) {
         return currentId;
       }
-      // "No wallet" stays chosen whatever the currency's wallets are.
-      if (_hasChosenNoWallet) return null;
-
       return _resolveDefaultFinancialAccountId(accounts);
     }();
 
@@ -4219,19 +4233,17 @@ class _UnifiedTransactionSheetV2State
               )
               .valueOrNull ??
           const <WalletEntity>[];
-      var selectedFinancialAccountId =
-          _selectedFinancialAccountId ?? widget.existingExpense?.walletId;
+      var selectedFinancialAccountId = _hasChosenNoWallet
+          ? null
+          : _selectedFinancialAccountId ?? widget.existingExpense?.walletId;
       final hasSelectedFinancialAccount =
           selectedFinancialAccountId != null &&
           availableAccounts.any(
             (account) => account.id == selectedFinancialAccountId,
           );
-      // An edit of a transaction without a wallet sends no wallet unless the
-      // user picked one; the server then keeps it unassigned.
       final keepsUnassigned =
-          !isNewExpense &&
-          widget.existingExpense?.walletId == null &&
-          _selectedFinancialAccountId == null;
+          _hasChosenNoWallet ||
+          (_keepsStoredNoWallet && _selectedFinancialAccountId == null);
       if (!hasSelectedFinancialAccount && !keepsUnassigned) {
         selectedFinancialAccountId = _resolveDefaultFinancialAccountId(
           availableAccounts,
@@ -4535,10 +4547,8 @@ class _UnifiedTransactionSheetV2State
           updates['merchant_structured_name'] = _editedMerchantStructuredName;
         }
 
-        // Do not turn an unresolved wallet selector into an explicit request
-        // to clear the account. In particular, split edits are committed by
-        // an atomic backend RPC and require either the existing account or a
-        // backend-resolved default account for the target scope.
+        // An unresolved wallet selector is not a request to clear the wallet;
+        // only "No wallet" is (see the explicit null below).
         if (selectedFinancialAccountId != null) {
           updates['account_id'] = selectedFinancialAccountId;
         }
@@ -4619,6 +4629,16 @@ class _UnifiedTransactionSheetV2State
             targetIsPortfolio != originalIsPortfolio;
         if (householdChanged || portfolioChanged) {
           updates['household_id'] = targetHouseholdId;
+        }
+
+        // "No wallet" is sent as an explicit null. A transaction that had
+        // none already only needs it when the currency changes: the server
+        // then binds the default wallet unless told otherwise.
+        if (_hasChosenNoWallet ||
+            (keepsUnassigned &&
+                (updates.containsKey('currency') ||
+                    updates.containsKey('household_id')))) {
+          updates['account_id'] = null;
         }
 
         // Handle receipt image upload for existing expenses

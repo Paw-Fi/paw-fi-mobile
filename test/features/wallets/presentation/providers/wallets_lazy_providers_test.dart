@@ -12,6 +12,7 @@ import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -1679,6 +1680,132 @@ void main() {
           scenario == 'amount edit chain' ? 1700 : 1500);
     });
   }
+
+  // OD19: "No wallet" on a saved row, or on one whose create is still queued.
+  for (final unsynced in [false, true]) {
+    test(
+        'removing the wallet of ${unsynced ? 'an unsynced' : 'a saved'} '
+        'transaction takes it out of the balance offline, keeps it in the '
+        'month\'s spending as the server does, and a refusal puts it back',
+        () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final scope = buildScope();
+      final original = ExpenseEntry(
+        id: unsynced
+            ? 'optimistic_create'
+            : '4d055fac-88b0-4750-b606-92f37c008975',
+        userId: 'user-1',
+        date: DateTime(2026, 4, 12),
+        amountCents: 1500,
+        currency: 'USD',
+        category: 'food',
+        createdAt: DateTime.utc(2026, 4, 12, 10),
+        type: 'expense',
+        walletId: 'w1',
+        clientMutationId: unsynced ? 'mutation-create' : null,
+      );
+      if (unsynced) {
+        await database.writeOptimisticTransaction(
+          entry: original,
+          clientMutationId: 'mutation-create',
+          operation: 'create',
+          payload: {'id': original.id},
+        );
+      } else {
+        await database.upsertTransactions([original]);
+      }
+      const updates = <String, dynamic>{'account_id': null};
+      await database.writeOptimisticTransactionUpdate(
+        originalEntry: original,
+        updatedEntry: applyTransactionUpdate(original, updates),
+        clientMutationId: 'mutation-unassign',
+        payload: {'expenseId': original.id, 'updates': updates},
+      );
+      Future<WalletsPageState> read() async {
+        final container = _offlineWalletContainer(
+          database,
+          scope,
+          hasProviderBalance: false,
+          sessionState: _cachedWalletState(
+            monthStart: DateTime(2026, 4, 1),
+            balanceCents: 8500,
+            spentCents: 1500,
+            appliedKeys: {
+              if (unsynced)
+                '${original.id}|mutation-create|2026-04-12|1500|expense|USD|w1|food',
+            },
+          ),
+        );
+        addTearDown(container.dispose);
+        await container.read(localDatabaseProvider.future);
+        await container.read(networkReachabilityProvider.future);
+        return container.read(walletsPageStateProvider(scope).future);
+      }
+
+      // The only wallet does not take the unassigned row back.
+      final removed = await read();
+      expect(removed.history.netWorthSeries.single.netWorthCents, 10000);
+      expect(removed.displayedSnapshot?.walletBalances['w1'], 10000);
+      expect(removed.displayedSnapshot?.netWorthCents, 10000);
+      expect(removed.displayedSnapshot?.spentTotalCents, 1500);
+
+      await database.rollbackOptimisticTransactionUpdate(
+        originalEntry: original,
+        clientMutationId: 'mutation-unassign',
+        error: 'refused',
+      );
+      final restored = await read();
+      expect(restored.displayedSnapshot?.walletBalances['w1'], 8500);
+      expect(restored.displayedSnapshot?.spentTotalCents, 1500);
+    });
+  }
+
+  test(
+      'removing an archived wallet from a transaction does not count its '
+      'spending twice', () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final scope = buildScope();
+    final original = ExpenseEntry(
+      id: '4d055fac-88b0-4750-b606-92f37c008975',
+      userId: 'user-1',
+      date: DateTime(2026, 4, 12),
+      amountCents: 1500,
+      currency: 'USD',
+      category: 'food',
+      createdAt: DateTime.utc(2026, 4, 12, 10),
+      type: 'expense',
+      walletId: 'archived',
+    );
+    await database.upsertTransactions([original]);
+    const updates = <String, dynamic>{'account_id': null};
+    await database.writeOptimisticTransactionUpdate(
+      originalEntry: original,
+      updatedEntry: applyTransactionUpdate(original, updates),
+      clientMutationId: 'mutation-unassign',
+      payload: {'expenseId': original.id, 'updates': updates},
+    );
+    final container = _offlineWalletContainer(
+      database,
+      scope,
+      hasProviderBalance: false,
+      sessionState: _cachedWalletState(
+        monthStart: DateTime(2026, 4, 1),
+        balanceCents: 8500,
+        spentCents: 1500,
+        appliedKeys: const {},
+      ),
+    );
+    addTearDown(container.dispose);
+    await container.read(localDatabaseProvider.future);
+    await container.read(networkReachabilityProvider.future);
+
+    final state = await container.read(walletsPageStateProvider(scope).future);
+    expect(state.displayedSnapshot?.spentTotalCents, 1500);
+    expect(state.displayedSnapshot?.walletBalances['w1'], 8500);
+    expect(state.displayedSnapshot?.netWorthCents, 8500);
+  });
 
   test('delete-only outbox effects update cached history without pending rows',
       () async {

@@ -18,6 +18,7 @@ import 'package:moneko/features/home/presentation/state/state.dart'
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
@@ -395,6 +396,7 @@ class RecurringOccurrenceUpdateCommand {
     required this.paidDate,
     required this.amountCents,
     required this.accountId,
+    this.clearAccount = false,
     this.merchant,
     this.description,
     this.updateFutureAmount = false,
@@ -406,6 +408,10 @@ class RecurringOccurrenceUpdateCommand {
   final DateTime paidDate;
   final int? amountCents;
   final String? accountId;
+
+  /// The user chose "No wallet". Without it a null [accountId] keeps the
+  /// payment's current wallet.
+  final bool clearAccount;
   final String? merchant;
   final String? description;
   final bool updateFutureAmount;
@@ -420,7 +426,10 @@ class RecurringOccurrenceUpdateCommand {
     if (!occurrence.isSettlementLocked) ...{
       'paidDate': formatDateOnlyYmd(paidDate),
       'amount': amountCents! / 100,
-      if (accountId?.trim().isNotEmpty == true) 'accountId': accountId!.trim(),
+      if (clearAccount)
+        'accountId': null
+      else if (accountId?.trim().isNotEmpty == true)
+        'accountId': accountId!.trim(),
       'updateFutureAmount': updateFutureAmount,
     },
     'description': description?.trim() ?? '',
@@ -1133,16 +1142,19 @@ class RecurringOccurrenceUpdateController {
                   currentMonthDeltaAdjustmentCents,
             );
       }
-      final updated = original.copyWith(
+      final updated = applyTransactionUpdate(original, {
+        if (!command.occurrence.isSettlementLocked)
+          if (command.clearAccount)
+            'account_id': null
+          else if (command.accountId != null)
+            'account_id': command.accountId,
+      }).copyWith(
         date: command.occurrence.isSettlementLocked
             ? original.date
             : command.paidDate,
         amountCents: command.occurrence.isSettlementLocked
             ? original.amountCents
             : command.amountCents,
-        accountId: command.occurrence.isSettlementLocked
-            ? original.walletId
-            : command.accountId,
         merchant: command.occurrence.isSettlementLocked
             ? original.merchant
             : command.merchant,

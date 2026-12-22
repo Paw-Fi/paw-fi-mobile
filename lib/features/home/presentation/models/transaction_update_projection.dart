@@ -13,6 +13,10 @@ ExpenseEntry applyTransactionUpdate(
       : tryParseDateOnlyYmd(dateValue) ?? DateTime.tryParse(dateValue);
   final createdAtValue = updates['created_at']?.toString();
   final recurrenceRule = updates['recurrence_rule'];
+  // The stored wallet name, icon and colour describe the old wallet only.
+  final changesWallet =
+      updates.containsKey('account_id') &&
+      updates['account_id'] != expense.walletId;
   final updatesCategory = updates.containsKey('category');
   final analyticsClass = updatesCategory
       ? _analyticsClassForCategory(expense, updates['category'])
@@ -80,9 +84,9 @@ ExpenseEntry applyTransactionUpdate(
     walletId: updates.containsKey('account_id')
         ? updates['account_id'] as String?
         : expense.walletId,
-    accountName: expense.accountName,
-    accountIcon: expense.accountIcon,
-    accountColor: expense.accountColor,
+    accountName: changesWallet ? null : expense.accountName,
+    accountIcon: changesWallet ? null : expense.accountIcon,
+    accountColor: changesWallet ? null : expense.accountColor,
     type: expense.type,
     providerPending: expense.providerPending,
     providerRecurring: expense.providerRecurring,

@@ -2170,10 +2170,10 @@ _WalletSnapshotContribution _walletSnapshotContributionForEntry(
     return const _WalletSnapshotContribution();
   }
   final walletId = _resolvePendingWalletBalanceId(transaction, walletBalances);
-  final wallet = walletId == null ? null : walletsById[walletId];
-  if (walletId == null || wallet == null) {
-    return const _WalletSnapshotContribution();
-  }
+  // A row without a wallet, or with one not listed here (archived), changes
+  // no balance but still counts in the month's income and spending, as in
+  // [buildWalletSnapshot] and on the server.
+  final wallet = walletsById[transaction.walletId?.trim()];
   final amountCents = _convertWalletAmountCents(
     amountCents: transaction.amountCents.abs(),
     fromCurrency: _walletTransactionSourceCurrency(
@@ -2186,9 +2186,10 @@ _WalletSnapshotContribution _walletSnapshotContributionForEntry(
   );
   final isIncome = (transaction.type ?? 'expense').toLowerCase() == 'income';
   final balanceDeltaCents = isIncome ? amountCents : -amountCents;
-  final canAdjustBalance =
-      !isCurrentCycle || !wallet.hasProviderBalance || isCreate;
-  final isExcludedFromAnalytics = wallet.excludeFromAnalytics;
+  final canAdjustBalance = walletId != null &&
+      wallet != null &&
+      (!isCurrentCycle || !wallet.hasProviderBalance || isCreate);
+  final isExcludedFromAnalytics = wallet?.excludeFromAnalytics ?? false;
   var incomeCents = 0;
   var spentCents = 0;
   final isInPeriod = !transaction.date.isBefore(periodStart) &&

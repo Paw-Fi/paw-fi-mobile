@@ -485,6 +485,8 @@ class _ConfirmRecurringOccurrenceFormState
   late final TextEditingController _notesController;
   late DateTime _paidDate;
   String? _accountId;
+  // The user chose "No wallet" for a payment that is already confirmed.
+  bool _clearsWallet = false;
   bool _updateFutureAmount = false;
   bool _isSubmitting = false;
   String? _error;
@@ -683,6 +685,7 @@ class _ConfirmRecurringOccurrenceFormState
                   paidDate: _paidDate,
                   amountCents: amountCents,
                   accountId: _accountId,
+                  clearAccount: _clearsWallet,
                   merchant: _merchant,
                   description: _notesController.text,
                   updateFutureAmount:
@@ -942,6 +945,7 @@ class _ConfirmRecurringOccurrenceFormState
     if (transaction.recurrenceRule?.hasDatedTerms != true &&
         loadedWallets != null &&
         selectedWallet == null &&
+        !_clearsWallet &&
         (!_isEditing || existingWalletId != null)) {
       selectedWallet = wallets.firstOrNull;
       _accountId = selectedWallet?.id;
@@ -962,6 +966,7 @@ class _ConfirmRecurringOccurrenceFormState
                   ? context.l10n.recurringOccurrenceWalletsUnavailable
                   : context.l10n.recurringOccurrenceLoadingWallets)
             : wallets.isEmpty ||
+                  _clearsWallet ||
                   (_isEditing && existingWalletId == null && _accountId == null)
             ? context.l10n.noWallet
             : context.l10n.recurringOccurrenceChooseWallet);
@@ -1084,17 +1089,33 @@ class _ConfirmRecurringOccurrenceFormState
                       onTap: _isSubmitting || wallets.isEmpty
                           ? null
                           : () async {
+                              // A saved payment may lose its wallet; a new
+                              // confirmation still needs one.
+                              final choices = <({WalletEntity? wallet})>[
+                                if (_isEditing) (wallet: null),
+                                for (final wallet in wallets) (wallet: wallet),
+                              ];
                               final selected =
                                   await showTransactionSelectionSheet<
-                                    WalletEntity
+                                    ({WalletEntity? wallet})
                                   >(
                                     context: context,
-                                    items: wallets,
-                                    getLabel: (wallet) => wallet.name,
-                                    initial: selectedWallet,
+                                    items: choices,
+                                    getLabel: (choice) =>
+                                        choice.wallet?.name ??
+                                        context.l10n.noWallet,
+                                    initial: choices.firstWhere(
+                                      (choice) =>
+                                          choice.wallet?.id ==
+                                          selectedWallet?.id,
+                                      orElse: () => choices.first,
+                                    ),
                                   );
                               if (selected != null && mounted) {
-                                setState(() => _accountId = selected.id);
+                                setState(() {
+                                  _accountId = selected.wallet?.id;
+                                  _clearsWallet = selected.wallet == null;
+                                });
                               }
                             },
                     ),
