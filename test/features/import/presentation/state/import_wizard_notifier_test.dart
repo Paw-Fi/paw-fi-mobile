@@ -13,6 +13,8 @@ import 'package:moneko/features/home/presentation/state/analytics_notifier.dart'
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/import/data/import_mapping.dart';
+import 'package:moneko/features/import/data/import_preparation.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
@@ -232,6 +234,57 @@ void main() {
     expect(updated.map((row) => row.duplicateReason),
         everyElement(DuplicateReason.none));
   });
+
+  // Owner decision 2026-12-22: text the amount cell holds besides the amount
+  // ("лв") leaves the row's currency for the user to state. Correcting the
+  // amount does not settle it; stating a currency does.
+  test(
+    'updateParsedRow keeps an unrecognized amount notation for review after the amount is edited',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          analyticsProvider.overrideWith((ref) => FakeAnalyticsNotifier(ref)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const headers = ['Date', 'Description', 'Amount'];
+      final parsed = parseImportTableRows(
+        const ImportTable(
+          headers: headers,
+          rows: [
+            ['2026-12-16', 'Магазин', '-250,00 лв'],
+          ],
+        ),
+        autoMapFields(headers),
+        defaultCurrency: 'EUR',
+      );
+      expect(parsed.single.currency, 'ЛВ');
+      expect(parsed.single.errors, contains('invalid_currency'));
+
+      final notifier = container.read(importWizardProvider.notifier);
+      notifier.state = notifier.state.copyWith(parsedRows: parsed);
+
+      notifier.updateParsedRow(
+        parsed.single.copyWith(amountCents: 30000, type: 'expense'),
+      );
+      final edited = container.read(importWizardProvider).parsedRows.single;
+      expect(edited.amountCents, 30000);
+      expect(edited.currency, 'ЛВ');
+      expect(edited.errors, contains('invalid_currency'));
+      expect(edited.isValid, isFalse);
+
+      notifier.updateParsedRow(edited.copyWith(currency: 'EUR'));
+      final stated = container.read(importWizardProvider).parsedRows.single;
+      expect(stated.currency, 'EUR');
+      expect(stated.isValid, isTrue);
+      expect(stated.errors, isNot(contains('invalid_currency')));
+    },
+  );
 
   test('updateParsedRow applies validation errors', () async {
     SharedPreferences.setMockInitialValues({});

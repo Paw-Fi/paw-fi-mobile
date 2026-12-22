@@ -127,18 +127,21 @@ void main() {
         'IDR',
         'XYZ',
         'ZZ\$',
-        'INR',
+        // Owner decision 2026-12-22: currency only from explicit evidence; leftover amount-cell text ("DR") can't be told apart without keyword lists, so it needs review.
+        'DR',
         'INR',
       ]);
-      expect(_valid(rows), [true, true, true, true, false, false, true, true]);
+      expect(_valid(rows), [true, true, true, true, false, false, false, true]);
+      // Text not read in a money cell gives no amount, as on Desktop: its
+      // sign and direction are not guessed.
       expect(rows.map((row) => row.amountCents).toList(), [
         125000,
         12800,
         1200,
         5000000,
-        1200,
-        500,
-        125000,
+        null,
+        null,
+        null,
         500,
       ]);
     },
@@ -310,4 +313,89 @@ void main() {
     expect(_currencies(rows), ['USD', 'USD']);
     expect(rows.first.amountCents, 500);
   });
+
+  // A money cell of the transaction (amount, money in, money out) holds the
+  // amount, its sign and currency notation. Anything else in it is notation
+  // not recognized here: the row's currency is left for the user to state,
+  // never taken from the import (owner decision 2026-12-22, as on Desktop).
+  test(
+    'unrecognized notation in a money cell is never the import currency',
+    () {
+      final rows = _amounts([
+        '-250,00 лв',
+        '-12.00 ៛',
+        '-1.234,00 ₾',
+      ], defaultCurrency: 'EUR');
+      expect(_currencies(rows), ['ЛВ', '៛', '₾']);
+      expect(_valid(rows), [false, false, false]);
+      expect(
+        rows.map((row) => row.errors.contains('invalid_currency')),
+        everyElement(isTrue),
+      );
+      // Money in / money out columns are read the same way.
+      final split = _parse(
+        const ['Date', 'Description', 'Debit', 'Credit'],
+        [
+          ['2026-12-16', 'Synthetic shop', '250,00 лв', ''],
+          ['2026-12-16', 'Synthetic shop', '', '1 250,00 лв'],
+        ],
+        defaultCurrency: 'EUR',
+      );
+      expect(_currencies(split), ['ЛВ', 'ЛВ']);
+      expect(_valid(split), [false, false]);
+    },
+  );
+
+  test('notation in the balance or another column does not flag the row', () {
+    final rows = _parse(
+      const ['Date', 'Description', 'Amount', 'Balance'],
+      [
+        ['2026-12-16', 'Synthetic shop лв', '-12.00', '1.234,56 лв'],
+        ['2026-12-16', 'Synthetic shop', '-12.00', '1,234.56 CR'],
+      ],
+      defaultCurrency: 'EUR',
+    );
+    expect(_currencies(rows), ['EUR', 'EUR']);
+    expect(_valid(rows), [true, true]);
+  });
+
+  // Exports from right-to-left locales and spreadsheets add invisible format
+  // characters (direction marks, zero-width characters, a byte order mark)
+  // and write the minus as a hyphen (U+2010, U+2011).
+  test(
+    'invisible format characters and hyphens in an amount are not notation',
+    () {
+      const values = [
+        '\u200F-12.00',
+        '\u200E-12.00',
+        '-12.00\u200F',
+        '\u2067-12.00\u2069',
+        '\u200B-12.00',
+        '\uFEFF-12.00',
+        '\u061C-12.00',
+        '\u201012.00',
+        '\u201112.00',
+      ];
+      final rows = _amounts(values, defaultCurrency: 'EUR');
+      expect(_currencies(rows), [for (final _ in values) 'EUR']);
+      expect(rows.map((row) => row.amountCents), everyElement(1200));
+      expect(rows.map((row) => row.type), everyElement('expense'));
+      expect(_valid(rows), everyElement(isTrue));
+      // In Arabic-Indic digits, as the plain form parses.
+      final arabic = _amounts(['\u200F-٢٥٠٫٠٠'], defaultCurrency: 'EGP').single;
+      expect(arabic.currency, 'EGP');
+      expect(arabic.amountCents, 25000);
+      expect(arabic.isValid, isTrue);
+      // A notation beside them is still reviewed, without the invisible mark.
+      expect(
+        _currencies(
+          _amounts([
+            '\u200F-250,00 лв',
+            '\u200F-12.00 XYZ',
+          ], defaultCurrency: 'EUR'),
+        ),
+        ['ЛВ', 'XYZ'],
+      );
+    },
+  );
 }

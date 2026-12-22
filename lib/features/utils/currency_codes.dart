@@ -96,11 +96,12 @@ final List<String> _searchableCurrencyAliases =
       ..sort((a, b) => b.length.compareTo(a.length));
 
 // Display symbols that several supported currencies use (for example "Rs"
-// for LKR and MUR): such a symbol alone names no single currency.
+// for LKR and MUR, and "₨" for PKR): such a symbol alone names no single
+// currency.
 final Set<String> _sharedCurrencySymbols = () {
   final counts = <String, int>{};
   for (final symbol in currencyOptions.values) {
-    final normalized = _normalizeCurrencyToken(symbol);
+    final normalized = _currencyReadingText(symbol);
     counts[normalized] = (counts[normalized] ?? 0) + 1;
   }
   return {
@@ -124,9 +125,10 @@ final Set<String> _ambiguousCurrencyMarkers = {
   ..._markerWrittenForms.keys,
 };
 
-// For reading statements only, never for display: currency words and
-// prefixes that name one currency, and markers several currencies are
-// written with beyond their display symbols.
+// For reading statements only, never for display: currency words,
+// abbreviations and prefixes that name one currency, and markers several
+// currencies are written with beyond their display symbols. Mirrors Desktop
+// (import-api.ts).
 const Map<String, String> _statementCurrencyWords = {
   '원': 'KRW',
   '円': 'JPY',
@@ -138,21 +140,220 @@ const Map<String, String> _statementCurrencyWords = {
   'US \$': 'USD',
   'U.S. \$': 'USD',
   'U.S.\$': 'USD',
+  'TL': 'TRY',
+  'ГРН': 'UAH',
+  'Đ': 'VND',
+  'VNĐ': 'VND',
+  'ج.م': 'EGP',
+  'บาท': 'THB',
+  'ש"ח': 'ILS',
+  'ש״ח': 'ILS',
+  'שח': 'ILS',
+  '\$US': 'USD',
+  '\$ US': 'USD',
+  '\$CA': 'CAD',
+  '\$ CA': 'CAD',
+  'ԴՐ': 'AMD',
+  'ԴՐԱՄ': 'AMD',
 };
 final List<String> _statementWordsLongestFirst =
     _statementCurrencyWords.keys.toList()
       ..sort((a, b) => b.length.compareTo(a.length));
+// "Fr" (also "₣") is written for the Swiss franc and the CFA francs, as the
+// server reads it (shared/currency-normalize.ts). Beyond the server: "lei" for
+// the Romanian and Moldovan lei, "रु" for the Nepalese and Indian rupees, the
+// CFA notations for both CFA francs, and "р." for the Russian ruble and the
+// Belarusian ruble, which is not supported here.
 const Map<String, Set<String>> _markerWrittenForms = {
   '元': {'CNY', 'TWD', 'HKD'},
   'RS': {'INR', 'PKR', 'LKR', 'NPR', 'MUR'},
   'DHS': {'AED', 'MAD'},
+  'FR': {'CHF', 'XOF', 'XAF'},
+  'LEI': {'RON', 'MDL'},
+  'रु': {'NPR', 'INR'},
+  'Р': {'RUB'},
+  'CFA': {'XOF', 'XAF'},
+  'FCFA': {'XOF', 'XAF'},
+  'F CFA': {'XOF', 'XAF'},
 };
 final List<String> _ambiguousMarkersLongestFirst =
     _ambiguousCurrencyMarkers.toList()
       ..sort((a, b) => b.length.compareTo(a.length));
 
 final RegExp _currencyCodeShape = RegExp(r'(?<![A-Z])([A-Z]{3})(?![A-Z])');
+
+// Unicode compatibility forms of currency signs, as Unicode NFKC reads them
+// (Dart has no Unicode normalization): statements are read as the server and
+// Desktop read them.
+final Map<int, String> _currencySignCompatibilityForms = {
+  0x20A8: 'Rs', // RUPEE SIGN
+  0xFDFC: 'ریال', // RIAL SIGN
+  0xFE69: r'$', // SMALL DOLLAR SIGN
+  0xFFE0: '¢', // FULLWIDTH CENT SIGN
+  0xFFE1: '£', // FULLWIDTH POUND SIGN
+  0xFFE5: '¥', // FULLWIDTH YEN SIGN
+  0xFFE6: '₩', // FULLWIDTH WON SIGN
+  for (final MapEntry(key: letter, value: forms)
+      in _arabicPresentationForms.entries)
+    for (final form in forms.runes) form: letter,
+};
+
+// The Arabic letters of the notations above in their presentation forms, as
+// some exports write them.
+const Map<String, String> _arabicPresentationForms = {
+  'أ': '\uFE83\uFE84',
+  'إ': '\uFE87\uFE88',
+  'ا': '\uFE8D\uFE8E',
+  'ج': '\uFE9D\uFE9E\uFE9F\uFEA0',
+  'د': '\uFEA9\uFEAA',
+  'ر': '\uFEAD\uFEAE',
+  'س': '\uFEB1\uFEB2\uFEB3\uFEB4',
+  'ع': '\uFEC9\uFECA\uFECB\uFECC',
+  'ل': '\uFEDD\uFEDE\uFEDF\uFEE0',
+  'م': '\uFEE1\uFEE2\uFEE3\uFEE4',
+  'ی': '\uFBFC\uFBFD\uFBFE\uFBFF',
+};
+
+// The notations' letters written as a letter and a combining mark.
+const Map<String, String> _composedNotationLetters = {
+  'C\u030C': 'Č',
+  '\u0627\u0655': 'إ',
+  '\u0627\u0654': 'أ',
+};
+
+/// [text] as currencies are read in statements: compatibility forms as their
+/// usual form ("￥" is "¥", "₨" is "Rs", full-width letters as letters), upper
+/// case, the franc sign as "FR".
+String _currencyReadingText(String text) {
+  final buffer = StringBuffer();
+  for (final rune in text.runes) {
+    final compatible = _currencySignCompatibilityForms[rune];
+    if (compatible != null) {
+      buffer.write(compatible);
+    } else if (rune >= 0xFF01 && rune <= 0xFF5E) {
+      buffer.writeCharCode(rune - 0xFEE0);
+    } else if (rune == 0x20A3) {
+      buffer.write('FR');
+    } else {
+      buffer.writeCharCode(rune);
+    }
+  }
+  var reading = buffer.toString().trim().toUpperCase();
+  for (final MapEntry(key: written, value: letter)
+      in _composedNotationLetters.entries) {
+    reading = reading.replaceAll(written, letter);
+  }
+  return reading;
+}
+
+// The words of [text], split at spacing.
+List<String> _notationWords(String text) {
+  final words = <String>[];
+  final word = StringBuffer();
+  for (final rune in text.runes) {
+    final char = String.fromCharCode(rune);
+    if (char.trim().isNotEmpty) {
+      word.write(char);
+    } else if (word.isNotEmpty) {
+      words.add(word.toString());
+      word.clear();
+    }
+  }
+  if (word.isNotEmpty) words.add(word.toString());
+  return words;
+}
+
+/// [text] as a currency notation is looked up: read as currencies are,
+/// without dots and with single spaces ("S/." is "S/", "U.S. \$" is "US \$").
+String importNotationKey(String text) =>
+    _notationWords(_currencyReadingText(text).replaceAll('.', '')).join(' ');
+
+final Set<String> _ambiguousNotations = {
+  for (final marker in _ambiguousCurrencyMarkers) importNotationKey(marker),
+};
+
+// Notations that name one supported currency: its code, its display symbol
+// when no other currency has it, the other notations statements write for it
+// and its words in other scripts. Mirrors Desktop (import-api.ts).
+final Map<String, String> _notationCurrencies = () {
+  final symbolCounts = <String, int>{};
+  for (final symbol in currencyOptions.values) {
+    final key = importNotationKey(symbol);
+    symbolCounts[key] = (symbolCounts[key] ?? 0) + 1;
+  }
+  final byKey = <String, String>{};
+  void add(String notation, String? code) {
+    final key = importNotationKey(notation);
+    if (key.isEmpty ||
+        code == null ||
+        !isSupportedCurrencyCode(code) ||
+        _ambiguousNotations.contains(key) ||
+        byKey.containsKey(key)) {
+      return;
+    }
+    byKey[key] = code;
+  }
+
+  for (final code in currencyOptions.keys) {
+    add(code, code);
+  }
+  for (final entry in currencyOptions.entries) {
+    if (symbolCounts[importNotationKey(entry.value)] == 1) {
+      add(entry.value, entry.key);
+    }
+  }
+  for (final entry in _currencyAliases.entries) {
+    add(entry.key, entry.value);
+  }
+  for (final entry in _statementCurrencyWords.entries) {
+    add(entry.key, entry.value);
+  }
+  return byKey;
+}();
+
+typedef ImportNotation = ({String? code, String? marker});
+
+ImportNotation? _lookupNotation(String key) {
+  if (_ambiguousNotations.contains(key)) return (code: null, marker: key);
+  final code = _notationCurrencies[key];
+  return code == null ? null : (code: code, marker: null);
+}
+
 final RegExp _currencySign = RegExp(r'\p{Sc}', unicode: true);
+
+/// Whether [char] is a currency sign ("\$", "€") of any currency.
+bool isCurrencySign(String char) => _currencySign.hasMatch(char);
+
+/// What each word of the notation [key] (see [importNotationKey]) names: a
+/// supported currency (code), an ambiguous marker, or null when it is not read
+/// here. A code written against a sign ("CAD\$", "€EUR") is read as the two
+/// notations it is. Mirrors Desktop (import-api.ts).
+List<ImportNotation?> readImportNotationKey(String key) {
+  final whole = _lookupNotation(key);
+  if (whole != null) return [whole];
+  final found = <ImportNotation?>[];
+  for (final word in key.split(' ')) {
+    final known = _lookupNotation(word);
+    if (known != null) {
+      found.add(known);
+      continue;
+    }
+    final runs = <String>[];
+    bool? wasSign;
+    for (final rune in word.runes) {
+      final char = String.fromCharCode(rune);
+      final isSign = isCurrencySign(char);
+      if (isSign == wasSign) {
+        runs.last += char;
+      } else {
+        runs.add(char);
+      }
+      wasSign = isSign;
+    }
+    found.addAll(runs.map(_lookupNotation));
+  }
+  return found;
+}
 
 /// Whether [code] is written with the ambiguous [marker]: its symbol is the
 /// marker, an alias names it by the marker, or the marker is "$" and its
@@ -163,14 +364,14 @@ bool isCurrencyWrittenWith(String? code, String marker) {
   if (symbol == null) return false;
   if (marker == _dollarSign) return symbol.contains(_dollarSign);
   return (_markerWrittenForms[marker]?.contains(canonical) ?? false) ||
-      _normalizeCurrencyToken(symbol) == marker ||
+      _currencyReadingText(symbol) == marker ||
       _currencyAliases[marker] == canonical;
 }
 
 /// The ambiguous marker [text] writes when it names no single currency.
 String? ambiguousCurrencyMarker(String? text) {
   if (text == null) return null;
-  final raw = _normalizeCurrencyToken(text);
+  final raw = _currencyReadingText(text);
   if (raw.isEmpty || extractCanonicalCurrencyCode(raw) != null) return null;
   for (final marker in _ambiguousMarkersLongestFirst) {
     if (marker == _dollarSign
@@ -180,17 +381,6 @@ String? ambiguousCurrencyMarker(String? text) {
     }
   }
   return null;
-}
-
-/// Whether [text] states a currency at all: a supported or ambiguous one, a
-/// currency sign, or a code-shaped token that may name no supported currency.
-bool containsCurrencyMarker(String? text) {
-  if (text == null) return false;
-  final raw = _normalizeCurrencyToken(text);
-  return extractCanonicalCurrencyCode(raw) != null ||
-      ambiguousCurrencyMarker(raw) != null ||
-      _currencySign.hasMatch(raw) ||
-      _currencyCodeShape.hasMatch(raw);
 }
 
 // A "$" right after a letter belongs to a prefix ("US$", or an unknown one),
@@ -309,7 +499,7 @@ String? canonicalizeCurrencyCode(String? code) {
 
 String? extractCanonicalCurrencyCode(String? text) {
   if (text == null) return null;
-  final raw = _normalizeCurrencyToken(text);
+  final raw = _currencyReadingText(text);
   if (raw.isEmpty) return null;
 
   final exact = _ambiguousCurrencyMarkers.contains(raw)

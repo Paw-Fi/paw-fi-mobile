@@ -551,8 +551,13 @@ bool _looksLikeAmount(String value) {
 /// Does this value name a currency: a supported one or an ambiguous marker
 /// ("$", "Rs")? Other three-letter words ("POS", "DEB") do not.
 bool _looksLikeCurrency(String value) =>
-    extractCanonicalCurrencyCode(value) != null ||
-    ambiguousCurrencyMarker(value) != null;
+    !_countryCodeNotations.contains(value.trim().toUpperCase()) &&
+    (extractCanonicalCurrencyCode(value) != null ||
+        ambiguousCurrencyMarker(value) != null);
+
+// Currency notations that are also ISO country codes: alone they do not show
+// that a column holds currencies.
+const Set<String> _countryCodeNotations = {'FR', 'TL'};
 
 /// Quick heuristic: does this string look like a transaction type/direction?
 bool _looksLikeType(String value) {

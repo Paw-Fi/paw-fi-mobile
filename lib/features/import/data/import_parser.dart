@@ -47,9 +47,19 @@ String normalizeImportHeaderToken(String value) {
   );
 }
 
+// Invisible characters exports add around numbers: Unicode format characters
+// (direction marks, zero-width characters, the byte order mark) and control
+// characters other than spacing.
+final RegExp _formatCharacter = RegExp(r'\p{Cf}', unicode: true);
+final RegExp _controlCharacter = RegExp(r'\p{Cc}', unicode: true);
+bool _isInvisibleFormatCharacter(String char) =>
+    _formatCharacter.hasMatch(char) ||
+    (_controlCharacter.hasMatch(char) && char.trim().isNotEmpty);
+
 String _normalizeImportNumberGlyphs(String value) {
   final buffer = StringBuffer();
   for (final rune in value.runes) {
+    if (_isInvisibleFormatCharacter(String.fromCharCode(rune))) continue;
     final digit = _unicodeDecimalDigitValue(rune);
     if (digit != null) {
       buffer.write(digit);
@@ -63,6 +73,8 @@ String _normalizeImportNumberGlyphs(String value) {
 
     switch (rune) {
       case 0x2212: // minus sign
+      case 0x2010: // hyphen
+      case 0x2011: // non-breaking hyphen
       case 0x2012: // figure dash
       case 0x2013: // en dash
       case 0x2014: // em dash
@@ -579,26 +591,52 @@ ImportParsedRow parseRow(
   // user's choice for this import, only when that currency is written with
   // it. Anything else stays as stated, so the row is reviewed instead of
   // saved in another currency.
+  final amountCell = _splitMoneyCell(amountValue);
+  final debitCell = _splitMoneyCell(debitValue);
+  final creditCell = _splitMoneyCell(creditValue);
+  // Only the cells that give the amount state its currency: another column can
+  // be mapped beside them ("Payment method" as money in).
+  final amountCells =
+      !mapping.hasSplitDebitCredit && (amountValue?.isNotEmpty ?? false)
+      ? [amountCell]
+      : [debitCell, creditCell];
+  final money = _readNotation(amountCells);
+  final isUnread = money.review != null || amountCells.any((c) => c.mixed);
   final statedText = _currencyText(currencyValue);
-  var normalizedCurrency = _normalizeCurrencyCode(currencyValue);
+  String? normalizedCurrency;
   String? unrecognizedCurrency;
   String? currencyMarker;
-  if (normalizedCurrency == null && statedText != null) {
-    currencyMarker = ambiguousCurrencyMarker(statedText);
-    if (currencyMarker == null) {
-      unrecognizedCurrency = _unrecognizedCurrencyText(currencyValue);
+  if (money.review != null) {
+    // Text in the transaction's own money cell that is not read here is
+    // reviewed, whatever else the row states (owner decision 2026-12-22).
+    unrecognizedCurrency = money.review;
+  } else if (statedText != null) {
+    normalizedCurrency = _normalizeCurrencyCode(currencyValue);
+    if (normalizedCurrency == null) {
+      // Abbreviations read without their dots ("Bs", "Дин").
+      final read = readImportNotationKey(importNotationKey(statedText));
+      if (read.length == 1) normalizedCurrency = read.single?.code;
     }
-  } else if (normalizedCurrency == null) {
-    final amountTexts = [amountValue, debitValue, creditValue, balanceValue];
-    normalizedCurrency = _inferCurrencyCodeFromCandidates(amountTexts);
-    for (final text in amountTexts) {
-      if (normalizedCurrency != null || text == null) break;
-      currencyMarker = ambiguousCurrencyMarker(text);
-      if (currencyMarker != null) break;
-      if (containsCurrencyMarker(text)) {
-        unrecognizedCurrency = _currencyMarkerText(text);
-        break;
+    if (normalizedCurrency == null) {
+      currencyMarker = ambiguousCurrencyMarker(statedText);
+      if (currencyMarker == null) {
+        unrecognizedCurrency = _unrecognizedCurrencyText(currencyValue);
       }
+    }
+  } else if (money.code != null) {
+    normalizedCurrency = money.code;
+  } else {
+    // Another cell (the balance) only adds a currency it names alone; it
+    // never overrides the money cells, and its markers and other text are not
+    // read.
+    final other = _readNotation([_splitMoneyCell(balanceValue)]).code;
+    final marker = money.marker;
+    if (marker == null) {
+      normalizedCurrency = other;
+    } else if (other != null && isCurrencyWrittenWith(other, marker)) {
+      normalizedCurrency = other;
+    } else {
+      currencyMarker = marker;
     }
   }
   if (currencyMarker != null) {
@@ -610,19 +648,26 @@ ImportParsedRow parseRow(
 
   // Amount resolution: support both single-column and split debit/credit.
   int? parsedAmount;
-  if (mapping.hasSplitDebitCredit) {
+  if (isUnread) {
+    // A money cell with text not read here gives no amount: its sign and
+    // direction are not guessed ("12.00 DR").
+    parsedAmount = null;
+  } else if (mapping.hasSplitDebitCredit) {
     parsedAmount = _resolveDebitCreditAmount(
-      debitValue,
-      creditValue,
+      debitCell.amount,
+      creditCell.amount,
       currency: amountCurrency,
     );
   } else if (amountValue != null && amountValue.isNotEmpty) {
-    parsedAmount = parseAmountCents(amountValue, currency: amountCurrency);
+    parsedAmount = parseAmountCents(
+      amountCell.amount,
+      currency: amountCurrency,
+    );
   } else if ((debitValue?.isNotEmpty ?? false) ||
       (creditValue?.isNotEmpty ?? false)) {
     parsedAmount = _resolveSingleDirectionalAmount(
-      debit: debitValue,
-      credit: creditValue,
+      debit: debitCell.amount,
+      credit: creditCell.amount,
       currency: amountCurrency,
     );
   } else {
@@ -636,12 +681,14 @@ ImportParsedRow parseRow(
   final finalDescription = _normalizeUserFacingImportNote(descriptionValue) ??
       _normalizeUserFacingImportNote(referenceValue);
   final finalMerchant = _normalizeUserFacingImportNote(merchantValue);
+  final normalizedType = isUnread
+      ? resolveImportTypeValue(typeValue) ?? 'unknown'
+      : _resolveType(typeValue, parsedAmount);
   final normalizedCategory = _resolveCategory(
     rawCategory: categoryValue,
     fallbackDescription: finalMerchant ?? finalDescription,
-    resolvedType: _resolveType(typeValue, parsedAmount),
+    resolvedType: normalizedType,
   );
-  final normalizedType = _resolveType(typeValue, parsedAmount);
   if (!isBatchSaveCategorySafe(normalizedCategory)) {
     errors.add('invalid_category');
   }
@@ -703,24 +750,141 @@ String? importCurrencyForMarker(String currencyMarker, String? chosenCurrency) {
       : null;
 }
 
-// The currency part of an amount text: what is left without its digits,
-// separators, signs and spaces ("XYZ" of "-12.00 XYZ").
-String _currencyMarkerText(String amountText) {
-  const numeric = '0123456789.,\'’()+-−';
-  final buffer = StringBuffer();
-  for (final rune in amountText.trim().runes) {
-    final char = String.fromCharCode(rune);
-    if (!numeric.contains(char) && char.trim().isNotEmpty) buffer.write(char);
+/// Whether the separator ending [before] starts the number ("\$.99") rather
+/// than ending an abbreviation ("Rs.12"): what precedes it is no letter, or is
+/// an ISO code, which is not written with a dot. Mirrors Desktop.
+bool _startsWithSeparator(List<String> before) {
+  if (before.isEmpty || (before.last != '.' && before.last != ',')) {
+    return false;
   }
-  return buffer.toString().toUpperCase();
+  if (before.length == 1) return true;
+  final previous = before[before.length - 2];
+  return previous.trim().isEmpty ||
+      "+-(),.'’".contains(previous) ||
+      isCurrencySign(importNotationKey(previous)) ||
+      isSupportedCurrencyCode(
+        importNotationKey(
+          before.where((glyph) => !'+-(),'.contains(glyph)).join(),
+        ),
+      );
 }
 
-String? _inferCurrencyCodeFromCandidates(Iterable<String?> candidates) {
-  for (final candidate in candidates) {
-    final normalized = _normalizeCurrencyCode(candidate);
-    if (normalized != null) return normalized;
+typedef _MoneyCell = ({String amount, List<String> notation, bool mixed});
+
+/// A money cell's amount (its number and signs, as written) and its currency
+/// notation (the text before, inside and after the number, without signs and
+/// number separators). Text inside the number ("12.00 USD 11.08") makes the
+/// cell mixed: it is not one amount. Mirrors Desktop (import-api.ts).
+_MoneyCell _splitMoneyCell(String? value) {
+  // Each visible character as written, with the glyph it is read as.
+  var cell = [
+    for (final rune in (value ?? '').trim().runes)
+      (
+        written: String.fromCharCode(rune),
+        glyph: _normalizeImportNumberGlyphs(String.fromCharCode(rune)),
+      ),
+  ].where((char) => char.glyph.isNotEmpty).toList();
+  // Spreadsheets write a number as text with ="…": the quoting is formatting.
+  final text = cell.map((char) => char.glyph).join().trim();
+  if (text.length > 2 && text.startsWith('="') && text.endsWith('"')) {
+    cell = cell.sublist(
+      cell.indexWhere((char) => char.glyph == '"') + 1,
+      cell.lastIndexWhere((char) => char.glyph == '"'),
+    );
   }
-  return null;
+  final glyphs = [for (final char in cell) char.glyph];
+  String notation(Iterable<String> part) =>
+      part.where((glyph) => !"+-(),'’".contains(glyph)).join().trim();
+  final first = glyphs.indexWhere(_isAsciiDigits);
+  if (first < 0) {
+    return (
+      amount: cell.map((char) => char.written).join(),
+      notation: [notation(glyphs)],
+      mixed: false,
+    );
+  }
+  final end = glyphs.lastIndexWhere(_isAsciiDigits) + 1;
+  final before = glyphs.sublist(0, first);
+  final after = glyphs.sublist(end);
+  // What a number is not written with between its first and last digit.
+  final insideText = glyphs
+      .sublist(first, end)
+      .where(
+        (glyph) =>
+            !_isAsciiDigits(glyph) &&
+            !".,'’".contains(glyph) &&
+            glyph.trim().isNotEmpty,
+      );
+  bool isSign(String glyph) => glyph == '+' || glyph == '-';
+  // ".50" is 0.50; a separator before anything but one or two digits is not
+  // read as an amount.
+  final fraction = _startsWithSeparator(before);
+  final mixed =
+      insideText.isNotEmpty ||
+      (fraction &&
+          !(end - first <= 2 &&
+              glyphs.sublist(first, end).every(_isAsciiDigits)));
+  final amount = [
+    ...before.where(isSign),
+    if (fraction) ...['0', before.last],
+    for (final char in cell.sublist(first, end)) char.written,
+    ...after.where(isSign),
+  ].join();
+  // Parentheses around the number make it negative; around notation only
+  // ("12.00 (USD)") they mean nothing. An unclosed one is not read.
+  int count(String glyph) =>
+      [...before, ...after].where((other) => other == glyph).length;
+  final isClosed = count('(') == count(')');
+  final wrapped = before.contains('(') && after.contains(')');
+  return (
+    amount: mixed || !isClosed
+        ? ''
+        : wrapped
+        ? '($amount)'
+        : amount,
+    notation: [notation(before), notation(insideText), notation(after)],
+    mixed: mixed,
+  );
+}
+
+typedef _Notation = ({String? code, String? marker, String? review});
+
+/// What money cells' notation says: no currency, one currency ([code]), an
+/// ambiguous [marker], or text not read here, kept as the row's currency for
+/// [review] (owner decision 2026-12-22): a currency beside such text
+/// ("12.00 EUR DR") is reviewed too. A marker beside a currency must be written
+/// with it. Mirrors Desktop (import-api.ts).
+_Notation _readNotation(Iterable<_MoneyCell> cells) {
+  final keys = [
+    for (final cell in cells)
+      for (final part in cell.notation)
+        if (importNotationKey(part).isNotEmpty) importNotationKey(part),
+  ];
+  final text = keys.join(' ');
+  if (text.isEmpty) return (code: null, marker: null, review: null);
+  final codes = <String>{};
+  final markers = <String>{};
+  var unread = cells.any((cell) => cell.mixed);
+  for (final found in keys.expand(readImportNotationKey)) {
+    if (found == null) {
+      unread = true;
+    } else if (found.code != null) {
+      codes.add(found.code!);
+    } else {
+      markers.add(found.marker!);
+    }
+  }
+  final review = (code: null, marker: null, review: text);
+  if (unread || codes.length > 1) return review;
+  if (codes.length == 1) {
+    final code = codes.single;
+    return markers.every((marker) => isCurrencyWrittenWith(code, marker))
+        ? (code: code, marker: null, review: null)
+        : review;
+  }
+  return markers.length == 1
+      ? (code: null, marker: markers.single, review: null)
+      : review;
 }
 
 /// Resolves a net amount from separate debit and credit columns.

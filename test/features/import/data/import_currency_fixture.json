@@ -1,0 +1,1428 @@
+{
+  "about": "Shared import currency fixture: the same file is moneko-desktop/src/features/import/api/import-currency-fixture.json and moneko-mobile/test/features/import/data/import_currency_fixture.json. Both apps must read every row the same way; change both copies together.",
+  "cases": [
+    {
+      "note": "franc sign takes a franc import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-₣12.00"],
+      "importCurrency": "CHF",
+      "expect": {
+        "currency": "CHF",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Fr. takes a CFA franc import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 Fr."],
+      "importCurrency": "XOF",
+      "expect": {
+        "currency": "XOF",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Fr takes the Central African CFA franc",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-Fr 12.00"],
+      "importCurrency": "XAF",
+      "expect": {
+        "currency": "XAF",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Fr is never another currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 Fr"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "FR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "full-width yen takes a yen import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-￥1,200"],
+      "importCurrency": "JPY",
+      "expect": {
+        "currency": "JPY",
+        "amountCents": 120000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "full-width yen takes a yuan import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-￥12.00"],
+      "importCurrency": "CNY",
+      "expect": {
+        "currency": "CNY",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "full-width yen is never another currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-￥12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "¥",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "full-width won names the won",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-￦1,200"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "KRW",
+        "amountCents": 120000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Armenian dram abbreviation",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 ԴՐ"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "AMD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "DH names the Moroccan dirham",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-DH 12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "MAD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "руб names the ruble",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 руб"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "RUB",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "rupee sign takes an Indian rupee import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-₨ 12.00"],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "INR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "rupee sign takes a Sri Lankan rupee import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-₨ 12.00"],
+      "importCurrency": "LKR",
+      "expect": {
+        "currency": "LKR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "rupee sign takes a Nepalese rupee import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-₨ 12.00"],
+      "importCurrency": "NPR",
+      "expect": {
+        "currency": "NPR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "rupee sign takes a Pakistani rupee import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 ₨"],
+      "importCurrency": "PKR",
+      "expect": {
+        "currency": "PKR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "rupee sign is never the Pakistani rupee by itself",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-₨ 12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "RS",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "balance $1.00 does not flag the row",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "$1.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "balance ¥1,000 does not flag the row",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "¥1,000"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "balance kr 1.234,00 does not flag the row",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "kr 1.234,00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "balance 1.234,56 XYZ does not flag the row",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "1.234,56 XYZ"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "balance 1.234,56 DR does not flag the row",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "1.234,56 DR"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "balance ₨ 1,000 does not flag the row",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "₨ 1,000"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "balance 1.000 лв does not flag the row",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "1.000 лв"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "balance Fr. 1'234.50 does not flag the row",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "Fr. 1'234.50"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a balance with only a marker and no amount",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "", "$1.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a balance naming one currency gives the row's currency",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "1.00 USD"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a balance currency written with the amount's marker resolves it",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-$12.00", "1.00 USD"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a balance currency not written with the amount's marker is ignored",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-$12.00", "1.00 EUR"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "$",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "dollar with DR",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "$12.00 DR"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "$ DR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "code with DR",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00 EUR DR"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR DR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "rupee with Dr",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "₹ 1,234.00 Dr"],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "₹ DR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "DR alone",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1,250.00 DR"],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "DR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "CR alone",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00 CR"],
+      "importCurrency": "AUD",
+      "expect": {
+        "currency": "CR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "Dr in a debit cell",
+      "headers": ["Date", "Description", "Debit", "Credit"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00 Dr", ""],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "DR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "a currency in the amount and another beside it",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-$12.00 CAD"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "CAD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "two currencies in one amount",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-€12.00 CAD"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "€ CAD",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "unread amount text is not overridden by the balance",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 лв", "1.00 USD"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "ЛВ",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "unread debit text beside a credit currency",
+      "headers": ["Date", "Description", "Debit", "Credit"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00 лв", "€1.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "ЛВ €",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "unread amount text with a currency column",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 DR", "EUR"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "DR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "unread amount text with another currency column",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 лв", "EUR"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "ЛВ",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "unread amount text with an empty currency column",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 лв", ""],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "ЛВ",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "TL names the Turkish lira",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 TL"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "TRY",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "грн names the hryvnia",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 грн"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "UAH",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "đ names the dong",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12000 đ"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "VND",
+        "amountCents": 1200000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "₫ names the dong",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12000₫"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "VND",
+        "amountCents": 1200000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "VNĐ names the dong",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12000 VNĐ"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "VND",
+        "amountCents": 1200000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "lei takes a Romanian leu import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 lei"],
+      "importCurrency": "RON",
+      "expect": {
+        "currency": "RON",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "lei takes a Moldovan leu import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 lei"],
+      "importCurrency": "MDL",
+      "expect": {
+        "currency": "MDL",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "lei is never another currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 lei"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "LEI",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "ج.م names the Egyptian pound",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 ج.م"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EGP",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "ج.م. with Arabic-Indic digits",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-١٢٫٠٠ ج.م."],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EGP",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "บาท names the baht",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 บาท"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "THB",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "р. takes a ruble import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 р."],
+      "importCurrency": "RUB",
+      "expect": {
+        "currency": "RUB",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "р. is never another currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 р."],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "Р",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "रु takes a Nepalese rupee import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-रु 12.00"],
+      "importCurrency": "NPR",
+      "expect": {
+        "currency": "NPR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "रु takes an Indian rupee import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-रु 12.00"],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "INR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "रु is never another currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-रु 12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "रु",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "FCFA takes a West African CFA franc import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12000 FCFA"],
+      "importCurrency": "XOF",
+      "expect": {
+        "currency": "XOF",
+        "amountCents": 1200000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "F CFA takes a Central African CFA franc import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12000 F CFA"],
+      "importCurrency": "XAF",
+      "expect": {
+        "currency": "XAF",
+        "amountCents": 1200000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "CFA is never another currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12000 CFA"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "CFA",
+        "amountCents": 1200000,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "spreadsheet text quoting is formatting",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "=\"12.00\""],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "income",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an asterisk is reviewed",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00 *"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "*",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "a percent sign is reviewed",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00 %"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "%",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "SFr. is not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "SFr. 12.50"],
+      "importCurrency": "CHF",
+      "expect": {
+        "currency": "SFR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "S/. names the sol",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-S/. 12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "PEN",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "parentheses beside a sign are a negative amount",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "$ (12.00)"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "invisible direction mark before the amount",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "\u200f-12.00 ₪"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "ILS",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Arabic-Indic digits with the riyal sign",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-١٢٫٠٠ ر.س"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "SAR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "plain amount takes the import currency",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "income",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an unsupported code is reviewed",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 BGN"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "BGN",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "a dash is no amount",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column EUR with USD",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "EUR"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column € with USD",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "€"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column $ with USD",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "$"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column $ with EUR",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "$"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "$",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "currency column ₨ with INR",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "₨"],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "INR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column Fr. with CHF",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "Fr."],
+      "importCurrency": "CHF",
+      "expect": {
+        "currency": "CHF",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column lei with RON",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "lei"],
+      "importCurrency": "RON",
+      "expect": {
+        "currency": "RON",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column XYZ with EUR",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "XYZ"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "XYZ",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "two amounts in two currencies are reviewed",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 USD 11.08 EUR"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "a currency between two numbers keeps it, with no amount",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1 USD 200"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a second amount in parentheses keeps the currency, with no amount",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 USD (11.08)"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "unread text between two numbers is reviewed",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 DR 1"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "DR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "two numbers without notation are no amount",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00-5.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a balance with two amounts gives no currency",
+      "headers": ["Date", "Description", "Amount", "Balance"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "1.00 USD 2.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "dollar sign before the country",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 $ US"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Canadian dollar sign before the country",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 $CA"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "CAD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a code against its sign",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-CAD$12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "CAD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a sign against its code",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 €EUR"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an unknown prefix against a sign is reviewed",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-ZZ$12.00"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "ZZ$",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "a code in parentheses is notation",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 (USD)"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "shekel abbreviation",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 ש\"ח"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "ILS",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "shekel abbreviation with gershayim",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 ש״ח"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "ILS",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "shekel abbreviation in the currency column",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "ש\"ח"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "ILS",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "spreadsheet quoting after a direction mark",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "\u200f=\"-12.00\""],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Arabic presentation forms",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-\ufea9.\ufe87 12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "AED",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a letter with a combining mark",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 Kc\u030c"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "CZK",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a one-letter symbol in the currency column",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "Q"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "GTQ",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an amount without a leading zero",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-.50"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 50,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an unsigned amount without a leading zero",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", ".50"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 50,
+        "type": "income",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a sign before an amount without a leading zero",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-$.99"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 99,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a code before an amount without a leading zero",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-USD .50"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 50,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a code against an amount without a leading zero",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-USD.50"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 50,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "Arabic-Indic amount without a leading zero",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-٫٥٠"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 50,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an abbreviation's dot is not a decimal separator",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-Rs.50"],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "INR",
+        "amountCents": 5000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a Devanagari abbreviation's dot is not a decimal separator",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-रु.50"],
+      "importCurrency": "NPR",
+      "expect": {
+        "currency": "NPR",
+        "amountCents": 5000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "the sol's dot is not a decimal separator",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-S/.50"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "PEN",
+        "amountCents": 5000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "three digits after a leading separator are not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-.500"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an unclosed parenthesis is not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "(12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a payment method column beside the amount is not read",
+      "headers": ["Date", "Description", "Amount", "Payment Method"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "Card"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a value date beside money out and money in is not read",
+      "headers": [
+        "Date",
+        "Value Date",
+        "Description",
+        "Debit",
+        "Credit",
+        "Currency"
+      ],
+      "row": ["2026-12-16", "2026-12-16", "Synthetic shop", "12.00", "", "EUR"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a type column gives the direction of an unread amount",
+      "headers": ["Date", "Description", "Amount", "Type"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00 DR", "expense"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "DR",
+        "amountCents": null,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "a country column is not a currency",
+      "headers": ["Date", "Description", "Amount", "Country"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "FR"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column Bs without its dot",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "Bs"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "BOB",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column Дин without its dot",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "Дин"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "RSD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column ر.ع without its dot",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "ر.ع"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "OMR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "currency column د.م without its dot",
+      "headers": ["Date", "Description", "Amount", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "د.م"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "MAD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "the rupee sign's dot is not a decimal separator",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-₨.50"],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "INR",
+        "amountCents": 5000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    }
+  ]
+}
