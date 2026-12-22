@@ -3893,8 +3893,14 @@ class _UnifiedTransactionSheetV2State
       return;
     }
 
+    // A new manual entry starts at 0: guide the user to the amount instead of
+    // treating the missing input as an app error to report.
     if (expense.amount <= 0) {
-      AppToast.error(context, context.l10n.pleaseEnterAValidAmountGreaterThan0);
+      AppToast.warning(
+        context,
+        context.l10n.pleaseEnterAValidAmountGreaterThan0,
+      );
+      _handleEditAmount(expense.amount);
       return;
     }
 

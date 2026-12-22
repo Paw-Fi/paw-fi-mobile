@@ -671,6 +671,16 @@ enum WalletTransferUpdateResult {
   keptNewer,
 }
 
+/// Delete refused on this device: the wallet or one of its transactions has a
+/// local change that has not synced yet. Nothing was sent to the server.
+class WalletDeletePendingChangesException implements Exception {
+  const WalletDeletePendingChangesException();
+
+  @override
+  String toString() =>
+      'This wallet still has local changes waiting to sync. Try again after sync completes.';
+}
+
 class WalletActions {
   const WalletActions(this.ref);
 
@@ -1059,9 +1069,7 @@ class WalletActions {
       bankAccountId: existingWallet?.linkedBankAccountId,
     );
     if (hasPendingLocalChanges) {
-      throw Exception(
-        'This wallet still has local changes waiting to sync. Try again after sync completes.',
-      );
+      throw const WalletDeletePendingChangesException();
     }
     final requestBody = {
       'accountId': accountId,

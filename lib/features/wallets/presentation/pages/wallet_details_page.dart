@@ -36,6 +36,7 @@ import 'package:moneko/features/home/presentation/state/state.dart'
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
+import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -46,6 +47,7 @@ import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/shared/widgets/grouped_transactions_list.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/features/wallets/presentation/utils/bank_refresh_refusal.dart';
+import 'package:moneko/features/wallets/presentation/wallet_delete_l10n.dart';
 import 'package:moneko/shared/widgets/moneko_overflow_menu_button.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 
@@ -836,7 +838,12 @@ class WalletDetailsPage extends HookConsumerWidget {
       } catch (error) {
         if (!context.mounted) return;
         Navigator.of(context, rootNavigator: true).pop();
-        AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+        final refusal = walletArchiveRefusalMessage(context.l10n, error);
+        AppToast.error(
+          context,
+          refusal ?? ErrorHandler.getUserFriendlyMessage(error),
+          offerReport: refusal == null,
+        );
       }
     }
 
@@ -868,12 +875,16 @@ class WalletDetailsPage extends HookConsumerWidget {
       } catch (error) {
         if (!context.mounted) return;
         Navigator.of(context, rootNavigator: true).pop();
+        // A final refusal the user can act on is explained, not reported.
+        final refusal = walletDeleteRefusalMessage(context.l10n, error);
         AppToast.error(
           context,
-          ErrorHandler.getUserFriendlyMessage(
-            error,
-            context: BackendErrorContext.deleteWallet,
-          ),
+          refusal ??
+              ErrorHandler.getUserFriendlyMessage(
+                error,
+                context: BackendErrorContext.deleteWallet,
+              ),
+          offerReport: refusal == null,
         );
       }
     }
@@ -948,14 +959,26 @@ class WalletDetailsPage extends HookConsumerWidget {
       );
     }
 
+    // In a Shared Space only the wallet's creator, the Space owner or a Space
+    // admin may archive or delete it; while the role is unknown the server
+    // decides.
+    final canManageWallet =
+        ref.watch(
+          canManageSpaceTransactionProvider((
+            householdId: latestWallet.householdId,
+            transactionUserId: latestWallet.userId,
+          )),
+        ) !=
+        false;
     final walletMenuItems = <AdaptivePopupMenuEntry>[
       AdaptivePopupMenuItem<String>(
         label: context.l10n.edit,
         icon: PlatformInfo.isIOS26OrHigher() ? 'pencil' : Icons.edit,
         value: 'edit',
       ),
-      if (!latestWallet.isArchived &&
-          (latestWallet.isSystem || !latestWallet.isDefault))
+      // Any wallet may be archived, the default included (it stops being the
+      // default; owner decision 2026-12-22).
+      if (!latestWallet.isArchived && canManageWallet)
         AdaptivePopupMenuItem<String>(
           label: context.l10n.archive,
           icon: PlatformInfo.isIOS26OrHigher()
@@ -963,7 +986,7 @@ class WalletDetailsPage extends HookConsumerWidget {
               : Icons.archive_outlined,
           value: 'archive',
         ),
-      if (!latestWallet.isSystem)
+      if (!latestWallet.isSystem && canManageWallet)
         AdaptivePopupMenuItem<String>(
           label: context.l10n.delete,
           icon: PlatformInfo.isIOS26OrHigher()

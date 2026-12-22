@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
+import 'package:moneko/core/utils/money_parser.dart';
+import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
 
 void main() {
@@ -71,6 +74,57 @@ void main() {
           findsOneWidget);
       await tester.tap(find.byIcon(Icons.check));
       expect(confirmed, '-0.5');
+    });
+  }
+
+  // A large zero-decimal amount (e.g. VND) entered with each locale's decimal
+  // key reaches the money parser canonically, and re-editing keeps it.
+  for (final locale in const [
+    Locale('vi'),
+    Locale('de'),
+    Locale('fr'),
+    Locale('hi'),
+    Locale('ar'),
+    Locale('ja'),
+  ]) {
+    testWidgets('large amounts survive entry and re-edit in $locale',
+        (tester) async {
+      final confirmed = <String>[];
+      Future<void> pumpKeypad(String initial) => tester.pumpWidget(MaterialApp(
+            key: ValueKey(initial),
+            locale: locale,
+            supportedLocales: [locale],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(
+              body: CalculatorKeypad(
+                initialValue: initial,
+                onConfirm: confirmed.add,
+              ),
+            ),
+          ));
+      Finder key(String label) => find.descendant(
+            of: find.byType(InkWell),
+            matching: find.text(label),
+          );
+
+      await pumpKeypad('');
+      for (final digit in '123456789'.split('')) {
+        await tester.tap(key(digit));
+      }
+      await tester.tap(key(
+        NumberFormat.decimalPattern(locale.toString()).symbols.DECIMAL_SEP,
+      ));
+      await tester.tap(key('5'));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.check));
+      expect(confirmed.single, '123456789.5');
+      final cents = tryParseMoneyToCents(confirmed.single);
+      expect(cents, 12345678950);
+
+      // Re-opening the amount, as the transaction sheet does, then confirming.
+      await pumpKeypad(formatAmount(centsToAmount(cents!)));
+      await tester.tap(find.byIcon(Icons.check));
+      expect(tryParseMoneyToCents(confirmed.last), 12345678950);
     });
   }
 

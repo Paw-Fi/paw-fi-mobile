@@ -170,6 +170,11 @@ class ErrorHandler {
         message.contains('more than 2 wallets');
   }
 
+  /// The upper-case backend refusal code carried by [error] (an Edge Function
+  /// `code`/`errorCode`, a Postgrest code or a response map), or null.
+  static String? backendErrorCode(Object? error) =>
+      _normalizeBackendError(error).code;
+
   static _NormalizedBackendError _normalizeBackendError(dynamic error) {
     String? code;
     int? status;

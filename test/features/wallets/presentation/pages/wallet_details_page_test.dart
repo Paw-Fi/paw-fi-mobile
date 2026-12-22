@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/auth/domain/app_user.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
@@ -12,6 +13,9 @@ import 'package:moneko/features/home/presentation/state/bank_accounts_provider.d
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
+import 'package:moneko/features/households/domain/entities/household.dart';
+import 'package:moneko/features/households/domain/repositories/household_repository.dart';
+import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
@@ -404,4 +408,189 @@ void main() {
       expect(actions.updates.single, (includeLogoUrl: true, logoUrl: null));
     });
   });
+
+  group('wallet menu', () {
+    // Owner decisions 2026-12-22: wallets are optional, so the default wallet
+    // can be archived and deleted like any other; in a Shared Space only the
+    // wallet's creator, the Space owner or a Space admin may do either.
+    // System wallets keep Archive but never offer Delete.
+    WalletEntity walletWith({
+      required bool isDefault,
+      bool isSystem = false,
+      String userId = 'user-1',
+      String? householdId,
+    }) =>
+        WalletEntity(
+          id: 'wallet-1',
+          userId: userId,
+          householdId: householdId,
+          name: 'Main',
+          icon: 'wallet',
+          color: '#6B7280',
+          currency: 'COP',
+          openingBalanceCents: 0,
+          goalAmountCents: null,
+          isDefault: isDefault,
+          isSystem: isSystem,
+          isArchived: false,
+          currentBalanceCents: 0,
+        );
+
+    Future<void> openMenu(
+      WidgetTester tester,
+      WalletEntity wallet, {
+      List<HouseholdMember>? members,
+    }) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_WalletDetailsAuth.new),
+          householdMembersProvider.overrideWith(
+            (ref, householdId) => _LoadedMembersNotifier(householdId, members),
+          ),
+          appPreferredTimezoneProvider
+              .overrideWith((ref) => 'America/New_York'),
+          householdScopeProvider.overrideWithValue(
+            const HouseholdScope(
+              viewMode: ViewMode.personal,
+              selected: SelectedHouseholdState(),
+              portfolioHouseholdIds: <String>{},
+            ),
+          ),
+          scopedWalletsProvider.overrideWith(
+            () => _WalletDetailsScopedWallets(wallet),
+          ),
+          effectiveScopeWalletsProvider.overrideWith((ref) => [wallet]),
+          walletsDataServiceProvider.overrideWithValue(
+            _WalletDetailsDataService(),
+          ),
+          transactionsRemoteFeedServiceProvider.overrideWithValue(
+            const EmptyTransactionsFeedService(),
+          ),
+          transactionsFeedServiceProvider.overrideWithValue(
+            const EmptyTransactionsFeedService(),
+          ),
+          bankAccountsProvider.overrideWith((ref) async => const []),
+          bankConnectionsProvider.overrideWith((ref) async => const []),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: WalletDetailsPage(wallet: wallet),
+        ),
+      ));
+      await tester.pump();
+      await tester.tap(find.byType(MonekoOverflowMenuButton<String>));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the default wallet offers Archive and Delete', (tester) async {
+      await openMenu(tester, walletWith(isDefault: true));
+
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('DELETE'), findsOneWidget);
+    });
+
+    testWidgets('a system default wallet offers Archive but not Delete', (
+      tester,
+    ) async {
+      await openMenu(tester, walletWith(isDefault: true, isSystem: true));
+
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('DELETE'), findsNothing);
+    });
+
+    group('another member\'s Space wallet', () {
+      Future<void> openAs(WidgetTester tester, HouseholdRole? role) =>
+          openMenu(
+            tester,
+            walletWith(
+              isDefault: true,
+              userId: 'creator-1',
+              householdId: _menuSpace,
+            ),
+            members: role == null
+                ? null
+                : [
+                    _menuMember('creator-1', HouseholdRole.member),
+                    _menuMember('user-1', role),
+                  ],
+          );
+
+      testWidgets('a member is offered neither Archive nor Delete', (
+        tester,
+      ) async {
+        await openAs(tester, HouseholdRole.member);
+
+        expect(find.text('Edit'), findsOneWidget);
+        expect(find.text('Archive'), findsNothing);
+        expect(find.text('DELETE'), findsNothing);
+      });
+
+      for (final role in [HouseholdRole.owner, HouseholdRole.admin]) {
+        testWidgets('the Space ${role.name} is offered Archive and Delete', (
+          tester,
+        ) async {
+          await openAs(tester, role);
+
+          expect(find.text('Archive'), findsOneWidget);
+          expect(find.text('DELETE'), findsOneWidget);
+        });
+      }
+
+      testWidgets('while the role is unknown the server decides', (
+        tester,
+      ) async {
+        await openAs(tester, null);
+
+        expect(find.text('Archive'), findsOneWidget);
+        expect(find.text('DELETE'), findsOneWidget);
+      });
+    });
+
+    testWidgets('the creator of a Space wallet is offered Archive and Delete', (
+      tester,
+    ) async {
+      await openMenu(
+        tester,
+        walletWith(isDefault: true, householdId: _menuSpace),
+        members: [_menuMember('user-1', HouseholdRole.member)],
+      );
+
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('DELETE'), findsOneWidget);
+    });
+  });
+}
+
+const _menuSpace = '22222222-2222-4222-8222-222222222222';
+
+HouseholdMember _menuMember(String userId, HouseholdRole role) {
+  final now = DateTime(2026, 1, 1);
+  return HouseholdMember(
+    id: 'membership_$userId',
+    householdId: _menuSpace,
+    userId: userId,
+    role: role,
+    joinedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
+class _MockHouseholdRepository extends Mock implements HouseholdRepository {}
+
+/// Space members as already loaded (null: still loading).
+class _LoadedMembersNotifier extends HouseholdMembersNotifier {
+  _LoadedMembersNotifier(String householdId, this.members)
+    : super(_MockHouseholdRepository(), householdId);
+
+  final List<HouseholdMember>? members;
+
+  @override
+  Future<void> load() async {
+    final loaded = members;
+    state = loaded == null
+        ? const AsyncValue.loading()
+        : AsyncValue.data(loaded);
+  }
 }
