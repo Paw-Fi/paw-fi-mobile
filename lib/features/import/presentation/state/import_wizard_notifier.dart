@@ -1165,7 +1165,10 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       for (var offset = 0, end = 0;
           offset < transactions.length;
           offset = end) {
-        end = importBatchEnd(transactions, offset, _batchSize);
+        // A group of rows that could be the same transaction larger than a
+        // batch is sent whole, up to what the server accepts.
+        end = importBatchEnd(transactions, offset, _batchSize,
+            limit: maxImportRequestSize);
         final chunk = transactions.sublist(offset, end);
 
         final body = <String, dynamic>{

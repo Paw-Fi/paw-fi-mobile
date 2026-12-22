@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:intl/intl.dart';
 import 'package:moneko/core/recurring/recurring_transaction_inference.dart';
 import 'package:moneko/core/utils/text_sanitizer.dart';
@@ -103,45 +105,60 @@ String? resolveImportAccountIdForCurrency({
 }
 
 // The server skips a row as a stored duplicate per occurrence within one
-// request, keyed on what it stores (the server may resolve another category).
-// Rows that could share that key are sent in the same request.
+// request: identical rows in one file are all imported. Rows the server could
+// key as the same transaction are therefore sent in the same request; split
+// across two, the second would count the first one's rows as stored and skip
+// its copies.
+//
+// The server's key also holds the description and category, normalized in the
+// database (how depends on the database locale, and the category may be
+// resolved again). No reading of that text here could match it, so the group
+// leaves the text out: it holds only fields both sides read the same way.
+// Rows that differ only in text may share a group; that only moves a request
+// boundary.
 String _sameTransactionGroup(Map<String, dynamic> tx) => [
       tx['type'] == 'income' ? 'income' : 'expense',
       ((tx['amount'] as num) * 100).round(),
       (tx['currency'] as String? ?? '').trim().toUpperCase(),
       tx['date'],
-      _serverDedupeText(tx['description'] as String?),
       tx['accountId'] ?? '',
     ].join('\u0000');
 
-// The server's description identity (shared/import-dedupe.ts
-// normalizeImportDedupeText): lowercase, only the letters and digits of
-// every script, the first 80.
-String _serverDedupeText(String? value) {
-  if (value == null || value.isEmpty) return '';
-  final cleaned = value
-      .trim()
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
-  return cleaned.length <= 80 ? cleaned : cleaned.substring(0, 80);
-}
+// Within a group, rows with the same description (ignoring case and
+// surrounding space) are the likeliest copies of one transaction. They are
+// kept adjacent so a group too large for one request is split between them.
+String _sameDescription(Map<String, dynamic> tx) =>
+    (tx['description'] as String? ?? '').trim().toLowerCase();
 
 /// [transactions] with rows that could be the same transaction adjacent, in
-/// first-appearance order.
+/// first-appearance order; within those, rows with the same description
+/// adjacent.
 List<Map<String, dynamic>> groupImportTransactions(
     List<Map<String, dynamic>> transactions) {
-  final groups = <String, List<Map<String, dynamic>>>{};
+  final groups = <String, Map<String, List<Map<String, dynamic>>>>{};
   for (final tx in transactions) {
-    groups.putIfAbsent(_sameTransactionGroup(tx), () => []).add(tx);
+    groups
+        .putIfAbsent(_sameTransactionGroup(tx), () => {})
+        .putIfAbsent(_sameDescription(tx), () => [])
+        .add(tx);
   }
-  return [for (final group in groups.values) ...group];
+  return [
+    for (final group in groups.values)
+      for (final rows in group.values) ...rows,
+  ];
 }
+
+/// The most rows save-transactions-batch accepts in one request.
+const int maxImportRequestSize = 500;
 
 /// The end of the request starting at [start]: at most [maxSize] rows, ended
 /// early rather than splitting a group of rows that could be the same
-/// transaction (unless that group alone exceeds [maxSize]).
+/// transaction. A group that alone exceeds [maxSize] is sent whole, up to
+/// [limit] rows (default [maxSize]). A group larger than [limit] is split
+/// between rows with different descriptions where it can be.
 int importBatchEnd(
-    List<Map<String, dynamic>> transactions, int start, int maxSize) {
+    List<Map<String, dynamic>> transactions, int start, int maxSize,
+    {int? limit}) {
   var end = start + maxSize;
   if (end >= transactions.length) return transactions.length;
   final straddling = _sameTransactionGroup(transactions[end]);
@@ -150,8 +167,25 @@ int importBatchEnd(
       _sameTransactionGroup(transactions[groupStart - 1]) == straddling) {
     groupStart--;
   }
-  if (groupStart > start) end = groupStart;
-  return end;
+  if (groupStart > start) return groupStart;
+  // The request is one group larger than [maxSize].
+  final last = math.min(transactions.length, start + (limit ?? maxSize));
+  while (end < last && _sameTransactionGroup(transactions[end]) == straddling) {
+    end++;
+  }
+  if (end == transactions.length ||
+      _sameTransactionGroup(transactions[end]) != straddling) {
+    return end;
+  }
+  // The group does not fit: end before the run of same-description rows the
+  // limit would cut, unless that run alone fills the request.
+  final description = _sameDescription(transactions[end]);
+  var runStart = end;
+  while (runStart > start &&
+      _sameDescription(transactions[runStart - 1]) == description) {
+    runStart--;
+  }
+  return runStart > start ? runStart : end;
 }
 
 ImportTable analyzedItemsToImportTable(List<dynamic> items) {
