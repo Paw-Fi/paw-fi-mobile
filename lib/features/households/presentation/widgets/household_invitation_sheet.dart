@@ -7,6 +7,8 @@ import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/features/households/presentation/widgets/household_invite_preview.dart';
+import 'package:moneko/features/households/presentation/utils/household_invite_refusal.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
@@ -72,12 +74,19 @@ class _HouseholdInvitationSheetState
       _actorUserId!.isNotEmpty &&
       ref.read(currentUserIdProvider) == _actorUserId;
 
-  void _fail(Object error) {
+  /// Shows translated copy only; raw server or exception text never reaches
+  /// the sheet.
+  void _fail(String Function(AppLocalizations l10n) message) {
     if (!_isActorActive) return;
     setState(() {
       _phase = _InvitationPhase.error;
-      _error = error.toString();
+      _error = message(context.l10n);
     });
+  }
+
+  void _failWithRefusal(Object? source) {
+    final code = householdInviteErrorCode(source);
+    _fail((l10n) => householdInviteRefusalMessage(l10n, code));
   }
 
   Future<void> _refreshHouseholdList(String householdId) async {
@@ -116,12 +125,18 @@ class _HouseholdInvitationSheetState
       if (!mounted || !_isActorActive) return;
 
       final householdId = validateResponse['household']?['id'] as String?;
-      final errorCode =
-          (validateResponse['error_code'] ?? '').toString().toUpperCase();
+      final errorCode = householdInviteErrorCode(validateResponse);
+      final isValid = validateResponse['valid'] == true;
 
       if (householdId == null || householdId.trim().isEmpty) {
-        throw Exception(validateResponse['error'] ??
-            context.l10n.invalidInvitationMissingInfo);
+        // A refusal (expired, revoked, used, not found) is final: translated
+        // copy for its code, no retry.
+        if (!isValid && errorCode != 'ALREADY_MEMBER') {
+          _failWithRefusal(validateResponse);
+        } else {
+          _fail((l10n) => l10n.invalidInvitationMissingInfo);
+        }
+        return;
       }
       _householdName = validateResponse['household']?['name'] as String?;
 
@@ -130,8 +145,9 @@ class _HouseholdInvitationSheetState
         await _completeMembership(householdId);
         return;
       }
-      if (validateResponse['valid'] != true) {
-        throw Exception(validateResponse['error'] ?? 'Invalid invitation');
+      if (!isValid) {
+        _failWithRefusal(validateResponse);
+        return;
       }
 
       setState(() {
@@ -144,7 +160,7 @@ class _HouseholdInvitationSheetState
         _phase = _InvitationPhase.preview;
       });
     } catch (e) {
-      _fail(e);
+      _failWithRefusal(e);
     }
   }
 
@@ -161,11 +177,13 @@ class _HouseholdInvitationSheetState
       if (data['success'] != true ||
           acceptedId == null ||
           acceptedId.trim().isEmpty) {
-        throw Exception(data['error'] ?? 'Invalid invitation');
+        throw StateError('The server did not confirm the invitation');
       }
       await _completeMembership(acceptedId);
     } catch (e) {
-      _fail(e);
+      // Accept refusals carry the same codes as validation (FunctionException
+      // details); anything else gets the generic copy.
+      _failWithRefusal(e);
     }
   }
 
@@ -200,8 +218,7 @@ class _HouseholdInvitationSheetState
       if (!selected.hasSelection ||
           selected.householdId != householdId ||
           selected.error != null) {
-        throw Exception(
-            selected.error ?? context.l10n.invalidInvitationMissingInfo);
+        throw StateError('The joined Space could not be selected');
       }
       ref.read(viewModeProvider.notifier).setMode(ViewMode.household);
 
@@ -210,8 +227,8 @@ class _HouseholdInvitationSheetState
         Navigator.of(navCtx).pop();
         navCtx.go('/dashboard');
       }
-    } catch (e) {
-      _fail(e);
+    } catch (_) {
+      _fail((l10n) => l10n.householdInviteFailed);
     } finally {
       _isSelecting = false;
     }

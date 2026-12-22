@@ -20,8 +20,11 @@ import '../../../../core/config/storage_config.dart';
 import 'package:moneko/core/utils/image_compressor.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_config_codec.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
+import 'package:moneko/core/sync/derived_cache_purge.dart';
+import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 
 import '../../domain/entities/household.dart';
+import '../household_membership_l10n.dart';
 import '../providers/household_providers.dart';
 import '../providers/selected_household_provider.dart';
 import '../widgets/auto_split_toggle_tile.dart';
@@ -75,6 +78,7 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
   bool? _isSharedSpace;
   bool _isSavingSettings = false;
   bool _isDeletingHousehold = false;
+  bool _isLeavingHousehold = false;
   bool _isNameInitialized = false;
   bool _isAutoSplitDraftInitialized = false;
 
@@ -157,6 +161,15 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
               );
 
               final isOwner = household.ownerId == currentUserId;
+              // Only a confirmed member or admin may leave; the owner's own
+              // row is never deleted by the server (they delete the Space).
+              final confirmedMembership = membersAsync.valueOrNull
+                  ?.where((member) => member.userId == currentUserId)
+                  .firstOrNull;
+              final canLeave = currentUserId != null &&
+                  !isOwner &&
+                  confirmedMembership != null &&
+                  confirmedMembership.role != HouseholdRole.owner;
               final canEditSettings = canEditHouseholdSettings(
                 household: household,
                 currentUserId: currentUserId,
@@ -253,6 +266,16 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
 
                             // 3. Danger Zone (Delete)
                             if (isOwner) _buildDangerZone(context, household),
+
+                            // Members and admins leave instead.
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOut,
+                              alignment: Alignment.topCenter,
+                              child: canLeave
+                                  ? _buildLeaveSection(context, household)
+                                  : const SizedBox(width: double.infinity),
+                            ),
                           ]),
                         ),
                       ),
@@ -385,6 +408,37 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
           onTap: _isDeletingHousehold
               ? null
               : () => _confirmDeleteHousehold(household),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLeaveSection(BuildContext context, Household household) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return _buildSettingsSection(
+      context,
+      title: context.l10n.dangerZone,
+      children: [
+        _buildSettingsTile(
+          context: context,
+          title: Text(
+            context.l10n.spaceLeave,
+            style: TextStyle(color: colorScheme.destructive),
+          ),
+          trailing: _isLeavingHousehold
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(
+                  Icons.logout_rounded,
+                  size: 20,
+                  color: colorScheme.destructive,
+                ),
+          onTap: _isLeavingHousehold
+              ? null
+              : () => _confirmLeaveHousehold(household),
         ),
       ],
     );
@@ -877,6 +931,117 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
         }
       }
     }
+  }
+
+  Future<void> _confirmLeaveHousehold(Household household) async {
+    if (_isLeavingHousehold) return;
+    final householdId = widget.householdId;
+    final hasUnsyncedWork = await _readHasUnsyncedWork(householdId);
+    if (!mounted) return;
+    final l10n = context.l10n;
+    final confirmed = await MonekoAlertDialog.show(
+      context: context,
+      title: l10n.spaceLeaveConfirmTitle(household.name),
+      description: hasUnsyncedWork
+          ? '${l10n.spaceLeaveConfirmBody}\n\n${l10n.spaceLeaveUnsyncedWarning}'
+          : l10n.spaceLeaveConfirmBody,
+      confirmLabel: l10n.leave,
+      cancelLabel: l10n.cancel,
+      isDestructive: true,
+    );
+    if (confirmed?.confirmed != true || !mounted) return;
+
+    // The user may close this page while the request is in flight; what
+    // follows a confirmed leave must not depend on it staying open.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final userId = container.read(currentUserIdProvider);
+    setState(() => _isLeavingHousehold = true);
+    var hasLeft = true;
+    try {
+      // Throws when the server deleted nothing (a refused or stale leave).
+      await container
+          .read(householdRepositoryProvider)
+          .leaveHousehold(householdId);
+    } on HouseholdMemberNotRemovedException {
+      // Nothing was deleted. If the Space is gone once the list is reloaded,
+      // the membership already ended elsewhere; otherwise it was refused.
+      await _reloadSpaces(container, userId);
+      hasLeft = userId != null &&
+          container
+                  .read(userHouseholdsProvider(userId))
+                  .valueOrNull
+                  ?.any((space) => space.id == householdId) ==
+              false;
+      if (!hasLeft) {
+        try {
+          await container
+              .read(householdMembersProvider(householdId).notifier)
+              .load();
+        } catch (_) {}
+      }
+    } catch (_) {
+      hasLeft = false;
+    }
+
+    if (!hasLeft) {
+      if (!mounted) return;
+      setState(() => _isLeavingHousehold = false);
+      AppToast.error(context, l10n.spaceLeaveFailed);
+      return;
+    }
+
+    // The membership is gone; nothing below may report the leave as failed.
+    await _forgetLeftSpace(container, householdId);
+    await _reloadSpaces(container, userId);
+    try {
+      await container.read(selectedHouseholdProvider.notifier).initialize();
+      if (!container.read(selectedHouseholdProvider).hasSelection) {
+        container.read(viewModeProvider.notifier).setPersonalMode();
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    AppToast.success(context, l10n.spaceLeft(household.name));
+    Navigator.of(context).pop();
+  }
+
+  /// A local database that cannot be read counts as unsent work.
+  Future<bool> _readHasUnsyncedWork(String householdId) async {
+    final provider = householdHasUnsyncedWorkProvider(householdId);
+    // Listen until read: an auto-disposed provider read once could be
+    // disposed while the local database is still opening.
+    final subscription = ref.listenManual(provider, (_, __) {});
+    try {
+      return await ref.read(provider.future);
+    } catch (_) {
+      return true;
+    } finally {
+      subscription.close();
+    }
+  }
+
+  Future<void> _reloadSpaces(ProviderContainer container, String? userId) async {
+    if (userId == null || userId.isEmpty) return;
+    try {
+      await container.read(userHouseholdsProvider(userId).notifier).load();
+    } catch (_) {}
+  }
+
+  /// Stored views of the Space the user left; the next sync also drops its
+  /// local rows.
+  Future<void> _forgetLeftSpace(
+    ProviderContainer container,
+    String householdId,
+  ) async {
+    try {
+      await purgeTransactionDerivedCachesForHousehold(
+        container.read(sharedPreferencesProvider),
+        householdId,
+      );
+    } catch (_) {}
+    try {
+      await clearHouseholdPersistentCacheForHousehold(householdId);
+      await clearHouseholdSettlementPaymentsPersistentCache(householdId);
+    } catch (_) {}
   }
 }
 

@@ -590,6 +590,132 @@ void main() {
     });
   });
 
+  group('HouseholdService.updateMemberRole', () {
+    SupabaseClient clientReturning(
+      List<Map<String, dynamic>> rows,
+      List<http.Request> requests,
+    ) =>
+        SupabaseClient(
+          'https://example.test',
+          'anon-key',
+          httpClient: MockClient((request) async {
+            requests.add(request);
+            return http.Response(
+              jsonEncode(rows),
+              200,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }),
+        );
+
+    test('an update that stored the requested role succeeds', () async {
+      final requests = <http.Request>[];
+      final client = clientReturning([
+        {'id': 'member-1', 'role': 'admin'},
+      ], requests);
+
+      await HouseholdService(client).updateMemberRole('member-1', 'admin');
+
+      final request = requests.single;
+      expect(request.method, 'PATCH');
+      expect(request.url.queryParameters['id'], 'eq.member-1');
+      expect(request.url.queryParameters['select'], 'id,role');
+      await client.dispose();
+    });
+
+    for (final (label, rows) in [
+      ('updated nothing', const <Map<String, dynamic>>[]),
+      (
+        'stored another role',
+        const [
+          {'id': 'member-1', 'role': 'member'},
+        ],
+      ),
+    ]) {
+      test('an update that $label is a failure, not a success', () async {
+        // Row-level security answers a refused update with no rows.
+        final client = clientReturning(rows, <http.Request>[]);
+
+        await expectLater(
+          HouseholdService(client).updateMemberRole('member-1', 'admin'),
+          throwsA(isA<HouseholdMemberRoleNotChangedException>()),
+        );
+        await client.dispose();
+      });
+    }
+  });
+
+  group('HouseholdService.leaveHousehold', () {
+    Future<SupabaseClient> signedInClientReturning(
+      List<Map<String, dynamic>> rows,
+      List<http.Request> requests,
+    ) async {
+      final client = SupabaseClient(
+        'https://example.test',
+        'anon-key',
+        httpClient: MockClient((request) async {
+          requests.add(request);
+          return http.Response(
+            jsonEncode(rows),
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }),
+      );
+      final expiresAt = DateTime.now()
+              .add(const Duration(days: 1))
+              .millisecondsSinceEpoch ~/
+          1000;
+      await client.auth.recoverSession(jsonEncode({
+        'access_token': 'token',
+        'token_type': 'bearer',
+        'expires_in': 86400,
+        'expires_at': expiresAt,
+        'refresh_token': 'refresh',
+        'user': {
+          'id': 'member-user',
+          'aud': 'authenticated',
+          'app_metadata': <String, dynamic>{},
+          'user_metadata': <String, dynamic>{},
+          'created_at': '2026-01-01T00:00:00Z',
+        },
+      }));
+      return client;
+    }
+
+    test('leaving deletes only the caller\'s own membership row', () async {
+      final requests = <http.Request>[];
+      final client = await signedInClientReturning([
+        {'id': 'membership-1'},
+      ], requests);
+
+      await HouseholdService(client).leaveHousehold('space-1');
+
+      final request = requests.single;
+      expect(request.method, 'DELETE');
+      expect(request.url.path, '/rest/v1/household_members');
+      expect(request.url.queryParameters['household_id'], 'eq.space-1');
+      expect(request.url.queryParameters['user_id'], 'eq.member-user');
+      expect(request.url.queryParameters['select'], 'id');
+      await client.dispose();
+    });
+
+    test('a leave that deleted nothing is a failure, not a success',
+        () async {
+      // Row-level security never lets the owner delete their own row: the
+      // database deletes nothing and answers without an error.
+      final client = await signedInClientReturning(const [], <http.Request>[]);
+
+      await expectLater(
+        HouseholdService(client).leaveHousehold('space-1'),
+        throwsA(isA<HouseholdMemberNotRemovedException>()),
+      );
+      await client.dispose();
+    });
+  });
+
   group('HouseholdService.getSettlementCalculationV3', () {
     test('requests one atomic net-and-rows snapshot with normalized currency',
         () async {

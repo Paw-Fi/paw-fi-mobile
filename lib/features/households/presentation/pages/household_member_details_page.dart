@@ -19,6 +19,7 @@ import 'package:moneko/features/home/presentation/utils/converted_transaction_su
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_derived_providers.dart';
+import 'package:moneko/features/households/presentation/utils/member_reminder_refusal.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart'
     show supabaseClientProvider;
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
@@ -1350,8 +1351,17 @@ class _ReminderModalContentState extends State<_ReminderModalContent> {
     } catch (e) {
       if (mounted) Navigator.of(context).pop();
       if (widget.parentContext.mounted) {
-        AppToast.error(widget.parentContext,
-            widget.parentContext.l10n.failedToSendReminderTryAgain);
+        final l10n = widget.parentContext.l10n;
+        // The server's 24-hour cooldown is not a failure: say when the next
+        // reminder can be sent instead of asking to try again.
+        final cooldown = memberReminderCooldownMessage(l10n, e,
+            name: widget.targetUserName);
+        if (cooldown != null) {
+          AppToast.warning(widget.parentContext, cooldown);
+        } else {
+          AppToast.error(
+              widget.parentContext, l10n.failedToSendReminderTryAgain);
+        }
       }
     } finally {
       if (mounted) {

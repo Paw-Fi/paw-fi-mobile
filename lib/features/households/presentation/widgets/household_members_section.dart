@@ -10,6 +10,7 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
+import 'package:moneko/features/households/presentation/household_membership_l10n.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/utils/invite_link_utils.dart';
 import 'package:moneko/features/households/presentation/utils/household_ui_utils.dart';
@@ -632,10 +633,11 @@ class _HouseholdMembersSectionState
         // ignore: use_build_context_synchronously
         AppToast.success(context, context.l10n.saved);
       }
-    } catch (e) {
+    } catch (_) {
+      // Translated copy only, whatever refused the change.
       if (mounted) {
         // ignore: use_build_context_synchronously
-        AppToast.error(context, '${context.l10n.failedToUpdateRole}: $e');
+        AppToast.error(context, context.l10n.failedToUpdateRole);
       }
     }
   }
@@ -644,8 +646,8 @@ class _HouseholdMembersSectionState
     final confirmed = await MonekoAlertDialog.show(
       context: context,
       title: context.l10n.removeMember,
-      description:
-          '${context.l10n.confirmRemoveMember} ${member.userName ?? member.userEmail}?',
+      description: context.l10n
+          .removeMemberConfirm(member.userName ?? member.userEmail ?? ''),
       confirmLabel: context.l10n.remove,
       cancelLabel: context.l10n.cancel,
       isDestructive: true,

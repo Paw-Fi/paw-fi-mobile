@@ -14,6 +14,7 @@ import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/households/presentation/utils/household_invite_refusal.dart';
 import 'package:moneko/features/households/presentation/widgets/household_invitation_sheet.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/data/models/subscription_details.dart';
@@ -308,6 +309,46 @@ void main() {
       expect(find.text(_english.joinHouseholdName('家族')), findsNothing);
       verifyNever(() => repository.acceptInvite(any()));
     });
+
+    final refusals = <String?, String>{
+      'EXPIRED': _english.householdInviteExpired,
+      'expired': _english.householdInviteExpired,
+      'REVOKED': _english.householdInviteRevoked,
+      'ACCEPTED': _english.householdInviteAlreadyUsed,
+      'INVALID_STATUS': _english.householdInviteNoLongerValid,
+      'NOT_FOUND': _english.householdInviteNotFound,
+      'SOMETHING_NEW': _english.householdInviteFailed,
+      null: _english.householdInviteFailed,
+    };
+    for (final MapEntry(key: code, value: copy) in refusals.entries) {
+      for (final withHousehold in [true, false]) {
+        testWidgets(
+            'validation refusal $code '
+            '${withHousehold ? 'with' : 'without'} a Space shows translated '
+            'final copy', (tester) async {
+          final repository = _Repository();
+          when(() => repository.validateInvite('token'))
+              .thenAnswer((_) async => {
+                    'valid': false,
+                    if (code != null) 'error_code': code,
+                    'error': 'Server wording',
+                    if (withHousehold)
+                      'household': {'id': _joinedId, 'name': '家族'},
+                  });
+          final harness = _Harness(repository);
+          await harness.mount(tester, confirmJoin: false);
+          await tester.pumpAndSettle();
+          expect(find.text(copy), findsOneWidget);
+          expect(find.textContaining('Server wording'), findsNothing);
+          expect(find.textContaining('Exception'), findsNothing);
+          expect(find.text(_english.tryAgain), findsNothing);
+          expect(find.text(_english.retry), findsNothing);
+          expect(find.text(_english.joinHouseholdName('家族')), findsNothing);
+          verify(() => repository.validateInvite('token')).called(1);
+          verifyNever(() => repository.acceptInvite(any()));
+        });
+      }
+    }
   });
 
   group('sheet', () {
@@ -388,17 +429,42 @@ void main() {
       expect(find.text(_english.viewHousehold), findsOneWidget);
     });
 
-    for (final error in [
-      const FunctionException(status: 409, details: {
-        'error_code': 'ACCEPTED',
-        'error': 'This invitation has already been accepted',
-      }),
-      const FunctionException(status: 410, details: {
-        'error_code': 'REVOKED',
-        'error': 'This invitation has been revoked',
-      }),
-      Exception('409 already consumed'),
-      TimeoutException('offline'),
+    for (final (error, copy) in [
+      (
+        const FunctionException(status: 409, details: {
+          'error_code': 'ACCEPTED',
+          'error': 'This invitation has already been accepted',
+        }),
+        _english.householdInviteAlreadyUsed,
+      ),
+      (
+        const FunctionException(status: 410, details: {
+          'error_code': 'REVOKED',
+          'error': 'This invitation has been revoked',
+        }),
+        _english.householdInviteRevoked,
+      ),
+      (
+        const FunctionException(status: 410, details: {
+          'error_code': 'EXPIRED',
+          'error': 'This invitation has expired',
+        }),
+        _english.householdInviteExpired,
+      ),
+      (
+        const FunctionException(status: 400, details: {
+          'error_code': 'PRIVATE_SPACE',
+          'error': 'Private spaces cannot have invite links',
+        }),
+        _english.householdInvitePrivateSpace,
+      ),
+      (
+        const FunctionException(
+            status: 500, details: {'error': 'Failed to join household'}),
+        _english.householdInviteFailed,
+      ),
+      (Exception('409 already consumed'), _english.householdInviteFailed),
+      (TimeoutException('offline'), _english.householdInviteFailed),
     ]) {
       testWidgets('rejects acceptance failure $error', (tester) async {
         final repository = _Repository();
@@ -409,6 +475,13 @@ void main() {
         await harness.mount(tester);
         await tester.pumpAndSettle();
         expect(find.byIcon(Icons.error_outline), findsOneWidget);
+        expect(find.text(copy), findsOneWidget);
+        expect(find.textContaining('Exception'), findsNothing);
+        expect(find.textContaining('offline'), findsNothing);
+        expect(find.textContaining('household'), findsNothing);
+        expect(find.textContaining('has been'), findsNothing);
+        expect(find.text(_english.retry), findsNothing);
+        verify(() => repository.acceptInvite('token')).called(1);
         expect(find.text('Dashboard'), findsNothing);
         expect(harness.events, isNot(contains('refresh')));
         expect(harness.events, isNot(contains('select')));
@@ -517,7 +590,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(_english.viewHousehold));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Selection unavailable'), findsOneWidget);
+      // The selection provider's own error text is never shown.
+      expect(find.text(_english.householdInviteFailed), findsOneWidget);
+      expect(find.textContaining('Selection unavailable'), findsNothing);
       expect(find.text('Dashboard'), findsNothing);
       expect(harness.container.read(viewModeProvider).mode, ViewMode.personal);
     });

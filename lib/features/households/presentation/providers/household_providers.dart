@@ -611,7 +611,16 @@ class HouseholdMembersNotifier
   }
 
   Future<void> updateRole(String memberId, HouseholdRole role) async {
-    await _repository.updateMemberRole(memberId, role);
+    try {
+      await _repository.updateMemberRole(memberId, role);
+    } catch (error) {
+      // The server refused (no row changed, or 42501): show the roles it holds
+      // now. A request that never reached it changed nothing worth reloading.
+      final refused = error is HouseholdMemberRoleNotChangedException ||
+          (error is PostgrestException && error.code == '42501');
+      if (refused && mounted) await load();
+      rethrow;
+    }
     if (!mounted) return;
     await load();
   }
@@ -1730,6 +1739,19 @@ final householdProvider =
     FutureProvider.family<Household?, String>((ref, householdId) async {
   final repository = ref.watch(householdRepositoryProvider);
   return repository.getHousehold(householdId);
+});
+
+/// Whether this device still has unsent work for the Space, read when the
+/// user is about to leave it. A local database that cannot be read counts as
+/// unsent work so the warning is never skipped on a guess.
+final householdHasUnsyncedWorkProvider =
+    FutureProvider.autoDispose.family<bool, String>((ref, householdId) async {
+  try {
+    final database = await ref.read(localDatabaseProvider.future);
+    return await database.hasPendingMutationsForHousehold(householdId);
+  } catch (_) {
+    return true;
+  }
 });
 
 // ============================================================================

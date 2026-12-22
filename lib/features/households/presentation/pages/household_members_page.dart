@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:moneko/features/auth/auth.dart';
 import '../../domain/entities/household.dart';
+import '../household_membership_l10n.dart';
 import '../providers/household_providers.dart';
 import '../utils/household_ui_utils.dart';
 import '../utils/household_member_permissions.dart';
@@ -147,8 +148,8 @@ class HouseholdMembersPage extends ConsumerWidget {
     final confirmed = await MonekoAlertDialog.show(
       context: context,
       title: context.l10n.removeMember,
-      description:
-          '${context.l10n.confirmRemoveMember} ${member.userName ?? member.userEmail}?',
+      description: context.l10n
+          .removeMemberConfirm(member.userName ?? member.userEmail ?? ''),
       confirmLabel: context.l10n.remove,
       cancelLabel: context.l10n.cancel,
       isDestructive: true,
@@ -173,9 +174,17 @@ class HouseholdMembersPage extends ConsumerWidget {
 
   Future<void> _updateMemberRole(BuildContext context, WidgetRef ref,
       HouseholdMember member, HouseholdRole role) async {
-    await ref
-        .read(householdMembersProvider(householdId).notifier)
-        .updateRole(member.id, role);
+    try {
+      await ref
+          .read(householdMembersProvider(householdId).notifier)
+          .updateRole(member.id, role);
+    } catch (_) {
+      // Translated copy only, whatever refused the change.
+      if (context.mounted) {
+        AppToast.error(context, context.l10n.failedToUpdateRole);
+      }
+      return;
+    }
     if (context.mounted) {
       AppToast.success(context,
           '${context.l10n.updatedMemberRole} ${member.userName ?? member.userEmail} to ${role.toJson()}');

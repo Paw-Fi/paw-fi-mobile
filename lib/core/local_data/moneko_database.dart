@@ -4820,6 +4820,58 @@ class MonekoDatabase {
   ) async =>
       await getPendingHouseholdTransactionMutationBlocker(householdId) != null;
 
+  /// Whether this device may still have unsent work for a Shared Space: a
+  /// queued, syncing or failed mutation whose payload or entity id names the
+  /// Space, a settlement queued for it, a transaction mutation tied to it only
+  /// by its local row, or a mutation that names no Space at all (a Pocket
+  /// assignment or wallet edit carries only its own id, so it may belong to
+  /// the Space). Only work naming other Spaces alone is excluded. Items
+  /// already held for review are not unsent work.
+  Future<bool> hasPendingMutationsForHousehold(String householdId) async {
+    final normalizedHouseholdId = householdId.trim();
+    if (normalizedHouseholdId.isEmpty) return false;
+    if (await hasPendingHouseholdTransactionMutations(normalizedHouseholdId) ||
+        await hasPendingHouseholdSettlementMutations(
+          householdId: normalizedHouseholdId,
+        )) {
+      return true;
+    }
+    final rows = _db.select(
+      '''
+      SELECT entity_id, payload_json
+      FROM local_mutation_outbox
+      WHERE status IN (?, ?, ?)
+      ''',
+      [
+        localMutationStatusQueued,
+        localMutationStatusSyncing,
+        localMutationStatusFailed,
+      ],
+    );
+    for (final row in rows) {
+      if ((row['entity_id']?.toString() ?? '').contains(
+        normalizedHouseholdId,
+      )) {
+        return true;
+      }
+      final householdIds = <String>{};
+      try {
+        _collectHouseholdIds(
+          jsonDecode(row['payload_json']?.toString() ?? ''),
+          householdIds,
+        );
+      } catch (_) {
+        // An unreadable payload has an unknown scope.
+        return true;
+      }
+      if (householdIds.isEmpty ||
+          householdIds.contains(normalizedHouseholdId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Future<LocalHouseholdTransactionMutationBlocker?>
   getPendingHouseholdTransactionMutationBlocker(String householdId) async {
     final normalizedHouseholdId = householdId.trim();

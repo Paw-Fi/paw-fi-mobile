@@ -10,6 +10,7 @@ import '../../core/household_constants.dart';
 import '../providers/household_providers.dart';
 import '../providers/selected_household_provider.dart';
 import '../widgets/household_invite_preview.dart';
+import '../utils/household_invite_refusal.dart';
 import '../../../../core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
@@ -1019,8 +1020,6 @@ class _HouseholdJoinPageState extends ConsumerState<HouseholdJoinPage>
           return;
         } else {
           final errorCode = (result['error_code'] ?? '').toString();
-          final errorMsg =
-              result['error'] ?? context.l10n.invalidOrExpiredInvitation;
 
           // If already a member, treat as success to avoid dead-end UX
           if (errorCode.toUpperCase() == 'ALREADY_MEMBER') {
@@ -1043,7 +1042,10 @@ class _HouseholdJoinPageState extends ConsumerState<HouseholdJoinPage>
             return;
           }
 
-          _showError(ErrorHandler.getUserFriendlyMessage(errorMsg));
+          // A refusal is final: translated copy for its code, never the
+          // server's English text.
+          _showError(householdInviteRefusalMessage(
+              context.l10n, householdInviteErrorCode(result)));
           return;
         }
       } catch (e) {
@@ -1114,17 +1116,14 @@ class _HouseholdJoinPageState extends ConsumerState<HouseholdJoinPage>
 
         // An existing member is accepted with 200. A 409 means the invitation
         // was used by someone else or is no longer pending, so the user has
-        // not joined; show the server's reason instead of a generic conflict.
+        // not joined; show translated copy for the server's error_code.
         if (!ErrorHandler.isRetryable(e) ||
             attempts >= HouseholdConstants.maxRetryAttempts) {
           if (mounted) {
-            final details = e is FunctionException ? e.details : null;
-            final reason = details is Map ? details['error'] : null;
-            _showError(ErrorHandler.getUserFriendlyMessage(
-              e is FunctionException && e.status == 409 && reason is String
-                  ? reason
-                  : e,
-            ));
+            final code = householdInviteErrorCode(e);
+            _showError(code != null
+                ? householdInviteRefusalMessage(context.l10n, code)
+                : ErrorHandler.getUserFriendlyMessage(e));
           }
           return;
         }

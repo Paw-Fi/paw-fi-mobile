@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
@@ -202,6 +203,47 @@ void main() {
 
       expect(notifier.state.value, refreshedMembers);
     });
+
+    for (final (label, error, reloads) in <(String, Object, bool)>[
+      (
+        'refused with 42501',
+        const PostgrestException(
+          message: 'household_admin_role_change_requires_owner',
+          code: '42501',
+        ),
+        true,
+      ),
+      (
+        'refused with 0 rows',
+        const HouseholdMemberRoleNotChangedException(),
+        true,
+      ),
+      ('that never reached the server', TimeoutException('offline'), false),
+    ]) {
+      test(
+          'a role change $label '
+          '${reloads ? 'reloads' : 'does not reload'} the members and fails',
+          () async {
+        var reads = 0;
+        when(() => repository.getHouseholdMembers(any())).thenAnswer((_) async {
+          reads++;
+          return [_member('member-1')];
+        });
+        when(() => repository.updateMemberRole(any(), any())).thenThrow(error);
+        final notifier = HouseholdMembersNotifier(repository, _householdId);
+        addTearDown(notifier.dispose);
+        await pumpEventQueue();
+        expect(reads, 1);
+
+        await expectLater(
+          notifier.updateRole('member-1', HouseholdRole.admin),
+          throwsA(same(error)),
+        );
+
+        expect(reads, reloads ? 2 : 1);
+        expect(notifier.state.valueOrNull?.single.id, 'member-1');
+      });
+    }
 
     test('budgets refresh keeps the previous value visible while loading',
         () async {

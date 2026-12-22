@@ -195,19 +195,31 @@ class HouseholdService {
     if (removed.isEmpty) throw const HouseholdMemberNotRemovedException();
   }
 
+  /// Row-level security answers a refused update with no rows instead of an
+  /// error, so the stored role is read back and must be the requested one.
   Future<void> updateMemberRole(String memberId, String role) async {
-    await _supabase
+    final updated = await _supabase
         .from('household_members')
-        .update({'role': role}).eq('id', memberId);
+        .update({'role': role})
+        .eq('id', memberId)
+        .select('id,role');
+    if (updated.length != 1 || updated.single['role'] != role) {
+      throw const HouseholdMemberRoleNotChangedException();
+    }
   }
 
+  /// Deletes the caller's own membership. Row-level security answers a
+  /// refused delete (the owner, or a membership already gone) with no rows
+  /// instead of an error, so nothing deleted is a failure.
   Future<void> leaveHousehold(String householdId) async {
     final userId = _supabase.auth.currentUser!.id;
-    await _supabase
+    final removed = await _supabase
         .from('household_members')
         .delete()
         .eq('household_id', householdId)
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .select('id');
+    if (removed.isEmpty) throw const HouseholdMemberNotRemovedException();
   }
 
   // ============================================================================

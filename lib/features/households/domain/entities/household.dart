@@ -342,6 +342,12 @@ class HouseholdMemberNotRemovedException implements Exception {
   const HouseholdMemberNotRemovedException();
 }
 
+/// A role change the database did not apply: row-level security answers a
+/// refused update with no rows, or the stored role differs from the request.
+class HouseholdMemberRoleNotChangedException implements Exception {
+  const HouseholdMemberRoleNotChangedException();
+}
+
 /// Invite status enum
 enum InviteStatus {
   pending,
