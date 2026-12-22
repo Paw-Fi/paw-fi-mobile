@@ -86,6 +86,20 @@ class PocketMonthWriteDeferred implements Exception {
   String toString() => 'Pocket save is queued for its original account.';
 }
 
+/// Marks a queued copy of last month's Pockets made across currencies. A
+/// view showing one currency does not show it, so no change made there may
+/// replace it while it waits to sync or is held for review.
+const pocketsCopyAcrossCurrenciesKey = 'copiedAcrossCurrencies';
+
+bool isPocketsCopyAcrossCurrencies(String payloadJson) {
+  try {
+    final payload = jsonDecode(payloadJson);
+    return payload is Map && payload[pocketsCopyAcrossCurrenciesKey] == true;
+  } on FormatException {
+    return false;
+  }
+}
+
 String pocketMonthReviewError(Object error) => jsonEncode({
       'code': error is PocketMonthRevisionConflict
           ? 'REVISION_CONFLICT'

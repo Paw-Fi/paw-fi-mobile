@@ -186,23 +186,6 @@
     "zh_TW": "",
     "vi": ""
   },
-  "pocketsCopyPartlyOfflineFailed": {
-    "en": "Copied for {copied}. {notCopied} couldn't be copied while offline. Try again when you're back online.",
-    "de": "",
-    "es": "",
-    "fr": "",
-    "it": "",
-    "ja": "",
-    "ko": "",
-    "nl": "",
-    "ur": "",
-    "ru": "",
-    "th": "",
-    "uk": "",
-    "zh": "",
-    "zh_TW": "",
-    "vi": ""
-  },
   "pocketsAiPlanOfflineFailed": {
     "en": "Couldn't apply your plan while offline. Try again when you're back online.",
     "de": "",

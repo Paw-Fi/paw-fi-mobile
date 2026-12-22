@@ -232,6 +232,10 @@ class _UnifiedTransactionSheetV2State
   bool _isCreatingSplitForUnsplitExpense = false;
   String? _selectedFinancialAccountId;
   bool _hasManuallySelectedFinancialAccount = false;
+
+  /// The user chose "No wallet" in the picker: the save sends an explicit
+  /// null wallet, so the transaction stays unassigned.
+  bool _hasChosenNoWallet = false;
   bool _hasManuallyChangedAccountSelection = false;
   bool _allowCloseWithUnsavedChanges = false;
 
@@ -899,6 +903,7 @@ class _UnifiedTransactionSheetV2State
       _isSharedWithHousehold = isHouseholdSelection;
       _selectedFinancialAccountId = null;
       _hasManuallySelectedFinancialAccount = false;
+      _hasChosenNoWallet = false;
       _selectedPocket = null;
       if (!isHouseholdSelection) {
         _lastNonHouseholdAccountType = option.type;
@@ -1968,6 +1973,7 @@ class _UnifiedTransactionSheetV2State
     if (!isNewExpense && widget.existingExpense?.walletId == null) {
       return context.l10n.noWallet;
     }
+    if (_hasChosenNoWallet) return context.l10n.noWallet;
 
     final fallbackId = _resolveDefaultFinancialAccountId(accounts);
     if (fallbackId != null) {
@@ -1979,29 +1985,52 @@ class _UnifiedTransactionSheetV2State
     return context.l10n.tapToSet;
   }
 
+  /// "No wallet" is offered for a new transaction, and for one that has no
+  /// wallet; an assigned transaction's wallet is only changed, never removed.
+  bool get _offersNoWallet =>
+      isNewExpense || widget.existingExpense?.walletId == null;
+
   Future<void> _handleEditFinancialAccount(List<WalletEntity> accounts) async {
     if (accounts.isEmpty) return;
 
-    final initialId =
-        _selectedFinancialAccountId ??
-        _resolveDefaultFinancialAccountId(accounts);
-    final initial = accounts.firstWhere(
-      (account) => account.id == initialId,
-      orElse: () => accounts.first,
+    const ({WalletEntity? wallet}) noWallet = (wallet: null);
+    final choices = [
+      if (_offersNoWallet) noWallet,
+      for (final account in accounts) (wallet: account as WalletEntity?),
+    ];
+    final showsNoWallet =
+        _hasChosenNoWallet ||
+        (!isNewExpense &&
+            widget.existingExpense?.walletId == null &&
+            _selectedFinancialAccountId == null);
+    final initialId = showsNoWallet
+        ? null
+        : _selectedFinancialAccountId ??
+              _resolveDefaultFinancialAccountId(accounts);
+    final initial = choices.firstWhere(
+      (choice) => choice.wallet?.id == initialId,
+      orElse: () => choices.first,
     );
 
-    final selected = await showTransactionSelectionSheet<WalletEntity>(
-      context: context,
-      items: accounts,
-      getLabel: (account) => account.name,
-      initial: initial,
-    );
+    final selected =
+        await showTransactionSelectionSheet<({WalletEntity? wallet})>(
+          context: context,
+          items: choices,
+          getLabel: (choice) => choice.wallet?.name ?? context.l10n.noWallet,
+          initial: initial,
+        );
 
-    if (selected == null || selected.id == _selectedFinancialAccountId) return;
+    if (selected == null || !mounted) return;
+    final selectedId = selected.wallet?.id;
+    if (selectedId == _selectedFinancialAccountId &&
+        (selectedId != null || showsNoWallet)) {
+      return;
+    }
 
     setState(() {
-      _selectedFinancialAccountId = selected.id;
+      _selectedFinancialAccountId = selectedId;
       _hasManuallySelectedFinancialAccount = true;
+      _hasChosenNoWallet = selectedId == null;
     });
   }
 
@@ -2032,6 +2061,8 @@ class _UnifiedTransactionSheetV2State
       if (_hasManuallySelectedFinancialAccount && currentExists) {
         return currentId;
       }
+      // "No wallet" stays chosen whatever the currency's wallets are.
+      if (_hasChosenNoWallet) return null;
 
       return _resolveDefaultFinancialAccountId(accounts);
     }();
@@ -3923,7 +3954,8 @@ class _UnifiedTransactionSheetV2State
         availableAccounts.any(
           (account) => account.id == selectedFinancialAccountId,
         );
-    if (!hasSelectedFinancialAccount) {
+    // "No wallet" saves an explicit null wallet: unassigned.
+    if (!hasSelectedFinancialAccount && !_hasChosenNoWallet) {
       selectedFinancialAccountId = _resolveDefaultFinancialAccountId(
         availableAccounts,
       );

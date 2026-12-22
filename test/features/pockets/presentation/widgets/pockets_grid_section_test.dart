@@ -11,6 +11,7 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:moneko/features/pockets/presentation/widgets/pockets_header_card.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pockets_grid_section.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
@@ -432,6 +433,111 @@ void main() {
     final queued = (await tester.runAsync(database.getOutboxMutations))!;
     expect(queued.single.status, isNot(localMutationStatusCancelled));
     expect(queued.single.status, isNot(localMutationStatusSynced));
+  });
+
+  testWidgets('a budget refused in the view of several currencies leaves no '
+      'hidden draft, which would block the review it points to', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'onboarding_tour_completed_pockets_budget_header_v1': true,
+    });
+    PocketsScopeParams scopeFor(List<String>? currencies) => PocketsScopeParams(
+      scope: PocketsScopeType.personal,
+      currency: currencies == null ? 'USD' : 'EUR',
+      selectedCurrencies: currencies,
+      periodMonth: DateTime(2026, 9),
+    );
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    await tester.runAsync(() async {
+      const id = 'mobile_pockets_actor_personal_personal_2026-09-01_USD';
+      await database.enqueueMutation(
+        clientMutationId: id,
+        entityType: 'pockets_month',
+        entityId: 'personal:personal:2026-09-01:USD',
+        operation: 'save_pockets_month',
+        payload: {pocketsCopyAcrossCurrenciesKey: true},
+      );
+      await database.markMutationNeedsReviewIfPayloadMatches(
+        clientMutationId: id,
+        expectedPayloadJson:
+            (await database.getOutboxMutations()).single.payloadJson,
+        error: 'held',
+      );
+    });
+    final multi = scopeFor(const ['EUR', 'USD']);
+    final usd = scopeFor(null);
+    final container = ProviderContainer(
+      overrides: [
+        localTransactionRevisionProvider.overrideWith(
+          (ref) => const Stream.empty(),
+        ),
+        pocketsProvider(
+          multi,
+        ).overrideWith((ref) => _TestPockets(ref, multi, budget: 150)),
+        // The production save, refused by the held copy below.
+        pocketsProvider(usd).overrideWith((ref) => _OfflineSave(ref, usd)),
+        authProvider.overrideWith(_SignedIn.new),
+        localDatabaseProvider.overrideWith((ref) async => database),
+      ],
+    );
+    addTearDown(container.dispose);
+    final theme = ThemeData.light();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: theme,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PocketsGridSection(
+                scopeParams: multi,
+                colorScheme: theme.colorScheme,
+                isPersonalMode: true,
+                isActiveMonth: true,
+                showSwipeHint: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final states = <PocketsState>[];
+    container.listen(pocketsProvider(usd), (_, next) => states.add(next));
+    for (var attempt = 0; attempt < 2; attempt++) {
+      states.clear();
+      tester
+          .widget<PocketsHeaderCard>(find.byType(PocketsHeaderCard))
+          .onCurrencyBudgetChanged!('USD', 300);
+      await tester.pumpAndSettle();
+
+      expect(states.map((state) => state.totalBudget), contains(300));
+      final state = container.read(pocketsProvider(usd));
+      expect(state.totalBudget, 150);
+      expect(state.hasChanges, isFalse);
+      // Nor is one kept in the cache, where the next load would find it.
+      final cached = <Object?>[];
+      await tester.runAsync(
+        () => database.rewriteJsonCacheByPrefix(
+          namespace: 'pockets_month',
+          cacheKeyPrefix: 'pockets:month:',
+          rewrite: (payload) {
+            cached.add((payload['state'] as Map)['total_budget']);
+            return null;
+          },
+        ),
+      );
+      expect(cached, [150]);
+    }
+    expect(
+      (await tester.runAsync(database.getOutboxMutations))!.single.status,
+      localMutationStatusNeedsReview,
+    );
   });
 
   testWidgets('a long press can still reorder visible Pockets', (tester) async {

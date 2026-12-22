@@ -24,9 +24,6 @@ extension PocketsV2L10nX on AppLocalizations {
   String get pocketsCopyOfflineFailed =>
       "Couldn't copy your Pockets while offline. Try again when you're back "
       'online.';
-  String pocketsCopyPartlyOfflineFailed(String copied, String notCopied) =>
-      "Copied for $copied. $notCopied couldn't be copied while offline. Try "
-      "again when you're back online.";
   String get pocketsAiPlanOfflineFailed =>
       "Couldn't apply your plan while offline. Try again when you're back "
       'online.';

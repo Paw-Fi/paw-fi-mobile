@@ -6,6 +6,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 String _settlementSnapshotToken(String character) =>
@@ -428,6 +429,94 @@ void main() {
         (await database.getOutboxMutations()).single.status,
         localMutationStatusSynced,
       );
+    });
+  }
+
+  for (final conflict in [false, true]) {
+    test('a Pockets copy across currencies is held for review after the limit '
+        'of server-answered failures; offline never counts'
+        '${conflict ? ' (a conflict stays one)' : ''}', () async {
+      var now = DateTime.now().toUtc();
+      await database.enqueueMutation(
+        clientMutationId: 'copy',
+        entityType: 'pockets_month',
+        entityId: 'month',
+        operation: 'save_pockets_month',
+        payload: {
+          'mutationRevision': '1',
+          pocketsCopyAcrossCurrenciesKey: true,
+        },
+        createdAt: now,
+      );
+      Object failure = const SocketException('Failed host lookup');
+      final reviews = <String>[];
+      final coordinator = SyncCoordinator(
+        database: database,
+        now: () => now,
+        dispatchMutation: (_) async => throw failure,
+        onMutationNeedsReview: (mutation, _) async =>
+            reviews.add(mutation.clientMutationId),
+      );
+      Future<LocalMutationOutboxData> failWith(Object error) async {
+        failure = error;
+        now = now.add(const Duration(minutes: 10));
+        await coordinator.drainOutbox(maxMutations: 1);
+        return (await database.getOutboxMutations()).single;
+      }
+
+      const answered = PostgrestException(
+        message: 'canceling statement due to statement timeout',
+        code: '57014',
+      );
+      final offline = <Object>[
+        const SocketException('Failed host lookup'),
+        TimeoutException('No answer'),
+        AuthRetryableFetchException(),
+        // The session was not accepted, so the save was never considered.
+        const PostgrestException(message: 'JWT expired', code: 'PGRST303'),
+      ];
+      for (var i = 0; i < 12; i++) {
+        final row = await failWith(offline[i % offline.length]);
+        expect(row.status, localMutationStatusFailed);
+        expect(row.attemptCount, 0);
+        // Still backs off: from 2 seconds, however long ago the month's row
+        // was first created, to 5 minutes.
+        expect(
+          row.retryAfter!.difference(now),
+          i == 0 ? const Duration(seconds: 2) : const Duration(minutes: 5),
+        );
+      }
+      for (var i = 1; i < transactionSyncAttentionAttempts; i++) {
+        final row = await failWith(answered);
+        expect(row.status, localMutationStatusFailed);
+        expect(row.attemptCount, i);
+        // Going offline in between neither counts nor resets the count.
+        final after = await failWith(const SocketException('offline'));
+        expect(after.status, localMutationStatusFailed);
+        expect(after.attemptCount, i);
+      }
+      expect(reviews, isEmpty);
+
+      final held = await failWith(
+        conflict
+            ? ManualReviewLocalMutationException(
+                pocketMonthReviewError(
+                  const PocketMonthRevisionConflict(
+                    expectedRevision: 1,
+                    currentRevision: 2,
+                  ),
+                ),
+              )
+            : answered,
+      );
+
+      expect(held.status, localMutationStatusNeedsReview);
+      // Reapply first asks the server for this same change's outcome, unless
+      // it is known to be refused as outdated.
+      expect(pocketMonthReviewNeedsAcknowledgement(held.lastError), !conflict);
+      expect(pocketMonthReviewAllowsRollback(held.lastError), conflict);
+      expect(reviews, ['copy']);
+      expect(await database.nextRetryableMutation(now), isNull);
     });
   }
 

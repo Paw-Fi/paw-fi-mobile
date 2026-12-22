@@ -486,9 +486,8 @@ class PocketsGridSection extends HookConsumerWidget {
           throw Exception(loadedNativeState.error);
         }
 
-        nativeNotifier.updateTotalBudget(amount);
         try {
-          await nativeNotifier.saveChanges();
+          await nativeNotifier.saveTotalBudget(amount);
         } catch (error) {
           // A rejected save is reported app-wide; do not repeat it.
           if (isReportedPocketsFailure(error)) return;

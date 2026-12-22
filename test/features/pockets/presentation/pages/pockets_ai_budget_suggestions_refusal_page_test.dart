@@ -29,7 +29,7 @@ void main() {
     locale: l10n.localeName,
   );
 
-  Future<void> pumpRefusal(WidgetTester tester, String code) async {
+  Future<void> pumpError(WidgetTester tester, Object error) async {
     final router = GoRouter(
       routes: [
         GoRoute(
@@ -53,12 +53,9 @@ void main() {
           pocketsProvider(
             scopeParams,
           ).overrideWith((ref) => _TestPocketsNotifier()),
-          pocketsAiBudgetSuggestionsProvider(request).overrideWith(
-            (ref) async => throw PocketsAiBudgetSuggestionsException(
-              'Refused',
-              code: code,
-            ),
-          ),
+          pocketsAiBudgetSuggestionsProvider(
+            request,
+          ).overrideWith((ref) async => throw error),
         ],
         child: MaterialApp.router(
           locale: const Locale('en', 'US'),
@@ -70,6 +67,11 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  Future<void> pumpRefusal(WidgetTester tester, String code) => pumpError(
+    tester,
+    PocketsAiBudgetSuggestionsException('Refused', code: code),
+  );
 
   testWidgets('a server Plus denial opens the Plus sheet for AI plans', (
     tester,
@@ -87,12 +89,26 @@ void main() {
     'AI_SUGGESTION_POCKET_LIMIT': l10n.pocketsAiTooManyPockets,
   };
   for (final MapEntry(key: code, value: reason) in reasons.entries) {
-    testWidgets('a $code refusal explains why instead of a generic error', (
-      tester,
-    ) async {
+    testWidgets('a $code refusal explains why, with no Retry', (tester) async {
       await pumpRefusal(tester, code);
 
       expect(find.text(reason), findsOneWidget);
+      expect(find.text(l10n.retry), findsNothing);
+    });
+  }
+
+  for (final (name, error) in <(String, Object)>[
+    (
+      'a transient server error',
+      const PocketsAiBudgetSuggestionsException('Busy', code: 'SERVER_BUSY'),
+    ),
+    ('an unknown error', Exception('boom')),
+  ]) {
+    testWidgets('$name keeps Retry', (tester) async {
+      await pumpError(tester, error);
+
+      expect(find.text(l10n.pocketsAiSuggestionsUnavailable), findsOneWidget);
+      expect(find.text(l10n.retry), findsOneWidget);
     });
   }
 }

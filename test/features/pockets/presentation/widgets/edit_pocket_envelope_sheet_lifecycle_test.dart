@@ -53,6 +53,7 @@ class _PendingPockets extends StateNotifier<PocketsState>
     bool replaceCategories = true,
     List<Map>? carryOverrides,
     bool onlyIfNoWaitingChange = false,
+    bool resolvesReview = false,
   }) async => const PocketsMutationHandle(
     clientMutationId: 'mutation',
     revision: 'revision',

@@ -9,6 +9,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -107,9 +108,6 @@ const _offline = 'Failed host lookup: offline';
 const _copyOffline =
     "Couldn't copy your Pockets while offline. Try again when you're back "
     'online.';
-const _copyPartlyOffline =
-    "Copied for EUR. USD couldn't be copied while offline. Try again when "
-    "you're back online.";
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -133,6 +131,14 @@ void main() {
   var lostAnswerFor = <String>{};
   // Source Pockets without a lineage (no rollover_group_id).
   var sourceWithoutLineage = false;
+  // Currencies whose month read cannot reach the server.
+  var monthReadOfflineFor = <String>{};
+  // Currencies whose write the server refuses.
+  var rejectWriteFor = <String>{};
+  // Currencies whose write keeps getting an unrecognised server error.
+  var failWriteFor = <String>{};
+  // Currencies whose write the server cannot confirm (held for review).
+  var reviewWriteFor = <String>{};
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -156,13 +162,14 @@ void main() {
           if (write == _Net.offline || writeOfflineFor.contains(currency)) {
             throw http.ClientException(_offline);
           }
-          if (write == _Net.rejected) {
+          if (write == _Net.rejected || rejectWriteFor.contains(currency)) {
             return json({
               'code': '22023',
               'message': 'Invalid Pocket snapshot',
             }, 400);
           }
-          if (write == _Net.revisionUnavailable) {
+          if (write == _Net.revisionUnavailable ||
+              reviewWriteFor.contains(currency)) {
             return json({
               'code': 'PGRST202',
               'message': 'Could not find the function',
@@ -178,7 +185,7 @@ void main() {
               'message': 'canceling statement due to statement timeout',
             }, 500);
           }
-          if (write == _Net.serverError) {
+          if (write == _Net.serverError || failWriteFor.contains(currency)) {
             // Retryable, but the server did answer.
             return json({
               'code': 'SERVER_ERROR',
@@ -207,6 +214,9 @@ void main() {
         if (path.endsWith('/rpc/get_pockets_month_v4')) {
           if (source == _Net.offline) throw http.ClientException(_offline);
           final currency = (jsonDecode(request.body) as Map)['p_currency'];
+          if (monthReadOfflineFor.contains(currency)) {
+            throw http.ClientException(_offline);
+          }
           if (!saved.contains(currency)) return json({'server_revision': 0});
           // What the server holds once a copy was saved.
           return json({
@@ -307,11 +317,18 @@ void main() {
     offlineAfterLostWrite = false;
     lostAnswerFor = {};
     sourceWithoutLineage = false;
+    monthReadOfflineFor = {};
+    rejectWriteFor = {};
+    reviewWriteFor = {};
+    failWriteFor = {};
   });
   tearDown(() => database.close());
 
   Future<({ProviderContainer container, List<AppMutationErrorEvent> events})>
-  start(PocketsScopeParams scope) async {
+  start(
+    PocketsScopeParams scope, {
+    List<PocketsScopeParams> alsoEmpty = const [],
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(
       overrides: [
@@ -324,6 +341,8 @@ void main() {
         mobileOutboxDrainerProvider.overrideWithValue(drainer),
         networkReachabilityProvider.overrideWith((ref) => Stream.value(online)),
         pocketsProvider(scope).overrideWith((ref) => _EmptyMonth(ref, scope)),
+        for (final other in alsoEmpty)
+          pocketsProvider(other).overrideWith((ref) => _EmptyMonth(ref, other)),
       ],
     );
     addTearDown(container.dispose);
@@ -460,79 +479,359 @@ void main() {
     });
   });
 
-  group('multiple currencies (online-only, never queued)', () {
+  // Owner decision 2026-12-22 (OD4): a copy across currencies is all or
+  // none. Every currency is checked and read first, then all are queued
+  // together and reported once.
+  group('multiple currencies: all or none', () {
     final multi = PocketsScopeParams(
       scope: PocketsScopeType.personal,
       currency: 'EUR',
       selectedCurrencies: const ['EUR', 'USD'],
       periodMonth: DateTime(2026, 10),
     );
+    final usdOnly = PocketsScopeParams(
+      scope: PocketsScopeType.personal,
+      currency: 'USD',
+      periodMonth: DateTime(2026, 10),
+    );
 
-    test('offline at the second currency: the first stays copied and is '
-        'shown, nothing is queued, one partial message', () async {
+    Future<List<String>> statuses() async => [
+      for (final row in await database.getOutboxMutations()) row.status,
+    ];
+
+    test(
+      'every currency is queued together and saved; nothing reported',
+      () async {
+        final (:container, :events) = await start(multi);
+
+        final copied = await container
+            .read(pocketsProvider(multi).notifier)
+            .copyPocketsFromMonth(DateTime(2026, 9));
+
+        expect(copied, {
+          'source-pocket-EUR': 'copied-EUR',
+          'source-pocket-USD': 'copied-USD',
+        });
+        expect(writes, ['EUR', 'USD']);
+        expect(await statuses(), [
+          localMutationStatusSynced,
+          localMutationStatusSynced,
+        ]);
+        expect(events, isEmpty);
+      },
+    );
+
+    for (final allowQueue in [true, false]) {
+      final label = allowQueue ? '' : ' (online-only)';
+      test('a currency that cannot be read: nothing written or queued, one '
+          'failure$label', () async {
+        monthReadOfflineFor = {'USD'};
+        final (:container, :events) = await start(multi);
+
+        final error = await copyFails(container, multi, allowQueue: allowQueue);
+
+        expect(error, isA<PocketsOfflineUnavailable>());
+        expect(writes, isEmpty);
+        expect(await database.getOutboxMutations(), isEmpty);
+        if (allowQueue) {
+          expect(isReportedPocketsFailure(error), isTrue);
+          expect(events.single.message, _copyOffline);
+        } else {
+          // The caller says what could not be done.
+          expect(isReportedPocketsFailure(error), isFalse);
+          expect(events, isEmpty);
+        }
+      });
+    }
+
+    for (final status in [
+      localMutationStatusQueued,
+      localMutationStatusNeedsReview,
+    ]) {
+      test('a change $status in one destination: the copy does not start; '
+          'the change is never replaced or cancelled', () async {
+        final (:container, :events) = await start(multi, alsoEmpty: [usdOnly]);
+        await container
+            .read(pocketsProvider(usdOnly).notifier)
+            .queueCurrentPocketsSnapshotForSync();
+        var earlier = (await database.getOutboxMutations()).single;
+        if (status == localMutationStatusNeedsReview) {
+          await database.markMutationNeedsReviewIfPayloadMatches(
+            clientMutationId: earlier.clientMutationId,
+            expectedPayloadJson: earlier.payloadJson,
+            error: const PocketMonthRevisionConflict(
+              expectedRevision: 0,
+              currentRevision: 1,
+            ),
+          );
+          earlier = (await database.getOutboxMutations()).single;
+        }
+
+        final error = await copyFails(container, multi);
+
+        expect(error, isA<PocketsEarlierChangeWaiting>());
+        expect(
+          (error as PocketsEarlierChangeWaiting).needsReview,
+          status == localMutationStatusNeedsReview,
+        );
+        expect(writes, isEmpty);
+        final rows = await database.getOutboxMutations();
+        expect(rows.single.status, earlier.status);
+        expect(rows.single.payloadJson, earlier.payloadJson);
+        // Said once, as what it is, not as offline.
+        expect(events, hasLength(1));
+        expect(events.single.message, isNot(_copyOffline));
+      });
+    }
+
+    test('offline at the second write: the rest stays queued, shown here '
+        'until it syncs; not reported', () async {
       writeOfflineFor = {'USD'};
       final (:container, :events) = await start(multi);
 
       final error = await copyFails(container, multi);
 
-      expect(error, isA<PocketsOfflineUnavailable>());
-      expect(isReportedPocketsFailure(error), isTrue);
-      expect(events, hasLength(1));
-      expect(events.single.message, _copyPartlyOffline);
+      expect(error, isA<PocketsChangeQueued>());
+      expect(isReportedPocketsFailure(error), isFalse);
+      expect(events, isEmpty);
       expect(writes, ['EUR', 'USD']);
-      expect(await database.getOutboxMutations(), isEmpty);
-      // Reloaded: the screen shows exactly what the server confirmed.
-      final state = container.read(pocketsProvider(multi));
-      expect(state.saved.map((pocket) => pocket.id), ['copied-EUR']);
+      expect(await statuses(), [
+        localMutationStatusSynced,
+        localMutationStatusQueued,
+      ]);
+      // EUR as the server has it; USD as queued on this device.
+      final saved = container.read(pocketsProvider(multi)).saved;
+      expect(saved.map((pocket) => (pocket.currency, pocket.rolloverGroupId)), [
+        ('EUR', 'group-EUR'),
+        ('USD', 'group-USD'),
+      ]);
     });
 
-    test('offline at the first write: nothing copied, nothing queued, one '
-        'offline failure', () async {
-      write = _Net.offline;
-      final (:container, :events) = await start(multi);
+    for (final allowQueue in [true, false]) {
+      final label = allowQueue ? '' : ' (online-only)';
+      test('offline at the first write: none is copied, every currency '
+          'cancelled$label', () async {
+        write = _Net.offline;
+        final (:container, :events) = await start(multi);
 
-      final error = await copyFails(container, multi);
+        final error = await copyFails(container, multi, allowQueue: allowQueue);
 
-      expect(error, isA<PocketsOfflineUnavailable>());
-      expect(events, hasLength(1));
-      expect(events.single.message, _copyOffline);
-      expect(writes, ['EUR']);
-      expect(await database.getOutboxMutations(), isEmpty);
-      expect(container.read(pocketsProvider(multi)).error, isNull);
-    });
+        expect(error, isA<PocketsOfflineUnavailable>());
+        expect(writes, ['EUR']);
+        expect(await statuses(), [
+          localMutationStatusCancelled,
+          localMutationStatusCancelled,
+        ]);
+        expect(container.read(pocketsProvider(multi)).saved, isEmpty);
+        if (allowQueue) {
+          expect(isReportedPocketsFailure(error), isTrue);
+          expect(events.single.message, _copyOffline);
+        } else {
+          // The caller says what could not be done.
+          expect(isReportedPocketsFailure(error), isFalse);
+          expect(events, isEmpty);
+        }
+      });
+    }
 
-    test('offline before any write: one offline failure', () async {
-      source = _Net.offline;
-      final (:container, :events) = await start(multi);
-
-      final error = await copyFails(container, multi);
-
-      expect(error, isNot(isA<PocketsChangeQueued>()));
-      expect(events, hasLength(1));
-      expect(events.single.message, _copyOffline);
-      expect(await database.getOutboxMutations(), isEmpty);
-    });
-
-    test(
-      'online-only for a caller: unreported, with what was copied',
-      () async {
+    group('online-only (allowQueue: false)', () {
+      test('offline at the second write: the first is saved, the rest kept '
+          'queued, still syncing', () async {
         writeOfflineFor = {'USD'};
         final (:container, :events) = await start(multi);
 
         final error = await copyFails(container, multi, allowQueue: false);
 
-        expect(error, isA<PocketsOfflineUnavailable>());
-        final offline = error as PocketsOfflineUnavailable;
-        expect(offline.copiedCurrencies, ['EUR']);
-        expect(offline.notCopiedCurrencies, ['USD']);
-        expect(offline.copiedPocketIds, {'source-pocket-EUR': 'copied-EUR'});
-        expect(isReportedPocketsFailure(error), isFalse);
+        expect(error, isA<PocketsChangeStillSyncing>());
+        final syncing = error as PocketsChangeStillSyncing;
+        expect(syncing.isCopy, isTrue);
+        expect(syncing.sourceRolloverGroupIds, {
+          'source-pocket-EUR': 'group-EUR',
+          'source-pocket-USD': 'group-USD',
+        });
         expect(events, isEmpty);
-        expect(await database.getOutboxMutations(), isEmpty);
-      },
-    );
+        expect(await statuses(), [
+          localMutationStatusSynced,
+          localMutationStatusQueued,
+        ]);
+      });
+    });
 
-    test('a rejected write is reported once, nothing queued', () async {
+    for (final allowQueue in [true, false]) {
+      test('another account signs in during the copy: the rest is left to '
+          'the outbox, never sent under the new session'
+          '${allowQueue ? '' : ' (online-only)'}', () async {
+        final (:container, :events) = await start(multi);
+        onWrite = () async =>
+            (container.read(authProvider.notifier) as _SignedIn).switchTo(
+              'other',
+            );
+
+        final error = await copyFails(container, multi, allowQueue: allowQueue);
+
+        expect(
+          error,
+          allowQueue
+              ? isA<PocketsChangeQueued>()
+              : isA<PocketMonthWriteDeferred>(),
+        );
+        expect(events, isEmpty);
+        expect(writes, ['EUR']);
+        expect(await statuses(), [
+          localMutationStatusSynced,
+          localMutationStatusQueued,
+        ]);
+      });
+    }
+
+    test('offline after the first was saved and the reload fails: both are '
+        'still shown, the saved one by its server ID', () async {
+      writeOfflineFor = {'USD'};
+      onWrite = () async {
+        if (writes.last == 'USD') source = _Net.offline;
+      };
+      final (:container, :events) = await start(multi);
+
+      final error = await copyFails(container, multi);
+
+      expect(error, isA<PocketsChangeQueued>());
+      final saved = container.read(pocketsProvider(multi)).saved;
+      expect(saved.map((pocket) => pocket.currency), ['EUR', 'USD']);
+      expect(saved.first.id, 'copied-EUR');
+    });
+
+    test('online-only: a copy held for review and then no connection points '
+        'to the review; the rest stays queued', () async {
+      reviewWriteFor = {'EUR'};
+      writeOfflineFor = {'USD'};
+      final (:container, :events) = await start(multi);
+
+      final error = await copyFails(container, multi, allowQueue: false);
+
+      expect(error, isA<PocketsChangeNeedsReview>());
+      expect((error as PocketsChangeNeedsReview).isCopy, isTrue);
+      expect(events, isEmpty);
+      expect(await statuses(), [
+        localMutationStatusNeedsReview,
+        localMutationStatusQueued,
+      ]);
+    });
+
+    for (final held in [false, true]) {
+      final label = held ? 'is held for review' : 'waits to sync';
+      test('while a copy $label, a change to that month in one currency is '
+          'refused, said once, and never replaces the copy', () async {
+        if (held) {
+          reviewWriteFor = {'USD'};
+        } else {
+          writeOfflineFor = {'USD'};
+        }
+        final (:container, :events) = await start(multi, alsoEmpty: [usdOnly]);
+        await copyFails(container, multi);
+        events.clear();
+        final copy = (await database.getOutboxMutations()).last;
+        // The USD-only view does not show the copy.
+        final usd = container.read(pocketsProvider(usdOnly).notifier);
+
+        for (final change in <Future<void> Function()>[
+          usd.queueCurrentPocketsSnapshotForSync,
+          () => usd.copyPocketsFromMonth(DateTime(2026, 9)),
+          () {
+            usd.updateTotalBudget(300);
+            return usd.saveChanges();
+          },
+        ]) {
+          final error = await fails(change);
+
+          expect(
+            error,
+            isA<PocketsEarlierChangeWaiting>().having(
+              (waiting) => waiting.needsReview,
+              'needsReview',
+              held,
+            ),
+          );
+          expect(isReportedPocketsFailure(error), isTrue);
+          expect(events, hasLength(1));
+          events.clear();
+          final row = (await database.getOutboxMutations()).last;
+          expect(row.payloadJson, copy.payloadJson);
+          expect(row.status, copy.status);
+          expect(container.read(pocketsProvider(usdOnly)).saved, isEmpty);
+        }
+
+        if (held) {
+          // Resolving the review replaces it.
+          await usd.queueCurrentPocketsSnapshotForSync(resolvesReview: true);
+          final row = (await database.getOutboxMutations()).last;
+          expect(row.clientMutationId, copy.clientMutationId);
+          expect(row.status, localMutationStatusQueued);
+        }
+      });
+    }
+
+    for (final reapply in [false, true]) {
+      test(
+        'a copy the server keeps failing is held for review; '
+        '${reapply ? 'Reapply sends it again' : 'Discard unlocks the month'}',
+        () async {
+          failWriteFor = {'USD'};
+          final (:container, :events) = await start(
+            multi,
+            alsoEmpty: [usdOnly],
+          );
+          await copyFails(container, multi);
+          // The production outbox, on a clock that skips its backoff.
+          final outbox = await container.read(
+            mobileOutboxSyncCoordinatorProvider.future,
+          );
+          var now = DateTime.now().toUtc();
+          final coordinator = SyncCoordinator(
+            database: database,
+            now: () => now,
+            dispatchMutation: outbox.dispatchMutation,
+            onMutationNeedsReview: outbox.onMutationNeedsReview,
+          );
+          for (var i = 0; i < transactionSyncAttentionAttempts; i++) {
+            now = now.add(const Duration(minutes: 10));
+            await coordinator.drainOutbox();
+          }
+          expect(await statuses(), [
+            localMutationStatusSynced,
+            localMutationStatusNeedsReview,
+          ]);
+          expect(events, hasLength(1));
+          final held = (await database.getOutboxMutations()).last;
+          final usd = container.read(pocketsProvider(usdOnly).notifier);
+          final view = container.read(pocketsProvider(multi).notifier);
+          writes.clear();
+
+          if (reapply) {
+            // Still failing: it stays held, nothing is lost.
+            await fails(() => view.resolvePocketReview(held, reapply: true));
+            expect((await statuses()).last, localMutationStatusNeedsReview);
+
+            failWriteFor = {};
+            await view.resolvePocketReview(held, reapply: true);
+
+            expect(writes, ['USD', 'USD']);
+            expect(saved, {'EUR', 'USD'});
+          } else {
+            await view.resolvePocketReview(held, reapply: false);
+
+            expect(writes, isEmpty);
+          }
+
+          expect((await statuses()).last, localMutationStatusCancelled);
+          // The month accepts changes again.
+          await usd.queueCurrentPocketsSnapshotForSync();
+          expect((await statuses()).last, localMutationStatusQueued);
+        },
+      );
+    }
+
+    test('a refused first write: none is copied, every currency cancelled, '
+        'reported once', () async {
       write = _Net.rejected;
       final (:container, :events) = await start(multi);
 
@@ -540,7 +839,27 @@ void main() {
 
       expect(isReportedPocketsFailure(error), isTrue);
       expect(events, hasLength(1));
-      expect(await database.getOutboxMutations(), isEmpty);
+      expect(writes, ['EUR']);
+      expect(await statuses(), [
+        localMutationStatusCancelled,
+        localMutationStatusCancelled,
+      ]);
+    });
+
+    test('a write refused after another currency was saved: only that one is '
+        'dropped, reported once', () async {
+      rejectWriteFor = {'USD'};
+      final (:container, :events) = await start(multi);
+
+      final error = await copyFails(container, multi);
+
+      expect(isReportedPocketsFailure(error), isTrue);
+      expect(events, hasLength(1));
+      expect(writes, ['EUR', 'USD']);
+      expect(await statuses(), [
+        localMutationStatusSynced,
+        localMutationStatusCancelled,
+      ]);
     });
   });
 
@@ -1422,21 +1741,25 @@ void main() {
       periodMonth: DateTime(2026, 10),
     );
 
-    test('a missing revision function is reported as a failure, not as '
-        'offline', () async {
+    test('a missing revision function holds every currency for review, never '
+        'cancelled, not offline', () async {
       write = _Net.revisionUnavailable;
       final (:container, :events) = await start(multi);
 
-      final error = await copyFails(container, multi);
+      final error = await copyFails(container, multi, allowQueue: false);
 
-      expect(error, isNot(isA<PocketsOfflineUnavailable>()));
-      expect(events, hasLength(1));
-      expect(events.single.message, isNot(_copyOffline));
+      expect(error, isA<PocketsChangeNeedsReview>());
+      expect((error as PocketsChangeNeedsReview).isCopy, isTrue);
+      expect(events, isEmpty);
+      expect(
+        [for (final row in await database.getOutboxMutations()) row.status],
+        [localMutationStatusNeedsReview, localMutationStatusNeedsReview],
+      );
     });
 
     test(
-      'an answer lost after the server saved: the screen is reloaded and '
-      'shows what the server has, and the report says it was copied',
+      'the first answer lost after the server saved: nothing else is '
+      'sent, the screen shows what the server has, one offline failure',
       () async {
         write = _Net.savedButLost;
         final (:container, :events) = await start(multi);
@@ -1444,6 +1767,13 @@ void main() {
         final error = await copyFails(container, multi);
 
         expect(error, isA<PocketsOfflineUnavailable>());
+        expect(writes, ['EUR']);
+        expect(events.single.message, _copyOffline);
+        expect(
+          (await database.getOutboxMutations()).map((row) => row.status),
+          everyElement(localMutationStatusCancelled),
+        );
+        // Trying again maps it by lineage (tested below), never copies twice.
         expect(
           container
               .read(pocketsProvider(multi))
@@ -1451,21 +1781,17 @@ void main() {
               .map((pocket) => pocket.id),
           ['copied-EUR'],
         );
-        // From what the reload shows: EUR copied, USD never tried.
-        expect(events, hasLength(1));
-        expect(events.single.message, _copyPartlyOffline);
       },
     );
 
-    test('the last answer lost after the server saved everything: no '
-        'failure is reported', () async {
+    test('the last answer lost after the server saved everything: the screen '
+        'shows both, nothing reported', () async {
       lostAnswerFor = {'USD'};
       final (:container, :events) = await start(multi);
 
-      await container
-          .read(pocketsProvider(multi).notifier)
-          .copyPocketsFromMonth(DateTime(2026, 9));
+      final error = await copyFails(container, multi);
 
+      expect(error, isA<PocketsChangeQueued>());
       expect(events, isEmpty);
       expect(
         container
@@ -1477,16 +1803,20 @@ void main() {
       );
     });
 
-    test('a statement timeout is a server answer, reported as a failure, '
-        'not as offline', () async {
+    test('a statement timeout is a server answer: none copied, reported as a '
+        'failure, not as offline', () async {
       write = _Net.statementTimeout;
       final (:container, :events) = await start(multi);
 
-      final error = await copyFails(container, multi);
+      final error = await copyFails(container, multi, allowQueue: false);
 
       expect(error, isNot(isA<PocketsOfflineUnavailable>()));
       expect(events, hasLength(1));
       expect(events.single.message, isNot(_copyOffline));
+      expect(
+        (await database.getOutboxMutations()).map((row) => row.status),
+        everyElement(localMutationStatusCancelled),
+      );
     });
 
     test('trying again after a lost answer does not copy that currency '
@@ -1494,14 +1824,14 @@ void main() {
       write = _Net.savedButLost;
       offlineAfterLostWrite = true;
       final (:container, :events) = await start(multi);
-      await copyFails(container, multi);
+      await copyFails(container, multi, allowQueue: false);
       expect(writes, ['EUR']);
 
       source = _Net.ok;
       write = _Net.ok;
       final copied = await container
           .read(pocketsProvider(multi).notifier)
-          .copyPocketsFromMonth(DateTime(2026, 9));
+          .copyPocketsFromMonth(DateTime(2026, 9), allowQueue: false);
 
       expect(writes, ['EUR', 'USD']);
       expect(copied, {

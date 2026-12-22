@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 typedef LocalMutationDispatcher =
@@ -281,19 +282,32 @@ class SyncCoordinator {
           onSessionUnavailable?.call(error);
           break;
         }
-        if (error is ManualReviewLocalMutationException) {
+        final nextAttempt = mutation.attemptCount + 1;
+        // No change to its month is accepted while this copy waits, so it may
+        // not retry forever: only failures the server answered count, and at
+        // the limit the user reviews it.
+        final isPocketsCopy =
+            mutation.operation == 'save_pockets_month' &&
+            isPocketsCopyAcrossCurrencies(mutation.payloadJson);
+        final isUncounted = isPocketsCopy && _isUnanswered(error);
+        final isCopyAtLimit =
+            isPocketsCopy &&
+            !isUncounted &&
+            error is! NonRetryableLocalMutationException &&
+            error is! ManualReviewLocalMutationException &&
+            nextAttempt >= maxAttempts;
+        if (error is ManualReviewLocalMutationException || isCopyAtLimit) {
           final markedForReview = await database
               .markMutationNeedsReviewIfPayloadMatches(
                 clientMutationId: mutation.clientMutationId,
                 expectedPayloadJson: mutation.payloadJson,
-                error: error,
+                error: isCopyAtLimit ? pocketMonthReviewError(error) : error,
               );
           if (markedForReview) {
             await onMutationNeedsReview?.call(mutation, error);
           }
           continue;
         }
-        final nextAttempt = mutation.attemptCount + 1;
         // Offline and transient failures of these writes stay queued instead
         // of being cancelled after a fixed number of attempts.
         final retryableWrite = switch (mutation) {
@@ -343,7 +357,12 @@ class SyncCoordinator {
                 clientMutationId: mutation.clientMutationId,
                 expectedPayloadJson: mutation.payloadJson,
                 error: error,
-                retryAfter: _currentTime.add(retryDelayForAttempt(nextAttempt)),
+                retryAfter: _currentTime.add(
+                  isUncounted
+                      ? _nextUncountedRetryDelay(mutation)
+                      : retryDelayForAttempt(nextAttempt),
+                ),
+                countAttempt: !isUncounted,
               );
           if (didMarkFailed &&
               _tracksSyncAttention(mutation) &&
@@ -358,6 +377,21 @@ class SyncCoordinator {
     }
 
     return syncedCount;
+  }
+
+  /// The server never considered this Pocket save (an RPC): offline, the
+  /// answer lost on the way, or the session not accepted (PGRST30x), which
+  /// renewing it resolves.
+  static bool _isUnanswered(Object error) => error is PostgrestException
+      ? error.code?.startsWith('PGRST30') == true
+      : ErrorHandler.isRetryable(error);
+
+  /// Backs off without an attempt count: twice the delay before this attempt,
+  /// within the limits of [retryDelayForAttempt].
+  static Duration _nextUncountedRetryDelay(LocalMutationOutboxData mutation) {
+    final previous =
+        mutation.retryAfter?.difference(mutation.updatedAt).inSeconds ?? 1;
+    return Duration(seconds: (previous * 2).clamp(2, 300));
   }
 
   static bool _tracksSyncAttention(LocalMutationOutboxData mutation) {

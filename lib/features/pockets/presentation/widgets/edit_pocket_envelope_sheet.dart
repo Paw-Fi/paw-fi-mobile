@@ -726,7 +726,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
           mutation: queuedMutation,
           reportMessage: pocketFeatureErrorMessage(l10n, e),
         );
-        if (context.mounted && !pocketsNotifier.hasReportedFailure) {
+        if (context.mounted &&
+            !pocketsNotifier.hasReportedFailure &&
+            !isReportedPocketsFailure(e)) {
           AppToast.error(context, message);
         }
       } finally {
@@ -840,7 +842,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
           mutation: queuedMutation,
           reportMessage: l10n.failedToDeletePocket,
         );
-        if (context.mounted && !pocketsNotifier.hasReportedFailure) {
+        if (context.mounted &&
+            !pocketsNotifier.hasReportedFailure &&
+            !isReportedPocketsFailure(e)) {
           AppToast.error(context, l10n.failedToDeletePocket);
         }
       } finally {

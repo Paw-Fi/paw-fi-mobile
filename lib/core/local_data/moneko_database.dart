@@ -6065,6 +6065,55 @@ class MonekoDatabase {
     return payload;
   }
 
+  /// Queues several Pocket month snapshots as one step, each already claimed
+  /// (`syncing`) by the caller that sends them. All or none: when a [build]
+  /// throws, nothing is queued. A crash leaves them `syncing`; the outbox
+  /// requeues them once their lease expires.
+  Future<void> enqueueClaimedPocketMonthMutations(
+    List<
+      ({
+        String clientMutationId,
+        String entityId,
+        Map<String, dynamic> Function(List<LocalMutationOutboxData>) build,
+      })
+    >
+    mutations,
+  ) async {
+    _runInTransaction(() {
+      for (final mutation in mutations) {
+        final rows = _db.select(
+          'SELECT * FROM local_mutation_outbox WHERE client_mutation_id = ?',
+          [mutation.clientMutationId],
+        );
+        final payload = mutation.build(
+          rows.map(_mutationFromRow).toList(growable: false),
+        );
+        _enqueueMutationRow(
+          clientMutationId: mutation.clientMutationId,
+          entityType: 'pockets_month',
+          entityId: mutation.entityId,
+          operation: 'save_pockets_month',
+          payload: payload,
+        );
+        _db.execute(
+          '''
+          UPDATE local_mutation_outbox SET status = ?, updated_at = ?
+          WHERE client_mutation_id = ? AND status = ?
+          ''',
+          [
+            localMutationStatusSyncing,
+            _instant(DateTime.now()),
+            mutation.clientMutationId,
+            localMutationStatusQueued,
+          ],
+        );
+        if (!_lastStatementChangedRow()) {
+          throw StateError('Pocket copy was not claimed when queued');
+        }
+      }
+    });
+  }
+
   Future<void> saveCategoryRemapPreference({
     required String userId,
     required String fromCategory,
@@ -6989,17 +7038,20 @@ class MonekoDatabase {
     );
   }
 
+  /// [countAttempt] false keeps the attempt count: the failure does not use
+  /// up a limited number of attempts.
   Future<bool> markMutationFailedIfPayloadMatches({
     required String clientMutationId,
     required String expectedPayloadJson,
     required Object error,
     required DateTime retryAfter,
+    bool countAttempt = true,
   }) async {
     _db.execute(
       '''
       UPDATE local_mutation_outbox
       SET status = ?,
-          attempt_count = attempt_count + 1,
+          attempt_count = attempt_count + ?,
           last_error = ?,
           retry_after = ?,
           updated_at = ?
@@ -7009,6 +7061,7 @@ class MonekoDatabase {
       ''',
       [
         localMutationStatusFailed,
+        countAttempt ? 1 : 0,
         error.toString(),
         _instant(retryAfter),
         _instant(DateTime.now()),

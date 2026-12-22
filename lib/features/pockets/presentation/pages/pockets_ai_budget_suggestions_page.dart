@@ -175,8 +175,10 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
             child: _SuggestionsErrorView(
               colorScheme: colorScheme,
               message: _suggestionsErrorMessage(context.l10n, error),
-              onRetry: () =>
-                  ref.invalidate(pocketsAiBudgetSuggestionsProvider(request)),
+              onRetry: _canRetrySuggestions(error)
+                  ? () => ref
+                      .invalidate(pocketsAiBudgetSuggestionsProvider(request))
+                  : null,
             ),
           ),
           data: (data) {
@@ -534,11 +536,6 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                       }
                                     } catch (error) {
                                       closeDialog();
-                                      if (error is PocketsOfflineUnavailable &&
-                                          error.copiedPocketIds.isNotEmpty) {
-                                        copiedPocketIdsRef.value =
-                                            error.copiedPocketIds;
-                                      }
                                       if (context.mounted &&
                                           error is PocketsOfflineUnavailable) {
                                         // Nothing was queued; the plan stays
@@ -1840,6 +1837,12 @@ String _suggestionsErrorMessage(AppLocalizations l10n, Object error) {
   };
 }
 
+/// Asking again cannot change these refusals: the user has to act first.
+bool _canRetrySuggestions(Object error) =>
+    error is! PocketsAiBudgetSuggestionsException ||
+    !const {'POCKETS_REQUIRED', 'AI_SUGGESTION_POCKET_LIMIT'}
+        .contains(error.code);
+
 /// English fallback until the strings in translations.json are exported to
 /// the localization catalogs.
 extension _PocketsAiReviewL10n on AppLocalizations {
@@ -1861,7 +1864,9 @@ class _SuggestionsErrorView extends StatelessWidget {
 
   final ColorScheme colorScheme;
   final String message;
-  final VoidCallback onRetry;
+
+  /// Null shows no Retry.
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -1894,11 +1899,13 @@ class _SuggestionsErrorView extends StatelessWidget {
                 color: colorScheme.mutedForeground,
               ),
             ),
-            const SizedBox(height: 24),
-            PrimaryAdaptiveButton(
-              onPressed: onRetry,
-              child: Text(context.l10n.retry),
-            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 24),
+              PrimaryAdaptiveButton(
+                onPressed: onRetry,
+                child: Text(context.l10n.retry),
+              ),
+            ],
           ],
         ),
       ),
