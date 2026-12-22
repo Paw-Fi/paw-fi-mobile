@@ -9,6 +9,8 @@ import 'package:moneko/features/profile/data/financial_reset.dart';
 import 'package:moneko/features/profile/presentation/providers/financial_reset_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/financial_reset_gate.dart';
 import 'package:moneko/features/profile/presentation/widgets/financial_reset_tile.dart';
+import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/l10n/app_localizations_de.dart';
 import 'package:moneko/l10n/app_localizations_en.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -70,6 +72,27 @@ void main() {
     expect(db.activeResetOwner, isNull);
     expect(find.text(strings.restartNow), findsOneWidget);
     expect(requests, 1);
+  });
+
+  testWidgets('the reset placeholder shows the word to type in German',
+      (tester) async {
+    await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+            locale: const Locale('de'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+                body: FinancialResetTile(
+                    userId: 'A',
+                    isPreview: () => false,
+                    ownsActor: () => true)))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(AppLocalizationsDe().resetData));
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.byType(TextField), matching: find.text('RESET')),
+        findsOneWidget);
   });
 
   test(

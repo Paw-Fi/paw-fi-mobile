@@ -48,7 +48,7 @@ class FinancialResetTile extends HookConsumerWidget {
             cancelLabel: l10n.cancel,
             isDestructive: true,
             inputConfig: MonekoAlertDialogInputConfig(
-                placeholder: l10n.reset,
+                placeholder: 'RESET',
                 isRequired: true,
                 validationPattern: RegExp(r'^RESET$'),
                 validationMessage: l10n.typeResetToConfirm));

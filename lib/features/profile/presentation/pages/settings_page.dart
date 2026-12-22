@@ -43,6 +43,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
+import 'package:moneko/features/profile/data/account_deletion.dart';
 import 'package:moneko/features/profile/data/user_display_name_repository.dart';
 import 'package:moneko/features/profile/presentation/username_l10n.dart';
 import 'package:moneko/features/profile/presentation/providers/notification_repair_provider.dart';
@@ -96,6 +97,9 @@ bool _isAvatarUploadInProgress = false;
 
 const String _compareWithChatGptUrl =
     'https://moneko.io/compare-with-chatgpt?source=compare-with-chatgpt-mobile-settings';
+
+/// Every locale's copy asks the user to type this literal, untranslated word.
+const _accountDeletionConfirmationWord = 'DELETE';
 
 String _appLockTimeoutLabel(AppLocalizations l10n, AppLockTimeout timeout) {
   return switch (timeout) {
@@ -592,7 +596,7 @@ class SettingsPage extends HookConsumerWidget {
         cancelLabel: l10n.cancel,
         isDestructive: true,
         inputConfig: MonekoAlertDialogInputConfig(
-          placeholder: context.l10n.delete,
+          placeholder: _accountDeletionConfirmationWord,
           isRequired: true,
           validationPattern: RegExp(r'^DELETE$'),
           validationMessage: l10n.settingsDeleteAccountConfirmValidation,
@@ -603,7 +607,8 @@ class SettingsPage extends HookConsumerWidget {
         return;
       }
 
-      if ((confirmation.text ?? '').trim() != context.l10n.delete) {
+      if ((confirmation.text ?? '').trim() !=
+          _accountDeletionConfirmationWord) {
         if (context.mounted) {
           AppToast.info(context, l10n.settingsDeleteAccountConfirmValidation);
         }
@@ -611,6 +616,8 @@ class SettingsPage extends HookConsumerWidget {
       }
 
       isAccountDeletionInProgress.value = true;
+      // The local cleanup must run even if this page closes meanwhile.
+      final container = ProviderScope.containerOf(context, listen: false);
 
       NavigatorState? rootNavigator;
       var dialogShown = false;
@@ -631,32 +638,28 @@ class SettingsPage extends HookConsumerWidget {
           dialogShown = true;
         }
 
-        final deleteResult = await Supabase.instance.client.rpc(
-          'delete_user_account',
+        final outcome = await deleteAccount(
+          Supabase.instance.client,
+          userId: authState.uid,
         );
-
-        final wasDeleted = switch (deleteResult) {
-          Map _ => deleteResult['success'] == true,
-          bool _ => deleteResult,
-          null => true,
-          _ => false,
-        };
-        if (!wasDeleted) {
-          final errorMessage = deleteResult is Map
-              ? (deleteResult['message']?.toString() ??
-                    deleteResult['error']?.toString() ??
-                    l10n.failedToDelete)
-              : l10n.failedToDelete;
+        if (outcome != AccountDeletionOutcome.deleted) {
           if (context.mounted) {
-            AppToast.error(context, errorMessage);
+            AppToast.error(
+              context,
+              outcome == AccountDeletionOutcome.unconfirmed
+                  ? l10n.accountDeletionUnconfirmed
+                  : l10n.failedToDelete,
+            );
           }
           return;
         }
 
         try {
-          await ref.read(selectedHouseholdProvider.notifier).clearSelection();
-          await ref.read(appInitializationV2Provider.notifier).onLogout();
-          await ref
+          await container
+              .read(selectedHouseholdProvider.notifier)
+              .clearSelection();
+          await container.read(appInitializationV2Provider.notifier).onLogout();
+          await container
               .read(userFinancialCacheCleanupProvider)
               .clearForLogout(userId: authState.uid, accountDeleted: true);
         } catch (error) {
@@ -664,7 +667,7 @@ class SettingsPage extends HookConsumerWidget {
           // its deleted session alive if a cache operation fails.
         } finally {
           try {
-            await ref.read(authProvider.notifier).signOut();
+            await container.read(authProvider.notifier).signOut();
           } catch (error) {
             // Auth clears its persisted session before its remote request.
           }
@@ -705,7 +708,7 @@ class SettingsPage extends HookConsumerWidget {
         }
       } catch (e) {
         if (context.mounted) {
-          AppToast.error(context, '${l10n.failedToDelete}: $e');
+          AppToast.error(context, l10n.failedToDelete);
         }
       } finally {
         if (dialogShown &&

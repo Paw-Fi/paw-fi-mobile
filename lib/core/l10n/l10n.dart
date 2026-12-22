@@ -46,6 +46,12 @@ extension FinancialResetL10n on AppLocalizations {
       'Could not finish checking or cleaning up the reset. Tap Retry to continue.';
 }
 
+/// English fallback until the account deletion string is exported.
+extension AccountDeletionL10n on AppLocalizations {
+  String get accountDeletionUnconfirmed =>
+      "We couldn't confirm whether your account was deleted, so nothing was removed from this device. Check your connection and try again.";
+}
+
 /// English fallback until the consent translation catalog is exported.
 extension AiProcessingConsentL10nX on AppLocalizations {
   String get aiConsentPrivacySettings => 'Privacy Settings';

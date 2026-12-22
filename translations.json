@@ -33,6 +33,23 @@
     "zh_TW": "",
     "vi": ""
   },
+  "accountDeletionUnconfirmed": {
+    "en": "We couldn't confirm whether your account was deleted, so nothing was removed from this device. Check your connection and try again.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "notificationCaptureSecureStorageUnavailable": {
     "en": "Secure storage on this device couldn't be opened. Restart Moneko and try again. If it keeps happening, contact support.",
     "de": "",
