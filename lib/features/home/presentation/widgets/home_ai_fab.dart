@@ -25,6 +25,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/monitoring/ai_capture_diagnostics.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/core/network/network_request_evidence.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/services/sse_service.dart';
@@ -92,6 +93,23 @@ const double _silentRecordingPeakDb = -160.0;
 const double _minimumVoicePeakDb = -55.0;
 const String _pendingAiInputDirectoryName = 'pending_ai_inputs';
 const Duration _kAiRequestTimeout = Duration(minutes: 1);
+
+/// How long an interactive analysis request may take; shortened in tests.
+@foundation.visibleForTesting
+Duration aiInteractiveAnalysisTimeout = const Duration(seconds: 150);
+
+/// The analysis request could not reach the server: offline is confirmed, or
+/// it failed to connect with nothing reaching the server since its previous
+/// connection failure. The capture waits for an automatic retry, without a
+/// limit, instead of being marked failed.
+class _AnalysisAwaitingConnection implements Exception {
+  const _AnalysisAwaitingConnection();
+}
+
+/// Automatic attempts that may fail on a reachable network (a timeout, or a
+/// connection that keeps failing while other requests are answered) before
+/// the input waits for a manual retry.
+const int _kMaxFailedAutomaticAnalyses = 3;
 
 final ImagePicker _imagePicker = ImagePicker();
 
@@ -2241,9 +2259,11 @@ Future<void> resumePendingAiInputs(
         captureId != null ||
         openRequest != null ||
         capture.payload['isOnboarding'] == true;
+    final retriesOnItsOwn = capture.payload['autoRetryAnalysis'] == true;
     if (!interactive &&
-        (capture.payload['requiresAnalysisRetry'] == true ||
-            capture.payload['analysisError'] != null ||
+        ((!retriesOnItsOwn &&
+                (capture.payload['requiresAnalysisRetry'] == true ||
+                    capture.payload['analysisError'] != null)) ||
             capture.payload['question'] != null ||
             capture.payload['clockIssue'] != null))
       continue;
@@ -2264,14 +2284,30 @@ Future<void> resumePendingAiInputs(
     final target = capture.payload['target'] is Map
         ? Map<String, dynamic>.from(capture.payload['target'] as Map)
         : capture.payload;
-    if (captureId != null)
+    if (captureId != null) {
       container.read(aiInputResumeControllerProvider).wake();
+    } else if (!interactive) {
+      // After a restart, keep the delay it was waiting for.
+      final retryAt = DateTime.tryParse('${capture.payload['autoRetryAt']}');
+      final holds = capture.payload['autoRetryHolds'];
+      if (retryAt != null) {
+        container
+            .read(aiInputResumeControllerProvider)
+            .restoreRetry(
+              capture.id,
+              at: retryAt,
+              holds: holds is int ? holds : 1,
+            );
+      }
+    }
     await _processExpense(
       context,
       ref,
       inputTarget: AiInputTarget.fromCaptureJson(target),
       pendingCapture: capture,
       allowAttentionModal: interactive,
+      backgroundRetry:
+          backgroundOnly && captureId == null && openRequest == null,
       isOnboarding: capture.payload['isOnboarding'] == true,
       onSuccess: onSuccess,
     );
@@ -2335,6 +2371,8 @@ Future<void> _processExpense(
   AiInputCapture? pendingCapture,
   void Function(AiLogSuccess success)? onPersisted,
   bool allowAttentionModal = false,
+  // Started by background resume, not by its user (onboarding included).
+  bool backgroundRetry = false,
 }) async {
   final initiatingUserId = initiatingRef.read(authProvider).uid;
   final context = rootNavigatorKey.currentContext ?? initiatingContext;
@@ -2558,6 +2596,25 @@ Future<void> _processExpense(
   }
 
   BlockingProcessingController? dialogController;
+  var heldForConnection = false;
+  // Whether this run's analysis failure leaves the capture to an automatic
+  // retry (a timeout or connection failure on a reachable network, within
+  // its attempts). Null when this run recorded no new failure: dismissing a
+  // prompt keeps the capture's automatic retry as it was.
+  bool? retryAnalysisAutomatically;
+  // Automatic attempts that failed on a reachable network, kept with the
+  // capture across restarts. Set when this run failed that way.
+  int? failedAutomaticAnalyses;
+  // A run nobody started by hand: background resume of a waiting capture.
+  final automaticAttempt =
+      pendingCapture != null && !allowAttentionModal && !isOnboarding;
+
+  // An outage is confirmed while no request has reached the server since
+  // the last failure and reachability does not report online.
+  bool outageConfirmed() =>
+      providerContainer.read(networkRequestEvidenceProvider).latest !=
+          NetworkRequestOutcome.reached &&
+      providerContainer.read(networkReachabilityProvider).valueOrNull != true;
 
   Future<void> rememberAnalysisError(Object error) async {
     if (capture == null || !ownsCapture()) return;
@@ -2565,14 +2622,50 @@ Future<void> _processExpense(
       error,
       context: BackendErrorContext.analyzeExpense,
     );
-    if (capture!.payload['analysisError'] == message) return;
+    final retry =
+        retryAnalysisAutomatically ??
+        capture!.payload['autoRetryAnalysis'] == true;
+    final counted =
+        failedAutomaticAnalyses ?? capture!.payload['failedAutomaticAnalyses'];
+    final failedCount = counted == 0 ? null : counted;
+    if (capture!.payload['analysisError'] == message &&
+        (capture!.payload['autoRetryAnalysis'] == true) == retry &&
+        capture!.payload['failedAutomaticAnalyses'] == failedCount) {
+      return;
+    }
     capture = await captureRepository!.checkpoint(capture!, {
       'analysisError': message,
       'requiresAnalysisRetry': true,
+      'autoRetryAnalysis': retry ? true : null,
+      'failedAutomaticAnalyses': failedCount,
     });
   }
 
   Future<bool> confirmAnalysisRetry(Object error) async {
+    if (capture != null &&
+        (error is _AnalysisAwaitingConnection ||
+            (isNetworkConnectionFailure(error) && outageConfirmed()))) {
+      // The request never reached the server: keep the capture waiting, with
+      // no failure mark, so it is analysed automatically once connected.
+      heldForConnection = true;
+      if (backgroundRetry) {
+        processingOverlay?.dismiss();
+      } else {
+        processingOverlay?.complete(
+          message: context.l10n.aiInputSavedForLater,
+          outcome: ProcessingOverlayOutcome.info,
+        );
+      }
+      processingOverlay = null;
+      // Said whenever its user is waiting for this input; the activity list
+      // may still show it as queued while reachability reports online.
+      // Background retries stay quiet, onboarding ones too.
+      if (!backgroundRetry && canPresent()) {
+        AppToast.info(context, context.l10n.aiInputSavedForLater);
+      }
+      await pauseForInput(AiExecutionOutcome.paused);
+      return false;
+    }
     setPhase(AiLogPhase.retry);
     await rememberAnalysisError(error);
     processingOverlay?.dismiss();
@@ -2607,8 +2700,15 @@ Future<void> _processExpense(
       capture = await captureRepository!.checkpoint(capture!, {
         'analysisError': null,
         'requiresAnalysisRetry': false,
+        'autoRetryAnalysis': null,
+        // A manual retry starts the automatic attempts over.
+        'failedAutomaticAnalyses': null,
+        'autoRetryAt': null,
+        'autoRetryHolds': null,
       });
     }
+    retryAnalysisAutomatically = null;
+    failedAutomaticAnalyses = null;
     await acquireExecution();
     if (isActive()) setPhase(AiLogPhase.working);
     return isActive();
@@ -2622,7 +2722,7 @@ Future<void> _processExpense(
     try {
       if (providerContainer.read(networkReachabilityProvider).valueOrNull ==
           false) {
-        throw StateError(context.l10n.aiInputSavedForLater);
+        throw const _AnalysisAwaitingConnection();
       }
       final operation = request();
       final response = executionLease == null
@@ -2640,7 +2740,49 @@ Future<void> _processExpense(
       return response;
     } catch (error) {
       // Persist before the modal, even when the app left the foreground.
-      if (error is AiExecutionInterrupted) rethrow;
+      if (error is AiExecutionInterrupted ||
+          error is _AnalysisAwaitingConnection) {
+        rethrow;
+      }
+      final connectionFailure = isNetworkConnectionFailure(error);
+      if (error is TimeoutException || connectionFailure) {
+        if (connectionFailure) {
+          // A connection failure is an outage until a request reaches the
+          // server after it: reachability confirms an outage only seconds
+          // later, so it cannot tell a fresh outage from a working network.
+          // It counts as a failed attempt only when something reached the
+          // server since this input's previous connection failure.
+          final previousFailure = DateTime.tryParse(
+            '${capture?.payload['connectionFailedAt']}',
+          );
+          final reachedSince =
+              previousFailure != null &&
+              providerContainer
+                  .read(networkRequestEvidenceProvider)
+                  .reachedSince(previousFailure);
+          if (capture != null && ownsCapture()) {
+            capture = await captureRepository!.checkpoint(capture!, {
+              'connectionFailedAt': DateTime.now().toUtc().toIso8601String(),
+            });
+          }
+          if (!reachedSince) throw const _AnalysisAwaitingConnection();
+        } else if (outageConfirmed()) {
+          // A timeout during a confirmed outage: the capture waits, without
+          // a limit, and is retried once connected.
+          throw const _AnalysisAwaitingConnection();
+        }
+        // The server is reachable, so the analysis is slow or its own
+        // connection keeps failing (a gateway resetting a large upload): a
+        // retryable error, retried automatically until three automatic
+        // attempts have failed this way.
+        final previous = capture?.payload['failedAutomaticAnalyses'];
+        failedAutomaticAnalyses =
+            (previous is int ? previous : 0) + (automaticAttempt ? 1 : 0);
+        retryAnalysisAutomatically =
+            failedAutomaticAnalyses! < _kMaxFailedAutomaticAnalyses;
+      } else {
+        retryAnalysisAutomatically = false;
+      }
       await rememberAnalysisError(error);
       rethrow;
     }
@@ -2859,6 +3001,16 @@ Future<void> _processExpense(
             ? context.l10n.aiBackgroundError
             : null);
     if (previousAnalysisError is String &&
+        responseData == null &&
+        !allowAttentionModal &&
+        capture?.payload['autoRetryAnalysis'] == true) {
+      // A stalled response retries on its own once its delay has passed.
+      capture = await captureRepository!.checkpoint(capture!, {
+        'analysisError': null,
+        'requiresAnalysisRetry': false,
+        'autoRetryAnalysis': null,
+      });
+    } else if (previousAnalysisError is String &&
         (responseData == null ||
             capture?.payload['requiresAnalysisRetry'] == true)) {
       if (!await confirmAnalysisRetry(previousAnalysisError)) return;
@@ -2912,7 +3064,7 @@ Future<void> _processExpense(
           return requestAnalysis(() async {
             final response = await supabase.functions
                 .invoke('analyze-expense', body: request)
-                .timeout(const Duration(seconds: 150));
+                .timeout(aiInteractiveAnalysisTimeout);
             final body = _asStringDynamicMap(response.data);
             logAiCaptureStage(
               'analysis_response',
@@ -3616,6 +3768,21 @@ Future<void> _processExpense(
       await providerContainer.read(aiInputCancellationProvider).reconcile();
       return;
     }
+    // Its user removed the input while this run, started from an older
+    // list, was working on it: stop quietly. Nothing can be saved for it.
+    // A check that cannot run (database closed on sign-out) must not
+    // replace this error: it is then handled as usual.
+    if (capture != null && captureRepository != null) {
+      var discarded = false;
+      try {
+        discarded = await captureRepository.isCancelled(capture!);
+      } catch (_) {}
+      if (discarded) {
+        executionOutcome = AiExecutionOutcome.cancelled;
+        processingOverlay?.dismiss();
+        return;
+      }
+    }
     logAiCaptureStage(
       diagnosticStage,
       captureId: capture?.id,
@@ -3680,8 +3847,40 @@ Future<void> _processExpense(
     }
     if (lease != null) await executionOwner!.finish(lease, executionOutcome);
     if (claimedCapture) {
-      resumeController!.finish(capture!.id);
-      if (!resumeController.isDisposed) {
+      final controller = resumeController!;
+      controller.finish(
+        capture!.id,
+        // Retried after a delay while it waits for its connection or for an
+        // automatic retry, including when a prompt for it was dismissed.
+        waitingForConnection:
+            heldForConnection ||
+            (executionOutcome == AiExecutionOutcome.error &&
+                capture!.payload['autoRetryAnalysis'] == true),
+      );
+      final retryAt = controller.retryAt(capture!.id);
+      if (retryAt != null && captureRepository != null) {
+        // Kept with the capture so a restart waits out the same delay.
+        try {
+          final waiting = (await captureRepository.pending(
+            user.uid,
+          )).where((item) => item.id == capture!.id);
+          for (final item in waiting) {
+            capture = await captureRepository.checkpoint(item, {
+              'autoRetryAt': retryAt.toUtc().toIso8601String(),
+              'autoRetryHolds': controller.connectionHolds(item.id),
+            });
+          }
+        } catch (error, stackTrace) {
+          // Only the delay after a restart is lost; this session still waits.
+          logAiCaptureStage(
+            'persist_retry_delay',
+            captureId: capture?.id,
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
+      if (!controller.isDisposed) {
         providerContainer.read(aiInputResumeSignalProvider.notifier).state += 1;
       }
     }

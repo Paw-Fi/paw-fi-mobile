@@ -181,6 +181,10 @@ class AiInputCaptureRepository {
     }
   }
 
+  /// Whether [capture] was discarded: its source row is cancelled.
+  Future<bool> isCancelled(AiInputCapture capture) =>
+      database.isAiInputCancelled(capture.mutation.clientMutationId);
+
   Future<Map<String, dynamic>> requestBody(AiInputCapture capture) async {
     final body = capture.body;
     for (final kind in ['image', 'audio']) {
@@ -218,30 +222,132 @@ class AiInputCaptureRepository {
   }
 }
 
+/// Serializes AI capture processing. A capture runs at most once until the
+/// next [wake] (app resume, connectivity recovery, explicit open), except a
+/// capture held because its request could not connect: that one is retried
+/// with backoff ([retryDelay]) so it cannot wait indefinitely while the app
+/// stays in the foreground. Retries reuse the capture, so its transaction ids
+/// and idempotency keys stay the same and a retried save is a replay.
 class AiInputResumeController {
+  AiInputResumeController({this.onRetryDue, DateTime Function()? now})
+      : _now = now ?? DateTime.now;
+
+  /// Called when a held capture may be retried.
+  final void Function()? onRetryDue;
+  final DateTime Function() _now;
   String? _activeId;
   final _attempted = <String>{};
+  final _connectionHolds = <String, int>{};
+  final _retryAt = <String, DateTime>{};
+  // Captures this controller has handled or restored: a persisted wait is
+  // restored at most once, so it never undoes a later [wake].
+  final _known = <String>{};
+  // Captures being removed, or removed: they must not start a run.
+  final _discarding = <String>{};
+  Timer? _retryTimer;
   bool _disposed = false;
   bool get isDisposed => _disposed;
   bool get isActive => _activeId != null;
   String? get activeId => _activeId;
 
+  /// 30 s after the first hold, doubling, at most 15 minutes.
+  static Duration retryDelay(int holds) =>
+      Duration(seconds: min(30 * (1 << min(holds - 1, 5)), 15 * 60));
+
   bool tryStart(String id) {
-    if (_disposed || _activeId != null || !_attempted.add(id)) return false;
+    if (_disposed ||
+        _activeId != null ||
+        _attempted.contains(id) ||
+        _discarding.contains(id)) {
+      return false;
+    }
+    _known.add(id);
+    final retryAt = _retryAt[id];
+    if (retryAt != null && _now().isBefore(retryAt)) return false;
     _activeId = id;
     return true;
   }
 
-  void finish(String id) {
-    if (_activeId == id) _activeId = null;
+  /// When [id] may be retried automatically, while it waits.
+  DateTime? retryAt(String id) => _retryAt[id];
+
+  /// How many times [id] has waited in a row; sets its next delay.
+  int connectionHolds(String id) => _connectionHolds[id] ?? 0;
+
+  /// Restores a wait persisted with the capture so an app restart does not
+  /// retry it at once. Only for a capture this controller has not handled.
+  void restoreRetry(String id, {required DateTime at, required int holds}) {
+    if (_disposed || !_known.add(id) || !at.isAfter(_now())) return;
+    _connectionHolds[id] = max(holds, 1);
+    _retryAt[id] = at;
+    _scheduleRetry();
+  }
+
+  /// [waitingForConnection]: the capture was held because its request could
+  /// not connect, so it is retried after a delay instead of after a wake.
+  void finish(String id, {bool waitingForConnection = false}) {
+    if (_activeId != id) return;
+    _activeId = null;
+    if (waitingForConnection) {
+      final holds = (_connectionHolds[id] ?? 0) + 1;
+      _connectionHolds[id] = holds;
+      _retryAt[id] = _now().add(retryDelay(holds));
+      _scheduleRetry();
+    } else {
+      _attempted.add(id);
+      _connectionHolds.remove(id);
+      _retryAt.remove(id);
+    }
+  }
+
+  /// Reserves [id] for removal so no run starts it meanwhile. False while it
+  /// is being analysed: then there is nothing to remove.
+  bool claimForDiscard(String id) {
+    if (_activeId == id) return false;
+    _discarding.add(id);
+    return true;
+  }
+
+  /// [id] was not removed after all: it may run again.
+  void releaseDiscard(String id) => _discarding.remove(id);
+
+  /// Drops everything kept for [id] (its wait and timer): it was discarded,
+  /// and stays reserved so it never starts again.
+  void forget(String id) {
+    _attempted.remove(id);
+    _connectionHolds.remove(id);
+    if (_retryAt.remove(id) != null) _scheduleRetry();
   }
 
   void wake() {
     _attempted.clear();
-    if (_activeId != null) _attempted.add(_activeId!);
+    _connectionHolds.clear();
+    _retryAt.clear();
+    _retryTimer?.cancel();
+    _retryTimer = null;
+  }
+
+  void _scheduleRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    if (_disposed || onRetryDue == null) return;
+    final now = _now();
+    DateTime? next;
+    for (final at in _retryAt.values) {
+      if (at.isAfter(now) && (next == null || at.isBefore(next))) next = at;
+    }
+    if (next == null) return;
+    _retryTimer = Timer(next.difference(now), () {
+      _retryTimer = null;
+      if (_disposed) return;
+      onRetryDue!();
+      _scheduleRetry();
+    });
   }
 
   void dispose() {
     _disposed = true;
+    _retryTimer?.cancel();
+    _retryTimer = null;
   }
 }

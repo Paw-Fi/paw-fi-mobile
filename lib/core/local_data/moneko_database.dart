@@ -1167,6 +1167,20 @@ class MonekoDatabase {
     return changed;
   }
 
+  /// Whether this AI input's source row was cancelled (its user discarded it).
+  Future<bool> isAiInputCancelled(String clientMutationId) async => _db
+      .select(
+        '''
+      SELECT 1 FROM local_mutation_outbox
+      WHERE client_mutation_id = ?
+        AND entity_type = 'ai_input' AND operation = 'analyze_ai_input'
+        AND status = ?
+      LIMIT 1
+    ''',
+        [clientMutationId, localMutationStatusCancelled],
+      )
+      .isNotEmpty;
+
   /// Native Stop names an attempt, not a payload revision: checkpoints made
   /// during that attempt must not defeat cancellation. Stale attempts cannot
   /// stop a newer run. The source tombstone and child rollback commit together.

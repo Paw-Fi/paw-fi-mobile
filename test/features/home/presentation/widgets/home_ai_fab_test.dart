@@ -225,6 +225,7 @@ void main() {
               transactionIsRecurring: false,
               transactionVisual: null,
               showConfirmation: false,
+              awaitingAnalysis: false,
             ),
         });
         await tester.pump();
@@ -268,6 +269,7 @@ void main() {
             householdId: null,
           ),
           showConfirmation: true,
+          awaitingAnalysis: false,
         ),
       });
       await tester.pumpAndSettle();

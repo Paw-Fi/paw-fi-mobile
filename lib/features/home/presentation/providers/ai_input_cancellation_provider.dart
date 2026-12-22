@@ -26,38 +26,55 @@ class AiInputCancellation {
   Future<void> _tail = Future.value();
   final _discarding = <({String userId, String captureId})>{};
 
-  Future<void> discardFailedCapture({
+  /// Discards an input that is not being analysed and has saved nothing:
+  /// waiting, retrying automatically or failed. Its source row is cancelled,
+  /// so no later attempt can checkpoint or save it, and its wait is dropped.
+  Future<void> discardCapture({
     required String userId,
     required String captureId,
   }) async {
     final key = (userId: userId, captureId: captureId);
     if (ref.read(authProvider).uid != userId || !_discarding.add(key)) return;
+    final controller = ref.read(aiInputResumeControllerProvider);
+    // An input being analysed is left alone, silently: it simply started.
+    // Otherwise nothing may start analysing it while it is removed.
+    if (!controller.claimForDiscard(captureId)) {
+      _discarding.remove(key);
+      return;
+    }
+    var discarded = false;
     try {
       final repository = await ref.read(
         aiInputCaptureRepositoryProvider.future,
       );
-      final pending = await repository.pending(userId);
-      if (ref.read(authProvider).uid != userId ||
-          ref.read(aiInputResumeControllerProvider).activeId == captureId) {
-        return;
-      }
-      for (final capture in pending) {
-        if (capture.id != captureId ||
-            capture.completedDestinations.isNotEmpty ||
-            (capture.payload['requiresAnalysisRetry'] != true &&
-                capture.payload['analysisError'] == null)) {
+      for (var attempt = 1; !discarded; attempt++) {
+        if (ref.read(authProvider).uid != userId) return;
+        AiInputCapture? capture;
+        for (final item in await repository.pending(userId)) {
+          if (item.id == captureId) capture = item;
+        }
+        if (capture == null || capture.completedDestinations.isNotEmpty) {
+          return;
+        }
+        try {
+          await repository.cancel(capture);
+          discarded = true;
+        } on StateError {
+          // Changed since it was read (a run that just finished recording
+          // its retry time): read it again rather than report a failure.
+          if (attempt >= 3) rethrow;
           continue;
         }
-        await repository.cancel(capture);
+        controller.forget(captureId);
         final executionId = capture.payload['executionId'];
         if (executionId is String && ref.read(authProvider).uid == userId) {
           await ref
               .read(aiBackgroundExecutionProvider)
               .revoke(executionId: executionId);
         }
-        return;
       }
     } finally {
+      if (!discarded) controller.releaseDiscard(captureId);
       _discarding.remove(key);
     }
   }

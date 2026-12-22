@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
+import 'package:moneko/core/network/network_request_evidence.dart';
+
 import 'package:moneko/core/utils/text_sanitizer.dart';
 
 /// Server-Sent Events (SSE) service for streaming responses
@@ -17,7 +19,7 @@ class SSEService {
     http.StreamedResponse? response;
 
     try {
-      client = http.Client();
+      client = NetworkEvidenceHttpClient(http.Client());
       final request = http.Request('POST', url);
 
       // Set headers

@@ -13,6 +13,7 @@ import 'package:moneko/features/recurring/domain/models/recurring_transaction.da
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_display_datetime.dart';
+import 'package:moneko/features/home/presentation/widgets/pending_ai_input_rows.dart';
 
 bool _isOptimisticTransactionId(String id) => id.startsWith('optimistic_');
 
@@ -460,6 +461,9 @@ class _RecentTransactionsCardState
   Widget build(BuildContext context) {
     final colorScheme = widget.colorScheme;
     final cardRadius = BorderRadius.circular(24);
+    final hasPendingAiInputs = ref
+        .watch(pendingAiInputsActivityProvider)
+        .isNotEmpty;
 
     return Material(
       borderRadius: cardRadius,
@@ -483,14 +487,48 @@ class _RecentTransactionsCardState
           clipBehavior: Clip.antiAlias,
           child: Builder(
             builder: (context) {
+              // Held AI inputs stay visible here so they are not re-entered.
+              const pendingAiInputs = PendingAiInputRows(
+                padding: EdgeInsets.only(top: 16),
+              );
               if (_rows.isEmpty) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24.0),
-                    child: Text(
-                      context.l10n.noTransactionsFound,
-                      style: TextStyle(color: colorScheme.mutedForeground),
+                // Cross-fade and resize between the empty state and held
+                // inputs instead of swapping them abruptly.
+                final transition = MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 250);
+                return AnimatedSize(
+                  duration: transition,
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: AnimatedSwitcher(
+                    duration: transition,
+                    switchInCurve: Curves.easeOut,
+                    switchOutCurve: Curves.easeIn,
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.topCenter,
+                      children: [...previous, if (current != null) current],
                     ),
+                    child: hasPendingAiInputs
+                        ? const Padding(
+                            key: ValueKey('recent-pending-ai-inputs'),
+                            padding: EdgeInsets.only(bottom: 16),
+                            child: pendingAiInputs,
+                          )
+                        : Center(
+                            key: const ValueKey('recent-empty'),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 24.0,
+                              ),
+                              child: Text(
+                                context.l10n.noTransactionsFound,
+                                style: TextStyle(
+                                  color: colorScheme.mutedForeground,
+                                ),
+                              ),
+                            ),
+                          ),
                   ),
                 );
               }
@@ -498,6 +536,7 @@ class _RecentTransactionsCardState
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  pendingAiInputs,
                   Padding(
                     padding: const EdgeInsets.fromLTRB(0, 16, 0, 16),
                     child: Column(

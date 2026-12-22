@@ -79,6 +79,9 @@ typedef ExpenseActivity = ({
   bool transactionIsRecurring,
   ExpenseActivityTransactionVisual? transactionVisual,
   bool showConfirmation,
+  // Nothing to save yet: no transaction is written, queued, held or saved
+  // for it, and no analysis result is waiting to be written.
+  bool awaitingAnalysis,
 });
 
 bool needsExpenseAttention(ExpenseActivityStatus status) => switch (status) {
@@ -144,8 +147,11 @@ final expenseActivityProvider = StreamProvider.autoDispose
                   ? ExpenseActivityStatus.rejected
                   : complete
                   ? ExpenseActivityStatus.added
-                  : payload['requiresAnalysisRetry'] == true ||
-                        payload['analysisError'] != null
+                  // Still retried automatically: it waits, without attention,
+                  // until its automatic attempts run out.
+                  : payload['autoRetryAnalysis'] != true &&
+                        (payload['requiresAnalysisRetry'] == true ||
+                            payload['analysisError'] != null)
                   ? ExpenseActivityStatus.retry
                   : payload['question'] != null || payload['clockIssue'] != null
                   ? ExpenseActivityStatus.review
@@ -213,8 +219,9 @@ final expenseActivityProvider = StreamProvider.autoDispose
                     ? row.localReceiptImagePath
                     : sourceImagePath,
                 imageUrl: row.receiptImageUrl,
+                // Any input not being analysed that has saved nothing.
                 canDiscard:
-                    status == ExpenseActivityStatus.retry &&
+                    !handedOff &&
                     resume.activeId != capture.id &&
                     capture.completedDestinations.isEmpty,
                 title: title,
@@ -265,6 +272,12 @@ final expenseActivityProvider = StreamProvider.autoDispose
                 showConfirmation:
                     status == ExpenseActivityStatus.added &&
                     updated!.add(confirmation).isAfter(now),
+                awaitingAnalysis:
+                    !handedOff &&
+                    row.pending == 0 &&
+                    row.held == 0 &&
+                    row.saved == 0 &&
+                    capture.readyResponse == null,
               );
             }
             events.add(activity);

@@ -1,4 +1,38 @@
 {
+  "aiInputBusyWithAnotherInput": {
+    "en": "Another input is being analyzed. This one will follow.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
+  "aiInputWaitingToAnalyze": {
+    "en": "Waiting to analyze",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "notificationCaptureSecureStorageUnavailable": {
     "en": "Secure storage on this device couldn't be opened. Restart Moneko and try again. If it keeps happening, contact support.",
     "de": "",

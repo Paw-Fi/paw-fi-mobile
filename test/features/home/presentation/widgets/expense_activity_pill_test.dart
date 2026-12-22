@@ -77,6 +77,7 @@ const ExpenseActivity _added = (
   transactionIsRecurring: false,
   transactionVisual: null,
   showConfirmation: true,
+  awaitingAnalysis: false,
 );
 
 void main() {
@@ -84,15 +85,20 @@ void main() {
 
   Future<void> pumpPillWith(
     WidgetTester tester,
-    ExpenseActivityTransactionRepository repository,
-  ) async {
+    ExpenseActivityTransactionRepository repository, {
+    Map<String, ExpenseActivity> activity = const {'ai_input_cafe': _added},
+  }) async {
+    // A waiting entry animates continuously, so it never settles.
+    final settles = activity.values.every(
+      (entry) => entry.status == ExpenseActivityStatus.added,
+    );
     final container = ProviderContainer(
       overrides: [
         authProvider.overrideWith(_TestAuth.new),
         appLockControllerProvider.overrideWith((ref) => _DisabledAppLock()),
         expenseActivityProvider(
           'owner',
-        ).overrideWith((ref) => Stream.value({'ai_input_cafe': _added})),
+        ).overrideWith((ref) => Stream.value(activity)),
         expenseActivityTransactionRepositoryProvider.overrideWith(
           (ref) async => repository,
         ),
@@ -120,7 +126,11 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settles) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump(const Duration(milliseconds: 600));
+    }
     expect(pill, findsOneWidget);
   }
 
@@ -183,6 +193,42 @@ void main() {
       await clearToast(tester);
     },
   );
+
+  for (final status in [
+    ExpenseActivityStatus.queued,
+    ExpenseActivityStatus.offline,
+  ]) {
+    testWidgets('a ${status.name} input that can be discarded offers the '
+        'remove action', (tester) async {
+      await pumpPillWith(
+        tester,
+        _Repository(),
+        activity: {
+          'ai_input_waiting': (
+            status: status,
+            source: ExpenseActivitySource.text,
+            imagePath: null,
+            imageUrl: null,
+            canDiscard: true,
+            title: 'Kaffee 3,50 €',
+            space: 'Personal',
+            saved: 0,
+            amount: null,
+            currency: null,
+            transactionId: null,
+            transactionIsRecurring: false,
+            transactionVisual: null,
+            showConfirmation: false,
+            awaitingAnalysis: true,
+          ),
+        },
+      );
+      await tester.tap(pill);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Kaffee 3,50 €'), findsWidgets);
+      expect(find.byTooltip(l10n(tester).remove), findsOneWidget);
+    });
+  }
 
   testWidgets('a transaction gone for its owner is reported as deleted', (
     tester,

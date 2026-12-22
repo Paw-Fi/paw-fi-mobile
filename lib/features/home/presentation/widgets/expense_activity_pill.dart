@@ -401,27 +401,38 @@ class _ActivitySheet extends ConsumerWidget {
   }
 }
 
+/// Discards an AI input that is waiting or failed (see
+/// [AiInputCancellation.discardCapture]); shared by the activity list and the
+/// pending rows.
+Future<void> discardAiInput(
+  BuildContext context,
+  WidgetRef ref, {
+  required String userId,
+  required String captureId,
+}) async {
+  try {
+    await ref
+        .read(aiInputCancellationProvider)
+        .discardCapture(userId: userId, captureId: captureId);
+  } catch (error, stackTrace) {
+    if (context.mounted && ref.read(authProvider).uid == userId) {
+      AppToast.error(
+        context,
+        context.l10n.failedToDelete,
+        originalError: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+}
+
 class _ActivityRow extends ConsumerWidget {
   const _ActivityRow({super.key, required this.userId, required this.id});
   final String userId;
   final String id;
 
-  Future<void> _discard(BuildContext context, WidgetRef ref) async {
-    try {
-      await ref
-          .read(aiInputCancellationProvider)
-          .discardFailedCapture(userId: userId, captureId: id);
-    } catch (error, stackTrace) {
-      if (context.mounted && ref.read(authProvider).uid == userId) {
-        AppToast.error(
-          context,
-          context.l10n.failedToDelete,
-          originalError: error,
-          stackTrace: stackTrace,
-        );
-      }
-    }
-  }
+  Future<void> _discard(BuildContext context, WidgetRef ref) =>
+      discardAiInput(context, ref, userId: userId, captureId: id);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -577,13 +588,22 @@ class _ActivityRow extends ConsumerWidget {
                   color: colors.primary,
                 ),
         ),
-        ExpenseActivityStatus.offline => Icon(
-          Icons.cloud_off_outlined,
-          color: colors.mutedForeground,
-        ),
-        ExpenseActivityStatus.queued => Icon(
-          Icons.schedule,
-          color: colors.mutedForeground,
+        ExpenseActivityStatus.offline || ExpenseActivityStatus.queued => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              row.status == ExpenseActivityStatus.offline
+                  ? Icons.cloud_off_outlined
+                  : Icons.schedule,
+              color: colors.mutedForeground,
+            ),
+            if (row.canDiscard)
+              IconButton(
+                tooltip: l10n.remove,
+                icon: Icon(Icons.close, color: colors.destructive),
+                onPressed: () => _discard(context, ref),
+              ),
+          ],
         ),
         _ => const _ActivitySpinner(),
       },

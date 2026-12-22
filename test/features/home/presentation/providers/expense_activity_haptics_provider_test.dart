@@ -17,6 +17,7 @@ ExpenseActivity _row(ExpenseActivityStatus status) => (
   transactionIsRecurring: false,
   transactionVisual: null,
   showConfirmation: status == ExpenseActivityStatus.added,
+  awaitingAnalysis: false,
 );
 
 void main() {

@@ -107,7 +107,10 @@ final aiInputOpenRequestProvider =
 final aiInputResumeControllerProvider =
     Provider<AiInputResumeController>((ref) {
   ref.watch(authProvider.select((user) => user.uid));
-  final controller = AiInputResumeController();
+  final controller = AiInputResumeController(
+    // A capture held for its connection is retried once its delay passes.
+    onRetryDue: () => ref.read(aiInputResumeSignalProvider.notifier).state++,
+  );
   ref.onDispose(controller.dispose);
   return controller;
 });

@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:http/http.dart' as http;
 import 'package:moneko/core/core.dart';
+import 'package:moneko/core/network/network_request_evidence.dart';
 import 'package:moneko/core/services/siri_shortcut_auth_service.dart';
 import 'package:moneko/core/services/notification_capture_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +30,8 @@ initApp() async {
   final initialization = Supabase.initialize(
     url: Constants.supabaseUrl,
     anonKey: Constants.supabaseAnon,
+    // Real request outcomes decide "offline" (network_reachability_provider).
+    httpClient: NetworkEvidenceHttpClient(http.Client()),
     authOptions: const FlutterAuthClientOptions(
       authFlowType:
           AuthFlowType.pkce, // Use PKCE flow for proper OAuth handling

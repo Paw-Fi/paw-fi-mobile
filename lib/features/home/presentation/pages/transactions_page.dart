@@ -12,6 +12,7 @@ import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/widgets/widgets.dart';
 import 'package:moneko/features/home/presentation/widgets/transaction_category_filter_sheet.dart';
 import 'package:moneko/features/home/presentation/widgets/transactions_period_summary.dart';
+import 'package:moneko/features/home/presentation/widgets/pending_ai_input_rows.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -1144,6 +1145,13 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                           curve: Curves.easeOutCubic,
                           child: spendingCharts,
                         ),
+                ),
+
+                // Held AI inputs stay visible so they are not re-entered.
+                const SliverToBoxAdapter(
+                  child: PendingAiInputRows(
+                    padding: EdgeInsets.only(top: 12),
+                  ),
                 ),
 
                 // Transactions List Groups
