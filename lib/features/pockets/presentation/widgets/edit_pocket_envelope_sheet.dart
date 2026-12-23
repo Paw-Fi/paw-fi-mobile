@@ -754,25 +754,11 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       final cacheInvalidator = ref.read(cacheInvalidatorProvider);
       PocketsMutationHandle? queuedMutation;
       try {
-        final remainingPockets = allPockets
-            .where((pocket) => pocket.id != existingEnvelope!.id)
-            .toList(growable: false);
-        final rebalancedRemainingAmounts = remainingPockets.isEmpty
-            ? const <int>[]
-            : rebalancePocketBudgetAmounts(
-                currentAmountsCents: remainingPockets
-                    .map((pocket) => pocket.budgetAmountCents)
-                    .toList(growable: false),
-                newTotalBudgetCents: totalBudgetCents,
-                allocationStepCents: allocationStepCents,
-              );
+        // The other Pockets keep their amounts, in Balanced too; what the
+        // deleted one had becomes unassigned.
         final optimisticRemaining = <PocketEnvelope>[
-          for (var index = 0; index < remainingPockets.length; index++)
-            remainingPockets[index].copyWith(
-              budgetAmountCents: rebalancedRemainingAmounts[index],
-              currency: selectedCurrency,
-              budgetId: budgetId,
-            ),
+          for (final pocket in siblingPockets)
+            pocket.copyWith(currency: selectedCurrency, budgetId: budgetId),
         ];
         pocketsNotifier.applyOptimisticPockets(
           pockets: optimisticRemaining,

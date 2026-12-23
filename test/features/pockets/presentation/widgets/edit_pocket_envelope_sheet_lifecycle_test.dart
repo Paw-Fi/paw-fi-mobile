@@ -30,6 +30,7 @@ class _PendingPockets extends StateNotifier<PocketsState>
       );
 
   final pending = Completer<PocketMonthWriteResult>();
+  List<String>? deletedPocketIds;
   bool dispatched = false;
   bool synced = false;
   bool cancelled = false;
@@ -43,7 +44,11 @@ class _PendingPockets extends StateNotifier<PocketsState>
     String? budgetId,
     Map<String, List<String>>? envelopeCategories,
   }) {
-    state = state.copyWith(saved: pockets, editing: pockets);
+    state = state.copyWith(
+      saved: pockets,
+      editing: pockets,
+      totalBudget: totalBudget,
+    );
   }
 
   @override
@@ -54,10 +59,13 @@ class _PendingPockets extends StateNotifier<PocketsState>
     List<Map>? carryOverrides,
     bool onlyIfNoWaitingChange = false,
     bool resolvesReview = false,
-  }) async => const PocketsMutationHandle(
-    clientMutationId: 'mutation',
-    revision: 'revision',
-  );
+  }) async {
+    this.deletedPocketIds = deletedPocketIds;
+    return const PocketsMutationHandle(
+      clientMutationId: 'mutation',
+      revision: 'revision',
+    );
+  }
 
   @override
   Future<PocketMonthWriteResult> persistQueuedPocketsSnapshotNow(
@@ -215,6 +223,40 @@ void main() {
       [('Groceries', 45007), ('Coffee', 40004)],
     );
   });
+
+  for (final balanced in [false, true]) {
+    testWidgets(
+      'deleting a Pocket leaves the others and the total as they are '
+      '(${balanced ? 'Balanced' : 'Manual'})',
+      semanticsEnabled: false,
+      (tester) async {
+        final notifier = await pumpFoodSheet(tester);
+        final l10n = lookupAppLocalizations(const Locale('en'));
+        if (balanced) {
+          await tester.ensureVisible(find.text(l10n.balancedMode));
+          await tester.tap(find.text(l10n.balancedMode));
+          await tester.pumpAndSettle();
+        }
+        final delete = find.text(l10n.delete);
+        await tester.ensureVisible(delete.first);
+        await tester.tap(delete.first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.delete).last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(notifier.dispatched, isTrue);
+        expect(notifier.deletedPocketIds, ['food']);
+        expect(
+          notifier.state.saved.map(
+            (pocket) => (pocket.id, pocket.budgetAmountCents),
+          ),
+          [('coffee', 40004)],
+        );
+        expect(notifier.state.totalBudget, 1000.09);
+      },
+    );
+  }
 
   for (final outcome in ['success', 'terminal failure', 'offline']) {
     testWidgets('Pocket $outcome reconciles after the sheet is disposed', (
