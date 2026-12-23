@@ -2443,6 +2443,8 @@ Future<void> _clearWalletOptimisticState(Ref ref, Set<String> walletIds) async {
     await clearAllWalletsCachesForUser(ref, userId: userId);
   }
   ref.invalidate(scopedWalletsProvider);
+  // Saves the list transfers use offline again.
+  ref.invalidate(shortcutDestinationWalletsByHouseholdIdProvider);
   ref.invalidate(archivedScopedAccountsProvider);
   ref.invalidate(walletsPageStateProvider);
 }

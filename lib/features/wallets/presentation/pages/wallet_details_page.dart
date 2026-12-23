@@ -899,13 +899,12 @@ class WalletDetailsPage extends HookConsumerWidget {
     }
 
     Future<void> onTransfer() async {
-      // Get all wallets for transfer selection
-      final scopedAccounts =
-          ref.read(scopedWalletsProvider).valueOrNull ?? const <WalletEntity>[];
-      // Any other active wallet of this Space, in any currency.
-      final transferWallets = scopedAccounts
-          .where((wallet) => !wallet.isArchived)
-          .toList(growable: false);
+      // Every active wallet of this Space, whatever the currency filter.
+      final transferWallets = await readTransferWallets(
+        ProviderScope.containerOf(context, listen: false),
+        householdId: latestWallet.householdId,
+      );
+      if (!context.mounted) return;
       if (transferWallets.length < 2) {
         AppToast.info(context, context.l10n.needTwoWalletsForTransfer);
         return;

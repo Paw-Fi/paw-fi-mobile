@@ -8,6 +8,7 @@ import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
+import 'package:moneko/features/auth/domain/app_user.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
@@ -68,6 +69,11 @@ class _KeptNewerWalletActions extends WalletActions {
     String? note,
   }) async =>
       WalletTransferUpdateResult.keptNewer;
+}
+
+class _SignedIn extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: 'user', email: '');
 }
 
 Future<void> openSheet(
@@ -390,6 +396,68 @@ void main() {
     expect(changed, isTrue);
     expect(applied, isEmpty);
     expect(find.text('Transfer updated successfully.'), findsNothing);
+  });
+
+  testWidgets('editing a transfer offers a wallet the currency filter hides',
+      (tester) async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final legs = buildWalletTransferFeedEntries(
+      transferJson: {
+        'id': 'transfer-1',
+        'from_account_id': 'from',
+        'to_account_id': 'to',
+        'amount_cents': 1000,
+        'currency': 'USD',
+        'date': '2026-09-15',
+        'time': null,
+        'created_by_user_id': 'user',
+        'created_at': '2026-09-15T08:00:00Z',
+      },
+      fallbackUserId: 'user',
+    );
+    await database.upsertTransactions(legs);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        appPreferredTimezoneProvider.overrideWithValue('Asia/Tokyo'),
+        localDatabaseProvider.overrideWith((ref) async => database),
+        authProvider.overrideWith(_SignedIn.new),
+        currentUserIdProvider.overrideWithValue('user'),
+        walletScopeHouseholdIdProvider.overrideWithValue('another-space'),
+        shortcutDestinationWalletsByHouseholdIdProvider.overrideWith(
+          (ref, householdId) async => [
+            if (householdId == null) ...[
+              ...wallets,
+              wallets.first.copyWith(id: 'euros', name: 'Euros', currency: 'EUR'),
+            ],
+          ],
+        ),
+      ],
+      child: MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showWalletTransferEditorForExpense(
+                context,
+                transferExpense: legs.first,
+                wallets: wallets,
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Euros'), findsNothing);
+
+    await tester.tap(find.text(wallets.last.name).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Euros'), findsOneWidget);
   });
 
   testWidgets('another member\'s transfer opens without Save and Delete',

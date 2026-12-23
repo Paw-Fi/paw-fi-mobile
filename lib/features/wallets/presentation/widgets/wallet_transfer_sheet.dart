@@ -182,22 +182,23 @@ Future<bool> showWalletTransferEditorForExpense(
         : 'transfer:${transferExpense.transferFeeTransferId}:out',
     wallets: wallets,
   );
-  // The list may be filtered to some currencies; a transfer may join wallets
-  // of two currencies in the same Space.
+  // The supplied list may be filtered to some currencies; a transfer may join
+  // wallets of two currencies in the same Space.
   var availableWallets = wallets;
-  if (transfer != null &&
-      (!wallets.any((wallet) => wallet.id == transfer.fromAccountId) ||
-          !wallets.any((wallet) => wallet.id == transfer.toAccountId)) &&
-      context.mounted) {
+  if (transfer != null && context.mounted) {
     try {
-      availableWallets = await ProviderScope.containerOf(context, listen: false)
-          .read(
-            shortcutDestinationWalletsByHouseholdIdProvider(
-              transferExpense.householdId,
-            ).future,
-          );
+      final spaceWallets = await readTransferWallets(
+        ProviderScope.containerOf(context, listen: false),
+        householdId: transferExpense.householdId,
+      );
+      final spaceWalletIds = spaceWallets.map((wallet) => wallet.id).toSet();
+      availableWallets = [
+        ...spaceWallets,
+        for (final wallet in wallets)
+          if (!spaceWalletIds.contains(wallet.id)) wallet,
+      ];
     } catch (_) {
-      // Offline: the wallets already supplied are all there is.
+      // The wallets already supplied are all there is.
     }
   }
   if (transfer == null ||

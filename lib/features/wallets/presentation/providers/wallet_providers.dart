@@ -142,11 +142,41 @@ final shortcutDestinationWalletsByHouseholdIdProvider =
     throw Exception(message);
   }
 
-  return (payload['data'] as List<dynamic>? ?? const [])
+  final wallets = (payload['data'] as List<dynamic>? ?? const [])
       .whereType<Map<String, dynamic>>()
       .map(WalletEntity.fromJson)
       .where((wallet) => !wallet.isArchived)
       .toList(growable: false);
+  _clearSyncedHiddenAccounts(ref, wallets);
+  // Without a currency: the list a transfer uses when the app is offline.
+  unawaited(
+    persistWalletsList(
+      ref,
+      userId: userId,
+      householdId: householdId,
+      wallets: wallets,
+    ),
+  );
+  return wallets;
+});
+
+/// Every active wallet of a Space, in any currency: the list last read, else
+/// the one saved on this device. Null when there is neither.
+final _knownWalletsProvider =
+    Provider.family<List<WalletEntity>?, String?>((ref, householdId) {
+  final loaded = ref
+      .watch(shortcutDestinationWalletsByHouseholdIdProvider(householdId))
+      .valueOrNull;
+  // Signed-out reads are empty too.
+  if (loaded != null && loaded.isNotEmpty) return loaded;
+  final userId = ref.watch(authProvider.select((user) => user.uid));
+  if (userId.isEmpty) return loaded;
+  return readPersistedWalletsList(
+        ref,
+        userId: userId,
+        householdId: householdId,
+      ) ??
+      loaded;
 });
 
 class WalletsCurrencyQuery {
@@ -363,6 +393,21 @@ void _clearSyncedOptimisticAccounts(
   }
   ref.read(optimisticScopedAccountsOverridesProvider.notifier).state =
       nextOverrides;
+}
+
+/// [_clearSyncedOptimisticAccounts] for the wallets the currency filter hides:
+/// the filtered list never confirms their pending balance.
+void _clearSyncedHiddenAccounts(Ref ref, List<WalletEntity> serverWallets) {
+  if (ref.read(optimisticScopedAccountsOverridesProvider).isEmpty) return;
+  final selectedCurrencies =
+      ref.read(walletsScopeQueryProvider).normalizedSelectedCurrencies;
+  _clearSyncedOptimisticAccounts(
+    ref,
+    serverWallets
+        .where((wallet) =>
+            !_walletMatchesSelectedCurrencies(wallet, selectedCurrencies))
+        .toList(growable: false),
+  );
 }
 
 bool _walletOverrideMatchesServer(
@@ -673,22 +718,53 @@ final serverWalletByIdProvider =
   return null;
 });
 
-/// Every active wallet of the current Space a transfer may use, whatever
-/// currencies the wallet list is filtered to, with pending local balances.
-/// A transfer may join wallets of two currencies.
-final transferWalletCatalogProvider = Provider<List<WalletEntity>>((ref) {
-  final visible = ref.watch(effectiveScopeWalletsProvider);
-  final overrides = ref.watch(optimisticScopedAccountsOverridesProvider);
-  final visibleIds = visible.map((wallet) => wallet.id).toSet();
-  return [
-    ...visible,
-    for (final wallet
-        in ref.watch(scopedWalletsProvider).valueOrNull ??
+/// Every active wallet of a Space a transfer may use, whatever currencies the
+/// wallet list is filtered to, with pending local balances. A transfer may
+/// join wallets of two currencies. Read it with [readTransferWallets].
+final transferWalletCatalogProvider =
+    Provider.family<List<WalletEntity>, String?>((ref, householdId) {
+  // The list on screen is filtered by the server.
+  final listed = ref.watch(walletScopeHouseholdIdProvider) == householdId
+      ? ref.watch(scopedWalletsProvider).valueOrNull ?? const <WalletEntity>[]
+      : const <WalletEntity>[];
+  final listedIds = listed.map((wallet) => wallet.id).toSet();
+  final overrides = Map<String, WalletEntity>.fromEntries(
+    ref.watch(optimisticScopedAccountsOverridesProvider).entries.where(
+          (entry) => entry.value.householdId == householdId,
+        ),
+  );
+  return _activeWallets(
+    _mergeOptimisticAccounts(
+      [
+        ...listed,
+        for (final wallet in ref.watch(_knownWalletsProvider(householdId)) ??
             const <WalletEntity>[])
-      if (!wallet.isArchived && !visibleIds.contains(wallet.id))
-        overrides[wallet.id] ?? wallet,
-  ];
+          if (!listedIds.contains(wallet.id)) wallet,
+      ],
+      overrides,
+    ),
+  );
 });
+
+/// The wallets of [transferWalletCatalogProvider], once this device knows the
+/// Space's wallets in every currency. When they cannot be read in time, the
+/// wallets on screen are all there is.
+Future<List<WalletEntity>> readTransferWallets(
+  ProviderContainer container, {
+  required String? householdId,
+}) async {
+  if (container.read(_knownWalletsProvider(householdId)) == null) {
+    final provider =
+        shortcutDestinationWalletsByHouseholdIdProvider(householdId);
+    try {
+      await (container.read(provider).hasError
+              ? container.refresh(provider.future)
+              : container.read(provider.future))
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
+  return container.read(transferWalletCatalogProvider(householdId));
+}
 
 class OptimisticWalletTransferOperation {
   const OptimisticWalletTransferOperation({
@@ -1186,7 +1262,8 @@ class WalletActions {
     String? note,
   }) async {
     final authHeaders = _requireAuthHeaders();
-    final wallets = transferWallets ?? _transferWalletCatalog();
+    final wallets =
+        transferWallets ?? _walletsForTransfer([fromAccountId, toAccountId]);
     final amounts = _transferAmounts(
       wallets: wallets,
       fromAccountId: fromAccountId,
@@ -1371,7 +1448,8 @@ class WalletActions {
   }) async {
     final authHeaders = _requireAuthHeaders();
     final localDatabase = await ref.read(localDatabaseProvider.future);
-    final wallets = transferWallets ?? _transferWalletCatalog();
+    final wallets =
+        transferWallets ?? _walletsForTransfer([fromAccountId, toAccountId]);
     final amounts = _transferAmounts(
       wallets: wallets,
       fromAccountId: fromAccountId,
@@ -1555,7 +1633,10 @@ class WalletActions {
     final localDatabase = await ref.read(localDatabaseProvider.future);
     final mutationEntityId =
         'delete-transfer:${transfer.id}:${DateTime.now().microsecondsSinceEpoch}';
-    final wallets = _transferWalletCatalog();
+    final wallets = _walletsForTransfer([
+      transfer.fromAccountId,
+      transfer.toAccountId,
+    ]);
     // Both legs and the fee leave together.
     final storedEntries = await localDatabase.getWalletTransferEntries(
       transfer.id,
@@ -1624,7 +1705,7 @@ class WalletActions {
       deltasByWalletId[delta.key] =
           (deltasByWalletId[delta.key] ?? 0) + delta.value;
     }
-    wallets ??= _transferWalletCatalog();
+    wallets ??= _walletsForTransfer(deltasByWalletId.keys);
     for (final entry in deltasByWalletId.entries) {
       if (entry.value == 0) {
         continue;
@@ -1640,8 +1721,17 @@ class WalletActions {
     }
   }
 
-  List<WalletEntity> _transferWalletCatalog() =>
-      ref.read(transferWalletCatalogProvider);
+  /// The wallets on screen, or when the currency filter hides one of
+  /// [walletIds], every wallet of this Space.
+  List<WalletEntity> _walletsForTransfer(Iterable<String> walletIds) {
+    final visible = ref.read(effectiveScopeWalletsProvider);
+    if (visible.map((wallet) => wallet.id).toSet().containsAll(walletIds)) {
+      return visible;
+    }
+    return ref.read(
+      transferWalletCatalogProvider(ref.read(walletScopeHouseholdIdProvider)),
+    );
+  }
 
   /// Each row's effect on its wallet: the source leg and the fee debit the
   /// source wallet, the received leg credits the destination, each in its

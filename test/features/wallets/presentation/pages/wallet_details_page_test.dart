@@ -637,9 +637,13 @@ void main() {
       WidgetTester tester,
       WalletEntity wallet, {
       List<HouseholdMember>? members,
+      List<WalletEntity>? allCurrencies,
     }) async {
       await tester.pumpWidget(ProviderScope(
         overrides: [
+          if (allCurrencies != null)
+            shortcutDestinationWalletsByHouseholdIdProvider
+                .overrideWith((ref, householdId) async => allCurrencies),
           authProvider.overrideWith(_WalletDetailsAuth.new),
           householdMembersProvider.overrideWith(
             (ref, householdId) => _LoadedMembersNotifier(householdId, members),
@@ -679,6 +683,37 @@ void main() {
       await tester.tap(find.byType(MonekoOverflowMenuButton<String>));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('Transfer offers a wallet the currency filter hides',
+        (tester) async {
+      final pesos = walletWith(isDefault: false);
+      await openMenu(tester, pesos, allCurrencies: [
+        pesos,
+        const WalletEntity(
+          id: 'wallet-2',
+          userId: 'user-1',
+          householdId: null,
+          name: 'Dollars',
+          icon: 'wallet',
+          color: '#6B7280',
+          currency: 'USD',
+          openingBalanceCents: 0,
+          goalAmountCents: null,
+          isDefault: false,
+          isSystem: false,
+          isArchived: false,
+          currentBalanceCents: 0,
+        ),
+      ]);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      final l10n = tester.element(find.byType(WalletDetailsPage)).l10n;
+      expect(find.text(l10n.needTwoWalletsForTransfer), findsNothing);
+      expect(find.text('Dollars'), findsWidgets);
+    });
 
     testWidgets('Delete warns that transfers leave the other wallets',
         (tester) async {

@@ -432,7 +432,11 @@ class AccountsPage extends HookConsumerWidget {
         return;
       }
       // Every active wallet of this Space, whatever the currency filter.
-      final transferWallets = ref.read(transferWalletCatalogProvider);
+      final transferWallets = await readTransferWallets(
+        ProviderScope.containerOf(context, listen: false),
+        householdId: ref.read(walletScopeHouseholdIdProvider),
+      );
+      if (!context.mounted) return;
       if (transferWallets.length < 2) {
         AppToast.info(context, context.l10n.needTwoWalletsForTransfer);
         return;
