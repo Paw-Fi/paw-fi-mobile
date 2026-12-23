@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
@@ -10,6 +11,7 @@ import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_wall_time.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_sheet.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
@@ -212,6 +214,90 @@ void main() {
     expect(result?.date, DateTime(2026, 9, 15));
     expect(result?.time, '14:45:00');
   });
+
+  for (final edited in [false, true]) {
+    testWidgets(
+        edited
+            ? 'an edited transfer keeps its date and time when the profile loads'
+            : 'an untouched transfer takes both from the profile that loads',
+        (tester) async {
+      final zone = StateProvider<String?>((ref) => null);
+      final container = ProviderContainer(overrides: [
+        appPreferredTimezoneProvider.overrideWith((ref) => ref.watch(zone)),
+      ]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () =>
+                    showWalletTransferSheet(context, wallets: wallets),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final timeField = find.byKey(const ValueKey('wallet-transfer-time'));
+      void expectWall(DateTime wall) {
+        expect(find.text(DateFormat.yMMMd('en').format(wall)), findsOneWidget);
+        final context = tester.element(timeField);
+        final shown = [0, 1].where((minutes) => find
+            .descendant(
+              of: timeField,
+              matching: find.text(TimeOfDay.fromDateTime(
+                wall.subtract(Duration(minutes: minutes)),
+              ).format(context)),
+            )
+            .evaluate()
+            .isNotEmpty);
+        expect(shown, isNotEmpty);
+      }
+
+      final device = DateTime.now();
+      expectWall(device);
+      if (edited) {
+        await tester.ensureVisible(timeField);
+        await tester.tap(timeField);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
+      for (final timezone in ['UTC+13:45', 'UTC-12:00']) {
+        container.read(zone.notifier).state = timezone;
+        await tester.pumpAndSettle();
+        expectWall(edited
+            ? device
+            : walletTransferWallNow(preferredTimezone: timezone));
+      }
+      if (edited) return;
+      // A zone that loads while a picker is open waits for it.
+      for (final (timezone, button) in [
+        ('UTC+13:45', 'Cancel'),
+        ('UTC-12:00', 'OK'),
+      ]) {
+        final before = walletTransferWallNow(
+            preferredTimezone: container.read(zone));
+        await tester.ensureVisible(timeField);
+        await tester.tap(timeField);
+        await tester.pumpAndSettle();
+        container.read(zone.notifier).state = timezone;
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(button).last);
+        await tester.pumpAndSettle();
+        expectWall(button == 'OK'
+            ? before
+            : walletTransferWallNow(preferredTimezone: timezone));
+      }
+    });
+  }
 
   testWidgets('cancelling picker retains existing time', (tester) async {
     WalletTransferResult? result;

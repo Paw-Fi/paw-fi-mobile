@@ -3,10 +3,8 @@ export 'calendar_date.dart';
 import 'dart:developer' as developer;
 
 import 'package:flutter_timezone/flutter_timezone.dart';
-import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:timezone/data/latest_all.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
-
-bool _profileTimezonesInitialized = false;
 
 String currentDeviceTimezoneOffsetLabel() {
   final offset = DateTime.now().timeZoneOffset;
@@ -40,69 +38,116 @@ Future<String> resolveCanonicalDeviceTimezone() async {
   return currentDeviceTimezoneOffsetLabel();
 }
 
+/// Minutes east of UTC of a fixed offset, in every form the server reads
+/// (`resolve_user_time_zone_v1`, 20261217140000): "UTC±H", "UTC±HH",
+/// "UTC±H:MM", "UTC±HH:MM", "UTC±HHMM", the same with "GMT" or no prefix, at
+/// most 14:00. Null for anything else, including an out-of-range offset.
 int? tryParseTimezoneOffsetMinutes(String timezone) {
-  if (timezone == 'UTC' || timezone == 'GMT') return 0;
+  final value = timezone.trim().toUpperCase();
+  if (value == 'UTC' || value == 'GMT' || value == 'Z') return 0;
 
-  final match =
-      RegExp(r'^(?:UTC|GMT)?([+-])(\d{2}):(\d{2})$').firstMatch(timezone);
-  if (match == null) return null;
+  final body = value.startsWith('UTC') || value.startsWith('GMT')
+      ? value.substring(3)
+      : value;
+  if (!body.startsWith('+') && !body.startsWith('-')) return null;
 
-  final sign = match.group(1) == '-' ? -1 : 1;
-  final hours = int.parse(match.group(2)!);
-  final minutes = int.parse(match.group(3)!);
-  return sign * (hours * 60 + minutes);
+  final digits = body.substring(1);
+  final (hours, minutes) = switch (digits.split(':')) {
+    [final hours, final minutes] => (hours, minutes),
+    _ when digits.length <= 2 => (digits, '00'),
+    _ => (
+        digits.substring(0, digits.length - 2),
+        digits.substring(digits.length - 2),
+      ),
+  };
+  if (hours.isEmpty || hours.length > 2 || minutes.length != 2) return null;
+  if (!'$hours$minutes'.codeUnits.every((unit) => unit >= 48 && unit <= 57)) {
+    return null;
+  }
+  final total = int.parse(hours) * 60 + int.parse(minutes);
+  if (int.parse(minutes) > 59 || total > 14 * 60) return null;
+  return body.startsWith('-') ? -total : total;
 }
+
+Map<String, timezone.Location>? _locationsByLowerName;
+
+/// The named zone, matched like the server's: any IANA name including aliases
+/// ("Asia/Calcutta", "Japan"), in any letter case. Null when unknown.
+timezone.Location? timezoneLocation(String name) {
+  // `latest.dart` omits the aliases, and devices still report them.
+  final locations = _locationsByLowerName ??= () {
+    timezone_data.initializeTimeZones();
+    return {
+      for (final entry in timezone.timeZoneDatabase.locations.entries)
+        entry.key.toLowerCase(): entry.value,
+    };
+  }();
+  return locations[name.trim().toLowerCase()];
+}
+
+/// The zone of a loaded profile as the server reads it: a valid value is
+/// kept, a missing or unknown one is UTC.
+String resolveProfileTimezone(String? stored) {
+  final canonical = canonicalTimezoneValue(stored);
+  if (canonical == null) return 'UTC';
+  return tryParseTimezoneOffsetMinutes(canonical) != null ||
+          timezoneLocation(canonical) != null
+      ? canonical
+      : 'UTC';
+}
+
+// Every helper below reads its zone the same way: null means the profile is
+// not loaded yet and the device's zone decides; a missing (blank) or unknown
+// zone of a loaded profile is UTC, as on the server.
 
 int resolveUserTimezoneOffsetMinutes(
   String? preferredTimezone, {
   int? fallbackOffsetMinutes,
   DateTime? at,
 }) {
-  final deviceOffsetMinutes =
-      (at ?? DateTime.now()).toLocal().timeZoneOffset.inMinutes;
-  final trimmed = preferredTimezone?.trim();
-  if (trimmed == null || trimmed.isEmpty) {
-    return fallbackOffsetMinutes ?? deviceOffsetMinutes;
+  final instant = at ?? DateTime.now();
+  if (preferredTimezone == null) {
+    return fallbackOffsetMinutes ?? instant.toLocal().timeZoneOffset.inMinutes;
   }
-
-  final parsed = tryParseTimezoneOffsetMinutes(trimmed);
-  if (parsed != null) return parsed;
-
-  return fallbackOffsetMinutes ?? deviceOffsetMinutes;
+  return tryParseTimezoneOffsetMinutes(preferredTimezone) ??
+      _namedZoneOffset(preferredTimezone, instant)?.inMinutes ??
+      fallbackOffsetMinutes ??
+      0;
 }
 
-int effectiveOffsetMinutes({required String? preferredTimezone, DateTime? at}) {
-  final parsed = tryParseTimezoneOffsetMinutes(preferredTimezone?.trim() ?? '');
-  if (parsed != null) return parsed;
-  return (at ?? DateTime.now()).toLocal().timeZoneOffset.inMinutes;
+Duration? _namedZoneOffset(String name, DateTime instant) {
+  final location = timezoneLocation(name);
+  return location == null
+      ? null
+      : timezone.TZDateTime.from(instant, location).timeZoneOffset;
 }
+
+int effectiveOffsetMinutes({
+  required String? preferredTimezone,
+  DateTime? at,
+}) =>
+    resolveUserTimezoneOffsetMinutes(preferredTimezone, at: at);
 
 /// Profile wall time for financial cycle decisions made by the server.
-/// Missing or unknown profile zones use the server's UTC fallback.
 DateTime profileFinancialWallTime({
   required DateTime instant,
   required String? preferredTimezone,
 }) {
   final utc = instant.toUtc();
-  final zone = preferredTimezone?.trim() ?? '';
-  if (zone.isEmpty) return utc;
+  if (preferredTimezone == null) return utc.toLocal();
 
-  final offset = tryParseTimezoneOffsetMinutes(zone);
+  final offset = tryParseTimezoneOffsetMinutes(preferredTimezone);
   if (offset != null) return utc.add(Duration(minutes: offset));
 
-  if (!_profileTimezonesInitialized) {
-    timezone_data.initializeTimeZones();
-    _profileTimezonesInitialized = true;
-  }
-  final location = timezone.timeZoneDatabase.locations[zone];
+  final location = timezoneLocation(preferredTimezone);
   return location == null ? utc : timezone.TZDateTime.from(utc, location);
 }
 
-DateTime effectiveNow({required String? preferredTimezone}) {
-  final parsed = tryParseTimezoneOffsetMinutes(preferredTimezone?.trim() ?? '');
-  if (parsed == null) return DateTime.now().toLocal();
-  return DateTime.now().toUtc().add(Duration(minutes: parsed));
-}
+DateTime effectiveNow({required String? preferredTimezone}) =>
+    toEffectiveWallTime(
+      utcOrLocalInstant: DateTime.now(),
+      preferredTimezone: preferredTimezone,
+    );
 
 DateTime effectiveToday({required String? preferredTimezone}) {
   final now = effectiveNow(preferredTimezone: preferredTimezone);
@@ -113,22 +158,53 @@ DateTime toEffectiveWallTime({
   required DateTime utcOrLocalInstant,
   required String? preferredTimezone,
 }) {
-  final parsed = tryParseTimezoneOffsetMinutes(preferredTimezone?.trim() ?? '');
-  final utc =
-      utcOrLocalInstant.isUtc ? utcOrLocalInstant : utcOrLocalInstant.toUtc();
-  if (parsed == null) return utc.toLocal();
-  return utc.add(Duration(minutes: parsed));
+  final utc = utcOrLocalInstant.toUtc();
+  if (preferredTimezone == null) return utc.toLocal();
+  final fixed = tryParseTimezoneOffsetMinutes(preferredTimezone);
+  if (fixed != null) return utc.add(Duration(minutes: fixed));
+
+  // A named zone the device is in stays an ordinary local time.
+  final named = _namedZoneOffset(preferredTimezone, utc) ?? Duration.zero;
+  final local = utc.toLocal();
+  return named == local.timeZoneOffset ? local : utc.add(named);
 }
 
 DateTime utcInstantFromEffectiveLocalDateTime({
   required DateTime localDateTimeWall,
   required String? preferredTimezone,
 }) {
-  final parsed = tryParseTimezoneOffsetMinutes(preferredTimezone?.trim() ?? '');
-  if (parsed == null) return localDateTimeWall.toUtc();
-  return utcInstantForUserLocalDateTime(
-    localDateTime: localDateTimeWall,
-    offsetMinutes: parsed,
+  if (preferredTimezone == null) return localDateTimeWall.toUtc();
+  final location = tryParseTimezoneOffsetMinutes(preferredTimezone) == null
+      ? timezoneLocation(preferredTimezone)
+      : null;
+  if (location == null) {
+    return utcInstantForUserLocalDateTime(
+      localDateTime: localDateTimeWall,
+      offsetMinutes: tryParseTimezoneOffsetMinutes(preferredTimezone) ?? 0,
+    );
+  }
+  // A local time in a zone the device shares already names its instant, also in
+  // the repeated hour when daylight saving ends.
+  final instant = localDateTimeWall.toUtc();
+  if (!localDateTimeWall.isUtc &&
+      timezone.TZDateTime.from(instant, location).timeZoneOffset ==
+          localDateTimeWall.timeZoneOffset) {
+    return instant;
+  }
+  final wall = timezone.TZDateTime(
+    location,
+    localDateTimeWall.year,
+    localDateTimeWall.month,
+    localDateTimeWall.day,
+    localDateTimeWall.hour,
+    localDateTimeWall.minute,
+    localDateTimeWall.second,
+    localDateTimeWall.millisecond,
+    localDateTimeWall.microsecond,
+  );
+  return DateTime.fromMicrosecondsSinceEpoch(
+    wall.microsecondsSinceEpoch,
+    isUtc: true,
   );
 }
 

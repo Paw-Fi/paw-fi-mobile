@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/app/router.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
@@ -110,7 +111,9 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
             category: 'other',
             currency: selectedCurrency,
             currencySymbol: '\$',
-            date: effectiveToday(preferredTimezone: contact?.preferredTimezone),
+            date: effectiveToday(
+              preferredTimezone: ref.read(appPreferredTimezoneProvider),
+            ),
             description: null,
           ),
         );

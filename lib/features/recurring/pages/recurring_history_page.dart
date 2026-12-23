@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
@@ -12,8 +13,6 @@ import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
-import 'package:moneko/features/home/presentation/state/state.dart'
-    show analyticsProvider;
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
@@ -41,9 +40,7 @@ class RecurringHistoryPage extends HookConsumerWidget {
     final activeFilter = useState<_HistoryFilter>(_HistoryFilter.all);
     final locallySkippedDates = useState<Set<String>>(<String>{});
 
-    final preferredTimezone = ref.watch(
-      analyticsProvider.select((s) => s.contact?.preferredTimezone),
-    );
+    final preferredTimezone = ref.watch(appPreferredTimezoneProvider);
     final userNow = effectiveNow(preferredTimezone: preferredTimezone);
     final userToday = DateTime(userNow.year, userNow.month, userNow.day);
     final recurrenceEndDate = transaction.recurrenceRule?.endDate;

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -188,8 +189,7 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
             : householdScope.activeAccountHouseholdId;
     final filterState = ref.watch(homeFilterProvider);
     final userNow = effectiveNow(
-      preferredTimezone: ref.watch(analyticsProvider
-          .select((state) => state.contact?.preferredTimezone)),
+      preferredTimezone: ref.watch(appPreferredTimezoneProvider),
     );
     final financialMonthStartDay = ref.watch(financialMonthStartDayProvider);
 
@@ -306,7 +306,7 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
             .valueOrNull ??
         const [];
     final userNow = effectiveNow(
-      preferredTimezone: contact?.preferredTimezone,
+      preferredTimezone: ref.watch(appPreferredTimezoneProvider),
     );
     final recurringTransactionsById = {
       for (final transaction in recurringTransactions)
@@ -1198,7 +1198,7 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
         date: composeTransactionDisplayDateTime(
           transactionDate: item.date,
           createdAt: item.createdAt,
-          preferredTimezone: contact?.preferredTimezone,
+          preferredTimezone: ref.read(appPreferredTimezoneProvider),
         ),
         amount: item.amount,
         currency: item.currency ?? 'USD',

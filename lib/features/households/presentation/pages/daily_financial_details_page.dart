@@ -2,6 +2,7 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
@@ -223,6 +224,7 @@ class _DailyFinancialDetailsPageState
     final l10n = context.l10n;
     final contact =
         ref.watch(analyticsProvider.select((state) => state.contact));
+    final preferredTimezone = ref.watch(appPreferredTimezoneProvider);
     final monthStart = DateTime(_focusedMonth.year, _focusedMonth.month, 1);
     final monthEnd = DateTime(_focusedMonth.year, _focusedMonth.month + 1, 0);
     final initialMonth = DateTime(widget.date.year, widget.date.month);
@@ -522,7 +524,7 @@ class _DailyFinancialDetailsPageState
                                         transactionDate: t.date,
                                         createdAt: t.createdAt,
                                         preferredTimezone:
-                                            contact?.preferredTimezone,
+                                            preferredTimezone,
                                       ),
                                       useCustomCategoryStyleOverrides:
                                           t.householdId?.trim().isEmpty ?? true,

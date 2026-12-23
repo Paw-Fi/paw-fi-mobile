@@ -1,31 +1,13 @@
 import 'dart:convert';
 
 import 'package:moneko/core/utils/user_timezone.dart';
-import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
 
-bool _aiTimezonesInitialized = false;
-
-timezone.Location? _aiTimezoneLocation(String zone) {
-  if (!_aiTimezonesInitialized) {
-    timezone_data.initializeTimeZones();
-    _aiTimezonesInitialized = true;
-  }
-  return timezone.timeZoneDatabase.locations[zone];
-}
-
-DateTime aiAnalysisWallNow({String? preferredTimezone, DateTime? at}) {
-  final instant = at ?? DateTime.now();
-  final zone = preferredTimezone?.trim() ?? '';
-  final offset = tryParseTimezoneOffsetMinutes(zone);
-  if (offset != null) {
-    return instant.toUtc().add(Duration(minutes: offset));
-  }
-  final location = zone.isEmpty ? null : _aiTimezoneLocation(zone);
-  return location == null
-      ? instant.toLocal()
-      : timezone.TZDateTime.from(instant, location);
-}
+DateTime aiAnalysisWallNow({String? preferredTimezone, DateTime? at}) =>
+    toEffectiveWallTime(
+      utcOrLocalInstant: at ?? DateTime.now(),
+      preferredTimezone: preferredTimezone,
+    );
 
 class AiClockIssue extends FormatException {
   const AiClockIssue(this.reason, {this.itemIndex = 0})
@@ -42,13 +24,9 @@ DateTime resolveVerifiedAiClock(
   final zone = preferredTimezone?.trim() ?? '';
   final offset = tryParseTimezoneOffsetMinutes(zone);
   if (offset != null) {
-    if (offset.abs() > 840 ||
-        (zone.contains(':') && int.parse(zone.split(':').last) > 59)) {
-      throw const FormatException('Invalid configured timezone');
-    }
     return wall.subtract(Duration(minutes: offset));
   }
-  final location = zone.isEmpty ? null : _aiTimezoneLocation(zone);
+  final location = zone.isEmpty ? null : timezoneLocation(zone);
   if (location == null) {
     if (zone.isNotEmpty) {
       throw const FormatException('Unknown configured timezone');

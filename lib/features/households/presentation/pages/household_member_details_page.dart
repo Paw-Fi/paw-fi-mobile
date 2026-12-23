@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
@@ -13,7 +14,6 @@ import 'package:moneko/features/home/presentation/state/date_range_utils.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
-import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_exporter.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
@@ -220,6 +220,7 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
             SliverGroupedTransactionsList(
               items: renderItems,
               itemIndexByKey: renderItemIndexByKey,
+              preferredTimezone: ref.watch(appPreferredTimezoneProvider),
               currency: currency,
               backgroundColor: colorScheme.appBackground,
               showCurrencyFlag: currencyRates != null,
@@ -261,8 +262,7 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
             context,
             exportTransactions,
             client: ref.read(supabaseClientProvider),
-            preferredTimezone:
-                ref.read(analyticsProvider).contact?.preferredTimezone,
+            preferredTimezone: ref.read(appPreferredTimezoneProvider),
             fileNamePrefix: 'member_transactions',
           ),
         ),

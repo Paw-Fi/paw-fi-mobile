@@ -21,10 +21,12 @@ import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/data/models/subscription_details.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/features/home/presentation/models/user_contact.dart';
 
 class _TestAuth extends Auth {
   @override
@@ -127,9 +129,11 @@ ProviderScope _settingsPageTestScope(
   MonekoDatabase? database,
   bool appLockConfigured = false,
   Locale? locale,
+  UserContact? contact,
 }) {
   return ProviderScope(
     overrides: [
+      if (contact != null) appUserContactProvider.overrideWithValue(contact),
       if (database != null)
         localDatabaseProvider.overrideWith((_) async => database),
       if (notificationRepairController != null)
@@ -171,6 +175,37 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     preferences = await SharedPreferences.getInstance();
   });
+
+  for (final (stored, shown) in [
+    (null, '(GMT +00:00) UTC'),
+    ('Unknown/Zone', '(GMT +00:00) UTC'),
+    ('JST (GMT+09:00)', '(GMT +00:00) UTC'),
+    ('Asia/Calcutta', '(GMT +05:30) Asia/Calcutta'),
+    ('Japan', '(GMT +09:00) Japan'),
+    ('UTC+5:30', '(GMT +05:30) UTC+05:30'),
+  ]) {
+    testWidgets('a loaded profile zone "$stored" shows as $shown', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _settingsPageTestScope(
+          preferences,
+          contact: UserContact(
+            id: 'contact',
+            verified: true,
+            preferredTimezone: stored,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Timezone'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text(shown), findsOneWidget);
+    });
+  }
 
   testWidgets('Settings Sign Out preserves an offline income for its owner', (
     tester,

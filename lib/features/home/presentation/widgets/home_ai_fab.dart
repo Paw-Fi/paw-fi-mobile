@@ -2399,7 +2399,7 @@ Future<void> _processExpense(
       ? '${locale.languageCode}-${locale.countryCode!.toUpperCase()}'
       : locale.languageCode;
   final preferredTimezone = pendingCapture == null
-      ? contact?.preferredTimezone
+      ? ref.read(appPreferredTimezoneProvider)
       : pendingCapture.payload['preferredTimezone'] as String?;
   final capturedAt = pendingCapture?.capturedAt ?? DateTime.now();
   final today = aiAnalysisWallNow(
@@ -3982,7 +3982,9 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
         category: 'other',
         currency: selectedCurrency,
         currencySymbol: '\$',
-        date: effectiveToday(preferredTimezone: contact?.preferredTimezone),
+        date: effectiveToday(
+          preferredTimezone: ref.read(appPreferredTimezoneProvider),
+        ),
         description: null,
       ),
       pocketContext: widget.pocketContext,

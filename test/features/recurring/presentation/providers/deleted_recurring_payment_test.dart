@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
@@ -193,11 +194,16 @@ void main() {
     recurringId: _series,
   );
 
+  var zoneReads = 0;
   ProviderContainer open() {
     final opened = ProviderContainer(
       overrides: [
         localDatabaseProvider.overrideWith((_) async => db),
         authProvider.overrideWith(_Auth.new),
+        appPreferredTimezoneProvider.overrideWith((_) {
+          zoneReads++;
+          return null;
+        }),
         networkReachabilityProvider.overrideWith((_) => Stream.value(false)),
       ],
     );
@@ -432,6 +438,14 @@ void main() {
       (await db.getOutboxMutations()).single.operation,
       'delete_transaction',
     );
+  });
+
+  test('what is due follows the zone every screen reads', () async {
+    zoneReads = 0;
+    await start();
+    await delete([payment()]);
+    expectUnpaid();
+    expect(zoneReads, 1);
   });
 
   test('stays due after a restart offline', () async {

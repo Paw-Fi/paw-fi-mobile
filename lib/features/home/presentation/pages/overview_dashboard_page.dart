@@ -1,5 +1,6 @@
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -66,7 +67,8 @@ class OverviewDashboardPage extends ConsumerWidget {
 
               final user = ref.watch(authProvider);
               final analytics = ref.watch(analyticsProvider);
-              final preferredTimezone = analytics.contact?.preferredTimezone;
+              final preferredTimezone =
+                  ref.watch(appPreferredTimezoneProvider);
               final timezoneOffsetMinutes =
                   resolveUserTimezoneOffsetMinutes(preferredTimezone);
               final now = userNowFromOffsetMinutes(timezoneOffsetMinutes);

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
@@ -526,7 +527,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       context,
       exportData.filteredExpenses,
       client: ref.read(supabaseClientProvider),
-      preferredTimezone: ref.read(analyticsProvider).contact?.preferredTimezone,
+      preferredTimezone: ref.read(appPreferredTimezoneProvider),
       fileNamePrefix: widget.householdId != null
           ? 'household_transactions'
           : 'transactions',
@@ -588,7 +589,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final selectedCurrencies = filterState.normalizedSelectedCurrencies;
     final userCategoryLists = ref.watch(userCategoryListsProvider).valueOrNull;
     final userNow = effectiveNow(
-      preferredTimezone: analyticsContact?.preferredTimezone,
+      preferredTimezone: ref.watch(appPreferredTimezoneProvider),
     );
     final financialMonthStartDay = ref.watch(financialMonthStartDayProvider);
     final range = _selectedDateFilter == DateRangeFilter.allTime
@@ -1209,7 +1210,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                             item.dayGroup!,
                             colorScheme,
                             key: ValueKey(item.key),
-                            preferredTimezone: contact?.preferredTimezone,
+                            preferredTimezone:
+                                ref.read(appPreferredTimezoneProvider),
                             fxCoverage: fxCoverage,
                             isFxLoading: isFxLoading,
                             isTotalComplete: !shouldSuppressHeaderTotals &&
@@ -1579,8 +1581,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               context: context,
               firstDate: DateTime(2000),
               lastDate: effectiveNow(
-                preferredTimezone:
-                    ref.read(analyticsProvider).contact?.preferredTimezone,
+                preferredTimezone: ref.read(appPreferredTimezoneProvider),
               ),
               initialDateRange: _customStart != null && _customEnd != null
                   ? DateTimeRange(start: _customStart!, end: _customEnd!)
@@ -2267,7 +2268,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final displayDateTime = composeTransactionDisplayDateTime(
       transactionDate: expense.date,
       createdAt: expense.createdAt,
-      preferredTimezone: contact?.preferredTimezone,
+      preferredTimezone: ref.read(appPreferredTimezoneProvider),
     );
 
     final isIncome = (expense.type ?? 'expense').toLowerCase() == 'income';

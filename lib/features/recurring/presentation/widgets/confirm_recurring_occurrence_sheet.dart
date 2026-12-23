@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
@@ -11,8 +12,6 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
-import 'package:moneko/features/home/presentation/state/state.dart'
-    show analyticsProvider;
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
@@ -282,10 +281,9 @@ class _NotificationRecurringOccurrence extends ConsumerWidget {
                       transaction: transaction,
                       scheduledOccurrenceDate: scheduledOccurrenceDate,
                       userNow: effectiveNow(
-                        preferredTimezone: ref
-                            .watch(analyticsProvider)
-                            .contact
-                            ?.preferredTimezone,
+                        preferredTimezone: ref.watch(
+                          appPreferredTimezoneProvider,
+                        ),
                       ),
                     ),
                   ),
@@ -484,6 +482,7 @@ class _ConfirmRecurringOccurrenceFormState
   late final TextEditingController _amountController;
   late final TextEditingController _notesController;
   late DateTime _paidDate;
+  bool _hasEditedPaidDate = false;
   String? _accountId;
   // The user chose "No wallet" for a payment that is already confirmed.
   bool _clearsWallet = false;
@@ -541,20 +540,24 @@ class _ConfirmRecurringOccurrenceFormState
           widget.recurringTransaction.description ??
           '',
     );
+    _paidDate = _initialPaidDate();
+    _accountId = existing?.actualTransaction != null
+        ? existing!.actualTransaction!.walletId
+        : widget.recurringTransaction.accountId;
+  }
+
+  DateTime _initialPaidDate() {
+    final existing = widget.existingOccurrence;
     final today = effectiveToday(
-      preferredTimezone: ref.read(analyticsProvider).contact?.preferredTimezone,
+      preferredTimezone: ref.read(appPreferredTimezoneProvider),
     );
-    _paidDate =
-        existing?.completionDate ??
+    return existing?.completionDate ??
         existing?.paidDate ??
         (widget.allowNextPreconfirmation
             ? widget.scheduledOccurrenceDate
             : widget.scheduledOccurrenceDate.isAfter(today)
             ? today
             : widget.scheduledOccurrenceDate);
-    _accountId = existing?.actualTransaction != null
-        ? existing!.actualTransaction!.walletId
-        : widget.recurringTransaction.accountId;
   }
 
   @override
@@ -582,10 +585,10 @@ class _ConfirmRecurringOccurrenceFormState
     final amountCents = _amountCents;
     final userId = ref.read(authProvider).uid;
     final today = effectiveToday(
-      preferredTimezone: ref.read(analyticsProvider).contact?.preferredTimezone,
+      preferredTimezone: ref.read(appPreferredTimezoneProvider),
     );
     final userNow = effectiveNow(
-      preferredTimezone: ref.read(analyticsProvider).contact?.preferredTimezone,
+      preferredTimezone: ref.read(appPreferredTimezoneProvider),
     );
     final isNextPreconfirmation =
         widget.allowNextPreconfirmation &&
@@ -734,10 +737,7 @@ class _ConfirmRecurringOccurrenceFormState
     }
     List<DateTime> remainingPastOccurrences = const [];
     if (!_isEditing && widget.recurringTransaction.supportsBatchConfirmation) {
-      final preferredTimezone = ref
-          .read(analyticsProvider)
-          .contact
-          ?.preferredTimezone;
+      final preferredTimezone = ref.read(appPreferredTimezoneProvider);
       final userNow = effectiveNow(preferredTimezone: preferredTimezone);
       final userToday = DateTime(userNow.year, userNow.month, userNow.day);
 
@@ -922,6 +922,11 @@ class _ConfirmRecurringOccurrenceFormState
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final transaction = widget.recurringTransaction;
+    // The profile loaded while the form was open.
+    ref.listen(appPreferredTimezoneProvider, (_, _) {
+      if (_hasEditedPaidDate || _isSubmitting) return;
+      setState(() => _paidDate = _initialPaidDate());
+    });
     // Only a Space series with a known creator can be another member's.
     _futureAmountRefused =
         transaction.householdId != null &&
@@ -1109,22 +1114,29 @@ class _ConfirmRecurringOccurrenceFormState
                           onTap: _isSubmitting
                               ? () {}
                               : () async {
+                                  final lastDate =
+                                      widget.allowNextPreconfirmation
+                                      ? DateTime(2100, 12, 31)
+                                      : effectiveToday(
+                                          preferredTimezone: ref.read(
+                                            appPreferredTimezoneProvider,
+                                          ),
+                                        );
                                   final selected =
                                       await showTransactionDatePicker(
                                         context: context,
-                                        currentDate: _paidDate,
-                                        lastDate:
-                                            widget.allowNextPreconfirmation
-                                            ? DateTime(2100, 12, 31)
-                                            : effectiveToday(
-                                                preferredTimezone: ref
-                                                    .read(analyticsProvider)
-                                                    .contact
-                                                    ?.preferredTimezone,
-                                              ),
+                                        // Later than today once the zone has
+                                        // changed.
+                                        currentDate: _paidDate.isAfter(lastDate)
+                                            ? lastDate
+                                            : _paidDate,
+                                        lastDate: lastDate,
                                       );
                                   if (selected != null && mounted) {
-                                    setState(() => _paidDate = selected);
+                                    setState(() {
+                                      _paidDate = selected;
+                                      _hasEditedPaidDate = true;
+                                    });
                                   }
                                 },
                         ),

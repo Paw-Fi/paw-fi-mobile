@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/app/app_initialization_provider_v2.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
@@ -219,9 +220,10 @@ class WidgetSyncManager extends HookConsumerWidget {
           const Duration(minutes: 1), (_) => now.value = DateTime.now());
       return timer.cancel;
     }, const []);
+    final preferredTimezone = ref.watch(appPreferredTimezoneProvider);
     final userNow = now.value.toUtc().add(Duration(
         minutes: resolveUserTimezoneOffsetMinutes(
-            appInit.data?.user?.preferredTimezone)));
+            preferredTimezone)));
     final range =
         financialCycleForDate(userNow, startDay: financialDay.valueOrNull ?? 1);
     final month = range.start;
@@ -234,9 +236,9 @@ class WidgetSyncManager extends HookConsumerWidget {
         ...?households?.asMap().map((_, item) =>
             MapEntry(item.id, item.isPortfolio ? 'portfolio' : 'household')),
       },
-      'timezone': appInit.data?.user?.preferredTimezone,
-      'timezoneOffsetMinutes': resolveUserTimezoneOffsetMinutes(
-          appInit.data?.user?.preferredTimezone),
+      'timezone': preferredTimezone,
+      'timezoneOffsetMinutes':
+          resolveUserTimezoneOffsetMinutes(preferredTimezone),
       'financialMonthStartDay': financialDay.valueOrNull,
       'includeRecurring': includeRecurring,
       'locale': Intl.getCurrentLocale(),

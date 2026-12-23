@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -580,7 +581,7 @@ class _RecentTransactionsCardState
     final displayDateTime = composeTransactionDisplayDateTime(
       transactionDate: e.date,
       createdAt: e.createdAt,
-      preferredTimezone: widget.contact?.preferredTimezone,
+      preferredTimezone: ref.watch(appPreferredTimezoneProvider),
     );
 
     return SizedBox(

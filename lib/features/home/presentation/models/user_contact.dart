@@ -1,4 +1,5 @@
 import 'package:moneko/core/utils/financial_period.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 
 /// Represents user contact info from user_contacts table
 class UserContact {
@@ -19,6 +20,9 @@ class UserContact {
     this.preferredTimezone,
     this.financialMonthStartDay = 1,
   });
+
+  /// The zone in use for this loaded profile; UTC when none is usable.
+  String get resolvedTimezone => resolveProfileTimezone(preferredTimezone);
 
   factory UserContact.fromJson(Map<String, dynamic> json) {
     return UserContact(

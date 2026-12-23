@@ -29,11 +29,13 @@ void main() {
     expect([wall.day, wall.hour, wall.minute], [2, 4, 45]);
   });
 
-  test('missing or invalid configured timezone uses device timezone', () {
+  test('no profile yet uses the device zone; a missing or invalid zone is UTC',
+      () {
     final instant = DateTime.utc(2026, 10, 1, 12);
-    for (final zone in [null, '', 'Invalid/Zone']) {
-      expect(walletTransferWallNow(preferredTimezone: zone, at: instant),
-          instant.toLocal());
+    expect(walletTransferWallNow(at: instant), instant.toLocal());
+    for (final zone in ['', 'Invalid/Zone']) {
+      final wall = walletTransferWallNow(preferredTimezone: zone, at: instant);
+      expect([wall.day, wall.hour], [1, 12]);
     }
   });
 }

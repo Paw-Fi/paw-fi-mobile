@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
@@ -198,6 +200,84 @@ void main() {
       );
     });
   }
+
+  testWidgets('an untouched paid date follows the profile zone that loads',
+      (tester) async {
+    final zone = StateProvider<String?>((ref) => null);
+    final container = ProviderContainer(overrides: [
+      appPreferredTimezoneProvider.overrideWith((ref) => ref.watch(zone)),
+      walletsByCurrencyProvider.overrideWith((ref, query) async => []),
+    ]);
+    addTearDown(container.dispose);
+    final scheduled = DateTime(2100, 1, 1);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: FilledButton(
+              onPressed: () => showConfirmRecurringOccurrenceSheet(
+                context: context,
+                recurringTransaction: RecurringTransaction(
+                  id: 'recurring-id',
+                  date: scheduled,
+                  category: 'housing',
+                  amount: 100,
+                  currency: 'USD',
+                  ownerType: 'me',
+                  privacyScope: 'full',
+                  type: 'expense',
+                  attachments: const [],
+                  createdAt: scheduled,
+                ),
+                scheduledOccurrenceDate: scheduled,
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final row = find.byWidgetPredicate(
+        (widget) => widget is MonekoDisclosureRow && widget.label == 'Date paid');
+    String shown() => tester.widget<MonekoDisclosureRow>(row).value;
+    String day(String? timezone) => formatLocalizedDate(
+        tester.element(row), effectiveToday(preferredTimezone: timezone));
+    expect(shown(), day(null));
+    // 26 hours apart: never the same date.
+    for (final timezone in ['UTC+14:00', 'UTC-12:00']) {
+      container.read(zone.notifier).state = timezone;
+      await tester.pumpAndSettle();
+      expect(shown(), day(timezone));
+    }
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    container.read(zone.notifier).state = 'UTC+14:00';
+    await tester.pumpAndSettle();
+    expect(shown(), day('UTC-12:00'), reason: 'the user chose it');
+
+    // A day the new zone has not reached: the picker opens on its today.
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    container.read(zone.notifier).state = 'UTC-12:00';
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(shown(), day('UTC-12:00'));
+  });
 
   testWidgets('locks the amount for a confirmed shared occurrence',
       (tester) async {

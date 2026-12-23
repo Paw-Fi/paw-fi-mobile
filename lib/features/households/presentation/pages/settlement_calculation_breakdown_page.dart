@@ -733,7 +733,7 @@ class _BreakdownRowTile extends StatelessWidget {
         : composeTransactionDisplayDateTime(
             transactionDate: sourceTransaction.date,
             createdAt: sourceTransaction.createdAt,
-            preferredTimezone: currentUserContact?.preferredTimezone,
+            preferredTimezone: currentUserContact?.resolvedTimezone,
           );
     final totalCents =
         sourceTransaction?.amountCents.abs() ?? row.totalAmountCents.abs();

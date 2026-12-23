@@ -13,6 +13,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:video_player/video_player.dart';
 import 'package:go_router/go_router.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/utils/sub_page_top_padding.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
@@ -194,7 +195,10 @@ class SettingsPage extends HookConsumerWidget {
     final selectedCurrency = useState<String?>(
       contact?.preferredCurrency?.toUpperCase(),
     );
-    final selectedTimezone = useState<String?>(contact?.preferredTimezone);
+    // The zone really in use: UTC for a loaded profile without a usable one,
+    // the device's (null) while the profile loads.
+    final timezoneInUse = ref.watch(appPreferredTimezoneProvider);
+    final selectedTimezone = useState<String?>(timezoneInUse);
     final selectedFinancialMonthStartDay = useState<int>(
       contact?.financialMonthStartDay ?? 1,
     );
@@ -218,7 +222,7 @@ class SettingsPage extends HookConsumerWidget {
     useEffect(
       () {
         selectedCurrency.value = contact?.preferredCurrency?.toUpperCase();
-        selectedTimezone.value = contact?.preferredTimezone;
+        selectedTimezone.value = timezoneInUse;
         selectedFinancialMonthStartDay.value =
             contact?.financialMonthStartDay ?? 1;
         // Sync the switch value with the actual app lock state
@@ -227,7 +231,7 @@ class SettingsPage extends HookConsumerWidget {
       },
       [
         contact?.preferredCurrency,
-        contact?.preferredTimezone,
+        timezoneInUse,
         contact?.financialMonthStartDay,
         appLockConfigured,
       ],
@@ -490,23 +494,16 @@ class SettingsPage extends HookConsumerWidget {
     final canonicalSelectedTimezone = canonicalTimezoneValue(
       selectedTimezone.value,
     );
-    final isLegacyTimezone = _isLegacyTimezoneValue(
-      selectedTimezone.value ?? '',
-    );
-    final timezoneValue = isLegacyTimezone
-        ? _deviceTimezoneSentinel
-        : (canonicalSelectedTimezone ?? _deviceTimezoneSentinel);
-    final timezoneDisplay = isLegacyTimezone
-        ? '(GMT ${_formatOffsetMinutes(deviceOffsetMinutes)}) ${context.l10n.deviceLabel} ${context.l10n.legacySettingDetected}'
-        : (timezoneValue == _deviceTimezoneSentinel
-              ? '${_formatTimezoneLabel(_resolveTimezoneOption(timezone: deviceTimezone, fallbackOffsetMinutes: deviceOffsetMinutes, preferFallback: true))} ${context.l10n.currentTimezone}'
-              : _formatTimezoneLabel(
-                  _resolveTimezoneOption(
-                    timezone: timezoneValue,
-                    fallbackOffsetMinutes: deviceOffsetMinutes,
-                    preferFallback: false,
-                  ),
-                ));
+    final timezoneValue = canonicalSelectedTimezone ?? _deviceTimezoneSentinel;
+    final timezoneDisplay = timezoneValue == _deviceTimezoneSentinel
+        ? '${_formatTimezoneLabel(_resolveTimezoneOption(timezone: deviceTimezone, fallbackOffsetMinutes: deviceOffsetMinutes, preferFallback: true))} ${context.l10n.currentTimezone}'
+        : _formatTimezoneLabel(
+            _resolveTimezoneOption(
+              timezone: timezoneValue,
+              fallbackOffsetMinutes: deviceOffsetMinutes,
+              preferFallback: false,
+            ),
+          );
     final timezoneOptions = _buildTimezoneOptionsList(
       deviceTimezone: deviceTimezone,
       currentTimezone: canonicalSelectedTimezone,
@@ -3392,9 +3389,7 @@ List<_TimezoneOption> _buildTimezoneOptionsList({
     }
   }
 
-  if (_isValidTimezoneValue(currentTimezone)) {
-    addIfMissing(currentTimezone);
-  }
+  addIfMissing(currentTimezone);
 
   if (hideMatchingDeviceOffsetOption) {
     final canonicalDeviceTimezone = canonicalTimezoneValue(deviceTimezone);
@@ -3411,24 +3406,6 @@ List<_TimezoneOption> _buildTimezoneOptionsList({
     });
 
   return sorted;
-}
-
-bool _isValidFixedOffsetTimezone(String? timezone) {
-  final trimmed = timezone?.trim();
-  if (trimmed == null || trimmed.isEmpty) return false;
-  return tryParseTimezoneOffsetMinutes(trimmed) != null;
-}
-
-bool _isValidTimezoneValue(String? timezone) {
-  final trimmed = timezone?.trim();
-  if (trimmed == null || trimmed.isEmpty) return false;
-  return _isValidFixedOffsetTimezone(trimmed) || trimmed.contains('/');
-}
-
-bool _isLegacyTimezoneValue(String timezone) {
-  final trimmed = timezone.trim();
-  if (trimmed.isEmpty) return false;
-  return !_isValidTimezoneValue(trimmed);
 }
 
 Future<void> _showEditNameSheet({

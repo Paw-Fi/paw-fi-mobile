@@ -14,6 +14,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
@@ -93,8 +94,7 @@ import 'package:moneko/features/home/presentation/pages/merchant_bulk_update_pag
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 
 /// Format date with relative terms
-String _formatRelativeDate(DateTime date, BuildContext context) {
-  final now = DateTime.now().toLocal();
+String _formatRelativeDate(DateTime date, DateTime now, BuildContext context) {
   final today = DateTime(now.year, now.month, now.day);
   final yesterday = today.subtract(const Duration(days: 1));
   final dateOnly = DateTime(date.year, date.month, date.day);
@@ -214,6 +214,14 @@ class _UnifiedTransactionSheetV2State
   String? _selectedAccountHouseholdId;
   ActiveWalletType _lastNonHouseholdAccountType = ActiveWalletType.personal;
   String? _lastNonHouseholdHouseholdId;
+  /// The zone the shown date and time are in, and the only one this sheet
+  /// converts with, so a saved date and time never mix two zones.
+  String? _entryTimezone;
+
+  /// New entries only: today's date the sheet opened on. Null when the entry
+  /// came with a date of its own.
+  DateTime? _defaultDate;
+  bool _hasEditedDate = false;
   TimeOfDay _selectedTime = TimeOfDay.now();
   int _selectedTimeSecond = 0;
   bool _hasExplicitTransactionTime = false;
@@ -333,14 +341,61 @@ class _UnifiedTransactionSheetV2State
     );
   }
 
-  DateTime get _effectiveNow => DateTime.now().toLocal();
+  DateTime get _effectiveNow {
+    final now = effectiveNow(preferredTimezone: _entryTimezone);
+    return DateTime(now.year, now.month, now.day, now.hour, now.minute);
+  }
+
+  bool _isPickingDateOrTime = false;
+
+  /// The value picked belongs to the zone the picker opened in, so the zone
+  /// changes only once it closes without an edit.
+  Future<void> _pickInEntryTimezone(Future<void> Function() pick) async {
+    _isPickingDateOrTime = true;
+    try {
+      await pick();
+    } finally {
+      _isPickingDateOrTime = false;
+      if (mounted) _adoptTimezone(ref.read(appPreferredTimezoneProvider));
+    }
+  }
+
+  /// The profile loaded, or its zone changed, while the sheet was open. Values
+  /// the user has not touched are derived again; after an edit the date and
+  /// time shown keep the zone they were entered in.
+  void _adoptTimezone(String? timezone) {
+    if (timezone == _entryTimezone ||
+        _isPickingDateOrTime ||
+        _isSaving ||
+        _hasEditedDate ||
+        _hasExplicitTransactionTime ||
+        (isNewExpense && _defaultDate == null)) {
+      return;
+    }
+    setState(() {
+      _entryTimezone = timezone;
+      final shown = isNewExpense
+          ? _effectiveNow
+          : _toTransactionWallTime(widget.existingExpense!.createdAt);
+      _selectedTime = TimeOfDay.fromDateTime(shown);
+      if (isNewExpense) {
+        _defaultDate = DateTime(shown.year, shown.month, shown.day);
+      } else {
+        _selectedTimeSecond = shown.second;
+      }
+    });
+    final pending = isNewExpense ? ref.read(pendingExpenseProvider) : null;
+    if (pending != null) {
+      ref.read(pendingExpenseProvider.notifier).state = pending.copyWith(
+        date: _defaultDate,
+      );
+    }
+  }
 
   DateTime _toTransactionWallTime(DateTime utcOrLocalInstant) =>
       toEffectiveWallTime(
         utcOrLocalInstant: utcOrLocalInstant,
-        preferredTimezone:
-            widget.contact?.preferredTimezone ??
-            ref.read(analyticsProvider).contact?.preferredTimezone,
+        preferredTimezone: _entryTimezone,
       );
 
   /// Get localized category name
@@ -350,6 +405,7 @@ class _UnifiedTransactionSheetV2State
   @override
   void initState() {
     super.initState();
+    _entryTimezone = ref.read(appPreferredTimezoneProvider);
     _selectedFinancialAccountId = widget.existingExpense?.walletId;
     // Default payer to the expense owner (fallback to current user) so we don't
     // incorrectly show the viewer as the payer before loading split data.
@@ -421,7 +477,11 @@ class _UnifiedTransactionSheetV2State
         _selectedTimeSecond = explicitDateTime.second;
         _hasExplicitTransactionTime = true;
       } else {
-        _selectedTime = TimeOfDay.now();
+        final now = _effectiveNow;
+        _selectedTime = TimeOfDay.fromDateTime(now);
+        if (_sameCalendarDate(newExpense.date, now)) {
+          _defaultDate = newExpense.date;
+        }
       }
       if (newExpense.payerUserId != null &&
           newExpense.payerUserId!.isNotEmpty) {
@@ -470,7 +530,9 @@ class _UnifiedTransactionSheetV2State
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         // Seed the pending expense so edits/saves are consistent.
-        ref.read(pendingExpenseProvider.notifier).state = newExpense;
+        ref.read(pendingExpenseProvider.notifier).state = newExpense.copyWith(
+          date: _defaultDate,
+        );
         unawaited(_prefillRememberedCategory());
 
         final householdId = _selectedAccountHouseholdId ?? selected;
@@ -633,7 +695,10 @@ class _UnifiedTransactionSheetV2State
     final original = widget.newExpense;
     if (pending == null || original == null) return false;
 
-    return !_parsedExpenseContentMatches(pending, original);
+    return !_parsedExpenseContentMatches(
+      pending,
+      original.copyWith(date: _defaultDate),
+    );
   }
 
   bool _hasUnsavedExistingTransactionChanges() {
@@ -1100,6 +1165,10 @@ class _UnifiedTransactionSheetV2State
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final user = ref.watch(authProvider);
+    ref.listen(
+      appPreferredTimezoneProvider,
+      (_, timezone) => _adoptTimezone(timezone),
+    );
     // Another member's Space expense is read-only unless the user is its
     // creator, the Space owner or an admin. Unknown while the role loads:
     // the actions stay available and the server decides.
@@ -1373,7 +1442,7 @@ class _UnifiedTransactionSheetV2State
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                '${_formatRelativeDate(displayDate, context)} • ${_selectedTime.format(context)}',
+                                '${_formatRelativeDate(displayDate, _effectiveNow, context)} • ${_selectedTime.format(context)}',
                                 style: TextStyle(
                                   fontSize: 16,
                                   color: secondaryTextColor,
@@ -1493,13 +1562,16 @@ class _UnifiedTransactionSheetV2State
                                           displayDate.day,
                                         ),
                                       ),
-                                  onTap: () => _handleEditDate(displayDate),
+                                  onTap: () => _pickInEntryTimezone(
+                                    () => _handleEditDate(displayDate),
+                                  ),
                                 ),
                                 _buildDivider(colorScheme),
                                 MonekoDisclosureRow(
                                   label: context.l10n.time,
                                   value: _selectedTime.format(context),
-                                  onTap: () => _handleEditTime(),
+                                  onTap: () =>
+                                      _pickInEntryTimezone(_handleEditTime),
                                   isLast: true,
                                 ),
                               ],
@@ -2629,8 +2701,10 @@ class _UnifiedTransactionSheetV2State
     });
   }
 
-  void _handleEditDate(DateTime currentDate) async {
+  Future<void> _handleEditDate(DateTime currentDate) async {
     DateTime? result;
+    final now = _effectiveNow;
+    final latestDate = currentDate.isAfter(now) ? currentDate : now;
 
     if (Platform.isIOS) {
       final colorScheme = Theme.of(context).colorScheme;
@@ -2680,7 +2754,7 @@ class _UnifiedTransactionSheetV2State
                     mode: CupertinoDatePickerMode.date,
                     initialDateTime: currentDate,
                     minimumDate: DateTime(2020),
-                    maximumDate: _effectiveNow,
+                    maximumDate: latestDate,
                     onDateTimeChanged: (DateTime value) {
                       tempDate = value;
                     },
@@ -2697,11 +2771,12 @@ class _UnifiedTransactionSheetV2State
         context: context,
         initialDate: currentDate,
         firstDate: DateTime(2020),
-        lastDate: _effectiveNow,
+        lastDate: latestDate,
       );
     }
 
     if (result != null) {
+      _hasEditedDate = true;
       if (isNewExpense) {
         final current = ref.read(pendingExpenseProvider);
         if (current != null) {
@@ -2717,7 +2792,7 @@ class _UnifiedTransactionSheetV2State
     }
   }
 
-  void _handleEditTime() async {
+  Future<void> _handleEditTime() async {
     TimeOfDay? result;
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
@@ -4046,14 +4121,10 @@ class _UnifiedTransactionSheetV2State
     }
     final optimisticId = makeOptimisticTransactionId();
     final mutationMetadata = buildTransactionMutationMetadata(optimisticId);
-    final preferredTimezone = ref
-        .read(analyticsProvider)
-        .contact
-        ?.preferredTimezone;
     final explicitCreatedAt = _hasExplicitTransactionTime
         ? utcInstantFromEffectiveLocalDateTime(
             localDateTimeWall: expenseDateTime,
-            preferredTimezone: preferredTimezone,
+            preferredTimezone: _entryTimezone,
           )
         : null;
     final optimisticSplitGroup = _buildOptimisticSplitGroupForSheet(
@@ -4251,10 +4322,6 @@ class _UnifiedTransactionSheetV2State
 
       final householdScope = ref.read(householdScopeProvider);
       final accountTarget = _resolveAccountTarget();
-      final preferredTimezone = ref
-          .read(analyticsProvider)
-          .contact
-          ?.preferredTimezone;
       final availableAccounts = _walletChoices(
         ref
             .read(
@@ -4607,11 +4674,11 @@ class _UnifiedTransactionSheetV2State
         // Backend expects date in YYYY-MM-DD format (local date)
         updates['date'] = DateFormat('yyyy-MM-dd').format(finalDateOnly);
 
-        // Persist created_at as the UTC instant represented by the selected
-        // device-local date/time.
+        // Persist created_at as the UTC instant of the selected date/time in
+        // the zone they are shown in.
         final createdAtUtc = utcInstantFromEffectiveLocalDateTime(
           localDateTimeWall: expenseDateTime,
-          preferredTimezone: preferredTimezone,
+          preferredTimezone: _entryTimezone,
         );
         updates['created_at'] = createdAtUtc.toUtc().toIso8601String();
 

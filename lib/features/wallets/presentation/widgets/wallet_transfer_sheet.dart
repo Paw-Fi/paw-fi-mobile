@@ -353,6 +353,41 @@ class _WalletTransferSheet extends HookConsumerWidget {
           : _formatTransferTime(TimeOfDay.fromDateTime(initialWallNow)),
     );
     final isSaving = useState<bool>(false);
+    final hasEditedDateOrTime = useRef(false);
+    // The profile loaded while the sheet was open. An edited date and time
+    // stay as they are, so the two never come from different zones.
+    // The same holds for a value being picked when the zone changes.
+    final isPickingDateOrTime = useRef(false);
+    void adoptTimezone(String? timezone) {
+      if (initialTransfer != null ||
+          hasEditedDateOrTime.value ||
+          isPickingDateOrTime.value ||
+          isSaving.value) {
+        return;
+      }
+      final now = walletTransferWallNow(preferredTimezone: timezone);
+      selectedDate.value = DateTime(now.year, now.month, now.day);
+      selectedTime.value = _formatTransferTime(TimeOfDay.fromDateTime(now));
+    }
+
+    ref.listen(
+      appPreferredTimezoneProvider,
+      (_, timezone) => adoptTimezone(timezone),
+    );
+    Future<void> pickInShownTimezone(Future<void> Function() pick) async {
+      final openedIn = ref.read(appPreferredTimezoneProvider);
+      isPickingDateOrTime.value = true;
+      try {
+        await pick();
+      } finally {
+        isPickingDateOrTime.value = false;
+        if (context.mounted) {
+          final timezone = ref.read(appPreferredTimezoneProvider);
+          if (timezone != openedIn) adoptTimezone(timezone);
+        }
+      }
+    }
+
     final editingTransfer = initialTransfer;
     final isEditing = editingTransfer != null;
     final allowCloseWithUnsavedChanges = useState<bool>(false);
@@ -476,6 +511,7 @@ class _WalletTransferSheet extends HookConsumerWidget {
         lastDate: lastDate,
       );
       if (result != null) {
+        hasEditedDateOrTime.value = true;
         selectedDate.value = result;
       }
     }
@@ -490,6 +526,7 @@ class _WalletTransferSheet extends HookConsumerWidget {
             : _parseTransferTime(selectedTime.value!),
       );
       if (result != null && context.mounted) {
+        hasEditedDateOrTime.value = true;
         selectedTime.value = _formatTransferTime(result);
       }
     }
@@ -731,7 +768,9 @@ class _WalletTransferSheet extends HookConsumerWidget {
                               value: DateFormat.yMMMd(
                                 Localizations.localeOf(context).toString(),
                               ).format(selectedDate.value),
-                              onTap: isBusy ? null : handleEditDate,
+                              onTap: isBusy
+                                  ? null
+                                  : () => pickInShownTimezone(handleEditDate),
                             ),
                             end: _ValueCell(
                               key: const ValueKey('wallet-transfer-time'),
@@ -742,7 +781,9 @@ class _WalletTransferSheet extends HookConsumerWidget {
                                       selectedTime.value!,
                                     ).format(context),
                               isPlaceholder: selectedTime.value == null,
-                              onTap: isBusy ? null : handleEditTime,
+                              onTap: isBusy
+                                  ? null
+                                  : () => pickInShownTimezone(handleEditTime),
                             ),
                           ),
                           Divider(

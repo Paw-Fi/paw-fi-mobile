@@ -1074,12 +1074,8 @@ void main() {
           expect(expense.walletId, interactive ? expenseWallet : null);
           expect(expense.currency, 'JPY');
           expect(expense.merchant, '小商店');
-          expect(
-            expense.createdAt.toUtc(),
-            interactive
-                ? DateTime.utc(2026, 10, 3, 9, 30)
-                : DateTime(2026, 10, 3, 18, 30).toUtc(),
-          );
+          // 18:30 in the captured zone (Asia/Tokyo), like the date.
+          expect(expense.createdAt.toUtc(), DateTime.utc(2026, 10, 3, 9, 30));
           final mutations = (await database.getOutboxMutations())
               .where((row) => row.entityType == 'transaction')
               .toList();

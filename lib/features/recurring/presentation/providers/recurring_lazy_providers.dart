@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
-import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart'
     show supabaseClientProvider;
 import 'package:moneko/features/recurring/data/recurring_read_repository.dart';
@@ -19,8 +19,7 @@ final recurringReadRefreshSignalProvider = StateProvider<int>((ref) => 0);
 final recurringReopenedSlotsSignalProvider = StateProvider<int>((ref) => 0);
 
 DateTime _userNow(Ref ref) => effectiveNow(
-      preferredTimezone:
-          ref.read(analyticsProvider).contact?.preferredTimezone,
+      preferredTimezone: ref.read(appPreferredTimezoneProvider),
     );
 
 @immutable

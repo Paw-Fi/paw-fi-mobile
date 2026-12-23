@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 
 import 'package:flutter/foundation.dart' show immutable, visibleForTesting;
@@ -14,7 +15,7 @@ import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
-    show analyticsProvider, widgetSyncVersionProvider;
+    show widgetSyncVersionProvider;
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
@@ -1193,10 +1194,7 @@ class RecurringOccurrenceUpdateController {
       }
       final scheduledDate = command.occurrence.scheduledOccurrenceDate;
       final userNow = effectiveNow(
-        preferredTimezone: _ref
-            .read(analyticsProvider)
-            .contact
-            ?.preferredTimezone,
+        preferredTimezone: _ref.read(appPreferredTimezoneProvider),
       );
       final isCurrentMonth =
           scheduledDate.year == userNow.year &&
@@ -1560,10 +1558,7 @@ class RecurringOccurrenceConfirmationController {
     );
     final now = DateTime.now();
     final userNow = effectiveNow(
-      preferredTimezone: _ref
-          .read(analyticsProvider)
-          .contact
-          ?.preferredTimezone,
+      preferredTimezone: _ref.read(appPreferredTimezoneProvider),
     );
     if (!canSubmitRecurringOccurrenceConfirmationAt(
       transaction: command.recurringTransaction,
@@ -2911,9 +2906,7 @@ final upcomingRecurringTransactionsProvider =
       (ref, scope) {
         final currency = scope.currency?.trim().toUpperCase();
         final currencies = scope.normalizedSelectedCurrencies;
-        final preferredTimezone = ref.watch(
-          analyticsProvider.select((s) => s.contact?.preferredTimezone),
-        );
+        final preferredTimezone = ref.watch(appPreferredTimezoneProvider);
         final userNow = effectiveNow(preferredTimezone: preferredTimezone);
         final today = DateTime(userNow.year, userNow.month, userNow.day);
         String? userId;

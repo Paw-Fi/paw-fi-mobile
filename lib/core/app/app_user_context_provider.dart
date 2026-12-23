@@ -21,16 +21,13 @@ final appUserContactProvider = Provider<UserContact?>((ref) {
       .watch(appInitializationV2Provider.select((state) => state.data?.user));
 });
 
-final appPreferredTimezoneProvider = Provider<String?>((ref) {
-  final preferredTimezone =
-      ref.watch(appUserContactProvider)?.preferredTimezone;
-  final normalized = preferredTimezone?.trim();
-  if (normalized == null || normalized.isEmpty) {
-    return null;
-  }
-
-  return normalized;
-});
+/// The one zone every screen reads. Null: the profile is not loaded yet, so
+/// the device's zone decides. A loaded profile always gives a usable zone, UTC
+/// when it has none (as on the server). A user without a profile row counts as
+/// not loaded: the row, with the device's zone, is created after sign-in.
+final appPreferredTimezoneProvider = Provider<String?>(
+  (ref) => ref.watch(appUserContactProvider)?.resolvedTimezone,
+);
 
 final appPreferredCurrencyProvider = Provider<String?>((ref) {
   final preferredCurrency =

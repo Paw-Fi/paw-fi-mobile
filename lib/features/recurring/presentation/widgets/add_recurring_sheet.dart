@@ -5,6 +5,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
@@ -58,8 +59,6 @@ import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/core/utils/money_parser.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
-import 'package:moneko/features/home/presentation/state/state.dart'
-    show analyticsProvider;
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/features/recurring/presentation/utils/reminder_before_affixes.dart';
 import 'package:moneko/features/recurring/pages/recurring_history_page.dart';
@@ -255,16 +254,19 @@ class AddRecurringSheet extends HookConsumerWidget {
     final startDate = useState<DateTime>(() {
       final existing = existingTransaction;
       if (existing == null) {
-        final preferredTimezone = ref
-            .read(analyticsProvider)
-            .contact
-            ?.preferredTimezone;
-        final today = effectiveToday(preferredTimezone: preferredTimezone);
-        return DateTime(today.year, today.month, today.day);
+        return effectiveToday(
+          preferredTimezone: ref.read(appPreferredTimezoneProvider),
+        );
       }
       final d = existing.date;
       return DateTime(d.year, d.month, d.day);
     }());
+    final hasEditedStartDate = useRef(false);
+    // The profile loaded while the sheet was open.
+    ref.listen(appPreferredTimezoneProvider, (_, timezone) {
+      if (isEditing || hasEditedStartDate.value) return;
+      startDate.value = effectiveToday(preferredTimezone: timezone);
+    });
     final savedCount = existingTransaction?.recurrenceRule?.occurrenceCount;
     final hasEndDate = useState<bool>(
       savedCount == null &&
@@ -974,10 +976,7 @@ class AddRecurringSheet extends HookConsumerWidget {
       );
       if (cadence == null || !context.mounted) return;
       final today = effectiveToday(
-        preferredTimezone: ref
-            .read(analyticsProvider)
-            .contact
-            ?.preferredTimezone,
+        preferredTimezone: ref.read(appPreferredTimezoneProvider),
       );
       ({int? remainingCount, DateTime firstStartDate})? budget;
       try {
@@ -2433,6 +2432,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                                                 lastDate: DateTime(2030),
                                               );
                                           if (result != null) {
+                                            hasEditedStartDate.value = true;
                                             startDate.value = result;
                                           }
                                         },

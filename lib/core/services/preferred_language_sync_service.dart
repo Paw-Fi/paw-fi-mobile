@@ -6,10 +6,18 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 
 final preferredLanguageSyncServiceProvider =
     Provider<PreferredLanguageSyncService>((ref) {
-  return const PreferredLanguageSyncService();
+  return PreferredLanguageSyncService(
+    // The loaded profile still holds the previous zone: read it again.
+    onTimezoneSynced: (userId) {
+      if (ref.read(authProvider).uid != userId) return;
+      ref.read(analyticsProvider.notifier).refresh(userId);
+    },
+  );
 });
 
 bool shouldSyncPreferredTimezone({
@@ -22,7 +30,9 @@ bool shouldSyncPreferredTimezone({
 }
 
 class PreferredLanguageSyncService {
-  const PreferredLanguageSyncService();
+  const PreferredLanguageSyncService({this.onTimezoneSynced});
+
+  final void Function(String userId)? onTimezoneSynced;
 
   static const _lastSyncedPrefix = 'preferred_language_synced';
   static const _timezoneSyncedPrefix = 'preferred_timezone_synced';
@@ -169,6 +179,7 @@ class PreferredLanguageSyncService {
       errorMessage: 'Failed to sync preferred timezone',
     );
     await prefs.setString(cacheKey, timezone);
+    onTimezoneSynced?.call(userId);
   }
 
   Future<String> _resolveTimezoneForInitialSync() async {

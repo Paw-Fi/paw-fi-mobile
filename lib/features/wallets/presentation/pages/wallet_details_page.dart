@@ -4,6 +4,7 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/plaid/pages/plaid_sync_walkthrough_page.dart';
 import 'package:moneko/core/plaid/plaid_countries.dart';
@@ -32,8 +33,6 @@ import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_she
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/bank_accounts_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
-import 'package:moneko/features/home/presentation/state/state.dart'
-    show analyticsProvider;
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
@@ -65,9 +64,7 @@ class WalletDetailsPage extends HookConsumerWidget {
     final scrollController = useScrollController();
     final actions = ref.watch(walletActionsProvider);
     final currentUserId = ref.watch(authProvider.select((state) => state.uid));
-    final preferredTimezone = ref.watch(
-      analyticsProvider.select((s) => s.contact?.preferredTimezone),
-    );
+    final preferredTimezone = ref.watch(appPreferredTimezoneProvider);
     final userNow = effectiveNow(preferredTimezone: preferredTimezone);
     final providerAccount = ref.watch(walletByIdProvider(wallet.id));
     final serverAccount = ref.watch(serverWalletByIdProvider(wallet.id));

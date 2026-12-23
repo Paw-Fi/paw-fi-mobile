@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
@@ -966,6 +967,8 @@ class PocketDetailsPage extends HookConsumerWidget {
                       items: visibleListItems,
                       itemIndexByKey: visibleListItemIndexByKey,
                       rowDisplayTransactionsById: visibleTransactionsById,
+                      preferredTimezone:
+                          ref.watch(appPreferredTimezoneProvider),
                       currency: effectiveCurrency,
                       backgroundColor: colorScheme.sheetBackground,
                       showCurrencyFlag: shouldShowCurrencyFlag,

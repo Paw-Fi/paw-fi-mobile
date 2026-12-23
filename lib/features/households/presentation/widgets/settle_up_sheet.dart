@@ -8,6 +8,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../../core/l10n/l10n.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../../../core/theme/widget_text_styles.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
@@ -385,7 +386,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
               ? member.userName!.trim()
               : (member.userEmail ?? context.l10n.member),
           currencyCode: currencyCode,
-          currentUserContact: ref.read(analyticsProvider).contact,
+          currentUserContact: ref.read(appUserContactProvider),
           transactions: transactions,
           splits: splits,
           paidToCents: _paidToCents,

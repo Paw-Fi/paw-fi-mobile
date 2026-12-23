@@ -9,6 +9,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/navigation/custom_drawer.dart';
@@ -519,10 +520,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
             exportableExpenses,
             personalLabel: exportPersonalLabel,
             householdNames: householdNames,
-            preferredTimezone: ref
-                .read(analyticsProvider)
-                .contact
-                ?.preferredTimezone,
+            preferredTimezone: ref.read(appPreferredTimezoneProvider),
             selectedDateRange: exportRequest.dateRange,
             fileNamePrefix: _exportFileNamePrefix(
               'transactions',

@@ -4,13 +4,16 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -712,6 +715,68 @@ void main() {
       expect(find.text('EUR Spending'), findsNothing);
     },
   );
+
+  testWidgets('an untouched start date follows the profile zone that loads', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final prefs = await SharedPreferences.getInstance();
+    final zone = StateProvider<String?>((ref) => null);
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(() => _MockAuth()),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        appPreferredTimezoneProvider.overrideWith((ref) => ref.watch(zone)),
+        householdRepositoryProvider.overrideWithValue(
+          _FakeHouseholdRepository(members: const [], splits: const []),
+        ),
+        householdScopeProvider.overrideWithValue(
+          const HouseholdScope(
+            viewMode: ViewMode.personal,
+            selected: SelectedHouseholdState(),
+            portfolioHouseholdIds: {},
+          ),
+        ),
+        walletsByCurrencyProvider.overrideWith((ref, query) async => []),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          locale: Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: AddRecurringSheet(type: 'expense')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder day(String? timezone) => find.text(
+      DateFormat.yMMMd(
+        'en',
+      ).format(effectiveToday(preferredTimezone: timezone)),
+    );
+    expect(day(null), findsWidgets);
+    // 26 hours apart: never the same date.
+    for (final timezone in ['UTC+14:00', 'UTC-12:00']) {
+      container.read(zone.notifier).state = timezone;
+      await tester.pumpAndSettle();
+      expect(day(timezone), findsWidgets);
+    }
+    await tester.ensureVisible(day('UTC-12:00').first);
+    await tester.tap(day('UTC-12:00').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    container.read(zone.notifier).state = 'UTC+14:00';
+    await tester.pumpAndSettle();
+    expect(day('UTC-12:00'), findsWidgets, reason: 'the user chose it');
+  });
 
   testWidgets('Add mode disables the wallet row when no wallet exists', (
     tester,

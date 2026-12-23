@@ -30,7 +30,8 @@ class _MockRecurringTransactionsNotifier extends RecurringTransactionsNotifier {
 void main() {
   test('upcoming provider surfaces six month recurring transactions due soon',
       () {
-    final today = DateTime.now();
+    // The loaded profile has no zone, so its day is the UTC day.
+    final today = DateTime.now().toUtc();
     final todayDate = DateTime(today.year, today.month, today.day);
     final dueDate = todayDate.add(const Duration(days: 2));
     final anchorDate = DateTime(dueDate.year, dueDate.month - 6, dueDate.day);

@@ -8,6 +8,7 @@ import '../providers/household_providers.dart';
 import '../providers/selected_household_provider.dart';
 import '../pages/household_onboarding_page.dart';
 
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
@@ -408,7 +409,7 @@ class _HouseholdHomeContentState extends ConsumerState<HouseholdHomeContent> {
               .toUpperCase();
           final selectedCurrency = rawCurrency;
           final timezoneOffsetMinutes = resolveUserTimezoneOffsetMinutes(
-              initUserContact?.preferredTimezone);
+              ref.watch(appPreferredTimezoneProvider));
           final userNow = userNowFromOffsetMinutes(timezoneOffsetMinutes);
           final financialMonthStartDay =
               ref.watch(financialMonthStartDayProvider);

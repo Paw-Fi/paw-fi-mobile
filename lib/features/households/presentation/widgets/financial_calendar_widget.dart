@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
@@ -57,7 +59,8 @@ class _FinancialCalendarWidgetState
     extends ConsumerState<FinancialCalendarWidget> {
   late DateTime _focusedMonth;
   late DateTime _focusedWeekStart;
-  final DateTime _today = DateTime.now();
+  // The profile's date; see [_followToday].
+  late DateTime _today;
   String? _restoredStorageKey;
 
   Map<DateTime, Map<String, double>> _buildRecurringDailyTotals({
@@ -109,6 +112,9 @@ class _FinancialCalendarWidgetState
   @override
   void initState() {
     super.initState();
+    _today = effectiveToday(
+      preferredTimezone: ref.read(appPreferredTimezoneProvider),
+    );
     _focusedMonth = widget.initialMonth ?? DateTime(_today.year, _today.month);
     _focusedWeekStart = DateTime(_today.year, _today.month, _today.day)
         .subtract(const Duration(days: 6));
@@ -191,6 +197,20 @@ class _FinancialCalendarWidgetState
     );
   }
 
+  /// The profile can load after the calendar opened: a view still showing
+  /// today moves with it, one the user moved away stays.
+  void _followToday(DateTime today) {
+    if (today == _today) return;
+    final showsToday = _isLatestWeek;
+    final showsThisMonth = widget.initialMonth == null &&
+        DateUtils.isSameMonth(_focusedMonth, _today);
+    _today = today;
+    if (showsToday) {
+      _focusedWeekStart = today.subtract(const Duration(days: 6));
+    }
+    if (showsThisMonth) _focusedMonth = DateTime(today.year, today.month);
+  }
+
   DateTime get _todayDateOnly =>
       DateTime(_today.year, _today.month, _today.day);
 
@@ -266,6 +286,11 @@ class _FinancialCalendarWidgetState
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
+    _followToday(
+      effectiveToday(
+        preferredTimezone: ref.watch(appPreferredTimezoneProvider),
+      ),
+    );
 
     final DateTime rangeStart;
     final DateTime rangeEnd;
