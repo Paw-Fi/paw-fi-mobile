@@ -3,6 +3,7 @@
 // Always shows household sharing option
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart'
@@ -156,6 +157,7 @@ Future<bool?> showUnifiedTransactionSheet(
   UserContact? contact,
   String? localImagePath,
   AiInputPocketContext? pocketContext,
+  HeldTransactionSave? heldSave,
 }) {
   assert(
     existingExpense != null || newExpense != null,
@@ -175,6 +177,65 @@ Future<bool?> showUnifiedTransactionSheet(
       contact: contact,
       localImagePath: localImagePath,
       pocketContext: pocketContext,
+      heldSave: heldSave,
+    ),
+  );
+}
+
+/// A refused new entry and its local row, which has any later offline edit.
+typedef HeldTransactionSave = ({
+  LocalMutationOutboxData mutation,
+  ExpenseEntry entry,
+});
+
+/// Opens a save the server refused in the entry form, as last entered.
+/// Saving corrects the held entry in place, under the same save key.
+Future<void> showHeldTransactionSheet(
+  BuildContext context,
+  LocalMutationOutboxData mutation,
+) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final database = await container.read(localDatabaseProvider.future);
+  final entry = await database.getTransactionByIdOrClientRecordId(
+    mutation.entityId,
+  );
+  if (entry == null || !context.mounted) return;
+  final payload = jsonDecode(mutation.payloadJson) as Map<String, dynamic>;
+  final body = payload['requestBody'] as Map<String, dynamic>;
+  final currency = entry.currency ?? body['currency'] as String;
+  final savedAt = toEffectiveWallTime(
+    utcOrLocalInstant: entry.createdAt,
+    preferredTimezone: container.read(appPreferredTimezoneProvider),
+  );
+  await showUnifiedTransactionSheet(
+    context,
+    heldSave: (mutation: mutation, entry: entry),
+    localImagePath:
+        entry.localReceiptImagePath ??
+        payload['localReceiptImagePath'] as String?,
+    newExpense: ParsedExpense(
+      isIncome: payload['functionName'] == 'save-income',
+      amount: entry.amountCents / 100,
+      category: entry.category ?? body['category'] as String,
+      categoryIconKey: entry.categoryIconKey,
+      currency: currency,
+      currencySymbol: resolveCurrencySymbol(currency),
+      currencyIsFallback:
+          body['currencyIsFallback'] == true && currency == body['currency'],
+      date: entry.date,
+      transactionTime: DateFormat('HH:mm:ss', 'en').format(savedAt),
+      description: entry.rawText,
+      merchant: entry.merchant,
+      merchantId: entry.merchantId,
+      merchantDomain: entry.merchantDomain,
+      merchantStructuredName: entry.merchantStructuredName,
+      merchantAutoResolutionBlocked:
+          body['merchantAutoResolutionBlocked'] == true,
+      merchantEvidenceDescriptor: body['merchantEvidenceDescriptor'] as String?,
+      merchantEvidenceAllowsStructuredLearning:
+          body['merchantEvidenceAllowStructured'] == true,
+      breakdown: entry.breakdown,
+      payerUserId: body['payerUserId'] as String?,
     ),
   );
 }
@@ -188,12 +249,16 @@ class _UnifiedTransactionSheetV2 extends ConsumerStatefulWidget {
   /// New entry started from a Pocket: its Space and the Pocket are fixed.
   final AiInputPocketContext? pocketContext;
 
+  /// A refused new entry this sheet corrects in place.
+  final HeldTransactionSave? heldSave;
+
   const _UnifiedTransactionSheetV2({
     this.existingExpense,
     this.newExpense,
     this.contact,
     this.localImagePath,
     this.pocketContext,
+    this.heldSave,
   });
 
   @override
@@ -214,6 +279,7 @@ class _UnifiedTransactionSheetV2State
   String? _selectedAccountHouseholdId;
   ActiveWalletType _lastNonHouseholdAccountType = ActiveWalletType.personal;
   String? _lastNonHouseholdHouseholdId;
+
   /// The zone the shown date and time are in, and the only one this sheet
   /// converts with, so a saved date and time never mix two zones.
   String? _entryTimezone;
@@ -274,11 +340,24 @@ class _UnifiedTransactionSheetV2State
   // entry's Space matched its merchant or description. Null when none applies.
   String? _prefilledCategory;
 
+  bool get _isHeldSave => widget.heldSave != null;
+  late final Map<String, dynamic> _heldPayload =
+      jsonDecode(widget.heldSave?.mutation.payloadJson ?? '{}')
+          as Map<String, dynamic>;
+  Map<String, dynamic> get _heldBody =>
+      _heldPayload['requestBody'] as Map<String, dynamic>? ?? const {};
+
+  /// The split of a held entry, until it is moved to another Space.
+  Map<String, dynamic>? _heldSplits(String? householdId) =>
+      householdId != null && householdId == _heldBody['householdId']
+      ? _heldBody['customSplits'] as Map<String, dynamic>?
+      : null;
+
   /// Shows the remembered category for this entry before it is saved. A
   /// category the user picked is never replaced, and nothing is changed at
   /// save time.
   Future<void> _prefillRememberedCategory() async {
-    if (!isNewExpense || _hasPickedCategory) return;
+    if (!isNewExpense || _hasPickedCategory || _isHeldSave) return;
     final draft = ref.read(pendingExpenseProvider);
     if (draft == null) return;
     LocalCategoryPreference? match;
@@ -513,6 +592,23 @@ class _UnifiedTransactionSheetV2State
           pocketContext.accountType == ActiveWalletType.personal
               ? null
               : pocketContext.householdId,
+        );
+      } else if (_isHeldSave) {
+        final householdId = _heldBody['householdId'] as String?;
+        _setAccountSelectionDefaults(
+          householdId == null
+              ? ActiveWalletType.personal
+              : _heldBody['isPortfolio'] == true
+              ? ActiveWalletType.portfolio
+              : ActiveWalletType.household,
+          householdId,
+        );
+        _selectedFinancialAccountId = widget.heldSave!.entry.walletId;
+        _hasChosenNoWallet =
+            _heldBody.containsKey('accountId') &&
+            _selectedFinancialAccountId == null;
+        _selectedPocket = AiInputPocket.fromJson(
+          _heldPayload['pocketSelection'],
         );
       } else {
         _setAccountSelectionDefaults(
@@ -914,6 +1010,12 @@ class _UnifiedTransactionSheetV2State
   }
 
   _AccountTarget _resolveAccountTarget() {
+    if (_isHeldSave && !_hasManuallyChangedAccountSelection) {
+      return _AccountTarget(
+        householdId: _heldBody['householdId'] as String?,
+        isPortfolio: _heldBody['isPortfolio'] == true,
+      );
+    }
     final existingHouseholdId = widget.existingExpense?.householdId;
     final selectedSharingId = ref.read(selectedHouseholdForSharingProvider);
     final householdScope = ref.read(householdScopeProvider);
@@ -1195,7 +1297,10 @@ class _UnifiedTransactionSheetV2State
       ),
     );
     final scopedAccounts = _walletChoices(scopedAccountsAsync.valueOrNull);
-    _syncSelectedFinancialAccountWithScope(scopedAccounts);
+    // A held entry's wallet waits for the list to know whether it still exists.
+    if (!_isHeldSave || scopedAccountsAsync.hasValue) {
+      _syncSelectedFinancialAccountWithScope(scopedAccounts);
+    }
 
     // For new expenses, use pending expense provider
     final pendingExpense = isNewExpense
@@ -1922,7 +2027,7 @@ class _UnifiedTransactionSheetV2State
     for (final pocket in options.pockets) {
       if (pocket.id == selected.id) return pocket;
     }
-    return null;
+    return _isHeldSave ? selected : null;
   }
 
   /// Pockets V2: the Pocket a new expense is explicitly added to. Fixed when
@@ -2016,7 +2121,9 @@ class _UnifiedTransactionSheetV2State
       return space.householdId == fixedHouseholdId ? fixed.pocket : null;
     }
     final options = aiInputPocketOptions(ref, space, listen: false);
-    return options == null ? null : _currentPocket(options);
+    // A held entry keeps its Pocket until the user changes it.
+    if (options == null) return _isHeldSave ? _selectedPocket : null;
+    return _currentPocket(options);
   }
 
   /// A saved transaction without a wallet keeps none until the user picks one
@@ -2188,7 +2295,8 @@ class _UnifiedTransactionSheetV2State
         return _resolveDefaultFinancialAccountId(accounts);
       }
 
-      if (_hasManuallySelectedFinancialAccount && currentExists) {
+      if ((_hasManuallySelectedFinancialAccount || _isHeldSave) &&
+          currentExists) {
         return currentId;
       }
       return _resolveDefaultFinancialAccountId(accounts);
@@ -3476,12 +3584,13 @@ class _UnifiedTransactionSheetV2State
 
     final household = _resolveHouseholdById(householdId);
     if (household == null || household.isPortfolio) return;
-    if (!household.autoSplitEnabled) return;
-    final config = household.autoSplitConfig;
+    final heldSplits = _heldSplits(householdId);
+    if (heldSplits == null && !household.autoSplitEnabled) return;
+    final config = heldSplits ?? household.autoSplitConfig;
     if (config == null || config.isEmpty) return;
 
-    final splitType = resolveStoredSplitType(config, fallback: SplitType.equal);
-    if (splitType == SplitType.equal) return;
+    var splitType = resolveStoredSplitType(config, fallback: SplitType.equal);
+    if (splitType == SplitType.equal && heldSplits == null) return;
 
     final totalAmount = pending?.amount ?? amount;
     final seededSplits = deserializeStoredSplitConfig(
@@ -3489,6 +3598,11 @@ class _UnifiedTransactionSheetV2State
       totalAmount: totalAmount,
       config: config,
     );
+    // An equal split of some members only: the others have no share.
+    if (splitType == SplitType.equal &&
+        seededSplits.any((split) => !split.includedInAmount)) {
+      splitType = SplitType.shares;
+    }
     final resolvedSplits = resolveStoredSplitsForTransaction(
       splitType: splitType,
       splits: seededSplits,
@@ -3891,7 +4005,11 @@ class _UnifiedTransactionSheetV2State
     File? queuedReceipt;
     try {
       final database = await container.read(localDatabaseProvider.future);
-      if (!expense.isIncome && localImagePath?.trim().isNotEmpty == true) {
+      final heldReceipt = _heldPayload['localReceiptImagePath'] as String?;
+      final keepsReceipt = heldReceipt != null && heldReceipt == localImagePath;
+      if (!expense.isIncome &&
+          !keepsReceipt &&
+          localImagePath?.trim().isNotEmpty == true) {
         // Picker paths can disappear after OS cache cleanup. The outbox owns
         // an immutable copy, never the picker or AI capture's original file.
         final root = await getApplicationSupportDirectory();
@@ -3909,8 +4027,9 @@ class _UnifiedTransactionSheetV2State
       if (container.read(authProvider).uid != user.uid) {
         throw StateError('Transaction owner is not active');
       }
+      final receiptPath = keepsReceipt ? heldReceipt : queuedReceipt?.path;
       final localEntry = optimisticEntry.copyWith(
-        localReceiptImagePath: queuedReceipt?.path,
+        localReceiptImagePath: receiptPath,
       );
       final requestBody = {
         ...mutationMetadata.toRequestJson(),
@@ -3951,27 +4070,48 @@ class _UnifiedTransactionSheetV2State
         if (canUseHouseholdSplits &&
             customSplitType != null &&
             customSplits != null)
-          'customSplits': _customSplitsPayload(customSplitType, customSplits),
+          'customSplits': _customSplitsPayload(customSplitType, customSplits)
+        else if (canUseHouseholdSplits)
+          // The members could not be loaded to show it.
+          'customSplits': ?_heldSplits(householdId),
+        if (localImagePath == null)
+          'receiptImageUrl': ?_heldBody['receiptImageUrl'],
         // Push confirmation to the saving user only once the server stores it.
         'actorNotification': const {'version': 1},
         // Explicit Pocket: saved with the expense in one transaction, or the
         // whole save is rejected.
         if (pocketId != null && !expense.isIncome) 'pocketId': pocketId,
       };
+      final payload = {
+        ...mutationMetadata.toRequestJson(),
+        'aiCaptureId': ?_heldPayload['aiCaptureId'],
+        'transaction': localEntry.toJson(),
+        'functionName': expense.isIncome ? 'save-income' : 'save-expense',
+        'requestBody': requestBody,
+        if (pocketId != null && !expense.isIncome && pocket != null)
+          'pocketSelection': pocket.toJson(),
+        'localReceiptImagePath': ?receiptPath,
+      };
+      final held = widget.heldSave?.mutation;
+      if (held != null) {
+        final corrected = await database.requeueReviewedTransactionCreate(
+          clientMutationId: held.clientMutationId,
+          expectedPayloadJson: held.payloadJson,
+          payload: payload,
+          replacesEdits: true,
+          entry: localEntry.copyWith(
+            clientMutationId: mutationMetadata.clientMutationId,
+            idempotencyKey: mutationMetadata.idempotencyKey,
+          ),
+        );
+        if (!corrected) throw StateError('The held entry changed meanwhile');
+        return localEntry;
+      }
       await database.writeOptimisticTransaction(
         entry: localEntry,
         clientMutationId: mutationMetadata.clientMutationId,
         operation: 'create',
-        payload: {
-          ...mutationMetadata.toRequestJson(),
-          'transaction': localEntry.toJson(),
-          'functionName': expense.isIncome ? 'save-income' : 'save-expense',
-          'requestBody': requestBody,
-          if (pocketId != null && !expense.isIncome && pocket != null)
-            'pocketSelection': pocket.toJson(),
-          if (queuedReceipt != null)
-            'localReceiptImagePath': queuedReceipt.path,
-        },
+        payload: payload,
       );
       return localEntry;
     } catch (_) {
@@ -4042,7 +4182,9 @@ class _UnifiedTransactionSheetV2State
     final canUseHouseholdSplits =
         isSharedHousehold &&
         !isEffectivePortfolio &&
-        (activeHousehold?.autoSplitEnabled != false || hasEditableSplitConfig);
+        (activeHousehold?.autoSplitEnabled != false ||
+            hasEditableSplitConfig ||
+            _heldSplits(effectiveHouseholdId) != null);
 
     if (isEffectivePortfolio) {
       _selectedPayerUserId = user.uid;
@@ -4067,18 +4209,16 @@ class _UnifiedTransactionSheetV2State
       return;
     }
 
+    final accountsAsync = ref.read(
+      walletsByCurrencyProvider(
+        WalletsCurrencyQuery(
+          householdId: effectiveHouseholdId,
+          currency: expense.currency,
+        ),
+      ),
+    );
     final availableAccounts =
-        ref
-            .read(
-              walletsByCurrencyProvider(
-                WalletsCurrencyQuery(
-                  householdId: effectiveHouseholdId,
-                  currency: expense.currency,
-                ),
-              ),
-            )
-            .valueOrNull ??
-        const <WalletEntity>[];
+        accountsAsync.valueOrNull ?? const <WalletEntity>[];
     var selectedFinancialAccountId =
         _selectedFinancialAccountId ?? widget.existingExpense?.walletId;
     final hasSelectedFinancialAccount =
@@ -4086,8 +4226,11 @@ class _UnifiedTransactionSheetV2State
         availableAccounts.any(
           (account) => account.id == selectedFinancialAccountId,
         );
-    // "No wallet" saves an explicit null wallet: unassigned.
-    if (!hasSelectedFinancialAccount && !_hasChosenNoWallet) {
+    // "No wallet" saves an explicit null wallet: unassigned. A held entry keeps
+    // its wallet while the list is not loaded.
+    if (!hasSelectedFinancialAccount &&
+        !_hasChosenNoWallet &&
+        (!_isHeldSave || accountsAsync.hasValue)) {
       selectedFinancialAccountId = _resolveDefaultFinancialAccountId(
         availableAccounts,
       );
@@ -4121,15 +4264,22 @@ class _UnifiedTransactionSheetV2State
         : _prefilledCategory != null &&
               expenseWithTime.category == _prefilledCategory
         ? 'suggested'
-        : 'default';
+        : _heldBody['categorySource'] as String? ?? 'default';
     if (!mounted) {
       return;
     }
     if (!context.mounted) {
       return;
     }
-    final optimisticId = makeOptimisticTransactionId();
-    final mutationMetadata = buildTransactionMutationMetadata(optimisticId);
+    final held = widget.heldSave?.mutation;
+    final optimisticId = held?.entityId ?? makeOptimisticTransactionId();
+    final mutationMetadata = held == null
+        ? buildTransactionMutationMetadata(optimisticId)
+        : TransactionMutationMetadata(
+            clientRecordId: optimisticId,
+            clientMutationId: held.clientMutationId,
+            idempotencyKey: _heldBody['idempotencyKey'] as String,
+          );
     final explicitCreatedAt = _hasExplicitTransactionTime
         ? utcInstantFromEffectiveLocalDateTime(
             localDateTimeWall: expenseDateTime,
@@ -4203,6 +4353,20 @@ class _UnifiedTransactionSheetV2State
       return;
     }
 
+    if (held != null) {
+      // What the screens still show of the entry as it was refused.
+      removeOptimisticTransactionWithContainer(
+        container: container,
+        optimisticId: optimisticId,
+        householdId: _heldBody['householdId'] as String?,
+      );
+      container
+          .read(householdOptimisticSplitsProvider.notifier)
+          .removeSplitByExpenseIdAcrossHouseholds(optimisticId);
+      container
+          .read(incomeSaveProvider.notifier)
+          .reconcileQueuedIncome(optimisticId, null);
+    }
     if (expenseWithTime.isIncome) {
       container
           .read(incomeSaveProvider.notifier)

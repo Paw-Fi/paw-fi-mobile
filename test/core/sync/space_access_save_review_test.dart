@@ -293,24 +293,24 @@ void main() {
   });
 
   test(
-    'a refused Personal create (no Space) keeps its terminal rollback',
+    'a refused Personal create (no Space) is held as a refused entry, not as '
+    'one whose Space was left',
     () async {
       final (db, container) = await queued(
         household: null,
         merchant: 'refused',
       );
-      expect(
-        (await db.getOutboxMutations()).single.status,
-        localMutationStatusCancelled,
-      );
+      final held = (await db.getOutboxMutations()).single;
+      expect(held.status, localMutationStatusNeedsReview);
+      expect(held.lastError, saveRefusedCode);
       expect(
         await db.getTransactionByIdOrClientRecordId(
           optimisticId,
           visibleOnly: true,
         ),
-        isNull,
+        isNotNull,
       );
-      expect(container.read(appMutationErrorProvider)?.feature, 'transaction');
+      expect(container.read(appMutationErrorProvider)?.code, saveRefusedCode);
     },
   );
 }

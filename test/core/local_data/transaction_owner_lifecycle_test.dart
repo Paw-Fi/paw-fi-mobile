@@ -724,7 +724,7 @@ void main() {
   );
 
   for (final via in ['another account', 'sign-out']) {
-    test('a late authoritative rejection after $via rolls back once, '
+    test('a late authoritative rejection after $via is held once, '
         'only for its owner', () async {
       final previous = PathProviderPlatform.instance;
       final directory = await Directory.systemTemp.createTemp('late-reject-');
@@ -755,7 +755,7 @@ void main() {
       app.auth.become(via == 'sign-out' ? '' : 'other-b');
       releaseReply!.complete();
       await heldDrain;
-      expect(events, isEmpty, reason: 'no rollback without its owner');
+      expect(events, isEmpty, reason: 'nothing is said without its owner');
       if (via == 'another account') {
         expect(await rowsOf(app.db, 'other-b'), isEmpty);
         await app.container
@@ -784,15 +784,23 @@ void main() {
         database: app.db,
         dispatchMutation: live.dispatchMutation,
         onMutationCancelled: live.onMutationCancelled,
+        onMutationNeedsReview: live.onMutationNeedsReview,
         now: () => clock,
       ).drainOutbox();
       expect(ledgerRequests(), ['save:reject-a', 'save:reject-a']);
       expect(await rowsOf(app.db, _owner), isEmpty);
       expect(
-        (await app.db.getOutboxMutations()).single.status,
-        localMutationStatusCancelled,
+        await app.db.getTransactionByIdOrClientRecordId(
+          'optimistic-reject-a',
+          visibleOnly: true,
+        ),
+        isNotNull,
       );
-      expect(events, [(_owner, 'transaction')]);
+      expect(
+        (await app.db.getOutboxMutations()).single.status,
+        localMutationStatusNeedsReview,
+      );
+      expect(events, [(_owner, pocketSaveRejectedFeature)]);
     });
   }
 

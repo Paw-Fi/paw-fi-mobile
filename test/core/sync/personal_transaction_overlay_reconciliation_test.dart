@@ -137,11 +137,11 @@ void main() {
       respond = (_) async => http.Response(
         jsonEncode({
           'success': false,
-          'code': 'VALIDATION_ERROR',
-          'error': 'Invalid transaction',
+          'code': 'TRANSACTION_DELETED',
+          'error': 'Transaction was deleted',
           'requestId': 'original-request-id',
         }),
-        400,
+        410,
         headers: {'content-type': 'application/json'},
       );
       final coordinator = await container.read(

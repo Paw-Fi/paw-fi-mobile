@@ -15,6 +15,7 @@ import 'package:moneko/core/ui/widgets/transaction_date_picker.dart';
 import 'package:moneko/core/ui/widgets/transaction_selection_sheet.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target_selector.dart';
+import 'package:moneko/features/home/presentation/widgets/unified_transaction_sheet.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/utils/currency.dart';
@@ -26,6 +27,7 @@ import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 /// A save held because its explicitly selected Pocket could not accept it.
 /// Everything that was entered or captured is kept: the user changes the
 /// date or the Pocket, or clears it, then saves again; or discards the draft.
+/// An entry refused for another reason is corrected in the entry form.
 /// A Pocket opened from Pocket Details is never swapped for another one, but
 /// the draft can still be saved without it.
 class PocketSaveReviewSheet extends ConsumerStatefulWidget {
@@ -103,6 +105,14 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
   /// that Space's Pockets.
   bool get _isSpaceAccessRevoked =>
       widget.mutation.lastError == spaceAccessRevokedCode;
+
+  /// The entry itself was refused: it is corrected in the entry form.
+  bool get _isRefused => widget.mutation.lastError == saveRefusedCode;
+
+  void _edit() {
+    final navigator = Navigator.of(context)..pop();
+    unawaited(showHeldTransactionSheet(navigator.context, widget.mutation));
+  }
 
   AiInputSpace get _space {
     final householdId = _body['householdId']?.toString();
@@ -239,6 +249,10 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
                   : [
                       formatCurrency(amount, currency, context: context),
                       if (label.isNotEmpty) label,
+                      if (_isRefused)
+                        DateFormat.yMMMd(
+                          Localizations.localeOf(context).toLanguageTag(),
+                        ).format(_date),
                     ].join(' · '),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -248,7 +262,7 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
                 color: colorScheme.onSurface,
               ),
             ),
-            if (!_isImport) ...[
+            if (!_isImport && !_isRefused) ...[
               const SizedBox(height: 12),
               MonekoInput(
                 child: Column(
@@ -280,9 +294,15 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
             ],
             const SizedBox(height: 16),
             PrimaryAdaptiveButton(
-              onPressed: _isBusy ? null : () => unawaited(_save()),
+              onPressed: _isBusy
+                  ? null
+                  : _isRefused
+                  ? _edit
+                  : () => unawaited(_save()),
               child: Text(
-                _isSpaceAccessRevoked
+                _isRefused
+                    ? l10n.edit
+                    : _isSpaceAccessRevoked
                     ? l10n.spaceAccessSaveToPersonal
                     : l10n.save,
               ),

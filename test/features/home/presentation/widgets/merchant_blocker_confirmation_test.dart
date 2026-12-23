@@ -521,7 +521,7 @@ void main() {
         }
         expect(
           (await database.getOutboxMutations()).single.status,
-          rejected ? localMutationStatusCancelled : localMutationStatusSynced,
+          rejected ? localMutationStatusNeedsReview : localMutationStatusSynced,
         );
         final rows = await database.getRecentTransactions(
           userId: 'owner',
@@ -536,7 +536,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         expect(
-          find.text(l10n.errorLoadingData),
+          find.text(l10n.importReviewItemNotSaved),
           rejected ? findsOneWidget : findsNothing,
         );
         history.complete(
@@ -552,7 +552,7 @@ void main() {
             'canonical',
           );
         }
-        await tester.pump(const Duration(seconds: 7));
+        await tester.pump(const Duration(seconds: 9));
         await tester.pumpWidget(const SizedBox());
       },
     );

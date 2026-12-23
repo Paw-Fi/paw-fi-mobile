@@ -332,9 +332,13 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
           AppMutationErrorEvent(
             id: mutation.clientMutationId,
             feature: pocketSaveRejectedFeature,
+            ownerId: MonekoDatabase.transactionMutationOwner(
+              _decodePayload(mutation.payloadJson),
+            ),
             code:
                 isPocketSaveRejectionCode(code) ||
                     code == spaceAccessRevokedCode ||
+                    code == saveRefusedCode ||
                     code == importRowsNotSavedCode
                 ? code
                 : null,
@@ -1015,6 +1019,9 @@ Future<void> _dispatchMobileMutation(
               )
             : await invokeCreate(null);
       } on NonRetryableLocalMutationException {
+        checkOwner();
+        rethrow;
+      } on ManualReviewLocalMutationException {
         checkOwner();
         rethrow;
       }
@@ -2799,16 +2806,8 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     }
     if ((isAiCapture || isKeyedCreate) &&
         isTerminalTransactionSaveRejection(error.status, details)) {
-      // Nothing was saved. A Pocket the expense cannot join is the user's to
-      // correct: keep the draft for review rather than discarding it.
-      if (isPocketSaveRejectionCode(code)) {
-        throw ManualReviewLocalMutationException(code);
-      }
-      // The user chose Personal for a draft its Space refused: they still
-      // decide what happens to it.
-      if (reviewedToPersonal) {
-        throw const ManualReviewLocalMutationException(spaceAccessRevokedCode);
-      }
+      final held = _heldSaveCode(code, body, reviewedToPersonal);
+      if (held != null) throw ManualReviewLocalMutationException(held);
       throw NonRetryableLocalMutationException(
         details?['error']?.toString() ?? '$functionName failed',
         originalError: error,
@@ -2865,6 +2864,8 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     if ((isAiCapture || isKeyedCreate) &&
         status is int &&
         isTerminalTransactionSaveRejection(status, responseBody)) {
+      final held = _heldSaveCode(code, body, reviewedToPersonal);
+      if (held != null) throw ManualReviewLocalMutationException(held);
       throw NonRetryableLocalMutationException(
         responseBody?['error']?.toString() ?? '$functionName failed',
         originalError: responseBody,
@@ -2894,6 +2895,23 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     );
   }
   return responseBody;
+}
+
+/// Why a finally refused create is held for the user to correct or discard;
+/// null when it is removed.
+String? _heldSaveCode(
+  String code,
+  Map<String, dynamic> body,
+  bool reviewedToPersonal,
+) {
+  if (isPocketSaveRejectionCode(code)) return code;
+  // The user chose Personal for a draft its Space refused: they still decide
+  // what happens to it.
+  if (reviewedToPersonal) return spaceAccessRevokedCode;
+  // Saved once and deleted since, or a series: the entry form that corrects a
+  // draft has no recurrence.
+  if (code == 'TRANSACTION_DELETED' || body['isRecurring'] == true) return null;
+  return saveRefusedCode;
 }
 
 /// Mobile 5.1.0 queued reminder completions with the receipt ID

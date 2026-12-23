@@ -125,3 +125,7 @@ bool isSavedNotAccessibleReply(int? status, Object? code) =>
 /// own, after the import screen was gone. They are held for the user to try
 /// again or discard.
 const importRowsNotSavedCode = 'IMPORT_ROWS_NOT_SAVED';
+
+/// Client-side: the server refused a queued new transaction itself. It is held
+/// for the user to edit and save again, or discard.
+const saveRefusedCode = 'SAVE_REFUSED';

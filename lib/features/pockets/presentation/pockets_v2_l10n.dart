@@ -78,6 +78,7 @@ extension PocketsV2L10nX on AppLocalizations {
     'POCKET_INELIGIBLE' =>
       "Not saved yet: this transaction can't be added to a Pocket.",
     importRowsNotSavedCode => importRowsNotSavedMessage,
+    saveRefusedCode => importReviewItemNotSaved,
     _ => "Not saved yet: the expense couldn't be added to the Pocket.",
   };
   String get pocketSaveReviewTitle => 'Not saved yet';
@@ -91,6 +92,7 @@ extension PocketsV2L10nX on AppLocalizations {
     'POCKET_INELIGIBLE' =>
       "This transaction can't be added to a Pocket. Save it without a Pocket.",
     importRowsNotSavedCode => importRowsNotSavedMessage,
+    saveRefusedCode => importReviewItemNotSaved,
     _ =>
       "The expense couldn't be added to the Pocket. Change the Pocket, or save it without one.",
   };

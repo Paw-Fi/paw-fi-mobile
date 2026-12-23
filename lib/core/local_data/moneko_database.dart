@@ -5351,6 +5351,8 @@ class MonekoDatabase {
     required Map<String, dynamic> payload,
     // Null for an import batch: its rows are not shown until saved.
     required ExpenseEntry? entry,
+    // [entry] already has the edits still waiting for this create.
+    bool replacesEdits = false,
   }) async {
     var changed = false;
     _runInTransaction(() {
@@ -5369,6 +5371,20 @@ class MonekoDatabase {
       );
       changed = _lastStatementChangedRow();
       if (!changed || entry == null) return;
+      if (replacesEdits) {
+        _db.execute(
+          '''UPDATE local_mutation_outbox SET status = ?, updated_at = ?
+             WHERE entity_type = 'transaction' AND entity_id = ?
+               AND operation = 'update_transaction' AND status IN (?, ?)''',
+          [
+            localMutationStatusCancelled,
+            _instant(DateTime.now()),
+            entry.id,
+            localMutationStatusQueued,
+            localMutationStatusFailed,
+          ],
+        );
+      }
       final previousKey = _summaryKeyForTransactionId(entry.id);
       _upsertTransaction(entry, syncStatus: localSyncStatusLocal);
       for (final key in {?previousKey, _SummaryKey.fromEntry(entry)}) {
