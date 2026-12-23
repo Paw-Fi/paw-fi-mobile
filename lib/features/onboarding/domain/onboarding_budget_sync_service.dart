@@ -1,6 +1,8 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
+import 'package:moneko/core/util/logger.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/home/presentation/constants/category_names.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
@@ -13,7 +15,8 @@ enum StarterBudgetOutcome {
   /// The starter budget and Pockets were saved.
   created,
 
-  /// The month already had Pockets in this currency; nothing was written.
+  /// The month already had Pockets in this currency, or a change to it still
+  /// waits on this device; nothing was written.
   keptExisting,
 }
 
@@ -121,6 +124,15 @@ class OnboardingBudgetSyncService {
       budgetMonth: _formatDate(DateTime(monthStart.year, monthStart.month, 1)),
       currency: selectedCurrency.trim().toUpperCase(),
     );
+    // The waiting plan is the user's and syncs on its own. A starter plan saved
+    // first would move the month on, and the waiting one would be refused.
+    if (await _hasWaitingPocketsChange(
+      ref,
+      month,
+      periodMonth: _formatDate(monthStart),
+    )) {
+      return StarterBudgetOutcome.keptExisting;
+    }
     final plan = buildStarterPocketPlan(
       totalBudgetCents: (totalBudget * 100).round(),
       currency: month.currency,
@@ -167,6 +179,37 @@ class OnboardingBudgetSyncService {
       ref.read(widgetSyncVersionProvider.notifier).state++;
     }
     return StarterBudgetOutcome.created;
+  }
+
+  static Future<bool> _hasWaitingPocketsChange(
+    WidgetRef ref,
+    _StarterMonthScope month, {
+    required String periodMonth,
+  }) async {
+    final mutationId = pocketsMonthMutationId(
+      userId: month.userId,
+      scopeType: month.scope,
+      householdId: month.householdId,
+      periodMonth: periodMonth,
+      currency: month.currency,
+    );
+    try {
+      final database = await ref.read(localDatabaseProvider.future);
+      return (await database.getOutboxMutations()).any(
+        (row) =>
+            row.clientMutationId == mutationId &&
+            isWaitingOutboxStatus(row.status),
+      );
+    } catch (error, stackTrace) {
+      // Setup itself only needs the server.
+      appLog(
+        'Waiting Pocket changes could not be read',
+        name: 'OnboardingBudgetSync',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
   }
 
   /// Reads the month through the Pocket month read, which first continues

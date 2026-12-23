@@ -24,6 +24,7 @@ import 'package:moneko/features/households/presentation/providers/selected_house
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/shared/widgets/calculator_keypad.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -44,6 +45,7 @@ class _PausedDrainer extends MobileOutboxDrainer {
 const _expenseId = '22222222-2222-4222-8222-222222222222';
 const _everydayId = '33333333-3333-4333-8333-333333333333';
 const _travelId = '44444444-4444-4444-8444-444444444444';
+const _archivedId = '66666666-6666-4666-8666-666666666666';
 const _spaceId = '11111111-1111-4111-8111-111111111111';
 const _splitGroupId = '55555555-5555-4555-8555-555555555555';
 
@@ -126,6 +128,7 @@ void main() {
     bool unsynced = false,
     bool hasSpace = false,
     Object? spaceWalletsError,
+    bool hasActiveWallets = true,
   }) async {
     tester.view.physicalSize = const Size(800, 1800);
     tester.view.devicePixelRatio = 1;
@@ -249,6 +252,7 @@ void main() {
               ),
             ];
           }
+          if (!hasActiveWallets) return [];
           return [
             _wallet(
               query.currency == 'USD' ? _travelId : 'other-travel',
@@ -304,7 +308,49 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> pickCurrency(WidgetTester tester, String currency) async {
+  /// Changes the amount from 12.00 to 9.
+  Future<void> editAmount(WidgetTester tester) async {
+    final amount = find.textContaining('12', findRichText: true).first;
+    await tester.ensureVisible(amount);
+    await tester.tap(amount);
+    await tester.pumpAndSettle();
+    final keypad = find.byType(CalculatorKeypad);
+    await tester.tap(
+      find.descendant(
+        of: keypad,
+        matching: find.descendant(
+          of: find.byType(InkWell),
+          matching: find.text('9'),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(
+      find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> editNotes(WidgetTester tester) async {
+    final row = find.text('Notes');
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'With oat milk');
+    await tester.tap(
+      find.descendant(
+        of: find.byType(MonekoSheetConfirmButton).last,
+        matching: find.byType(IconButton),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> pickCurrency(
+    WidgetTester tester,
+    String currency, {
+    double scrollBy = -300,
+  }) async {
     final row = find.text('Currency');
     await tester.ensureVisible(row);
     await tester.tap(row);
@@ -316,12 +362,27 @@ void main() {
     // The list opens at the current currency (USD), near its end.
     await tester.scrollUntilVisible(
       option,
-      -300,
+      scrollBy,
       scrollable: find.byType(Scrollable).last,
     );
     await tester.pumpAndSettle();
     await tester.tap(option);
     await tester.pumpAndSettle();
+  }
+
+  Future<void> tapSave(WidgetTester tester) async {
+    final confirm = find.descendant(
+      of: find.byType(MonekoSheetConfirmButton),
+      matching: find.byType(IconButton),
+    );
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    for (var turn = 0; turn < 20; turn++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+    }
   }
 
   /// Saves and returns the queued edit's `updates`, or null when none was
@@ -547,5 +608,194 @@ void main() {
   ) async {
     final database = await openEdit(tester, _expense(walletId: null));
     expect(await save(tester, database), isNull);
+  });
+
+  // The wallet list only holds active wallets. A row in an archived one keeps
+  // it: binding another moves money, and the server refuses the archived id.
+  for (final (label, expense) in [
+    ('expense', _expense(walletId: _archivedId, accountName: 'Old card')),
+    (
+      'income',
+      _expense(walletId: _archivedId, accountName: 'Old card', type: 'income'),
+    ),
+    (
+      'split expense',
+      _expense(
+        walletId: _archivedId,
+        accountName: 'Old card',
+        householdId: _spaceId,
+        splitGroupId: _splitGroupId,
+      ),
+    ),
+  ]) {
+    for (final hasActiveWallets in [true, false]) {
+      testWidgets('editing the notes of an $label in an archived wallet '
+          'keeps that wallet (other wallets: $hasActiveWallets)', (
+        tester,
+      ) async {
+        final database = await openEdit(
+          tester,
+          expense,
+          hasActiveWallets: hasActiveWallets,
+        );
+        expect(find.text('Old card'), findsOneWidget);
+        expect(find.text('Everyday'), findsNothing);
+        await editNotes(tester);
+
+        final updates = await save(tester, database);
+        expect(updates, isNotNull);
+        expect(updates!.containsKey('account_id'), isFalse);
+        final stored = await database.getTransactionByIdOrClientRecordId(
+          _expenseId,
+        );
+        expect(stored?.walletId, _archivedId);
+        expect(stored?.accountName, 'Old card');
+      });
+    }
+  }
+
+  // The server's split writer refuses an archived wallet, even an unchanged
+  // one, and that refusal would be retried forever.
+  testWidgets('changing the amount of a split expense in an archived wallet '
+      'asks for a wallet first', (tester) async {
+    final database = await openEdit(
+      tester,
+      _expense(
+        walletId: _archivedId,
+        accountName: 'Old card',
+        householdId: _spaceId,
+        splitGroupId: _splitGroupId,
+      ),
+    );
+    await editAmount(tester);
+    await tapSave(tester);
+    expect(find.text('Choose a wallet in this currency.'), findsOneWidget);
+    expect(await database.getOutboxMutations(), isEmpty);
+
+    await tester.pump(const Duration(seconds: 8));
+    await pickFrom(tester, 'Wallet', 'Everyday');
+    final updates = await save(tester, database);
+    expect(updates?['amount_cents'], 900);
+    expect(updates?['account_id'], _everydayId);
+  });
+
+  testWidgets('changing the amount of an unsplit expense keeps its archived '
+      'wallet', (tester) async {
+    final database = await openEdit(
+      tester,
+      _expense(walletId: _archivedId, accountName: 'Old card'),
+    );
+    await editAmount(tester);
+
+    final updates = await save(tester, database);
+    expect(updates?['amount_cents'], 900);
+    expect(updates!.containsKey('account_id'), isFalse);
+  });
+
+  testWidgets('an unchanged transaction in an archived wallet sends no edit', (
+    tester,
+  ) async {
+    final database = await openEdit(
+      tester,
+      _expense(walletId: _archivedId, accountName: 'Old card'),
+    );
+    expect(await save(tester, database), isNull);
+  });
+
+  testWidgets('an archived wallet can be left for another one and picked '
+      'again', (tester) async {
+    final database = await openEdit(
+      tester,
+      _expense(walletId: _archivedId, accountName: 'Old card'),
+    );
+    await pickFrom(tester, 'Wallet', 'Everyday');
+    expect(find.text('Old card'), findsNothing);
+    await pickFrom(tester, 'Wallet', 'Old card');
+    expect(find.text('Old card'), findsOneWidget);
+
+    expect(await save(tester, database), isNull);
+  });
+
+  testWidgets('a transaction in an archived wallet can move to another '
+      'wallet', (tester) async {
+    final database = await openEdit(
+      tester,
+      _expense(walletId: _archivedId, accountName: 'Old card'),
+    );
+    await pickFrom(tester, 'Wallet', 'Everyday');
+
+    expect((await save(tester, database))?['account_id'], _everydayId);
+  });
+
+  testWidgets('a transaction in an archived wallet can be set to "No wallet" '
+      'where the currency has no other wallet', (tester) async {
+    final database = await openEdit(
+      tester,
+      _expense(walletId: _archivedId, accountName: 'Old card'),
+      hasActiveWallets: false,
+    );
+    await pickFrom(tester, 'Wallet', 'No wallet');
+    expect(find.text('No wallet'), findsOneWidget);
+
+    expectUnassigned(await save(tester, database));
+  });
+
+  testWidgets('changing the currency of a transaction in an archived wallet '
+      "moves it to that currency's default wallet", (tester) async {
+    final database = await openEdit(
+      tester,
+      _expense(walletId: _archivedId, accountName: 'Old card'),
+    );
+    await pickCurrency(tester, 'EUR');
+    expect(find.text('Everyday'), findsOneWidget);
+
+    final updates = await save(tester, database);
+    expect(updates?['currency'], 'EUR');
+    expect(updates?['account_id'], 'other-everyday');
+  });
+
+  // Sent alone, the same currency makes the server bind its default wallet.
+  testWidgets('trying another currency and coming back keeps the archived '
+      'wallet', (tester) async {
+    final database = await openEdit(
+      tester,
+      _expense(walletId: _archivedId, accountName: 'Old card'),
+    );
+    await pickCurrency(tester, 'EUR');
+    await pickCurrency(tester, 'USD', scrollBy: 300);
+    expect(find.text('Old card'), findsOneWidget);
+    await editNotes(tester);
+
+    final updates = await save(tester, database);
+    expect(updates, isNotNull);
+    expect(updates!.keys, isNot(contains('currency')));
+    expect(updates.keys, isNot(contains('account_id')));
+  });
+
+  testWidgets('moving a transaction in an archived wallet to another Space '
+      "saves that Space's default wallet", (tester) async {
+    final database = await openEdit(
+      tester,
+      _expense(walletId: _archivedId, accountName: 'Old card'),
+      hasSpace: true,
+    );
+    await pickFrom(tester, 'Space', 'Home · Shared Space');
+    expect(find.text('Joint'), findsOneWidget);
+
+    final updates = await save(tester, database);
+    expect(updates?['household_id'], _spaceId);
+    expect(updates?['account_id'], 'space-joint');
+  });
+
+  testWidgets('editing another field never sends an unchanged wallet', (
+    tester,
+  ) async {
+    // It may have been archived, or changed elsewhere, since this list loaded.
+    final database = await openEdit(tester, _expense(accountName: 'Travel'));
+    await editNotes(tester);
+
+    final updates = await save(tester, database);
+    expect(updates, isNotNull);
+    expect(updates!.containsKey('account_id'), isFalse);
   });
 }

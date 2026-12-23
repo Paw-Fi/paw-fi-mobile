@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/onboarding/domain/onboarding_budget_sync_service.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
@@ -139,13 +141,17 @@ void main() {
     double totalBudget = 1000,
     List<PocketTemplate>? pockets,
     String currency = 'EUR',
+    MonekoDatabase? database,
   }) async {
+    final localDatabase = database ?? MonekoDatabase.inMemory();
+    if (database == null) addTearDown(localDatabase.close);
     final refreshed = <String>[];
     late WidgetRef widgetRef;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           analyticsProvider.overrideWith((ref) => _Analytics(ref, refreshed)),
+          localDatabaseProvider.overrideWith((ref) async => localDatabase),
         ],
         child: Directionality(
           textDirection: TextDirection.ltr,
@@ -512,4 +518,60 @@ void main() {
     expect(rpcCalls(_saveRpc), isEmpty);
     expect(tableWrites(), isEmpty);
   });
+
+  // Setup can be repeated while a plan made in the app still waits on this
+  // device. Saving a starter plan now would move the month on, so the waiting
+  // plan could no longer sync.
+  for (final (label, status, isKept) in [
+    ('waiting to sync', localMutationStatusQueued, true),
+    ('held for review', localMutationStatusNeedsReview, true),
+    ('already given up', localMutationStatusCancelled, false),
+  ]) {
+    testWidgets('a repeated setup ${isKept ? 'keeps' : 'ignores'} a plan '
+        '$label', (tester) async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      const mutationId =
+          'mobile_pockets_user-1_personal_personal_2026-06-01_EUR';
+      await database.enqueuePocketMonthMutation(
+        clientMutationId: mutationId,
+        entityId: 'month',
+        build: (_) => {'periodMonth': '2026-06-01', 'currency': 'EUR'},
+      );
+      final queued = (await database.getOutboxMutations()).single;
+      if (status == localMutationStatusNeedsReview) {
+        await database.markMutationNeedsReviewIfPayloadMatches(
+          clientMutationId: mutationId,
+          expectedPayloadJson: queued.payloadJson,
+          error: 'refused',
+        );
+      } else if (status == localMutationStatusCancelled) {
+        await database.markMutationCancelled(
+          clientMutationId: mutationId,
+          error: 'given up',
+        );
+      }
+      handler = backend(reads: [_month(revision: 0)]);
+
+      final result = await run(
+        tester,
+        scopeParams: PocketsScopeParams(
+          scope: PocketsScopeType.personal,
+          periodMonth: DateTime(2026, 6, 1),
+        ),
+        database: database,
+      );
+
+      expect(result.error, isNull);
+      expect(
+        result.outcome,
+        isKept
+            ? StarterBudgetOutcome.keptExisting
+            : StarterBudgetOutcome.created,
+      );
+      expect(rpcCalls(_saveRpc), hasLength(isKept ? 0 : 1));
+      expect(tableWrites(), isEmpty);
+      expect((await database.getOutboxMutations()).single.status, status);
+    });
+  }
 }

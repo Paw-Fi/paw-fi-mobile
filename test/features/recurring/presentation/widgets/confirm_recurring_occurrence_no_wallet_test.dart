@@ -9,7 +9,9 @@ import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
+import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/widgets/confirm_recurring_occurrence_sheet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
@@ -27,6 +29,25 @@ class _PausedDrainer extends MobileOutboxDrainer {
   _PausedDrainer() : super(() async => throw StateError('drained manually'));
   @override
   Future<int> drain({int maxMutations = 20}) async => 0;
+}
+
+class _Detail extends RecurringOccurrenceDetailNotifier {
+  _Detail({required this.isLocked});
+
+  final bool isLocked;
+
+  @override
+  Future<RecurringOccurrenceDetail> build(
+    RecurringOccurrenceDetailQuery arg,
+  ) async => RecurringOccurrenceDetail.fromJson({
+    'occurrence': {
+      'id': arg.occurrenceId,
+      'recurring_id': 'series',
+      'scheduled_occurrence_date': '2026-07-01',
+      'status': 'confirmed',
+    },
+    'settlement_locked': isLocked && arg.occurrenceId == 'occurrence',
+  });
 }
 
 WalletEntity _wallet(String id, String name) => WalletEntity(
@@ -94,9 +115,11 @@ void main() {
     scheduledOccurrenceDate: date,
   );
 
-  Future<MonekoDatabase> open(
+  Future<MonekoDatabase> openSheet(
     WidgetTester tester, {
-    required bool isEditing,
+    required RecurringOccurrenceTimelineItem? occurrence,
+    bool hasActiveWallets = true,
+    bool? isLocked = false,
   }) async {
     tester.view.physicalSize = const Size(800, 1800);
     tester.view.devicePixelRatio = 1;
@@ -104,7 +127,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
-    if (isEditing) await database.upsertTransactions([payment]);
+    final saved = occurrence?.actualTransaction;
+    if (saved != null) await database.upsertTransactions([saved]);
     final container = ProviderContainer(
       overrides: [
         authProvider.overrideWith(_Auth.new),
@@ -113,9 +137,23 @@ void main() {
         mobileOutboxDrainerProvider.overrideWith((_) => _PausedDrainer()),
         walletsByCurrencyProvider.overrideWith(
           (ref, query) async => [
-            _wallet('everyday', 'Everyday'),
-            _wallet('travel', 'Travel'),
+            if (hasActiveWallets) ...[
+              _wallet('everyday', 'Everyday'),
+              _wallet('travel', 'Travel'),
+            ],
           ],
+        ),
+        recurringOccurrenceLedgerPageProvider.overrideWith((ref, _) async {
+          if (isLocked == null) throw Exception('offline');
+          return {
+            'items': [
+              {'id': 'other', 'scheduled_occurrence_date': '2026-06-01'},
+              {'id': 'occurrence', 'scheduled_occurrence_date': '2026-07-01'},
+            ],
+          };
+        }),
+        recurringOccurrenceDetailProvider.overrideWith(
+          () => _Detail(isLocked: isLocked == true),
         ),
       ],
     );
@@ -133,16 +171,7 @@ void main() {
                   context: context,
                   recurringTransaction: series,
                   scheduledOccurrenceDate: date,
-                  existingOccurrence: isEditing
-                      ? RecurringOccurrenceTimelineItem(
-                          occurrenceId: 'occurrence',
-                          scheduledOccurrenceDate: date,
-                          status: 'confirmed',
-                          amountCents: 10000,
-                          currency: 'USD',
-                          actualTransaction: payment,
-                        )
-                      : null,
+                  existingOccurrence: occurrence,
                 ),
                 child: const Text('Open'),
               ),
@@ -153,10 +182,42 @@ void main() {
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
+    return database;
+  }
+
+  RecurringOccurrenceTimelineItem occurrenceOf(ExpenseEntry actual) =>
+      RecurringOccurrenceTimelineItem(
+        occurrenceId: 'occurrence',
+        scheduledOccurrenceDate: date,
+        status: 'confirmed',
+        amountCents: 10000,
+        currency: 'USD',
+        actualTransaction: actual,
+      );
+
+  Future<MonekoDatabase> open(
+    WidgetTester tester, {
+    required bool isEditing,
+  }) async {
+    final database = await openSheet(
+      tester,
+      occurrence: isEditing ? occurrenceOf(payment) : null,
+    );
     await tester.ensureVisible(find.text('Travel'));
     await tester.tap(find.text('Travel'));
     await tester.pumpAndSettle();
     return database;
+  }
+
+  Future<void> saveChanges(WidgetTester tester) async {
+    await tester.ensureVisible(find.text('Save Changes'));
+    await tester.tap(find.text('Save Changes'));
+    for (var turn = 0; turn < 20; turn++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+    }
   }
 
   testWidgets('a confirmed payment can be edited to "No wallet"', (
@@ -168,14 +229,7 @@ void main() {
     expect(find.text('No wallet'), findsOneWidget);
     expect(find.text('Travel'), findsNothing);
 
-    await tester.ensureVisible(find.text('Save Changes'));
-    await tester.tap(find.text('Save Changes'));
-    for (var turn = 0; turn < 20; turn++) {
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
-    }
+    await saveChanges(tester);
 
     final edit = (await database.getOutboxMutations()).single;
     final payload = jsonDecode(edit.payloadJson) as Map<String, dynamic>;
@@ -200,4 +254,75 @@ void main() {
     expect(find.widgetWithText(ListTile, 'No wallet'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+
+  // The server refuses every edit of a payment in an archived wallet, so the
+  // user picks what happens to it; the sheet never swaps the wallet silently.
+  for (final hasActiveWallets in [true, false]) {
+    testWidgets('a payment in an archived wallet is never moved silently '
+        '(other wallets: $hasActiveWallets)', (tester) async {
+      final database = await openSheet(
+        tester,
+        occurrence: occurrenceOf(
+          payment.copyWith(accountId: 'archived', accountName: 'Old card'),
+        ),
+        hasActiveWallets: hasActiveWallets,
+      );
+      expect(find.text('Old card'), findsOneWidget);
+      expect(find.text('Everyday'), findsNothing);
+      expect(find.text('No wallet'), findsNothing);
+
+      await saveChanges(tester);
+      expect(find.text('Choose a wallet in this currency.'), findsOneWidget);
+      expect(await database.getOutboxMutations(), isEmpty);
+
+      await tester.ensureVisible(find.text('Old card'));
+      await tester.tap(find.text('Old card'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'No wallet'));
+      await tester.pumpAndSettle();
+      await saveChanges(tester);
+      final edit = (await database.getOutboxMutations()).single;
+      final body = (jsonDecode(edit.payloadJson) as Map)['requestBody'] as Map;
+      expect(body.containsKey('accountId'), isTrue);
+      expect(body['accountId'], isNull);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  // Opened from a list without its occurrence record, the payment carries no
+  // settlement flag. The server's occurrence detail does.
+  for (final (label, isLocked) in [
+    ('locks', true),
+    ('offers', false),
+    ('offline still offers', null),
+  ]) {
+    testWidgets('a shared payment opened without its occurrence record $label '
+        'its wallet (settled: $isLocked)', (tester) async {
+      final shared = payment.copyWith(householdId: 'space', splitGroupId: 's');
+      final database = await openSheet(
+        tester,
+        occurrence: RecurringOccurrenceTimelineItem.fromLocalEntry(shared),
+        isLocked: isLocked,
+      );
+      final offersWallet = isLocked != true;
+      expect(find.text('Travel'), offersWallet ? findsOneWidget : findsNothing);
+      expect(
+        find.textContaining('has settlement activity'),
+        offersWallet ? findsNothing : findsOneWidget,
+      );
+      if (!offersWallet) {
+        await saveChanges(tester);
+        final edit = (await database.getOutboxMutations()).single;
+        final body =
+            (jsonDecode(edit.payloadJson) as Map)['requestBody'] as Map;
+        // A settled payment only takes new notes.
+        for (final field in ['accountId', 'paidDate', 'amount', 'merchant']) {
+          expect(body.containsKey(field), isFalse, reason: field);
+        }
+        await tester.pump(const Duration(seconds: 8));
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 }

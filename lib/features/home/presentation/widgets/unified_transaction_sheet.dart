@@ -1125,10 +1125,7 @@ class _UnifiedTransactionSheetV2State
         ),
       ),
     );
-    final scopedAccounts =
-        (scopedAccountsAsync.valueOrNull ?? const <WalletEntity>[]).toList(
-          growable: false,
-        );
+    final scopedAccounts = _walletChoices(scopedAccountsAsync.valueOrNull);
     _syncSelectedFinancialAccountWithScope(scopedAccounts);
 
     // For new expenses, use pending expense provider
@@ -1972,6 +1969,43 @@ class _UnifiedTransactionSheetV2State
               ),
             )
             .hasValue;
+  }
+
+  /// The active wallets, plus the saved transaction's own one where the list
+  /// lacks it (archived): it stays selected until the user picks another or
+  /// changes the currency or Space.
+  List<WalletEntity> _walletChoices(List<WalletEntity>? wallets) {
+    if (wallets == null) return const <WalletEntity>[];
+    final existing = widget.existingExpense;
+    final walletId = existing?.walletId;
+    if (existing == null ||
+        isNewExpense ||
+        walletId == null ||
+        currency.trim().toUpperCase() !=
+            existing.currency?.trim().toUpperCase() ||
+        (_hasManuallyChangedAccountSelection &&
+            _resolveAccountTarget().householdId != existing.householdId) ||
+        wallets.any((wallet) => wallet.id == walletId)) {
+      return wallets;
+    }
+    return [
+      ...wallets,
+      WalletEntity(
+        id: walletId,
+        userId: existing.userId ?? '',
+        householdId: existing.householdId,
+        name: existing.accountName ?? context.l10n.wallet,
+        icon: existing.accountIcon ?? 'wallet',
+        color: existing.accountColor ?? '',
+        currency: currency,
+        openingBalanceCents: 0,
+        goalAmountCents: null,
+        isDefault: false,
+        isSystem: false,
+        isArchived: true,
+        currentBalanceCents: 0,
+      ),
+    ];
   }
 
   String? _resolveDefaultFinancialAccountId(List<WalletEntity> accounts) {
@@ -4221,18 +4255,18 @@ class _UnifiedTransactionSheetV2State
           .read(analyticsProvider)
           .contact
           ?.preferredTimezone;
-      final availableAccounts =
-          ref
-              .read(
-                walletsByCurrencyProvider(
-                  WalletsCurrencyQuery(
-                    householdId: accountTarget.householdId,
-                    currency: currency,
-                  ),
+      final availableAccounts = _walletChoices(
+        ref
+            .read(
+              walletsByCurrencyProvider(
+                WalletsCurrencyQuery(
+                  householdId: accountTarget.householdId,
+                  currency: currency,
                 ),
-              )
-              .valueOrNull ??
-          const <WalletEntity>[];
+              ),
+            )
+            .valueOrNull,
+      );
       var selectedFinancialAccountId = _hasChosenNoWallet
           ? null
           : _selectedFinancialAccountId ?? widget.existingExpense?.walletId;
@@ -4524,7 +4558,10 @@ class _UnifiedTransactionSheetV2State
           updates['category_icon_key'] = _editedCategoryIconKey;
         }
 
-        if (_editedCurrency != null) {
+        // Sending the same currency again would let the server pick a wallet.
+        if (_editedCurrency != null &&
+            _editedCurrency!.trim().toUpperCase() !=
+                widget.existingExpense!.currency?.trim().toUpperCase()) {
           updates['currency'] = _editedCurrency;
         }
 
@@ -4545,12 +4582,6 @@ class _UnifiedTransactionSheetV2State
         if (_hasEditedMerchantIdentity) {
           updates['merchant_id'] = _editedMerchantId;
           updates['merchant_structured_name'] = _editedMerchantStructuredName;
-        }
-
-        // An unresolved wallet selector is not a request to clear the wallet;
-        // only "No wallet" is (see the explicit null below).
-        if (selectedFinancialAccountId != null) {
-          updates['account_id'] = selectedFinancialAccountId;
         }
 
         // Handle date and time updates separately
@@ -4631,13 +4662,24 @@ class _UnifiedTransactionSheetV2State
           updates['household_id'] = targetHouseholdId;
         }
 
+        // An unresolved wallet selector is not a request to clear the wallet;
+        // only "No wallet" is (see the explicit null below). An unchanged
+        // wallet is left out: the server keeps it, but refuses the ID of one
+        // that is archived.
+        final changesWalletScope =
+            updates.containsKey('currency') ||
+            updates.containsKey('household_id');
+        if (selectedFinancialAccountId != null &&
+            (changesWalletScope ||
+                selectedFinancialAccountId !=
+                    widget.existingExpense!.walletId)) {
+          updates['account_id'] = selectedFinancialAccountId;
+        }
+
         // "No wallet" is sent as an explicit null. A transaction that had
         // none already only needs it when the currency changes: the server
         // then binds the default wallet unless told otherwise.
-        if (_hasChosenNoWallet ||
-            (keepsUnassigned &&
-                (updates.containsKey('currency') ||
-                    updates.containsKey('household_id')))) {
+        if (_hasChosenNoWallet || (keepsUnassigned && changesWalletScope)) {
           updates['account_id'] = null;
         }
 
@@ -4787,6 +4829,34 @@ class _UnifiedTransactionSheetV2State
               },
             };
           }
+        }
+
+        // The server's split writer refuses an archived wallet, even an
+        // unchanged one, and that refusal is retried forever: the user picks
+        // another wallet or "No wallet" first.
+        if ((extraBody?.containsKey('splitUpdate') == true ||
+                extraBody?.containsKey('customSplits') == true) &&
+            !updates.containsKey('account_id') &&
+            availableAccounts.any(
+              (account) =>
+                  account.isArchived &&
+                  account.id == selectedFinancialAccountId,
+            )) {
+          if (uploadedReplacementReceiptImageUrl != null) {
+            unawaited(
+              expenseSaveNotifier
+                  .deleteReceiptImage(uploadedReplacementReceiptImageUrl)
+                  .catchError((Object error) {}),
+            );
+          }
+          closeDialog();
+          if (!mounted || !toastContext.mounted) return;
+          AppToast.error(
+            toastContext,
+            toastContext.l10n.recurringOccurrenceChooseWalletInCurrency,
+            duration: const Duration(seconds: 5),
+          );
+          return;
         }
 
         // Only update if there are actual changes or we need to create a split

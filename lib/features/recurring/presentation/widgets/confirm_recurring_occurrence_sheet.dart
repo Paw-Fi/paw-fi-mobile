@@ -505,7 +505,11 @@ class _ConfirmRecurringOccurrenceFormState
       !_isReminder &&
       !_futureAmountRefused &&
       widget.recurringTransaction.recurrenceRule?.hasDatedTerms != true;
+  // A payment opened without its occurrence record carries no settlement flag;
+  // it is read separately and may arrive after the sheet opens.
+  bool _isLockedByServer = false;
   bool get _isSettlementLocked =>
+      _isLockedByServer ||
       widget.existingOccurrence?.isSettlementLocked == true;
   bool get _isSharedConfirmedOccurrence =>
       _isEditing &&
@@ -631,7 +635,9 @@ class _ConfirmRecurringOccurrenceFormState
           .where((wallet) => !wallet.isArchived)
           .toList(growable: false);
       if (activeWallets.isEmpty) {
-        if (widget.recurringTransaction.recurrenceRule?.hasDatedTerms == true &&
+        if ((_isEditing ||
+                widget.recurringTransaction.recurrenceRule?.hasDatedTerms ==
+                    true) &&
             _accountId != null) {
           setState(
             () =>
@@ -681,7 +687,12 @@ class _ConfirmRecurringOccurrenceFormState
                 RecurringOccurrenceUpdateCommand(
                   userId: userId,
                   recurringTransaction: widget.recurringTransaction,
-                  occurrence: widget.existingOccurrence!,
+                  occurrence: _isLockedByServer
+                      ? RecurringOccurrenceTimelineItem.fromLocalEntry(
+                          widget.existingOccurrence!.actualTransaction!,
+                          isSettlementLocked: true,
+                        )
+                      : widget.existingOccurrence!,
                   paidDate: _paidDate,
                   amountCents: amountCents,
                   accountId: _accountId,
@@ -922,6 +933,24 @@ class _ConfirmRecurringOccurrenceFormState
               )),
             ) ==
             false;
+    final existing = widget.existingOccurrence;
+    _isLockedByServer =
+        existing != null &&
+        existing.occurrenceId == null &&
+        existing.actualTransaction?.householdId != null &&
+        existing.actualTransaction?.splitGroupId != null &&
+        ref
+                .watch(
+                  recurringPaymentSettlementLockProvider((
+                    userId: ref.watch(authProvider.select((user) => user.uid)),
+                    recurringId: transaction.id,
+                    scheduledDate: formatDateOnlyYmd(
+                      existing.scheduledOccurrenceDate,
+                    ),
+                  )),
+                )
+                .valueOrNull ==
+            true;
     final walletsAsync = _isReminder
         ? const AsyncData(<WalletEntity>[])
         : ref.watch(
@@ -942,14 +971,26 @@ class _ConfirmRecurringOccurrenceFormState
         .where((wallet) => wallet.id == _accountId)
         .firstOrNull;
     // An unresolved read must not erase the template, actual, or chosen wallet.
+    // A saved payment never moves to another wallet on its own: one missing
+    // from the list is archived, and the user decides.
     if (transaction.recurrenceRule?.hasDatedTerms != true &&
         loadedWallets != null &&
         selectedWallet == null &&
-        !_clearsWallet &&
-        (!_isEditing || existingWalletId != null)) {
+        !_isEditing) {
       selectedWallet = wallets.firstOrNull;
       _accountId = selectedWallet?.id;
     }
+    final unlistedWallet =
+        _isEditing &&
+            existingWalletId != null &&
+            !wallets.any((wallet) => wallet.id == existingWalletId)
+        ? (
+            id: existingWalletId,
+            name:
+                widget.existingOccurrence?.actualTransaction?.accountName ??
+                context.l10n.wallet,
+          )
+        : null;
     final amountChanged =
         !_isAmountLocked &&
         _amountCents != null &&
@@ -965,6 +1006,8 @@ class _ConfirmRecurringOccurrenceFormState
             ? (walletsAsync.hasError
                   ? context.l10n.recurringOccurrenceWalletsUnavailable
                   : context.l10n.recurringOccurrenceLoadingWallets)
+            : unlistedWallet != null && _accountId == unlistedWallet.id
+            ? unlistedWallet.name
             : wallets.isEmpty ||
                   _clearsWallet ||
                   (_isEditing && existingWalletId == null && _accountId == null)
@@ -1051,77 +1094,90 @@ class _ConfirmRecurringOccurrenceFormState
             ),
           ),
           const SizedBox(height: 12),
-          if (!_isSettlementLocked)
-            MonekoInput(
-              child: Column(
-                children: [
-                  MonekoDisclosureRow(
-                    label: dateLabel,
-                    value: formatLocalizedDate(context, _paidDate),
-                    isFirst: true,
-                    onTap: _isSubmitting
-                        ? () {}
-                        : () async {
-                            final selected = await showTransactionDatePicker(
-                              context: context,
-                              currentDate: _paidDate,
-                              lastDate: widget.allowNextPreconfirmation
-                                  ? DateTime(2100, 12, 31)
-                                  : effectiveToday(
-                                      preferredTimezone: ref
-                                          .read(analyticsProvider)
-                                          .contact
-                                          ?.preferredTimezone,
-                                    ),
-                            );
-                            if (selected != null && mounted) {
-                              setState(() => _paidDate = selected);
-                            }
-                          },
-                  ),
-                  if (!_isReminder) const Divider(height: 1),
-                  if (!_isReminder)
-                    MonekoDisclosureRow(
-                      label: context.l10n.wallet,
-                      value: walletName,
-                      isLast: true,
-                      isValuePlaceholder: _accountId == null,
-                      onTap: _isSubmitting || wallets.isEmpty
-                          ? null
-                          : () async {
-                              // A saved payment may lose its wallet; a new
-                              // confirmation still needs one.
-                              final choices = <({WalletEntity? wallet})>[
-                                if (_isEditing) (wallet: null),
-                                for (final wallet in wallets) (wallet: wallet),
-                              ];
-                              final selected =
-                                  await showTransactionSelectionSheet<
-                                    ({WalletEntity? wallet})
-                                  >(
-                                    context: context,
-                                    items: choices,
-                                    getLabel: (choice) =>
-                                        choice.wallet?.name ??
-                                        context.l10n.noWallet,
-                                    initial: choices.firstWhere(
-                                      (choice) =>
-                                          choice.wallet?.id ==
-                                          selectedWallet?.id,
-                                      orElse: () => choices.first,
-                                    ),
-                                  );
-                              if (selected != null && mounted) {
-                                setState(() {
-                                  _accountId = selected.wallet?.id;
-                                  _clearsWallet = selected.wallet == null;
-                                });
-                              }
-                            },
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            alignment: Alignment.topCenter,
+            child: _isSettlementLocked
+                ? const SizedBox(width: double.infinity)
+                : MonekoInput(
+                    child: Column(
+                      children: [
+                        MonekoDisclosureRow(
+                          label: dateLabel,
+                          value: formatLocalizedDate(context, _paidDate),
+                          isFirst: true,
+                          onTap: _isSubmitting
+                              ? () {}
+                              : () async {
+                                  final selected =
+                                      await showTransactionDatePicker(
+                                        context: context,
+                                        currentDate: _paidDate,
+                                        lastDate:
+                                            widget.allowNextPreconfirmation
+                                            ? DateTime(2100, 12, 31)
+                                            : effectiveToday(
+                                                preferredTimezone: ref
+                                                    .read(analyticsProvider)
+                                                    .contact
+                                                    ?.preferredTimezone,
+                                              ),
+                                      );
+                                  if (selected != null && mounted) {
+                                    setState(() => _paidDate = selected);
+                                  }
+                                },
+                        ),
+                        if (!_isReminder) const Divider(height: 1),
+                        if (!_isReminder)
+                          MonekoDisclosureRow(
+                            label: context.l10n.wallet,
+                            value: walletName,
+                            isLast: true,
+                            isValuePlaceholder: _accountId == null,
+                            onTap:
+                                _isSubmitting ||
+                                    loadedWallets == null ||
+                                    (wallets.isEmpty && unlistedWallet == null)
+                                ? null
+                                : () async {
+                                    // A saved payment may lose its wallet; a new
+                                    // confirmation still needs one.
+                                    final choices =
+                                        <({String? id, String name})>[
+                                          if (_isEditing)
+                                            (
+                                              id: null,
+                                              name: context.l10n.noWallet,
+                                            ),
+                                          ?unlistedWallet,
+                                          for (final wallet in wallets)
+                                            (id: wallet.id, name: wallet.name),
+                                        ];
+                                    final selected =
+                                        await showTransactionSelectionSheet<
+                                          ({String? id, String name})
+                                        >(
+                                          context: context,
+                                          items: choices,
+                                          getLabel: (choice) => choice.name,
+                                          initial: choices.firstWhere(
+                                            (choice) => choice.id == _accountId,
+                                            orElse: () => choices.first,
+                                          ),
+                                        );
+                                    if (selected != null && mounted) {
+                                      setState(() {
+                                        _accountId = selected.id;
+                                        _clearsWallet = selected.id == null;
+                                      });
+                                    }
+                                  },
+                          ),
+                      ],
                     ),
-                ],
-              ),
-            ),
+                  ),
+          ),
           const SizedBox(height: 12),
           MonekoInput(
             child: InkWell(

@@ -7749,7 +7749,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             build: (existingMutations) {
               for (final row in existingMutations) {
                 if (row.clientMutationId == copy.mutation.clientMutationId &&
-                    _isWaitingOutboxStatus(row.status)) {
+                    isWaitingOutboxStatus(row.status)) {
                   throw _WaitingOutboxRow(row.status);
                 }
               }
@@ -8706,7 +8706,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           // currencies.
           for (final row in existingMutations) {
             if (row.clientMutationId == mutation.clientMutationId &&
-                _isWaitingOutboxStatus(row.status) &&
+                isWaitingOutboxStatus(row.status) &&
                 (onlyIfNoWaitingChange ||
                     (!(resolvesReview &&
                             row.status == localMutationStatusNeedsReview) &&
@@ -9036,7 +9036,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required String periodMonth,
     required String currency,
   }) {
-    final mutationId = _pocketsMutationId(
+    final mutationId = pocketsMonthMutationId(
       userId: userId,
       scopeType: scopeType,
       householdId: householdId,
@@ -9052,16 +9052,6 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     );
   }
 
-  String _pocketsMutationId({
-    required String userId,
-    required PocketsScopeType scopeType,
-    required String? householdId,
-    required String periodMonth,
-    required String currency,
-  }) =>
-      'mobile:pockets_${userId}_${scopeType.name}_${householdId ?? 'personal'}_${periodMonth}_$currency'
-          .replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
-
   /// Copies, templates and online-only steps do not start while an earlier
   /// change to the same month is still waiting to sync: their outbox row
   /// would replace it, and the earlier change would be lost. [report] says so
@@ -9071,7 +9061,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required String currency,
     bool report = false,
   }) async {
-    final mutationId = _pocketsMutationId(
+    final mutationId = pocketsMonthMutationId(
       userId: ref.read(authProvider).uid,
       scopeType: params.scope,
       householdId: params.householdId,
@@ -9081,7 +9071,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     final database = await _readMutationDatabase();
     for (final row in await database.getOutboxMutations()) {
       if (row.clientMutationId == mutationId &&
-          _isWaitingOutboxStatus(row.status)) {
+          isWaitingOutboxStatus(row.status)) {
         final waiting = _earlierChangeWaiting(row.status);
         if (report) _reportEarlierChangeWaiting(waiting);
         throw waiting;
@@ -9686,8 +9676,20 @@ final _refusedStepRevisions = Expando<String>('refusedPocketsStepRevisions');
 bool _isConnectionFailure(Object error) =>
     error is! PostgrestException && ErrorHandler.isTransportFailure(error);
 
+/// The outbox row of one Pocket month. [periodMonth] is the first day of its
+/// financial cycle.
+String pocketsMonthMutationId({
+  required String userId,
+  required PocketsScopeType scopeType,
+  required String? householdId,
+  required String periodMonth,
+  required String currency,
+}) =>
+    'mobile:pockets_${userId}_${scopeType.name}_${householdId ?? 'personal'}_${periodMonth}_$currency'
+        .replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
+
 /// Every outbox status but synced and cancelled is still waiting to sync.
-bool _isWaitingOutboxStatus(String status) =>
+bool isWaitingOutboxStatus(String status) =>
     status != localMutationStatusSynced &&
     status != localMutationStatusCancelled;
 

@@ -701,7 +701,10 @@ class RecurringOccurrenceTimelineItem {
     );
   }
 
-  factory RecurringOccurrenceTimelineItem.fromLocalEntry(ExpenseEntry entry) {
+  factory RecurringOccurrenceTimelineItem.fromLocalEntry(
+    ExpenseEntry entry, {
+    bool isSettlementLocked = false,
+  }) {
     return RecurringOccurrenceTimelineItem(
       actualTransactionId: entry.id,
       scheduledOccurrenceDate: entry.scheduledOccurrenceDate!,
@@ -712,6 +715,7 @@ class RecurringOccurrenceTimelineItem {
       currency: entry.currency,
       confirmedAt: entry.recurringConfirmedAt,
       confirmationSource: entry.recurringConfirmationSource,
+      isSettlementLocked: isSettlementLocked,
     );
   }
 }
@@ -735,6 +739,40 @@ final recurringOccurrenceLedgerPageProvider =
       return ref
           .watch(recurringOccurrenceLedgerLoaderProvider)
           .load(userId: series.userId, recurringId: series.recurringId);
+    });
+
+/// Whether the server locks a payment that was opened without its occurrence
+/// record. Settling writes ledger allocations this device does not hold, so
+/// only the server knows; an unreachable server leaves this an error.
+final recurringPaymentSettlementLockProvider = FutureProvider.autoDispose
+    .family<bool, ({String userId, String recurringId, String scheduledDate})>((
+      ref,
+      payment,
+    ) async {
+      final page = await ref.watch(
+        recurringOccurrenceLedgerPageProvider((
+          userId: payment.userId,
+          recurringId: payment.recurringId,
+        )).future,
+      );
+      final occurrenceId = (page?['items'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .where(
+            (item) =>
+                item['scheduled_occurrence_date'] == payment.scheduledDate,
+          )
+          .firstOrNull?['id']
+          ?.toString();
+      if (occurrenceId == null) return false;
+      final detail = await ref.watch(
+        recurringOccurrenceDetailProvider(
+          RecurringOccurrenceDetailQuery(
+            userId: payment.userId,
+            occurrenceId: occurrenceId,
+          ),
+        ).future,
+      );
+      return detail.isSettlementLocked;
     });
 
 final recurringOccurrenceLedgerLoaderProvider =
