@@ -6,14 +6,76 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/bank_account.dart';
 import 'package:moneko/features/home/presentation/models/bank_connection.dart';
+import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
+import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_accounts_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
+import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
+import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
+import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
+import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/pages/bank_connections_page.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_auth_headers_provider.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_models.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _FakeAuth extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: 'u1', email: 'u1@example.com');
+}
+
+class _IdleAnalytics extends AnalyticsNotifier {
+  _IdleAnalytics(super.ref);
+
+  @override
+  Future<void> loadData(
+    String userId, {
+    int retryCount = 0,
+    bool forceReload = false,
+  }) async {}
+}
+
+/// Follows the wallet list, like the mounted Wallets page.
+class _WalletFigures implements WalletsDataService {
+  _WalletFigures(this.balanceCents);
+
+  final int Function() balanceCents;
+
+  @override
+  Future<WalletsHistorySummary> fetchHistory(WalletsScopeQuery query) async =>
+      WalletsHistorySummary(
+        availableMonths: [query.currentMonthStart],
+        netWorthSeries: [
+          WalletNetWorthPoint(
+            monthStart: query.currentMonthStart,
+            netWorthCents: balanceCents(),
+          ),
+        ],
+      );
+
+  @override
+  Future<WalletsMonthSnapshot> fetchMonthSnapshot(
+          WalletsMonthQuery query) async =>
+      WalletsMonthSnapshot(
+        monthStart: query.monthStart,
+        monthEndExclusive:
+            DateTime(query.monthStart.year, query.monthStart.month + 1),
+        incomeTotalCents: 0,
+        spentTotalCents: 0,
+        netWorthCents: balanceCents(),
+        walletBalances: {'w1': balanceCents()},
+      );
+}
 
 Widget _testApp(
   List<BankConnection> connections, {
@@ -252,5 +314,128 @@ void main() {
     await tester.tap(find.text(l10n.cancel));
     await tester.pumpAndSettle();
     expect(connectionReads, 2, reason: 'The card must show Reconnect.');
+  });
+
+  testWidgets('a disconnect refreshes the wallets and what depends on them',
+      (tester) async {
+    var disconnected = false;
+    reply = (request) {
+      disconnected = true;
+      return http.Response(
+        jsonEncode({'success': true, 'action': 'remove_item'}),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    };
+    final month = DateTime(2026, 12);
+    final scope = WalletsScopeQuery(
+      userId: 'u1',
+      householdId: null,
+      selectedCurrency: 'USD',
+      currentMonthStart: month,
+    );
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(_FakeAuth.new),
+      walletAuthHeadersProvider
+          .overrideWith((ref) => const {'Authorization': 'Bearer test'}),
+      analyticsProvider.overrideWith(_IdleAnalytics.new),
+      householdScopeProvider.overrideWithValue(const HouseholdScope(
+        viewMode: ViewMode.personal,
+        selected: SelectedHouseholdState(),
+        portfolioHouseholdIds: <String>{},
+      )),
+      walletsScopeQueryProvider.overrideWithValue(scope),
+      walletsByHouseholdIdProvider.overrideWith((ref, householdId) async => [
+            WalletEntity(
+              id: 'w1',
+              userId: 'u1',
+              householdId: null,
+              name: 'Checking',
+              icon: 'bank',
+              color: '#6B7280',
+              currency: 'USD',
+              openingBalanceCents: 0,
+              goalAmountCents: null,
+              isDefault: false,
+              isSystem: false,
+              isArchived: false,
+              currentBalanceCents: 5000,
+              hasProviderBalance: !disconnected,
+              linkedBankAccountId: disconnected ? null : 'account-1',
+            ),
+          ]),
+      walletsDataServiceProvider
+          .overrideWithValue(_WalletFigures(() => disconnected ? 5000 : 7000)),
+      bankConnectionsProvider.overrideWith((ref) async => [
+            if (!disconnected)
+              const BankConnection(
+                id: 'connection-6',
+                institutionName: 'Old Bank',
+                itemStatus: 'active',
+                itemHealthState: 'healthy',
+                canDisconnect: true,
+              ),
+          ]),
+      bankAccountsProvider.overrideWith((ref) async => const []),
+      allVisibleBankAccountsProvider.overrideWith((ref) async => const []),
+      appPreferredTimezoneProvider.overrideWithValue('America/New_York'),
+    ]);
+    addTearDown(container.dispose);
+    // The Wallets page stays mounted below this page.
+    container.listen(scopedWalletsProvider, (_, __) {});
+    container.listen(walletsPageStateProvider(scope), (_, __) {});
+
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BankConnectionsPage(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    WalletEntity shownWallet() =>
+        container.read(scopedWalletsProvider).requireValue.single;
+    WalletsPageState shownFigures() =>
+        container.read(walletsPageStateProvider(scope)).requireValue;
+    expect(shownWallet().hasProviderBalance, isTrue);
+    expect(shownFigures().cachedSnapshotsByMonth[month]?.netWorthCents, 7000);
+    final signals = [
+      walletsRefreshSignalProvider,
+      transactionsFeedRefreshSignalProvider,
+      dashboardRefreshSignalProvider,
+    ];
+    final before = [for (final signal in signals) container.read(signal)];
+
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    await tester.tap(find.text(l10n.disconnectBank));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.disconnectBank).last);
+    for (var i = 0; i < 200 && !disconnected; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Old Bank'), findsNothing);
+    expect(shownWallet().hasProviderBalance, isFalse);
+    expect(shownFigures().cachedSnapshotsByMonth[month]?.netWorthCents, 5000);
+    expect(
+      container
+          .read(walletsPageStateSessionCacheProvider)
+          .values
+          .map((state) => state.cachedSnapshotsByMonth[month]?.netWorthCents),
+      everyElement(5000),
+    );
+    // Home, transactions and Pockets listen to these.
+    for (var i = 0; i < signals.length; i++) {
+      expect(container.read(signals[i]), greaterThan(before[i]));
+    }
+    await tester.pump(const Duration(seconds: 10));
   });
 }

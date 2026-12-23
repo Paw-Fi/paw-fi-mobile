@@ -14,6 +14,7 @@ import 'package:moneko/features/home/presentation/models/bank_account.dart';
 import 'package:moneko/features/home/presentation/models/bank_connection.dart';
 import 'package:moneko/features/home/presentation/state/bank_accounts_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_icon_resolver.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
@@ -452,6 +453,7 @@ class _ConnectionCardState extends ConsumerState<_ConnectionCard> {
     );
     if (confirmation?.confirmed != true || !context.mounted) return;
 
+    final walletActions = ref.read(walletActionsProvider);
     showBlockingProcessingDialog(
       context: context,
       message: context.l10n.disconnectingBank,
@@ -473,9 +475,12 @@ class _ConnectionCardState extends ConsumerState<_ConnectionCard> {
         throw Exception(data is Map ? data['error']?.toString() : null);
       }
 
-      ref.invalidate(bankConnectionsProvider);
-      ref.invalidate(allVisibleBankAccountsProvider);
+      // The bank's wallets are ordinary wallets now: read them again, with
+      // everything worked out from them, and drop their stored copies.
+      // This also reads the connections again.
+      walletActions.refreshAccountData();
       if (!context.mounted) return;
+      ref.invalidate(allVisibleBankAccountsProvider);
 
       final data = response.data;
       final status = data is Map ? data['status']?.toString() : null;
