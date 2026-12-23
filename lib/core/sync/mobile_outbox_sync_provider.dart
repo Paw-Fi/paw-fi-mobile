@@ -1162,6 +1162,9 @@ Future<void> _dispatchMobileMutation(
             .state++;
         ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
         ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+        ref
+            .read(recurringSeriesOptimisticProvider.notifier)
+            .rebind(mutation.entityId, savedEntry.id);
         _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
       }
       await deleteQueuedReceiptIfUnused(database, mutation, payload);
@@ -1451,14 +1454,19 @@ Future<void> _dispatchMobileMutation(
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
       return;
     case 'delete_recurring_template':
-      try {
-        await _invokeMutationFunction('delete-recurring-template', {
-          ..._metadataFromPayload(payload),
-          'userId': payload['userId'],
-          'recurringId': payload['recurringId'] ?? mutation.entityId,
-        });
-      } on FunctionException catch (error) {
-        if (!isRecurringSeriesAlreadyDeleted(error)) rethrow;
+      final recurringId = payload['recurringId'] ?? mutation.entityId;
+      // Still a local ID once its create is settled: the create was refused,
+      // so the server has nothing to delete.
+      if (!'$recurringId'.startsWith(localRecurringSeriesIdPrefix)) {
+        try {
+          await _invokeMutationFunction('delete-recurring-template', {
+            ..._metadataFromPayload(payload),
+            'userId': payload['userId'],
+            'recurringId': recurringId,
+          });
+        } on FunctionException catch (error) {
+          if (!isRecurringSeriesAlreadyDeleted(error)) rethrow;
+        }
       }
       await database.markOptimisticTransactionDeleteSynced(
         clientMutationId: mutation.clientMutationId,

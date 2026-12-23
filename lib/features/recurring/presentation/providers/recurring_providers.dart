@@ -90,7 +90,8 @@ String? _buildEndDateYmd(DateTime? endDate) {
 }
 
 String _makeOptimisticRecurringId() {
-  return 'optimistic-recurring-${DateTime.now().microsecondsSinceEpoch}';
+  return '$localRecurringSeriesIdPrefix'
+      '${DateTime.now().microsecondsSinceEpoch}';
 }
 
 RecurringTransaction recurringTransactionFromExpenseEntry(ExpenseEntry entry) {
@@ -2537,8 +2538,8 @@ class RecurringTransactionsNotifier
         _publishRecurringMutation(ref);
       }
 
-      // An earlier edit of the series is still in the outbox, which sends this
-      // delete after it.
+      // An earlier edit of the series, or its create, is still in the outbox,
+      // which sends this delete after it.
       if (await localDatabase?.mutationWaitsForEarlierWrite(
             mutationMetadata.clientMutationId,
           ) ==
@@ -3290,11 +3291,17 @@ class RecurringTransactionSaveNotifier
             .read(recurringSeriesOptimisticProvider.notifier)
             .commit(lazyHandle, canonicalTransaction: expense);
         ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
-        await localDatabase?.replaceOptimisticTransaction(
+        final kept = await localDatabase?.replaceOptimisticTransaction(
           optimisticId: optimisticTransaction.id,
           savedEntry: _expenseEntryFromRecurringTransaction(expense, userId),
           clientMutationId: mutationMetadata.clientMutationId,
         );
+        if (localDatabase != null && kept == null) {
+          // Deleted while it was being saved; its delete is still queued.
+          ref
+              .read(recurringTransactionsProvider(householdId).notifier)
+              .removeRecurring(expense.id);
+        }
         state = AsyncValue.data(expense);
 
         ref.invalidate(pocketsProvider);
@@ -3576,11 +3583,17 @@ class RecurringTransactionSaveNotifier
             .read(recurringSeriesOptimisticProvider.notifier)
             .commit(lazyHandle, canonicalTransaction: income);
         ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
-        await localDatabase?.replaceOptimisticTransaction(
+        final kept = await localDatabase?.replaceOptimisticTransaction(
           optimisticId: optimisticTransaction.id,
           savedEntry: _expenseEntryFromRecurringTransaction(income, userId),
           clientMutationId: mutationMetadata.clientMutationId,
         );
+        if (localDatabase != null && kept == null) {
+          // Deleted while it was being saved; its delete is still queued.
+          ref
+              .read(recurringTransactionsProvider(householdId).notifier)
+              .removeRecurring(income.id);
+        }
         state = AsyncValue.data(income);
 
         ref.invalidate(pocketsProvider);

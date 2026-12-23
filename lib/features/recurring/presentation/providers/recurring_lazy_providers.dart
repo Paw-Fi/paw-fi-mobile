@@ -212,7 +212,12 @@ class RecurringSeriesOptimisticNotifier
     RecurringTransaction? canonicalTransaction,
   }) {
     final current = state[handle.recurringId];
-    if (current?.revision != handle.revision) return;
+    if (current?.revision != handle.revision) {
+      if (canonicalTransaction != null) {
+        rebind(handle.recurringId, canonicalTransaction.id);
+      }
+      return;
+    }
     final next = Map<String, RecurringSeriesOptimisticEntry>.from(state);
     if (canonicalTransaction != null &&
         canonicalTransaction.id != handle.recurringId) {
@@ -238,6 +243,41 @@ class RecurringSeriesOptimisticNotifier
       );
     }
     state = next;
+  }
+
+  /// A series created offline is stored: what is shown or still pending for
+  /// it moves from its local ID to [storedId].
+  void rebind(String localId, String storedId) {
+    RecurringSeriesOptimisticEntry? moved(
+      RecurringSeriesOptimisticEntry? entry,
+    ) =>
+        entry == null
+            ? null
+            : RecurringSeriesOptimisticEntry(
+                mutationId: entry.mutationId,
+                revision: entry.revision,
+                kind: entry.kind,
+                recurringId: storedId,
+                sourceHouseholdId: entry.sourceHouseholdId,
+                transaction: entry.transaction?.copyWith(id: storedId),
+                currentMonthConfirmedAmountDeltaCents:
+                    entry.currentMonthConfirmedAmountDeltaCents,
+                slotDate: entry.slotDate,
+                isCommitted: entry.isCommitted,
+              );
+    final current = state[localId];
+    if (current == null || localId == storedId) return;
+    for (final MapEntry(key: id, value: handle)
+        in _handlesByMutation.entries.toList()) {
+      if (handle.recurringId != localId) continue;
+      _handlesByMutation[id] = RecurringSeriesOptimisticHandle(
+        recurringId: storedId,
+        revision: handle.revision,
+        previous: moved(handle.previous),
+      );
+    }
+    _revisions[storedId] = _revisions[localId] ?? current.revision;
+    state = {...state, storedId: moved(current)!}..remove(localId);
   }
 
   void reconcile(

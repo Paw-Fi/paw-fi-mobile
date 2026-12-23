@@ -805,6 +805,16 @@ void main() {
           );
         }
 
+        if (name == 'save-expense') return storeRow(_storedSeriesId, body);
+        if (syncRecordIdChecksum('$target') == null &&
+            target != 'recurring_1') {
+          return http.Response(
+            jsonEncode({'success': false, 'code': 'VALIDATION_ERROR'}),
+            400,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }
         if (name == 'delete-recurring-template') {
           stored.remove(target);
           return http.Response(
@@ -960,6 +970,213 @@ void main() {
       online = true;
       await edit(series, 15);
       expect(requests, ['update-expense recurring_1 1500']);
+    });
+
+    Future<RecurringTransaction> createOffline({DateTime? date}) async =>
+        (await container
+            .read(recurringTransactionSaveProvider.notifier)
+            .saveRecurringExpense(
+              userId: 'user_1',
+              amount: 9.99,
+              category: 'subscriptions',
+              currency: 'USD',
+              startDate: date ?? DateTime(2026, 2, 1),
+              frequency: 'monthly',
+              accountId: 'wallet_usd',
+            ))!;
+
+    const scope = RecurringReadScope(
+      userId: 'user_1',
+      householdId: null,
+      currencies: ['USD'],
+    );
+    List<String> shown() => [
+      for (final item
+          in container
+              .read(recurringSeriesOptimisticProvider.notifier)
+              .apply(scope, const []))
+        item.transaction.id,
+    ];
+
+    for (final reconnectsFirst in [false, true]) {
+      test('a series created and deleted offline stays deleted '
+          '(deleted ${reconnectsFirst ? 'back online' : 'offline'})', () async {
+        final series = await createOffline();
+        online = reconnectsFirst;
+        final result = await container
+            .read(recurringTransactionsProvider(null).notifier)
+            .deleteRecurring('user_1', series.id, transaction: series);
+        expect(result.success, isTrue);
+        online = true;
+        await sync();
+
+        expect(requests, [
+          'save-expense',
+          'delete-recurring-template $_storedSeriesId',
+        ]);
+        expect(stored, isEmpty);
+        expect(shown(), isEmpty);
+        expect(
+          await database.getRecurringTransactions(
+            userId: 'user_1',
+            householdId: null,
+          ),
+          isEmpty,
+        );
+        expect(container.read(appMutationErrorProvider), isNull);
+      });
+    }
+
+    test('a delete waits for a save the server could not answer', () async {
+      final series = await createOffline();
+      await container
+          .read(recurringTransactionsProvider(null).notifier)
+          .deleteRecurring('user_1', series.id, transaction: series);
+      // The save fails and backs off; the delete must not go out alone.
+      await settle();
+      online = true;
+      await settle();
+      expect(requests, isEmpty);
+      expect(
+        (await database.getOutboxMutations()).last.status,
+        localMutationStatusQueued,
+      );
+    });
+
+    test('a refused save leaves nothing to delete, and says so once', () async {
+      final series = await createOffline();
+      await container
+          .read(recurringTransactionsProvider(null).notifier)
+          .deleteRecurring('user_1', series.id, transaction: series);
+      requestHandler = (request) async {
+        requests.add(request.url.path.split('/').last);
+        return http.Response(
+          jsonEncode({'success': false, 'code': 'VALIDATION_ERROR'}),
+          400,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      };
+      await sync();
+      expect(requests, isNot(contains('delete-recurring-template')));
+      expect((await database.getOutboxMutations()).map((row) => row.status), [
+        localMutationStatusCancelled,
+        localMutationStatusSynced,
+      ]);
+    });
+
+    test('a series created and edited offline is stored with the edit and '
+        'shown once', () async {
+      final series = await createOffline();
+      await edit(series, 15);
+      expect(shown(), [series.id]);
+      online = true;
+      await sync();
+
+      expect(requests, [
+        'save-expense',
+        'update-expense $_storedSeriesId 1500',
+      ]);
+      expect(stored[_storedSeriesId]?['amount'], 15);
+      expect(shown(), [_storedSeriesId]);
+    });
+
+    test('a payment, a skip and a stop queued for a series created offline '
+        'wait for it and name the stored series', () async {
+      final today = DateTime.now();
+      final series = await createOffline(
+        date: DateTime(today.year, today.month, today.day),
+      );
+      final paid = await container
+          .read(recurringOccurrenceConfirmationProvider)
+          .confirm(
+            RecurringOccurrenceConfirmationCommand(
+              userId: 'user_1',
+              recurringTransaction: series,
+              scheduledOccurrenceDate: series.date,
+              paidDate: series.date,
+              amountCents: 999,
+              accountId: 'wallet_usd',
+            ),
+          );
+      expect(paid.isQueued, isTrue);
+      await container
+          .read(recurringTransactionsProvider(null).notifier)
+          .skipOccurrence(
+            'user_1',
+            series.id,
+            series.getNextOccurrence(series.date),
+            transaction: series,
+          );
+      await database.enqueueMutation(
+        clientMutationId: 'stop-1',
+        entityType: 'recurring_occurrence',
+        entityId: series.id,
+        operation: 'invoke_function',
+        payload: {
+          'userId': 'user_1',
+          'functionName': 'recurring-lifecycle',
+          'requestBody': {'recurringId': series.id, 'operation': 'stop'},
+        },
+      );
+      await settle();
+      Future<List<String>> ready() async => [
+        for (final row in await database.getSchedulableOutboxMutations())
+          row.operation,
+      ];
+      expect(await ready(), ['create']);
+
+      final create = (await database.getOutboxMutations()).first;
+      await database.replaceOptimisticTransaction(
+        optimisticId: series.id,
+        savedEntry: _entry(series.copyWith(id: _storedSeriesId)),
+        clientMutationId: create.clientMutationId,
+      );
+      expect(await ready(), [
+        localRecurringOccurrenceConfirmationMutationOperation,
+        'skip_recurring_occurrence',
+        'invoke_function',
+      ]);
+      for (final row in (await database.getOutboxMutations()).skip(1)) {
+        final body =
+            (jsonDecode(row.payloadJson) as Map<String, dynamic>)['requestBody']
+                as Map<String, dynamic>;
+        expect(body['recurringId'], _storedSeriesId, reason: row.operation);
+      }
+      // The payment still fills its slot.
+      expect(
+        await database.getTransactionsByScheduledOccurrenceRange(
+          userId: 'user_1',
+          householdId: null,
+          parentRecurringId: _storedSeriesId,
+          startDate: series.date,
+          endDate: series.date,
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('a save answered again after its series was deleted does not bring '
+        'it back', () async {
+      final series = await createOffline();
+      await container
+          .read(recurringTransactionsProvider(null).notifier)
+          .deleteRecurring('user_1', series.id, transaction: series);
+      final create = (await database.getOutboxMutations()).first;
+      for (var answer = 0; answer < 2; answer++) {
+        expect(
+          await database.replaceOptimisticTransaction(
+            optimisticId: series.id,
+            savedEntry: _entry(series.copyWith(id: _storedSeriesId)),
+            clientMutationId: create.clientMutationId,
+          ),
+          isNull,
+        );
+      }
+      expect(
+        await database.getTransactionByIdOrClientRecordId(_storedSeriesId),
+        isNull,
+      );
     });
   });
 
@@ -2664,6 +2881,7 @@ class _TestAuth extends Auth {
   AppUser build() => const AppUser(uid: 'user_1', email: 'user@example.com');
 }
 
+const _storedSeriesId = '7d1f0a52-3c4b-4e6a-9b8d-2f5e6a7c8b90';
 const _reminderUserId = '6f1c2a9e-4b7d-4c3a-9e2f-8a1b3c4d5e6f';
 const _reminderSeriesId = 'a3b9c8d7-e6f5-4a1b-8c2d-3e4f5a6b7c8d';
 

@@ -40,6 +40,10 @@ const String localRecurringOccurrenceConfirmationMutationOperation =
 /// it. The server refuses it, so no queued write may send it.
 const String localWalletIdPrefix = 'optimistic-wallet-';
 
+/// The ID a recurring series created on this device carries until its save is
+/// stored.
+const String localRecurringSeriesIdPrefix = 'optimistic-recurring-';
+
 /// Code of a queued write refused on this device because it names a wallet
 /// created here whose create the server refused.
 const String localWalletNotCreatedCode = 'LOCAL_WALLET_NOT_CREATED';
@@ -3999,10 +4003,12 @@ class MonekoDatabase {
         '''
         SELECT client_mutation_id, status
         FROM local_transaction_tombstones
-        WHERE transaction_id = ?
+        WHERE transaction_id IN (?, ?)
+        ORDER BY transaction_id = ? DESC
         LIMIT 1
         ''',
-        [optimisticId],
+        // A second answer to the same save finds the delete under the stored ID.
+        [optimisticId, savedEntryWithMutationMetadata.id, optimisticId],
       );
 
       _retargetPendingTransactionDependencies(
@@ -4013,6 +4019,12 @@ class MonekoDatabase {
       _db.execute('DELETE FROM local_transactions WHERE id = ?', [
         optimisticId,
       ]);
+      // Payments of a series created here stay in their slots.
+      _db.execute(
+        'UPDATE local_transactions SET parent_recurring_id = ? '
+        'WHERE parent_recurring_id = ?',
+        [savedEntryWithMutationMetadata.id, optimisticId],
+      );
       if (tombstoneRows.isNotEmpty) {
         final tombstone = tombstoneRows.first;
         _deleteTransactionTombstone(optimisticId);
@@ -4072,12 +4084,13 @@ class MonekoDatabase {
       '''
       SELECT client_mutation_id, entity_id, operation, payload_json
       FROM local_mutation_outbox
-      WHERE entity_type = ?
+      WHERE entity_type IN (?, ?)
         AND status IN (?, ?, ?)
-        AND operation IN (?, ?, ?, ?)
+        AND operation IN (?, ?, ?, ?, ?, ?, ?, ?)
       ''',
       [
         'transaction',
+        'recurring_occurrence',
         localMutationStatusQueued,
         localMutationStatusFailed,
         localMutationStatusSyncing,
@@ -4085,6 +4098,11 @@ class MonekoDatabase {
         'delete_transaction',
         'update_recurring_occurrence',
         'unconfirm_recurring_occurrence',
+        // Changes of a series created on this device.
+        'delete_recurring_template',
+        'skip_recurring_occurrence',
+        localRecurringOccurrenceConfirmationMutationOperation,
+        'invoke_function',
       ],
     );
     for (final mutation in mutations) {
@@ -4125,7 +4143,9 @@ class MonekoDatabase {
     Map<String, dynamic> payload,
     String id,
   ) {
+    final request = payload['requestBody'];
     return payload['expenseId'] == id ||
+        (request is Map && request['recurringId'] == id) ||
         _transactionIdListContains(payload['expenseIds'], id) ||
         _payloadEntryReferencesId(payload['originalEntry'], id) ||
         (payload['originalEntries'] is List &&
@@ -7640,20 +7660,21 @@ class MonekoDatabase {
     return rows.map(_mutationFromRow).toList(growable: false);
   }
 
-  // An edit or delete cannot use a transaction's local ID on the server.
+  // An edit or delete cannot use a transaction's local ID on the server, nor
+  // can a change of a recurring series (delete, stop, skipped or paid slot).
   // Reconciliation rewrites its target when the create receives a server ID.
   static const _hasResolvedCreate =
       '''
-    (q.entity_type != 'transaction'
-     OR q.operation NOT IN ('update_transaction', 'delete_transaction')
+    (q.entity_type NOT IN ('transaction', 'recurring_occurrence')
      OR NOT EXISTS (
        SELECT 1 FROM local_mutation_outbox AS parent
        WHERE parent.entity_type = 'transaction' AND parent.operation = 'create'
          AND parent.status IN ('$localMutationStatusQueued', '$localMutationStatusFailed',
                                '$localMutationStatusSyncing', '$localMutationStatusNeedsReview')
-         AND (parent.entity_id = q.entity_id
-              OR (q.operation = 'delete_transaction'
-                  AND instr(',' || q.entity_id || ',', ',' || parent.entity_id || ',') > 0))
+         AND ((q.operation IN ('update_transaction', 'delete_transaction', 'delete_recurring_template')
+               AND instr(',' || q.entity_id || ',', ',' || parent.entity_id || ',') > 0)
+              OR parent.entity_id = CASE WHEN json_valid(q.payload_json)
+                THEN json_extract(q.payload_json, '\$.requestBody.recurringId') END)
      ))
   ''';
 
