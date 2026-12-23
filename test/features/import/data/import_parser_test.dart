@@ -175,6 +175,8 @@ void main() {
       ('カード収入', '-25.00', 'expense'),
       ('', '-25.00', 'expense'),
       ('CREDIT', '-25.00', 'income'),
+      ('-', '25.00', 'expense'),
+      ('+', '25.00', 'income'),
       ('(-) Expense', '25.00', 'expense'),
       ('Payment-Received', '25.00', 'income'),
       ('Expenses', '25.00', 'expense'),

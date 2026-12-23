@@ -1860,6 +1860,13 @@ Set<String> _buildImportTypeTokens({required bool isIncome}) {
 /// The direction a type cell states as a whole. A word inside other text
 /// ("Credit Card") states none: the amount's sign decides. Mirrors Desktop.
 String? resolveImportTypeValue(String? rawType) {
+  // Some banks state the direction as a sign beside an unsigned amount.
+  switch (rawType?.trim()) {
+    case '+':
+      return 'income';
+    case '-' || '\u2212':
+      return 'expense';
+  }
   final token = normalizeImportHeaderToken(rawType ?? '');
   if (token.isEmpty) return null;
   if (_incomeTypeTokens.contains(token)) return 'income';
