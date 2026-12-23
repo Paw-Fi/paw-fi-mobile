@@ -1,4 +1,5 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/features/utils/currency_codes.dart';
 
 /// The largest amount in cents the transfer HTTP contract accepts as an
 /// exact JSON integer.
@@ -72,19 +73,23 @@ String _trimTrailingZeros(String decimal) {
 }
 
 /// [sourceCents] at [rate], rounded half up to the cent; with [inverse], the
-/// source amount that converts to [sourceCents].
+/// source amount that converts to [sourceCents]. Given the result's
+/// [currency], it is rounded to a whole amount if that has no decimals (yen).
 int? convertTransferCents(
   int sourceCents,
   String rate, {
   bool inverse = false,
+  String? currency,
 }) {
   final fraction = _rateFraction(rate);
   if (fraction == null || sourceCents <= 0) return null;
   final numerator = inverse ? fraction.denominator : fraction.numerator;
   final denominator = inverse ? fraction.numerator : fraction.denominator;
   final product = BigInt.from(sourceCents) * numerator;
+  final unit = isWholeNumberCurrency(currency) ? BigInt.from(100) : BigInt.one;
+  final divisor = denominator * unit;
   final rounded =
-      (product * BigInt.two + denominator) ~/ (denominator * BigInt.two);
+      (product * BigInt.two + divisor) ~/ (divisor * BigInt.two) * unit;
   if (rounded <= BigInt.zero || rounded > BigInt.from(maxTransferCents)) {
     return null;
   }
@@ -121,6 +126,15 @@ String deriveTransferRate(int sourceCents, int targetCents) {
     '${digits.substring(digits.length - 24)}',
   );
 }
+
+/// [rate], or the rate that gives exactly these amounts if it does not: the
+/// server checks amount × rate, so a received whole yen has its own rate.
+String _rateForAmounts(int? source, int? target, String rate) =>
+    source != null &&
+        target != null &&
+        convertTransferCents(source, rate) != target
+    ? deriveTransferRate(source, target)
+    : rate;
 
 /// Where the rate shown in the editor came from.
 enum TransferRateOrigin { suggested, calculated, custom, saved }
@@ -233,13 +247,17 @@ class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
         origin: TransferRateOrigin.calculated,
       );
     } else {
-      _amounts(
+      final rate = state.rate;
+      if (cents == null || rate == null) {
+        _amounts(cents, state.targetCents, rate: rate);
+        return;
+      }
+      final target = convertTransferCents(
         cents,
-        cents == null || state.rate == null
-            ? state.targetCents
-            : convertTransferCents(cents, state.rate!),
-        rate: state.rate,
+        rate,
+        currency: state.targetCurrency,
       );
+      _amounts(cents, target, rate: _rateForAmounts(cents, target, rate));
     }
   }
 
@@ -256,7 +274,12 @@ class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
     } else {
       final source = state.rate == null || cents == null
           ? null
-          : convertTransferCents(cents, state.rate!, inverse: true);
+          : convertTransferCents(
+              cents,
+              state.rate!,
+              inverse: true,
+              currency: state.sourceCurrency,
+            );
       _amounts(
         source,
         cents,
@@ -269,12 +292,19 @@ class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
 
   void setRate(String rate) {
     final normalized = normalizeTransferRate(rate);
+    final target = normalized != null && state.sourceCents != null
+        ? convertTransferCents(
+            state.sourceCents!,
+            normalized,
+            currency: state.targetCurrency,
+          )
+        : null;
     _amounts(
       state.sourceCents,
-      normalized != null && state.sourceCents != null
-          ? convertTransferCents(state.sourceCents!, normalized)
-          : null,
-      rate: normalized,
+      target,
+      rate: normalized == null
+          ? null
+          : _rateForAmounts(state.sourceCents, target, normalized),
       origin: TransferRateOrigin.custom,
     );
   }
@@ -296,19 +326,19 @@ class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
                 state.targetCents!,
                 normalized,
                 inverse: true,
+                currency: state.sourceCurrency,
               ));
     final target = state.sourceCents == null
         ? state.targetCents
-        : convertTransferCents(state.sourceCents!, normalized);
+        : convertTransferCents(
+            state.sourceCents!,
+            normalized,
+            currency: state.targetCurrency,
+          );
     _amounts(
       source,
       target,
-      rate:
-          source != null &&
-              target != null &&
-              convertTransferCents(source, normalized) != target
-          ? deriveTransferRate(source, target)
-          : normalized,
+      rate: _rateForAmounts(source, target, normalized),
       origin: TransferRateOrigin.suggested,
     );
   }

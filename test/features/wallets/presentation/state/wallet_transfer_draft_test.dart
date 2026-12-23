@@ -175,6 +175,35 @@ void main() {
       },
     );
 
+    test('converted yen are whole, and the rate matches them (B-52)', () {
+      // 12.34 x 155.32 = 1916.6488
+      final suggested = draft(target: 'JPY', sourceCents: 1234)
+        ..suggestRate('155.32');
+      final custom = draft(target: 'JPY', sourceCents: 1234)..setRate('155.32');
+      final typed = draft(target: 'JPY', rate: '155.32')..setSource(1234);
+      for (final controller in [suggested, custom, typed]) {
+        expect(controller.state.targetCents, 191700);
+        expect(controller.state.isValid, isTrue);
+      }
+
+      // 10.01 / 0.0061 = 1640.98
+      for (final controller in [
+        draft(source: 'JPY', targetCents: 1001)..suggestRate('0.0061'),
+        draft(source: 'JPY', rate: '0.0061')..setTarget(1001),
+      ]) {
+        expect(controller.state.sourceCents, 164100);
+        expect(controller.state.isValid, isTrue);
+      }
+
+      final exact = draft(target: 'JPY', sourceCents: 10000)..setRate('155.32');
+      expect([exact.state.targetCents, exact.state.rate], [1553200, '155.32']);
+      final euros = draft(source: 'USD', target: 'EUR', sourceCents: 1234)
+        ..setRate('0.9');
+      expect(euros.state.targetCents, 1111);
+      // Under half a yen there is nothing to receive.
+      expect(convertTransferCents(1, '30', currency: 'JPY'), isNull);
+    });
+
     test(
       'a wallet change clears what no longer applies; swapping clears the fee',
       () {
