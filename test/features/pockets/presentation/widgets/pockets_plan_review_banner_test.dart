@@ -116,6 +116,57 @@ void main() {
     expect(find.textContaining('食費: EUR 460'), findsOneWidget);
   });
 
+  testWidgets('a held carry-over change can be reviewed and discarded',
+      (tester) async {
+    await database.enqueueMutation(
+        clientMutationId: 'carry',
+        entityType: 'pockets_month',
+        entityId: 'EUR',
+        operation: 'save_pockets_month',
+        payload: {
+          'currency': 'EUR',
+          'totalBudgetCents': 90000,
+          'carryOverridesOnly': true,
+          'rollbackState': {
+            'saved': [
+              {'id': 'food', 'name': '食費'},
+              {'id': 'coffee', 'name': 'Coffee'},
+            ],
+          },
+          'pockets': [
+            {'id': 'food', 'carryOverrideCents': 2500},
+            {'id': 'coffee', 'carryOverrideCents': null},
+          ],
+        });
+    final row = (await database.getOutboxMutations())
+        .singleWhere((row) => row.clientMutationId == 'carry');
+    final resolved = <bool>[];
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: PocketsPlanReviewBanner(
+      reviews: [row],
+      prepare: (_) async => PocketsState.initial()
+          .copyWith(currency: 'EUR', savedTotalBudget: 1000),
+      resolve: (_, reapply) async => resolved.add(reapply),
+    ))));
+    for (final (open, confirm) in [
+      ('Needs review EUR', 'Reapply saved changes'),
+      ('Discard saved changes', 'Discard saved changes'),
+    ]) {
+      await tester.tap(find.text(open));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('食費: Carry-over this month EUR 25'),
+          findsOneWidget);
+      expect(find.textContaining('Coffee: Use automatic amount'),
+          findsOneWidget);
+      expect(find.textContaining('EUR 900'), findsNothing);
+      await tester.ensureVisible(find.text(confirm).last);
+      await tester.tap(find.text(confirm).last);
+      await tester.pumpAndSettle();
+    }
+    expect(resolved, [true, false]);
+  });
+
   testWidgets('discard works offline without a canonical read', (tester) async {
     var reads = 0;
     final resolved = <bool>[];

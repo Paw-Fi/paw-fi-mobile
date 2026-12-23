@@ -8,6 +8,7 @@ import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
+import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
@@ -39,15 +40,38 @@ class PocketsPlanReviewBanner extends HookWidget {
         String money(num value) =>
             '$currency ${formatLocalizedNumber(context, value)}';
         final current = discard ? null : await prepare(row);
+        final before = payload['rollbackState'];
+        final names = <Object?, Object?>{
+          if (before is Map && before['saved'] is List)
+            for (final pocket in (before['saved'] as List).whereType<Map>())
+              pocket['id']: pocket['name'],
+          for (final pocket in current?.saved ?? const <PocketEnvelope>[])
+            pocket.id: pocket.name,
+        };
         // An older version's converted total isn't applied: this currency
-        // keeps its own.
-        final pendingBudget = isMixedCurrencyPocketSnapshot(payload)
+        // keeps its own. Neither is the total of a carry-over change.
+        final pendingBudget =
+            payload['carryOverridesOnly'] == true ||
+                isMixedCurrencyPocketSnapshot(payload)
             ? current?.savedTotalBudget
             : (payload['totalBudgetCents'] as num) / 100;
         final pendingPockets = (payload['pockets'] as List).cast<Map>().where(
           (pocket) => (pocket['currency'] ?? currency) == currency,
         );
         if (!context.mounted) return;
+        String describe(Map pocket) {
+          final budget = pocket['budgetAmountCents'] as num?;
+          if (budget != null)
+            return '${pocket['name']}: ${money(budget / 100)}';
+          // Only the carry-over changed: the row holds no more than its ID.
+          final name = names[pocket['id']];
+          final carry = pocket['carryOverrideCents'] as num?;
+          final change = carry == null
+              ? context.l10n.pocketCarryUseAutomatic
+              : '${context.l10n.pocketCarryThisCycle} ${money(carry / 100)}';
+          return name == null ? change : '$name: $change';
+        }
+
         final result = await MonekoAlertDialog.show(
           context: context,
           title: context.l10n.pocketPlanNeedsReview,
@@ -64,8 +88,7 @@ class PocketsPlanReviewBanner extends HookWidget {
             ],
             '${context.l10n.pocketPlanSaved}:'
                 '${pendingBudget == null ? '' : ' ${money(pendingBudget)}'}',
-            for (final pocket in pendingPockets)
-              '${pocket['name']}: ${money((pocket['budgetAmountCents'] as num) / 100)}',
+            for (final pocket in pendingPockets) describe(pocket),
           ].join('\n'),
           confirmLabel: discard
               ? context.l10n.pocketPlanDiscard
