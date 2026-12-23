@@ -514,7 +514,10 @@ class LazyHouseholdSpendingBreakdownChartCard extends ConsumerWidget {
         key: const ValueKey('household_breakdown_error'),
       );
     } else {
-      final expenses = projectionAsync.valueOrNull!.expensesWithRecurring;
+      final expenses = homeEntriesUntilToday(
+        projectionAsync.valueOrNull!.expensesWithRecurring,
+        ref.watch(homeTodayProvider),
+      );
       final displayExpenses = (selectedCurrencyFilters?.length ?? 0) > 1
           ? convertTransactionsToCurrency(
               expenses,
@@ -591,7 +594,10 @@ class LazyHouseholdWhereTheMoneyWentCard extends ConsumerWidget {
         key: const ValueKey('household_where_money_went_error'),
       );
     } else {
-      final expenses = projectionAsync.valueOrNull!.expensesWithRecurring;
+      final expenses = homeEntriesUntilToday(
+        projectionAsync.valueOrNull!.expensesWithRecurring,
+        ref.watch(homeTodayProvider),
+      );
       final displayExpenses = (selectedCurrencyFilters?.length ?? 0) > 1
           ? convertTransactionsToCurrency(
               expenses,

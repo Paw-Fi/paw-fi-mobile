@@ -127,7 +127,56 @@ final budgetCompanionMonthlySummaryProvider = Provider.autoDispose
 /// summaries are cached by Riverpod and rebuilt only when their inputs change.
 final budgetCompanionPeriodSummaryProvider = Provider.autoDispose
     .family<AsyncValue<TransactionsFeedSummary>, DashboardScopeQuery>(
+        (ref, query) => _periodSummary(ref, query));
+
+/// The same summary without entries dated after the user's today.
+final homeSpendingUntilTodayProvider = Provider.autoDispose
+    .family<AsyncValue<TransactionsFeedSummary>, DashboardScopeQuery>(
         (ref, query) {
+  final today = ref.watch(homeTodayProvider);
+  // Nothing is dated later in a period that has ended.
+  return query.endDate!.isAfter(today)
+      ? _periodSummary(ref, query, until: today)
+      : ref.watch(budgetCompanionPeriodSummaryProvider(query));
+});
+
+/// Spending up to the user's today, or null when no later entry changes the
+/// month's total.
+final homeSpentUntilTodayProvider = Provider.autoDispose
+    .family<AsyncValue<double?>, DashboardScopeQuery>((ref, query) {
+  if (!query.endDate!.isAfter(ref.watch(homeTodayProvider))) {
+    return const AsyncData(null);
+  }
+  final period = ref.watch(budgetCompanionPeriodSummaryProvider(query));
+  return ref.watch(homeSpendingUntilTodayProvider(query)).whenDataWithPrevious(
+      (value) => value.expenseTotal == period.valueOrNull?.expenseTotal
+          ? null
+          : value.expenseTotal);
+});
+
+/// The Pocket month also counts entries dated later in the cycle. Home's month
+/// total leaves them out until their day.
+AsyncValue<BudgetCompanionSummary> budgetCompanionSummaryUntilToday(
+  AsyncValue<BudgetCompanionSummary> month,
+  AsyncValue<double?> spentUntilToday,
+) {
+  // The month's total could still drop, so it is not shown yet. When the
+  // entries can't be read, the month's total is the best known value.
+  if (spentUntilToday.isLoading && !spentUntilToday.hasValue) {
+    return month.hasValue ? const AsyncLoading() : month;
+  }
+  final spent = spentUntilToday.valueOrNull;
+  return spent == null
+      ? month
+      : month.whenDataWithPrevious((value) =>
+          BudgetCompanionSummary(spent: spent, budget: value.budget));
+}
+
+AsyncValue<TransactionsFeedSummary> _periodSummary(
+  Ref ref,
+  DashboardScopeQuery query, {
+  DateTime? until,
+}) {
   final actual = ref.watch(spendingScopedActualTransactionsProvider(query));
 
   if (!actual.hasValue) {
@@ -178,7 +227,9 @@ final budgetCompanionPeriodSummaryProvider = Provider.autoDispose
     );
   }
   final currency = ref.watch(selectedHomeCurrencyCodeProvider);
-  final needsRates = [...actualExpenses, ...projected].any((entry) =>
+  final all = [...actualExpenses, ...projected];
+  final entries = until == null ? all : homeEntriesUntilToday(all, until);
+  final needsRates = entries.any((entry) =>
       entry.currency?.trim().isNotEmpty == true &&
       entry.currency!.trim().toUpperCase() != currency);
   final rates = needsRates && !isPreview
@@ -189,14 +240,14 @@ final budgetCompanionPeriodSummaryProvider = Provider.autoDispose
           baseCurrency: 'USD', rates: CurrencyRates.rates, isStale: true);
   try {
     return actual.whenDataWithPrevious((_) => summarizeTransactionsInCurrency(
-          [...actualExpenses, ...projected],
+          entries,
           targetCurrency: currency,
           rates: rates,
         ));
   } catch (error, stack) {
     return AsyncError(error, stack);
   }
-});
+}
 
 class BudgetCompanionRequest {
   const BudgetCompanionRequest({
@@ -310,7 +361,7 @@ final budgetCompanionDataProvider =
     return const BudgetCompanionData(
         summary: AsyncLoading(), categories: AsyncLoading());
   }
-  final period = ref.watch(budgetCompanionPeriodSummaryProvider(request.query));
+  final period = ref.watch(homeSpendingUntilTodayProvider(request.query));
   final categories =
       period.whenDataWithPrevious((summary) => budgetCompanionCategories({
             for (final item in summary.categorySummaries)
@@ -324,8 +375,10 @@ final budgetCompanionDataProvider =
       isRefreshing: period.isLoading && period.hasValue,
     );
   }
-  final current =
-      ref.watch(budgetCompanionMonthlySummaryProvider(request.pocketsScope));
+  final current = budgetCompanionSummaryUntilToday(
+    ref.watch(budgetCompanionMonthlySummaryProvider(request.pocketsScope)),
+    ref.watch(homeSpentUntilTodayProvider(request.query)),
+  );
 
   return BudgetCompanionData(
     summary: current,

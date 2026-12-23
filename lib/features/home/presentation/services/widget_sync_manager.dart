@@ -218,8 +218,10 @@ class WidgetSyncManager extends HookConsumerWidget {
     // failures even when no other watched financial value changes.
     final now = useState(DateTime.now());
     useEffect(() {
-      final timer = Timer.periodic(
-          const Duration(minutes: 1), (_) => now.value = DateTime.now());
+      final timer = Timer.periodic(const Duration(minutes: 1), (_) {
+        now.value = DateTime.now();
+        ref.invalidate(homeTodayProvider);
+      });
       return timer.cancel;
     }, const []);
     final preferredTimezone = ref.watch(appPreferredTimezoneProvider);

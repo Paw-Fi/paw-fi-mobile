@@ -177,6 +177,8 @@ class LazyDashboardBudgetCompanionCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final request = ref.watch(budgetCompanionRequestProvider);
     final data = ref.watch(budgetCompanionDataProvider);
+    final end = request?.query.endDate;
+    final today = ref.watch(homeTodayProvider);
 
     _ensureBudgetCompanionRecurringLoaded(ref);
     return BudgetCompanionCard(
@@ -185,7 +187,8 @@ class LazyDashboardBudgetCompanionCard extends ConsumerWidget {
       currency:
           request?.currency ?? ref.watch(selectedHomeCurrencyCodeProvider),
       initialStartDate: request?.query.startDate,
-      initialEndDate: request?.query.endDate,
+      // A bar opens the entries it counts.
+      initialEndDate: end != null && end.isAfter(today) ? today : end,
       useCustomCategoryStyles: request?.query.householdId == null,
       onRetry: () => _retryBudgetCompanion(ref, request, data),
     );
@@ -955,7 +958,10 @@ class LazyDashboardSpendingBreakdownCard extends ConsumerWidget {
       ),
     );
     final expenses = mergeActualExpensesWithProjectedRecurring(
-      actualExpenses: transactions,
+      actualExpenses: homeEntriesUntilToday(
+        transactions,
+        ref.watch(homeTodayProvider),
+      ),
       recurringTransactions: const [],
       rangeStart: range['from']!,
       rangeEnd: range['to']!,
@@ -1096,7 +1102,10 @@ class LazyDashboardWhereTheMoneyWentCard extends ConsumerWidget {
       ),
     );
     final expenses = mergeActualExpensesWithProjectedRecurring(
-      actualExpenses: transactions,
+      actualExpenses: homeEntriesUntilToday(
+        transactions,
+        ref.watch(homeTodayProvider),
+      ),
       recurringTransactions: const [],
       rangeStart: range['from']!,
       rangeEnd: range['to']!,

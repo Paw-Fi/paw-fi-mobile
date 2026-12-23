@@ -102,6 +102,7 @@ class _HomePeriodSelectorState extends ConsumerState<HomePeriodSelector> {
         homeBudgetRingUnknownStatus(Theme.of(context).colorScheme);
 
     if (state.mode == HomePeriodMode.monthly) {
+      final query = ref.watch(budgetCompanionRequestProvider)?.query;
       for (final period in periodsToLoad) {
         if (!isHomePeriodSelectable(
           period,
@@ -130,9 +131,18 @@ class _HomePeriodSelectorState extends ConsumerState<HomePeriodSelector> {
           includeUpcomingRecurring: includeRecurring,
           isBootstrapCurrency: isBootstrapCurrency,
         )));
+        final cycle = financialCycleForMonth(
+          period,
+          startDay: financialStartDay,
+        );
         statusByPeriod[period] = homeBudgetRingStatusForPockets(
           Theme.of(context).colorScheme,
           pockets,
+          spentUntilToday: query == null
+              ? const AsyncData(null)
+              : ref.watch(homeSpentUntilTodayProvider(
+                  query.copyWith(startDate: cycle.start, endDate: cycle.end),
+                )),
         );
       }
     }
@@ -220,15 +230,18 @@ DatePeriodRingStatus homeBudgetRingStatus(ColorScheme colors, double value) {
 
 /// Ring of one month. A month without a trustworthy read (loading or failed)
 /// is unknown, never 0 %; a month read before keeps its ratio while it
-/// refreshes.
+/// refreshes. The running month shows the header's spending, up to today.
 DatePeriodRingStatus homeBudgetRingStatusForPockets(
   ColorScheme colors,
-  PocketsState pockets,
-) {
-  if (!pockets.hasDisplayData) return homeBudgetRingUnknownStatus(colors);
-  final ratio = pockets.totalBudget <= 0
-      ? 0.0
-      : pockets.totalSpent / pockets.totalBudget;
+  PocketsState pockets, {
+  AsyncValue<double?> spentUntilToday = const AsyncData(null),
+}) {
+  if (!pockets.hasDisplayData ||
+      (spentUntilToday.isLoading && !spentUntilToday.hasValue)) {
+    return homeBudgetRingUnknownStatus(colors);
+  }
+  final spent = spentUntilToday.valueOrNull ?? pockets.totalSpent;
+  final ratio = pockets.totalBudget <= 0 ? 0.0 : spent / pockets.totalBudget;
   return homeBudgetRingStatus(colors, ratio);
 }
 

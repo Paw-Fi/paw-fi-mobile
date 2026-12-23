@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/preview/preview_data.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection.dart';
 
@@ -88,6 +91,28 @@ final homePeriodNowProvider = Provider<DateTime>((ref) => DateTime.now());
 final homePeriodClockProvider = Provider<DateTime Function()>(
   (ref) => DateTime.now,
 );
+
+/// The user's today in their profile time zone. [WidgetSyncManager]'s
+/// foreground tick reads it again, so an open app passes midnight.
+final homeTodayProvider = Provider<DateTime>(
+  (ref) => normalizeHomePeriodDate(
+    toEffectiveWallTime(
+      utcOrLocalInstant: ref.watch(homePeriodClockProvider)(),
+      preferredTimezone: ref.watch(appPreferredTimezoneProvider),
+    ),
+  ),
+);
+
+/// Home's spending totals stop at the user's today, like Desktop's overview: an
+/// entry dated later counts from its own day. The calendar and the lists still
+/// show it.
+List<ExpenseEntry> homeEntriesUntilToday(
+  List<ExpenseEntry> entries,
+  DateTime today,
+) => entries
+    .where((entry) => !normalizeHomePeriodDate(entry.date).isAfter(today))
+    .toList(growable: false);
+
 final homePeriodFinancialMonthStartDayProvider = Provider<int>(
   (ref) => ref.watch(financialMonthStartDayProvider),
 );
