@@ -8,6 +8,7 @@ import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
+import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
@@ -356,6 +357,7 @@ void main() {
         appPreferredTimezoneProvider.overrideWithValue('Asia/Tokyo'),
         localDatabaseProvider.overrideWith((ref) async => database),
         walletActionsProvider.overrideWith(_KeptNewerWalletActions.new),
+        currentUserIdProvider.overrideWithValue('user'),
       ],
       child: MaterialApp(
         locale: const Locale('en'),
@@ -388,5 +390,75 @@ void main() {
     expect(changed, isTrue);
     expect(applied, isEmpty);
     expect(find.text('Transfer updated successfully.'), findsNothing);
+  });
+
+  testWidgets('another member\'s transfer opens without Save and Delete',
+      (tester) async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final legs = buildWalletTransferFeedEntries(
+      transferJson: {
+        'id': 'transfer-1',
+        'from_account_id': 'from',
+        'to_account_id': 'to',
+        'amount_cents': 1000,
+        'currency': 'USD',
+        'fee_amount_cents': 100,
+        'fee_expense_id': 'fee-1',
+        'date': '2026-09-15',
+        'time': null,
+        'created_by_user_id': 'partner',
+        'created_at': '2026-09-15T08:00:00Z',
+      },
+      fallbackUserId: 'user',
+    );
+    await database.upsertTransactions(legs);
+
+    for (final (row, currentUserId, canChange) in [
+      (legs.first, 'user', false),
+      // The fee opens its transfer.
+      (legs.last, 'user', false),
+      (legs.first, 'partner', true),
+    ]) {
+      await tester.pumpWidget(ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          appPreferredTimezoneProvider.overrideWithValue('Asia/Tokyo'),
+          currentUserIdProvider.overrideWithValue(currentUserId),
+          localDatabaseProvider.overrideWith((ref) async => database),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showWalletTransferEditorForExpense(
+                  context,
+                  transferExpense: row,
+                  wallets: wallets,
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final actions = canChange ? findsOneWidget : findsNothing;
+      expect(find.byIcon(Icons.check), actions);
+      expect(find.text('Save Changes'), actions);
+      expect(find.text('DELETE'), actions);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText).last).readOnly,
+        !canChange,
+      );
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.close), findsNothing);
+    }
   });
 }

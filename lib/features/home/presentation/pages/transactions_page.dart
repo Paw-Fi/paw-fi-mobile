@@ -49,6 +49,7 @@ import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_display_datetime.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
+import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_sheet.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 
@@ -2283,6 +2284,9 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final projectedRecurringTransaction =
         recurringId == null ? null : recurringTransactionsById[recurringId];
     final isProjectedRecurring = projectedRecurringTransaction != null;
+    // Selecting only serves the bulk delete.
+    final canDelete = !isProjectedRecurring &&
+        !isAnotherMembersWalletTransfer(originalExpense, currentUserId);
     final accountLabel =
         (expense.walletId != null && expense.walletId!.isNotEmpty)
             ? accountLabelsById[expense.walletId!] ?? expense.accountName
@@ -2290,7 +2294,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
     return Slidable(
       key: ValueKey(expense.id),
-      enabled: !_isSelectionMode && !isProjectedRecurring,
+      enabled: !_isSelectionMode && canDelete,
       endActionPane: ActionPane(
         motion: const ScrollMotion(),
         extentRatio: 0.22,
@@ -2312,7 +2316,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         child: InkWell(
           onTap: () {
             if (_isSelectionMode) {
-              if (isProjectedRecurring) return;
+              if (!canDelete) return;
               setState(() {
                 if (isSelected) {
                   _selectedIds.remove(expense.id);
@@ -2345,7 +2349,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             }
           },
           onLongPress: () {
-            if (isProjectedRecurring) return;
+            if (!canDelete) return;
             if (_isSelectionMode) {
               setState(() {
                 if (isSelected) {

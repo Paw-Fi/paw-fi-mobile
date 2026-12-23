@@ -708,11 +708,12 @@ class WalletDetailsPage extends HookConsumerWidget {
       if (confirmation?.confirmed != true) return;
       if (!context.mounted) return;
 
-      AppToast.success(context, context.l10n.transactionDeleted);
       if (transfer != null) {
         try {
+          // Returns once the delete is saved or queued; a refusal throws.
           await actions.deleteTransfer(transfer);
           if (!context.mounted) return;
+          AppToast.success(context, context.l10n.transactionDeleted);
           // Both legs and the fee leave the list.
           final ids = [
             ...walletTransferFeedEntryIds(transfer.id),
@@ -734,6 +735,7 @@ class WalletDetailsPage extends HookConsumerWidget {
         }
         return;
       }
+      AppToast.success(context, context.l10n.transactionDeleted);
       final deleted = await ref
           .read(transactionEditProvider.notifier)
           .deleteExpensesOptimistically([expense]);
@@ -1380,9 +1382,10 @@ class WalletDetailsPage extends HookConsumerWidget {
                     ),
                     canDeleteTransaction: (expense) =>
                         extractRecurringTransactionIdFromProjectedExpenseId(
-                          expense.id,
-                        ) ==
-                        null,
+                              expense.id,
+                            ) ==
+                            null &&
+                        !isAnotherMembersWalletTransfer(expense, currentUserId),
                   ),
                 SliverToBoxAdapter(
                   child: ColoredBox(

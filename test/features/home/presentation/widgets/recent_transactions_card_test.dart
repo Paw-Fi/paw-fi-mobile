@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/widgets/recent_transactions_card.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
@@ -51,6 +53,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pending'), findsNothing);
     expect(find.text('Lunch'), findsOneWidget);
+  });
+
+  testWidgets('the fee of another member\'s transfer cannot be swiped away', (
+    tester,
+  ) async {
+    final date = DateTime(2026, 12, 1);
+    for (final (owner, canDelete) in [('partner', false), ('me', true)]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [currentUserIdProvider.overrideWithValue('me')],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: buildRecentTransactionsCard(
+                  context,
+                  Theme.of(context).colorScheme,
+                  [
+                    ExpenseEntry(
+                      id: 'fee',
+                      userId: owner,
+                      transferFeeTransferId: 'transfer-1',
+                      date: date,
+                      amountCents: 100,
+                      currency: 'USD',
+                      category: 'bank fees',
+                      createdAt: date,
+                    ),
+                  ],
+                  null,
+                  onViewAll: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Slidable>(find.byType(Slidable)).enabled, canDelete);
+    }
   });
 
   testWidgets(

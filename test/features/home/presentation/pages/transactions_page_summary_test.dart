@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/theme/app_theme.dart';
@@ -233,6 +234,38 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     release.complete();
     await expectLater(refresh, completes);
+  });
+
+  testWidgets('another member\'s transfer cannot be selected or swiped away',
+      (tester) async {
+    final feed = _Feed()
+      ..rows.addAll([
+        for (final (index, owner) in ['partner', 'u1'].indexed)
+          ExpenseEntry(
+            id: 'transfer:t$index:out',
+            userId: owner,
+            date: _start,
+            createdAt: _start,
+            amountCents: 1000 + index,
+            type: 'expense',
+            category: 'transfers',
+            currency: 'EUR',
+          ),
+      ]);
+    await _mount(tester, feed);
+    tester.view.physicalSize = const Size(320, 3000);
+    await tester.pumpAndSettle();
+    for (final (id, canDelete) in [
+      ('transfer:t0:out', false),
+      ('transfer:t1:out', true),
+    ]) {
+      final row = find.byKey(ValueKey(id));
+      expect(tester.widget<Slidable>(row).enabled, canDelete);
+      await tester.longPress(row);
+      await tester.pumpAndSettle();
+      expect(
+          find.text('1 Selected'), canDelete ? findsOneWidget : findsNothing);
+    }
   });
 
   testWidgets('filters real feed, converts totals, and keeps native rows',

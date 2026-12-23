@@ -988,9 +988,13 @@ class PocketDetailsPage extends HookConsumerWidget {
                       ),
                       canDeleteTransaction: (expense) =>
                           extractRecurringTransactionIdFromProjectedExpenseId(
-                            expense.id,
-                          ) ==
-                          null,
+                                expense.id,
+                              ) ==
+                              null &&
+                          !isAnotherMembersWalletTransfer(
+                            expense,
+                            currentUserId,
+                          ),
                     ),
                   if (membershipActions != null &&
                       (detailsData?.membership?.removed.isNotEmpty ?? false))

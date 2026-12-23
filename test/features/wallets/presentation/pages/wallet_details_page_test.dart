@@ -1,14 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/auth/domain/app_user.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/home/presentation/models/bank_account.dart';
 import 'package:moneko/features/home/presentation/models/bank_connection.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/bank_accounts_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -19,13 +23,16 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
+import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
 import 'package:moneko/features/wallets/presentation/pages/wallet_details_page.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_models.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_overflow_menu_button.dart';
+import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 
 class _WalletDetailsAuth extends Auth {
   @override
@@ -110,6 +117,29 @@ class _RecordingWalletActions extends WalletActions {
     updates.add((includeLogoUrl: includeLogoUrl, logoUrl: logoUrl));
     openingBalances.add(openingBalanceCents);
   }
+}
+
+class _TransferFeedService extends EmptyTransactionsFeedService {
+  const _TransferFeedService(this.rows);
+
+  final List<ExpenseEntry> rows;
+
+  @override
+  Future<TransactionsFeedPageResult> fetchPage(
+    TransactionsFeedQuery query, {
+    TransactionsFeedCursor? cursor,
+  }) async =>
+      TransactionsFeedPageResult(
+          items: rows, hasMore: false, nextCursor: null);
+}
+
+class _DeletingWalletActions extends _RecordingWalletActions {
+  _DeletingWalletActions(super.ref, this.delete);
+
+  final Future<void> Function() delete;
+
+  @override
+  Future<void> deleteTransfer(WalletTransfer transfer) => delete();
 }
 
 void main() {
@@ -441,6 +471,138 @@ void main() {
 
       expect(actions.updates.single, (includeLogoUrl: true, logoUrl: null));
     });
+  });
+
+  group('transfers in the list', () {
+    const wallet = WalletEntity(
+      id: 'wallet-1',
+      userId: 'user-1',
+      householdId: null,
+      name: 'Main',
+      icon: 'wallet',
+      color: '#6B7280',
+      currency: 'USD',
+      openingBalanceCents: 0,
+      goalAmountCents: null,
+      isDefault: false,
+      isSystem: false,
+      isArchived: false,
+      currentBalanceCents: 0,
+    );
+
+    Future<void> pumpTransfers(
+      WidgetTester tester,
+      List<String> recorders, {
+      Future<void> Function()? deleteTransfer,
+    }) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final now = DateTime.now();
+      final legs = [
+        for (final recorder in recorders)
+          ...buildWalletTransferFeedEntries(
+            transferJson: {
+              'id': 'by-$recorder',
+              'from_account_id': 'wallet-1',
+              'to_account_id': 'wallet-2',
+              'amount_cents': 1000,
+              'currency': 'USD',
+              'date': '${now.year}-${'${now.month}'.padLeft(2, '0')}-01',
+              'created_by_user_id': recorder,
+              'created_at': now.toIso8601String(),
+            },
+            fallbackUserId: '',
+          ),
+      ];
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      await database.upsertTransactions(
+          legs.where((leg) => leg.userId!.isNotEmpty).toList());
+      final feed = _TransferFeedService(
+          [...legs.where((leg) => leg.id.endsWith(':out'))]);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_WalletDetailsAuth.new),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          appPreferredTimezoneProvider
+              .overrideWith((ref) => 'America/New_York'),
+          householdScopeProvider.overrideWithValue(
+            const HouseholdScope(
+              viewMode: ViewMode.personal,
+              selected: SelectedHouseholdState(),
+              portfolioHouseholdIds: <String>{},
+            ),
+          ),
+          scopedWalletsProvider.overrideWith(
+            () => _WalletDetailsScopedWallets(wallet),
+          ),
+          effectiveScopeWalletsProvider.overrideWith((ref) => const [wallet]),
+          walletsDataServiceProvider.overrideWithValue(
+            _WalletDetailsDataService(),
+          ),
+          transactionsRemoteFeedServiceProvider.overrideWithValue(feed),
+          transactionsFeedServiceProvider.overrideWithValue(feed),
+          bankAccountsProvider.overrideWith((ref) async => const []),
+          bankConnectionsProvider.overrideWith((ref) async => const []),
+          if (deleteTransfer != null)
+            walletActionsProvider.overrideWith(
+              (ref) => _DeletingWalletActions(ref, deleteTransfer),
+            ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: WalletDetailsPage(wallet: wallet),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    Finder deletable(String recorder) =>
+        find.byWidgetPredicate((widget) =>
+            widget is Slidable &&
+            widget.key ==
+                ValueKey('transaction-delete-transfer:by-$recorder:out'));
+
+    testWidgets('only one another member recorded has no Delete',
+        (tester) async {
+      await pumpTransfers(tester, ['user-1', 'partner', '']);
+
+      expect(find.byType(TransactionListTile), findsNWidgets(3));
+      expect(deletable('user-1'), findsOneWidget);
+      expect(deletable(''), findsOneWidget);
+      expect(deletable('partner'), findsNothing);
+    });
+
+    for (final refused in [false, true]) {
+      testWidgets(
+          'a ${refused ? 'refused' : 'stored'} delete is '
+          '${refused ? 'never' : 'only then'} shown as deleted',
+          (tester) async {
+        final answer = Completer<void>();
+        await pumpTransfers(tester, ['user-1'],
+            deleteTransfer: () => answer.future);
+        final row = deletable('user-1');
+        await tester.drag(row, const Offset(-300, 0));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.delete));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('DELETE').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Transaction deleted'), findsNothing);
+
+        refused
+            ? answer.completeError(StateError('refused'))
+            : answer.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Transaction deleted'),
+            refused ? findsNothing : findsOneWidget);
+        await tester.pump(const Duration(seconds: 8));
+        await tester.pumpAndSettle();
+      });
+    }
   });
 
   group('wallet menu', () {

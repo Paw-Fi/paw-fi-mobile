@@ -11,6 +11,7 @@ import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/widgets/custom_text_field.dart';
+import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_refusal.dart';
 import 'package:moneko/core/utils/money_parser.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
@@ -47,6 +48,22 @@ bool isWalletTransferExpenseEntry(ExpenseEntry expense) =>
 /// A transfer's fee expense: it is edited through its transfer.
 bool isWalletTransferFeeExpenseEntry(ExpenseEntry expense) =>
     expense.transferFeeTransferId != null;
+
+/// A transfer row, or its fee, that another Space member recorded: the server
+/// lets only the recorder change or delete a transfer. An unknown recorder
+/// is left to the server.
+bool isAnotherMembersWalletTransfer(
+  ExpenseEntry expense,
+  String? currentUserId,
+) {
+  final recorder = expense.userId?.trim() ?? '';
+  return (isWalletTransferExpenseEntry(expense) ||
+          isWalletTransferFeeExpenseEntry(expense)) &&
+      recorder.isNotEmpty &&
+      currentUserId != null &&
+      currentUserId.isNotEmpty &&
+      recorder != currentUserId;
+}
 
 class _AnimatedAmountText extends StatelessWidget {
   final double value;
@@ -118,6 +135,7 @@ Future<WalletTransferResult?> showWalletTransferSheet(
   WalletTransfer? initialTransfer,
   WalletTransferSubmit? onSubmit,
   WalletTransferDelete? onDelete,
+  bool readOnly = false,
 }) {
   if (wallets.length < 2) {
     return Future.value(null);
@@ -138,11 +156,13 @@ Future<WalletTransferResult?> showWalletTransferSheet(
       initialTransfer: initialTransfer,
       onSubmit: onSubmit,
       onDelete: onDelete,
+      readOnly: readOnly,
     ),
   );
 }
 
-/// Opens the normal transfer editor for a synthetic transfer feed row.
+/// Opens the normal transfer editor for a synthetic transfer feed row, without
+/// its actions when another member recorded the transfer.
 ///
 /// The transfer is resolved before the editor opens, so a tap never detours
 /// through a read-only details sheet. The callback is invoked only after the
@@ -196,6 +216,13 @@ Future<bool> showWalletTransferEditorForExpense(
     context,
     wallets: availableWallets,
     initialTransfer: transfer,
+    readOnly: isAnotherMembersWalletTransfer(
+      transferExpense,
+      ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(currentUserIdProvider),
+    ),
     onSubmit: (result) async {
       final updatedTransfer = WalletTransfer(
         id: transfer.id,
@@ -265,8 +292,10 @@ class _WalletTransferSheet extends HookConsumerWidget {
     this.initialTransfer,
     this.onSubmit,
     this.onDelete,
+    this.readOnly = false,
   });
 
+  final bool readOnly;
   final List<WalletEntity> wallets;
   final String? defaultFromWalletId;
   final WalletTransfer? initialTransfer;
@@ -674,7 +703,7 @@ class _WalletTransferSheet extends HookConsumerWidget {
       }
     }
 
-    final isBusy = isSaving.value;
+    final isBusy = isSaving.value || readOnly;
     final hairlineColor = _hairlineColor(colorScheme);
 
     return PopScope(
@@ -712,15 +741,17 @@ class _WalletTransferSheet extends HookConsumerWidget {
                       tooltip: MaterialLocalizations.of(
                         context,
                       ).closeButtonTooltip,
-                      onPressed: isBusy ? null : requestClose,
+                      onPressed: isSaving.value ? null : requestClose,
                     ),
-                    confirmButton: _SaveIconButton(
-                      isSaving: isBusy,
-                      tooltip: isEditing
-                          ? context.l10n.saveChanges
-                          : context.l10n.transfer,
-                      onPressed: isBusy ? null : handleSave,
-                    ),
+                    confirmButton: readOnly
+                        ? null
+                        : _SaveIconButton(
+                            isSaving: isBusy,
+                            tooltip: isEditing
+                                ? context.l10n.saveChanges
+                                : context.l10n.transfer,
+                            onPressed: isBusy ? null : handleSave,
+                          ),
                   ),
                   Flexible(
                     child: SingleChildScrollView(
@@ -816,51 +847,53 @@ class _WalletTransferSheet extends HookConsumerWidget {
                                   placeholder:
                                       context.l10n.addNoteAboutTransfer,
                                   maxLines: 2,
+                                  readOnly: readOnly,
                                 ),
                               ],
                             ),
                           ),
 
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              _sheetGutter,
-                              28,
-                              _sheetGutter,
-                              0,
-                            ),
-                            child: Column(
-                              children: [
-                                // Save Button
-                                PrimaryAdaptiveButton(
-                                  onPressed: isBusy ? null : handleSave,
-                                  child: isBusy
-                                      ? SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            valueColor:
-                                                AlwaysStoppedAnimation<Color>(
-                                                  colorScheme.onPrimary,
-                                                ),
+                          if (!readOnly)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                _sheetGutter,
+                                28,
+                                _sheetGutter,
+                                0,
+                              ),
+                              child: Column(
+                                children: [
+                                  // Save Button
+                                  PrimaryAdaptiveButton(
+                                    onPressed: isBusy ? null : handleSave,
+                                    child: isBusy
+                                        ? SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              valueColor:
+                                                  AlwaysStoppedAnimation<Color>(
+                                                    colorScheme.onPrimary,
+                                                  ),
+                                            ),
+                                          )
+                                        : Text(
+                                            isEditing
+                                                ? context.l10n.saveChanges
+                                                : context.l10n.transfer,
                                           ),
-                                        )
-                                      : Text(
-                                          isEditing
-                                              ? context.l10n.saveChanges
-                                              : context.l10n.transfer,
-                                        ),
-                                ),
-                                if (isEditing && onDelete != null) ...[
-                                  const SizedBox(height: 12),
-                                  DestructiveAdaptiveButton(
-                                    onPressed: isBusy ? null : handleDelete,
-                                    child: Text(context.l10n.delete),
                                   ),
+                                  if (isEditing && onDelete != null) ...[
+                                    const SizedBox(height: 12),
+                                    DestructiveAdaptiveButton(
+                                      onPressed: isBusy ? null : handleDelete,
+                                      child: Text(context.l10n.delete),
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),

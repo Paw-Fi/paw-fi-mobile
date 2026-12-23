@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -12,6 +13,7 @@ import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
+import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_sheet.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_display_datetime.dart';
 import 'package:moneko/features/home/presentation/widgets/pending_ai_input_rows.dart';
@@ -578,6 +580,8 @@ class _RecentTransactionsCardState
     final e = row.entry;
     final colorScheme = widget.colorScheme;
     final isIncome = (e.type ?? 'expense').toLowerCase() == 'income';
+    final isTransfer =
+        isWalletTransferExpenseEntry(e) || isWalletTransferFeeExpenseEntry(e);
     final displayDateTime = composeTransactionDisplayDateTime(
       transactionDate: e.date,
       createdAt: e.createdAt,
@@ -588,7 +592,13 @@ class _RecentTransactionsCardState
       width: double.infinity,
       child: Slidable(
         key: ValueKey('slidable_${row.key}'),
-        enabled: !row.isRemoving,
+        enabled:
+            !row.isRemoving &&
+            !(isTransfer &&
+                isAnotherMembersWalletTransfer(
+                  e,
+                  ref.watch(currentUserIdProvider),
+                )),
         endActionPane: ActionPane(
           motion: const ScrollMotion(),
           extentRatio: 0.22,
