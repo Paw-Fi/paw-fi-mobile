@@ -52,6 +52,31 @@ extension AccountDeletionL10n on AppLocalizations {
       "We couldn't confirm whether your account was deleted, so nothing was removed from this device. Check your connection and try again.";
 }
 
+/// English fallback until the destructive-action warnings are exported.
+extension DestructiveWarningL10n on AppLocalizations {
+  String deleteSpaceDescription(String space) =>
+      "Delete $space? This deletes the Space for every member: its "
+      "wallets, Pockets, transfers, splits and settlement history. Each "
+      "member's own transactions move to their Personal space. This can't "
+      "be undone.";
+  String get deleteWalletWarning =>
+      "This permanently deletes the wallet with all its transactions and "
+      "transfers, and disconnects its linked bank account. Its transfers "
+      "also disappear from your other wallets, which changes their "
+      "balances. Want to keep them? Use Archive instead. This can't be "
+      "undone.";
+  String get resetDataWarning =>
+      "This will permanently remove all your transactions, including the "
+      "ones you recorded in Spaces, your Personal budgets and wallets, "
+      "your insights history, and the Pocket plans you created in Spaces. "
+      "Type RESET to continue.";
+  String get deleteAccountWarning =>
+      "This will permanently delete your account and all your data, "
+      "including the entries you recorded in Spaces. If you own a shared "
+      "Space, its longest-standing member becomes the owner. This action "
+      "cannot be undone. Type DELETE to confirm.";
+}
+
 /// English fallback until the consent translation catalog is exported.
 extension AiProcessingConsentL10nX on AppLocalizations {
   String get aiConsentPrivacySettings => 'Privacy Settings';

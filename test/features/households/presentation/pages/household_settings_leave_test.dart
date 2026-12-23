@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
@@ -208,6 +209,19 @@ Future<void> _drainToasts(WidgetTester tester) async {
 Finder _confirmButton() => find.text(_english.leave);
 
 void main() {
+  testWidgets('Delete Space names the Space and says what every member loses', (
+    tester,
+  ) async {
+    await _Harness(
+      _Repository([_member(_meId, HouseholdRole.owner)]),
+      ownerId: _meId,
+    ).mount(tester);
+    await tester.tap(find.text(_english.deleteHousehold));
+    await tester.pumpAndSettle();
+
+    expect(find.text(_english.deleteSpaceDescription('Casa')), findsOneWidget);
+  });
+
   group('Leave Space', () {
     for (final role in [HouseholdRole.member, HouseholdRole.admin]) {
       testWidgets(

@@ -860,7 +860,7 @@ class WalletDetailsPage extends HookConsumerWidget {
       final confirm = await MonekoAlertDialog.show(
         context: context,
         title: context.l10n.deleteWalletTitle,
-        description: context.l10n.deleteWalletDescription,
+        description: context.l10n.deleteWalletWarning,
         confirmLabel: context.l10n.delete,
         cancelLabel: context.l10n.cancel,
         isDestructive: true,

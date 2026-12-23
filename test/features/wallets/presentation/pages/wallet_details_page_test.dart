@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/auth/domain/app_user.dart';
@@ -678,6 +679,16 @@ void main() {
       await tester.tap(find.byType(MonekoOverflowMenuButton<String>));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('Delete warns that transfers leave the other wallets',
+        (tester) async {
+      await openMenu(tester, walletWith(isDefault: false));
+      await tester.tap(find.text('DELETE'));
+      await tester.pumpAndSettle();
+
+      final l10n = tester.element(find.byType(WalletDetailsPage)).l10n;
+      expect(find.text(l10n.deleteWalletWarning), findsOneWidget);
+    });
 
     testWidgets('the default wallet offers Archive and Delete', (tester) async {
       await openMenu(tester, walletWith(isDefault: true));

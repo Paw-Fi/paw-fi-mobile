@@ -899,8 +899,7 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
     final confirmed = await MonekoAlertDialog.show(
       context: context,
       title: context.l10n.delete,
-      description: context
-          .l10n.confirmDeleteBudget, // Should ideally be confirmDeleteHousehold
+      description: context.l10n.deleteSpaceDescription(household.name),
       confirmLabel: context.l10n.delete,
       cancelLabel: context.l10n.cancel,
       isDestructive: true,

@@ -43,7 +43,7 @@ class FinancialResetTile extends HookConsumerWidget {
         final answer = await MonekoAlertDialog.show(
             context: context,
             title: l10n.resetDataCannotBeUndone,
-            description: l10n.resetDataConfirmationMessage,
+            description: l10n.resetDataWarning,
             confirmLabel: l10n.resetData,
             cancelLabel: l10n.cancel,
             isDestructive: true,

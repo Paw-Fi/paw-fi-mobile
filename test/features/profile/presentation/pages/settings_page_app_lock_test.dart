@@ -393,7 +393,7 @@ void main() {
       await tester.pumpAndSettle();
       final context = tester.element(find.byType(SettingsPage));
       final l10n = context.l10n;
-      expect(l10n.settingsDeleteAccountDescription, contains('DELETE'));
+      expect(l10n.deleteAccountWarning, contains('DELETE'));
       final tile = find.text(l10n.settingsDeleteAccountButton);
       await tester.scrollUntilVisible(
         tile,
@@ -404,6 +404,7 @@ void main() {
       await tester.tap(tile);
       await tester.pumpAndSettle();
       expect(find.text(l10n.settingsDeleteAccountTitle), findsOneWidget);
+      expect(find.text(l10n.deleteAccountWarning), findsOneWidget);
       // The field hint must show the word the copy names, not a translation.
       expect(find.text('DELETE'), findsOneWidget);
 

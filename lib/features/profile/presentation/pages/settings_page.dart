@@ -588,7 +588,7 @@ class SettingsPage extends HookConsumerWidget {
       final confirmation = await MonekoAlertDialog.show(
         context: context,
         title: l10n.settingsDeleteAccountTitle,
-        description: l10n.settingsDeleteAccountDescription,
+        description: l10n.deleteAccountWarning,
         confirmLabel: l10n.settingsDeleteAccountButton,
         cancelLabel: l10n.cancel,
         isDestructive: true,
