@@ -66,7 +66,12 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
 
     _ensureBudgetCompanionRecurringLoaded(ref);
     final start = request?.query.startDate;
-    final end = request?.query.endDate;
+    final periodEnd = request?.query.endDate;
+    final today = ref.watch(homeTodayProvider);
+    // The list holds the entries the total counts.
+    final end = periodEnd != null && periodEnd.isAfter(today)
+        ? today
+        : periodEnd;
     final month = request?.pocketsScope.periodMonth;
     return DashboardBudgetHeader(
       key: ValueKey((request?.query, request?.pocketsScope)),

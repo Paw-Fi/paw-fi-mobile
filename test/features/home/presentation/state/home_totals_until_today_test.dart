@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/app/router.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
@@ -20,6 +22,7 @@ import 'package:moneko/features/home/presentation/state/home_period_selection.da
 import 'package:moneko/features/home/presentation/state/home_period_selection_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_config.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/widgets/where_the_money_went_widget.dart';
+import 'package:moneko/features/home/presentation/widgets/dashboard_budget_header.dart';
 import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets.dart';
 import 'package:moneko/features/home/presentation/widgets/home_period_selector.dart';
 import 'package:moneko/features/home/presentation/widgets/spending_breakdown_chart.dart';
@@ -123,6 +126,9 @@ ProviderContainer _container({
       ),
       includeUpcomingRecurringInPocketsProvider.overrideWith((ref) => false),
       selectedHomeCurrencyCodeProvider.overrideWithValue('EUR'),
+      recurringTransactionsProvider.overrideWith(
+        (ref, id) => _Recurring(ref, id),
+      ),
       dashboardCalendarTransactionsProvider.overrideWith(
         (ref, q) => (feed ?? () async => _rows)(),
       ),
@@ -284,6 +290,49 @@ void main() {
       ).isUnknown,
       isTrue,
     );
+  });
+
+  testWidgets("the header's Spent opens the entries it counts", (tester) async {
+    Object? extra;
+    final container = _container(clock: () => DateTime(2026, 4, 20, 12));
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: LazyDashboardBudgetHeader()),
+        ),
+        GoRoute(
+          path: '/entries',
+          name: dashboardTransactionsRouteName,
+          builder: (_, state) {
+            extra = state.extra;
+            return const SizedBox();
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          theme: AppTheme.lightTheme(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester
+        .widget<DashboardBudgetHeader>(find.byType(DashboardBudgetHeader))
+        .onSpentTap!();
+    await tester.pumpAndSettle();
+    expect(extra, {
+      'start': DateTime(2026, 4, 17).toIso8601String(),
+      'end': DateTime(2026, 4, 20).toIso8601String(),
+      'householdId': null,
+    });
   });
 
   for (final shared in [false, true]) {
