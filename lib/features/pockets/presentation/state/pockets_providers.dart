@@ -3779,8 +3779,23 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             row.status == localMutationStatusNeedsReview,
       );
       if (!latest) throw StateError('The saved Pocket plan was replaced.');
-      if (acknowledged != null &&
-          native.state.serverRevision == acknowledged.revision) {
+      final previous = native.state;
+      // Another member deleted these meanwhile; the server refuses a plan
+      // that names one. A Pocket created here has no server ID yet.
+      final currentIds = {for (final pocket in previous.saved) pocket.id};
+      payload['pockets'] = (payload['pockets'] as List)
+          .where(
+            (raw) =>
+                currentIds.contains(raw['id']) ||
+                syncRecordIdChecksum('${raw['id']}') == null,
+          )
+          .toList();
+      final hasNothingLeft =
+          payload['carryOverridesOnly'] == true &&
+          (payload['pockets'] as List).isEmpty;
+      if (hasNothingLeft ||
+          acknowledged != null &&
+              previous.serverRevision == acknowledged.revision) {
         final retired = await database.discardMutationReviewIfPayloadMatches(
           clientMutationId: review.clientMutationId,
           expectedPayloadJson: review.payloadJson,
@@ -3792,7 +3807,6 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         ref.read(pocketsRefreshSignalProvider.notifier).state++;
         return;
       }
-      final previous = native.state;
       final draft = buildPocketReviewDraft(
         current: previous,
         rawPockets: payload['pockets'] as List,

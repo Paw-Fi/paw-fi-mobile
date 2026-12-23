@@ -18,6 +18,7 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -32,6 +33,8 @@ class _QuietAnalytics extends AnalyticsNotifier {
   @override
   void refresh(String userId) {}
 }
+
+const _funId = '00000000-0000-4000-8000-0000000000f1';
 
 /// The month plan the server holds. Every read and write of the production
 /// notifier goes through it.
@@ -51,6 +54,14 @@ class _Server {
   /// The month is over: `save_pockets_month_v1` changes no carry-over in it.
   var monthEnded = false;
   var refusesEverything = false;
+
+  /// The whole write is refused when it names a Pocket the budget has not.
+  bool namesDeletedPocket(Map<String, dynamic> params) =>
+      params['p_expected_revision'] == revision &&
+      ((params['p_snapshot'] as Map)['pockets'] as List).cast<Map>().any(
+        (pocket) =>
+            pocket['id'] == _funId && !amounts.containsKey(pocket['id']),
+      );
 
   /// The whole write is refused when it changes a carry-over that it may not.
   bool refusesCarry(Map<String, dynamic> params) {
@@ -100,7 +111,11 @@ class _Server {
       'budgetId': 'budget',
       'revision': revision,
       if (carryOnly) 'carryOverridesOnly': true,
-      'canonicalPocketIds': <String, String>{},
+      'canonicalPocketIds': {
+        for (final pocket in (snapshot['pockets'] as List).cast<Map>())
+          if ('${pocket['id']}'.startsWith('optimistic-'))
+            pocket['id']: '00000000-0000-4000-8000-0000000000f2',
+      },
     };
   }
 
@@ -181,6 +196,18 @@ void main() {
         final params = isSave
             ? jsonDecode(request.body) as Map<String, dynamic>
             : const <String, dynamic>{};
+        if (isSave && server.namesDeletedPocket(params)) {
+          server.writes.add(params);
+          return http.Response(
+            jsonEncode({
+              'code': '42501',
+              'message': 'Pocket does not belong to this budget scope',
+            }),
+            403,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }
         if (isSave && server.refusesCarry(params)) {
           server.writes.add(params);
           return http.Response(
@@ -292,6 +319,55 @@ void main() {
     expect(server.foodCarryOverride, 10000);
     expect(server.totalBudgetCents, 90000);
     expect(carry('food'), 10000);
+  });
+
+  test('applying a held plan leaves out a Pocket deleted meanwhile', () async {
+    server.amounts[_funId] = 5000;
+    await notifier().load(bypassCache: true, force: true);
+    const localId = 'optimistic-pocket-1';
+    notifier().applyOptimisticPockets(
+      pockets: [
+        for (final pocket in state().saved)
+          pocket.id == 'food'
+              ? pocket.copyWith(budgetAmountCents: 46000)
+              : pocket,
+        PocketEnvelope(
+          id: localId,
+          name: 'Travel',
+          budgetAmountCents: 1000,
+          spent: 0,
+          currency: 'EUR',
+          budgetId: 'budget',
+          lastUpdated: DateTime(2026),
+        ),
+      ],
+      budgetId: 'budget',
+      envelopeCategories: {
+        _funId: ['cinema'],
+        localId: ['flights'],
+      },
+    );
+    await notifier().queueCurrentPocketsSnapshotForSync();
+    // The partner deletes Fun before this plan is sent.
+    server
+      ..amounts.remove(_funId)
+      ..revision += 1;
+    await container.read(mobileOutboxDrainerProvider).drain();
+    final held = (await database.getOutboxMutations()).single;
+    expect(held.status, localMutationStatusNeedsReview);
+    server.writes.clear();
+
+    await notifier().resolvePocketReview(held, reapply: true);
+
+    final sent = ((server.writes.single['p_snapshot'] as Map)['pockets'] as List)
+        .cast<Map>();
+    expect(sent.map((pocket) => pocket['id']), ['food', 'coffee', localId]);
+    expect(sent.last['categories'], ['flights']);
+    expect(server.amounts, containsPair('food', 46000));
+    expect(
+      (await database.getOutboxMutations()).single.status,
+      localMutationStatusSynced,
+    );
   });
 
   /// A 100 carry-over for food saved without a connection.
