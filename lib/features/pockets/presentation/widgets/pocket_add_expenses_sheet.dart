@@ -7,6 +7,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/pockets/domain/pocket_detail_membership.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_v2_loader.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
@@ -264,7 +265,7 @@ class _CandidateRow extends StatelessWidget {
                 date: expense.date,
                 amount: expense.amount,
                 currency: expense.currency ?? pocketCurrency,
-                isIncome: false,
+                isIncome: isPocketMoneyBack(expense),
                 showCurrencyFlag: showCurrencyFlag,
                 merchantId: expense.merchantId,
                 merchantDomain: expense.merchantDomain,

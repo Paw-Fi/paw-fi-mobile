@@ -197,7 +197,6 @@ class PocketMemberTransactionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = context.l10n;
-    final isIncome = (expense.type ?? 'expense').toLowerCase() == 'income';
     final note = PocketContributionNote.appliesTo(member, pocketCurrency)
         ? PocketContributionNote(
             member: member!,
@@ -224,7 +223,7 @@ class PocketMemberTransactionRow extends StatelessWidget {
                 date: expense.date,
                 amount: expense.amount,
                 currency: expense.currency ?? pocketCurrency,
-                isIncome: isIncome,
+                isIncome: isPocketMoneyBack(expense),
                 showRecurringChip: shouldShowRecurringChipForExpense(expense),
                 showPendingChip:
                     expense.isProviderPending ||
@@ -439,7 +438,7 @@ class _RemovedRowTile extends StatelessWidget {
                   date: expense.date,
                   amount: expense.amount,
                   currency: expense.currency ?? pocketCurrency,
-                  isIncome: false,
+                  isIncome: isPocketMoneyBack(expense),
                   showPendingChip: row.isPendingDecision,
                   showCurrencyFlag: showCurrencyFlag,
                   merchantId: expense.merchantId,

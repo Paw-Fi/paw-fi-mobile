@@ -173,6 +173,63 @@ void main() {
       expect(result.membersById['refund']!.contributionCents, -1000);
     });
 
+    group('a bank refund (stored as income, lowers spending)', () {
+      // As the backend sends them: positive cents, the counting fields decide.
+      final rows = [
+        expense('shoes', cents: 10000),
+        expense('refund', cents: 4000, type: 'income', multiplier: -1),
+        expense('salary', cents: 90000, type: 'income', multiplier: 0),
+        expense('card-payment', cents: 5000, multiplier: 0),
+        expense('transfer-in', cents: 7000, type: 'income', multiplier: 0),
+      ];
+
+      PocketDetailsV2Rows resolved({PocketPeriodMembers? server}) =>
+          pocketDetailsV2RowsFor(
+            resolvePocketDetailMembership(
+              rows: rows,
+              pocketId: pocketId,
+              pocketCurrency: 'USD',
+              tracksAllCurrencies: false,
+              categories: const ['groceries'],
+              assignments: PocketAssignmentIndex.empty,
+              server: server,
+            ),
+            pocketCurrency: 'USD',
+          );
+
+      double total(PocketDetailsV2Rows rows) => rows.aggregateTransactions.fold(
+        0,
+        (sum, row) => sum + row.spendingEffect,
+      );
+
+      test('is listed, and the list adds up to the server total', () {
+        final result = resolved(
+          server: PocketPeriodMembers.fromJson({
+            'spent_cents': 6000,
+            'members': [
+              member('shoes', amount: 10000),
+              member('refund', amount: -4000),
+            ],
+          }),
+        );
+        expect(
+          result.transactions.map((row) => row.id),
+          unorderedEquals(['shoes', 'refund']),
+        );
+        expect(total(result), 60);
+      });
+
+      test('is listed offline too; salary, transfers and card payments are '
+          'not', () {
+        final result = resolved();
+        expect(
+          result.transactions.map((row) => row.id),
+          unorderedEquals(['shoes', 'refund']),
+        );
+        expect(total(result), 60);
+      });
+    });
+
     test('base Pockets ignore other currencies', () {
       final result = resolvePocketDetailMembership(
         rows: [
@@ -360,6 +417,31 @@ void main() {
         );
       },
     );
+
+    test('offers a bank refund, which other income is not', () {
+      final candidates = selectPocketCandidateExpenses(
+        rows: [
+          expense(
+            stored('refund'),
+            category: 'travel',
+            type: 'income',
+            multiplier: -1,
+          ),
+          expense(
+            stored('salary'),
+            category: 'travel',
+            type: 'income',
+            multiplier: 0,
+          ),
+        ],
+        pocketId: pocketId,
+        pocketCurrency: 'USD',
+        tracksAllCurrencies: false,
+        categories: const ['groceries'],
+        assignments: PocketAssignmentIndex.empty,
+      );
+      expect(candidates.map((row) => row.id), [stored('refund')]);
+    });
 
     test('all-currency Pockets offer every currency', () {
       final candidates = selectPocketCandidateExpenses(

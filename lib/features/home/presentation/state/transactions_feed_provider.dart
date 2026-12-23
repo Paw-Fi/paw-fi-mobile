@@ -1655,11 +1655,14 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
       return false;
     }
 
-    final type = (entry.type ?? 'expense').trim().toLowerCase();
-    final queryType = _query.normalizedType;
-    if (queryType != 'all' && type != queryType) {
-      return false;
-    }
+    // The server's type filter: a bank refund is stored as income but lowers
+    // spending, so it belongs to expenses.
+    final matchesType = switch (_query.normalizedType) {
+      'expense' => entry.effectiveSpendingMultiplier != 0,
+      'income' => entry.countsTowardIncome,
+      _ => true,
+    };
+    if (!matchesType) return false;
 
     final search = _query.normalizedSearchQuery?.toLowerCase();
     if (search != null) {

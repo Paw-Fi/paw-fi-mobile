@@ -239,6 +239,49 @@ void main() {
     );
   });
 
+  test('an edited row stays in the list its counting fields put it in', () {
+    // As the backend sends them: positive cents, the counting fields decide.
+    ExpenseEntry row(
+      String id, {
+      required String type,
+      required int multiplier,
+      bool countsTowardIncome = false,
+    }) =>
+        ExpenseEntry(
+          id: id,
+          userId: 'user-1',
+          date: DateTime(2026, 7, 28),
+          createdAt: DateTime.utc(2026, 7, 28, 12),
+          amountCents: 4000,
+          currency: 'USD',
+          category: 'shopping',
+          type: type,
+          analyticsSpendingMultiplier: multiplier,
+          analyticsCountsTowardIncome: countsTowardIncome,
+        );
+    final rows = [
+      row('purchase', type: 'expense', multiplier: 1),
+      row('refund', type: 'income', multiplier: -1),
+      row('salary', type: 'income', multiplier: 0, countsTowardIncome: true),
+      row('card-payment', type: 'expense', multiplier: 0),
+      row('transfer-in', type: 'income', multiplier: 0),
+    ];
+
+    List<String> listed(String type) {
+      final notifier = TransactionsFeedNotifier(
+        service: _FakeTransactionsFeedService(const []),
+        query: buildQuery().copyWith(selectedType: type),
+      );
+      addTearDown(notifier.dispose);
+      notifier.applyOptimisticEntries(rows);
+      return [for (final item in notifier.state.items) item.id];
+    }
+
+    expect(listed('expense'), unorderedEquals(['purchase', 'refund']));
+    expect(listed('income'), ['salary']);
+    expect(listed('all'), hasLength(rows.length));
+  });
+
   test('loadMore appends next page and preserves summary', () async {
     final service = _FakeTransactionsFeedService([
       TransactionsFeedPageResult(

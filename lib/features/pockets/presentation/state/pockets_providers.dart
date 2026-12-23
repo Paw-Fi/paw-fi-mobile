@@ -2343,7 +2343,7 @@ Future<List<ExpenseEntry>> loadPocketDecisionExpenses(
     final expenseHouseholdId = expense.householdId?.trim();
     final isOtherRow = expense.id != expenseId && seen.contains(expense.id);
     if (isOtherRow ||
-        (expense.type ?? 'expense').toLowerCase() != 'expense' ||
+        expense.effectiveSpendingMultiplier == 0 ||
         (expenseHouseholdId?.isEmpty ?? true ? null : expenseHouseholdId) !=
             householdId ||
         expense.date.isBefore(monthStart) ||

@@ -230,12 +230,18 @@ class PocketDetailMembership {
 int _signedCents(ExpenseEntry expense) =>
     expense.amountCents.abs() * expense.effectiveSpendingMultiplier;
 
+/// Rows the Pocket total counts. A bank refund is stored as income but lowers
+/// spending, so the counting fields decide, not the type.
 bool _isEligibleActualRow(ExpenseEntry expense) =>
     expense.id.isNotEmpty &&
     !expense.isRecurring &&
-    (expense.type ?? 'expense').toLowerCase() != 'income' &&
     expense.effectiveSpendingMultiplier != 0 &&
     extractRecurringTransactionIdFromProjectedExpenseId(expense.id) == null;
+
+/// Money back lowers the Pocket's spending; its row shows a plus, as in the
+/// transaction lists.
+bool isPocketMoneyBack(ExpenseEntry expense) =>
+    expense.effectiveSpendingMultiplier < 0;
 
 Set<String> _normalizedCategories(Iterable<String> categories) => {
   for (final category in categories)

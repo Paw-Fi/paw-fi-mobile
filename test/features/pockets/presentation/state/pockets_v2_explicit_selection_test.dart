@@ -342,6 +342,26 @@ void main() {
         expect(rows.map((row) => row.id), ['usd']);
       },
     );
+
+    test('reads a bank refund, which lowers the spending', () async {
+      await database.upsertTransactions([
+        expense(
+          'refund',
+          4000,
+          type: 'income',
+        ).copyWith(analyticsSpendingMultiplier: -1),
+      ]);
+      final rows = await loadPocketDecisionExpenses(
+        database,
+        pendingAssignments: [include('refund')],
+        knownExpenseIds: const {},
+        householdId: null,
+        monthStart: month,
+        monthEnd: nextMonth,
+      );
+      expect(rows.single.id, 'refund');
+      expect(rows.single.spendingEffect, -40);
+    });
   });
 
   group('exclusive membership (explicit-only policies)', () {
