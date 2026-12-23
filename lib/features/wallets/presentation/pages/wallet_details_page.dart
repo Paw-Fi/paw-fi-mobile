@@ -49,6 +49,7 @@ import 'package:moneko/shared/widgets/grouped_transactions_list.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/features/wallets/presentation/utils/bank_refresh_refusal.dart';
 import 'package:moneko/features/wallets/presentation/wallet_delete_l10n.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_refusal.dart';
 import 'package:moneko/shared/widgets/moneko_overflow_menu_button.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 
@@ -728,7 +729,10 @@ class WalletDetailsPage extends HookConsumerWidget {
               .replaceEntries(removedIds: ids, entries: const []);
         } catch (error) {
           if (context.mounted) {
-            AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+            AppToast.error(
+              context,
+              walletTransferErrorMessage(context.l10n, error),
+            );
           }
         }
         return;
@@ -953,7 +957,7 @@ class WalletDetailsPage extends HookConsumerWidget {
           } else if (result != null) {
             AppToast.error(
               context,
-              ErrorHandler.getUserFriendlyMessage(result),
+              walletTransferErrorMessage(context.l10n, result),
             );
           }
         }),

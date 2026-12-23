@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
+import 'package:moneko/features/app_lock/data/app_lock_config.dart';
 import 'package:moneko/features/app_lock/data/app_lock_repository.dart';
 import 'package:moneko/features/app_lock/domain/app_lock_passcode_hasher.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
@@ -23,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 
 class _TestAuth extends Auth {
   @override
@@ -57,7 +59,7 @@ class _TestBiometricService implements AppLockBiometricService {
 }
 
 class _TestAppLockController extends AppLockController {
-  _TestAppLockController()
+  _TestAppLockController({bool configured = false})
     : super(
         userId: 'user_1',
         repository: AppLockRepository(store: _TestAppLockStore()),
@@ -65,7 +67,21 @@ class _TestAppLockController extends AppLockController {
         biometricService: const _TestBiometricService(),
         isEnabledFlagSet: false,
         setEnabledFlag: (_) async {},
+      ) {
+    if (configured) {
+      state = const AppLockState(
+        status: AppLockStatus.unlocked,
+        config: AppLockConfig(
+          userId: 'user_1',
+          passcodeHashBase64: 'hash',
+          saltBase64: 'salt',
+          hashVersion: 1,
+          biometricEnabled: false,
+          lockTimeout: AppLockTimeout.immediately,
+        ),
       );
+    }
+  }
 }
 
 class _FakeSubscriptionManagementNotifier
@@ -77,6 +93,17 @@ class _FakeSubscriptionManagementNotifier
   @override
   Future<SubscriptionDetails?> build() async => details;
 }
+
+final _freeSubscription = SubscriptionDetails(
+  subscription: Subscription(
+    id: 'sub_free',
+    userId: 'user_1',
+    plan: 'free',
+    status: 'active',
+    createdAt: DateTime.now(),
+  ),
+  invoices: const [],
+);
 
 final _activePlusSubscription = SubscriptionDetails(
   subscription: Subscription(
@@ -98,6 +125,8 @@ ProviderScope _settingsPageTestScope(
   SubscriptionDetails? subscriptionDetails,
   NotificationRepairController? notificationRepairController,
   MonekoDatabase? database,
+  bool appLockConfigured = false,
+  Locale? locale,
 }) {
   return ProviderScope(
     overrides: [
@@ -109,7 +138,9 @@ ProviderScope _settingsPageTestScope(
         ),
       authProvider.overrideWith(_TestAuth.new),
       sharedPreferencesProvider.overrideWithValue(preferences),
-      appLockControllerProvider.overrideWith((ref) => _TestAppLockController()),
+      appLockControllerProvider.overrideWith(
+        (ref) => _TestAppLockController(configured: appLockConfigured),
+      ),
       appLockBiometricServiceProvider.overrideWithValue(
         const _TestBiometricService(),
       ),
@@ -119,7 +150,16 @@ ProviderScope _settingsPageTestScope(
         ),
       ),
     ],
-    child: const MaterialApp(home: SettingsPage()),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: locale == null
+          ? null
+          : AppLocalizations.localizationsDelegates,
+      supportedLocales: locale == null
+          ? const [Locale('en', 'US')]
+          : AppLocalizations.supportedLocales,
+      home: const SettingsPage(),
+    ),
   );
 }
 
@@ -307,6 +347,101 @@ void main() {
       // For now, we just verify the navigation behavior
       expect(find.byType(AppLockSetupPage), findsOneWidget);
     });
+  });
+
+  testWidgets(
+    'Delete Account accepts the literal DELETE the German copy asks for',
+    (tester) async {
+      await tester.pumpWidget(
+        _settingsPageTestScope(preferences, locale: const Locale('de')),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(SettingsPage));
+      final l10n = context.l10n;
+      expect(l10n.settingsDeleteAccountDescription, contains('DELETE'));
+      final tile = find.text(l10n.settingsDeleteAccountButton);
+      await tester.scrollUntilVisible(
+        tile,
+        500,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.settingsDeleteAccountTitle), findsOneWidget);
+      // The field hint must show the word the copy names, not a translation.
+      expect(find.text('DELETE'), findsOneWidget);
+
+      await tester.enterText(find.byType(EditableText).last, 'DELETE');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.settingsDeleteAccountButton).last);
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.text(l10n.settingsDeleteAccountConfirmValidation),
+        findsNothing,
+      );
+      // Deletion proceeds to the RPC; the test has no Supabase client, so it
+      // reports the delete failure rather than the confirmation refusal.
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l10n.failedToDelete), findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets('a free user can turn off an existing App Lock', (tester) async {
+    await tester.pumpWidget(
+      _settingsPageTestScope(
+        preferences,
+        subscriptionDetails: _freeSubscription,
+        appLockConfigured: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('App Lock'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    final appLockSwitch = find.byType(AdaptiveSwitch).first;
+    final switchWidget = tester.widget<AdaptiveSwitch>(appLockSwitch);
+    expect(switchWidget.value, isTrue);
+    expect(switchWidget.onChanged, isNotNull);
+
+    await tester.tap(appLockSwitch);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final setupPage = tester.widget<AppLockSetupPage>(
+      find.byType(AppLockSetupPage),
+    );
+    expect(setupPage.mode, AppLockSetupMode.disable);
+  });
+
+  testWidgets('a free user still cannot turn App Lock on', (tester) async {
+    await tester.pumpWidget(
+      _settingsPageTestScope(
+        preferences,
+        subscriptionDetails: _freeSubscription,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('App Lock'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    final switchWidget = tester.widget<AdaptiveSwitch>(
+      find.byType(AdaptiveSwitch).first,
+    );
+    expect(switchWidget.value, isFalse);
+    expect(switchWidget.onChanged, isNull);
   });
 
   group('Membership tile', () {

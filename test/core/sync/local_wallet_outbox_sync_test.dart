@@ -82,6 +82,7 @@ void main() {
   final requests = <(String, Map<String, dynamic>)>[];
   var offline = false;
   final rejections = <String, int>{};
+  final rejectionCodes = <String, String>{};
 
   http.Response reply(http.Request request, Object body, [int status = 200]) =>
       http.Response(
@@ -110,7 +111,7 @@ void main() {
         if (rejection != null || _namesLocalWallet(body)) {
           return reply(request, {
             'success': false,
-            'code': 'VALIDATION_ERROR',
+            'code': rejectionCodes[function] ?? 'VALIDATION_ERROR',
             'error': 'Invalid accountId',
           }, rejection ?? 400);
         }
@@ -167,6 +168,7 @@ void main() {
   Future<void> start() async {
     requests.clear();
     rejections.clear();
+    rejectionCodes.clear();
     offline = false;
     clock = DateTime.now().toUtc();
     db = MonekoDatabase.inMemory();
@@ -355,6 +357,121 @@ void main() {
     );
     expect(container.read(appMutationErrorProvider), isNotNull);
   });
+
+  test('a refused queued transfer tells the user why', () async {
+    await start();
+    offline = true;
+    final transfer = await container
+        .read(walletActionsProvider)
+        .createTransfer(
+          fromAccountId: _stored,
+          toAccountId: _to,
+          amountCents: 500,
+          currency: 'USD',
+          date: DateTime(2026, 12, 1),
+          transferWallets: [_wallet(_stored), _wallet(_to)],
+        );
+    expect(await transfer.completion, isNull, reason: 'kept queued');
+
+    offline = false;
+    rejections['create-wallet-transfer'] = 422;
+    rejectionCodes['create-wallet-transfer'] = 'TRANSFER_FEE_SPLIT';
+    await drain(maxAttempts: 1);
+
+    final notice = container.read(appMutationErrorProvider);
+    expect(notice?.feature, transferChangeErrorFeature);
+    expect(notice?.code, 'TRANSFER_FEE_SPLIT');
+  });
+
+  test('a wallet create and its replay send the same clientMutationId, '
+      'so the server stores it once', () async {
+    await start();
+    await container
+        .read(walletActionsProvider)
+        .createAccount(
+          name: 'Home',
+          icon: 'wallet',
+          color: '#6B7280',
+          currency: 'USD',
+        );
+    final direct = await db.getOutboxMutations();
+    expect(
+      requests.single.$2['clientMutationId'],
+      direct.single.clientMutationId,
+    );
+
+    requests.clear();
+    offline = true;
+    await container
+        .read(walletActionsProvider)
+        .createAccount(
+          name: 'Travel',
+          icon: 'wallet',
+          color: '#6B7280',
+          currency: 'USD',
+        );
+    final queued = (await db.getOutboxMutations()).last;
+    offline = false;
+    await drain();
+
+    expect(requests.first.$1, 'save-wallet');
+    expect(requests.first.$2['clientMutationId'], queued.clientMutationId);
+  });
+
+  test('a create an older build queued without an id gets the row id '
+      'before it is replayed', () async {
+    await start();
+    await db.enqueueMutation(
+      clientMutationId: 'mobile:wallet_save-wallet_optimistic-wallet-1',
+      entityType: 'wallet',
+      entityId: '${localWalletIdPrefix}1',
+      operation: 'invoke_function',
+      payload: {
+        'functionName': 'save-wallet',
+        'userId': 'owner',
+        'requestBody': {
+          'name': 'Old',
+          'icon': 'wallet',
+          'color': '#6B7280',
+          'currency': 'USD',
+          'openingBalanceCents': 0,
+        },
+      },
+    );
+
+    await drain();
+
+    expect(requests.single.$1, 'save-wallet');
+    expect(
+      requests.single.$2['clientMutationId'],
+      'mobile:wallet_save-wallet_optimistic-wallet-1',
+    );
+  });
+
+  test(
+    'a wallet create reports success only once the server stored it',
+    () async {
+      await start();
+      final actions = container.read(walletActionsProvider);
+
+      final stored = await actions.createAccount(
+        name: 'Travel',
+        icon: 'wallet',
+        color: '#6B7280',
+        currency: 'USD',
+      );
+      offline = true;
+      final queued = await actions.createAccount(
+        name: 'Trips',
+        icon: 'wallet',
+        color: '#6B7280',
+        currency: 'USD',
+      );
+
+      expect(stored, isTrue);
+      expect(queued, isFalse);
+    },
+  );
 
   test('a change made from a screen still showing the local wallet after it '
       'was stored is sent naming the stored wallet', () async {

@@ -13,6 +13,7 @@ import 'package:moneko/features/home/presentation/state/category_preferences_pro
 import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/recurring/presentation/recurring_space_l10n.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_refusal.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
 const transactionEditErrorFeature = 'transaction_edit';
@@ -122,7 +123,11 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }
+      final transferRefusal = next.feature == transferChangeErrorFeature
+          ? walletTransferRefusalMessage(l10n, next.code)
+          : null;
       final featureMessage = switch (next.feature) {
+        _ when transferRefusal != null => transferRefusal,
         _ when next.code == recurringHasHistoryCode =>
           l10n.recurringHasHistoryCannotDelete,
         _ when next.code == recurringSpaceRoleRequiredCode =>

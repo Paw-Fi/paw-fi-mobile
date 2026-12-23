@@ -68,23 +68,38 @@ class MonthlyReportQuery {
     required this.monthStart,
     this.financialMonthStartDay = 1,
     this.range = MonthlyReportRange.month,
+    this.weekDate,
   });
 
   final DateTime monthStart;
   final int financialMonthStartDay;
   final MonthlyReportRange range;
 
+  /// Week range only: the day whose week is shown, clamped to that day's
+  /// financial cycle. Null shows today's week in the current cycle, otherwise
+  /// the cycle's first week.
+  final DateTime? weekDate;
+
   MonthlyReportQuery normalized({int? financialMonthStartDay}) {
     final startDay = normalizeFinancialMonthStartDay(
       financialMonthStartDay ?? this.financialMonthStartDay,
     );
+    final day = range == MonthlyReportRange.week ? weekDate : null;
+    final normalizedWeekDate =
+        day == null ? null : DateTime(day.year, day.month, day.day);
     return MonthlyReportQuery(
-      monthStart: financialCycleStartForMonth(
-        monthStart,
-        startDay: startDay,
-      ),
+      monthStart: normalizedWeekDate == null
+          ? financialCycleStartForMonth(
+              monthStart,
+              startDay: startDay,
+            )
+          : financialCycleStartForDate(
+              normalizedWeekDate,
+              startDay: startDay,
+            ),
       financialMonthStartDay: startDay,
       range: range,
+      weekDate: normalizedWeekDate,
     );
   }
 
@@ -96,18 +111,60 @@ class MonthlyReportQuery {
         other is MonthlyReportQuery &&
             other.range == range &&
             other.monthStart == monthStart &&
-            other.financialMonthStartDay == financialMonthStartDay;
+            other.financialMonthStartDay == financialMonthStartDay &&
+            other.weekDate == weekDate;
   }
 
   @override
-  int get hashCode => Object.hash(monthStart, financialMonthStartDay, range);
+  int get hashCode =>
+      Object.hash(monthStart, financialMonthStartDay, range, weekDate);
 }
 
+/// The day whose week a week-range report shows, like Desktop: today while
+/// the query's cycle is current, otherwise the cycle's first day.
+DateTime monthlyReportWeekDate(
+  MonthlyReportQuery query, {
+  required DateTime now,
+}) {
+  final weekDate = query.weekDate;
+  if (weekDate != null) {
+    return DateTime(weekDate.year, weekDate.month, weekDate.day);
+  }
+  final startDay = query.financialMonthStartDay;
+  final monthStart = financialCycleStartForDate(
+    query.monthStart,
+    startDay: startDay,
+  );
+  final monthEnd = nextFinancialCycleStart(
+    monthStart,
+    startDay: startDay,
+  ).subtract(const Duration(days: 1));
+  final today = DateTime(now.year, now.month, now.day);
+  return today.isBefore(monthStart) || today.isAfter(monthEnd)
+      ? monthStart
+      : today;
+}
+
+/// Previous/next period. A week report moves its day by seven days (owner
+/// decision OD6, same as Desktop); other ranges move whole financial cycles.
 MonthlyReportQuery shiftMonthlyReportQuery(
   MonthlyReportQuery query,
-  int cycleDelta,
-) {
+  int cycleDelta, {
+  DateTime? now,
+}) {
   final normalized = query.normalized();
+  if (normalized.range == MonthlyReportRange.week) {
+    final day = monthlyReportWeekDate(
+      normalized,
+      now: now ?? normalized.monthStart,
+    );
+    return MonthlyReportQuery(
+      monthStart: normalized.monthStart,
+      financialMonthStartDay: normalized.financialMonthStartDay,
+      range: MonthlyReportRange.week,
+      weekDate: DateTime(day.year, day.month, day.day + cycleDelta * 7),
+    ).normalized();
+  }
   return MonthlyReportQuery(
     monthStart: addFinancialCycles(
       normalized.monthStart,
@@ -275,6 +332,40 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
       );
     }
 
+    // Earlier cycles reload on their own (stale cache, a backdated edit):
+    // rebuild once their new budgets are in, together.
+    Timer? budgetRefresh;
+    ref.onDispose(() => budgetRefresh?.cancel());
+    for (final params in _earlierBudgetCycleParams(
+      _reportPocketsParams(
+        pocketsScope: pocketsScope,
+        householdId: householdId,
+        monthStart: monthStart,
+        currencyCode: currencyCode,
+        selectedCurrencies: selectedCurrencies,
+        financialMonthStartDay: _query.financialMonthStartDay,
+      ),
+      range: _query.range,
+    )) {
+      ref.listen<PocketsState>(pocketsProvider(params), (previous, next) {
+        // While the report is first built, it awaits these cycles itself.
+        if (state.isLoading || next.isLoading || !next.hasDisplayData) return;
+        if (previous != null &&
+            identical(previous.editing, next.editing) &&
+            identical(
+              previous.aggregateSpentByEnvelopeId,
+              next.aggregateSpentByEnvelopeId,
+            )) {
+          return;
+        }
+        budgetRefresh?.cancel();
+        budgetRefresh = Timer(
+          const Duration(milliseconds: 400),
+          ref.invalidateSelf,
+        );
+      });
+    }
+
     final cachedSnapshot =
         shouldReadMonthlyReportCache(relevantChanges: relevantChanges)
             ? await _readCachedSnapshot(cacheKey)
@@ -355,6 +446,7 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
         cacheKey: context.cacheKey,
         l10n: context.l10n,
         watchDependencies: false,
+        retryFailedPockets: true,
       );
       if (refreshGeneration == _refreshGeneration) {
         state = AsyncData(refreshed);
@@ -420,6 +512,7 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
     required String cacheKey,
     required AppLocalizations l10n,
     required bool watchDependencies,
+    bool retryFailedPockets = false,
   }) async {
     final financialMonthStartDay = _query.financialMonthStartDay;
     final selectedCurrencies = watchDependencies
@@ -459,22 +552,37 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
       householdId: householdId,
       watchDependencies: watchDependencies,
     );
-    final pocketsParams = PocketsScopeParams(
-      scope: pocketsScope,
+    final pocketsParams = _reportPocketsParams(
+      pocketsScope: pocketsScope,
       householdId: householdId,
-      periodMonth: monthStart,
-      currency: currencyCode,
+      monthStart: monthStart,
+      currencyCode: currencyCode,
       selectedCurrencies: selectedCurrencies,
       financialMonthStartDay: financialMonthStartDay,
-      includeUpcomingRecurring: false,
     );
-    final pocketsState = watchDependencies
-        ? ref.watch(pocketsProvider(pocketsParams))
-        : ref.read(pocketsProvider(pocketsParams));
-    final pocketsLoadFuture =
-        pocketsState.isLoading && !pocketsState.hasDisplayData
-            ? ref.read(pocketsProvider(pocketsParams).notifier).load()
-            : Future<void>.value();
+    final pocketsStateFuture = _settledPocketsState(
+      ref,
+      pocketsParams,
+      retryFailed: retryFailedPockets,
+    ).then<PocketsState?>((state) => state, onError: (Object _) => null);
+    // Six-month and year reports budget every cycle of the range, like
+    // Desktop: the earlier cycles load here, the selected cycle above.
+    final earlierBudgetCycleParams = _earlierBudgetCycleParams(
+      pocketsParams,
+      range: _query.range,
+    );
+    final earlierBudgetCyclesFuture = Future.wait(
+      earlierBudgetCycleParams.map(
+        (params) => _settledPocketsState(
+          ref,
+          params,
+          retryFailed: retryFailedPockets,
+        ),
+      ),
+    ).then<List<PocketsState>?>(
+      (states) => states,
+      onError: (Object _) => null,
+    );
     final walletSnapshotFuture = _readWalletSnapshot(
       ref,
       userId: userId,
@@ -500,9 +608,10 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
       <Future<Object?>>[
         transactionsFuture,
         recurringTransactionsFuture,
-        pocketsLoadFuture.then<Object?>((_) => null),
+        pocketsStateFuture,
         walletSnapshotFuture,
         previousNetWorthFuture,
+        earlierBudgetCyclesFuture,
       ],
       eagerError: false,
     );
@@ -511,6 +620,7 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
         sourceResults[1]! as List<RecurringTransaction>;
     final walletSnapshot = sourceResults[3]! as WalletsMonthSnapshot;
     final previousNetWorth = sourceResults[4] as double?;
+    final earlierBudgetCycles = sourceResults[5] as List<PocketsState>?;
     final allTransactions = mergeDashboardTransactionsWithLocalOverlay(
       base: transactionBase,
       localOverlay: localOverlay,
@@ -544,34 +654,25 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
             rates: rates,
           )
         : historicalTransactions;
-    final occurrenceResolution = watchDependencies
-        ? ref.watch(recurringOccurrenceProjectionResolutionProvider(
-            RecurringOccurrenceProjectionResolutionQuery(
-              userId: userId,
-              householdId: householdId,
-              startDate: now.add(const Duration(days: 1)),
-              endDate: period.end,
-            ),
-          ))
-        : ref.read(recurringOccurrenceProjectionResolutionProvider(
-            RecurringOccurrenceProjectionResolutionQuery(
-              userId: userId,
-              householdId: householdId,
-              startDate: now.add(const Duration(days: 1)),
-              endDate: period.end,
-            ),
-          ));
+    final settledSlots = await _settledRecurringSlots(
+      ref,
+      userId: userId,
+      recurringTransactions: recurringTransactions,
+      now: now,
+      periodEnd: period.end,
+      watchDependencies: watchDependencies,
+    );
 
     final futureTransactionSets = _futureTransactionsForReport(
       actualTransactions: currentTransactions,
       recurringTransactions: recurringTransactions,
       now: now,
+      periodStart: period.start,
       monthEnd: period.end,
       currencyCode: currencyCode,
       selectedCurrencies: selectedCurrencies,
       rates: rates,
-      confirmedOccurrenceSuppressionEntries:
-          occurrenceResolution.suppressionEntries,
+      confirmedOccurrenceSuppressionEntries: settledSlots,
     );
     final futureTransactions = futureTransactionSets.report;
     final nativeFutureTransactionsById = <String, ExpenseEntry>{
@@ -587,7 +688,55 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
       rates: rates,
     );
 
-    final loadedPocketsState = ref.read(pocketsProvider(pocketsParams));
+    if (watchDependencies) ref.watch(pocketsProvider(pocketsParams));
+    final loadedPocketsState = sourceResults[2] as PocketsState?;
+    // The report's budgets, or null when a Pockets read they need failed.
+    List<MonthlyReportBudgetInput>? budgetInputs() {
+      if (loadedPocketsState == null) return null;
+      if (earlierBudgetCycleParams.isEmpty) {
+        if (_budgetCyclesFailed(
+          [(cycleStart: monthStart, state: loadedPocketsState)],
+        )) {
+          return null;
+        }
+        return _budgetInputs(
+          loadedPocketsState.editing,
+          currencyCode: currencyCode,
+          selectedCurrencies: selectedCurrencies,
+          rates: rates,
+          aggregateSpentByEnvelopeId:
+              loadedPocketsState.aggregateSpentByEnvelopeId,
+          transactions: reportCurrentTransactions,
+          envelopeCategories: loadedPocketsState.envelopeCategories,
+          assignments: loadedPocketsState.assignmentIndex,
+        );
+      }
+      if (earlierBudgetCycles == null) return null;
+      final cycles = [
+        for (var index = 0; index < earlierBudgetCycles.length; index++)
+          (
+            cycleStart: earlierBudgetCycleParams[index].periodMonth!,
+            state: earlierBudgetCycles[index],
+          ),
+        (cycleStart: monthStart, state: loadedPocketsState),
+      ];
+      if (_budgetCyclesFailed(cycles)) return null;
+      return _rangeBudgetInputs(
+        cycles,
+        financialMonthStartDay: financialMonthStartDay,
+        currencyCode: currencyCode,
+        selectedCurrencies: selectedCurrencies,
+        rates: rates,
+        transactions: reportCurrentTransactions,
+      );
+    }
+
+    // A failed Pockets read keeps the budgets this same report (scope, period
+    // and currencies) last loaded, also after a restart; else it has none.
+    final reportBudgets = budgetInputs() ??
+        await _readCachedBudgetInputs(cacheKey) ??
+        const <MonthlyReportBudgetInput>[];
+
 
     final report = buildMonthlyFinancialReport(
       MonthlyReportInput(
@@ -608,18 +757,7 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
         historicalTransactions: reportHistoricalTransactions
             .map(_transactionInput)
             .toList(growable: false),
-        budgetItems: _budgetInputs(
-          loadedPocketsState.editing,
-          sourceError: loadedPocketsState.error,
-          currencyCode: currencyCode,
-          selectedCurrencies: selectedCurrencies,
-          rates: rates,
-          aggregateSpentByEnvelopeId:
-              loadedPocketsState.aggregateSpentByEnvelopeId,
-          transactions: reportCurrentTransactions,
-          envelopeCategories: loadedPocketsState.envelopeCategories,
-          assignments: loadedPocketsState.assignmentIndex,
-        ),
+        budgetItems: reportBudgets,
         futureTransactions: futureTransactions
             .map(
               (transaction) => _transactionInput(
@@ -643,8 +781,33 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
         ...historicalTransactions,
       ]),
     );
-    await _writeCachedSnapshot(cacheKey, snapshot);
+    await _writeCachedSnapshot(cacheKey, snapshot, reportBudgets);
     return snapshot;
+  }
+
+  Future<List<MonthlyReportBudgetInput>?> _readCachedBudgetInputs(
+    String cacheKey,
+  ) async {
+    try {
+      final database = await ref.read(localDatabaseProvider.future);
+      final entry = await database.getJsonCache(
+        namespace: _monthlyReportCacheNamespace,
+        cacheKey: cacheKey,
+      );
+      if (entry == null) return null;
+      return [
+        for (final item in _list(entry.payload['budget_inputs']))
+          MonthlyReportBudgetInput(
+            name: item['name'] as String,
+            budgetAmount: (item['budget_amount'] as num).toDouble(),
+            spent: (item['spent'] as num).toDouble(),
+            sourceTransactionIds:
+                (item['source_transaction_ids'] as List).cast<String>(),
+          ),
+      ];
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<MonthlyFinancialReportSnapshot?> _readCachedSnapshot(
@@ -672,6 +835,7 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
   Future<void> _writeCachedSnapshot(
     String cacheKey,
     MonthlyFinancialReportSnapshot snapshot,
+    List<MonthlyReportBudgetInput> budgetInputs,
   ) async {
     try {
       final database = await ref.read(localDatabaseProvider.future);
@@ -683,6 +847,15 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
           'source_transactions': snapshot.sourceTransactions
               .map((item) => item.toJson())
               .toList(growable: false),
+          'budget_inputs': [
+            for (final item in budgetInputs)
+              {
+                'name': item.name,
+                'budget_amount': item.budgetAmount,
+                'spent': item.spent,
+                'source_transaction_ids': item.sourceTransactionIds,
+              },
+          ],
         },
         cachedAt: snapshot.lastSyncedAt,
       );
@@ -735,7 +908,7 @@ String _monthlyReportCacheKey({
   final month = formatFinancialPeriodDate(monthStart);
   final start = formatFinancialPeriodDate(periodStart);
   final end = formatFinancialPeriodDate(periodEnd);
-  return 'monthly-report:v9:$userId:$scope:${householdId ?? 'personal'}:$month:fmsd$financialMonthStartDay:${range.key}:$start:$end:${currencyCode.toUpperCase()}:${_currencySelectionCacheSegment(selectedCurrencies)}:$localeTag';
+  return 'monthly-report:v10:$userId:$scope:${householdId ?? 'personal'}:$month:fmsd$financialMonthStartDay:${range.key}:$start:$end:${currencyCode.toUpperCase()}:${_currencySelectionCacheSegment(selectedCurrencies)}:$localeTag';
 }
 
 String _currencySelectionCacheSegment(List<String>? currencies) {
@@ -765,14 +938,24 @@ MonthlyReportPeriod resolveMonthlyReportPeriod(
 
   switch (query.range) {
     case MonthlyReportRange.week:
-      final effectiveDay = today.isBefore(monthStart) || today.isAfter(monthEnd)
-          ? monthStart
-          : today;
-      final rawStart =
-          effectiveDay.subtract(Duration(days: effectiveDay.weekday - 1));
-      final start = rawStart.isBefore(monthStart) ? monthStart : rawStart;
-      final rawEnd = start.add(const Duration(days: 6));
-      final end = rawEnd.isAfter(monthEnd) ? monthEnd : rawEnd;
+      final effectiveDay = monthlyReportWeekDate(query, now: now);
+      final weekCycleStart = financialCycleStartForDate(
+        effectiveDay,
+        startDay: financialMonthStartDay,
+      );
+      final weekCycleEnd = nextFinancialCycleStart(
+        weekCycleStart,
+        startDay: financialMonthStartDay,
+      ).subtract(const Duration(days: 1));
+      final rawStart = DateTime(
+        effectiveDay.year,
+        effectiveDay.month,
+        effectiveDay.day - (effectiveDay.weekday - 1),
+      );
+      final start =
+          rawStart.isBefore(weekCycleStart) ? weekCycleStart : rawStart;
+      final rawEnd = DateTime(start.year, start.month, start.day + 6);
+      final end = rawEnd.isAfter(weekCycleEnd) ? weekCycleEnd : rawEnd;
       final previousStart = start.subtract(const Duration(days: 7));
       final previousEnd = end.subtract(const Duration(days: 7));
       return MonthlyReportPeriod(
@@ -960,6 +1143,7 @@ MonthlyFinancialReportSnapshot _buildPreviewSnapshot({
     actualTransactions: currentTransactions,
     recurringTransactions: recurringTransactions,
     now: now,
+    periodStart: period.start,
     monthEnd: period.end,
     currencyCode: currencyCode,
     rates: previewRates,
@@ -1751,13 +1935,67 @@ Future<List<RecurringTransaction>> _loadRecurringTransactions(
   required bool watchDependencies,
 }) async {
   final provider = recurringTransactionsProvider(householdId);
-  final state = watchDependencies ? ref.watch(provider) : ref.read(provider);
-  if (!state.hasLoadedOnce && !state.data.isLoading) {
-    await ref.read(provider.notifier).loadRecurringTransactions(userId);
+  // Loading means unknown, not "no series": the forecast waits for them. They
+  // are watched once loaded, so their own load does not restart the report.
+  if (!ref.read(provider).data.hasValue) {
+    final notifier = ref.read(provider.notifier);
+    final loaded = notifier.stream
+        .firstWhere((state) => !state.data.isLoading)
+        .then<void>((_) {}, onError: (Object _) {});
+    await notifier.loadRecurringTransactions(userId);
+    if (ref.read(provider).data.isLoading) await loaded;
   }
-  return ref.read(provider).data.valueOrNull ??
-      state.data.valueOrNull ??
-      const <RecurringTransaction>[];
+  final state = watchDependencies ? ref.watch(provider) : ref.read(provider);
+  return state.data.valueOrNull ?? const <RecurringTransaction>[];
+}
+
+/// The slots due after today that are already settled (confirmed with a
+/// payment, skipped or completed), which the forecast must not count again,
+/// like Desktop's `buildFutureObligations`. The confirmed payment itself may
+/// be missing on this device: the balance already includes it.
+Future<List<ExpenseEntry>> _settledRecurringSlots(
+  Ref ref, {
+  required String userId,
+  required List<RecurringTransaction> recurringTransactions,
+  required DateTime now,
+  required DateTime periodEnd,
+  required bool watchDependencies,
+}) async {
+  // Slots are dated at midnight, so the range starts at tomorrow's.
+  final tomorrow = DateTime(now.year, now.month, now.day + 1);
+  if (periodEnd.isBefore(tomorrow)) return const <ExpenseEntry>[];
+  final slots = await Future.wait([
+    for (final series in recurringTransactions)
+      if (series.isActiveOn(now))
+        () async {
+          final provider = recurringOccurrenceTimelineProvider(
+            RecurringOccurrenceTimelineQuery(
+              userId: userId,
+              householdId: series.householdId,
+              recurringId: series.id,
+              startDate: tomorrow,
+              endDate: periodEnd,
+            ),
+          );
+          final occurrences = await (watchDependencies
+              ? ref.watch(provider.future)
+              : ref.read(provider.future));
+          return buildConfirmedOccurrenceSuppressionEntries(
+            recurringId: series.id,
+            confirmedScheduledDates: [
+              for (final item in occurrences)
+                if (item.isSkipped ||
+                    item.isReminderCompleted ||
+                    item.isConfirmed &&
+                        (item.actualTransaction != null ||
+                            item.actualTransactionId?.trim().isNotEmpty ==
+                                true))
+                  item.scheduledOccurrenceDate,
+            ],
+          );
+        }(),
+  ]);
+  return [for (final entries in slots) ...entries];
 }
 
 Future<WalletsMonthSnapshot> _readWalletSnapshot(
@@ -1822,6 +2060,7 @@ Future<double?> _readPreviousNetWorth(
   required List<ExpenseEntry> actualTransactions,
   required List<RecurringTransaction> recurringTransactions,
   required DateTime now,
+  required DateTime periodStart,
   required DateTime monthEnd,
   required String currencyCode,
   List<String>? selectedCurrencies,
@@ -1834,17 +2073,28 @@ Future<double?> _readPreviousNetWorth(
     final day = DateTime(entry.date.year, entry.date.month, entry.date.day);
     return day.isAfter(today) && !day.isAfter(monthEnd);
   }).toList(growable: false);
+  final tomorrow = DateTime(today.year, today.month, today.day + 1);
+  final periodStartDay =
+      DateTime(periodStart.year, periodStart.month, periodStart.day);
+  // The forecast includes unpaid payments of running series due after today
+  // in this period, like Desktop's `buildFutureObligations`. Confirmed,
+  // skipped and completed slots are suppressed below; spending totals never
+  // read these entries.
   final projected = projectRecurringTransactionsAsExpenseEntries(
-    recurringTransactions: recurringTransactions,
-    rangeStart: today.add(const Duration(days: 1)),
+    recurringTransactions: recurringTransactions
+        .where((series) => series.isActiveOn(today))
+        .toList(growable: false),
+    rangeStart: periodStartDay.isAfter(tomorrow) ? periodStartDay : tomorrow,
     rangeEnd: monthEnd,
     selectedCurrency: currencyCode,
     selectedCurrencies: selectedCurrencies,
+    includeUnconfirmedOccurrences: true,
   );
   final dedupedProjected = dedupeProjectedRecurringExpenseEntries(
     projectedExpenses: projected,
     actualExpenses: <ExpenseEntry>[
-      ...actualFuture,
+      // A payment made early is dated before the slot it settles.
+      ...actualTransactions,
       ...confirmedOccurrenceSuppressionEntries,
     ],
   );
@@ -1933,8 +2183,203 @@ double _normalizedMonthlyRecurringAmount(RecurringTransaction item) {
 }
 
 @foundation.visibleForTesting
+List<ExpenseEntry> monthlyReportFutureTransactionsForTesting({
+  required List<ExpenseEntry> actualTransactions,
+  required List<RecurringTransaction> recurringTransactions,
+  required DateTime now,
+  required DateTime periodStart,
+  required DateTime periodEnd,
+  required String currencyCode,
+  Iterable<ExpenseEntry> confirmedOccurrenceSuppressionEntries =
+      const <ExpenseEntry>[],
+}) =>
+    _futureTransactionsForReport(
+      actualTransactions: actualTransactions,
+      recurringTransactions: recurringTransactions,
+      now: now,
+      periodStart: periodStart,
+      monthEnd: periodEnd,
+      currencyCode: currencyCode,
+      rates: const CurrencyRateTable(
+        baseCurrency: 'USD',
+        rates: <String, double>{'USD': 1},
+        isStale: false,
+      ),
+      confirmedOccurrenceSuppressionEntries:
+          confirmedOccurrenceSuppressionEntries,
+    ).native;
+
+@foundation.visibleForTesting
 double normalizedMonthlyRecurringAmountForTesting(RecurringTransaction item) =>
     _normalizedMonthlyRecurringAmount(item);
+
+PocketsScopeParams _reportPocketsParams({
+  required PocketsScopeType pocketsScope,
+  required String? householdId,
+  required DateTime monthStart,
+  required String currencyCode,
+  required List<String>? selectedCurrencies,
+  required int financialMonthStartDay,
+}) =>
+    PocketsScopeParams(
+      scope: pocketsScope,
+      householdId: householdId,
+      periodMonth: monthStart,
+      currency: currencyCode,
+      selectedCurrencies: selectedCurrencies,
+      financialMonthStartDay: financialMonthStartDay,
+      includeUpcomingRecurring: false,
+    );
+
+/// The cycles before the selected one that a multi-cycle report budgets,
+/// oldest first: five for six months, eleven for a year, none otherwise.
+List<PocketsScopeParams> _earlierBudgetCycleParams(
+  PocketsScopeParams selectedCycle, {
+  required MonthlyReportRange range,
+}) {
+  final cycleCount = switch (range) {
+    MonthlyReportRange.sixMonths => 6,
+    MonthlyReportRange.year => 12,
+    MonthlyReportRange.week || MonthlyReportRange.month => 1,
+  };
+  final selectedStart = selectedCycle.periodMonth!;
+  final startDay = selectedCycle.normalizedFinancialMonthStartDay;
+  return [
+    for (var offset = 1 - cycleCount; offset < 0; offset++)
+      selectedCycle.copyWith(
+        periodMonth: addFinancialCycles(
+          selectedStart,
+          offset,
+          startDay: startDay,
+        ),
+      ),
+  ];
+}
+
+/// The cycle's Pockets once their first load has settled.
+Future<PocketsState> _settledPocketsState(
+  Ref ref,
+  PocketsScopeParams params, {
+  required bool retryFailed,
+}) async {
+  if (retryFailed &&
+      ref.read(pocketsProvider(params)).error?.trim().isNotEmpty == true) {
+    await ref.read(pocketsProvider(params).notifier).load(force: true);
+  }
+  final current = ref.read(pocketsProvider(params));
+  bool isSettled(PocketsState state) =>
+      !state.isLoading || state.hasDisplayData;
+  if (isSettled(current)) return current;
+  final notifier = ref.read(pocketsProvider(params).notifier);
+  final settled = notifier.stream.firstWhere(isSettled);
+  unawaited(notifier.load());
+  return settled;
+}
+
+/// Whether a cycle's Pockets could not load: budgets are then left out rather
+/// than showing a partial total.
+bool _budgetCyclesFailed(
+  List<({DateTime cycleStart, PocketsState state})> cycles,
+) =>
+    cycles.any(
+      (cycle) =>
+          cycle.state.error?.trim().isNotEmpty == true ||
+          !cycle.state.hasDisplayData,
+    );
+
+/// Budget health across several cycles, like Desktop: each Pocket's
+/// allocations and spending of every cycle are summed. Carry-over is left
+/// out so an amount carried between cycles is not counted twice. A cycle
+/// whose Pockets could not load leaves the budgets out rather than showing
+/// a partial total.
+List<MonthlyReportBudgetInput> _rangeBudgetInputs(
+  List<({DateTime cycleStart, PocketsState state})> cycles, {
+  required int financialMonthStartDay,
+  required String currencyCode,
+  List<String>? selectedCurrencies,
+  required CurrencyRateTable rates,
+  required List<ExpenseEntry> transactions,
+}) {
+  if (_budgetCyclesFailed(cycles)) {
+    return const <MonthlyReportBudgetInput>[];
+  }
+  final merged = <String, MonthlyReportBudgetInput>{};
+  for (final cycle in cycles) {
+    final cycleStart = DateTime(
+      cycle.cycleStart.year,
+      cycle.cycleStart.month,
+      cycle.cycleStart.day,
+    );
+    final nextCycleStart = nextFinancialCycleStart(
+      cycleStart,
+      startDay: financialMonthStartDay,
+    );
+    final pockets = cycle.state.editing;
+    final inputs = _budgetInputs(
+      pockets,
+      currencyCode: currencyCode,
+      selectedCurrencies: selectedCurrencies,
+      rates: rates,
+      aggregateSpentByEnvelopeId: cycle.state.aggregateSpentByEnvelopeId,
+      transactions: transactions
+          .where((transaction) {
+            final date = DateTime(
+              transaction.date.year,
+              transaction.date.month,
+              transaction.date.day,
+            );
+            return !date.isBefore(cycleStart) && date.isBefore(nextCycleStart);
+          })
+          .toList(growable: false),
+      envelopeCategories: cycle.state.envelopeCategories,
+      assignments: cycle.state.assignmentIndex,
+      allocationsOnly: true,
+    );
+    for (var index = 0; index < pockets.length; index++) {
+      final pocket = pockets[index];
+      final key =
+          '${pocket.rolloverGroupId ?? pocket.id}:'
+          '${pocket.currency.trim().toUpperCase()}';
+      final input = inputs[index];
+      final previous = merged[key];
+      merged[key] = previous == null
+          ? input
+          : MonthlyReportBudgetInput(
+              name: input.name,
+              budgetAmount: previous.budgetAmount + input.budgetAmount,
+              spent: previous.spent + input.spent,
+              sourceTransactionIds: {
+                ...previous.sourceTransactionIds,
+                ...input.sourceTransactionIds,
+              }.toList(growable: false),
+            );
+    }
+  }
+  return merged.values.toList(growable: false);
+}
+
+@foundation.visibleForTesting
+List<MonthlyReportBudgetInput> buildMonthlyReportRangeBudgetInputsForTesting(
+  List<({DateTime cycleStart, PocketsState state})> cycles, {
+  int financialMonthStartDay = 1,
+  required String currencyCode,
+  List<String>? selectedCurrencies,
+  required CurrencyRateTable rates,
+  List<ExpenseEntry> transactions = const <ExpenseEntry>[],
+}) => _rangeBudgetInputs(
+  cycles,
+  financialMonthStartDay: financialMonthStartDay,
+  currencyCode: currencyCode,
+  selectedCurrencies: selectedCurrencies,
+  rates: rates,
+  transactions: transactions,
+);
+
+@foundation.visibleForTesting
+List<PocketsScopeParams> monthlyReportEarlierBudgetCyclesForTesting(
+  PocketsScopeParams selectedCycle, {
+  required MonthlyReportRange range,
+}) => _earlierBudgetCycleParams(selectedCycle, range: range);
 
 List<MonthlyReportBudgetInput> _budgetInputs(
   List<PocketEnvelope> pockets, {
@@ -1946,6 +2391,7 @@ List<MonthlyReportBudgetInput> _budgetInputs(
   List<ExpenseEntry> transactions = const <ExpenseEntry>[],
   Map<String, List<String>> envelopeCategories = const <String, List<String>>{},
   PocketAssignmentIndex? assignments,
+  bool allocationsOnly = false,
 }) {
   if (sourceError?.trim().isNotEmpty == true) {
     return const <MonthlyReportBudgetInput>[];
@@ -1955,16 +2401,19 @@ List<MonthlyReportBudgetInput> _budgetInputs(
   return pockets.map(
     (pocket) {
       final sourceCurrency = pocket.currency.trim().toUpperCase();
+      final budgetCents = allocationsOnly
+          ? pocket.budgetAmountCents
+          : pocket.availableBudgetCents;
       final budgetAmount = hasMultiCurrencySelection
           ? convertAmountCentsToCurrency(
-                pocket.availableBudgetCents,
+                budgetCents,
                 fromCurrency:
                     sourceCurrency.isEmpty ? targetCurrency : sourceCurrency,
                 targetCurrency: targetCurrency,
                 rates: rates,
               ) /
               100.0
-          : pocket.availableBudgetCents / 100.0;
+          : budgetCents / 100.0;
       final spent = hasMultiCurrencySelection
           ? aggregateSpentByEnvelopeId[pocket.id] ??
               convertAmountCentsToCurrency(

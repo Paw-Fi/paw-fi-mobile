@@ -448,6 +448,20 @@ extension CreateSpaceL10nX on AppLocalizations {
   String createSpaceCoverImageOption(String number) => 'Cover image $number';
 }
 
+/// English fallback until the transfer refusal strings are exported.
+extension WalletTransferRefusalL10n on AppLocalizations {
+  String get walletTransferClientUpdateRequired =>
+      "This transfer has a received amount or fee that your change didn't include, so it wasn't saved. Open the transfer and edit it again.";
+  String get walletTransferFeeConflict =>
+      "This transfer's fee was changed separately, so your transfer change wasn't saved. Open the transfer and try again.";
+  String get walletTransferFeeSettled =>
+      "This transfer's fee is part of a recorded settlement, so the transfer can't be changed or deleted. Contact support if that settlement needs to be reversed.";
+  String get walletTransferDeleted =>
+      "This transfer was deleted, so your change wasn't saved.";
+  String get walletTransferFeeSplit =>
+      "This transfer's fee is split in its Space. Change its split first.";
+}
+
 /// English fallback until the wallet transfer strings are exported.
 extension WalletTransferL10n on AppLocalizations {
   String get transferSentAmount => 'Amount sent';

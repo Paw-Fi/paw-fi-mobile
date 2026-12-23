@@ -36,6 +36,7 @@ import 'package:moneko/shared/widgets/sheet_scrollable_body.dart';
 import 'package:moneko/shared/widgets/shimmering_text.dart';
 import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 
 @visibleForTesting
 String plaidClassificationOverrideRpcName(SyncedTransaction transaction) =>
@@ -63,6 +64,10 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
   static const Duration _historicalWaitTimeout = Duration(minutes: 2);
 
   late List<BankSyncReviewAccount> _accounts;
+
+  /// One save-wallet clientMutationId per bank account, reused by Retry so a
+  /// create whose reply was lost is not stored twice.
+  final _walletCreateIds = <String, String>{};
   late String _selectedBankAccountId;
   List<SyncedTransaction> _transactions = const [];
   Set<String> _transferSuggestionIds = const {};
@@ -240,6 +245,10 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
           'excludeFromAnalytics': account.excludeFromAnalytics,
           if (account.walletLogoUrl != null) 'logoUrl': account.walletLogoUrl,
           'linkedBankAccountId': account.bankAccountId,
+          'clientMutationId': _walletCreateIds.putIfAbsent(
+            account.bankAccountId,
+            () => const Uuid().v4(),
+          ),
           if (widget.session.targetHouseholdId != null)
             'householdId': widget.session.targetHouseholdId,
         },

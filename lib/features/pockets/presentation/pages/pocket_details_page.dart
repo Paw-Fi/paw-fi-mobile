@@ -49,6 +49,7 @@ import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_she
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_refusal.dart';
 
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
@@ -505,7 +506,10 @@ class PocketDetailsPage extends HookConsumerWidget {
           }
         } catch (error) {
           if (context.mounted) {
-            AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+            AppToast.error(
+              context,
+              walletTransferErrorMessage(context.l10n, error),
+            );
           }
         }
         return;

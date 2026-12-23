@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
@@ -74,6 +75,11 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   List<ExpenseEntry>? _personalHistory;
   Future<void>? _personalHistoryLoad;
   int _personalHistoryGeneration = 0;
+
+  /// The clientMutationId of each wallet create the server has not confirmed,
+  /// by its fields. Submitting the same wallet again (a double tap, a retry
+  /// after a lost reply) reuses the id, which save-wallet stores once.
+  final _walletCreateIds = <String, String>{};
 
   /// The duplicates shown when the user chose to import duplicates.
   Set<int>? _keptDuplicateRows;
@@ -898,19 +904,23 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     required bool isDefault,
   }) async {
     final targetHouseholdId = state.targetHouseholdId;
+    final body = {
+      'name': name,
+      'icon': icon,
+      'color': color,
+      'currency': currency.trim().toUpperCase(),
+      'openingBalanceCents': openingBalanceCents,
+      'goalAmountCents': goalAmountCents,
+      'isDefault': isDefault,
+      if (targetHouseholdId != null && targetHouseholdId.isNotEmpty)
+        'householdId': targetHouseholdId,
+    };
+    final wallet = jsonEncode(body);
+    final clientMutationId =
+        _walletCreateIds.putIfAbsent(wallet, () => const Uuid().v4());
     final response = await supabase.functions.invoke(
       'save-wallet',
-      body: {
-        'name': name,
-        'icon': icon,
-        'color': color,
-        'currency': currency.trim().toUpperCase(),
-        'openingBalanceCents': openingBalanceCents,
-        'goalAmountCents': goalAmountCents,
-        'isDefault': isDefault,
-        if (targetHouseholdId != null && targetHouseholdId.isNotEmpty)
-          'householdId': targetHouseholdId,
-      },
+      body: {...body, 'clientMutationId': clientMutationId},
     );
 
     final payload = response.data as Map<String, dynamic>?;
@@ -919,6 +929,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
           payload?['error']?.toString() ?? 'Failed to create wallet';
       throw Exception(message);
     }
+    // Creating the same wallet again from here on is a new wallet.
+    _walletCreateIds.removeWhere((_, id) => id == clientMutationId);
 
     final accountData = payload['data'] as Map<String, dynamic>?;
     final accountId = (accountData?['id'] as String?)?.trim();

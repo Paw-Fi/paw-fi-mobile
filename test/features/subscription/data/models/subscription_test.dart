@@ -375,6 +375,40 @@ void main() {
   });
 
   group('Subscription - isSubscribed Logic', () {
+    // Mirrors backend `user_has_plus_entitlement` / `hasPlusEntitlement`: a
+    // missing or free plan is never Plus, whatever the status.
+    for (final plan in [null, 'free']) {
+      for (final status in ['trialing', 'active', 'past_due']) {
+        test('returns false for $status with plan $plan', () {
+          final now = DateTime.now();
+          final subscription = Subscription(
+            id: 'sub_1',
+            userId: 'user_1',
+            plan: plan,
+            status: status,
+            currentPeriodEnd: now.add(const Duration(days: 14)),
+            createdAt: now,
+          );
+
+          expect(subscription.isSubscribed, false);
+        });
+      }
+    }
+
+    test('returns true for a lifetime plan in a valid past_due window', () {
+      final now = DateTime.now();
+      final subscription = Subscription(
+        id: 'sub_1',
+        userId: 'user_1',
+        plan: 'lifetime',
+        status: 'past_due',
+        currentPeriodEnd: now.add(const Duration(days: 1)),
+        createdAt: now,
+      );
+
+      expect(subscription.isSubscribed, true);
+    });
+
     test('returns false for canceled status', () {
       final subscription = Subscription(
         id: 'sub_1',

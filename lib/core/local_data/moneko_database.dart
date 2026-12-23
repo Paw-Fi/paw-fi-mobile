@@ -6667,6 +6667,11 @@ class MonekoDatabase {
         mutation.entityType == localRememberedDescriptionEntityType) {
       return {'${mutation.entityType}:${mutation.entityId}'};
     }
+    // A scenario's delete must not overtake its save, which would then store
+    // the deleted scenario again.
+    if (mutation.entityType == 'scenario_history') {
+      return {'scenario:${mutation.entityId}'};
+    }
     if (mutation.entityType == 'wallet') return _walletServerOrderKeys(mutation);
     if (mutation.entityType != 'transaction') return const {};
     final payload = _tryDecodeJsonObject(mutation.payloadJson) ?? const {};

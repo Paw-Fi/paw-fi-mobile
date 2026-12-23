@@ -92,6 +92,7 @@ MonthlyReportQuery monthlyReportQueryFromUri(
         ).monthStart,
     range: MonthlyReportRange.fromKey(query['range']),
     financialMonthStartDay: financialMonthStartDay,
+    weekDate: _parseMonthlyReportMonth(query['week']),
   ).normalized(financialMonthStartDay: financialMonthStartDay);
 }
 
@@ -136,6 +137,8 @@ String _monthlyReportRoute(
       ...parsedPath.queryParameters,
       'month': query.monthKey,
       'range': query.range.key,
+      if (query.range == MonthlyReportRange.week && query.weekDate != null)
+        'week': formatFinancialPeriodDate(query.weekDate!),
       ...extra,
     },
   ).toString();
@@ -179,18 +182,32 @@ class MonthlyReportPage extends HookConsumerWidget {
       financialMonthStartDay: financialMonthStartDay,
       now: now,
     );
+    final range = initialQuery?.range ?? MonthlyReportRange.month;
+    final isWeekRange = range == MonthlyReportRange.week;
     final currentQuery = MonthlyReportQuery(
       monthStart: currentMonthQuery.monthStart,
       financialMonthStartDay: financialMonthStartDay,
-      range: initialQuery?.range ?? MonthlyReportRange.month,
-    );
+      range: range,
+      weekDate: isWeekRange ? DateTime(now.year, now.month, now.day) : null,
+    ).normalized(financialMonthStartDay: financialMonthStartDay);
     final initialMonthStart =
         initialQuery?.monthStart ?? currentQuery.monthStart;
-    final seededQuery = MonthlyReportQuery(
+    final unseededQuery = MonthlyReportQuery(
       monthStart: initialMonthStart,
-      range: initialQuery?.range ?? MonthlyReportRange.month,
+      range: range,
       financialMonthStartDay: financialMonthStartDay,
+      weekDate: initialQuery?.weekDate,
     ).normalized(financialMonthStartDay: financialMonthStartDay);
+    // A week report always knows its day, so previous/next move it by
+    // seven days from the week the page opened on.
+    final seededQuery = isWeekRange
+        ? MonthlyReportQuery(
+            monthStart: unseededQuery.monthStart,
+            range: range,
+            financialMonthStartDay: financialMonthStartDay,
+            weekDate: monthlyReportWeekDate(unseededQuery, now: now),
+          ).normalized(financialMonthStartDay: financialMonthStartDay)
+        : unseededQuery;
     final queryState = useState(seededQuery);
     final navigationDirection = useState(0);
     final query = queryState.value;
@@ -270,9 +287,8 @@ class MonthlyReportPage extends HookConsumerWidget {
       final normalized = nextQuery.normalized(
         financialMonthStartDay: financialMonthStartDay,
       );
-      navigationDirection.value = normalized.monthStart.compareTo(
-        query.monthStart,
-      );
+      navigationDirection.value = (normalized.weekDate ?? normalized.monthStart)
+          .compareTo(query.weekDate ?? query.monthStart);
       queryState.value = normalized;
     }
 

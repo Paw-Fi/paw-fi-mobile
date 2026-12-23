@@ -11,7 +11,7 @@ import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/widgets/custom_text_field.dart';
-import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_refusal.dart';
 import 'package:moneko/core/utils/money_parser.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
@@ -550,7 +550,10 @@ class _WalletTransferSheet extends HookConsumerWidget {
         if (!context.mounted) return;
         Navigator.of(context, rootNavigator: true).pop();
         isSaving.value = false;
-        AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+        AppToast.error(
+          context,
+          walletTransferErrorMessage(context.l10n, error),
+        );
       }
     }
 
@@ -575,7 +578,10 @@ class _WalletTransferSheet extends HookConsumerWidget {
       } catch (error) {
         if (context.mounted) {
           isSaving.value = false;
-          AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+          AppToast.error(
+            context,
+            walletTransferErrorMessage(context.l10n, error),
+          );
         }
       }
     }

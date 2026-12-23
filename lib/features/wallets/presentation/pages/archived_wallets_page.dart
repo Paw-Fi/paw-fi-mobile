@@ -45,11 +45,15 @@ class ArchivedWalletsPage extends ConsumerWidget {
     }
 
     Future<void> onRestore(WalletEntity wallet) async {
-      final activeWalletCount = ref
-          .read(effectiveScopeWalletsProvider)
-          .where((activeWallet) => !activeWallet.isArchived)
-          .length;
       final hasPlusAccess = await canUsePlusFeatures();
+      if (!context.mounted) return;
+      final activeWalletCount = hasPlusAccess
+          ? 0
+          : await readWalletsForFreeLimitCount(
+              ref,
+              householdId: ref.read(walletScopeHouseholdIdProvider),
+              fallback: ref.read(effectiveScopeWalletsProvider),
+            );
       if (!context.mounted) return;
       if (!hasPlusAccess && activeWalletCount >= 2) {
         await PlusLockedSheet.show(

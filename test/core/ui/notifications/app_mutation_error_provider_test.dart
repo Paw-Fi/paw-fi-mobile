@@ -64,6 +64,41 @@ void main() {
     await tester.pump(const Duration(seconds: 8));
   });
 
+  for (final (code, message) in [
+    (
+      'TRANSFER_FEE_SPLIT',
+      "This transfer's fee is split in its Space. Change its split first.",
+    ),
+    (
+      'SETTLED_EXPENSE_LOCKED',
+      "This transfer's fee is part of a recorded settlement, so the transfer "
+          "can't be changed or deleted. Contact support if that settlement "
+          'needs to be reversed.',
+    ),
+    (
+      'TRANSFER_FEE_CONFLICT',
+      "This transfer's fee was changed separately, so your transfer change "
+          "wasn't saved. Open the transfer and try again.",
+    ),
+  ]) {
+    testWidgets('a refused transfer change explains $code', (tester) async {
+      final container = await pump(tester);
+      container
+          .read(appMutationErrorProvider.notifier)
+          .state = AppMutationErrorEvent(
+        id: 'mobile:transfer_change',
+        feature: transferChangeErrorFeature,
+        code: code,
+        ownerId: 'owner',
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text(message), findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
+    });
+  }
+
   testWidgets('another account never sees the notice', (tester) async {
     final container = await pump(tester);
     container

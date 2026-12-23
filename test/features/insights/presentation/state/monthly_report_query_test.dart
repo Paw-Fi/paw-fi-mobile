@@ -101,6 +101,68 @@ void main() {
     expect(previous.range, MonthlyReportRange.sixMonths);
   });
 
+  test('week report previous/next moves the week by seven days', () {
+    // 2026-07-01 is a Wednesday; its week is clamped to the July cycle.
+    final week = MonthlyReportQuery(
+      monthStart: DateTime(2026, 7, 1),
+      range: MonthlyReportRange.week,
+    );
+
+    final next = shiftMonthlyReportQuery(week, 1);
+    final period = resolveMonthlyReportPeriod(next, now: DateTime(2026, 7, 1));
+
+    expect(period.start, DateTime(2026, 7, 6));
+    expect(period.end, DateTime(2026, 7, 12));
+  });
+
+  test('week navigation crosses financial cycles like Desktop', () {
+    final week = MonthlyReportQuery(
+      monthStart: DateTime(2026, 7, 1),
+      range: MonthlyReportRange.week,
+      weekDate: DateTime(2026, 7, 29),
+    ).normalized();
+
+    final next = shiftMonthlyReportQuery(week, 1);
+    final previous = shiftMonthlyReportQuery(week, -1);
+    final now = DateTime(2026, 8, 20);
+    final nextPeriod = resolveMonthlyReportPeriod(next, now: now);
+    final previousPeriod = resolveMonthlyReportPeriod(previous, now: now);
+
+    expect(next.weekDate, DateTime(2026, 8, 5));
+    expect(next.monthStart, DateTime(2026, 8, 1));
+    expect(nextPeriod.start, DateTime(2026, 8, 3));
+    expect(nextPeriod.end, DateTime(2026, 8, 9));
+    expect(previous.weekDate, DateTime(2026, 7, 22));
+    expect(previousPeriod.start, DateTime(2026, 7, 20));
+    expect(previousPeriod.end, DateTime(2026, 7, 26));
+  });
+
+  test('week report keeps today\'s week until a day is chosen', () {
+    final period = resolveMonthlyReportPeriod(
+      MonthlyReportQuery(
+        monthStart: DateTime(2026, 7, 25),
+        financialMonthStartDay: 25,
+        range: MonthlyReportRange.week,
+      ),
+      now: DateTime(2026, 8, 5),
+    );
+
+    expect(period.start, DateTime(2026, 8, 3));
+    expect(period.end, DateTime(2026, 8, 9));
+  });
+
+  test('week report day survives the report route', () {
+    final query = monthlyReportQueryFromUri(
+      Uri.parse(
+        '/insights/monthly-report?month=2026-07-01&range=week&week=2026-08-05',
+      ),
+    );
+
+    expect(query.range, MonthlyReportRange.week);
+    expect(query.weekDate, DateTime(2026, 8, 5));
+    expect(query.monthStart, DateTime(2026, 8, 1));
+  });
+
   test('shifting a day-31 cycle clamps short months', () {
     final previous = shiftMonthlyReportQuery(
       MonthlyReportQuery(

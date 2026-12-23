@@ -18,6 +18,7 @@ import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/core/utils/calendar_date.dart';
+import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/image_compressor.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
@@ -53,6 +54,7 @@ import 'package:moneko/features/wallets/presentation/providers/wallets_cache_sto
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import 'package:moneko/core/app/user_financial_cache_cleanup.dart';
 
 final queuedReceiptTimeoutProvider = Provider<Duration>(
@@ -1042,7 +1044,11 @@ Future<void> _dispatchMobileMutation(
       }
       final responseBody = await _invokeMutationFunction(
         functionName,
-        _withTransferClientRecordId(functionName, requestBody, mutation),
+        _withWalletCreateMutationId(
+          functionName,
+          _withTransferClientRecordId(functionName, requestBody, mutation),
+          mutation,
+        ),
         accessToken: session?.accessToken,
       );
       final lifecycleOperation = requestBody?['operation'];
@@ -1099,7 +1105,7 @@ Future<void> _dispatchMobileMutation(
       );
       return;
     case 'save_scenario_history':
-      await _saveScenarioHistory(payload);
+      await _saveScenarioHistory(payload, mutation);
       return;
     case 'delete_scenario_history':
       await _deleteScenarioHistory(payload);
@@ -1359,6 +1365,24 @@ Map<String, dynamic>? _withTransferClientRecordId(
     return requestBody;
   }
   return {...requestBody, 'clientRecordId': mutation.entityId};
+}
+
+// save-wallet stores one wallet per clientMutationId, so a create replayed
+// after a lost answer gets the wallet it already made. The id is this row's,
+// the one the direct send used; creates queued by older builds without it
+// get it here too.
+Map<String, dynamic>? _withWalletCreateMutationId(
+  String? functionName,
+  Map<String, dynamic>? requestBody,
+  LocalMutationOutboxData mutation,
+) {
+  final key = requestBody?['clientMutationId'];
+  if (functionName != 'save-wallet' ||
+      requestBody == null ||
+      (key is String && key.trim().isNotEmpty)) {
+    return requestBody;
+  }
+  return {...requestBody, 'clientMutationId': mutation.clientMutationId};
 }
 
 void _commitRecurringOptimisticMutation(Ref ref, String mutationId) {
@@ -1915,6 +1939,7 @@ Future<void> _handleCancelledMobileMutation(
     feature: _walletTransferFunctions.contains(payload['functionName'])
         ? transferChangeErrorFeature
         : walletChangeErrorFeature,
+    code: ErrorHandler.backendErrorCode(diagnosticError),
     ownerId: MonekoDatabase.transactionMutationOwner(payload),
     originalError: diagnosticError,
     stackTrace: stackTrace,
@@ -2021,7 +2046,10 @@ Future<void> _clearWalletOptimisticState(Ref ref, Set<String> walletIds) async {
   ref.invalidate(walletsPageStateProvider);
 }
 
-Future<void> _saveScenarioHistory(Map<String, dynamic> payload) async {
+Future<void> _saveScenarioHistory(
+  Map<String, dynamic> payload,
+  LocalMutationOutboxData mutation,
+) async {
   final userId = payload['userId']?.toString();
   final question = payload['question']?.toString();
   final answer = payload['answer']?.toString();
@@ -2034,7 +2062,14 @@ Future<void> _saveScenarioHistory(Map<String, dynamic> payload) async {
   if (answer == null || answer.isEmpty) {
     throw ArgumentError('Missing answer for scenario history sync');
   }
-  await supabase.from('ai_scenario_history').insert({
+  // Saves queued by an older version carry no client id: derive one from the
+  // queued row, so every replay of it writes the same scenario.
+  final queuedId = payload['scenarioId']?.toString();
+  final scenarioId = queuedId == null || queuedId.isEmpty
+      ? const Uuid().v5(Namespace.url.value, mutation.clientMutationId)
+      : queuedId;
+  final row = {
+    'id': scenarioId,
     'user_id': userId,
     'household_id': payload['householdId'],
     'question': question,
@@ -2042,7 +2077,11 @@ Future<void> _saveScenarioHistory(Map<String, dynamic> payload) async {
     'target_date': payload['targetDate'],
     'currency': payload['currency'],
     'mode': payload['mode']?.toString() ?? 'personal',
-  });
+  };
+  // This id may already be written: its answer was lost.
+  await supabase
+      .from('ai_scenario_history')
+      .upsert(row, onConflict: 'id', ignoreDuplicates: true);
 }
 
 Future<void> _deleteScenarioHistory(Map<String, dynamic> payload) async {

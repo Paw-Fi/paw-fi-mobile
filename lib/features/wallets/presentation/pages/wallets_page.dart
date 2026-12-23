@@ -19,6 +19,7 @@ import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_refusal.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -66,6 +67,7 @@ class AccountsPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final previewSelectedMonthState = useState<DateTime?>(null);
+    final isCheckingWalletLimit = useRef(false);
     final monthPageController = usePageController(viewportFraction: 0.96);
     final measuredOverviewHeight = useState<MapEntry<String, double>?>(null);
     final isExpandedHeader = MonekoTextScale.isAtLeast(context, 1.2);
@@ -307,10 +309,20 @@ class AccountsPage extends HookConsumerWidget {
         return;
       }
 
-      final activeWalletCount =
-          effectiveWallets.where((wallet) => !wallet.isArchived).length;
+      // The limit is read first: a second tap must not open a second sheet.
+      if (isCheckingWalletLimit.value) return;
+      isCheckingWalletLimit.value = true;
       final hasPlusAccess = await canUsePlusFeatures();
       if (!context.mounted) return;
+      final activeWalletCount = hasPlusAccess
+          ? 0
+          : await readWalletsForFreeLimitCount(
+              ref,
+              householdId: ref.read(walletScopeHouseholdIdProvider),
+              fallback: effectiveWallets,
+            );
+      if (!context.mounted) return;
+      isCheckingWalletLimit.value = false;
       if (!hasPlusAccess && activeWalletCount >= 2) {
         await PlusLockedSheet.show(
           context,
@@ -322,7 +334,7 @@ class AccountsPage extends HookConsumerWidget {
       final result = await showCreateEditWalletSheet(context);
       if (result == null) return;
       try {
-        await actions.createAccount(
+        final stored = await actions.createAccount(
           name: result.name,
           icon: result.icon,
           color: result.color,
@@ -332,12 +344,12 @@ class AccountsPage extends HookConsumerWidget {
           goalAmountCents: result.goalAmountCents,
           isDefault: result.isDefault,
           excludeFromAnalytics: result.excludeFromAnalytics,
-          onLocallyPersisted: () {
-            if (context.mounted) {
-              AppToast.success(context, context.l10n.walletCreatedSuccessfully);
-            }
-          },
         );
+        // A queued wallet already shows in the list and syncs later; only a
+        // wallet the server stored is reported as created.
+        if (stored && context.mounted) {
+          AppToast.success(context, context.l10n.walletCreatedSuccessfully);
+        }
       } catch (error) {
         if (context.mounted) {
           if (ErrorHandler.isPlusFeatureLimitError(error)) {
@@ -449,7 +461,7 @@ class AccountsPage extends HookConsumerWidget {
                 result != null &&
                 result is! List<ExpenseEntry>) {
               AppToast.error(
-                  context, ErrorHandler.getUserFriendlyMessage(result));
+                  context, walletTransferErrorMessage(context.l10n, result));
             }
           }));
         },

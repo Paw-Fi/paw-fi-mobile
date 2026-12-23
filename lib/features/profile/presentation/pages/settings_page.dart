@@ -51,7 +51,6 @@ import 'package:moneko/features/profile/presentation/widgets/notification_repair
 import 'package:moneko/features/profile/presentation/widgets/financial_reset_tile.dart';
 // import 'package:moneko/features/profile/presentation/widgets/whatsapp_binding_card.dart'; // Removed unused import
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
-import 'package:moneko/features/goals/presentation/providers/goals_providers.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/subscription/plan_access.dart';
@@ -677,8 +676,6 @@ class SettingsPage extends HookConsumerWidget {
         }
         ref.invalidate(incomeSummaryProvider);
         ref.invalidate(incomeListProvider);
-        ref.invalidate(goalsListProvider);
-        ref.invalidate(goalSummaryProvider);
         ref.invalidate(subscriptionManagementProvider);
 
         try {
@@ -1038,8 +1035,10 @@ class SettingsPage extends HookConsumerWidget {
                         _SettingsTile(
                           icon: Icons.lock_rounded,
                           label: context.l10n.appLock,
-                          isLocked: !canUsePlusFeatures,
-                          onTap: !canUsePlusFeatures
+                          // Only turning App Lock on is Plus; an existing
+                          // lock can always be turned off.
+                          isLocked: !canUsePlusFeatures && !appLockConfigured,
+                          onTap: !canUsePlusFeatures && !appLockConfigured
                               ? () => PlusLockedSheet.show(
                                   context,
                                   highlightedFeature: PlusFeature.appLock,
@@ -1051,7 +1050,8 @@ class SettingsPage extends HookConsumerWidget {
                               value: appLockSwitchValue.value,
                               onChanged:
                                   isAppLockSetupInProgress.value ||
-                                      !canUsePlusFeatures
+                                      (!canUsePlusFeatures &&
+                                          !appLockConfigured)
                                   ? null
                                   : (value) => handleAppLockToggle(value),
                             ),
@@ -1834,8 +1834,6 @@ class SettingsPage extends HookConsumerWidget {
 
                               ref.invalidate(incomeSummaryProvider);
                               ref.invalidate(incomeListProvider);
-                              ref.invalidate(goalsListProvider);
-                              ref.invalidate(goalSummaryProvider);
                               ref.invalidate(subscriptionManagementProvider);
                               ref.invalidate(userProfileProvider);
                             }

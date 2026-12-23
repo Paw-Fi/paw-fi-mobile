@@ -114,6 +114,11 @@ Future<_RestoreWalletActions> _pumpPage(
         archivedScopedAccountsProvider.overrideWith(
           (ref) async => const [_archivedWallet],
         ),
+        walletScopeHouseholdIdProvider.overrideWithValue(null),
+        // The wallet limit is counted on a fresh read in every currency.
+        shortcutDestinationWalletsByHouseholdIdProvider.overrideWith(
+          (ref, householdId) async => activeWallets,
+        ),
         effectiveScopeWalletsProvider.overrideWithValue(activeWallets),
         subscriptionNotifierProvider.overrideWith(subscription),
         walletActionsProvider.overrideWith((ref) {

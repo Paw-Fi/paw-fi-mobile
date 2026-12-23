@@ -10,10 +10,12 @@ import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 /// Helper to safely convert dynamic value to double
 double _asDouble(dynamic v) {
@@ -38,6 +40,7 @@ String _formatScenarioAmount(
 
 Future<String> _enqueueScenarioSave(
   BuildContext context, {
+  required String scenarioId,
   required String userId,
   required String? householdId,
   required String question,
@@ -46,16 +49,16 @@ Future<String> _enqueueScenarioSave(
   required String? currency,
   required String mode,
 }) async {
-  final localId = 'local-scenario-${DateTime.now().microsecondsSinceEpoch}';
-  final mutationId = _scenarioMutationId('save', userId, localId);
+  final mutationId = _scenarioMutationId('save', userId, scenarioId);
   final database = await ProviderScope.containerOf(context, listen: false)
       .read(localDatabaseProvider.future);
   await database.enqueueMutation(
     clientMutationId: mutationId,
     entityType: 'scenario_history',
-    entityId: localId,
+    entityId: scenarioId,
     operation: 'save_scenario_history',
     payload: {
+      'scenarioId': scenarioId,
       'userId': userId,
       'householdId': householdId,
       'question': question,
@@ -87,6 +90,19 @@ Future<String> _enqueueScenarioDelete(
     },
   );
   return mutationId;
+}
+
+/// Throws when the scenario's own save is still queued: the outbox then sends
+/// the delete after it, so the save cannot bring the scenario back.
+Future<void> _requireScenarioSaveSettled(
+  BuildContext context,
+  String deleteMutationId,
+) async {
+  final database = await ProviderScope.containerOf(context, listen: false)
+      .read(localDatabaseProvider.future);
+  if (await database.mutationWaitsForEarlierWrite(deleteMutationId)) {
+    throw const DeferredLocalMutationException();
+  }
 }
 
 Future<void> _markScenarioMutationSynced(
@@ -263,10 +279,16 @@ void showScenarioResultSheet(
                                     // ask for confirmation and delete.
                                     if (!isSaved) {
                                       String? queuedMutationId;
+                                      // One client id for the direct write
+                                      // and its queued replay, so a lost
+                                      // answer never saves a second copy.
+                                      final clientScenarioId =
+                                          const Uuid().v4();
                                       try {
                                         queuedMutationId =
                                             await _enqueueScenarioSave(
                                           context,
+                                          scenarioId: clientScenarioId,
                                           userId: userId,
                                           householdId: effectiveHouseholdId,
                                           question: question,
@@ -275,25 +297,25 @@ void showScenarioResultSheet(
                                           currency: selectedCurrency,
                                           mode: effectiveMode,
                                         );
-                                        final inserted =
-                                            await Supabase.instance.client
-                                                .from('ai_scenario_history')
-                                                .insert({
-                                                  'user_id': userId,
-                                                  'household_id':
-                                                      effectiveHouseholdId,
-                                                  'question': question,
-                                                  'answer': getFullAdvice(),
-                                                  'target_date': targetDateStr,
-                                                  'currency': selectedCurrency,
-                                                  'mode': effectiveMode,
-                                                })
-                                                .select()
-                                                .single();
+                                        await Supabase.instance.client
+                                            .from('ai_scenario_history')
+                                            .upsert(
+                                              {
+                                                'id': clientScenarioId,
+                                                'user_id': userId,
+                                                'household_id':
+                                                    effectiveHouseholdId,
+                                                'question': question,
+                                                'answer': getFullAdvice(),
+                                                'target_date': targetDateStr,
+                                                'currency': selectedCurrency,
+                                                'mode': effectiveMode,
+                                              },
+                                              onConflict: 'id',
+                                              ignoreDuplicates: true,
+                                            );
 
-                                        scenarioHistoryId =
-                                            inserted['id'] as String? ??
-                                                scenarioHistoryId;
+                                        scenarioHistoryId = clientScenarioId;
                                         if (!context.mounted) return;
                                         await _markScenarioMutationSynced(
                                           context,
@@ -316,6 +338,7 @@ void showScenarioResultSheet(
                                       } catch (e) {
                                         if (queuedMutationId != null &&
                                             ErrorHandler.isRetryable(e)) {
+                                          scenarioHistoryId = clientScenarioId;
                                           setState(() {
                                             isSaved = true;
                                           });
@@ -391,6 +414,11 @@ void showScenarioResultSheet(
                                                   scenarioId:
                                                       scenarioHistoryId!,
                                                 );
+                                                if (!context.mounted) return;
+                                                await _requireScenarioSaveSettled(
+                                                  context,
+                                                  queuedMutationId,
+                                                );
 
                                                 await Supabase.instance.client
                                                     .from('ai_scenario_history')
@@ -422,8 +450,9 @@ void showScenarioResultSheet(
                                                 Navigator.of(context).pop();
                                               } catch (e) {
                                                 if (queuedMutationId != null &&
-                                                    ErrorHandler.isRetryable(
-                                                        e)) {
+                                                    (e is DeferredLocalMutationException ||
+                                                        ErrorHandler
+                                                            .isRetryable(e))) {
                                                   setState(() {
                                                     isSaved = false;
                                                   });
@@ -481,10 +510,15 @@ void showScenarioResultSheet(
                                     : () async {
                                         if (!isSaved) {
                                           String? queuedMutationId;
+                                          // One client id for the direct
+                                          // write and its queued replay.
+                                          final clientScenarioId =
+                                              const Uuid().v4();
                                           try {
                                             queuedMutationId =
                                                 await _enqueueScenarioSave(
                                               context,
+                                              scenarioId: clientScenarioId,
                                               userId: userId,
                                               householdId: effectiveHouseholdId,
                                               question: question,
@@ -493,25 +527,28 @@ void showScenarioResultSheet(
                                               currency: selectedCurrency,
                                               mode: effectiveMode,
                                             );
-                                            final inserted = await Supabase
-                                                .instance.client
+                                            await Supabase.instance.client
                                                 .from('ai_scenario_history')
-                                                .insert({
-                                                  'user_id': userId,
-                                                  'household_id':
-                                                      effectiveHouseholdId,
-                                                  'question': question,
-                                                  'answer': getFullAdvice(),
-                                                  'target_date': targetDateStr,
-                                                  'currency': selectedCurrency,
-                                                  'mode': effectiveMode,
-                                                })
-                                                .select()
-                                                .single();
+                                                .upsert(
+                                                  {
+                                                    'id': clientScenarioId,
+                                                    'user_id': userId,
+                                                    'household_id':
+                                                        effectiveHouseholdId,
+                                                    'question': question,
+                                                    'answer': getFullAdvice(),
+                                                    'target_date':
+                                                        targetDateStr,
+                                                    'currency':
+                                                        selectedCurrency,
+                                                    'mode': effectiveMode,
+                                                  },
+                                                  onConflict: 'id',
+                                                  ignoreDuplicates: true,
+                                                );
 
                                             scenarioHistoryId =
-                                                inserted['id'] as String? ??
-                                                    scenarioHistoryId;
+                                                clientScenarioId;
                                             if (!context.mounted) return;
                                             await _markScenarioMutationSynced(
                                               context,
@@ -534,6 +571,8 @@ void showScenarioResultSheet(
                                           } catch (e) {
                                             if (queuedMutationId != null &&
                                                 ErrorHandler.isRetryable(e)) {
+                                              scenarioHistoryId =
+                                                  clientScenarioId;
                                               setState(() {
                                                 isSaved = true;
                                               });
@@ -597,6 +636,13 @@ void showScenarioResultSheet(
                                                       scenarioId:
                                                           scenarioHistoryId!,
                                                     );
+                                                    if (!context.mounted) {
+                                                      return;
+                                                    }
+                                                    await _requireScenarioSaveSettled(
+                                                      context,
+                                                      queuedMutationId,
+                                                    );
 
                                                     await Supabase
                                                         .instance.client
@@ -636,8 +682,10 @@ void showScenarioResultSheet(
                                                   } catch (e) {
                                                     if (queuedMutationId !=
                                                             null &&
-                                                        ErrorHandler
-                                                            .isRetryable(e)) {
+                                                        (e is DeferredLocalMutationException ||
+                                                            ErrorHandler
+                                                                .isRetryable(
+                                                                    e))) {
                                                       setState(() {
                                                         isSaved = false;
                                                       });

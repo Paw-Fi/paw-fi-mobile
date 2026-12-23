@@ -625,12 +625,17 @@ class PreviewStep extends ConsumerWidget {
       // backend decide and map any authoritative limit response below.
     }
 
-    final accounts = ref
-            .read(walletsByHouseholdIdProvider(state.targetHouseholdId))
-            .valueOrNull ??
-        const <WalletEntity>[];
-    final activeWalletCount =
-        accounts.where((account) => !account.isArchived).length;
+    if (!context.mounted) return;
+    final activeWalletCount = hasPlusAccess
+        ? 0
+        : await readWalletsForFreeLimitCount(
+            ref,
+            householdId: state.targetHouseholdId,
+            fallback: ref
+                    .read(walletsByHouseholdIdProvider(state.targetHouseholdId))
+                    .valueOrNull ??
+                const <WalletEntity>[],
+          );
     if (!hasPlusAccess && activeWalletCount >= 2) {
       if (!context.mounted) return;
       await PlusLockedSheet.show(

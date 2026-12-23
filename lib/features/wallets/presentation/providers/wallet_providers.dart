@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
@@ -271,6 +270,49 @@ List<WalletEntity> _sortWalletsByListOrder(Iterable<WalletEntity> wallets) {
   final sorted = wallets.toList(growable: false);
   sorted.sort(_compareWalletListOrder);
   return sorted;
+}
+
+/// Active wallets the free plan's limit counts, like the server
+/// (`free-wallet-limit.ts`): every active wallet of the scope in any currency,
+/// with this device's unconfirmed creates, restores and archives applied.
+int countWalletsForFreeLimit({
+  required List<WalletEntity> scopeWallets,
+  required Map<String, WalletEntity> optimisticOverrides,
+  required String? householdId,
+}) {
+  final scopedOverrides = {
+    for (final entry in optimisticOverrides.entries)
+      if (entry.value.householdId == householdId) entry.key: entry.value,
+  };
+  return _activeWallets(
+    _mergeOptimisticAccounts(scopeWallets, scopedOverrides),
+  ).length;
+}
+
+/// [countWalletsForFreeLimit] from a fresh read of the scope's wallets in
+/// every currency. When they cannot be read in time, the wallets last read,
+/// else [fallback] (the wallets on screen): the server enforces the limit.
+Future<int> readWalletsForFreeLimitCount(
+  WidgetRef ref, {
+  required String? householdId,
+  required List<WalletEntity> fallback,
+}) async {
+  final provider = shortcutDestinationWalletsByHouseholdIdProvider(householdId);
+  final lastRead = ref.read(provider).valueOrNull;
+  final overrides = ref.read(optimisticScopedAccountsOverridesProvider);
+  List<WalletEntity> scopeWallets;
+  try {
+    scopeWallets = await ref
+        .refresh(provider.future)
+        .timeout(const Duration(seconds: 4));
+  } catch (_) {
+    scopeWallets = lastRead ?? fallback;
+  }
+  return countWalletsForFreeLimit(
+    scopeWallets: scopeWallets,
+    optimisticOverrides: overrides,
+    householdId: householdId,
+  );
 }
 
 List<WalletEntity> _activeWallets(Iterable<WalletEntity> wallets) {
@@ -750,7 +792,9 @@ class WalletActions {
     _invalidateAll();
   }
 
-  Future<void> createAccount({
+  /// True once the server stored the wallet; false while it stays queued
+  /// on this device to be sent later.
+  Future<bool> createAccount({
     required String name,
     required String icon,
     required String color,
@@ -760,7 +804,6 @@ class WalletActions {
     required String currency,
     bool isDefault = false,
     bool excludeFromAnalytics = false,
-    VoidCallback? onLocallyPersisted,
   }) async {
     final householdId = ref.read(walletScopeHouseholdIdProvider);
     final user = ref.read(authProvider);
@@ -802,13 +845,14 @@ class WalletActions {
       functionName: 'save-wallet',
       requestBody: requestBody,
     );
-    onLocallyPersisted?.call();
 
     try {
+      // The outbox replays this create with the same id, so the server
+      // stores the wallet once even if this answer is lost.
       final response = await supabase.functions.invoke(
         'save-wallet',
         headers: authHeaders,
-        body: requestBody,
+        body: {...requestBody, 'clientMutationId': queued.clientMutationId},
       );
       _throwIfFailed(response.data, 'Failed to create wallet');
       final payload = response.data;
@@ -854,9 +898,10 @@ class WalletActions {
       } else {
         _invalidateAll();
       }
+      return true;
     } catch (error) {
       if (_shouldKeepQueuedLocalMutation(error)) {
-        return;
+        return false;
       }
       await _cancelWalletMutation(queued.clientMutationId, error);
       clearOptimisticWallet(optimisticId);

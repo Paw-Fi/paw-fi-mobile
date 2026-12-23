@@ -5,7 +5,6 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
-import 'package:moneko/features/goals/presentation/providers/goals_providers.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/profile/data/financial_reset.dart';
@@ -41,8 +40,6 @@ final resetCleanupProvider =
           initialization.reset();
           ref.invalidate(incomeSummaryProvider);
           ref.invalidate(incomeListProvider);
-          ref.invalidate(goalsListProvider);
-          ref.invalidate(goalSummaryProvider);
           ref.invalidate(subscriptionManagementProvider);
         });
 

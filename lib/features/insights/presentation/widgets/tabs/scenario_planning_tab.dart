@@ -657,12 +657,9 @@ class _ScenarioPlanningTabContentState
                                         final bodyText = await streamedResponse
                                             .stream
                                             .bytesToString();
-                                        throw Exception(
-                                          _extractScenarioPlannerError(
-                                            bodyText,
-                                            fallback:
-                                                'Scenario planner request failed',
-                                          ),
+                                        throw scenarioPlannerRequestError(
+                                          streamedResponse.statusCode,
+                                          bodyText,
                                         );
                                       }
 
@@ -815,6 +812,14 @@ class _ScenarioPlanningTabContentState
                                         setState(() {
                                           _scenarioLoading = false;
                                         });
+                                      }
+                                      if (e is ScenarioPlannerPlusRequired) {
+                                        await PlusLockedSheet.show(
+                                          context,
+                                          highlightedFeature:
+                                              PlusFeature.aiScenarios,
+                                        );
+                                        return;
                                       }
                                       AppToast.error(
                                         context,
@@ -1178,11 +1183,55 @@ Future<List<Map<String, dynamic>>> _loadScenarioHistory(
         .from('ai_scenario_history')
         .select('id,question,answer,created_at,household_id,mode,currency')
         .eq('user_id', userId)
+        // Personal history lists Personal scenarios only, like Desktop.
+        .isFilter('household_id', null)
         .order('created_at', ascending: false)
         .limit(10);
   }
 
   return response.cast<Map<String, dynamic>>();
+}
+
+@visibleForTesting
+Future<List<Map<String, dynamic>>> loadScenarioHistoryForTesting(
+  String userId,
+  String? householdId,
+) =>
+    _loadScenarioHistory(userId, householdId);
+
+/// The scenario planner refused a free user (403 SUBSCRIPTION_REQUIRED);
+/// the server is the authority on Plus.
+class ScenarioPlannerPlusRequired implements Exception {
+  const ScenarioPlannerPlusRequired();
+}
+
+/// The error for a failed scenario planner request: the Plus refusal by
+/// status and code, otherwise the server's message.
+@visibleForTesting
+Exception scenarioPlannerRequestError(int statusCode, String bodyText) {
+  if (statusCode == 403 &&
+      _scenarioPlannerErrorCode(bodyText) == 'SUBSCRIPTION_REQUIRED') {
+    return const ScenarioPlannerPlusRequired();
+  }
+  return Exception(
+    _extractScenarioPlannerError(
+      bodyText,
+      fallback: 'Scenario planner request failed',
+    ),
+  );
+}
+
+String? _scenarioPlannerErrorCode(String bodyText) {
+  try {
+    final decoded = jsonDecode(bodyText);
+    if (decoded is Map) {
+      final code = decoded['code'] ?? decoded['errorCode'];
+      if (code is String) return code.trim().toUpperCase();
+    }
+  } catch (_) {
+    // Not a JSON refusal.
+  }
+  return null;
 }
 
 String _extractScenarioPlannerError(

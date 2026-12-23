@@ -135,98 +135,36 @@ class Subscription {
     };
   }
 
-  /// Subscription logic (with household binding support):
-  /// 1. No row in DB → Provider returns null → hasActiveSubscription = false (FREE)
-  /// 2. Row exists + stripe_subscription_id is null + plan is NOT "lifetime" + status is NOT "trialing" + NOT bound to household → FREE
-  /// 3. Row exists + plan IS "lifetime" + status = "active" → SUBSCRIBED
-  /// 4. Row exists + status = "trialing" → SUBSCRIBED (trial period)
-  /// 5. Row exists + status = "active" + stripe_subscription_id is NOT null → SUBSCRIBED (active subscription)
-  /// 6. Row exists + status = "active" + bound_to_user_id is NOT null → SUBSCRIBED (household member with shared access)
-  /// 7. Row exists + status = "canceled" → NOT SUBSCRIBED (cancelled subscription)
+  /// Plus entitlement, mirroring the backend authority
+  /// (`user_has_plus_entitlement` / `hasPlusEntitlement`):
+  /// 1. A missing or "free" plan is never entitled, whatever the status.
+  /// 2. A lifetime plan with status "active" is entitled.
+  /// 3. Status "trialing", "active" or "past_due" is entitled while
+  ///    `current_period_end` is in the future.
+  /// 4. Everything else (canceled, pending, incomplete, ...) is free.
   bool get isSubscribed {
+    final normalizedPlan = plan?.trim().toLowerCase() ?? '';
+    final normalizedStatus = status?.trim().toLowerCase() ?? '';
     appLog(
         'Checking isSubscribed: plan=$plan, status=$status, boundTo=$boundToUserId',
         name: 'Subscription');
 
-    // Case 7: Cancelled status - subscription is cancelled, not active
-    if (status == 'canceled') {
-      appLog('CANCELED status - subscribed=false', name: 'Subscription');
+    if (normalizedPlan.isEmpty || normalizedPlan == 'free') {
       return false;
     }
 
-    // Case 3: Lifetime plan with active status
-    if (plan == 'lifetime' && status == 'active') {
-      appLog('LIFETIME plan with active status - subscribed=true',
-          name: 'Subscription');
+    if (normalizedPlan == 'lifetime' && normalizedStatus == 'active') {
       return true;
     }
 
-    // Case 4: Trialing status - user is in trial period
-    if (status == 'trialing') {
-      if (currentPeriodEnd == null) {
-        appLog(
-            'TRIALING status but no current_period_end - subscribed=false (FAIL-SAFE)',
-            name: 'Subscription');
-        return false;
-      }
-      final isTrialValid = currentPeriodEnd!.isAfter(DateTime.now());
-      appLog('TRIALING status - expires=$currentPeriodEnd valid=$isTrialValid',
-          name: 'Subscription');
-      return isTrialValid;
+    if (normalizedStatus != 'trialing' &&
+        normalizedStatus != 'active' &&
+        normalizedStatus != 'past_due') {
+      return false;
     }
 
-    // Case 5/6: Active status with valid entitlement window
-    if (status == 'active') {
-      if (plan == 'free') {
-        appLog('Active status but plan is "free" - subscribed=false',
-            name: 'Subscription');
-        return false;
-      }
-
-      if (plan == 'lifetime') {
-        appLog('ACTIVE status with lifetime plan - subscribed=true',
-            name: 'Subscription');
-        return true;
-      }
-
-      if (currentPeriodEnd == null) {
-        appLog(
-            'ACTIVE status missing current_period_end - subscribed=false (FAIL-SAFE)',
-            name: 'Subscription');
-        return false;
-      }
-
-      final isValid = currentPeriodEnd!.isAfter(DateTime.now());
-      appLog('ACTIVE status - expires=$currentPeriodEnd valid=$isValid',
-          name: 'Subscription');
-      return isValid;
-    }
-
-    if (status == 'past_due') {
-      if (plan == 'free') {
-        appLog('PAST_DUE status but plan is "free" - subscribed=false',
-            name: 'Subscription');
-        return false;
-      }
-
-      if (currentPeriodEnd == null) {
-        appLog(
-            'PAST_DUE status missing current_period_end - subscribed=false (FAIL-SAFE)',
-            name: 'Subscription');
-        return false;
-      }
-
-      final isStillEntitled = currentPeriodEnd!.isAfter(DateTime.now());
-      appLog(
-          'PAST_DUE status - entitlement expires=$currentPeriodEnd valid=$isStillEntitled',
-          name: 'Subscription');
-      return isStillEntitled;
-    }
-
-    // Case 2: All other cases mean free/inactive
-    appLog('No matching access-granting subscription - subscribed=false (FREE)',
-        name: 'Subscription');
-    return false;
+    final periodEnd = currentPeriodEnd;
+    return periodEnd != null && periodEnd.isAfter(DateTime.now());
   }
 
   bool get isActiveStripeManagedSubscription {
