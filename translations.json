@@ -356,6 +356,23 @@
     "zh_TW": "這個月已有計畫，你可以到口袋預算頁面編輯。",
     "vi": "Bạn đã có kế hoạch cho tháng này. Bạn có thể chỉnh sửa trên trang Hũ ngân sách."
   },
+  "pocketNameTakenError": {
+    "en": "You already have a Pocket with this name this month. Choose another name.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "pocketsAiPlanNeedsReview": {
     "en": "Your plan is kept on this device but needs your review before it is saved. Open \"{reviewTitle}\" on the Pockets page.",
     "de": "Dein Plan bleibt auf diesem Gerät. Öffne \"{reviewTitle}\" auf der Seite »Töpfe«, um ihn vor dem Speichern zu prüfen.",

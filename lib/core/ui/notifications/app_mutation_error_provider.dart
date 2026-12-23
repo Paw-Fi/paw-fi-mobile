@@ -177,7 +177,9 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         _ when ErrorHandler.transactionWriteRefusalMessage(next.code) != null =>
           ErrorHandler.transactionWriteRefusalMessage(next.code)!,
         'recurring' => l10n.failedToSaveRecurringTransaction,
-        'pockets' => l10n.failedToUpdateBudget,
+        'pockets' =>
+          pocketFeatureErrorMessage(l10n, next.originalError ?? '') ??
+              l10n.failedToUpdateBudget,
         categoryLearningErrorFeature => l10n.preferenceUpdateFailed,
         transactionEditErrorFeature => l10n.failedToUpdateExpense,
         walletChangeErrorFeature => l10n.walletChangeNotSaved,

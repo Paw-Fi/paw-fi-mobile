@@ -505,6 +505,10 @@ class CreateBudgetFromTemplateSheet extends HookConsumerWidget {
                                   0, // In builder, we just assume 0 or let user adjust
                               budgetId: null,
                               initialCategories: pocket.categories,
+                              otherPlanNames: [
+                                for (final other in pockets.value)
+                                  if (other.id != pocket.id) other.name,
+                              ],
                               onSaveOffline: (newTemplate) {
                                 pockets.value = updatePocketEntryById(
                                   pockets.value,

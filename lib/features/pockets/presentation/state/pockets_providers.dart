@@ -2536,6 +2536,9 @@ buildPocketReviewDraft({
       hasCarryOverrideFields:
           hasOverride || existing?.hasCarryOverrideFields == true,
       lastUpdated: existing?.lastUpdated ?? DateTime.now(),
+      currencyTracking: item.containsKey('currencyTracking')
+          ? item['currencyTracking']?.toString()
+          : existing?.currencyTracking,
     );
     pockets.add(
       draft.hasCarryOverrideFields
@@ -6272,7 +6275,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         var envelopesQuery = supabase
             .from('budget_envelopes')
             .select(
-              'id,name,budget_amount_cents,color,icon,logo_url,rollover_group_id,rollover_enabled,rollover_negative,rollover_cap_cents,opening_rollover_cents',
+              'id,name,budget_amount_cents,color,icon,logo_url,rollover_group_id,rollover_enabled,rollover_negative,rollover_cap_cents,opening_rollover_cents,currency_tracking',
             )
             .eq('currency', effectiveCurrency)
             .eq('budget_id', sourceBudgetId);
@@ -6387,6 +6390,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               openingRolloverCents: 0,
               hasRolloverFields: _rowHasRolloverFields(row),
               lastUpdated: copiedAt,
+              currencyTracking: row['currency_tracking'] as String?,
             );
           })
           .toList(growable: false);
@@ -6398,6 +6402,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             : categoriesByEnvelopeId[sourceEnvId] ?? const <String>[];
       }
       if (!mounted) return const <String, String>{};
+      // A total the user already set for this month stays.
+      final copiedTotalBudget = state.totalBudget > 0
+          ? state.totalBudget
+          : sourceTotalBudgetCents / 100.0;
       state = state.copyWith(
         isLoading: false,
         saved: optimisticPockets,
@@ -6405,12 +6413,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         budgetId: currentBudgetId,
         periodMonth: targetMonthStart,
         currency: effectiveCurrency,
-        totalBudget: sourceTotalBudgetCents > 0
-            ? sourceTotalBudgetCents / 100.0
-            : state.totalBudget,
-        savedTotalBudget: sourceTotalBudgetCents > 0
-            ? sourceTotalBudgetCents / 100.0
-            : state.totalBudget,
+        totalBudget: copiedTotalBudget,
+        savedTotalBudget: copiedTotalBudget,
         envelopeCategories: optimisticCategories,
         savedEnvelopeCategories: optimisticCategories,
         clearError: true,
@@ -7889,7 +7893,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       var envelopesQuery = supabase
           .from('budget_envelopes')
           .select(
-            'id,name,budget_amount_cents,color,icon,logo_url,rollover_group_id,rollover_enabled,rollover_negative,rollover_cap_cents,opening_rollover_cents',
+            'id,name,budget_amount_cents,color,icon,logo_url,rollover_group_id,rollover_enabled,rollover_negative,rollover_cap_cents,opening_rollover_cents,currency_tracking',
           )
           .eq('currency', currency)
           .eq('budget_id', sourceBudgetId);
@@ -8011,6 +8015,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           openingRolloverCents: 0,
           hasRolloverFields: _rowHasRolloverFields(row),
           lastUpdated: copiedAt,
+          currencyTracking: row['currency_tracking'] as String?,
         ),
       );
       sourceIdByOptimisticId[optimisticId] = sourceEnvId;

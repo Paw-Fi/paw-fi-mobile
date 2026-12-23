@@ -23,6 +23,9 @@ extension PocketsV2L10nX on AppLocalizations {
       "This option isn't available for this Space yet.";
   String get pocketClientUpgradeRequiredError =>
       'Everyone in this Space needs the latest Moneko version to use this.';
+  String get pocketNameTakenError =>
+      'You already have a Pocket with this name this month. Choose another '
+      'name.';
   String get pocketsCopyOfflineFailed =>
       "Couldn't copy your Pockets while offline. Try again when you're back "
       'online.';
@@ -122,7 +125,8 @@ extension PocketsV2L10nX on AppLocalizations {
   String get transactionPocketsUnavailable => 'No Pockets for this currency';
 }
 
-/// Clear message for Pockets V2 admission errors; null for any other error.
+/// Clear message for the coded refusals of a Pocket save; null for any other
+/// error.
 String? pocketFeatureErrorMessage(AppLocalizations l10n, Object error) {
   final text = switch (error) {
     PocketMonthWriteRejected(:final message) => message,
@@ -137,5 +141,6 @@ String? pocketFeatureErrorMessage(AppLocalizations l10n, Object error) {
       text.contains('FEATURE_NOT_ACTIVE')) {
     return l10n.pocketFeatureNotActiveError;
   }
+  if (text.contains('POCKET_NAME_TAKEN')) return l10n.pocketNameTakenError;
   return null;
 }

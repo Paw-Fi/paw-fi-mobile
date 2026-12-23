@@ -23,6 +23,7 @@ import 'package:moneko/features/home/presentation/constants/category_constants.d
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/category_picker_bottom_sheet.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
+import 'package:moneko/features/pockets/domain/pocket_name.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
@@ -64,6 +65,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
     required this.unallocatedBudget,
     required this.budgetId,
     this.allPockets = const [],
+    this.otherPlanNames = const [],
     this.onDeleteCompleted,
     this.onSaveOffline,
     this.confirmController,
@@ -79,6 +81,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
     required double unallocatedBudget,
     required String? budgetId,
     List<PocketEnvelope> allPockets = const [],
+    List<String> otherPlanNames = const [],
     VoidCallback? onDeleteCompleted,
     ValueChanged<PocketTemplate>? onSaveOffline,
   }) {
@@ -100,6 +103,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
         unallocatedBudget: unallocatedBudget,
         budgetId: budgetId,
         allPockets: allPockets,
+        otherPlanNames: otherPlanNames,
         onDeleteCompleted: onDeleteCompleted,
         onSaveOffline: onSaveOffline,
         confirmController: confirmController,
@@ -117,6 +121,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
   final double unallocatedBudget;
   final String? budgetId;
   final List<PocketEnvelope> allPockets;
+
+  /// Names of the other Pockets of a plan that is not saved yet.
+  final List<String> otherPlanNames;
   final VoidCallback? onDeleteCompleted;
   final ValueChanged<PocketTemplate>? onSaveOffline;
   final MonekoSheetConfirmController? confirmController;
@@ -387,6 +394,17 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
 
       if (name.isEmpty) {
         AppToast.error(context, l10n.pleaseEnterPocketName);
+        return;
+      }
+      if (isPocketNameTaken(
+        name,
+        currentName: existingEnvelope?.name,
+        otherNames: [
+          for (final pocket in siblingPockets) pocket.name,
+          ...otherPlanNames,
+        ],
+      )) {
+        AppToast.error(context, l10n.pocketNameTakenError);
         return;
       }
 
