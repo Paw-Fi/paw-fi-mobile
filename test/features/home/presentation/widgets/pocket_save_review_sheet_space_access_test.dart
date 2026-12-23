@@ -1,14 +1,19 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+import 'package:moneko/features/home/presentation/widgets/expense_activity_pill.dart';
 import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
@@ -115,4 +120,106 @@ void main() {
     ))!;
     expect(shown.householdId, isNull);
   });
+
+  // The Space is gone, so no list shows its rows. The activity list does.
+  for (final (kind, function, recurring) in [
+    ('expense', 'save-expense', false),
+    ('income', 'save-income', false),
+    ('recurring series', 'save-expense', true),
+    ('import', 'save-transactions-batch', false),
+  ]) {
+    testWidgets('a held $kind is reached from the activity list', (
+      tester,
+    ) async {
+      final db = MonekoDatabase.inMemory();
+      addTearDown(db.close);
+      db.bindTransactionSession('member');
+      await tester.runAsync(() async {
+        if (kind == 'import') {
+          await db.holdImportBatch(
+            requestBody: {
+              'userId': 'member',
+              'debugTraceId': 'import-1:0-2',
+              'householdId': 'space-left',
+              'transactions': [
+                {'amount': 3, 'currency': 'EUR', 'description': '咖啡'},
+                {'amount': 3, 'currency': 'EUR', 'description': '咖啡'},
+              ],
+            },
+            reason: spaceAccessRevokedCode,
+          );
+          return;
+        }
+        await db.enqueueMutation(
+          clientMutationId: 'mobile:optimistic_held',
+          entityType: 'transaction',
+          entityId: 'optimistic_held',
+          operation: 'create',
+          payload: {
+            'functionName': function,
+            'requestBody': {
+              'userId': 'member',
+              'idempotencyKey': 'mobile:optimistic_held',
+              'amount': 25.5,
+              'currency': 'EUR',
+              'merchant': '午饭',
+              'date': '2026-12-07',
+              'householdId': 'space-left',
+              if (recurring) 'isRecurring': true,
+            },
+          },
+        );
+        final queued = (await db.getOutboxMutations()).single;
+        await db.markMutationNeedsReviewIfPayloadMatches(
+          clientMutationId: queued.clientMutationId,
+          expectedPayloadJson: queued.payloadJson,
+          error: const ManualReviewLocalMutationException(
+            spaceAccessRevokedCode,
+          ),
+        );
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localDatabaseProvider.overrideWith((ref) async => db),
+            authProvider.overrideWith(_FixtureAuth.new),
+            aiInputCaptureRepositoryProvider.overrideWith(
+              (ref) async => AiInputCaptureRepository(
+                db,
+                directory: () async => Directory.systemTemp,
+              ),
+            ),
+            networkReachabilityProvider.overrideWith(
+              (ref) => Stream.value(true),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Center(
+                child: ExpenseActivityPill(
+                  userId: 'member',
+                  onOpen: () {},
+                  onAdd: () {},
+                  onResolve: (_) async {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('expense-activity-pill')));
+      await tester.pumpAndSettle();
+      if (kind != 'import') expect(find.text('午饭'), findsOneWidget);
+      await tester.tap(find.byTooltip('View Details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save to Personal'), findsOneWidget);
+      expect(find.text('Discard'), findsOneWidget);
+      if (kind == 'import') {
+        expect(find.text('2 transactions'), findsOneWidget);
+      }
+    });
+  }
 }

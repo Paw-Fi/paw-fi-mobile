@@ -488,4 +488,7 @@ extension SpaceAccessSaveReviewL10nX on AppLocalizations {
       "You're no longer a member of the Space this expense was for, so it "
       "wasn't saved there. Save it to Personal, or discard it.";
   String get spaceAccessSaveToPersonal => 'Save to Personal';
+  String get spaceSaveAlreadySavedMessage =>
+      "Already saved in the Space before you left, so you can't see it here "
+      'anymore.';
 }

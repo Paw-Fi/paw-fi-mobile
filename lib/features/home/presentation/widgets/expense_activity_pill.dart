@@ -179,8 +179,12 @@ class ExpenseActivityPill extends ConsumerWidget {
       onAdd();
       return;
     }
-    // A save of this capture held because its Pocket refused it.
-    final held = await ref.read(pocketSaveReviewProvider).findForCapture(id);
+    // A save held because its Pocket or its Space refused it: this capture's,
+    // or one listed by its own key.
+    final review = ref.read(pocketSaveReviewProvider);
+    final held =
+        await review.findForCapture(id) ??
+        await review.find(clientMutationId: id);
     if (!context.mounted || ref.read(authProvider).uid != userId) return;
     if (held != null) {
       await PocketSaveReviewSheet.show(context, held);

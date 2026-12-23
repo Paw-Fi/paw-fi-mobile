@@ -150,6 +150,8 @@ void main() {
   test('a group larger than a batch is sent whole, up to the server limit', () {
     final crowd = [for (var i = 0; i < 300; i++) _tx('지하철 $i')];
     expect(importBatchEnd(crowd, 0, 250, limit: maxImportRequestSize), 300);
+    // The background worker's windows (server/file_import/worker.dart).
+    expect(importBatchEnd(crowd, 0, 50, limit: maxImportRequestSize), 300);
     expect(
       _requests([
         ..._fillers(10),

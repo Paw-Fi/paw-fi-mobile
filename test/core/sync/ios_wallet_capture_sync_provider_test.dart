@@ -11,6 +11,7 @@ import 'package:moneko/core/app/user_financial_cache_cleanup.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/services/siri_shortcut_auth_service.dart';
 import 'package:moneko/core/sync/ios_wallet_capture_sync_provider.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:mocktail/mocktail.dart';
@@ -108,6 +109,32 @@ SUPABASE_ANON_KEY=anon-key
     expect(container.read(appMutationErrorProvider)?.id, 'siri-capture-1');
     expect(container.read(appMutationErrorProvider)?.feature, 'transaction');
     expect(container.read(iosWalletCaptureSyncRevisionProvider), 0);
+  });
+
+  test('a capture already saved in a Space the user left says so', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'syncPendingWalletCaptures') {
+        return {
+          'synced': 0,
+          'remaining': 0,
+          'failedSiriCaptures': [
+            {
+              'id': 'capture-stored',
+              'userId': 'user-1',
+              'code': savedNotAccessibleCode,
+            },
+          ],
+        };
+      }
+      return null;
+    });
+    mountSyncProvider();
+    await container.read(iosWalletCaptureSyncProvider)('user-1');
+    await pumpEventQueue();
+    expect(container.read(appMutationErrorProvider)?.id, 'capture-stored');
+    expect(
+        container.read(appMutationErrorProvider)?.code, savedNotAccessibleCode);
   });
 
   test('terminal Siri replay errors from another actor are ignored', () async {

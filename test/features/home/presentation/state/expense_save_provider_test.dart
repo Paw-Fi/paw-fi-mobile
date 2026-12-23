@@ -4,6 +4,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -234,6 +235,62 @@ void main() {
       ],
     });
   });
+
+  test(
+    'an expense saved online to a Space the user left is held, not undone',
+    () async {
+      requestHandler = (request) async => http.Response(
+        jsonEncode({
+          'success': false,
+          'code': 'UNAUTHORIZED',
+          'error': 'Forbidden household scope',
+        }),
+        403,
+        headers: {'content-type': 'application/json'},
+        request: request,
+      );
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          householdScopeProvider.overrideWithValue(
+            const HouseholdScope(
+              viewMode: ViewMode.household,
+              selected: SelectedHouseholdState(householdId: 'household_1'),
+              portfolioHouseholdIds: {},
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final saved = await container
+          .read(expenseSaveNotifierProvider.notifier)
+          .saveExpense(
+            expense: ParsedExpense(
+              amount: 12.50,
+              category: 'food',
+              currency: 'EUR',
+              currencySymbol: 'EUR',
+              date: DateTime(2026, 4, 20),
+              description: '午饭',
+            ),
+            householdId: 'household_1',
+            clientRecordId: 'optimistic_left',
+            clientMutationId: 'mobile:optimistic_left',
+            idempotencyKey: 'mobile:optimistic_left',
+            invalidateProviders: false,
+          );
+      expect(saved?.id, 'optimistic_left');
+      await container.read(mobileOutboxDrainerProvider).drain();
+
+      final create = (await database.getOutboxMutations()).single;
+      expect(create.status, localMutationStatusNeedsReview);
+      expect(create.lastError, spaceAccessRevokedCode);
+    },
+  );
 
   test(
     'an expense in a wallet created offline is left to the outbox',

@@ -8,11 +8,14 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
 export 'package:moneko/features/import/data/import_preparation.dart'
     show resolveImportAccountIdForCurrency;
 import 'package:moneko/core/services/sse_service.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/util/constants.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -20,6 +23,7 @@ import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/services/ai_background_execution.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 import 'package:moneko/features/import/data/import_batch_results.dart';
 import 'package:moneko/features/import/data/import_dedupe.dart';
 import 'package:moneko/features/import/data/import_existing_rows.dart';
@@ -1172,6 +1176,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     int totalFailed = preFilterFailed;
     int totalSkipped = 0;
     String? firstBatchFailureMessage;
+    String? alreadySavedMessage;
 
     try {
       for (var offset = 0, end = 0;
@@ -1216,8 +1221,18 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
           totalSkipped += counted.skipped;
           firstBatchFailureMessage ??= counted.errorMessage;
         } catch (error) {
-          totalFailed += chunk.length;
-          firstBatchFailureMessage ??= _toImportSaveErrorMessage(error);
+          if (_isSavedNotAccessible(error)) {
+            // An earlier attempt of this request stored every row before the
+            // user left the Space: saved, so never sent again.
+            totalSucceeded += chunk.length;
+            alreadySavedMessage = _l10n.spaceSaveAlreadySavedMessage;
+          } else {
+            totalFailed += chunk.length;
+            final held = await _holdIfSpaceRefused(error, body);
+            firstBatchFailureMessage ??= held
+                ? _l10n.spaceAccessSaveHeldMessage
+                : _toImportSaveErrorMessage(error);
+          }
         }
 
         // Update progress after each batch for real-time UI feedback.
@@ -1242,8 +1257,48 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       groupedCount: plan.grouped,
       step: ImportStep.preview,
       clearImportStatusMessage: true,
-      errorMessage: firstBatchFailureMessage,
+      errorMessage: firstBatchFailureMessage ?? alreadySavedMessage,
     );
+  }
+
+  AppLocalizations get _l10n => lookupAppLocalizations(
+      resolveSupportedAppLocale(_ref.read(localeProvider)));
+
+  ({int? status, Object? code}) _reply(Object error) => switch (error) {
+        _ImportBackendException(:final status, :final code) => (
+            status: status,
+            code: code
+          ),
+        FunctionException(:final status, details: {'code': final code}) => (
+            status: status,
+            code: code
+          ),
+        _ => (status: null, code: null),
+      };
+
+  /// The user left the Space: nothing of this batch was reported saved. The
+  /// wizard closes after an import, so the batch is kept in the outbox for
+  /// the user to save to Personal or discard.
+  Future<bool> _holdIfSpaceRefused(
+      Object error, Map<String, dynamic> body) async {
+    final reply = _reply(error);
+    if (!isSpaceAccessSaveRefusal(
+        reply.status ?? 0, reply.code?.toString(), body)) {
+      return false;
+    }
+    try {
+      final database = await _ref.read(localDatabaseProvider.future);
+      await database.holdImportBatch(
+          requestBody: body, reason: spaceAccessRevokedCode);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool _isSavedNotAccessible(Object error) {
+    final reply = _reply(error);
+    return isSavedNotAccessibleReply(reply.status, reply.code);
   }
 
   List<ImportParsedRow> _parseRows(ImportTable table, ImportMapping mapping,

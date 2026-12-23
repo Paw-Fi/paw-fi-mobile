@@ -151,4 +151,20 @@ void main() {
       expect(rows['ai_input_offline']?.showConfirmation, isTrue);
     },
   );
+
+  test('a held save of a capture is listed once, under its capture', () async {
+    await handOff('ai_input_held', confirm: false);
+    final child = (await database.getOutboxMutations()).singleWhere(
+      (mutation) => mutation.clientMutationId == 'child-ai_input_held',
+    );
+    await database.markMutationNeedsReviewIfPayloadMatches(
+      clientMutationId: child.clientMutationId,
+      expectedPayloadJson: child.payloadJson,
+      error: 'SPACE_ACCESS_REVOKED',
+    );
+
+    final rows = await activity();
+    expect(rows.keys, ['ai_input_held']);
+    expect(rows['ai_input_held']?.status, ExpenseActivityStatus.review);
+  });
 }

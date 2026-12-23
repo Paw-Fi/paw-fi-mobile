@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -141,6 +142,20 @@ bool isClientRejection(Object error) =>
         error.status >= 400 &&
         error.status < 500 &&
         !const {401, 408, 425, 429}.contains(error.status));
+
+/// A save sent from its screen that was refused because the user left its
+/// Space. The outbox still has it and settles it: it holds the draft for
+/// review, or removes one that was stored before they left. The screen must
+/// not undo it, which would lose the entry.
+bool isSpaceSaveRefusal(Object error, String? householdId) {
+  if (error is! FunctionException) return false;
+  final details = error.details;
+  final code = details is Map ? details['code'] : null;
+  return isSavedNotAccessibleReply(error.status, code) ||
+      isSpaceAccessSaveRefusal(error.status, code?.toString(), {
+        'householdId': householdId,
+      });
+}
 
 class SyncCoordinator {
   const SyncCoordinator({
@@ -317,6 +332,8 @@ class SyncCoordinator {
               when isDurableManualTransactionWrite(mutation) ||
                   isDurableWalletWrite(mutation) =>
             !isClientRejection(error),
+          // Its dispatcher holds a refused batch; anything else is retried.
+          LocalMutationOutboxData(entityType: importBatchEntityType) => true,
           // A keyed save also stays queued when its reply was missing or
           // unusable; the server may already have committed it.
           LocalMutationOutboxData(
@@ -395,6 +412,7 @@ class SyncCoordinator {
   }
 
   static bool _tracksSyncAttention(LocalMutationOutboxData mutation) {
+    if (mutation.entityType == importBatchEntityType) return true;
     if (mutation.entityType != 'transaction') return false;
     // The delete of the payment can be waiting behind it.
     if (MonekoDatabase.changesFutureRecurringAmounts(mutation)) return true;

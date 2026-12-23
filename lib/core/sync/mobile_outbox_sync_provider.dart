@@ -42,6 +42,7 @@ import 'package:moneko/features/recurring/presentation/providers/recurring_provi
         recurringReminderRequestId,
         recurringReminderRequestIdMaxLength,
         recurringTransactionsProvider;
+import 'package:moneko/features/import/data/import_batch_results.dart';
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
@@ -214,8 +215,9 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
     onMutationCancelled: onCancelled,
     onMutationCancelledWithStack: onCancelled,
     onMutationNeedsReview: (mutation, error) async {
-      if (mutation.entityType == 'transaction' &&
-          mutation.operation == 'create') {
+      if (mutation.entityType == importBatchEntityType ||
+          mutation.entityType == 'transaction' &&
+              mutation.operation == 'create') {
         final code = error.toString();
         // The draft stays local and queued for review; it no longer counts
         // as a pending Pocket inclusion.
@@ -306,6 +308,28 @@ class PocketSaveReview {
     final body = Map<String, dynamic>.from(
       _mapValue(payload['requestBody']) ?? const <String, dynamic>{},
     );
+    if (mutation.entityType == importBatchEntityType) {
+      // The whole batch goes to Personal; every row keeps its key.
+      final requeued = await database.requeueReviewedTransactionCreate(
+        clientMutationId: mutation.clientMutationId,
+        expectedPayloadJson: mutation.payloadJson,
+        payload: {
+          ...payload,
+          'requestBody': {
+            ...body
+              ..remove('householdId')
+              ..remove('isPortfolio'),
+            'transactions': [
+              for (final row in body['transactions'] as List)
+                {...row as Map<String, dynamic>, 'accountId': null},
+            ],
+          },
+        },
+        entry: null,
+      );
+      if (requeued) _publish();
+      return requeued;
+    }
     final day = DateTime(date.year, date.month, date.day);
     final previous = DateTime.tryParse(body['date']?.toString() ?? '');
     final shift = previous == null
@@ -318,6 +342,11 @@ class PocketSaveReview {
                 .inDays,
           );
     body['date'] = formatDateOnlyYmd(day);
+    // A series starts on its first date.
+    final rule = _mapValue(body['recurrence_rule']);
+    if (rule != null && shift != Duration.zero) {
+      body['recurrence_rule'] = {...rule, 'anchor_date': body['date']};
+    }
     final createdAt = DateTime.tryParse(
       body['clientCreatedAt']?.toString() ?? '',
     );
@@ -375,6 +404,7 @@ class PocketSaveReview {
       ...payload,
       'requestBody': body,
       'transaction': corrected.toJson(),
+      if (toPersonal) 'reviewedToPersonal': true,
     }..remove('pocketSelection');
     if (pocket != null) next['pocketSelection'] = pocket.toJson();
     final requeued = await database.requeueReviewedTransactionCreate(
@@ -748,6 +778,9 @@ Future<void> _dispatchMobileMutation(
   );
 
   switch (mutation.operation) {
+    case importBatchEntityType:
+      await _dispatchImportBatch(ref, database, mutation, payload);
+      return;
     case localHouseholdSettlementMutationOperation:
       if (!isDurableHouseholdSettlementMutation(mutation)) {
         throw StateError('Settlement operation has the wrong entity type');
@@ -858,6 +891,7 @@ Future<void> _dispatchMobileMutation(
             requestBody,
             aiCaptureId: aiCaptureId is String ? aiCaptureId : null,
             accessToken: accessToken,
+            reviewedToPersonal: payload['reviewedToPersonal'] == true,
           );
       try {
         responseBody = isLedgerCreate
@@ -1905,6 +1939,16 @@ Future<void> _handleCancelledMobileMutation(
               .read(householdOptimisticExpensesProvider.notifier)
               .removeExpense(householdId, mutation.entityId);
         }
+        final series = recurringTransactionsProvider(householdId as String?);
+        if (ref.exists(series) &&
+            ref
+                    .read(series)
+                    .data
+                    .valueOrNull
+                    ?.any((row) => row.id == mutation.entityId) ==
+                true) {
+          ref.read(series.notifier).removeRecurring(mutation.entityId);
+        }
         if (payload['functionName'] == 'save-income' &&
             ref.exists(incomeSaveProvider)) {
           ref
@@ -1972,7 +2016,8 @@ Future<void> _handleCancelledMobileMutation(
             (isTransactionWriteRefusalCode(error.message) ||
                 error.message == occurrenceNotConfirmedCode &&
                     !MonekoDatabase.changesFutureRecurringAmounts(mutation) ||
-                error.message == recurringHasHistoryCode)
+                error.message == recurringHasHistoryCode ||
+                error.message == savedNotAccessibleCode)
         ? error.message
         : null;
     // A template edit (update-expense) of another member's series is
@@ -2201,12 +2246,130 @@ Future<void> _deleteScenarioHistory(Map<String, dynamic> payload) async {
   await supabase.from('ai_scenario_history').delete().eq('id', scenarioId);
 }
 
+/// Sends a reviewed import batch. The rows the server does not save are held
+/// again.
+Future<void> _dispatchImportBatch(
+  Ref ref,
+  MonekoDatabase database,
+  LocalMutationOutboxData mutation,
+  Map<String, dynamic> payload,
+) async {
+  final body = _mapValue(payload['requestBody'])!;
+  final owner = body['userId'] as String;
+  void checkOwner() {
+    if (ref.read(authProvider).uid != owner) {
+      throw StateError('Transaction owner is not active');
+    }
+  }
+
+  checkOwner();
+  final FunctionResponse response;
+  try {
+    response = await invokeWithSessionRecovery(
+      auth: supabase.auth,
+      ownerId: owner,
+      checkSession: checkOwner,
+      invoke: (accessToken) => supabase.functions
+          .invoke(
+            'save-transactions-batch',
+            body: body,
+            headers: accessToken == null
+                ? null
+                : {'Authorization': 'Bearer $accessToken'},
+          )
+          .timeout(const Duration(minutes: 3)),
+    );
+  } on FunctionException catch (error, stackTrace) {
+    if (isSavedNotAccessibleReply(
+      error.status,
+      _mapValue(error.details)?['code'],
+    )) {
+      throw NonRetryableLocalMutationException(
+        savedNotAccessibleCode,
+        originalError: error,
+        originalStackTrace: stackTrace,
+      );
+    }
+    if (!isClientRejection(error)) rethrow;
+    throw const ManualReviewLocalMutationException(spaceAccessRevokedCode);
+  }
+  checkOwner();
+  final reply = _mapValue(response.data);
+  final results = reply?['results'];
+  if (results is! List) throw StateError('Import batch was not acknowledged');
+  final rows = body['transactions'] as List;
+  final counted = countImportBatchResults(
+    data: reply,
+    expectedCount: rows.length,
+  );
+  final saved = [
+    for (final result in results)
+      if (_mapValue(_mapValue(result)?['data']) case final row?
+          when row['id'] is String)
+        ExpenseEntry.fromJson(row),
+  ];
+  if (saved.isNotEmpty) {
+    await database.upsertTransactions(saved);
+    ref.read(transactionsFeedRefreshSignalProvider.notifier).state++;
+    ref.read(dashboardRefreshSignalProvider.notifier).state++;
+    ref.read(pocketsRefreshSignalProvider.notifier).state++;
+    ref.read(widgetSyncVersionProvider.notifier).state++;
+    if (saved.any((entry) => entry.isRecurring)) {
+      ref.read(recurringReadRefreshSignalProvider.notifier).state++;
+    }
+  }
+  if (counted.failed == rows.length) {
+    throw const ManualReviewLocalMutationException(spaceAccessRevokedCode);
+  }
+  if (counted.failed > 0) {
+    final settled = {
+      for (final result in results)
+        if (result is Map &&
+            (result['success'] == true || result['duplicate'] == true))
+          result['index'],
+    };
+    final held = await database.holdRemainingImportRows(
+      mutation: mutation,
+      reason: spaceAccessRevokedCode,
+      payload: {
+        ...payload,
+        'requestBody': {
+          ...body,
+          'transactions': [
+            for (final (index, row) in rows.indexed)
+              if (!settled.contains(index)) row,
+          ],
+          // The server already compared these rows with the stored ones. Sent
+          // without the rest of the file, one could only be taken for its
+          // identical twin stored just now.
+          'skipSemanticDuplicates': false,
+        },
+      },
+    );
+    if (held) {
+      ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+        id: mutation.clientMutationId,
+        feature: pocketSaveRejectedFeature,
+        code: spaceAccessRevokedCode,
+      );
+    }
+  } else if (counted.skipped > 0) {
+    ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+      id: mutation.clientMutationId,
+      feature: importDuplicatesSkippedFeature,
+      ownerId: owner,
+      message: '${counted.skipped}',
+    );
+  }
+}
+
 Future<Map<String, dynamic>> _invokeMutationFunction(
   String? functionName,
   Map<String, dynamic>? body, {
   String? aiCaptureId,
   String? accessToken,
   Duration? timeout,
+  bool reviewedToPersonal = false,
 }) async {
   final isAiCapture = aiCaptureId != null;
   if (functionName == null || functionName.isEmpty) {
@@ -2289,6 +2452,14 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
       );
     }
     if ((isAiCapture || isKeyedCreate) &&
+        isSavedNotAccessibleReply(error.status, code)) {
+      throw NonRetryableLocalMutationException(
+        savedNotAccessibleCode,
+        originalError: error,
+        originalStackTrace: stackTrace,
+      );
+    }
+    if ((isAiCapture || isKeyedCreate) &&
         isSpaceAccessSaveRefusal(error.status, code, body)) {
       // The user left (or was removed from) the Space; nothing was saved.
       // Keep the draft for the user to save to Personal or discard: never
@@ -2301,6 +2472,11 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
       // correct: keep the draft for review rather than discarding it.
       if (isPocketSaveRejectionCode(code)) {
         throw ManualReviewLocalMutationException(code);
+      }
+      // The user chose Personal for a draft its Space refused: they still
+      // decide what happens to it.
+      if (reviewedToPersonal) {
+        throw const ManualReviewLocalMutationException(spaceAccessRevokedCode);
       }
       throw NonRetryableLocalMutationException(
         details?['error']?.toString() ?? '$functionName failed',

@@ -27,6 +27,7 @@ import 'package:moneko/core/monitoring/ai_capture_diagnostics.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/network/network_request_evidence.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart' show isSpaceSaveRefusal;
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/services/sse_service.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
@@ -1326,7 +1327,9 @@ Future<void> _persistAiTransactions(
             );
           }
         } catch (itemError) {
-          if (queuedLocally && _shouldKeepQueuedLocalMutation(itemError)) {
+          if (queuedLocally &&
+              (isSpaceSaveRefusal(itemError, householdId) ||
+                  _shouldKeepQueuedLocalMutation(itemError))) {
             keptQueuedForRetry = true;
             continue;
           }
@@ -1385,7 +1388,9 @@ Future<void> _persistAiTransactions(
       return; // Exit successfully after fallback
     }
 
-    if (queuedLocally && _shouldKeepQueuedLocalMutation(error)) {
+    if (queuedLocally &&
+        (isSpaceSaveRefusal(error, householdId) ||
+            _shouldKeepQueuedLocalMutation(error))) {
       container.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
       container.read(dashboardRefreshSignalProvider.notifier).state += 1;
       scheduleMobileOutboxDrain(

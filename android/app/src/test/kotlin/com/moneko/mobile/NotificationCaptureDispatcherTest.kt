@@ -169,6 +169,21 @@ class NotificationCaptureDispatcherTest {
     }
 
     @Test
+    fun aCaptureAlreadySavedInALeftSpaceIsRetiredAndSentOnce() {
+        signIn("valid", 3600)
+        var sent = 0
+        repeat(2) {
+            NotificationCaptureDispatcher.drain(config, "actor-1",
+                sendRequest = { _, _, _, _ ->
+                    sent += 1
+                    403 to "{\"success\":false,\"code\":\"SAVED_NOT_ACCESSIBLE\"}"
+                })
+        }
+        assertEquals(1, sent)
+        assertTrue(config.getPendingCaptures().isEmpty())
+    }
+
+    @Test
     fun transientAndMalformedResponsesRetainRecordsButTerminalRejectionRetiresThem() {
         signIn("valid", 3600)
         for (response in listOf(503 to "{}", 429 to "{}", 409 to "REQUEST_IN_PROGRESS",

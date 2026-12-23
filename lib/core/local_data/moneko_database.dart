@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:moneko/core/monitoring/performance_trace.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
@@ -23,6 +24,9 @@ const String localMutationStatusFailed = 'failed';
 const String localMutationStatusSynced = 'synced';
 const String localMutationStatusCancelled = 'cancelled';
 const String localMutationStatusNeedsReview = 'needs_review';
+
+/// Rows of one file import batch, held for review and then sent together.
+const String importBatchEntityType = 'import_batch';
 const String localHouseholdSettlementMutationEntityType =
     'household_settlement';
 const String localHouseholdSettlementMutationOperation =
@@ -945,7 +949,9 @@ class MonekoDatabase {
           SUM(status NOT IN ('synced', 'cancelled', 'needs_review')) AS pending,
           SUM(status = 'needs_review') AS held,
           SUM(status = 'synced') AS saved,
-          SUM(status = 'cancelled') AS failed,
+          SUM(status = 'cancelled'
+            AND COALESCE(last_error, '') != '$savedNotAccessibleCode')
+            AS failed,
           MAX(created_at) AS handed_off_at,
           MAX(json_extract(payload_json, '\$.syncedAt')) AS confirmed_at,
           COALESCE(
@@ -5215,18 +5221,109 @@ class MonekoDatabase {
     ];
   }
 
+  /// Keeps an import batch its Space refused, for review. Every row carries
+  /// the key the server knew it by in [requestBody] (buildImportRequestKey),
+  /// so a row that was stored after all is recognized wherever the batch is
+  /// sent next. The batch is always sent whole and with its own
+  /// `skipSemanticDuplicates`: the server leaves rows of the same request out
+  /// when it looks for stored duplicates, so an identical row of the same
+  /// file is never mistaken for one.
+  Future<void> holdImportBatch({
+    required Map<String, dynamic> requestBody,
+    required String reason,
+  }) async {
+    final traceId = requestBody['debugTraceId'] as String;
+    final transactions = requestBody['transactions'] as List;
+    _runInTransaction(() {
+      _enqueueMutationRow(
+        clientMutationId: 'import:$traceId',
+        entityType: importBatchEntityType,
+        entityId: traceId,
+        operation: importBatchEntityType,
+        payload: {
+          'userId': requestBody['userId'],
+          'requestBody': {
+            ...requestBody,
+            'transactions': [
+              for (final (index, row) in transactions.indexed)
+                {
+                  ...row as Map<String, dynamic>,
+                  'idempotencyKey': '$traceId:$index',
+                },
+            ],
+          },
+        },
+      );
+      _db.execute(
+        '''UPDATE local_mutation_outbox SET status = ?, last_error = ?
+           WHERE client_mutation_id = ?''',
+        [localMutationStatusNeedsReview, reason, 'import:$traceId'],
+      );
+    });
+    _outboxAttemptChanges.add(null);
+  }
+
+  /// Holds what is left of a batch being sent: the server stored the rows
+  /// missing from [payload]. False when the batch changed meanwhile.
+  Future<bool> holdRemainingImportRows({
+    required LocalMutationOutboxData mutation,
+    required Map<String, dynamic> payload,
+    required String reason,
+  }) async {
+    _db.execute(
+      '''UPDATE local_mutation_outbox
+         SET payload_json = ?, status = ?, last_error = ?, retry_after = NULL,
+             attempt_count = 0, updated_at = ?
+         WHERE client_mutation_id = ? AND payload_json = ? AND status = ?''',
+      [
+        jsonEncode(payload),
+        localMutationStatusNeedsReview,
+        reason,
+        _instant(DateTime.now()),
+        mutation.clientMutationId,
+        mutation.payloadJson,
+        localMutationStatusSyncing,
+      ],
+    );
+    final held = _lastStatementChangedRow();
+    if (held) _outboxAttemptChanges.add(null);
+    return held;
+  }
+
+  /// Import batches of [userId] waiting to be sent.
+  List<LocalMutationOutboxData> readPendingImportBatches(String userId) => [
+    for (final row in _db.select(
+      '''SELECT * FROM local_mutation_outbox
+         WHERE entity_type = ? AND status IN (?, ?, ?) ORDER BY id''',
+      [
+        importBatchEntityType,
+        localMutationStatusQueued,
+        localMutationStatusSyncing,
+        localMutationStatusFailed,
+      ],
+    ))
+      if (_mutationFromRow(row) case final batch
+          when transactionMutationOwner(
+                _tryDecodeJsonObject(batch.payloadJson) ?? const {},
+              ) ==
+              userId)
+        batch,
+  ];
+
   /// Creates of [userId] held for review (an explicitly selected Pocket
   /// could not accept them): the draft is kept until the user corrects and
   /// retries it, or discards it.
   Future<List<LocalMutationOutboxData>> getReviewedTransactionCreates(
     String userId,
-  ) async {
+  ) async => readReviewedTransactionCreates(userId);
+
+  List<LocalMutationOutboxData> readReviewedTransactionCreates(String userId) {
     final rows = _db.select(
       '''
       SELECT *
       FROM local_mutation_outbox
-      WHERE entity_type = 'transaction'
-        AND operation = 'create'
+      WHERE (entity_type = 'transaction' AND operation = 'create'
+          OR entity_type = '$importBatchEntityType')
         AND status = ?
       ORDER BY id
     ''',
@@ -5247,7 +5344,8 @@ class MonekoDatabase {
     required String clientMutationId,
     required String expectedPayloadJson,
     required Map<String, dynamic> payload,
-    required ExpenseEntry entry,
+    // Null for an import batch: its rows are not shown until saved.
+    required ExpenseEntry? entry,
   }) async {
     var changed = false;
     _runInTransaction(() {
@@ -5265,7 +5363,7 @@ class MonekoDatabase {
         ],
       );
       changed = _lastStatementChangedRow();
-      if (!changed) return;
+      if (!changed || entry == null) return;
       final previousKey = _summaryKeyForTransactionId(entry.id);
       _upsertTransaction(entry, syncStatus: localSyncStatusLocal);
       for (final key in {?previousKey, _SummaryKey.fromEntry(entry)}) {

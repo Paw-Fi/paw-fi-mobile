@@ -453,6 +453,23 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(finished, captures.map(\.idempotencyKey))
   }
 
+  // Stored by an earlier attempt, before the user left the Space.
+  func testACaptureSavedInALeftSpaceIsRetiredAndNeverQueued() async throws {
+    let stored = Data(#"{"success":false,"code":"SAVED_NOT_ACCESSIBLE","error":"This was already saved in a Space you can no longer access."}"#.utf8)
+    let error = resolveWalletCaptureIntentError(statusCode: 403, data: stored)
+    guard case .savedNotAccessible = error else {
+      return XCTFail("Already saved is not a failed save: \(error)")
+    }
+    XCTAssertFalse(error.canQueueCapture)
+    var finished = false
+    do {
+      _ = try await NotificationShortcutCaptureDispatcher.submit(
+        enqueue: { true }, send: { throw error }, finish: { finished = true })
+      XCTFail("Expected the already-saved notice")
+    } catch {}
+    XCTAssertTrue(finished)
+  }
+
   func testNotificationCaptureCommitsBeforeSendAndRetainsRetryableFailures() async {
     for error in [SiriShortcutIntentError.networkFailure, .missingSession, .retryableFailure(statusCode: 409), .retryableFailure(statusCode: 503)] {
       var queued = false

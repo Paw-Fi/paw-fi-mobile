@@ -32,11 +32,12 @@ final iosWalletCaptureSyncProvider =
     if (disposed || ref.read(authProvider).uid != userId) return;
     ref.read(iosWalletCaptureSyncRevisionProvider.notifier).state += 1;
   });
-  void publishFailure(({String id, String userId}) failure) {
+  void publishFailure(({String id, String userId, String? code}) failure) {
     if (disposed || ref.read(authProvider).uid != failure.userId) return;
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: failure.id,
       feature: 'transaction',
+      code: failure.code,
     );
     service.acknowledgeSiriFailure(failure.id);
   }

@@ -102,3 +102,12 @@ bool isSpaceAccessSaveRefusal(
       householdId is String &&
       householdId.trim().isNotEmpty;
 }
+
+/// A keyed save that WAS stored, in a Space the user has left since (403; its
+/// reply was lost before they left). Nothing is left to send or to review, and
+/// saving it elsewhere would record it twice. UNAUTHORIZED instead means that
+/// nothing was stored.
+const savedNotAccessibleCode = 'SAVED_NOT_ACCESSIBLE';
+
+bool isSavedNotAccessibleReply(int? status, Object? code) =>
+    status == 403 && code == savedNotAccessibleCode;

@@ -29,6 +29,7 @@ void main() {
     (recurringSpaceRoleRequiredCode, 'added this recurring payment'),
     (recurringSharedSplitReviewCode, 'series editor'),
     (occurrenceNotConfirmedCode, 'already removed'),
+    (savedNotAccessibleCode, 'Already saved in the Space before you left'),
   ]) {
     testWidgets('a queued write refused with $code says why it was undone', (
       tester,
@@ -59,6 +60,7 @@ void main() {
       await tester.pump();
       expect(find.textContaining(expected), findsOneWidget);
       expect(find.text('Error loading data'), findsNothing);
+      expect(find.text('Save to Personal'), findsNothing);
       await tester.pump(const Duration(seconds: 8));
     });
   }

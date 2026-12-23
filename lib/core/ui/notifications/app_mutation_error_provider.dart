@@ -51,6 +51,10 @@ const householdSettlementRefusedFeature = 'household_settlement_refused';
 /// failure: nothing that was confirmed is lost.
 const transactionEditKeptNewerFeature = 'transaction_edit_kept_newer';
 
+/// A reviewed import was saved; its [AppMutationErrorEvent.message] rows were
+/// already stored, as the import screen reports them.
+const importDuplicatesSkippedFeature = 'import_duplicates_skipped';
+
 @immutable
 class AppMutationErrorEvent {
   const AppMutationErrorEvent({
@@ -105,6 +109,17 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
       }
       if (next.code == occurrenceNotConfirmedCode) {
         AppToast.warning(context, l10n.recurringPaymentAlreadyRemoved);
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
+      if (next.feature == importDuplicatesSkippedFeature) {
+        AppToast.info(context, '${l10n.duplicates}: ${next.message}');
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
+      if (next.code == savedNotAccessibleCode) {
+        // It is saved; only out of the user's reach.
+        AppToast.info(context, l10n.spaceSaveAlreadySavedMessage);
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }

@@ -280,6 +280,50 @@ final expenseActivityProvider = StreamProvider.autoDispose
                     capture.readyResponse == null,
               );
             }
+            // Every other save held for review (manual, income, recurring).
+            // Its Space may be gone, so no transaction list shows it.
+            // An import on its way is shown nowhere else.
+            for (final (held, isHeld) in [
+              for (final held in database.readReviewedTransactionCreates(
+                userId,
+              ))
+                (held, true),
+              for (final batch in database.readPendingImportBatches(userId))
+                (batch, false),
+            ]) {
+              final payload = jsonDecode(held.payloadJson) as Map;
+              if (activity.containsKey(payload['aiCaptureId'])) continue;
+              final body = payload['requestBody'] as Map? ?? const {};
+              final imagePath = _displayText(payload['localReceiptImagePath']);
+              final isImport = held.entityType == importBatchEntityType;
+              activity[held.clientMutationId] = (
+                status: isHeld
+                    ? ExpenseActivityStatus.review
+                    : offline
+                    ? ExpenseActivityStatus.offline
+                    : ExpenseActivityStatus.saving,
+                source: isImport
+                    ? ExpenseActivitySource.file
+                    : imagePath == null
+                    ? ExpenseActivitySource.text
+                    : ExpenseActivitySource.receipt,
+                imagePath: imagePath,
+                imageUrl: null,
+                canDiscard: false,
+                title:
+                    _displayText(body['merchant']) ??
+                    _displayText(body['description']),
+                space: null,
+                saved: 0,
+                amount: _transactionAmount(body),
+                currency: _displayText(body['currency']),
+                transactionId: null,
+                transactionIsRecurring: _transactionIsRecurring(body),
+                transactionVisual: null,
+                showConfirmation: false,
+                awaitingAnalysis: false,
+              );
+            }
             events.add(activity);
             if (nextExpiry != null)
               expiry = Timer(nextExpiry!.difference(now), refresh);

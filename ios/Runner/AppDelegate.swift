@@ -1056,6 +1056,9 @@ func resolveWalletCaptureIntentError(
     // save into the requested Space (for example after leaving it). A new
     // token cannot change that, so only 401 waits for a session refresh.
     return statusCode == 403 ? .spaceUnavailable : .missingSession
+  case "SAVED_NOT_ACCESSIBLE":
+    // An earlier attempt stored it before the user left its Space.
+    return .savedNotAccessible
   case "DUPLICATE_REQUEST":
     return .duplicateRequest
   default:
@@ -1503,6 +1506,12 @@ private func syncPendingWalletCaptures() async -> [String: Any] {
         error: "HTTP \(statusCode)"
       )
       break
+    } catch SiriShortcutIntentError.savedNotAccessible {
+      // Stored by an earlier attempt: never held, sent again or reported lost.
+      completedIdempotencyKeys.insert(idempotencyKey)
+      failedSiriCaptures.append([
+        "id": idempotencyKey, "userId": context.userId, "code": "SAVED_NOT_ACCESSIBLE",
+      ])
     } catch SiriShortcutIntentError.spaceUnavailable {
       // The server refused this record, not the session. Drop it, report it
       // and continue with the records queued after it, as Android does.
@@ -2930,6 +2939,7 @@ enum SiriShortcutIntentError: LocalizedError {
   case notConfigured
   case missingSession
   case spaceUnavailable
+  case savedNotAccessible
   case invalidInput
   case invalidCurrency
   case invalidDestination
@@ -2959,6 +2969,8 @@ enum SiriShortcutIntentError: LocalizedError {
       return "Open Moneko to refresh your session, then try again."
     case .spaceUnavailable:
       return "You don't have access to that Moneko Space."
+    case .savedNotAccessible:
+      return "Already saved in the Space before you left, so you can't see it here anymore."
     case .invalidInput:
       return "I could not understand that expense. Try saying amount and description."
     case .invalidDestination:

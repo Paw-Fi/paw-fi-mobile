@@ -28,6 +28,7 @@ import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/utils/image_compressor.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart'
     show drainMobileOutbox;
+import 'package:moneko/core/sync/sync_coordinator.dart' show isSpaceSaveRefusal;
 
 String? receiptStoragePathFromPublicUrl(String? publicUrl) {
   if (publicUrl == null || publicUrl.trim().isEmpty) return null;
@@ -373,11 +374,15 @@ class ExpenseSaveNotifier extends StateNotifier<AsyncValue<void>> {
         state = const AsyncValue.data(null);
         return committedEntry;
       }
+      final refusedBySpace = isSpaceSaveRefusal(error, householdId);
       if (localMutationQueued &&
           queuedMutationId != null &&
           optimisticId != null &&
           optimisticEntry != null &&
-          ErrorHandler.isRetryable(error)) {
+          (refusedBySpace || ErrorHandler.isRetryable(error))) {
+        if (refusedBySpace) {
+          unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
+        }
         if (!returnQueuedOnRetry) {
           state = AsyncValue.error(error, stackTrace);
           rethrow;

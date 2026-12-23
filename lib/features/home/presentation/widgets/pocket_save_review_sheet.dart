@@ -89,6 +89,8 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
         DateTime.tryParse(_body['date']?.toString() ?? '') ?? DateTime.now();
   }
 
+  bool get _isImport => widget.mutation.entityType == importBatchEntityType;
+
   bool get _isFixed => _requestedPocket?.isFixed == true;
 
   /// The user left the draft's Space: it can only go to Personal, without
@@ -226,10 +228,14 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
             ),
             const SizedBox(height: 12),
             Text(
-              [
-                formatCurrency(amount, currency, context: context),
-                if (label.isNotEmpty) label,
-              ].join(' · '),
+              _isImport
+                  ? l10n.importSeriesTransactionCount(
+                      (_body['transactions'] as List).length,
+                    )
+                  : [
+                      formatCurrency(amount, currency, context: context),
+                      if (label.isNotEmpty) label,
+                    ].join(' · '),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -238,34 +244,36 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
                 color: colorScheme.onSurface,
               ),
             ),
-            const SizedBox(height: 12),
-            MonekoInput(
-              child: Column(
-                children: [
-                  MonekoDisclosureRow(
-                    label: l10n.date,
-                    value: DateFormat.yMMMd(
-                      Localizations.localeOf(context).toLanguageTag(),
-                    ).format(_date),
-                    onTap: _isBusy ? null : () => unawaited(_pickDate()),
-                    isFirst: true,
-                    isLast: _isSpaceAccessRevoked,
-                  ),
-                  if (!_isSpaceAccessRevoked) ...[
-                    Divider(height: 1, color: colorScheme.sheetBorder),
+            if (!_isImport) ...[
+              const SizedBox(height: 12),
+              MonekoInput(
+                child: Column(
+                  children: [
                     MonekoDisclosureRow(
-                      label: l10n.aiPocketOptional,
-                      value: pocketName,
-                      isValuePlaceholder: _pocket == null,
-                      onTap: _isBusy || pockets.isEmpty
-                          ? null
-                          : () => unawaited(_pickPocket(pockets)),
-                      isLast: true,
+                      label: l10n.date,
+                      value: DateFormat.yMMMd(
+                        Localizations.localeOf(context).toLanguageTag(),
+                      ).format(_date),
+                      onTap: _isBusy ? null : () => unawaited(_pickDate()),
+                      isFirst: true,
+                      isLast: _isSpaceAccessRevoked,
                     ),
+                    if (!_isSpaceAccessRevoked) ...[
+                      Divider(height: 1, color: colorScheme.sheetBorder),
+                      MonekoDisclosureRow(
+                        label: l10n.aiPocketOptional,
+                        value: pocketName,
+                        isValuePlaceholder: _pocket == null,
+                        onTap: _isBusy || pockets.isEmpty
+                            ? null
+                            : () => unawaited(_pickPocket(pockets)),
+                        isLast: true,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: 16),
             PrimaryAdaptiveButton(
               onPressed: _isBusy ? null : () => unawaited(_save()),

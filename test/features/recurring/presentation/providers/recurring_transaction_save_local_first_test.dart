@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
@@ -109,6 +110,61 @@ void main() {
       expect(capturedBody?['merchant'], 'Fresh Market');
     },
   );
+
+  // The sheet has closed: a refused series must not be undone and lost.
+  for (final isIncome in [false, true]) {
+    for (final (code, status, message) in [
+      ('UNAUTHORIZED', localMutationStatusNeedsReview, spaceAccessRevokedCode),
+      (
+        savedNotAccessibleCode,
+        localMutationStatusCancelled,
+        savedNotAccessibleCode,
+      ),
+    ]) {
+      test('a recurring ${isIncome ? 'income' : 'expense'} saved online to a '
+          'Space the user left is settled by the outbox ($code)', () async {
+        final database = MonekoDatabase.inMemory();
+        addTearDown(database.close);
+        requestHandler = (request) async => http.Response(
+          jsonEncode({'success': false, 'code': code, 'error': 'Forbidden'}),
+          403,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+        final container = _container(database);
+        addTearDown(container.dispose);
+        final notifier = container.read(
+          recurringTransactionSaveProvider.notifier,
+        );
+        final saved = isIncome
+            ? await notifier.saveRecurringIncome(
+                userId: 'user_1',
+                amount: 120,
+                category: 'income:salary',
+                currency: 'USD',
+                startDate: DateTime(2026, 2, 1),
+                frequency: 'monthly',
+                householdId: 'household_1',
+              )
+            : await notifier.saveRecurringExpense(
+                userId: 'user_1',
+                amount: 120,
+                category: 'groceries',
+                currency: 'USD',
+                startDate: DateTime(2026, 2, 1),
+                frequency: 'monthly',
+                householdId: 'household_1',
+              );
+        expect(saved, isNotNull);
+        await container.read(mobileOutboxDrainerProvider).drain();
+
+        final create = (await database.getOutboxMutations()).single;
+        expect(create.status, status);
+        expect(create.lastError, message);
+        expect(container.read(appMutationErrorProvider)?.code, message);
+      });
+    }
+  }
 
   test(
     'single income occurrence queues the atomic override before replay',

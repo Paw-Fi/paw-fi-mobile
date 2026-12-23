@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
@@ -8,9 +9,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+import 'package:moneko/features/home/presentation/providers/expense_activity_provider.dart';
 import 'package:moneko/features/home/presentation/state/analytics_data.dart';
 import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
@@ -532,6 +542,440 @@ void main() {
     await container.read(importWizardProvider.notifier).importRows();
     expect(sent.map((transaction) => transaction['description']), ['yeni']);
     expect(sentBodies.single['skipSemanticDuplicates'], isTrue);
+  });
+
+  // One file with two identical purchases. The first row is always the one
+  // the first attempt did not store: it must be stored by the next, never be
+  // taken for its stored twin.
+  group('identical rows, the first one not stored at first', () {
+    const space = 'space-left';
+    final file = [
+      _line('2024-03-01', 'kahve', '3.00'),
+      _line('2024-03-01', 'kahve', '3.00'),
+      _line('2024-03-02', 'cay', '2.00'),
+    ];
+    late List<({String key, String? space, String content})> stored;
+    late http.Response Function() firstReply;
+
+    http.Response json(int status, Map<String, dynamic> body) => http.Response(
+      jsonEncode(body),
+      status,
+      headers: {'content-type': 'application/json'},
+    );
+
+    setUp(() {
+      stored = [];
+      var attempt = 0;
+      // As save-transactions-batch: keyed rows once per user; with
+      // skipSemanticDuplicates, stored rows of the same Space whose key is not
+      // in this request are skipped once each.
+      handler = (request) async {
+        if (!request.url.path.endsWith('/save-transactions-batch')) {
+          return json(200, {});
+        }
+        attempt++;
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        sentBodies.add(body);
+        final target = body['householdId'] as String?;
+        final rows = (body['transactions'] as List)
+            .cast<Map<String, dynamic>>();
+        String keyOf(int index) =>
+            rows[index]['idempotencyKey'] as String? ??
+            '${body['debugTraceId']}:$index';
+        String contentOf(int index) =>
+            '${rows[index]['date']}|${rows[index]['amount']}|'
+            '${rows[index]['description']}';
+        final keys = {for (var i = 0; i < rows.length; i++) keyOf(i)};
+        final twins = [
+          if (body['skipSemanticDuplicates'] == true)
+            for (final row in stored)
+              if (row.space == target && !keys.contains(row.key)) row.content,
+        ];
+        final results = <Map<String, dynamic>>[];
+        for (var index = 0; index < rows.length; index++) {
+          if (stored.any((row) => row.key == keyOf(index))) {
+            results.add({
+              'index': index,
+              'success': false,
+              'duplicate': true,
+              'duplicateKind': 'request',
+            });
+          } else if (twins.remove(contentOf(index))) {
+            results.add({
+              'index': index,
+              'success': false,
+              'duplicate': true,
+              'duplicateKind': 'semantic',
+            });
+          } else if (attempt == 1 && index == 0) {
+            results.add({'index': index, 'success': false, 'error': 'failed'});
+          } else {
+            stored.add((
+              key: keyOf(index),
+              space: target,
+              content: contentOf(index),
+            ));
+            results.add({
+              'index': index,
+              'success': true,
+              'data': {
+                'id': 'saved-${stored.length}',
+                'user_id': 'user-1',
+                'household_id': target,
+                'amount_cents': ((rows[index]['amount'] as num) * 100).round(),
+                'currency': 'TRY',
+                'category': 'food',
+                'date': rows[index]['date'],
+                'created_at': rows[index]['clientCreatedAt'],
+                'type': 'expense',
+              },
+            });
+          }
+        }
+        return attempt == 1
+            ? firstReply()
+            : json(200, {
+                'success': results.every(
+                  (result) =>
+                      result['success'] == true || result['duplicate'] == true,
+                ),
+                'results': results,
+              });
+      };
+    });
+
+    void expectEachRowStoredOnce() => expect(
+      [for (final row in stored) row.content]..sort(),
+      ['2024-03-01|3.0|kahve', '2024-03-01|3.0|kahve', '2024-03-02|2.0|cay'],
+    );
+
+    Future<ProviderContainer> open() => wizard(
+      overrides: [
+        localDatabaseProvider.overrideWith((ref) async => database),
+        aiInputCaptureRepositoryProvider.overrideWith(
+          (ref) async => AiInputCaptureRepository(
+            database,
+            directory: () async => Directory.systemTemp,
+          ),
+        ),
+        networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
+      ],
+    );
+
+    Future<void> importFile(ProviderContainer container, {String? to}) async {
+      final notifier = container.read(importWizardProvider.notifier);
+      notifier.setTargetWallet(householdId: to, isPortfolio: false);
+      loadRows(container, file);
+      await pumpEventQueue();
+      await notifier.importRows();
+    }
+
+    test('an unanswered request is repeated whole', () async {
+      firstReply = () => throw http.ClientException('Connection closed');
+      final container = await open();
+      await importFile(container);
+      expect(sentBodies, hasLength(2));
+      expect(sentBodies.last['transactions'], hasLength(3));
+      expectEachRowStoredOnce();
+      expect(stateOf(container).importedCount, 3);
+    });
+
+    test('the file is imported again after a restart', () async {
+      firstReply = () => json(200, {
+        'success': false,
+        'results': [
+          {'index': 0, 'success': false, 'error': 'failed'},
+          {'index': 1, 'success': true},
+          {'index': 2, 'success': true},
+        ],
+      });
+      final container = await open();
+      await importFile(container);
+      expect(stateOf(container).failedCount, 1);
+      container.dispose();
+      await importFile(await open());
+      expectEachRowStoredOnce();
+    });
+
+    test('a batch its Space refuses is held through a restart and goes to '
+        'Personal whole, with the same keys', () async {
+      firstReply = () => json(403, {
+        'success': false,
+        'code': 'UNAUTHORIZED',
+        'error': 'Forbidden household scope',
+      });
+      final first = await open();
+      await importFile(first, to: space);
+      expect(
+        stateOf(first).errorMessage,
+        "Not saved yet: you're no longer a member of this Space.",
+      );
+      expect(stateOf(first).failedCount, 3);
+      // What the page does once an import ends.
+      first.read(importWizardProvider.notifier).resetAfterImport();
+      await pumpEventQueue();
+      first.dispose();
+
+      final container = await open();
+      final activity = await container.read(
+        expenseActivityProvider('user-1').future,
+      );
+      expect(activity.values.single.status, ExpenseActivityStatus.review);
+      expect(activity.values.single.source, ExpenseActivitySource.file);
+      final review = container.read(pocketSaveReviewProvider);
+      final held = (await review.find(
+        clientMutationId: activity.keys.single,
+      ))!;
+      expect(held.lastError, spaceAccessRevokedCode);
+      final coordinator = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await coordinator.drainOutbox();
+      expect(sentBodies, hasLength(1), reason: 'waits for the user');
+
+      expect(
+        await review.retry(
+          held,
+          date: DateTime(2024, 3, 1),
+          pocket: null,
+          toPersonal: true,
+        ),
+        isTrue,
+      );
+      await coordinator.drainOutbox();
+      final [before, after] = sentBodies;
+      expect(after.containsKey('householdId'), isFalse);
+      expect(after['skipSemanticDuplicates'], before['skipSemanticDuplicates']);
+      expect(
+        [
+          for (final row in after['transactions'] as List)
+            (row as Map)['idempotencyKey'],
+        ],
+        [for (var i = 0; i < 3; i++) '${before['debugTraceId']}:$i'],
+      );
+      expectEachRowStoredOnce();
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusSynced,
+      );
+      expect(await database.getReviewedTransactionCreates('user-1'), isEmpty);
+    });
+
+    test('rows a reviewed batch could not save are held alone and are never '
+        'taken for their stored twin', () async {
+      firstReply = () => json(403, {'success': false, 'code': 'UNAUTHORIZED'});
+      final server = handler;
+      final container = await open();
+      await importFile(container, to: space);
+      final review = container.read(pocketSaveReviewProvider);
+      final coordinator = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      Future<LocalMutationOutboxData> held() async =>
+          (await database.getReviewedTransactionCreates('user-1')).single;
+      Future<void> saveToPersonal() async {
+        await review.retry(
+          await held(),
+          date: DateTime(2024, 3, 1),
+          pocket: null,
+          toPersonal: true,
+        );
+        await coordinator.drainOutbox();
+      }
+
+      // Nothing was stored in the Space. In Personal only the first row fails.
+      stored.clear();
+      handler = (request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final rows = body['transactions'] as List;
+        for (final row in rows.skip(1).cast<Map<String, dynamic>>()) {
+          stored.add((
+            key: row['idempotencyKey'] as String,
+            space: null,
+            content: '${row['date']}|${row['amount']}|${row['description']}',
+          ));
+        }
+        return json(200, {
+          'success': false,
+          'results': [
+            for (var i = 0; i < rows.length; i++)
+              {'index': i, 'success': i > 0},
+          ],
+        });
+      };
+      await saveToPersonal();
+      final left = jsonDecode((await held()).payloadJson)['requestBody'] as Map;
+      expect(left['transactions'], hasLength(1));
+      expect(left['skipSemanticDuplicates'], isFalse);
+      expect(
+        container.read(appMutationErrorProvider)?.code,
+        spaceAccessRevokedCode,
+      );
+
+      handler = server;
+      await saveToPersonal();
+      expectEachRowStoredOnce();
+      expect(await database.getReviewedTransactionCreates('user-1'), isEmpty);
+    });
+
+    test('an import waiting to be sent stays visible and is announced when it '
+        'keeps failing', () async {
+      firstReply = () => json(403, {'success': false, 'code': 'UNAUTHORIZED'});
+      final container = await open();
+      await importFile(container, to: space);
+      final review = container.read(pocketSaveReviewProvider);
+      await review.retry(
+        (await database.getReviewedTransactionCreates('user-1')).single,
+        date: DateTime(2024, 3, 1),
+        pocket: null,
+        toPersonal: true,
+      );
+      container.invalidate(expenseActivityProvider('user-1'));
+      final rows = await container.read(
+        expenseActivityProvider('user-1').future,
+      );
+      expect(rows.values.single.status, ExpenseActivityStatus.saving);
+      expect(rows.values.single.source, ExpenseActivitySource.file);
+
+      handler = (_) async => json(503, {'success': false});
+      final live = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      var clock = DateTime.now();
+      for (var i = 0; i < transactionSyncAttentionAttempts; i++) {
+        clock = clock.add(const Duration(minutes: 5));
+        await SyncCoordinator(
+          database: database,
+          now: () => clock,
+          dispatchMutation: live.dispatchMutation,
+          onMutationSyncDelayed: live.onMutationSyncDelayed,
+        ).drainOutbox();
+      }
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusFailed,
+      );
+      expect(
+        container.read(appMutationErrorProvider)?.feature,
+        transactionSyncDelayedFeature,
+      );
+    });
+
+    test('rows already stored in Personal are reported', () async {
+      firstReply = () => json(403, {'success': false, 'code': 'UNAUTHORIZED'});
+      final container = await open();
+      await importFile(container, to: space);
+      handler = (_) async => json(200, {
+        'success': true,
+        'results': [
+          {
+            'index': 0,
+            'success': false,
+            'duplicate': true,
+            'duplicateKind': 'semantic',
+          },
+          {'index': 1, 'success': true},
+          {'index': 2, 'success': true},
+        ],
+      });
+      await container
+          .read(pocketSaveReviewProvider)
+          .retry(
+            (await database.getReviewedTransactionCreates('user-1')).single,
+            date: DateTime(2024, 3, 1),
+            pocket: null,
+            toPersonal: true,
+          );
+      await (await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      )).drainOutbox();
+      final notice = container.read(appMutationErrorProvider);
+      expect(notice?.feature, importDuplicatesSkippedFeature);
+      expect(notice?.message, '1');
+    });
+
+    test('a batch refused again is held again, and can be discarded', () async {
+      firstReply = () => json(403, {'success': false, 'code': 'UNAUTHORIZED'});
+      final container = await open();
+      await importFile(container, to: space);
+      final review = container.read(pocketSaveReviewProvider);
+      Future<LocalMutationOutboxData> held() async =>
+          (await database.getReviewedTransactionCreates('user-1')).single;
+      final coordinator = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      for (final (status, body) in [
+        (400, {'success': false, 'code': 'VALIDATION_ERROR'}),
+        (
+          200,
+          {
+            'success': false,
+            'results': [
+              for (var i = 0; i < 3; i++) {'index': i, 'success': false},
+            ],
+          },
+        ),
+      ]) {
+        handler = (_) async => json(status, body);
+        await review.retry(
+          await held(),
+          date: DateTime(2024, 3, 1),
+          pocket: null,
+          toPersonal: true,
+        );
+        await coordinator.drainOutbox();
+        expect((await held()).lastError, spaceAccessRevokedCode);
+      }
+      // Stored after all, in the Space.
+      handler = (_) async =>
+          json(403, {'success': false, 'code': savedNotAccessibleCode});
+      final batch = await held();
+      await review.retry(
+        batch,
+        date: DateTime(2024, 3, 1),
+        pocket: null,
+        toPersonal: true,
+      );
+      await coordinator.drainOutbox();
+      expect(await database.getReviewedTransactionCreates('user-1'), isEmpty);
+      expect(
+        container.read(appMutationErrorProvider)?.code,
+        savedNotAccessibleCode,
+      );
+
+      await database.holdImportBatch(
+        requestBody: sentBodies.first,
+        reason: spaceAccessRevokedCode,
+      );
+      expect(await review.discard(await held()), isTrue);
+      expect(await database.getReviewedTransactionCreates('user-1'), isEmpty);
+    });
+  });
+
+  test('a batch stored before the user left the Space counts as saved and '
+      'says so', () async {
+    var attempts = 0;
+    handler = (request) async {
+      attempts++;
+      return http.Response(
+        jsonEncode({
+          'success': false,
+          'code': 'SAVED_NOT_ACCESSIBLE',
+          'error': 'This was already saved in a Space you can no longer access.',
+        }),
+        403,
+        headers: {'content-type': 'application/json'},
+      );
+    };
+    final container = await wizard();
+    loadRows(container, [_line('2024-03-01', 'kira', '10.00')]);
+    await pumpEventQueue();
+    await container.read(importWizardProvider.notifier).importRows();
+    final state = stateOf(container);
+    expect(attempts, 1);
+    expect(state.importedCount, 1);
+    expect(state.failedCount, 0);
+    expect(state.errorMessage, startsWith('Already saved in the Space'));
   });
 
   test(

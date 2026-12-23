@@ -21,14 +21,14 @@ class SiriShortcutAuthService {
   int _syncGeneration = 0;
   final _walletCapturesSynced = StreamController<String>.broadcast();
   final _siriCapturesFailed =
-      StreamController<({String id, String userId})>.broadcast();
-  final _pendingSiriFailures = <String, ({String id, String userId})>{};
+      StreamController<({String id, String userId, String? code})>.broadcast();
+  final _pendingSiriFailures = <String, ({String id, String userId, String? code})>{};
 
   Stream<String> get walletCapturesSynced => _walletCapturesSynced.stream;
-  Stream<({String id, String userId})> get siriCapturesFailed =>
+  Stream<({String id, String userId, String? code})> get siriCapturesFailed =>
       _siriCapturesFailed.stream;
 
-  Iterable<({String id, String userId})> pendingSiriFailures(String userId) =>
+  Iterable<({String id, String userId, String? code})> pendingSiriFailures(String userId) =>
       _pendingSiriFailures.values
           .where((failure) => failure.userId == userId)
           .toList();
@@ -249,6 +249,7 @@ class SiriShortcutAuthService {
           final event = (
             id: failure['id'] as String,
             userId: request.userId!,
+            code: failure['code'] as String?,
           );
           _pendingSiriFailures[event.id] = event;
           _siriCapturesFailed.add(event);

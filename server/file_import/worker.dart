@@ -353,7 +353,8 @@ class ImportWorker {
         await active();
         final start = job['processed'] as int;
         final end = importBatchEnd(
-            transactions.cast<Map<String, dynamic>>(), start, 50);
+            transactions.cast<Map<String, dynamic>>(), start, 50,
+            limit: maxImportRequestSize);
         final response = await api.invoke('save-transactions-batch', {
           'userId': job['user_id'],
           'householdId': job['household_id'],
