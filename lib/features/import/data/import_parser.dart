@@ -1861,10 +1861,10 @@ Set<String> _buildImportTypeTokens({required bool isIncome}) {
 /// ("Credit Card") states none: the amount's sign decides. Mirrors Desktop.
 String? resolveImportTypeValue(String? rawType) {
   // Some banks state the direction as a sign beside an unsigned amount.
-  switch (rawType?.trim()) {
+  switch (normalizeImportTextForMatching(rawType ?? '')) {
     case '+':
       return 'income';
-    case '-' || '\u2212':
+    case '-':
       return 'expense';
   }
   final token = normalizeImportHeaderToken(rawType ?? '');
