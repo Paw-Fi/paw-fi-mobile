@@ -15,6 +15,7 @@ import 'package:moneko/features/wallets/presentation/providers/wallet_providers.
 import 'package:moneko/features/wallets/presentation/widgets/create_edit_wallet_sheet.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
+import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/presentation/import_l10n.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
@@ -56,7 +57,10 @@ class PreviewStep extends ConsumerWidget {
     // Nothing imports until every row is compared against the Space's rows
     // and the recurring series among them are shown.
     final isChecking = state.isCheckingDuplicates || state.isPlanningRecurring;
-    final canImport = importableRows > 0 && !state.isImporting && !isChecking;
+    final canImport = importableRows > 0 &&
+        !state.isImporting &&
+        !isChecking &&
+        !state.needsAnswer;
 
     final rowsToDisplay = state.parsedRows;
     final recurringRows = {
@@ -89,10 +93,17 @@ class PreviewStep extends ConsumerWidget {
               if (adjustedIndex == 0) {
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 24),
-                  child: _buildOverviewCard(
-                    context,
-                    ref,
-                    lockPersonalTarget: lockPersonalTarget,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (state.ambiguousDate case final date?)
+                        _buildDateOrderQuestion(context, notifier, date),
+                      _buildOverviewCard(
+                        context,
+                        ref,
+                        lockPersonalTarget: lockPersonalTarget,
+                      ),
+                    ],
                   ),
                 );
               }
@@ -182,6 +193,30 @@ class PreviewStep extends ConsumerWidget {
             ),
           ),
         ),
+      ],
+    );
+  }
+
+  /// Asks once which day a date of the file is; the answer applies to all its
+  /// dates.
+  Widget _buildDateOrderQuestion(
+      BuildContext context, ImportWizardNotifier notifier, String date) {
+    final format = DateFormat.yMMMMd(
+        Localizations.localeOf(context).toLanguageTag());
+    return ImportQuestionCard(
+      question: context.l10n.importDateOrderQuestion(date),
+      hint: context.l10n.importDateOrderHint,
+      isEnabled: !state.isImporting,
+      options: [
+        for (final order in const [
+          ImportDateOrderHint.dayMonthYear,
+          ImportDateOrderHint.monthDayYear,
+        ])
+          (
+            label: format.format(parseDateValue(date, orderHint: order)!),
+            isSelected: state.dateOrder == order,
+            onSelected: () => notifier.setDateOrder(order),
+          ),
       ],
     );
   }
@@ -890,6 +925,94 @@ String? _resolvePreferredDefaultAccountId(List<WalletEntity> accounts) {
     }
   }
   return null;
+}
+
+typedef ImportQuestionOption = ({
+  String label,
+  bool isSelected,
+  VoidCallback onSelected,
+});
+
+/// Something the file does not show, asked once for all its rows. The answer
+/// can be changed until the import starts.
+class ImportQuestionCard extends StatelessWidget {
+  const ImportQuestionCard({
+    super.key,
+    required this.question,
+    required this.hint,
+    required this.options,
+    this.isEnabled = true,
+  });
+
+  final String question;
+  final String hint;
+  final List<ImportQuestionOption> options;
+  final bool isEnabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(top: 12, bottom: 4),
+      decoration: BoxDecoration(
+        color: scheme.warningSurface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: scheme.warning.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              question,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: scheme.foreground,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Text(
+              hint,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.35,
+                color: scheme.mutedForeground,
+              ),
+            ),
+          ),
+          for (final option in options)
+            Semantics(
+              inMutuallyExclusiveGroup: true,
+              checked: option.isSelected,
+              child: StandardTile(
+                title: option.label,
+                onTap: isEnabled ? option.onSelected : null,
+                trailing: AnimatedSwitcher(
+                  duration: MediaQuery.of(context).disableAnimations
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  child: Icon(
+                    option.isSelected
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_off_rounded,
+                    key: ValueKey(option.isSelected),
+                    size: 22,
+                    color: option.isSelected
+                        ? scheme.primary
+                        : scheme.mutedForeground,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Banner shown when the map-columns step was auto-skipped due to high

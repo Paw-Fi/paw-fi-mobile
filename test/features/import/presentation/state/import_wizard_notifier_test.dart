@@ -14,6 +14,7 @@ import 'package:moneko/features/home/presentation/state/analytics_provider.dart'
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/import/data/import_mapping.dart';
+import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
@@ -772,6 +773,105 @@ void main() {
     final updated = container.read(importWizardProvider).parsedRows;
     expect(updated, hasLength(1));
     expect(updated.single.description, 'Resend');
+  });
+
+  group('the order of the file dates', () {
+    const table = ImportTable(
+      headers: ['Date', 'Description', 'Amount', 'Currency'],
+      rows: [
+        ['05/01/2026', 'Synthetic shop', '-12.00', 'EUR'],
+        ['07/01/2026', 'Synthetic cafe', '-3.00', 'EUR'],
+        ['07/01/2026', 'Synthetic cafe', '-3.00', 'EUR'],
+        ['08/01/2026', 'Synthetic bar', '-9.00', 'EUR'],
+      ],
+    );
+
+    Future<ProviderContainer> open(ImportTable table) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          analyticsProvider.overrideWith((ref) => FakeAnalyticsNotifier(ref)),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(importWizardProvider, (_, __) {});
+      final notifier = container.read(importWizardProvider.notifier);
+      notifier.state = notifier.state.copyWith(availableSheets: [
+        ImportSheetResult(sheetName: 'One', table: table),
+        ImportSheetResult(sheetName: 'Two', table: table),
+      ]);
+      notifier.selectSheet(0);
+      return container;
+    }
+
+    test('is asked once and holds the import until it is answered', () async {
+      final container = await open(table);
+      final notifier = container.read(importWizardProvider.notifier);
+      ImportWizardState state() => container.read(importWizardProvider);
+
+      expect(state().ambiguousDate, '05/01/2026');
+      expect(state().needsAnswer, isTrue);
+      expect(state().validRows, 0);
+      await notifier.importRows();
+      expect(state().errorMessage, isNull);
+      expect(state().isImporting, isFalse);
+
+      notifier.setDateOrder(ImportDateOrderHint.dayMonthYear);
+      expect(state().needsAnswer, isFalse);
+      expect(state().validRows, 4);
+      expect([for (final row in state().parsedRows) row.date], [
+        DateTime(2026, 1, 5),
+        DateTime(2026, 1, 7),
+        DateTime(2026, 1, 7),
+        DateTime(2026, 1, 8),
+      ]);
+
+      // The answer can be changed and outlives another column mapping.
+      notifier.setDateOrder(ImportDateOrderHint.monthDayYear);
+      notifier.updateMapping(ImportField.description, null);
+      expect(state().needsAnswer, isFalse);
+      expect(state().parsedRows.first.date, DateTime(2026, 5, 1));
+
+      // Another sheet is another set of dates.
+      notifier.selectSheet(1);
+      expect(state().needsAnswer, isTrue);
+    });
+
+    test('keeps what the user edited and deleted in the preview', () async {
+      final container = await open(table);
+      final notifier = container.read(importWizardProvider.notifier);
+      List<ImportParsedRow> rows() =>
+          container.read(importWizardProvider).parsedRows;
+
+      notifier.updateParsedRow(
+        rows()[0].copyWith(date: DateTime(2025, 12, 24), description: 'Mine'),
+      );
+      notifier.deleteParsedRow(1);
+      notifier.setDateOrder(ImportDateOrderHint.dayMonthYear);
+      notifier.setDateOrder(ImportDateOrderHint.monthDayYear);
+
+      expect([for (final row in rows()) row.index], [0, 2, 3]);
+      expect(rows()[0].date, DateTime(2025, 12, 24));
+      expect(rows()[0].description, 'Mine');
+      expect(rows()[1].date, DateTime(2026, 7, 1));
+      expect(rows().every((row) => row.isValid), isTrue);
+    });
+
+    test('is not asked when the file shows it', () async {
+      final container = await open(ImportTable(
+        headers: table.headers,
+        rows: [
+          ...table.rows,
+          const ['13/01/2026', 'Synthetic shop', '-1.00', 'EUR'],
+        ],
+      ));
+      final state = container.read(importWizardProvider);
+      expect(state.ambiguousDate, isNull);
+      expect(state.needsAnswer, isFalse);
+      expect(state.parsedRows.first.date, DateTime(2026, 1, 5));
+    });
   });
 
   test('reset clears wizard state back to initial step', () async {

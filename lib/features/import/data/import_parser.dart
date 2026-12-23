@@ -556,9 +556,17 @@ CsvFormatHint _detectFormatHint(List<String> headers) {
 // ---------------------------------------------------------------------------
 
 enum ImportDateOrderHint {
+  /// Any order: tells whether a text is a date, not which one.
   auto,
   monthDayYear,
   dayMonthYear,
+
+  /// Two-digit years written first ("26-01-31").
+  yearMonthDay,
+
+  /// Not shown by the file: a date that reads two ways ("05/01/2026") is not
+  /// read until the user has chosen the order.
+  unknown,
 }
 
 /// [defaultCurrency] is the import's currency for rows without their own; it
@@ -1018,32 +1026,9 @@ String? _inferCategoryFromDescription(
 // Date parsing
 // ---------------------------------------------------------------------------
 
-/// Supported date formats, ordered from most to least specific.
-/// Adding formats here automatically makes them available everywhere.
-final List<String> _kDateFormats = [
-  // ISO 8601 variants
-  'yyyy-MM-dd',
-  'yyyy/MM/dd',
-  'yyyy.MM.dd',
-  // US formats
-  'MM/dd/yyyy',
-  'M/d/yyyy',
-  'MM/dd/yy',
-  'M/d/yy',
-  'MM-dd-yyyy',
-  'MM-dd-yy',
-  // European formats (day first)
-  'dd/MM/yyyy',
-  'd/M/yyyy',
-  'dd/MM/yy',
-  'd/M/yy',
-  'dd-MM-yyyy',
-  'd-M-yyyy',
-  'dd-MM-yy',
-  'dd.MM.yyyy',
-  'd.M.yyyy',
-  'dd.MM.yy',
-  // Named month formats
+/// Formats of dates with a month name, ordered from most to least specific.
+/// Dates written as numbers are read without a format (see [_yearLastDate]).
+const List<String> _kDateFormats = [
   'MMM dd, yyyy',
   'MMM d, yyyy',
   'MMMM dd, yyyy',
@@ -1053,15 +1038,6 @@ final List<String> _kDateFormats = [
   'dd MMMM yyyy',
   'd MMMM yyyy',
   // With time (strip time, keep date)
-  "yyyy-MM-dd'T'HH:mm:ss",
-  "yyyy-MM-dd HH:mm:ss",
-  "yyyy-MM-dd HH:mm",
-  'MM/dd/yyyy HH:mm:ss',
-  'MM/dd/yyyy h:mm a',
-  'dd/MM/yyyy HH:mm:ss',
-  'dd/MM/yyyy h:mm a',
-  'dd.MM.yyyy HH:mm:ss',
-  'dd.MM.yyyy h:mm a',
   'MMM dd, yyyy h:mm a',
   'MMM d, yyyy h:mm a',
   'MMMM dd, yyyy h:mm a',
@@ -1074,6 +1050,10 @@ final List<String> _kDateFormats = [
   'MMM d, yyyy HH:mm',
   'MMMM dd, yyyy HH:mm',
   'MMMM d, yyyy HH:mm',
+  'd MMM yyyy HH:mm',
+  'd MMMM yyyy HH:mm',
+  'd MMM yyyy HH:mm:ss',
+  'd MMMM yyyy HH:mm:ss',
 ];
 
 DateTime? parseDateValue(
@@ -1082,10 +1062,7 @@ DateTime? parseDateValue(
 }) {
   if (value == null || value.trim().isEmpty) return null;
 
-  // Strip leading/trailing quotes that some exporters leave in.
-  var trimmed = _normalizeImportNumberGlyphs(value.trim())
-      .replaceAll(RegExp("[\"'＂＇]"), '')
-      .trim();
+  final trimmed = _dateText(value);
 
   // Try DateTime.parse first (handles full ISO 8601 including timezone).
   final iso = DateTime.tryParse(trimmed);
@@ -1099,10 +1076,14 @@ DateTime? parseDateValue(
     return DateTime(dt.year, dt.month, dt.day);
   }
 
-  // Strip trailing timezone abbreviations like "EST", "UTC", "+0100".
+  final written = _yearLastDate(trimmed);
+  if (written != null) return _readYearLastDate(written, orderHint);
+
+  // Strip trailing timezone abbreviations like "EST", "UTC", "+0100", but not
+  // the "PM" of a 12-hour time.
   final stripped = trimmed
       .replaceFirst(
-        RegExp(r'\s+([A-Z]{2,5}|[+-]\d{2}:?\d{2})$'),
+        RegExp(r'\s+(?!(?:AM|PM)$)([A-Z]{2,5}|[+-]\d{2}:?\d{2})$'),
         '',
       )
       .trim();
@@ -1113,10 +1094,7 @@ DateTime? parseDateValue(
   final localizedMonthDate = _parseLocalizedMonthDate(stripped);
   if (localizedMonthDate != null) return localizedMonthDate;
 
-  // Try each date format, preferring an inferred slash-date order when we have
-  // reliable evidence from the file (for example an "Expenses" export using
-  // dd/MM/yyyy throughout).
-  for (final format in _orderedDateFormats(orderHint)) {
+  for (final format in _kDateFormats) {
     for (final locale in _dateParseLocales) {
       try {
         final parsed = locale == null
@@ -1129,6 +1107,57 @@ DateTime? parseDateValue(
   }
   return null;
 }
+
+/// A date cell's text, without the quotes some exporters leave in.
+String _dateText(String value) => _normalizeImportNumberGlyphs(value.trim())
+    .replaceAll(RegExp("[\"'＂＇]"), '')
+    .trim();
+
+typedef _YearLastDate = ({int first, int second, int last, bool isShortYear});
+
+/// The numbers of a date written with its year last ("05/01/2026 14:05",
+/// "5.1.26"), as written; null for any other text. The text after the date,
+/// such as a time, is not part of it. Mirrors Desktop (import-api.ts
+/// yearLastDate).
+_YearLastDate? _yearLastDate(String text) {
+  final date = text.split(' ').first.split(',').first.split('T').first;
+  for (final mark in const ['/', '-', '.']) {
+    final parts = date.split(mark);
+    if (parts.length != 3 || !parts.every(_isAsciiDigits)) continue;
+    final [first, second, last] = parts;
+    if (first.length > 2 ||
+        second.length > 2 ||
+        (last.length != 2 && last.length != 4)) {
+      return null;
+    }
+    return (
+      first: int.parse(first),
+      second: int.parse(second),
+      last: int.parse(last),
+      isShortYear: last.length == 2,
+    );
+  }
+  return null;
+}
+
+DateTime? _readYearLastDate(_YearLastDate date, ImportDateOrderHint order) {
+  if (order == ImportDateOrderHint.yearMonthDay && date.isShortYear) {
+    return _yearFirstReading(date);
+  }
+  final year = _expandTwoDigitYear(date.last);
+  final dayFirst = _validDate(year, date.second, date.first);
+  final monthFirst = _validDate(year, date.first, date.second);
+  // A number above 12 can only be the day.
+  if (dayFirst == null || monthFirst == null) return dayFirst ?? monthFirst;
+  return switch (order) {
+    ImportDateOrderHint.dayMonthYear => dayFirst,
+    ImportDateOrderHint.unknown when dayFirst != monthFirst => null,
+    _ => monthFirst,
+  };
+}
+
+DateTime? _yearFirstReading(_YearLastDate date) =>
+    _validDate(_expandTwoDigitYear(date.first), date.second, date.last);
 
 final List<String?> _dateParseLocales = <String?>{
   null,
@@ -1467,103 +1496,65 @@ Map<String, int> _buildLocalizedMonthLookup() {
   return Map<String, int>.unmodifiable(lookup);
 }
 
-List<String> _orderedDateFormats(ImportDateOrderHint orderHint) {
-  if (orderHint == ImportDateOrderHint.auto) {
-    return _kDateFormats;
-  }
-
-  const monthDayFormats = <String>{
-    'MM/dd/yyyy',
-    'M/d/yyyy',
-    'MM/dd/yy',
-    'M/d/yy',
-    'MM-dd-yyyy',
-    'MM-dd-yy',
-    'MM/dd/yyyy HH:mm:ss',
-    'MM/dd/yyyy h:mm a',
-  };
-  const dayMonthFormats = <String>{
-    'dd/MM/yyyy',
-    'd/M/yyyy',
-    'dd/MM/yy',
-    'd/M/yy',
-    'dd-MM-yyyy',
-    'd-M-yyyy',
-    'dd-MM-yy',
-    'dd.MM.yyyy',
-    'd.M.yyyy',
-    'dd.MM.yy',
-    'dd/MM/yyyy HH:mm:ss',
-    'dd/MM/yyyy h:mm a',
-    'dd.MM.yyyy HH:mm:ss',
-    'dd.MM.yyyy h:mm a',
-  };
-
-  final preferred = orderHint == ImportDateOrderHint.dayMonthYear
-      ? dayMonthFormats
-      : monthDayFormats;
-  final secondary = orderHint == ImportDateOrderHint.dayMonthYear
-      ? monthDayFormats
-      : dayMonthFormats;
-
-  final ordered = <String>[];
-  for (final format in _kDateFormats) {
-    if (preferred.contains(format)) {
-      ordered.add(format);
-    }
-  }
-  for (final format in _kDateFormats) {
-    if (!preferred.contains(format) && !secondary.contains(format)) {
-      ordered.add(format);
-    }
-  }
-  for (final format in _kDateFormats) {
-    if (secondary.contains(format)) {
-      ordered.add(format);
-    }
-  }
-  return ordered;
-}
-
+/// The order the file's dates show by themselves: a number above 12 can only be
+/// the day. Without one, or when rows disagree, it is unknown and the user is
+/// asked. Mirrors Desktop (import-api.ts inferDateOrder).
 ImportDateOrderHint inferDateOrderHint(
   List<List<String>> rows,
   int? dateColumnIndex,
 ) {
-  if (dateColumnIndex == null || dateColumnIndex < 0) {
-    return ImportDateOrderHint.auto;
+  final dates = [
+    for (final value in _cellsOf(rows, dateColumnIndex))
+      ?_yearLastDate(_dateText(value)),
+  ];
+  if (_isYearFirst(dates)) return ImportDateOrderHint.yearMonthDay;
+  final isDayFirst = dates.any((date) => date.first > 12 && date.second <= 12);
+  final isMonthFirst =
+      dates.any((date) => date.second > 12 && date.first <= 12);
+  if (isDayFirst == isMonthFirst) return ImportDateOrderHint.unknown;
+  return isDayFirst
+      ? ImportDateOrderHint.dayMonthYear
+      : ImportDateOrderHint.monthDayYear;
+}
+
+/// Whether two-digit years are written first ("26-01-31"): only then are all
+/// years near today.
+bool _isYearFirst(List<_YearLastDate> dates) {
+  if (dates.isEmpty || dates.any((date) => !date.isShortYear)) return false;
+  final thisYear = DateTime.now().year;
+  bool isRecent(int year) => year > thisYear - 10 && year <= thisYear + 1;
+  return dates.any((date) => !isRecent(_expandTwoDigitYear(date.last))) &&
+      dates.every((date) {
+        final read = _yearFirstReading(date);
+        return read != null && isRecent(read.year);
+      });
+}
+
+/// The first date the file does not show the order of ("05/01/2026"), or null
+/// when each date reads one way.
+String? ambiguousImportDate(List<List<String>> rows, int? dateColumnIndex) {
+  if (inferDateOrderHint(rows, dateColumnIndex) !=
+      ImportDateOrderHint.unknown) {
+    return null;
   }
-
-  var dayFirstSignals = 0;
-  var monthFirstSignals = 0;
-
-  final slashDatePattern = RegExp(
-    r'^\s*(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})',
-  );
-
-  for (final row in rows) {
-    if (dateColumnIndex >= row.length) continue;
-    final match = slashDatePattern.firstMatch(row[dateColumnIndex].trim());
-    if (match == null) continue;
-
-    final first = int.tryParse(match.group(1) ?? '');
-    final second = int.tryParse(match.group(2) ?? '');
-    if (first == null || second == null) continue;
-
-    if (first > 12 && second <= 12) {
-      dayFirstSignals++;
-    } else if (second > 12 && first <= 12) {
-      monthFirstSignals++;
+  for (final value in _cellsOf(rows, dateColumnIndex)) {
+    final date = _yearLastDate(_dateText(value));
+    if (date != null &&
+        _readYearLastDate(date, ImportDateOrderHint.auto) != null &&
+        _readYearLastDate(date, ImportDateOrderHint.unknown) == null) {
+      return value.split(' ').first.split(',').first;
     }
   }
-
-  if (dayFirstSignals > 0 && monthFirstSignals == 0) {
-    return ImportDateOrderHint.dayMonthYear;
-  }
-  if (monthFirstSignals > 0 && dayFirstSignals == 0) {
-    return ImportDateOrderHint.monthDayYear;
-  }
-  return ImportDateOrderHint.auto;
+  return null;
 }
+
+Iterable<String> _cellsOf(List<List<String>> rows, int? column) =>
+    column == null || column < 0
+        ? const []
+        : [
+            for (final row in rows)
+              if (column < row.length) row[column].trim(),
+          ];
 
 // ---------------------------------------------------------------------------
 // Amount parsing

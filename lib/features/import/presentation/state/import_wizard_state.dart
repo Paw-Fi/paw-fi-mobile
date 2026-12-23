@@ -1,3 +1,4 @@
+import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/data/import_recurring_plan.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 
@@ -21,6 +22,13 @@ class ImportWizardState {
   final MappingResult? mappingResult;
 
   final List<ImportParsedRow> parsedRows;
+
+  /// A date of the file that reads two ways ("05/01/2026"), or null when the
+  /// file shows the order of its dates. The user is asked for it.
+  final String? ambiguousDate;
+
+  /// The user's answer: the order of the file's dates.
+  final ImportDateOrderHint? dateOrder;
 
   /// True while the rows are compared against the target Space's rows for
   /// their dates. Until then no row is confirmed as new and nothing imports.
@@ -71,6 +79,8 @@ class ImportWizardState {
     this.mapping,
     this.mappingResult,
     this.parsedRows = const [],
+    this.ambiguousDate,
+    this.dateOrder,
     this.isCheckingDuplicates = false,
     this.skipDuplicates = true,
     this.isParsing = false,
@@ -103,6 +113,10 @@ class ImportWizardState {
     MappingResult? mappingResult,
     bool clearMappingResult = false,
     List<ImportParsedRow>? parsedRows,
+    String? ambiguousDate,
+    bool clearAmbiguousDate = false,
+    ImportDateOrderHint? dateOrder,
+    bool clearDateOrder = false,
     bool? isCheckingDuplicates,
     bool? skipDuplicates,
     bool? isParsing,
@@ -142,6 +156,9 @@ class ImportWizardState {
       mappingResult:
           clearMappingResult ? null : (mappingResult ?? this.mappingResult),
       parsedRows: parsedRows ?? this.parsedRows,
+      ambiguousDate:
+          clearAmbiguousDate ? null : (ambiguousDate ?? this.ambiguousDate),
+      dateOrder: clearDateOrder ? null : (dateOrder ?? this.dateOrder),
       isCheckingDuplicates: isCheckingDuplicates ?? this.isCheckingDuplicates,
       skipDuplicates: skipDuplicates ?? this.skipDuplicates,
       isParsing: isParsing ?? this.isParsing,
@@ -188,6 +205,10 @@ class ImportWizardState {
         for (final series in recurringSeries)
           if (!series.rows.any(nonRecurringRowIndices.contains)) series,
       ];
+
+  /// The file leaves something open that only the user can tell. Nothing
+  /// imports until it is answered.
+  bool get needsAnswer => ambiguousDate != null && dateOrder == null;
 
   bool get hasMultipleSheets => availableSheets.length > 1;
 

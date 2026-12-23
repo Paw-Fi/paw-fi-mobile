@@ -34,6 +34,7 @@ import 'package:moneko/features/import/data/import_existing_rows.dart';
 import 'package:moneko/features/import/data/import_excel_parser.dart';
 import 'package:moneko/features/import/data/import_local_parser.dart';
 import 'package:moneko/features/import/data/import_mapping.dart';
+import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
 import 'package:moneko/features/import/presentation/import_l10n.dart';
@@ -220,7 +221,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         sampleRows: sampleRows,
       );
       final rows = _parseRows(table, mappingResult.mapping,
-          deletedRowIndices: const {});
+          dateOrder: null, deletedRowIndices: const {});
       // The preview opens once the rows are compared against the Space's
       // rows for the file's dates.
       final range = _comparisonRangeNeeded(rows, state.targetHouseholdId);
@@ -256,6 +257,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         availableSheets: availableSheets,
         selectedSheetIndex: selectedSheetIndex,
         recurringSeries: const [],
+        clearDateOrder: true,
         clearDeletedRowIndices: true,
         clearNonRecurringRowIndices: true,
       ));
@@ -574,7 +576,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       );
     }
     final newMapping = current.copyWithField(field, columnIndex);
-    final parsedRows = _parseAndDedupe(table, newMapping);
+    final parsedRows =
+        _parseAndDedupe(table, newMapping, dateOrder: state.dateOrder);
     _publish(state.copyWith(
         table: table,
         mapping: newMapping,
@@ -588,7 +591,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     if (current == null || table == null) return;
 
     final newMapping = current.copyWithSplitDebitCredit(value);
-    final parsedRows = _parseAndDedupe(table, newMapping);
+    final parsedRows =
+        _parseAndDedupe(table, newMapping, dateOrder: state.dateOrder);
     _publish(state.copyWith(
         mapping: newMapping,
         parsedRows: parsedRows,
@@ -610,6 +614,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     final parsedRows = _parseAndDedupe(
       table,
       mappingResult.mapping,
+      dateOrder: null,
       deletedRowIndices: const {},
     );
 
@@ -622,8 +627,41 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       mappingResult: mappingResult,
       parsedRows: parsedRows,
       recurringSeries: const [],
+      clearDateOrder: true,
       clearDeletedRowIndices: true,
       clearNonRecurringRowIndices: true,
+    ));
+  }
+
+  /// The user's answer for the dates the file does not show the order of.
+  void setDateOrder(ImportDateOrderHint dateOrder) {
+    if (state.dateOrder == dateOrder) return;
+    _applyAnswer(state.copyWith(dateOrder: dateOrder));
+  }
+
+  /// Reads the file again with the answer in [next]. What the user edited or
+  /// deleted in the preview stays.
+  void _applyAnswer(ImportWizardState next) {
+    final table = state.table;
+    final mapping = state.mapping;
+    if (table == null || mapping == null || state.isImporting) return;
+    final before = _parseRows(table, mapping, dateOrder: state.dateOrder);
+    final after = {
+      for (final row
+          in _parseRows(table, mapping, dateOrder: next.dateOrder))
+        row.index: row,
+    };
+    final beforeByIndex = {for (final row in before) row.index: row};
+    _publish(next.copyWith(
+      parsedRows: _markRows(
+        [
+          for (final row in state.parsedRows)
+            applyImportAnswer(row,
+                before: beforeByIndex[row.index]!, after: after[row.index]!),
+        ],
+        householdId: state.targetHouseholdId,
+        targetAccountId: state.targetAccountId,
+      ),
     ));
   }
 
@@ -871,7 +909,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     final table = state.table;
     final mapping = state.mapping;
     if (table == null || mapping == null) return;
-    if (state.isImporting) return;
+    if (state.isImporting || state.needsAnswer) return;
 
     final authUser = _ref.read(authProvider);
     if (authUser.isEmpty || authUser.uid.isEmpty) {
@@ -1143,6 +1181,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         state.step != ImportStep.preview ||
         state.parsedRows.isEmpty ||
         state.isCheckingDuplicates ||
+        state.needsAnswer ||
         state.isImporting) {
       return;
     }
@@ -1245,19 +1284,21 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       resolveSupportedAppLocale(_ref.read(localeProvider)));
 
   List<ImportParsedRow> _parseRows(ImportTable table, ImportMapping mapping,
-      {Set<int>? deletedRowIndices}) {
+      {required ImportDateOrderHint? dateOrder, Set<int>? deletedRowIndices}) {
     return parseImportTableRows(table, mapping,
         defaultCurrency: _fallbackImportCurrency(),
         accountCurrency:
             state.targetAccountId == null ? null : state.targetAccountCurrency,
+        dateOrder: dateOrder,
         deletedRowIndices: deletedRowIndices ?? state.deletedRowIndices);
   }
 
   List<ImportParsedRow> _parseAndDedupe(
       ImportTable table, ImportMapping mapping,
-      {Set<int>? deletedRowIndices}) {
+      {required ImportDateOrderHint? dateOrder, Set<int>? deletedRowIndices}) {
     return _markRows(
-      _parseRows(table, mapping, deletedRowIndices: deletedRowIndices),
+      _parseRows(table, mapping,
+          dateOrder: dateOrder, deletedRowIndices: deletedRowIndices),
       householdId: state.targetHouseholdId,
       targetAccountId: state.targetAccountId,
     );
@@ -1273,6 +1314,21 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
           rows, _duplicateCandidatesFor(_normalizedHouseholdId(householdId)),
           targetAccountId: targetAccountId);
 
+  /// [next] with what its file leaves open. The answers given for this file
+  /// stay when the user maps its columns again.
+  ImportWizardState _withQuestions(ImportWizardState next) {
+    final table = next.table;
+    final mapping = next.mapping;
+    if (table == null ||
+        mapping == null ||
+        (identical(table, state.table) && identical(mapping, state.mapping))) {
+      return next;
+    }
+    final date = ambiguousImportDate(
+        table.rows, mapping.fieldToColumnIndex[ImportField.date]);
+    return next.copyWith(ambiguousDate: date, clearAmbiguousDate: date == null);
+  }
+
   /// Publishes [next]. Until its rows are compared against the Space's rows
   /// for their dates it is marked as checking and that read runs; after that
   /// the server looks for recurring series in them.
@@ -1280,7 +1336,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     final range =
         _comparisonRangeNeeded(next.parsedRows, next.targetHouseholdId);
     state = _honourDuplicateChoice(
-      next.copyWith(isCheckingDuplicates: range != null),
+      _withQuestions(next).copyWith(isCheckingDuplicates: range != null),
     );
     if (range != null) {
       unawaited(_loadComparisonRows(range).then((loaded) {

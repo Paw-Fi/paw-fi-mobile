@@ -2854,5 +2854,39 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "importDateOrderQuestion": {
+    "en": "Which date is {date}?",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
+  "importDateOrderHint": {
+    "en": "This file doesn't show if the day or the month comes first. Your answer applies to all its dates.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }

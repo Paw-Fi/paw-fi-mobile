@@ -251,18 +251,23 @@ ImportParsedRow retargetCurrencyMarkerRow(ImportParsedRow row,
 }
 
 /// The table's rows parsed and validated, before duplicates are marked. [accountCurrency] is the chosen wallet's currency.
+/// [dateOrder] is the user's answer when the file does not show the order of
+/// its dates; until then a date that reads two ways ([ambiguousImportDate]) is
+/// not read, so its row cannot be imported.
 List<ImportParsedRow> parseImportTableRows(
     ImportTable table, ImportMapping mapping,
     {required String defaultCurrency,
     String? accountCurrency,
+    ImportDateOrderHint? dateOrder,
     Set<int> deletedRowIndices = const {}}) {
   final chosenCurrency = importChosenCurrency(
       accountCurrency: accountCurrency, importCurrency: defaultCurrency);
   final rows = <ImportParsedRow>[];
-  final dateOrderHint = inferDateOrderHint(
-    table.rows,
-    mapping.fieldToColumnIndex[ImportField.date],
-  );
+  final dateColumn = mapping.fieldToColumnIndex[ImportField.date];
+  final shownOrder = inferDateOrderHint(table.rows, dateColumn);
+  final dateOrderHint = shownOrder == ImportDateOrderHint.unknown
+      ? dateOrder ?? shownOrder
+      : shownOrder;
   for (var i = 0; i < table.rows.length; i++) {
     final parsed = applyImportDefaults(
       parseRow(
@@ -279,7 +284,7 @@ List<ImportParsedRow> parseImportTableRows(
       ),
       defaultCurrency,
     );
-    if (!table.isAnalyzed && _isSummaryFooterRow(parsed)) {
+    if (!table.isAnalyzed && _isSummaryFooterRow(parsed, dateColumn)) {
       continue;
     }
     rows.add(parsed);
@@ -293,6 +298,13 @@ List<ImportParsedRow> parseImportTableRows(
           .where((row) => !effectiveDeletedRowIndices.contains(row.index))
           .toList(growable: false);
 }
+
+/// A preview row after the user's answer changed how the file reads it from
+/// [before] to [after]. What the user edited in the preview stays.
+ImportParsedRow applyImportAnswer(ImportParsedRow row,
+        {required ImportParsedRow before, required ImportParsedRow after}) =>
+    validateImportRow(
+        row.copyWith(date: row.date == before.date ? after.date : row.date));
 
 ImportParsedRow validateImportRow(ImportParsedRow row) {
   final errors = <String>[];
@@ -337,8 +349,15 @@ ImportParsedRow applyImportDefaults(
   return validateImportRow(row.copyWith(currency: effectiveCurrency));
 }
 
-bool _isSummaryFooterRow(ImportParsedRow row) {
+bool _isSummaryFooterRow(ImportParsedRow row, int? dateColumn) {
   if (row.date != null) return false;
+  // A date the user has still to choose the order of is a date.
+  final cells = row.rawValues ?? const <String>[];
+  if (dateColumn != null &&
+      dateColumn < cells.length &&
+      parseDateValue(cells[dateColumn]) != null) {
+    return false;
+  }
 
   final totalLikePattern = RegExp(
     r'^(?:sub\s*total|subtotal|grand\s*total|total)\b',
