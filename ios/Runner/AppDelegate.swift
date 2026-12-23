@@ -1873,10 +1873,13 @@ struct ShortcutDestinationWallet: AppEntity, Codable, Hashable {
 struct ShortcutDestinationCatalog {
   let spaces: [ShortcutDestinationSpace]
   let wallets: [ShortcutDestinationWallet]
+  /// Spaces that only other accounts used on this iPhone.
+  let otherAccountSpaceIds: Set<String>
 
   init(
     spaces: [ShortcutDestinationSpace],
-    wallets: [ShortcutDestinationWallet]
+    wallets: [ShortcutDestinationWallet],
+    otherAccountSpaceIds: Set<String> = []
   ) {
     var normalizedSpaces: [ShortcutDestinationSpace] = []
     var seenSpaceIds = Set<String>()
@@ -1946,6 +1949,7 @@ struct ShortcutDestinationCatalog {
 
     self.spaces = normalizedSpaces
     self.wallets = normalizedWallets
+    self.otherAccountSpaceIds = otherAccountSpaceIds.subtracting(seenSpaceIds)
   }
 
   func wallets(for spaceId: String?) -> [ShortcutDestinationWallet] {
@@ -1978,13 +1982,30 @@ struct ShortcutDestinationCatalog {
     let wallets: [ShortcutDestinationWallet]
   }
 
+  /// The widget numbers of each Space are saved with the account they belong to
+  /// and stay when another account signs in.
+  private static func otherAccountSpaceIds(in defaults: UserDefaults, userId: String) -> Set<String> {
+    let prefix = "widget_snapshot_"
+    var own = Set<String>()
+    var others = Set<String>()
+    for (key, value) in defaults.dictionaryRepresentation() where key.hasPrefix(prefix) {
+      guard let owner = appGroupValueOwner(value) else { continue }
+      let spaceId = String(key.dropFirst(prefix.count).prefix { $0 != "_" })
+      if owner == userId { own.insert(spaceId) } else { others.insert(spaceId) }
+    }
+    return others.subtracting(own)
+  }
+
   static func load(from defaults: UserDefaults, userId: String) -> ShortcutDestinationCatalog? {
     guard !userId.isEmpty else { return nil }
     if let snapshot = defaults.object(forKey: SiriShortcutKeys.shortcutDestinationCatalog) {
       guard let json = snapshot as? String,
             let value = try? JSONDecoder().decode(Snapshot.self, from: Data(json.utf8)),
             value.userId == userId else { return nil }
-      return ShortcutDestinationCatalog(spaces: value.spaces, wallets: value.wallets)
+      return ShortcutDestinationCatalog(
+        spaces: value.spaces, wallets: value.wallets,
+        otherAccountSpaceIds: otherAccountSpaceIds(in: defaults, userId: userId)
+      )
     }
     // Existing automations can run after an upgrade, before Flutter publishes its first snapshot.
     guard defaults.string(forKey: SiriShortcutKeys.shortcutDestinationCatalogUserId) == userId else {
@@ -1997,7 +2018,10 @@ struct ShortcutDestinationCatalog {
     let wallets = defaults.string(forKey: SiriShortcutKeys.shortcutDestinationWallets)
       .flatMap { $0.data(using: .utf8) }
       .flatMap { try? decoder.decode([ShortcutDestinationWallet].self, from: $0) } ?? []
-    return ShortcutDestinationCatalog(spaces: spaces, wallets: wallets)
+    return ShortcutDestinationCatalog(
+      spaces: spaces, wallets: wallets,
+      otherAccountSpaceIds: otherAccountSpaceIds(in: defaults, userId: userId)
+    )
   }
 }
 
@@ -2110,7 +2134,8 @@ func resolveShortcutCaptureDestination(
 ) throws -> ShortcutCaptureDestination {
   let destination: ShortcutCaptureDestination
   if let selectedSpace {
-    guard let catalog = catalog() else {
+    // A Space of another account must not turn into this account's Personal.
+    guard let catalog = catalog(), !catalog.otherAccountSpaceIds.contains(selectedSpace.id) else {
       throw SiriShortcutIntentError.invalidDestination
     }
     // A Space the user left or a wallet that was archived or deleted is no longer
@@ -2292,21 +2317,23 @@ struct CaptureTransactionNotificationIntent: AppIntent {
 }
 
 
+/// The account a JSON value in the App Group names, if any.
+func appGroupValueOwner(_ value: Any?) -> String? {
+  guard let data = (value as? String)?.data(using: .utf8),
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+  return json["userId"] as? String
+}
+
 /// Removes what a deleted account left in the App Group. Values that name
 /// another account, or none, stay.
 func eraseAppGroupAccountData(userId: String, defaults: UserDefaults) {
   guard !userId.isEmpty else { return }
-  func owner(of value: Any?) -> String? {
-    guard let data = (value as? String)?.data(using: .utf8),
-          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-    return json["userId"] as? String
-  }
   for (key, value) in defaults.dictionaryRepresentation()
-  where key.hasPrefix("widget_snapshot_") && owner(of: value) == userId {
+  where key.hasPrefix("widget_snapshot_") && appGroupValueOwner(value) == userId {
     defaults.removeObject(forKey: key)
   }
   let catalogKey = SiriShortcutKeys.shortcutDestinationCatalog
-  if owner(of: defaults.object(forKey: catalogKey)) == userId {
+  if appGroupValueOwner(defaults.object(forKey: catalogKey)) == userId {
     defaults.removeObject(forKey: catalogKey)
   }
   if defaults.string(forKey: SiriShortcutKeys.shortcutDestinationCatalogUserId) == userId {

@@ -910,6 +910,42 @@ class RunnerTests: XCTestCase {
     XCTAssertThrowsError(try resolve(ShortcutDestinationCatalog(spaces: [space], wallets: [moved]), wallet: wallet))
   }
 
+  func testShortcutForAnotherAccountsSpaceIsRefusedButALeftSpaceIsSent() throws {
+    let suite = "test.shortcut-other-account." + UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let theirs = "33333333-3333-4333-8333-333333333333"
+    let left = "44444444-4444-4444-8444-444444444444"
+    let shared = "55555555-5555-4555-8555-555555555555"
+    let unknown = "66666666-6666-4666-8666-666666666666"
+    for (key, owner) in ["personal_EUR": "previous", "\(theirs)_EUR": "previous", "\(left)_EUR": "current",
+                         "\(left)_USD": "previous", "\(shared)_EUR": "previous"] {
+      defaults.set("{\"version\":1,\"userId\":\"\(owner)\"}", forKey: "widget_snapshot_" + key)
+    }
+    defaults.set("unreadable", forKey: "widget_snapshot_\(unknown)_EUR")
+    let spaces = "[{\"id\":\"\(shared)\",\"name\":\"Home\",\"isPortfolio\":false}]"
+    func resolve(_ id: String) throws -> String? {
+      try resolveShortcutCaptureDestination(
+        selectedSpace: ShortcutDestinationSpace(id: id, name: "Unavailable Space", isPortfolio: false),
+        selectedWallet: nil, fallback: nil,
+        catalog: ShortcutDestinationCatalog.load(from: defaults, userId: "current")
+      ).householdId
+    }
+    func check() {
+      XCTAssertThrowsError(try resolve(theirs))
+      XCTAssertEqual(try resolve(left), left)
+      XCTAssertEqual(try resolve(shared), shared)
+      XCTAssertEqual(try resolve(unknown), unknown)
+      XCTAssertNil(try resolve("personal"))
+    }
+    // The settings as saved before the first start of the new version, then after it.
+    defaults.set("current", forKey: "shortcut_destination_catalog_user_id")
+    defaults.set(spaces, forKey: "config_households")
+    check()
+    defaults.set("{\"userId\":\"current\",\"spaces\":\(spaces),\"wallets\":[]}", forKey: "shortcut_destination_catalog_v1")
+    check()
+  }
+
   func testShortcutCatalogUpgradesWithoutMixingAccountData() throws {
     let suite = "test.shortcut-catalog." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
