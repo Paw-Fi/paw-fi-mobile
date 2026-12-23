@@ -159,6 +159,35 @@ void main() {
     expect(credit.type, 'income');
   });
 
+  test('a type cell counts only as a whole, otherwise the sign decides', () {
+    const mapping = ImportMapping(
+      fieldToColumnIndex: {
+        ImportField.date: 0,
+        ImportField.type: 1,
+        ImportField.amount: 2,
+      },
+    );
+    for (final (type, amount, expected) in [
+      ('Credit Card', '-25.00', 'expense'),
+      ('Credit Card', '25.00', 'income'),
+      ('Direct debit refund', '25.00', 'income'),
+      ('Kreditkarte', '-25.00', 'expense'),
+      ('カード収入', '-25.00', 'expense'),
+      ('', '-25.00', 'expense'),
+      ('CREDIT', '-25.00', 'income'),
+      ('(-) Expense', '25.00', 'expense'),
+      ('Payment-Received', '25.00', 'income'),
+      ('Expenses', '25.00', 'expense'),
+      ('Ausgaben', '25.00', 'expense'),
+      ('支出', '25.00', 'expense'),
+      ('收入', '-25.00', 'income'),
+    ]) {
+      final row = parseRow(['2025-01-02', type, amount], mapping);
+      expect(row.type, expected, reason: '$type $amount');
+      expect(row.amountCents, 2500);
+    }
+  });
+
   test('parseImportTable handles quoted CSV rows with trailing spaces', () {
     const content = '"TIME","TYPE","AMOUNT","CATEGORY","ACCOUNT","NOTES" \n'
         '"Feb 05, 2025 7:08 AM","(-) Expense","200.00","Food","Cash","chanay aur dahi" \n'

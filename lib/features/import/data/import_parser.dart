@@ -1849,96 +1849,22 @@ Set<String> _buildImportTypeTokens({required bool isIncome}) {
     if (isIncome) {
       tokens.add(l10n.categoryIncome);
       tokens.add(l10n.categoryRefunds);
+    } else {
+      tokens.add(l10n.expenses);
     }
   }
 
-  final normalized = tokens
-      .map(_normalizeImportDirectionToken)
-      .where((token) => token.isNotEmpty)
-      .toSet();
-  return Set<String>.unmodifiable(normalized);
+  return Set<String>.unmodifiable(tokens.map(normalizeImportHeaderToken));
 }
 
+/// The direction a type cell states as a whole. A word inside other text
+/// ("Credit Card") states none: the amount's sign decides. Mirrors Desktop.
 String? resolveImportTypeValue(String? rawType) {
-  if (rawType == null || rawType.trim().isEmpty) return null;
-
-  final normalized = _normalizeImportDirectionToken(rawType);
-  if (normalized.isEmpty) return null;
-
-  final compact = _compactImportDirectionToken(normalized);
-  final matchesIncome =
-      _matchesImportDirection(normalized, compact, _incomeTypeTokens);
-  final matchesExpense =
-      _matchesImportDirection(normalized, compact, _expenseTypeTokens);
-
-  if (matchesIncome && !matchesExpense) return 'income';
-  if (matchesExpense && !matchesIncome) return 'expense';
-
-  final hasPlus = RegExp(r'(^|[^0-9])\+([^0-9]|$)').hasMatch(normalized);
-  final hasMinus = RegExp(r'(^|[^0-9])-([^0-9]|$)').hasMatch(normalized);
-  if (hasPlus && !hasMinus) return 'income';
-  if (hasMinus && !hasPlus) return 'expense';
-
+  final token = normalizeImportHeaderToken(rawType ?? '');
+  if (token.isEmpty) return null;
+  if (_incomeTypeTokens.contains(token)) return 'income';
+  if (_expenseTypeTokens.contains(token)) return 'expense';
   return null;
-}
-
-String _normalizeImportDirectionToken(String value) {
-  return normalizeImportTextForMatching(value)
-      .replaceAll(RegExp(r'[\p{Z}\s]+', unicode: true), ' ')
-      .trim();
-}
-
-String _compactImportDirectionToken(String value) {
-  return value.replaceAll(
-    RegExp(r'[^\p{L}\p{N}+\-]', unicode: true),
-    '',
-  );
-}
-
-bool _matchesImportDirection(
-  String normalized,
-  String compact,
-  Set<String> candidates,
-) {
-  final words = normalized
-      .split(RegExp(r'[^a-z0-9]+'))
-      .where((word) => word.isNotEmpty)
-      .toSet();
-
-  for (final candidate in candidates) {
-    if (candidate.isEmpty) continue;
-
-    final candidateCompact = _compactImportDirectionToken(candidate);
-    if (normalized == candidate || compact == candidateCompact) return true;
-
-    final isAsciiCandidate = RegExp(r'^[a-z0-9 ]+$').hasMatch(candidate);
-    if (isAsciiCandidate) {
-      if (candidate.contains(' ')) {
-        if (normalized.contains(candidate) ||
-            compact.contains(candidateCompact)) {
-          return true;
-        }
-        continue;
-      }
-
-      if (candidate.length <= 2) {
-        if (words.contains(candidate)) return true;
-        continue;
-      }
-
-      if (words.contains(candidate) || compact.contains(candidateCompact)) {
-        return true;
-      }
-      continue;
-    }
-
-    if (candidateCompact.runes.length >= 2 &&
-        compact.contains(candidateCompact)) {
-      return true;
-    }
-  }
-
-  return false;
 }
 
 String _resolveType(String? rawType, int? amountCents) {

@@ -228,6 +228,7 @@ class AppLocalizations {
   String get date => _messages['date'] as String;
   String get description => _messages['description'] as String;
   String get expense => _messages['expense'] as String;
+  String get expenses => _messages['expenses'] as String;
   String get income => _messages['income'] as String;
   String get merchant => _messages['merchant'] as String;
   String get notes => _messages['notes'] as String;
