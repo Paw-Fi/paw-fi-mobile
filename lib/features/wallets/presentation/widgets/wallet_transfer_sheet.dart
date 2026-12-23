@@ -1668,11 +1668,22 @@ Future<WalletTransfer?> loadWalletTransferForExpense(
   BuildContext context,
   String transferExpenseId, {
   List<WalletEntity> wallets = const [],
+}) => loadWalletTransfer(
+  ProviderScope.containerOf(context, listen: false),
+  transferExpenseId,
+  wallets: wallets,
+);
+
+/// The transfer behind a transfer or fee row. [storedFirst] takes the rows on
+/// this device when it has both, for a caller that needs only the transfer's
+/// identity: a delete must not wait for the network.
+Future<WalletTransfer?> loadWalletTransfer(
+  ProviderContainer container,
+  String transferExpenseId, {
+  List<WalletEntity> wallets = const [],
+  bool storedFirst = false,
 }) async {
-  final database = await ProviderScope.containerOf(
-    context,
-    listen: false,
-  ).read(localDatabaseProvider.future);
+  final database = await container.read(localDatabaseProvider.future);
   // A fee row names its transfer.
   final transferId =
       extractWalletTransferIdFromExpenseId(transferExpenseId) ??
@@ -1695,6 +1706,22 @@ Future<WalletTransfer?> loadWalletTransferForExpense(
       pendingOutgoing!,
       pendingIncoming!,
     );
+  }
+
+  Future<WalletTransfer?> stored() async {
+    final outgoing = await database.getTransactionByIdOrClientRecordId(
+      'transfer:$transferId:out',
+    );
+    final incoming = await database.getTransactionByIdOrClientRecordId(
+      'transfer:$transferId:in',
+    );
+    if (outgoing?.walletId == null || incoming?.walletId == null) return null;
+    return _transferFromLocalRows(database, transferId, outgoing!, incoming!);
+  }
+
+  if (storedFirst) {
+    final transfer = await stored();
+    if (transfer != null) return transfer;
   }
 
   try {
@@ -1727,16 +1754,7 @@ Future<WalletTransfer?> loadWalletTransferForExpense(
   } catch (_) {
     // Offline reads and locally queued transfers use the paired SQLite rows.
   }
-  if (!context.mounted) return null;
-
-  final outgoing = await database.getTransactionByIdOrClientRecordId(
-    'transfer:$transferId:out',
-  );
-  final incoming = await database.getTransactionByIdOrClientRecordId(
-    'transfer:$transferId:in',
-  );
-  if (outgoing?.walletId == null || incoming?.walletId == null) return null;
-  return _transferFromLocalRows(database, transferId, outgoing!, incoming!);
+  return stored();
 }
 
 /// A transfer from its rows on this device: each leg is native to its

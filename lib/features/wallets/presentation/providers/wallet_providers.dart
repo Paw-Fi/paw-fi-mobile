@@ -1692,6 +1692,8 @@ class WalletActions {
       );
       clearOptimisticWallet(transfer.fromAccountId);
       clearOptimisticWallet(transfer.toAccountId);
+      // The lists were told the rows had left; they are back.
+      _invalidateAll();
       rethrow;
     }
   }

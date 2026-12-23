@@ -8,15 +8,15 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart'
     show dashboardTransactionReconciliationKeys;
-import 'package:moneko/features/home/presentation/state/state.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/shared/widgets/transaction_list_tile.dart';
-import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_sheet.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
+import 'package:moneko/features/home/presentation/utils/delete_transaction_rows.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_display_datetime.dart';
 import 'package:moneko/features/home/presentation/widgets/pending_ai_input_rows.dart';
 
@@ -452,6 +452,13 @@ class _RecentTransactionsCardState
     final hasPendingAiInputs = ref
         .watch(pendingAiInputsActivityProvider)
         .isNotEmpty;
+    // A queued delete refused later is undone in the stored rows, which leave
+    // out every other deleted row: from here they decide what shows.
+    ref.listen(appMutationErrorProvider, (_, refusal) {
+      if (refusal == null || _optimisticallyDeletedIds.isEmpty) return;
+      _optimisticallyDeletedIds.clear();
+      _syncRows(_keyedEntriesFor(_visibleExpenses(widget.allExpenses)));
+    });
 
     return Material(
       borderRadius: cardRadius,
@@ -596,43 +603,48 @@ class _RecentTransactionsCardState
                   rootNavigator: true,
                 );
                 final toastContext = rootNavigator.context;
-                final deletedId = e.id.trim();
+                final container = ProviderScope.containerOf(
+                  context,
+                  listen: false,
+                );
+                final deletedIds = {
+                  for (final id in transactionRowIdsDeletedWith([
+                    e,
+                  ], list: widget.allExpenses))
+                    if (id.trim().isNotEmpty) id.trim(),
+                };
 
                 setState(() {
-                  if (deletedId.isNotEmpty) {
-                    _optimisticallyDeletedIds.add(deletedId);
-                  }
+                  _optimisticallyDeletedIds.addAll(deletedIds);
                   _rows = _rows
                       .where(
                         (currentRow) =>
                             currentRow.key != row.key &&
-                            (deletedId.isEmpty ||
-                                currentRow.entry.id.trim() != deletedId),
+                            !deletedIds.contains(currentRow.entry.id.trim()),
                       )
                       .toList(growable: false);
                 });
-                AppToast.success(toastContext, l10n.transactionDeleted);
-                final success = await ref
-                    .read(transactionEditProvider.notifier)
-                    .deleteExpensesOptimistically([e]);
+                // As in the wallet: a transfer is called deleted once that is
+                // saved or queued.
+                final deletesTransfer = isWalletTransferExpenseEntry(e);
+                if (!deletesTransfer) {
+                  AppToast.success(toastContext, l10n.transactionDeleted);
+                }
+                final error = (await deleteTransactionRows(container, l10n, [
+                  e,
+                ])).error;
 
-                if (!success) {
-                  if (!mounted) return;
-                  final error = ref.read(transactionEditProvider).error;
-                  setState(() {
-                    _optimisticallyDeletedIds.remove(deletedId);
-                  });
+                if (error != null && mounted) {
+                  _optimisticallyDeletedIds.removeAll(deletedIds);
                   _syncRows(
                     _keyedEntriesFor(_visibleExpenses(widget.allExpenses)),
                   );
-                  if (!toastContext.mounted) return;
-                  AppToast.error(
-                    toastContext,
-                    ErrorHandler.getUserFriendlyMessage(
-                      error,
-                      context: BackendErrorContext.deleteExpense,
-                    ),
-                  );
+                }
+                if (!toastContext.mounted) return;
+                if (error != null) {
+                  AppToast.error(toastContext, error);
+                } else if (deletesTransfer) {
+                  AppToast.success(toastContext, l10n.transactionDeleted);
                 }
               },
               backgroundColor: colorScheme.destructive,

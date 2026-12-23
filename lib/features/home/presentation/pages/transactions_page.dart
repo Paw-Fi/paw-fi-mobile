@@ -20,6 +20,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/home/presentation/utils/chart_interval_utils.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
+import 'package:moneko/features/home/presentation/utils/delete_transaction_rows.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_exporter.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_grouping.dart';
 import 'package:moneko/features/home/presentation/utils/transactions_amounts.dart';
@@ -38,7 +39,7 @@ import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
-import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -628,6 +629,12 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       for (final transaction in recurringTransactions)
         transaction.id: transaction,
     };
+    // A queued delete refused later is undone in the stored rows, which leave
+    // out every other deleted row: from here they decide what shows.
+    ref.listen(appMutationErrorProvider, (_, refusal) {
+      if (refusal == null || _optimisticallyDeletedIds.isEmpty) return;
+      setState(_optimisticallyDeletedIds.clear);
+    });
     final currentUserId = ref.watch(authProvider.select((state) => state.uid));
     final scopedAccounts =
         ref.watch(scopedWalletsProvider).valueOrNull ?? const <WalletEntity>[];
@@ -1457,39 +1464,48 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
     if (!confirmed) return;
 
-    final selectedIds = Set<String>.from(_selectedIds);
     final selectedExpenses = _baseExpenses
-        .where((expense) => selectedIds.contains(expense.id))
+        .where((expense) => _selectedIds.contains(expense.id))
         .toList(growable: false);
     if (selectedExpenses.isEmpty) return;
 
     setState(() {
-      _optimisticallyDeletedIds.addAll(selectedIds);
       _isSelectionMode = false;
       _selectedIds.clear();
     });
-    _showRootSuccessToast('Transactions deleted successfully');
+    await _deleteRows(selectedExpenses, 'Transactions deleted successfully');
+  }
 
-    final success = await ref
-        .read(transactionEditProvider.notifier)
-        .deleteExpensesOptimistically(selectedExpenses);
+  /// Hides [rows] at once and deletes them; the refused ones come back with
+  /// the reason.
+  Future<void> _deleteRows(List<ExpenseEntry> rows, String deleted) async {
+    final l10n = context.l10n;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final list = _baseExpenses;
+    setState(() {
+      _optimisticallyDeletedIds
+          .addAll(transactionRowIdsDeletedWith(rows, list: list));
+    });
+    // As in the wallet: a transfer is called deleted once that is saved or
+    // queued.
+    final hasTransfer = rows.any(isWalletTransferExpenseEntry);
+    if (!hasTransfer) _showRootSuccessToast(deleted);
 
-    if (!mounted) return;
-
-    if (!success) {
-      setState(() {
-        _optimisticallyDeletedIds.removeAll(selectedIds);
-      });
-      final error = ref.read(transactionEditProvider).error;
-      _showRootErrorToast(
-        ErrorHandler.getUserFriendlyMessage(
-          error,
-          context: BackendErrorContext.deleteExpense,
-        ),
-      );
-    } else {
-      await _refreshActiveFeed();
+    final result = await deleteTransactionRows(container, l10n, rows);
+    final error = result.error;
+    if (error != null) {
+      _showRootErrorToast(error);
+    } else if (hasTransfer) {
+      _showRootSuccessToast(deleted);
     }
+    if (!mounted) return;
+    if (error != null) {
+      setState(() {
+        _optimisticallyDeletedIds
+            .removeAll(transactionRowIdsDeletedWith(result.kept, list: list));
+      });
+    }
+    if (result.kept.length < rows.length) await _refreshActiveFeed();
   }
 
   Future<void> _handleSingleDelete(ExpenseEntry expense) async {
@@ -1503,33 +1519,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       isDestructive: true,
     );
 
-    if (result?.confirmed != true) return;
-
-    setState(() {
-      _optimisticallyDeletedIds.add(expense.id);
-    });
-    _showRootSuccessToast(l10n.transactionDeleted);
-
-    final success = await ref
-        .read(transactionEditProvider.notifier)
-        .deleteExpensesOptimistically([expense]);
-
-    if (!mounted) return;
-
-    if (!success) {
-      setState(() {
-        _optimisticallyDeletedIds.remove(expense.id);
-      });
-      final error = ref.read(transactionEditProvider).error;
-      _showRootErrorToast(
-        ErrorHandler.getUserFriendlyMessage(
-          error,
-          context: BackendErrorContext.deleteExpense,
-        ),
-      );
-    } else {
-      await _refreshActiveFeed();
-    }
+    if (result?.confirmed != true || !mounted) return;
+    await _deleteRows([expense], l10n.transactionDeleted);
   }
 
   Widget _buildDateFilterChips(ColorScheme colorScheme) {

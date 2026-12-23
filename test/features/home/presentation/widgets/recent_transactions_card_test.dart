@@ -3,15 +3,127 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/widgets/recent_transactions_card.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
+import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
+import 'package:moneko/shared/widgets/transaction_list_tile.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
+
+class _TransferDeletes extends WalletActions {
+  _TransferDeletes(super.ref, this.answer);
+
+  final Future<void> Function(String transferId) answer;
+
+  @override
+  Future<void> deleteTransfer(WalletTransfer transfer) => answer(transfer.id);
+}
 
 void main() {
+  for (final refused in [false, true]) {
+    testWidgets('swiping a transfer away deletes the whole transfer; '
+        '${refused ? 'refused, it comes back with the reason' : 'refused '
+                  'later from the queue, it comes back'}', (tester) async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final legs = buildWalletTransferFeedEntries(
+        transferJson: {
+          'id': 't0',
+          'from_account_id': 'from',
+          'to_account_id': 'to',
+          'amount_cents': 1000,
+          'currency': 'EUR',
+          'date': '2026-12-01',
+          'created_by_user_id': 'me',
+          'created_at': '2026-12-01T10:00:00Z',
+        },
+        fallbackUserId: 'me',
+      );
+      await database.upsertTransactions(legs);
+      final deleted = <String>[];
+      final container = ProviderContainer(
+        overrides: [
+          currentUserIdProvider.overrideWithValue('me'),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          walletActionsProvider.overrideWith(
+            (ref) => _TransferDeletes(ref, (id) async {
+              deleted.add(id);
+              if (refused) {
+                throw const FunctionException(
+                  status: 422,
+                  details: {'code': 'SETTLED_EXPENSE_LOCKED'},
+                );
+              }
+            }),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: buildRecentTransactionsCard(
+                  context,
+                  Theme.of(context).colorScheme,
+                  legs,
+                  null,
+                  onViewAll: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+      final rows = find.byType(TransactionListTile);
+      expect(rows, findsNWidgets(2));
+
+      await tester.drag(rows.first, const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.delete));
+      await tester.pumpAndSettle();
+
+      expect(deleted, ['t0']);
+      expect(
+        find.text(l10n.transactionDeleted),
+        refused ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.text(l10n.walletTransferFeeSettled),
+        refused ? findsOneWidget : findsNothing,
+      );
+      if (!refused) {
+        expect(rows, findsNothing);
+        // The queue restored the stored rows and reports it.
+        container
+            .read(appMutationErrorProvider.notifier)
+            .state = const AppMutationErrorEvent(
+          id: 'refused',
+          feature: transferChangeErrorFeature,
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(rows, findsNWidgets(2));
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('AI expense stays visible without a pending sync badge', (
     tester,
   ) async {
