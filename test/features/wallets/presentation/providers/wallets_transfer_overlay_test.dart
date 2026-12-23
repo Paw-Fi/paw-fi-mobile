@@ -100,8 +100,8 @@ class _Harness {
   ];
 }
 
-/// An offline Wallets page whose cached snapshot is [balances] (display
-/// currency USD) over [wallets], with [selected] currencies.
+/// An offline Wallets page (display currency USD) whose cached snapshot is
+/// [balances] over [wallets], with [selected] currencies.
 Future<_Harness> _open(
   List<WalletEntity> wallets,
   Map<String, int> balances, {
@@ -332,8 +332,8 @@ void main() {
           selected: ['USD', 'EUR'],
         );
         await create(harness, _rows(cross('optimistic-transfer-x')));
-        // EUR 80.00 received is USD 100.00 in the display currency.
-        expect(harness.numbers(['w1', 'eur']), [39800, 10000, 49800, 200, 0]);
+        // The EUR wallet shows EUR 80.00; net worth counts it as USD 100.00.
+        expect(harness.numbers(['w1', 'eur']), [39800, 8000, 49800, 200, 0]);
       },
     );
 
@@ -360,8 +360,8 @@ void main() {
           },
         );
         await harness.settle();
-        // Only the latest values: -200.00 -3.00 on w1, +EUR 160.00 (USD 200.00).
-        expect(harness.numbers(['w1', 'eur']), [29700, 20000, 49700, 300, 0]);
+        // Only the latest values: -200.00 -3.00 on w1, +EUR 160.00 (USD 200.00 of net worth).
+        expect(harness.numbers(['w1', 'eur']), [29700, 16000, 49700, 300, 0]);
 
         final edited = await harness.database.getWalletTransferEntries(
           'optimistic-transfer-x',
@@ -408,14 +408,14 @@ void main() {
         );
         await harness.settle();
         // The fee removed, the principals replaced.
-        expect(harness.numbers(['w1', 'eur']), [30000, 20000, 50000, 0, 0]);
+        expect(harness.numbers(['w1', 'eur']), [30000, 16000, 50000, 0, 0]);
         await harness.database.markMutationFailed(
           clientMutationId: 'edit-1',
           error: 'offline',
           retryAfter: DateTime.now().add(const Duration(minutes: 1)),
         );
         await harness.settle();
-        expect(harness.numbers(['w1', 'eur']), [30000, 20000, 50000, 0, 0]);
+        expect(harness.numbers(['w1', 'eur']), [30000, 16000, 50000, 0, 0]);
       },
     );
 
@@ -435,7 +435,7 @@ void main() {
           clientMutationId: 'create-1',
         );
         await harness.settle();
-        expect(harness.numbers(['w1', 'eur']), [39800, 10000, 49800, 200, 0]);
+        expect(harness.numbers(['w1', 'eur']), [39800, 8000, 49800, 200, 0]);
 
         final second = _rows(
           cross('optimistic-transfer-y', amount: 5000, fee: 0),
@@ -447,14 +447,14 @@ void main() {
           payload: const {'functionName': 'create-wallet-transfer'},
         );
         await harness.settle();
-        expect(harness.numbers(['w1', 'eur']), [34800, 15000, 49800, 200, 0]);
+        expect(harness.numbers(['w1', 'eur']), [34800, 12000, 49800, 200, 0]);
         await harness.database.rollbackOptimisticWalletTransfer(
           optimisticIds: walletTransferFeedEntryIds('optimistic-transfer-y'),
           clientMutationId: 'create-2',
           error: StateError('VALIDATION_ERROR'),
         );
         await harness.settle();
-        expect(harness.numbers(['w1', 'eur']), [39800, 10000, 49800, 200, 0]);
+        expect(harness.numbers(['w1', 'eur']), [39800, 8000, 49800, 200, 0]);
       },
     );
   });
@@ -483,7 +483,6 @@ void main() {
     ),
   ]) {
     final opening = scenario.wallets.first.openingBalanceCents;
-    final toDisplay = scenario.toCurrency == 'USD' ? 1.0 : 1 / 0.8;
     Map<String, dynamic> json(
       String id,
       int amount,
@@ -499,11 +498,10 @@ void main() {
       fee: fee,
       feeId: feeId,
     );
-    // w1, w2, net worth, spent, income, all in USD.
+    // w1 and w2 in their own currency; net worth, spent and income in USD.
     List<int> expected(int amount, int fee) => [
       opening - amount - fee,
-      ((scenario.toCurrency == 'USD' ? amount : amount * 8 ~/ 10) * toDisplay)
-          .round(),
+      scenario.toCurrency == 'USD' ? amount : amount * 8 ~/ 10,
       opening - fee,
       fee,
       0,

@@ -1695,13 +1695,13 @@ class _WalletSnapshotContribution {
   const _WalletSnapshotContribution({
     this.incomeCents = 0,
     this.spentCents = 0,
-    this.netWorthCents = 0,
     this.walletBalanceDeltas = const <String, int>{},
   });
 
   final int incomeCents;
   final int spentCents;
-  final int netWorthCents;
+
+  /// In each wallet's own currency.
   final Map<String, int> walletBalanceDeltas;
 }
 
@@ -2099,15 +2099,24 @@ Future<WalletsMonthSnapshot> _overlayPendingLocalWalletMonthSnapshot(
         currentContribution.incomeCents - originalContribution.incomeCents;
     spentTotalCents +=
         currentContribution.spentCents - originalContribution.spentCents;
-    netWorthCents +=
-        currentContribution.netWorthCents - originalContribution.netWorthCents;
     for (final walletId in <String>{
       ...currentContribution.walletBalanceDeltas.keys,
       ...originalContribution.walletBalanceDeltas.keys,
     }) {
-      walletBalances[walletId] = (walletBalances[walletId] ?? 0) +
+      final wallet = walletsById[walletId];
+      final previousCents = walletBalances[walletId] ?? 0;
+      final nextCents = previousCents +
           (currentContribution.walletBalanceDeltas[walletId] ?? 0) -
           (originalContribution.walletBalanceDeltas[walletId] ?? 0);
+      walletBalances[walletId] = nextCents;
+      if (wallet == null || wallet.excludeFromAnalytics) continue;
+      int converted(int cents) => _convertWalletAmountCents(
+            amountCents: cents,
+            fromCurrency: wallet.currency,
+            targetCurrency: query.scope.selectedCurrency,
+            rates: rates,
+          );
+      netWorthCents += converted(nextCents) - converted(previousCents);
     }
   }
 
@@ -2174,18 +2183,18 @@ _WalletSnapshotContribution _walletSnapshotContributionForEntry(
   // no balance but still counts in the month's income and spending, as in
   // [buildWalletSnapshot] and on the server.
   final wallet = walletsById[transaction.walletId?.trim()];
-  final amountCents = _convertWalletAmountCents(
-    amountCents: transaction.amountCents.abs(),
-    fromCurrency: _walletTransactionSourceCurrency(
-      transaction,
-      wallets: wallets,
-      walletsById: walletsById,
-    ),
-    targetCurrency: targetCurrency,
-    rates: rates,
-  );
+  int amountCentsIn(String currency) => _convertWalletAmountCents(
+        amountCents: transaction.amountCents.abs(),
+        fromCurrency: _walletTransactionSourceCurrency(
+          transaction,
+          wallets: wallets,
+          walletsById: walletsById,
+        ),
+        targetCurrency: currency,
+        rates: rates,
+      );
+  final amountCents = amountCentsIn(targetCurrency);
   final isIncome = (transaction.type ?? 'expense').toLowerCase() == 'income';
-  final balanceDeltaCents = isIncome ? amountCents : -amountCents;
   final canAdjustBalance = walletId != null &&
       wallet != null &&
       (!isCurrentCycle || !wallet.hasProviderBalance || isCreate);
@@ -2204,10 +2213,10 @@ _WalletSnapshotContribution _walletSnapshotContributionForEntry(
   return _WalletSnapshotContribution(
     incomeCents: incomeCents,
     spentCents: spentCents,
-    netWorthCents:
-        canAdjustBalance && !isExcludedFromAnalytics ? balanceDeltaCents : 0,
     walletBalanceDeltas: canAdjustBalance
-        ? <String, int>{walletId: balanceDeltaCents}
+        ? <String, int>{
+            walletId: (isIncome ? 1 : -1) * amountCentsIn(wallet.currency),
+          }
         : const <String, int>{},
   );
 }

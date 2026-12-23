@@ -91,6 +91,21 @@ class _FakeWalletsDataService implements WalletsDataService {
   }
 }
 
+class _VndWalletsDataService extends _FakeWalletsDataService {
+  @override
+  Future<WalletsMonthSnapshot> fetchMonthSnapshot(
+          WalletsMonthQuery query) async =>
+      WalletsMonthSnapshot(
+        monthStart: query.monthStart,
+        monthEndExclusive:
+            DateTime(query.monthStart.year, query.monthStart.month + 1, 1),
+        incomeTotalCents: 0,
+        spentTotalCents: 0,
+        netWorthCents: 37597,
+        walletBalances: const {'a1': 989450000},
+      );
+}
+
 class _MismatchedCurrentBalanceWalletsDataService
     implements WalletsDataService {
   @override
@@ -320,6 +335,68 @@ void main() {
     expect(
         find.byKey(const ValueKey('wallets-overview-currency')), findsNothing);
     expect(find.text('Transfer'), findsOneWidget);
+  });
+
+  testWidgets('a card shows its balance in the wallet currency, unconverted',
+      (tester) async {
+    final prefs = await SharedPreferences.getInstance();
+    const wallets = [
+      WalletEntity(
+        id: 'a1',
+        userId: 'u1',
+        householdId: null,
+        name: 'Cash',
+        icon: 'wallet',
+        color: '#6B7280',
+        openingBalanceCents: 0,
+        goalAmountCents: null,
+        isDefault: true,
+        isSystem: false,
+        isArchived: false,
+        currentBalanceCents: 0,
+        currency: 'VND',
+      ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_FakeAuthNotifier.new),
+          authAccessTokenProvider.overrideWith((ref) => 'token-123'),
+          bankConnectionsProvider.overrideWith((ref) async => const []),
+          appPreferredTimezoneProvider.overrideWith((ref) => null),
+          mainShellTabIndexProvider.overrideWith((ref) => 0),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          scopedWalletsProvider
+              .overrideWith(() => _StaticScopedWalletsNotifier(wallets)),
+          effectiveScopeWalletsProvider.overrideWith((ref) => wallets),
+          walletsDataServiceProvider
+              .overrideWithValue(_VndWalletsDataService()),
+          walletsScopeQueryProvider.overrideWithValue(WalletsScopeQuery(
+            userId: 'u1',
+            householdId: null,
+            selectedCurrency: 'USD',
+            selectedCurrencies: const ['USD', 'VND'],
+            currentMonthStart: DateTime(2026, 10, 1),
+          )),
+          householdScopeProvider.overrideWith(
+            (ref) => const HouseholdScope(
+              viewMode: ViewMode.personal,
+              selected: SelectedHouseholdState(),
+              portfolioHouseholdIds: <String>{},
+            ),
+          ),
+          viewModeProvider.overrideWith(
+            (ref) => ViewModeNotifier()..setPersonalMode(),
+          ),
+        ],
+        child: const MaterialApp(home: AccountsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final card = tester.widget<WalletStackCard>(find.byType(WalletStackCard));
+    expect(card.displayBalanceCents, 989450000);
   });
 
   testWidgets('wallet stack updates both cards after a local transfer',

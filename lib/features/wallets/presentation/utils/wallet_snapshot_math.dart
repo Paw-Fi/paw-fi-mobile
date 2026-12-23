@@ -16,6 +16,8 @@ class WalletSnapshot {
   final int totalIncomeCents;
   final int totalSpentCents;
   final int netWorthCents;
+
+  /// Each wallet's balance in the wallet's own currency.
   final Map<String, int> walletBalances;
 }
 
@@ -95,7 +97,8 @@ WalletSnapshot buildWalletSnapshot({
   bool useAuthoritativeCurrentBalances = false,
   List<ExpenseEntry> authoritativeBalancePendingTransactions = const [],
 }) {
-  final convertCents = _centsConverter(targetCurrency, rates);
+  int convertCents(int amountCents, String? fromCurrency) =>
+      _convertCents(amountCents, fromCurrency, targetCurrency, rates);
 
   final balanceTransactions = transactions.where((expense) {
     return expense.analyticsIsFinal && expense.date.isBefore(endExclusive);
@@ -142,8 +145,7 @@ WalletSnapshot buildWalletSnapshot({
   }
 
   final walletBalances = <String, int>{
-    for (final wallet in wallets)
-      wallet.id: convertCents(wallet.openingBalanceCents, wallet.currency),
+    for (final wallet in wallets) wallet.id: wallet.openingBalanceCents,
   };
 
   for (final tx in balanceTransactions) {
@@ -156,9 +158,12 @@ WalletSnapshot buildWalletSnapshot({
       continue;
     }
 
-    final sourceCurrency =
-        tx.currency ?? walletsById[resolvedWalletId]?.currency;
-    final amountCents = convertCents(tx.amountCents.abs(), sourceCurrency);
+    final amountCents = _convertCents(
+      tx.amountCents.abs(),
+      tx.currency,
+      walletsById[resolvedWalletId]?.currency,
+      rates,
+    );
     final isIncome = (tx.type ?? 'expense').toLowerCase() == 'income';
     final current = walletBalances[resolvedWalletId] ?? 0;
     walletBalances[resolvedWalletId] =
@@ -168,10 +173,7 @@ WalletSnapshot buildWalletSnapshot({
   if (useAuthoritativeCurrentBalances) {
     for (final wallet in wallets) {
       if (!wallet.hasProviderBalance) continue;
-      walletBalances[wallet.id] = convertCents(
-        wallet.currentBalanceCents,
-        wallet.currency,
-      );
+      walletBalances[wallet.id] = wallet.currentBalanceCents;
     }
     for (final transaction in authoritativeBalancePendingTransactions) {
       final walletId = resolveTransactionWalletId(
@@ -180,9 +182,11 @@ WalletSnapshot buildWalletSnapshot({
       );
       final wallet = walletsById[walletId];
       if (walletId == null || wallet?.hasProviderBalance != true) continue;
-      final amountCents = convertCents(
+      final amountCents = _convertCents(
         transaction.amountCents.abs(),
-        transaction.currency ?? wallet?.currency,
+        transaction.currency,
+        wallet?.currency,
+        rates,
       );
       final current = walletBalances[walletId] ?? 0;
       final isIncome =
@@ -195,7 +199,8 @@ WalletSnapshot buildWalletSnapshot({
   var netWorthCents = 0;
   for (final entry in walletBalances.entries) {
     if (!excludedWalletIds.contains(entry.key)) {
-      netWorthCents += entry.value;
+      netWorthCents +=
+          convertCents(entry.value, walletsById[entry.key]?.currency);
     }
   }
 
@@ -207,33 +212,22 @@ WalletSnapshot buildWalletSnapshot({
   );
 }
 
-/// Converts an amount in cents into [targetCurrency], one amount at a time, or
-/// returns it unchanged when there is nothing to convert to or from.
-int Function(int amountCents, String? fromCurrency) _centsConverter(
-  String? targetCurrency,
+/// [amountCents] in [toCurrency], or unchanged when there is nothing to convert
+/// to or from.
+int _convertCents(
+  int amountCents,
+  String? fromCurrency,
+  String? toCurrency,
   CurrencyRateTable? rates,
 ) {
-  final normalizedTargetCurrency = targetCurrency?.trim().toUpperCase();
-  final rateTable = rates;
-  final shouldConvert = normalizedTargetCurrency != null &&
-      normalizedTargetCurrency.isNotEmpty &&
-      rateTable != null;
-  return (int amountCents, String? fromCurrency) {
-    if (!shouldConvert) {
-      return amountCents;
-    }
-    final normalizedFromCurrency = fromCurrency?.trim().toUpperCase();
-    if (normalizedFromCurrency == null || normalizedFromCurrency.isEmpty) {
-      return amountCents;
-    }
-    final sign = amountCents < 0 ? -1 : 1;
-    final converted = rateTable.convert(
-      amountCents.abs() / 100.0,
-      normalizedFromCurrency,
-      normalizedTargetCurrency,
-    );
-    return (converted * 100).round() * sign;
-  };
+  final from = fromCurrency?.trim().toUpperCase() ?? '';
+  final to = toCurrency?.trim().toUpperCase() ?? '';
+  if (rates == null || from.isEmpty || to.isEmpty || from == to) {
+    return amountCents;
+  }
+  final sign = amountCents < 0 ? -1 : 1;
+  final converted = rates.convert(amountCents.abs() / 100.0, from, to);
+  return (converted * 100).round() * sign;
 }
 
 /// Net worth at each of [endsExclusive], in the order given.
@@ -250,22 +244,19 @@ List<int> buildWalletNetWorthSeries({
   CurrencyRateTable? rates,
 }) {
   if (endsExclusive.isEmpty) return const <int>[];
-  final convertCents = _centsConverter(targetCurrency, rates);
   final walletsById = <String, WalletEntity>{
     for (final wallet in wallets) wallet.id: wallet,
   };
-  var openingCents = 0;
-  for (final wallet in walletsById.values) {
-    if (!wallet.excludeFromAnalytics) {
-      openingCents += convertCents(wallet.openingBalanceCents, wallet.currency);
-    }
-  }
 
   // Positions of the ends in time order; a transaction counts toward the
   // first end after its date and every later one.
   final order = List<int>.generate(endsExclusive.length, (index) => index)
     ..sort((a, b) => endsExclusive[a].compareTo(endsExclusive[b]));
-  final changes = List<int>.filled(order.length, 0);
+  final changesByWallet = <String, List<int>>{
+    for (final wallet in walletsById.values)
+      if (!wallet.excludeFromAnalytics)
+        wallet.id: List<int>.filled(order.length, 0),
+  };
   for (final tx in transactions) {
     if (!tx.analyticsIsFinal) continue;
     var low = 0;
@@ -284,21 +275,32 @@ List<int> buildWalletNetWorthSeries({
       transaction: tx,
       wallets: wallets,
     );
-    final wallet = walletsById[resolvedWalletId];
-    if (wallet == null || wallet.excludeFromAnalytics) continue;
-    final amountCents = convertCents(
+    final changes = changesByWallet[resolvedWalletId];
+    if (changes == null) continue;
+    final amountCents = _convertCents(
       tx.amountCents.abs(),
-      tx.currency ?? wallet.currency,
+      tx.currency,
+      walletsById[resolvedWalletId]?.currency,
+      rates,
     );
     final isIncome = (tx.type ?? 'expense').toLowerCase() == 'income';
     changes[low] += isIncome ? amountCents : -amountCents;
   }
 
   final series = List<int>.filled(endsExclusive.length, 0);
-  var netWorthCents = openingCents;
-  for (var position = 0; position < order.length; position++) {
-    netWorthCents += changes[position];
-    series[order[position]] = netWorthCents;
+  for (final MapEntry(key: walletId, value: changes)
+      in changesByWallet.entries) {
+    final wallet = walletsById[walletId]!;
+    var balanceCents = wallet.openingBalanceCents;
+    for (var position = 0; position < order.length; position++) {
+      balanceCents += changes[position];
+      series[order[position]] += _convertCents(
+        balanceCents,
+        wallet.currency,
+        targetCurrency,
+        rates,
+      );
+    }
   }
   return series;
 }

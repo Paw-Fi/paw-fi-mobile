@@ -146,6 +146,8 @@ class WalletsMonthSnapshot {
   final int incomeTotalCents;
   final int spentTotalCents;
   final int netWorthCents;
+
+  /// Each wallet's balance in the wallet's own currency.
   final Map<String, int> walletBalances;
   final Set<String> appliedPendingTransactionKeys;
 

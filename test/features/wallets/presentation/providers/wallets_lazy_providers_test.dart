@@ -383,7 +383,7 @@ void main() {
 
   test('wallet page state cache uses analytics-exclusion-aware version', () {
     expect(walletsPageStateCacheKey(buildScope()),
-        startsWith('wallets:page-state:v8:'));
+        startsWith('wallets:page-state:v9:'));
   });
 
   test('wallet page cache preserves applied pending transaction keys', () {
@@ -433,14 +433,15 @@ void main() {
     );
   });
 
-  test('v8 wallet cache does not read a pre-contract v7 snapshot', () async {
+  test('v9 wallet cache does not read v8 balances, stored converted',
+      () async {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
     final scope = buildScope();
     final currentKey = walletsPageStateCacheKey(scope);
     final legacyKey = currentKey.replaceFirst(
+      'wallets:page-state:v9:',
       'wallets:page-state:v8:',
-      'wallets:page-state:v7:',
     );
     await database.upsertJsonCache(
       namespace: 'wallets_page_state',

@@ -737,8 +737,6 @@ class AccountsPage extends HookConsumerWidget {
                               isPreviewMode: isPreviewMode,
                               walletBalances:
                                   displayedSelectedSnapshot.walletBalances,
-                              displayCurrency: selectedCurrencyCode,
-                              rates: currencyRates,
                             ),
                           ),
                         ),
@@ -962,15 +960,11 @@ class _WalletAccountStack extends ConsumerWidget {
   final List<WalletEntity> wallets;
   final bool isPreviewMode;
   final Map<String, int> walletBalances;
-  final String displayCurrency;
-  final CurrencyRateTable rates;
 
   const _WalletAccountStack({
     required this.wallets,
     required this.isPreviewMode,
     required this.walletBalances,
-    required this.displayCurrency,
-    required this.rates,
   });
 
   @override
@@ -1003,14 +997,8 @@ class _WalletAccountStack extends ConsumerWidget {
       cardBuilder: (wallet, isExpanded) => WalletStackCard(
         wallet: wallet,
         currencyCode: wallet.currency,
-        displayBalanceCents: walletBalances[wallet.id] == null
-            ? wallet.currentBalanceCents
-            : _convertWalletCents(
-                walletBalances[wallet.id]!,
-                fromCurrency: displayCurrency,
-                targetCurrency: wallet.currency,
-                rates: rates,
-              ),
+        displayBalanceCents:
+            walletBalances[wallet.id] ?? wallet.currentBalanceCents,
         isExpanded: isExpanded,
         headerAction: isExpanded && (selectedCurrencies?.length ?? 0) > 1
             ? _WalletCurrencyFlagBadge(
@@ -1247,22 +1235,17 @@ _AccountsSnapshot _buildOpeningSnapshot(
 }) {
   final walletBalances = <String, int>{
     for (final wallet in wallets)
-      wallet.id: _convertWalletCents(
-        wallet.currentBalanceCents,
-        fromCurrency: wallet.currency,
-        targetCurrency: targetCurrency,
-        rates: rates,
-      ),
+      wallet.id: wallet.currentBalanceCents,
   };
   var netWorthCents = 0;
-  final excludedWalletIds = wallets
-      .where((wallet) => wallet.excludeFromAnalytics)
-      .map((wallet) => wallet.id)
-      .toSet();
-  for (final entry in walletBalances.entries) {
-    if (!excludedWalletIds.contains(entry.key)) {
-      netWorthCents += entry.value;
-    }
+  for (final wallet in wallets) {
+    if (wallet.excludeFromAnalytics) continue;
+    netWorthCents += _convertWalletCents(
+      walletBalances[wallet.id]!,
+      fromCurrency: wallet.currency,
+      targetCurrency: targetCurrency,
+      rates: rates,
+    );
   }
   return _AccountsSnapshot(
     totalIncome: 0,
@@ -1280,23 +1263,18 @@ _AccountsSnapshot _accountsSnapshotFromCurrentWalletBalances(
 }) {
   final walletBalances = <String, int>{
     for (final wallet in wallets)
-      wallet.id: snapshot.walletBalances[wallet.id] ??
-          _convertWalletCents(
-            wallet.currentBalanceCents,
-            fromCurrency: wallet.currency,
-            targetCurrency: targetCurrency,
-            rates: rates,
-          ),
+      wallet.id:
+          snapshot.walletBalances[wallet.id] ?? wallet.currentBalanceCents,
   };
   var netWorthCents = 0;
-  final excludedWalletIds = wallets
-      .where((wallet) => wallet.excludeFromAnalytics)
-      .map((wallet) => wallet.id)
-      .toSet();
-  for (final entry in walletBalances.entries) {
-    if (!excludedWalletIds.contains(entry.key)) {
-      netWorthCents += entry.value;
-    }
+  for (final wallet in wallets) {
+    if (wallet.excludeFromAnalytics) continue;
+    netWorthCents += _convertWalletCents(
+      walletBalances[wallet.id]!,
+      fromCurrency: wallet.currency,
+      targetCurrency: targetCurrency,
+      rates: rates,
+    );
   }
   return _AccountsSnapshot(
     totalIncome: snapshot.incomeTotalCents / 100.0,
@@ -1394,6 +1372,8 @@ class _AccountsSnapshot {
   final double totalIncome;
   final double totalSpent;
   final double netWorth;
+
+  /// Each wallet's balance in the wallet's own currency.
   final Map<String, int> walletBalances;
 }
 

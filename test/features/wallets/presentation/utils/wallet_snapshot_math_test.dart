@@ -89,9 +89,56 @@ void main() {
       rates: const CurrencyRateTable(
           baseCurrency: 'USD', rates: {'USD': 1, 'EUR': 0.85}),
     );
-    expect(snapshot.walletBalances, {'cash': 20000, 'debt': -8586});
+    expect(snapshot.walletBalances, {'cash': 20000, 'debt': -10101});
     expect(snapshot.netWorthCents, 11414);
     expect(snapshot.totalSpentCents, 85);
+  });
+
+  test('a balance stays exact in the wallet currency, net worth is converted',
+      () {
+    final wallets = [
+      wallet(id: 'vnd', opening: 0).copyWith(currency: 'VND'),
+      wallet(id: 'usd', opening: 5000),
+    ];
+    final transactions = [
+      tx(
+          id: 'income',
+          date: DateTime(2026, 10, 1),
+          cents: 1000000000,
+          type: 'income',
+          walletId: 'vnd',
+          currency: 'VND'),
+      for (final (index, cents) in [3500000, 3050000, 4000000].indexed)
+        tx(
+            id: 'expense-$index',
+            date: DateTime(2026, 10, 2 + index),
+            cents: cents,
+            type: 'expense',
+            walletId: 'vnd',
+            currency: 'VND'),
+    ];
+    const rates =
+        CurrencyRateTable(baseCurrency: 'USD', rates: {'USD': 1, 'VND': 26317});
+    final end = DateTime(2026, 11);
+    final snapshot = buildWalletSnapshot(
+      wallets: wallets,
+      transactions: transactions,
+      endExclusive: end,
+      targetCurrency: 'USD',
+      rates: rates,
+    );
+    expect(snapshot.walletBalances, {'vnd': 989450000, 'usd': 5000});
+    // 9,894,500 VND / 26,317 = USD 375.97.
+    expect(snapshot.netWorthCents, 37597 + 5000);
+    expect(
+        buildWalletNetWorthSeries(
+          wallets: wallets,
+          transactions: transactions,
+          endsExclusive: [end],
+          targetCurrency: 'USD',
+          rates: rates,
+        ),
+        [snapshot.netWorthCents]);
   });
 
   test('debt repayment transfers reduce debt without creating income', () {
