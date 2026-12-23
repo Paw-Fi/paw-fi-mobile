@@ -3047,6 +3047,7 @@ class RecurringTransactionSaveNotifier
     required double amount,
     required String category,
     required String currency,
+    bool currencyIsFallback = false,
     required DateTime startDate,
     required String frequency,
     DateTime? endDate,
@@ -3112,6 +3113,7 @@ class RecurringTransactionSaveNotifier
         'amount': amount,
         'category': category,
         'currency': currency,
+        if (currencyIsFallback) 'currencyIsFallback': true,
         'date': formattedAccountingDate,
         'clientCreatedAt': clientCreatedAtIso,
         if (description != null && description.isNotEmpty)
@@ -3331,6 +3333,7 @@ class RecurringTransactionSaveNotifier
     required double amount,
     required String category,
     required String currency,
+    bool currencyIsFallback = false,
     required DateTime startDate,
     required String frequency,
     DateTime? endDate,
@@ -3439,6 +3442,7 @@ class RecurringTransactionSaveNotifier
         'amount': amount,
         'category': category,
         'currency': currency,
+        if (currencyIsFallback) 'currencyIsFallback': true,
         'date': formattedAccountingDate,
         'clientCreatedAt': clientCreatedAtIso,
         if (description != null && description.isNotEmpty)

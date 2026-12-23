@@ -91,7 +91,11 @@ void main() {
     saveResponse = Completer<http.Response>();
   });
 
-  Future<MonekoDatabase> openEntry(WidgetTester tester) async {
+  Future<MonekoDatabase> openEntry(
+    WidgetTester tester, {
+    bool isIncome = false,
+    bool isGuess = false,
+  }) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -140,14 +144,16 @@ void main() {
               body: TextButton(
                 onPressed: () => showUnifiedTransactionSheet(
                   context,
-                  newExpense: ParsedExpense(
-                    amount: 12,
-                    category: 'other',
-                    currency: 'USD',
-                    currencySymbol: '\$',
-                    date: DateTime(2026, 12, 9),
-                    merchant: 'Blue Bottle',
-                  ),
+                  newExpense: ParsedExpense.fromJson({
+                    'isIncome': isIncome,
+                    'amount': 12,
+                    'category': 'other',
+                    'currency': 'USD',
+                    'currencySymbol': r'$',
+                    'currencyIsFallback': isGuess,
+                    'date': '2026-12-09',
+                    'merchant': 'Blue Bottle',
+                  }),
                 ),
                 child: const Text('Open'),
               ),
@@ -175,19 +181,16 @@ void main() {
   /// Saves, then returns the queued outbox body and the direct request body.
   Future<List<Map<String, dynamic>>> saveAndReadBodies(
     WidgetTester tester,
-    MonekoDatabase database,
-  ) async {
+    MonekoDatabase database, {
+    String function = 'save-expense',
+  }) async {
     final confirm = find.descendant(
       of: find.byType(MonekoSheetConfirmButton),
       matching: find.byType(IconButton),
     );
     await tester.ensureVisible(confirm);
     await tester.tap(confirm);
-    for (
-      var turn = 0;
-      turn < 20 && directCalls['save-expense'] == null;
-      turn++
-    ) {
+    for (var turn = 0; turn < 20 && directCalls[function] == null; turn++) {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -200,8 +203,8 @@ void main() {
     );
     final payload = jsonDecode(create.payloadJson) as Map<String, dynamic>;
     final queued = Map<String, dynamic>.from(payload['requestBody'] as Map);
-    final direct = directCalls['save-expense'];
-    expect(direct, isNotNull, reason: 'the direct save-expense call was made');
+    final direct = directCalls[function];
+    expect(direct, isNotNull, reason: 'the direct $function call was made');
 
     // A retryable answer leaves the entry queued; nothing else to verify.
     saveResponse.complete(http.Response('{}', 503));
@@ -271,4 +274,91 @@ void main() {
       expect(body['accountId'], _everydayId);
     }
   });
+
+  Future<void> pickCurrency(WidgetTester tester, String code) async {
+    final row = find.text('Currency');
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final option = find.widgetWithText(ListTile, code);
+    await tester.scrollUntilVisible(
+      option,
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(option);
+    await tester.pumpAndSettle();
+  }
+
+  for (final isIncome in [false, true]) {
+    final function = isIncome ? 'save-income' : 'save-expense';
+    testWidgets('$function marks a guessed currency, also after other edits', (
+      tester,
+    ) async {
+      final database = await openEntry(
+        tester,
+        isIncome: isIncome,
+        isGuess: true,
+      );
+      await pickWallet(tester, 'No wallet');
+      final notifier = container.read(pendingExpenseProvider.notifier);
+      notifier.state = notifier.state!.copyWith(amount: 15);
+      await tester.pumpAndSettle();
+
+      for (final body in await saveAndReadBodies(
+        tester,
+        database,
+        function: function,
+      )) {
+        expect(body['amount'], 15);
+        expect(body['currency'], 'USD');
+        expect(body['currencyIsFallback'], isTrue);
+      }
+    });
+
+    for (final isPicked in [false, true]) {
+      testWidgets('$function calls the currency of a wallet a guess until its '
+          'user picks one (picked: $isPicked)', (tester) async {
+        final database = await openEntry(
+          tester,
+          isIncome: isIncome,
+          isGuess: true,
+        );
+        if (isPicked) await pickWallet(tester, 'Everyday');
+        for (final body in await saveAndReadBodies(
+          tester,
+          database,
+          function: function,
+        )) {
+          expect(body['accountId'], _everydayId);
+          expect(body['currencyIsFallback'], isPicked ? isNull : isTrue);
+        }
+      });
+    }
+
+    // The guessed currency itself can be picked too.
+    for (final code in ['EUR', 'USD']) {
+      testWidgets('$function does not call a picked $code a guess', (
+        tester,
+      ) async {
+        final database = await openEntry(
+          tester,
+          isIncome: isIncome,
+          isGuess: true,
+        );
+        await pickWallet(tester, 'No wallet');
+        await pickCurrency(tester, '$code  ${code == 'EUR' ? '€' : r'$'}');
+        for (final body in await saveAndReadBodies(
+          tester,
+          database,
+          function: function,
+        )) {
+          expect(body['currency'], code);
+          expect(body['accountId'], isNull);
+          expect(body.containsKey('currencyIsFallback'), isFalse);
+        }
+      });
+    }
+  }
 }

@@ -45,6 +45,41 @@ class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
 
   bool updateCalled = false;
   Map<String, dynamic>? lastUpdateArgs;
+  final created = <(String, bool)>[];
+
+  @override
+  Future<RecurringTransaction?> saveRecurringExpense({
+    bool isRecurringReminder = false,
+    int? occurrenceCount,
+    required String userId,
+    required double amount,
+    required String category,
+    required String currency,
+    bool currencyIsFallback = false,
+    required DateTime startDate,
+    required String frequency,
+    DateTime? endDate,
+    String? dueTime,
+    int? interval,
+    String? description,
+    String? merchant,
+    String? merchantId,
+    String? merchantDomain,
+    String? merchantStructuredName,
+    bool? hasReminder,
+    int? reminderValue,
+    String? reminderUnit,
+    String ownerType = 'me',
+    String privacyScope = 'full',
+    String? householdId,
+    SplitType? customSplitType,
+    List<MemberSplit>? customSplits,
+    String? payerUserId,
+    String? accountId,
+  }) async {
+    created.add((currency, currencyIsFallback));
+    return null;
+  }
 
   @override
   Future<RecurringTransaction?> updateRecurringExpense({
@@ -1320,6 +1355,7 @@ void main() {
     String type = 'expense',
     List<WalletEntity>? wallets,
     bool walletsFail = false,
+    bool isCurrencyChosen = true,
   }) async {
     tester.view.physicalSize = const Size(1000, 2600);
     tester.view.devicePixelRatio = 1;
@@ -1363,7 +1399,9 @@ void main() {
             (ref) => SelectedHouseholdNotifier(ref, prefs, 'user_1'),
           ),
           homeFilterProvider.overrideWith(
-            (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
+            (ref) => isCurrencyChosen
+                ? (HomeFilterNotifier()..setSelectedCurrency('USD'))
+                : (HomeFilterNotifier()..bootstrapSelectedCurrency('USD')),
           ),
         ],
         child: MaterialApp(
@@ -1398,6 +1436,48 @@ void main() {
     await tester.ensureVisible(row);
     await tester.tap(row);
     await tester.pumpAndSettle();
+  }
+
+  for (final (isChosen, isPicked) in [
+    (true, false),
+    (false, false),
+    (false, true),
+  ]) {
+    testWidgets('a new series says whether its currency is a guess (chosen: '
+        '$isChosen, picked in the form: $isPicked)', (tester) async {
+      final notifier = await pumpPersonalEditor(
+        tester,
+        null,
+        isCurrencyChosen: isChosen,
+      );
+      if (isPicked) {
+        await openDropdown(tester, find.text('Currency'));
+        final option = find.widgetWithText(ListTile, r'USD  $');
+        await tester.scrollUntilVisible(
+          option,
+          300,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+      }
+      await openDropdown(tester, find.text('Category'));
+      await tester.tap(find.text('Groceries').last);
+      await tester.pumpAndSettle();
+      await openDropdown(tester, find.text('0.00'));
+      final keypad = find.byType(CalculatorKeypad);
+      await tester.tap(find.descendant(of: keypad, matching: find.text('6')));
+      await tester.tap(
+        find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(MonekoSheetConfirmButton));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(notifier().created, [('USD', !isChosen && !isPicked)]);
+      await tester.pump(const Duration(seconds: 10));
+    });
   }
 
   testWidgets('dismissing the picker leaves the recurring form editable', (

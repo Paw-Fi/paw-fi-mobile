@@ -76,25 +76,30 @@ Future<void> _syncPreferredCurrencyOnBackend(
   }
 }
 
+/// [isPicked] is false for a currency its user never picked, such as the app's
+/// USD: it is shown again, but not stored as their choice.
 Future<void> _applyLocalCurrencySelection(
   ProviderContainer container, {
   required String primaryCurrency,
   required List<String> selectedCurrencies,
+  bool isPicked = true,
 }) async {
   final service = container.read(currencyPreferenceServiceProvider);
   final filterNotifier = container.read(homeFilterProvider.notifier);
   final analyticsNotifier = container.read(analyticsProvider.notifier);
 
-  await service.setSelectedCurrency(primaryCurrency);
+  isPicked
+      ? await service.setSelectedCurrency(primaryCurrency)
+      : await service.clearSelectedCurrency();
   await service.setSelectedCurrencies(selectedCurrencies);
   filterNotifier.setAccountDefaults(
     HomeFilterState(
       selectedCurrency: primaryCurrency,
       selectedCurrencies: selectedCurrencies,
-      hasExplicitCurrency: true,
+      hasExplicitCurrency: isPicked,
     ),
   );
-  analyticsNotifier.updatePreferredCurrency(primaryCurrency);
+  if (isPicked) analyticsNotifier.updatePreferredCurrency(primaryCurrency);
   await WidgetService().saveSelectedWidgetCurrency(primaryCurrency);
   await WidgetService().reloadWidgets();
 }
@@ -315,6 +320,11 @@ class _CurrencySelectorScreenState
     final retryLabel = context.l10n.retry;
     final successMessage = context.l10n.currencyUpdatedSuccess;
     final retryFailedMessage = context.l10n.retryFailed('');
+    final service = ref.read(currencyPreferenceServiceProvider);
+    final analytics = ref.read(analyticsProvider.notifier);
+    final previousPreferred =
+        ref.read(analyticsProvider).contact?.preferredCurrency;
+    final previousStoredCurrencies = await service.getSelectedCurrencies();
 
     await _applyLocalCurrencySelection(
       container,
@@ -337,7 +347,14 @@ class _CurrencySelectorScreenState
           container,
           primaryCurrency: previousCurrency,
           selectedCurrencies: previousCurrencies ?? <String>[previousCurrency],
+          isPicked: previousFilterState.hasExplicitCurrency,
         );
+        if (!previousFilterState.hasExplicitCurrency) {
+          analytics.updatePreferredCurrency(previousPreferred);
+          if (previousStoredCurrencies == null) {
+            await service.clearSelectedCurrencies();
+          }
+        }
       }
 
       if (toastContext != null && toastContext.mounted) {
@@ -411,6 +428,10 @@ class _CurrencySelectorScreenState
       container,
       primaryCurrency: normalizedPrimary,
       selectedCurrencies: primaryOnly,
+      isPicked: ref
+          .read(homeFilterProvider.notifier)
+          .accountDefaults
+          .hasExplicitCurrency,
     );
   }
 

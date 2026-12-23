@@ -263,11 +263,15 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
     }
   }
 
-  void updatePreferredCurrency(String currency) {
+  /// Null: none is saved.
+  void updatePreferredCurrency(String? currency) {
     state = state.copyWith(
-      preferredCurrency: currency.toUpperCase(),
-      contact:
-          state.contact?.copyWith(preferredCurrency: currency.toUpperCase()),
+      preferredCurrency: currency?.toUpperCase(),
+      clearPreferredCurrency: currency == null,
+      contact: state.contact?.copyWith(
+        preferredCurrency: currency?.toUpperCase(),
+        clearPreferredCurrency: currency == null,
+      ),
     );
   }
 

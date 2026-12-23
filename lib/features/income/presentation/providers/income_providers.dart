@@ -227,6 +227,7 @@ class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
     String? payerUserId,
     DateTime? clientCreatedAt,
     String? categorySource,
+    bool currencyIsFallback = false,
   }) async {
     state = const AsyncValue.loading();
 
@@ -254,6 +255,7 @@ class IncomeSaveNotifier extends StateNotifier<AsyncValue<IncomeEntry?>> {
         if (categoryIconKey != null) 'categoryIconKey': categoryIconKey,
         if (categorySource != null) 'categorySource': categorySource,
         'currency': currency,
+        if (currencyIsFallback) 'currencyIsFallback': true,
         'date': formatDateOnlyYmd(accountingDate),
         'clientCreatedAt': effectiveCreatedAt.toUtc().toIso8601String(),
         if (description != null && description.isNotEmpty)

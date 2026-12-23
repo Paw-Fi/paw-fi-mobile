@@ -1015,6 +1015,7 @@ Future<void> _persistAiTransactions(
           individualRequestBody: <String, dynamic>{
             'userId': userId,
             ...commonRequestBody,
+            if (tx.currencyIsFallback) 'currencyIsFallback': true,
             if (explicitPocketId != null) 'pocketId': explicitPocketId,
             if (householdId != null && householdId.isNotEmpty)
               'householdId': householdId,
@@ -2408,7 +2409,6 @@ Future<void> _processExpense(
           !consentOwner.isCurrentActor)) {
     return;
   }
-  final contact = ref.read(appUserContactProvider);
   final householdId = inputTarget.householdId;
   final isPortfolio = inputTarget.isPortfolio;
   final effectiveUserId = preview.isActive
@@ -2428,16 +2428,6 @@ Future<void> _processExpense(
     at: capturedAt,
   );
   final defaultDateYmd = formatDateOnlyYmd(today);
-  final filterState = ref.read(homeFilterProvider);
-  final selectedCurrency =
-      inputTarget.defaultCurrency ??
-      (householdId == ref.read(householdScopeProvider).activeAccountHouseholdId
-          ? filterState.selectedCurrency
-          : null);
-  final effectiveCurrency =
-      (selectedCurrency != null && selectedCurrency.isNotEmpty)
-      ? selectedCurrency.toUpperCase()
-      : contact?.preferredCurrency?.toUpperCase();
   final providerContainer = ref;
   final executionOwner = preview.isActive
       ? null
@@ -2551,9 +2541,9 @@ Future<void> _processExpense(
   var analysisRequestBody = <String, dynamic>{};
   Future<bool> queueCurrentAiInputForRetry() async => capture != null;
 
-  // Whether the USD of a document held by an older build may be a guess.
+  // Whether the USD of an input held by an older build may be a guess.
   AiAssumedCurrency? assumedCurrency(AiInputCapture capture) =>
-      olderDocumentGuess(
+      olderCaptureGuess(
         capture,
         chosenCurrency:
             providerContainer
@@ -2906,14 +2896,18 @@ Future<void> _processExpense(
     }
 
     if (pendingCapture == null) {
-      // A document is never read in the app's fallback currency: without a
-      // chosen one it names none, and its rows that lack one are reviewed.
-      final requestCurrency = hasAttachments
-          ? ref.read(chosenHomeCurrencyProvider) ??
-                (inputTarget.isWalletExplicit
-                    ? inputTarget.accountCurrency
-                    : null)
-          : effectiveCurrency;
+      // The app's fallback is never sent: it would count as its user's pick.
+      // Without a currency the server marks an entry it had to guess, and a
+      // document's rows that lack one are reviewed.
+      final requestCurrency =
+          inputTarget.defaultCurrency ??
+          ref.read(
+            householdId ==
+                    ref.read(householdScopeProvider).activeAccountHouseholdId
+                ? chosenHomeCurrencyProvider
+                : appPreferredCurrencyProvider,
+          ) ??
+          (inputTarget.isWalletExplicit ? inputTarget.accountCurrency : null);
       analysisRequestBody = <String, dynamic>{
         'userId': effectiveUserId,
         'date': defaultDateYmd,
@@ -2927,7 +2921,7 @@ Future<void> _processExpense(
             'version': 1,
             'capturedAt': capturedAt.toUtc().toIso8601String(),
             'date': defaultDateYmd,
-            'currency': requestCurrency,
+            if (requestCurrency != null) 'currency': requestCurrency,
             'preferredTimezone': preferredTimezone,
           },
       };
@@ -2944,10 +2938,7 @@ Future<void> _processExpense(
         }
       }
 
-      // Always use selected currency as default (same as personal expense)
-      // Backend will use this as a fallback if no currency is detected in the text/image.
-      // If this is also missing, backend defaults to USD.
-      if (requestCurrency != null && requestCurrency.isNotEmpty) {
+      if (requestCurrency != null) {
         body['currency'] = requestCurrency;
       }
       if (hasAttachments) setDocumentCurrency(body, requestCurrency);
@@ -2995,11 +2986,13 @@ Future<void> _processExpense(
       analysisRequestBody = pendingCapture.readyResponse == null
           ? await captureRepository!.requestBody(pendingCapture)
           : pendingCapture.body;
-      // An unsure USD is still sent: without it the server would read the rows
-      // in the currency its user saved since. They are confirmed below.
-      if (hasAttachments &&
-          assumedCurrency(pendingCapture) == AiAssumedCurrency.none) {
-        setDocumentCurrency(analysisRequestBody, null);
+      // An unsure USD is still sent: without it the server would read the input
+      // in the currency its user saved since. A document's rows are confirmed
+      // below.
+      if (assumedCurrency(pendingCapture) == AiAssumedCurrency.none) {
+        hasAttachments
+            ? setDocumentCurrency(analysisRequestBody, null)
+            : setRequestCurrency(analysisRequestBody, null);
       }
     }
     if (!preview.isActive) {
@@ -3458,6 +3451,14 @@ Future<void> _processExpense(
 
           // Validate the whole response before changing mounted optimistic state.
           final optimisticUpdates = <void Function()>[];
+          // An older build named its guess in the request, so the answer it
+          // kept has no mark. A USD the entry stated is marked with it: that
+          // only leaves the preferred currency unset.
+          final isOlderGuess =
+              !hasAttachments &&
+              pendingCapture?.readyResponse != null &&
+              pendingCapture!.body['currency'] != null &&
+              assumedCurrency(pendingCapture) == AiAssumedCurrency.none;
           final receiptIdempotencyKeys = <String>[];
           final parsed = items
               .asMap()
@@ -3491,6 +3492,9 @@ Future<void> _processExpense(
                   category: resolvedCategory,
                   currency: currency,
                   currencySymbol: item['currencySymbol'] as String? ?? '\$',
+                  currencyIsFallback:
+                      item['currencyIsFallback'] == true ||
+                      (isOlderGuess && currency.toUpperCase() == 'USD'),
                   date: accountingDate,
                   transactionTime: item['transactionTime'],
                   description: item['description'] is String
@@ -4096,11 +4100,7 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
 
   Future<void> _openManualEntrySheet() async {
     final contact = ref.read(appUserContactProvider);
-    final filterState = ref.read(homeFilterProvider);
-    final selectedCurrency =
-        (filterState.selectedCurrency ?? contact?.preferredCurrency ?? 'USD')
-            .trim()
-            .toUpperCase();
+    final currency = ref.read(newEntryCurrencyProvider);
 
     await showUnifiedTransactionSheet(
       context,
@@ -4108,8 +4108,9 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
       newExpense: ParsedExpense(
         amount: 0,
         category: 'other',
-        currency: selectedCurrency,
+        currency: currency.code,
         currencySymbol: '\$',
+        currencyIsFallback: currency.isFallback,
         date: effectiveToday(
           preferredTimezone: ref.read(appPreferredTimezoneProvider),
         ),

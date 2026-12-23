@@ -41,6 +41,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
+/// A save looks up its Space in the background without waiting for it. That
+/// read has to end within the test: one that fails after the test disposed its
+/// container is reported as an error of the finished test.
+Future<void> _finishSpaceRead(
+  WidgetTester tester,
+  ProviderContainer container,
+  String householdId,
+) => tester.runAsync(
+  () => container
+      .read(householdProvider(householdId).future)
+      .then<void>((_) {}, onError: (_) {}),
+);
+
 class _Auth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'owner', email: 'owner@example.com');
@@ -939,6 +952,13 @@ void main() {
           await SharedPreferencesAiProcessingConsentRepository(
             () => preferences,
           ).setConsent('owner', true);
+          // Its own answer, not the one the previous test left behind.
+          requestHandler = (request) async => http.Response(
+            '[]',
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
           final root = Directory.systemTemp.createTempSync('moneko-ai-resume-');
           var database = MonekoDatabase.fromExistingDatabaseForTesting(
             sqlite.sqlite3.open('${root.path}/capture.sqlite'),
@@ -1183,6 +1203,9 @@ void main() {
             ),
             isEmpty,
           );
+          if (householdId != null) {
+            await _finishSpaceRead(tester, container, householdId);
+          }
           await tester.pumpWidget(const SizedBox());
         },
       );

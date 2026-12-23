@@ -9,6 +9,7 @@ import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/services/siri_shortcut_auth_service.dart';
 import 'package:moneko/core/sync/ios_siri_transaction_defaults_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
@@ -43,6 +44,7 @@ WalletEntity _wallet({String? householdId, String currency = 'EUR'}) =>
       currentBalanceCents: 0,
     );
 
+final _contactState = StateProvider<UserContact?>((ref) => null);
 final _scopeState = StateProvider<HouseholdScope>((ref) => _scope());
 final _walletState = StateProvider<WalletEntity?>((ref) => _wallet());
 
@@ -85,8 +87,8 @@ void main() {
     container = ProviderContainer(overrides: [
       authProvider.overrideWith(_TestAuth.new),
       homeFilterProvider.overrideWith(
-          (ref) => HomeFilterNotifier()..bootstrapSelectedCurrency('EUR')),
-      appPreferredCurrencyProvider.overrideWithValue(null),
+          (ref) => HomeFilterNotifier()..setSelectedCurrency('EUR')),
+      appUserContactProvider.overrideWith((ref) => ref.watch(_contactState)),
       householdScopeProvider.overrideWith((ref) => ref.watch(_scopeState)),
       defaultScopedAccountProvider
           .overrideWith((ref) => ref.watch(_walletState)),
@@ -182,6 +184,28 @@ void main() {
     container.read(homeFilterProvider.notifier).setSelectedCurrency('EUR');
     await pumpEventQueue();
     expect(writes, isEmpty);
+  });
+
+  test(
+      'a currency nobody chose is never published, and replaces an older one '
+      'only once the profile is loaded', () async {
+    container.read(homeFilterProvider.notifier).bootstrapSelectedCurrency('USD');
+    container.read(_walletState.notifier).state = _wallet(currency: 'USD');
+    mount();
+    await pumpEventQueue();
+    expect(writes, isEmpty);
+
+    container.read(_contactState.notifier).state =
+        UserContact(id: 'contact', verified: true);
+    await pumpEventQueue();
+    expect(writes.last['spaceId'], 'personal');
+    expect(writes.last.containsKey('currency'), isFalse);
+    expect(writes.last['accountId'], isNull);
+
+    container.read(_contactState.notifier).state =
+        UserContact(id: 'contact', verified: true, preferredCurrency: 'JPY');
+    await pumpEventQueue();
+    expect(writes.last['currency'], 'JPY');
   });
 
   test(

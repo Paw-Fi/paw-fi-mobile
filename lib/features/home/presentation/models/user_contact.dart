@@ -54,13 +54,16 @@ class UserContact {
     String? preferredCurrency,
     String? preferredTimezone,
     int? financialMonthStartDay,
+    bool clearPreferredCurrency = false,
   }) {
     return UserContact(
       id: id,
       userId: userId,
       phoneE164: phoneE164, // Already nullable, no issue
       verified: verified,
-      preferredCurrency: preferredCurrency ?? this.preferredCurrency,
+      preferredCurrency: clearPreferredCurrency
+          ? null
+          : (preferredCurrency ?? this.preferredCurrency),
       preferredTimezone: preferredTimezone ?? this.preferredTimezone,
       financialMonthStartDay: normalizeFinancialMonthStartDay(
         financialMonthStartDay ?? this.financialMonthStartDay,

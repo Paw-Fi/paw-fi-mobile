@@ -118,9 +118,9 @@ void main() {
     expect((assumed.last.index, assumed.last.written), (9, ''));
   });
 
-  group('olderDocumentGuess', () {
+  group('olderCaptureGuess', () {
     AiAssumedCurrency? guess(AiInputCapture capture, String? chosen) =>
-        olderDocumentGuess(capture, chosenCurrency: chosen);
+        olderCaptureGuess(capture, chosenCurrency: chosen);
 
     test('a stored USD counts as a choice only while it is chosen', () {
       expect(guess(_capture(), null), AiAssumedCurrency.none);

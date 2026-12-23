@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
@@ -27,6 +28,17 @@ class _Auth extends Auth {
   @override
   AppUser build() =>
       const AppUser(uid: 'export-user', email: 'user@example.com');
+}
+
+class _Analytics extends AnalyticsNotifier {
+  _Analytics(super.ref);
+
+  @override
+  Future<void> loadData(
+    String userId, {
+    int retryCount = 0,
+    bool forceReload = false,
+  }) async {}
 }
 
 void main() {
@@ -93,4 +105,47 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  testWidgets('a synced bank account shows its currency without choosing it',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_Auth.new),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        householdRepositoryProvider.overrideWithValue(_Repository()),
+        supabaseClientProvider.overrideWithValue(SupabaseClient(
+          'https://example.test',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async =>
+              http.Response('{}', 500, request: request)),
+        )),
+        preloadedUserHouseholdsProvider('export-user').overrideWith((_) => []),
+        userProfileProvider('export-user').overrideWith((_) async => null),
+        analyticsProvider.overrideWith(_Analytics.new),
+        activeCurrencyFilterSpaceProvider.overrideWithValue(null),
+        appPreferredCurrencyProvider.overrideWithValue(null),
+        mainShellTabIndexProvider.overrideWith((_) => 1),
+        localDatabaseProvider.overrideWith((_) async => _Database()),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: HomeHeaderSliver()),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    container.read(bankSyncResultProvider.notifier).state =
+        const BankSyncResult(currencyCode: 'gbp');
+    await tester.pumpAndSettle();
+    expect(container.read(homeFilterProvider).selectedCurrency, 'GBP');
+    expect(container.read(chosenHomeCurrencyProvider), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

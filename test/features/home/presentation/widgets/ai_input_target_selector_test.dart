@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
@@ -173,6 +175,11 @@ void main() {
     AiInputPocketContext? pocketContext,
     HouseholdScope homeScope = _personal,
     Future<List<WalletEntity>>? delayedFamilyWallets,
+    String? preferred = 'EUR',
+    bool isProfileLoaded = true,
+    List<WalletEntity>? wallets,
+    // Those in the currency Home shows; null: all of them.
+    List<WalletEntity>? homeWallets,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -185,6 +192,16 @@ void main() {
         authProvider.overrideWith(_TestAuth.new),
         sharedPreferencesProvider.overrideWithValue(prefs),
         _scope.overrideWith((_) => homeScope),
+        appUserContactProvider.overrideWithValue(
+          isProfileLoaded
+              ? UserContact(
+                  id: 'contact',
+                  verified: true,
+                  preferredCurrency: preferred,
+                )
+              : null,
+        ),
+        appPreferredCurrencyProvider.overrideWithValue(preferred),
         householdScopeProvider.overrideWith((ref) => ref.watch(_scope)),
         userProfileProvider('u1').overrideWith((_) async => null),
         userHouseholdsProvider('u1').overrideWith(
@@ -199,10 +216,13 @@ void main() {
         homePeriodNowProvider.overrideWithValue(DateTime(2026, 12, 10)),
         homePeriodFinancialMonthStartDayProvider.overrideWithValue(1),
         walletsByHouseholdIdProvider(null).overrideWith(
-          (ref) => [
-            _wallet('main', 'Main', isDefault: true),
-            _wallet('card', 'Card'),
-          ],
+          (ref) =>
+              homeWallets ??
+              wallets ??
+              [
+                _wallet('main', 'Main', isDefault: true),
+                _wallet('card', 'Card'),
+              ],
         ),
         shortcutDestinationWalletsByHouseholdIdProvider('family').overrideWith(
           (ref) async =>
@@ -217,9 +237,14 @@ void main() {
                 ),
               ],
         ),
-        shortcutDestinationWalletsByHouseholdIdProvider(
-          null,
-        ).overrideWith((ref) => [_wallet('main', 'Main', isDefault: true)]),
+        shortcutDestinationWalletsByHouseholdIdProvider(null).overrideWith(
+          (ref) =>
+              wallets ??
+              [
+                _wallet('main', 'Main', isDefault: true),
+                _wallet('card', 'Card'),
+              ],
+        ),
         walletsByHouseholdIdProvider('family').overrideWith((ref) => []),
         pocketsProvider.overrideWith((ref, params) {
           pocketScopes.add(params);
@@ -282,6 +307,104 @@ void main() {
       'walletLocked': false,
       'pocketLocked': false,
     });
+  });
+
+  // The server takes the currency of a sent wallet as chosen.
+  for (final (preferred, isLoaded, other, wallet) in [
+    ('EUR', true, 'USD', 'main'),
+    (null, false, 'EUR', null),
+    (null, true, 'USD', null),
+    (null, true, 'EUR', 'main'),
+  ]) {
+    testWidgets('a wallet nobody picked never decides the currency '
+        '(preferred: $preferred, profile loaded: $isLoaded, wallets: EUR and '
+        '$other)', (tester) async {
+      await pump(
+        tester,
+        preferred: preferred,
+        isProfileLoaded: isLoaded,
+        wallets: [
+          _wallet('main', 'Main', isDefault: true),
+          _wallet('card', 'Card', currency: other),
+        ],
+      );
+      final target = await submit(tester);
+      expect(target.accountId, wallet);
+      expect(target.defaultCurrency, preferred, reason: 'never a guess');
+      expect(find.text('Main'), wallet == null ? findsNothing : findsOneWidget);
+    });
+  }
+
+  // A synced USD bank account shows USD on Home without being chosen.
+  for (final (chosen, wallet) in [(null, null), ('EUR', 'main')]) {
+    testWidgets('a USD that Home only shows never picks the wallet (chosen: '
+        '$chosen)', (tester) async {
+      final container = await pump(
+        tester,
+        preferred: null,
+        wallets: [
+          _wallet('main', 'Main', isDefault: true),
+          _wallet('dollars', 'Dollars', currency: 'USD', isDefault: true),
+        ],
+        homeWallets: [
+          _wallet('dollars', 'Dollars', currency: 'USD', isDefault: true),
+        ],
+      );
+      container.read(homeFilterProvider.notifier)
+        ..setAccountDefaults(
+          HomeFilterState(
+            selectedCurrency: chosen ?? 'USD',
+            hasExplicitCurrency: chosen != null,
+          ),
+        )
+        ..bootstrapSelectedCurrency('USD');
+      await tester.pumpAndSettle();
+      final target = await submit(tester);
+      expect(target.defaultCurrency, chosen);
+      expect(target.accountId, wallet);
+      expect(find.text('Main'), wallet == null ? findsNothing : findsOneWidget);
+    });
+  }
+
+  for (final (picked, wallet) in [(null, null), ('EUR', 'main')]) {
+    testWidgets('Personal picked from another Space never uses a guessed '
+        'currency (chosen: $picked)', (tester) async {
+      final container = await pump(
+        tester,
+        homeScope: _family,
+        preferred: null,
+        wallets: [
+          _wallet('main', 'Main', isDefault: true),
+          _wallet('card', 'Card', currency: 'USD'),
+        ],
+      );
+      // What the app shows as long as nothing was chosen.
+      container
+          .read(homeFilterProvider.notifier)
+          .setAccountDefaults(
+            HomeFilterState(
+              selectedCurrency: picked ?? 'USD',
+              hasExplicitCurrency: picked != null,
+            ),
+          );
+      await tester.pumpAndSettle();
+      await choose(tester, 'Family', 'Alex');
+      final target = await submit(tester);
+      expect(target.householdId, isNull);
+      expect(target.defaultCurrency, picked);
+      expect(target.accountId, wallet);
+    });
+  }
+
+  testWidgets('a picked wallet decides it, also when no currency is known', (
+    tester,
+  ) async {
+    await pump(tester, preferred: null, isProfileLoaded: false);
+    await choose(tester, 'Tap to set', 'Card');
+    final target = await submit(tester);
+    expect(target.accountId, 'card');
+    expect(target.accountCurrency, 'EUR');
+    expect(target.isWalletExplicit, isTrue);
   });
 
   testWidgets('a picked Pocket and wallet are explicit for this session only', (

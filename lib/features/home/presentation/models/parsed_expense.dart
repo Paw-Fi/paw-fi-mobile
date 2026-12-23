@@ -43,6 +43,9 @@ class ParsedExpense {
   final String? categoryIconKey;
   final String currency;
   final String currencySymbol;
+
+  /// [currency] is only the USD used when nothing else is known.
+  final bool currencyIsFallback;
   final DateTime date;
   final String? transactionTime;
   final String? description;
@@ -68,6 +71,7 @@ class ParsedExpense {
     this.categoryIconKey,
     required this.currency,
     required this.currencySymbol,
+    this.currencyIsFallback = false,
     required this.date,
     String? transactionTime,
     this.description,
@@ -107,6 +111,7 @@ class ParsedExpense {
       categoryIconKey: json['category_icon_key'] as String?,
       currency: json['currency'] as String,
       currencySymbol: json['currencySymbol'] as String? ?? '\$',
+      currencyIsFallback: json['currencyIsFallback'] == true,
       date: date,
       transactionTime: json['transactionTime'],
       description: json['description'] is String
@@ -155,6 +160,7 @@ class ParsedExpense {
       'category_icon_key': categoryIconKey,
       'currency': currency,
       'currencySymbol': currencySymbol,
+      if (currencyIsFallback) 'currencyIsFallback': true,
       'date': formatDateOnlyYmd(date),
       if (transactionTime != null) 'transactionTime': transactionTime,
       'description': description,
@@ -186,6 +192,7 @@ class ParsedExpense {
     bool clearCategoryIcon = false,
     String? currency,
     String? currencySymbol,
+    bool? currencyIsFallback,
     DateTime? date,
     Object? transactionTime = _copyWithUnset,
     Object? description = _copyWithUnset,
@@ -213,6 +220,7 @@ class ParsedExpense {
               : null),
       currency: currency ?? this.currency,
       currencySymbol: currencySymbol ?? this.currencySymbol,
+      currencyIsFallback: currencyIsFallback ?? this.currencyIsFallback,
       date: date ?? this.date,
       transactionTime: identical(transactionTime, _copyWithUnset)
           ? this.transactionTime

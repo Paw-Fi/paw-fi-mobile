@@ -13,7 +13,7 @@ import 'package:moneko/features/wallets/presentation/providers/wallet_providers.
 
 typedef SiriTransactionDefaultsSnapshot = ({
   String userId,
-  String currency,
+  String? currency,
   String spaceId,
   bool isPortfolio,
   String? accountId,
@@ -31,13 +31,12 @@ final siriTransactionDefaultsProvider =
   final userId = ref.watch(authProvider).uid;
   if (userId.isEmpty || ref.watch(previewModeProvider).isActive) return null;
 
-  // Do not replace a persisted selection with the bootstrap USD fallback.
-  final selectedCurrency = ref.watch(homeFilterProvider).selectedCurrency;
-  if ((selectedCurrency == null || selectedCurrency.trim().isEmpty) &&
-      ref.watch(appPreferredCurrencyProvider) == null) {
+  // Null names no currency, so the server decides. That replaces the stored
+  // one, which may be an older build's guess, only once the profile is loaded.
+  final currency = ref.watch(chosenHomeCurrencyProvider);
+  if (currency == null && ref.watch(appUserContactProvider) == null) {
     return null;
   }
-  final currency = ref.watch(selectedHomeCurrencyCodeProvider);
   final scope = ref.watch(householdScopeProvider);
   if (scope.viewMode == ViewMode.household && scope.isPersonalAccount) {
     // Space membership/selection is still hydrating; keep the saved snapshot.
@@ -75,7 +74,7 @@ final iosSiriTransactionDefaultsSyncProvider =
     unawaited(SiriShortcutAuthService.instance.syncTransactionDefaults({
       'version': 1,
       'userId': next.userId,
-      'currency': next.currency,
+      if (next.currency != null) 'currency': next.currency,
       'spaceId': next.spaceId,
       'isPortfolio': next.isPortfolio,
       'accountId': next.accountId,

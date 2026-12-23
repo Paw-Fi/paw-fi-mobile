@@ -96,21 +96,16 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
             },
       onAddTap: () {
         final contact = ref.read(dashboardUserContactProvider).valueOrNull;
-        final filterState = ref.read(homeFilterProvider);
-        final selectedCurrency =
-            (filterState.selectedCurrency ??
-                    contact?.preferredCurrency ??
-                    'USD')
-                .trim()
-                .toUpperCase();
+        final currency = ref.read(newEntryCurrencyProvider);
         showUnifiedTransactionSheet(
           context,
           contact: contact,
           newExpense: ParsedExpense(
             amount: 0,
             category: 'other',
-            currency: selectedCurrency,
+            currency: currency.code,
             currencySymbol: '\$',
+            currencyIsFallback: currency.isFallback,
             date: effectiveToday(
               preferredTimezone: ref.read(appPreferredTimezoneProvider),
             ),

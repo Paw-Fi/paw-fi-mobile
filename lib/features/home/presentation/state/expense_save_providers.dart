@@ -133,6 +133,7 @@ class ExpenseSaveNotifier extends StateNotifier<AsyncValue<void>> {
         if (expense.categoryIconKey != null)
           'categoryIconKey': expense.categoryIconKey,
         'currency': expense.currency,
+        if (expense.currencyIsFallback) 'currencyIsFallback': true,
         // Date is accounting date semantics (calendar day).
         'date': formatDateOnlyYmd(accountingDate),
         // Explicit occurrence time when supplied; insertion time otherwise.

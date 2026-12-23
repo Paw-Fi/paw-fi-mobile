@@ -50,6 +50,55 @@ void main() {
     expect(state.allowsCurrency('JPY'), isFalse);
   });
 
+  test('a currency the app shows by itself never replaces the one picked', () {
+    final container = ProviderContainer(overrides: [
+      appPreferredCurrencyProvider.overrideWithValue('JPY'),
+      activeCurrencyFilterSpaceProvider.overrideWithValue(null),
+    ]);
+    addTearDown(container.dispose);
+    final notifier = container.read(homeFilterProvider.notifier)
+      ..setAccountDefaults(
+        HomeFilterState(selectedCurrency: 'EUR', hasExplicitCurrency: true),
+      )
+      // As after a bank sync.
+      ..bootstrapSelectedCurrency('GBP');
+    expect(container.read(homeFilterProvider).selectedCurrency, 'GBP');
+    expect(container.read(chosenHomeCurrencyProvider), 'EUR');
+    // An account-wide pick counts at once, though GBP is still shown.
+    notifier.setAccountDefaults(
+      HomeFilterState(selectedCurrency: 'JPY', hasExplicitCurrency: true),
+    );
+    expect(container.read(homeFilterProvider).selectedCurrency, 'GBP');
+    expect(container.read(chosenHomeCurrencyProvider), 'JPY');
+    notifier.setSelectedCurrency('CAD');
+    expect(container.read(chosenHomeCurrencyProvider), 'CAD');
+  });
+
+  test('a manual entry starts in the chosen currency, or in a marked USD', () {
+    ({String code, bool isFallback}) entry(String? preferred) {
+      final container = ProviderContainer(overrides: [
+        appPreferredCurrencyProvider.overrideWithValue(preferred),
+        activeCurrencyFilterSpaceProvider.overrideWithValue(null),
+      ]);
+      addTearDown(container.dispose);
+      container
+          .read(homeFilterProvider.notifier)
+          .setAccountDefaults(HomeFilterState(selectedCurrency: 'USD'));
+      // Its wallets are those of the currency it starts in.
+      expect(
+        container
+            .read(newEntryCurrencyFilterProvider)
+            .allowsCurrency(preferred ?? 'USD'),
+        isTrue,
+      );
+      return container.read(newEntryCurrencyProvider);
+    }
+
+    expect(entry(null), (code: 'USD', isFallback: true));
+    expect(entry('EUR'), (code: 'EUR', isFallback: false));
+    expect(entry('USD'), (code: 'USD', isFallback: false));
+  });
+
   test('a currency counts as chosen only when its user or the Space set it',
       () {
     String? chosen({

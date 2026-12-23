@@ -1,11 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:moneko/features/home/data/services/currency_preference_service.dart';
+import 'package:moneko/features/home/presentation/models/user_contact.dart';
+import 'package:moneko/features/home/presentation/state/analytics_data.dart';
+import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
+import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/currency_preference_service_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
@@ -22,6 +31,17 @@ class _PlusSubscription extends SubscriptionNotifier {
         status: 'active',
         createdAt: DateTime(2026),
       );
+}
+
+class _FreeSubscription extends SubscriptionNotifier {
+  @override
+  Future<Subscription?> build() async => null;
+}
+
+class _Analytics extends AnalyticsNotifier {
+  _Analytics(super.ref) {
+    state = AnalyticsData(contact: UserContact(id: 'contact', verified: true));
+  }
 }
 
 Finder currencyRow(String code) => find.byKey(Key(code));
@@ -151,5 +171,155 @@ void main() {
     await tester.pumpAndSettle();
     expect(currencyCheckbox('USD'), findsOneWidget);
     expect(withinCurrency('USD', find.text('Primary')), findsOneWidget);
+  });
+
+  group('a currency nobody picked', () {
+    final updates = <Object?>[];
+    late ProviderContainer container;
+    late CurrencyPreferenceService preferences;
+
+    setUpAll(() async {
+      SharedPreferences.setMockInitialValues({});
+      await Supabase.initialize(
+        url: 'http://localhost',
+        anonKey: 'anon',
+        authOptions: const FlutterAuthClientOptions(
+          localStorage: EmptyLocalStorage(),
+          detectSessionInUri: false,
+          autoRefreshToken: false,
+        ),
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/update-preferred-currency')) {
+            updates.add((jsonDecode(request.body) as Map)['currency']);
+          }
+          return http.Response('{}', 500);
+        }),
+      );
+      String part(Map<String, Object?> json) =>
+          base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
+      final expiry = DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000;
+      await Supabase.instance.client.auth.setInitialSession(jsonEncode({
+        'access_token':
+            '${part({'alg': 'HS256'})}.${part({'sub': 'viewer', 'exp': expiry})}.c2ln',
+        'token_type': 'bearer',
+        'expires_in': 3600,
+        'expires_at': expiry,
+        'refresh_token': 'refresh',
+        'user': {
+          'id': 'viewer',
+          'aud': 'authenticated',
+          'created_at': '2026-01-01T00:00:00Z',
+          'app_metadata': <String, Object?>{},
+          'user_metadata': <String, Object?>{},
+        },
+      }));
+    });
+
+    Future<void> openAccountPicker(
+      WidgetTester tester, {
+      required List<String> shown,
+      required SubscriptionNotifier Function() subscription,
+    }) async {
+      updates.clear();
+      const widgets = MethodChannel('home_widget');
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(widgets, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(widgets, null));
+      SharedPreferences.setMockInitialValues({});
+      preferences = CurrencyPreferenceService(
+        preferences: await SharedPreferences.getInstance(),
+      );
+      container = ProviderContainer(overrides: [
+        currencyPreferenceServiceProvider.overrideWithValue(preferences),
+        activeCurrencyFilterSpaceProvider.overrideWithValue(null),
+        analyticsProvider.overrideWith(_Analytics.new),
+        subscriptionNotifierProvider.overrideWith(subscription),
+        dashboardCurrencySummariesProvider.overrideWith((ref) async => []),
+        dashboardCurrencyTransactionCountsProvider
+            .overrideWith((ref) async => {'EUR': 5}),
+      ]);
+      addTearDown(container.dispose);
+      container.read(homeFilterProvider.notifier).setAccountDefaults(
+            HomeFilterState(
+              selectedCurrency: shown.first,
+              selectedCurrencies: shown,
+            ),
+          );
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) => TextButton(
+                onPressed: () => showCurrencySelectorModal(context, ref),
+                child: const Text('Open picker'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Open picker'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> expectStillNoChoice() async {
+      final defaults =
+          container.read(homeFilterProvider.notifier).accountDefaults;
+      expect(defaults.selectedCurrency, 'USD');
+      expect(defaults.normalizedSelectedCurrencies ?? ['USD'], ['USD']);
+      expect(defaults.hasExplicitCurrency, isFalse);
+      expect(
+        container.read(analyticsProvider).contact?.preferredCurrency,
+        isNull,
+      );
+      expect(container.read(analyticsProvider).preferredCurrency, isNull);
+      expect(await preferences.getSelectedCurrency(), isNull);
+    }
+
+    testWidgets('is not one either after another pick failed to save',
+        (tester) async {
+      await openAccountPicker(
+        tester,
+        shown: ['USD'],
+        subscription: _PlusSubscription.new,
+      );
+      final euroRow = withinCurrency('EUR', find.text('EUR'));
+      await tester.ensureVisible(euroRow);
+      await tester.tap(euroRow);
+      await tester.pumpAndSettle();
+      final makePrimary = withinCurrency('EUR', find.text('Make Primary'));
+      await tester.ensureVisible(makePrimary);
+      await tester.tap(makePrimary);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      // The request is encoded on a real isolate.
+      for (var turn = 0; turn < 40 && updates.isEmpty; turn++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(updates, ['EUR']);
+      await expectStillNoChoice();
+      expect(await preferences.getSelectedCurrencies(), isNull);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('is not one either once the free plan leaves only it',
+        (tester) async {
+      await openAccountPicker(
+        tester,
+        shown: ['USD', 'EUR'],
+        subscription: _FreeSubscription.new,
+      );
+      expect(updates, isEmpty);
+      await expectStillNoChoice();
+    });
   });
 }

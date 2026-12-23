@@ -150,11 +150,12 @@ enum AiAssumedCurrency {
   unsure,
 }
 
-/// Whether a stored document's USD may only be a guess. Builds before the
+/// Whether a stored input's USD may only be a guess. Builds before the
 /// currency review stored a guess and a choice alike (and no
 /// `reviewMissingCurrency`), so it counts as a choice only with a wallet the
-/// user picked, or while [chosenCurrency], their Personal one, is USD.
-AiAssumedCurrency? olderDocumentGuess(
+/// user picked, or while [chosenCurrency], their Personal one, is USD. An input
+/// other than a document never stores a guess now, and has no such field.
+AiAssumedCurrency? olderCaptureGuess(
   AiInputCapture capture, {
   required String? chosenCurrency,
 }) {
@@ -177,9 +178,8 @@ AiAssumedCurrency? olderDocumentGuess(
   };
 }
 
-/// Sets the currency a document is read in; null names none, so its rows
-/// without one come back for review.
-void setDocumentCurrency(Map<String, dynamic> body, String? currency) {
+/// Sets the currency an input is read in; null names none.
+void setRequestCurrency(Map<String, dynamic> body, String? currency) {
   final context = body['captureContext'];
   for (final fields in [
     body,
@@ -189,5 +189,11 @@ void setDocumentCurrency(Map<String, dynamic> body, String? currency) {
         ? fields.remove('currency')
         : fields['currency'] = currency;
   }
+}
+
+/// Sets the currency a document is read in; null names none, so its rows
+/// without one come back for review.
+void setDocumentCurrency(Map<String, dynamic> body, String? currency) {
+  setRequestCurrency(body, currency);
   body['reviewMissingCurrency'] = currency == null;
 }

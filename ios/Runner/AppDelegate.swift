@@ -191,7 +191,8 @@ struct SiriTransactionSaveOutcome {
 @available(iOS 16.0, watchOS 9.0, *)
 struct SiriTransactionDefaults {
   let userId: String
-  let currency: String
+  /// Nil when none is known: the server then uses the saved one or marks its guess.
+  let currency: String?
   let spaceId: String
   let isPortfolio: Bool
   let accountId: String?
@@ -203,13 +204,16 @@ struct SiriTransactionDefaults {
     guard (payload["version"] as? Int) == 1,
           let userId = payload["userId"] as? String, !userId.isEmpty,
           userId == expectedUserId,
-          let rawCurrency = payload["currency"] as? String,
-          let currency = normalizeSiriCurrencyCode(rawCurrency),
           let spaceId = payload["spaceId"] as? String,
           spaceId == "personal" || UUID(uuidString: spaceId) != nil,
           let isPortfolio = payload["isPortfolio"] as? Bool,
           spaceId != "personal" || !isPortfolio,
           let walletsReady = payload["walletsReady"] as? Bool else { return nil }
+    var currency: String?
+    if let value = payload["currency"], !(value is NSNull) {
+      guard let raw = value as? String, let code = normalizeSiriCurrencyCode(raw) else { return nil }
+      currency = code
+    }
     let accountId = payload["accountId"] as? String
     if let accountId, UUID(uuidString: accountId) == nil { return nil }
     // A refresh without a new wallet value cannot erase a matching cached
@@ -223,8 +227,8 @@ struct SiriTransactionDefaults {
 
   var payload: [String: Any] {
     var value: [String: Any] = ["version": 1, "userId": userId,
-      "currency": currency, "spaceId": spaceId, "isPortfolio": isPortfolio,
-      "walletsReady": true]
+      "spaceId": spaceId, "isPortfolio": isPortfolio, "walletsReady": true]
+    if let currency { value["currency"] = currency }
     if let accountId { value["accountId"] = accountId }
     return value
   }
@@ -414,6 +418,10 @@ enum SiriTransactionCapture {
       }
       if (item["merchant_auto_resolution_blocked"] as? Bool) == true {
         body["merchantAutoResolutionBlocked"] = true
+      }
+      // A guessed currency must not be stored as the user's preferred one.
+      if (item["currencyIsFallback"] as? Bool) == true, accountId == nil {
+        body["currencyIsFallback"] = true
       }
       if let time = item["transactionTime"] as? String {
         guard explicitFields.contains("transactionTime"), (item["isRecurring"] as? Bool) != true else {

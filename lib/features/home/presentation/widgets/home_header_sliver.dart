@@ -324,7 +324,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
       if (targetCurrency != null && targetCurrency.isNotEmpty) {
         ref
             .read(homeFilterProvider.notifier)
-            .setSelectedCurrency(targetCurrency);
+            .bootstrapSelectedCurrency(targetCurrency);
       }
 
       await ref.read(analyticsProvider.notifier).loadData(user.uid);

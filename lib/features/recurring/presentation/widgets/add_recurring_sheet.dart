@@ -240,13 +240,12 @@ class AddRecurringSheet extends HookConsumerWidget {
 
     // Default currency:
     // - Edit: use the existing transaction's currency
-    // - Add: use the current home header selected currency (fallback to USD)
-    final homeFilterState = ref.read(homeFilterProvider);
-    final defaultCurrencyForNew =
-        homeFilterState.selectedCurrency?.toUpperCase() ?? 'USD';
+    // - Add: use the currency its user chose (fallback to USD)
+    final newEntryCurrency = ref.read(newEntryCurrencyProvider);
     final selectedCurrency = useState<String>(
-      existingTransaction?.currency ?? defaultCurrencyForNew,
+      existingTransaction?.currency ?? newEntryCurrency.code,
     );
+    final currencyIsFallback = useState(newEntryCurrency.isFallback);
     // For edit mode, prefer the row's `date` column (date-only) as the source
     // of truth for the user-selected calendar day. `recurrence_rule.anchor_date`
     // has historically been susceptible to timezone drift depending on backend
@@ -1369,6 +1368,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                   amount: amount,
                   category: selectedCategory.value ?? 'uncategorized',
                   currency: selectedCurrency.value,
+                  currencyIsFallback: currencyIsFallback.value,
                   startDate: startDate.value,
                   frequency: selectedFrequency.value,
                   dueTime: selectedDueTime.value,
@@ -1499,6 +1499,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                   amount: amount,
                   category: selectedCategory.value ?? 'uncategorized',
                   currency: selectedCurrency.value,
+                  currencyIsFallback: currencyIsFallback.value,
                   startDate: startDate.value,
                   frequency: selectedFrequency.value,
                   dueTime: selectedDueTime.value,
@@ -2294,6 +2295,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                                                   initial: initial,
                                                 );
                                             if (selected != null) {
+                                              currencyIsFallback.value = false;
                                               selectedFinancialAccountId.value =
                                                   selected.id;
                                               hasManuallySelectedFinancialAccount
@@ -2348,6 +2350,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                                       );
                                       if (result != null) {
                                         selectedCurrency.value = result;
+                                        currencyIsFallback.value = false;
                                       }
                                     },
                                   ),

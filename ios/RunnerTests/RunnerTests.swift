@@ -988,6 +988,50 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testSiriGuessedCurrencyIsMarkedTrueOnlyWithoutAWalletAndSurvivesTheQueue() throws {
+    for type in ["expense", "income"] {
+      for marker: Any in [true, false, NSNull(), "true"] {
+        for hasWallet in [false, true] {
+          var item = siriItem()
+          item["type"] = type
+          if !hasWallet {
+            item["destination"] = ["householdId": NSNull(), "isPortfolio": false,
+                                   "accountId": NSNull(), "accountCurrency": NSNull()] as [String: Any]
+          }
+          if !(marker is NSNull) { item["currencyIsFallback"] = marker }
+          let prepared = try SiriTransactionCapture.prepare(items: [item],
+            userId: "user-1", captureKey: "capture", preferredTimezone: "UTC", capturedAt: siriCapturedAt)
+          var records: [[String: Any]] = []
+          XCTAssertTrue(SiriTransactionCapture.enqueue(prepared, userId: "user-1", load: { records }, save: { records = $0; return true }))
+          let data = try JSONSerialization.data(withJSONObject: records)
+          let restored = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+          let body = try XCTUnwrap(restored[0]["body"] as? [String: Any])
+          XCTAssertEqual(body["currency"] as? String, "USD")
+          XCTAssertEqual(body["currencyIsFallback"] as? Bool, (marker as? Bool) == true && !hasWallet ? true : nil)
+        }
+      }
+    }
+  }
+
+  func testSiriNamesNoCurrencyWhenNoneIsKnownAndKeepsTheSpace() throws {
+    var payload = siriDefaultsPayload(spaceId: siriSpaceId)
+    payload.removeValue(forKey: "currency")
+    payload.removeValue(forKey: "accountId")
+    let previous = SiriTransactionDefaults.resolve(siriDefaultsPayload(spaceId: siriSpaceId), expectedUserId: "user-1")
+    let defaults = try XCTUnwrap(SiriTransactionDefaults.resolve(payload, expectedUserId: "user-1", previous: previous))
+    XCTAssertNil(defaults.currency)
+    XCTAssertNil(defaults.payload["currency"])
+    let stored = try XCTUnwrap(SiriTransactionDefaults.resolve(defaults.payload, expectedUserId: "user-1"))
+    let body = try SiriTransactionCapture.analysisBody(text: "昼食 20", userId: "user-1",
+      typeHint: "expense", defaults: stored)
+    XCTAssertNil(body["currency"])
+    XCTAssertNil(body["accountId"])
+    XCTAssertEqual(body["householdId"] as? String, siriSpaceId)
+    let spoken = try SiriTransactionCapture.analysisBody(text: "昼食 20", userId: "user-1",
+      typeHint: "expense", defaults: stored, currencyCode: "JPY")
+    XCTAssertEqual(spoken["currency"] as? String, "JPY")
+  }
+
   private func siriDefaultsPayload(spaceId: String = "personal", currency: String = "EUR") -> [String: Any] {
     ["version": 1, "userId": "user-1", "currency": currency, "spaceId": spaceId,
      "isPortfolio": false, "accountId": siriWalletId, "walletsReady": true]

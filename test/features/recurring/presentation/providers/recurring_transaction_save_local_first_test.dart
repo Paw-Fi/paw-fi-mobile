@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
@@ -110,6 +111,64 @@ void main() {
       expect(capturedBody?['merchant'], 'Fresh Market');
     },
   );
+
+  for (final isIncome in [false, true]) {
+    for (final accountId in [null, 'wallet_usd']) {
+      test('an offline ${isIncome ? 'income' : 'expense'} series replays '
+          'that its currency was a guess (wallet: $accountId)', () async {
+        final database = MonekoDatabase.inMemory();
+        addTearDown(database.close);
+        requestHandler = (_) => throw const SocketException('offline');
+        final container = _container(database);
+        addTearDown(container.dispose);
+        final notifier = container.read(
+          recurringTransactionSaveProvider.notifier,
+        );
+        isIncome
+            ? await notifier.saveRecurringIncome(
+                userId: 'user_1',
+                amount: 120,
+                category: 'income:salary',
+                currency: 'USD',
+                currencyIsFallback: true,
+                startDate: DateTime(2026, 2, 1),
+                frequency: 'monthly',
+                accountId: accountId,
+              )
+            : await notifier.saveRecurringExpense(
+                userId: 'user_1',
+                amount: 120,
+                category: 'groceries',
+                currency: 'USD',
+                currencyIsFallback: true,
+                startDate: DateTime(2026, 2, 1),
+                frequency: 'monthly',
+                accountId: accountId,
+              );
+
+        Map<String, dynamic>? replayed;
+        requestHandler = (request) async {
+          if (request.url.path.contains('/functions/v1/save-')) {
+            replayed = jsonDecode(request.body) as Map<String, dynamic>;
+            return _successResponse(request, replayed!);
+          }
+          return http.Response('[]', 200, request: request);
+        };
+        final live = await container.read(
+          mobileOutboxSyncCoordinatorProvider.future,
+        );
+        await SyncCoordinator(
+          database: database,
+          // Past every retry delay.
+          now: () => DateTime.now().add(const Duration(minutes: 10)),
+          dispatchMutation: live.dispatchMutation,
+          onMutationCancelled: live.onMutationCancelled,
+        ).drainOutbox();
+        expect(replayed?['currency'], 'USD');
+        expect(replayed?['currencyIsFallback'], isTrue);
+      });
+    }
+  }
 
   // The sheet has closed: a refused series must not be undone and lost.
   for (final isIncome in [false, true]) {

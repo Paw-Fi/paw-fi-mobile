@@ -1,4 +1,5 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/utils/ai_input_wallet_filter.dart';
@@ -106,6 +107,9 @@ class AiInputTarget {
   final String? accountId;
   final String? accountCurrency;
   final String? spaceLabel;
+
+  /// The currency its user chose for the Space, or the Space's own; null while
+  /// none is known, never the app's fallback.
   final String? defaultCurrency;
 
   /// The user picked [accountId] in this logging session; a prefilled
@@ -180,10 +184,55 @@ String? resolveAiInputTargetSavedWalletId(
               ? null
               : householdId,
           currency:
-              preferenceCurrency ?? ref.read(selectedHomeCurrencyCodeProvider),
+              preferenceCurrency ??
+              ref.read(newEntryCurrencyFilterProvider).selectedCurrency ??
+              ref.read(selectedHomeCurrencyCodeProvider),
         ),
       );
 }
+
+/// The wallets a new entry can use in the Space Home shows. Home's own list has
+/// only the currencies shown there, which are not the entry's while no currency
+/// is known or a synced bank account decides what is shown.
+final newEntryWalletsProvider =
+    Provider.family<AsyncValue<List<WalletEntity>>, String?>((
+      ref,
+      householdId,
+    ) {
+      final isShownCurrency =
+          ref.watch(chosenHomeCurrencyProvider) != null &&
+          identical(
+            ref.watch(newEntryCurrencyFilterProvider),
+            ref.watch(homeFilterProvider),
+          );
+      return ref.watch(
+        isShownCurrency
+            ? walletsByHouseholdIdProvider(householdId)
+            : shortcutDestinationWalletsByHouseholdIdProvider(householdId),
+      );
+    });
+
+/// Whether a new entry in the Space gets its remembered or default wallet. The
+/// server takes the wallet's currency as chosen, so while none is known only a
+/// Space whose wallets all share one gets it, as the server decides without a
+/// wallet. A profile that is not loaded may still name another currency.
+final prefillsEntryWalletProvider = Provider.family<bool, String?>((
+  ref,
+  householdId,
+) {
+  if (ref.watch(chosenHomeCurrencyProvider) != null) return true;
+  if (ref.watch(appUserContactProvider) == null) return false;
+  return shareOneCurrency(
+    ref.watch(newEntryWalletsProvider(householdId)).valueOrNull ??
+        const <WalletEntity>[],
+  );
+});
+
+bool shareOneCurrency(Iterable<WalletEntity> wallets) =>
+    {
+      for (final wallet in wallets) wallet.currency.trim().toUpperCase(),
+    }.length ==
+    1;
 
 String? resolveAiInputTargetDefaultWalletId(Iterable<WalletEntity> wallets) {
   for (final wallet in wallets) {
@@ -199,10 +248,21 @@ String? resolveAiInputTargetWalletId(
   required Iterable<WalletEntity> wallets,
   required String? selectedWalletId,
   String? preferenceCurrency,
+  bool? prefillsWallet,
 }) {
   if (selectedWalletId != null &&
       wallets.any((wallet) => wallet.id == selectedWalletId)) {
     return selectedWalletId;
+  }
+  final bool prefills =
+      prefillsWallet ??
+      ref.read(
+        prefillsEntryWalletProvider(
+          accountType == ActiveWalletType.personal ? null : householdId,
+        ),
+      );
+  if (!prefills) {
+    return null;
   }
 
   final savedWalletId = resolveAiInputTargetSavedWalletId(
@@ -239,6 +299,7 @@ AiInputTarget buildAiInputTargetFromSelection(
   String? spaceLabel,
   String? defaultCurrency,
   String? preferenceCurrency,
+  bool? prefillsWallet,
   bool hasManuallySelectedWallet = false,
   AiInputPocket? pocket,
 }) {
@@ -252,6 +313,7 @@ AiInputTarget buildAiInputTargetFromSelection(
     wallets: wallets,
     selectedWalletId: selectedWalletId,
     preferenceCurrency: preferenceCurrency,
+    prefillsWallet: prefillsWallet,
   );
   final selectedWallet = resolveAiInputTargetWallet(wallets, walletId);
   final isPortfolio =
@@ -294,9 +356,9 @@ AiInputTarget resolveDefaultAiInputTarget(
       ? scope.activeAccountHouseholdId
       : pocketContext.householdId;
   final wallets = filterAiInputTargetWallets(
-    ref.read(walletsByHouseholdIdProvider(targetHouseholdId)).valueOrNull ??
+    ref.read(newEntryWalletsProvider(targetHouseholdId)).valueOrNull ??
         const <WalletEntity>[],
-    ref.read(homeFilterProvider),
+    ref.read(newEntryCurrencyFilterProvider),
   );
   final userId = ref.read(authProvider).uid.trim();
   final households = userId.isEmpty

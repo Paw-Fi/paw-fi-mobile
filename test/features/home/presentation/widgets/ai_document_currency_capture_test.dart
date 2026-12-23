@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -19,10 +20,13 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/providers/expense_activity_provider.dart';
+import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_document_currency_sheet.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
 import 'package:moneko/features/home/presentation/widgets/pending_ai_input_rows.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
+import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -99,6 +103,9 @@ class _App {
   late WidgetRef ref;
   late Future<void> processing;
 
+  /// The loaded profile; null while it is not.
+  UserContact? contact;
+
   Future<void> start({String? chosen, bool isChosen = true}) async {
     preferences = await SharedPreferences.getInstance();
     await SharedPreferencesAiProcessingConsentRepository(
@@ -115,7 +122,7 @@ class _App {
       overrides: [
         authProvider.overrideWith(_Auth.new),
         sharedPreferencesProvider.overrideWithValue(preferences),
-        appUserContactProvider.overrideWithValue(null),
+        appUserContactProvider.overrideWithValue(contact),
         localDatabaseProvider.overrideWith((ref) async => database),
         aiInputCaptureRepositoryProvider.overrideWith(
           (ref) async => repository,
@@ -179,16 +186,18 @@ class _App {
     await start(chosen: chosen);
   }
 
+  Future<http.Response> answer(http.Request request) async {
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    requests.add(body);
+    return respond(body);
+  }
+
   /// Runs [action] on the real event loop; its requests reach [respond].
   Future<void> run(Future<void> Function() action) async {
     await tester.runAsync(
       () => http.runWithClient(
         action,
-        () => MockClient((request) async {
-          final body = jsonDecode(request.body) as Map<String, dynamic>;
-          requests.add(body);
-          return respond(body);
-        }),
+        () => MockClient(answer),
       ),
     );
     await tester.pump(const Duration(seconds: 2));
@@ -309,6 +318,13 @@ class _App {
     await tester.pump(const Duration(seconds: 2));
   }
 
+  /// The bodies an offline replay sends.
+  Future<List<Map>> queued() async => [
+    for (final row in await database.getOutboxMutations())
+      if (row.entityType == 'transaction')
+        (jsonDecode(row.payloadJson) as Map)['requestBody'] as Map,
+  ];
+
   Future<Map<String?, (String, String?)>> saved() async => {
     for (final entry in await database.getRecentTransactions(
       userId: 'owner',
@@ -343,6 +359,8 @@ String _option(String code) => switch (code) {
 };
 
 void main() {
+  late _App app;
+
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     dotenv.testLoad(fileInput: 'SUPABASE_URL=http://localhost');
@@ -354,7 +372,11 @@ void main() {
         detectSessionInUri: false,
         autoRefreshToken: false,
       ),
-      httpClient: MockClient((_) async => http.Response('[]', 200)),
+      httpClient: MockClient(
+        (request) => request.url.path.endsWith('/analyze-expense')
+            ? app.answer(request)
+            : Future.value(http.Response('[]', 200)),
+      ),
     );
     String part(Map<String, Object?> json) =>
         base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
@@ -378,7 +400,6 @@ void main() {
     );
   });
 
-  late _App app;
   Future<_App> launch(WidgetTester tester, {String? chosen}) async {
     SharedPreferences.setMockInitialValues({});
     app = _App(tester);
@@ -393,7 +414,230 @@ void main() {
     headers: {'content-type': 'text/event-stream; charset=utf-8'},
   );
 
+  /// Only documents are streamed.
+  http.Response plain(Map<String, Object?> reply) => http.Response.bytes(
+    utf8.encode(jsonEncode(reply)),
+    200,
+    headers: {'content-type': 'application/json; charset=utf-8'},
+  );
+
   final sheet = find.byType(AiDocumentCurrencySheet);
+
+  Map<String, Object?> entry(String currency, {bool isGuess = false}) => {
+    'type': 'expense',
+    'amount': 12,
+    'category': 'food',
+    'currency': currency,
+    if (isGuess) 'currencyIsFallback': true,
+    'date': '2026-12-21',
+    'description': 'タクシー',
+    'destination': {
+      'householdId': null,
+      'isPortfolio': false,
+      'accountId': null,
+      'accountCurrency': null,
+      'spaceLabel': 'Personal',
+    },
+  };
+  Map<String, Object?> verified(Map<String, Object?> item) => {
+    'success': true,
+    'data': {
+      'interactiveVersion': 1,
+      'requireCorrection': false,
+      'preferredTimezone': 'Asia/Tokyo',
+      'items': [item],
+    },
+  };
+
+  for (final (picked, preferred, isLoaded, sent) in [
+    (null, null, false, null),
+    (null, null, true, null),
+    (null, 'EUR', true, 'EUR'),
+    ('GBP', 'EUR', true, 'GBP'),
+    ('USD', null, true, 'USD'),
+  ]) {
+    testWidgets('a photo is read in the currency its user chose (picked: '
+        '$picked, preferred: $preferred, profile loaded: $isLoaded)', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      app = _App(tester)
+        ..contact = isLoaded
+            ? UserContact(
+                id: 'contact',
+                verified: true,
+                preferredCurrency: preferred,
+              )
+            : null;
+      await app.start(chosen: picked);
+      addTearDown(() => app.root.deleteSync(recursive: true));
+      // The photo is kept with its queued save.
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(paths, (_) async => app.root.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+      app.respond = (_) => plain(
+        verified(entry(sent ?? 'USD', isGuess: sent == null)),
+      );
+      await app.share('receipt.jpg', 'image/jpeg');
+
+      final request = app.requests.single;
+      expect(request.containsKey('reviewMissingCurrency'), isFalse);
+      for (final fields in [request, request['captureContext'] as Map]) {
+        expect(fields.containsKey('currency'), sent != null);
+        expect(fields['currency'], sent);
+      }
+      final body = (await app.queued()).single;
+      expect(body['currency'], sent ?? 'USD');
+      expect(body['currencyIsFallback'], sent == null ? isTrue : isNull);
+      await app.stop();
+    });
+  }
+
+  // Home shows its own guessed USD throughout.
+  for (final (isDocument, spaceCurrency, preferred, sent) in [
+    (false, 'SGD', 'EUR', 'SGD'),
+    (true, 'SGD', 'EUR', 'SGD'),
+    (false, null, 'EUR', 'EUR'),
+    (false, null, null, null),
+    (true, null, null, null),
+  ]) {
+    testWidgets('${isDocument ? 'a document' : 'speech'} for a Space picked in '
+        'the drawer is read in its currency ($spaceCurrency, preferred: '
+        '$preferred)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      app = _App(tester)
+        ..contact = UserContact(
+          id: 'contact',
+          verified: true,
+          preferredCurrency: preferred,
+        );
+      await app.start();
+      addTearDown(() => app.root.deleteSync(recursive: true));
+      app.respond = (_) => isDocument
+          ? complete(_reply([_row('USD', 'Diner', 5)]))
+          : http.Response('{"success":false}', 503);
+      final target = AiInputTarget(
+        accountType: ActiveWalletType.portfolio,
+        householdId: '11111111-1111-4111-8111-111111111111',
+        isPortfolio: true,
+        accountId: null,
+        accountCurrency: null,
+        defaultCurrency: spaceCurrency,
+        isSpaceLocked: true,
+      );
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      await app.run(
+        () => isDocument
+            ? handleAiDocumentInput(
+                app.context,
+                app.ref,
+                bytes: bytes,
+                filename: 'statement.pdf',
+                inputTarget: target,
+              )
+            : handleAiAudioBytes(
+                app.context,
+                app.ref,
+                audioBytes: bytes,
+                contentType: 'audio/m4a',
+                inputTarget: target,
+              ),
+      );
+
+      final request = app.requests.first;
+      expect(request['householdId'], target.householdId);
+      for (final fields in [request, request['captureContext'] as Map]) {
+        expect(fields.containsKey('currency'), sent != null);
+        expect(fields['currency'], sent);
+      }
+      await app.stop();
+    });
+  }
+
+  for (final isGuess in [true, false]) {
+    testWidgets('an analyzed entry keeps whether its currency was a guess '
+        'across a restart (guess: $isGuess)', (tester) async {
+      final app = await launch(tester);
+      await tester.runAsync(() async {
+        final capture = await app.repository.capture(
+          userId: 'owner',
+          body: {'userId': 'owner', 'text': 'タクシー 12'},
+          target: {'accountType': 'personal'},
+        );
+        await app.repository.checkpoint(capture, {
+          'readyResponse': verified(entry('USD', isGuess: isGuess)),
+          'destinationKeys': [
+            jsonEncode([null, false, null, null]),
+          ],
+          'completedDestinations': <String>[],
+        });
+      });
+      await app.restart();
+      await app.resumeInBackground();
+
+      expect(app.requests, isEmpty);
+      final body = (await app.queued()).single;
+      expect(body['currencyIsFallback'], isGuess ? isTrue : isNull);
+      await app.stop();
+    });
+  }
+
+  for (final chosen in [null, 'USD']) {
+    testWidgets('text an older build had analyzed keeps no guess as a choice '
+        '(chosen: $chosen)', (tester) async {
+      final app = await launch(tester, chosen: chosen);
+      await tester.runAsync(() async {
+        final capture = await app.repository.capture(
+          userId: 'owner',
+          body: {..._olderBody, 'text': 'タクシー 12'},
+          target: {'accountType': 'personal'},
+        );
+        await app.repository.checkpoint(capture, {
+          'readyResponse': verified(entry('USD')),
+          'destinationKeys': [
+            jsonEncode([null, false, null, null]),
+          ],
+          'completedDestinations': <String>[],
+        });
+      });
+      await app.resumeInBackground();
+
+      expect(app.requests, isEmpty);
+      final body = (await app.queued()).single;
+      expect(body['currencyIsFallback'], chosen == null ? isTrue : isNull);
+      await app.stop();
+    });
+  }
+
+  // Builds before the mark stored a guessed USD like a choice.
+  for (final (chosen, sent) in [
+    (null, null),
+    ('USD', 'USD'),
+    ('EUR', 'USD'),
+  ]) {
+    testWidgets('typed text held by an older build is sent in $sent once its '
+        'user has chosen $chosen', (tester) async {
+      final app = await launch(tester, chosen: chosen);
+      await tester.runAsync(
+        () => app.repository.capture(
+          userId: 'owner',
+          body: {..._olderBody, 'text': 'タクシー 12'},
+          target: {'accountType': 'personal'},
+        ),
+      );
+      app.respond = (_) => plain(verified(entry('USD')));
+      await app.resumeInBackground();
+
+      final request = app.requests.single;
+      expect(request.containsKey('reviewMissingCurrency'), isFalse);
+      for (final fields in [request, request['captureContext'] as Map]) {
+        expect(fields['currency'], sent);
+      }
+      expect(await app.saved(), {'タクシー': ('USD', null)});
+      await app.stop();
+    });
+  }
 
   testWidgets('a document of a user without a currency is reviewed before '
       'anything is saved', (tester) async {

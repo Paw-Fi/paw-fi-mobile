@@ -83,7 +83,7 @@ class AiInputSelectionController extends ChangeNotifier {
   String? walletIdFor(
     WidgetRef ref,
     List<WalletEntity> wallets,
-    String currency,
+    AiInputCurrency currency,
   ) {
     return resolveAiInputTargetWalletId(
       ref,
@@ -91,7 +91,8 @@ class AiInputSelectionController extends ChangeNotifier {
       householdId: space.householdId,
       wallets: wallets,
       selectedWalletId: _walletId,
-      preferenceCurrency: currency,
+      preferenceCurrency: currency.display,
+      prefillsWallet: _prefillsWallet(ref, space, currency, listen: false),
     );
   }
 
@@ -157,6 +158,7 @@ class AiInputSelectionController extends ChangeNotifier {
       householdId: space.householdId,
       selectedWalletId: _walletId,
       preferenceCurrency: currency.display,
+      prefillsWallet: _prefillsWallet(ref, space, currency, listen: false),
       defaultCurrency: currency.defaultCurrency,
       households: households,
       wallets: wallets,
@@ -200,7 +202,7 @@ ProviderListenable<AsyncValue<List<WalletEntity>>> _captureWalletProvider(
   AiInputSpace space,
   AiInputCurrency currency,
 ) => currency.isHomeSpace
-    ? walletsByHouseholdIdProvider(space.householdId)
+    ? newEntryWalletsProvider(space.householdId)
     : shortcutDestinationWalletsByHouseholdIdProvider(space.householdId);
 
 AiInputCurrency _captureCurrency(
@@ -209,12 +211,14 @@ AiInputCurrency _captureCurrency(
   bool listen = true,
 }) {
   final scope = _get(ref, householdScopeProvider, listen);
-  final homeFilter = _get(ref, homeFilterProvider, listen);
   if (space.householdId == scope.activeAccountHouseholdId) {
+    final filter = _get(ref, newEntryCurrencyFilterProvider, listen);
     return (
-      filter: homeFilter,
-      display: _get(ref, selectedHomeCurrencyCodeProvider, listen),
-      defaultCurrency: homeFilter.selectedCurrency,
+      filter: filter,
+      display:
+          filter.selectedCurrency ??
+          _get(ref, selectedHomeCurrencyCodeProvider, listen),
+      defaultCurrency: _get(ref, chosenHomeCurrencyProvider, listen),
       isHomeSpace: true,
     );
   }
@@ -225,18 +229,47 @@ AiInputCurrency _captureCurrency(
       : _get(ref, userHouseholdsProvider(userId), listen).valueOrNull ??
             const <Household>[];
   final household = _householdForSpace(households, space.householdId);
-  final filter = ref.read(homeFilterProvider.notifier).selectionForSpace((
-    userId: userId,
-    spaceId: space.householdId,
-  ), household?.currency);
-  final chosen =
-      filter.selectedCurrency ??
-      _get(ref, appPreferredCurrencyProvider, listen);
+  // Its choices are read again when the filter changes.
+  _get(ref, homeFilterProvider, listen);
+  final preferences = ref.read(homeFilterProvider.notifier);
+  final destination = (userId: userId, spaceId: space.householdId);
+  final picked =
+      (preferences.pickedCurrencyForSpace(destination) ?? household?.currency)
+          ?.trim()
+          .toUpperCase();
+  final chosen = picked == null || picked.isEmpty
+      ? _get(ref, appPreferredCurrencyProvider, listen)
+      : picked;
+  final selection = preferences.selectionForSpace(
+    destination,
+    household?.currency,
+  );
+  final filter =
+      selection.hasExplicitCurrency ||
+          chosen == null ||
+          chosen == selection.selectedCurrency?.trim().toUpperCase()
+      ? selection
+      : HomeFilterState(selectedCurrency: chosen);
   return (
     filter: filter,
-    display: chosen ?? 'USD',
+    display: filter.selectedCurrency ?? 'USD',
     defaultCurrency: chosen,
     isHomeSpace: false,
+  );
+}
+
+/// [prefillsEntryWalletProvider] for the Space picked here.
+bool _prefillsWallet(
+  WidgetRef ref,
+  AiInputSpace space,
+  AiInputCurrency currency, {
+  bool listen = true,
+}) {
+  if (currency.defaultCurrency != null) return true;
+  if (_get(ref, appUserContactProvider, listen) == null) return false;
+  return shareOneCurrency(
+    _get(ref, _captureWalletProvider(space, currency), listen).valueOrNull ??
+        const <WalletEntity>[],
   );
 }
 
@@ -257,6 +290,7 @@ PocketsScopeParams aiInputPocketsScopeParams(
   DateTime? at,
   AiInputCurrency? currency,
 }) {
+  final other = currency?.isHomeSpace == true ? null : currency;
   final startDay = _get(ref, homePeriodFinancialMonthStartDayProvider, listen);
   final DateTime now = at ?? _get(ref, homePeriodNowProvider, listen);
   final scopeType = switch (space.accountType) {
@@ -272,10 +306,10 @@ PocketsScopeParams aiInputPocketsScopeParams(
       startDay: startDay,
     ),
     currency:
-        currency?.display ??
+        other?.display ??
         _get(ref, selectedHomeCurrencyCodeProvider, listen),
     selectedCurrencies:
-        (currency?.filter ??
+        (other?.filter ??
                 _get<HomeFilterState>(ref, homeFilterProvider, listen))
             .normalizedSelectedCurrencies,
     financialMonthStartDay: startDay,
@@ -613,11 +647,9 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
       );
     }
     final revision = widget.controller._spaceRevision;
-    final walletId = widget.controller.walletIdFor(
-      ref,
-      wallets,
-      currency.display,
-    );
+    // Decides whether one of them is preselected.
+    _prefillsWallet(ref, space, currency);
+    final walletId = widget.controller.walletIdFor(ref, wallets, currency);
     final walletName = resolveAiInputTargetWallet(wallets, walletId)?.name;
     return AdaptivePopupMenuButton.widget(
       child: widget.chipBuilder(

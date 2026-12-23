@@ -105,9 +105,35 @@ class HomeFilterNotifier extends StateNotifier<HomeFilterState> {
           ? _accountDefaults.selectedCurrency?.trim().toUpperCase()
           : null);
 
+  /// The currency picked for the shown Space, also while something else, such
+  /// as a synced bank account, decides what is shown.
+  String? get _pickedCurrency {
+    if (_sessionSelection?.hasExplicitCurrency ?? false) {
+      return _sessionSelection!.selectedCurrency;
+    }
+    final scope = _activeScope;
+    if (scope == null) {
+      return _accountDefaults.hasExplicitCurrency
+          ? _accountDefaults.selectedCurrency
+          : null;
+    }
+    return pickedCurrencyForSpace(scope);
+  }
+
+  /// The currency picked for a Space, whatever Space is shown; null while the
+  /// one [selectionForSpace] gives is only its default or the app's fallback.
+  String? pickedCurrencyForSpace(CurrencyFilterScope scope) =>
+      _preferences?.getSpaceSelection(scope.userId, scope.spaceId)?.first ??
+      (scope.spaceId == null && _accountDefaults.hasExplicitCurrency
+          ? _accountDefaults.selectedCurrency
+          : null);
+
   void setAccountDefaults(HomeFilterState defaults) {
     _accountDefaults = defaults;
+    final shown = state;
     _publishSelection();
+    // The pick may have changed while something else is still shown.
+    if (identical(state, shown)) state = shown.copyWith();
   }
 
   void _useSpace(CurrencyFilterScope? scope, String? defaultCurrency) {
@@ -261,16 +287,35 @@ final homeFilterProvider =
 /// The currency its user chose or saved, or the Space's own; null while the
 /// selected one is only the app's fallback.
 final chosenHomeCurrencyProvider = Provider<String?>((ref) {
-  final filter = ref.watch(homeFilterProvider);
-  // A selection that is not explicit may be the fallback, whatever currency the
-  // profile got since.
-  final chosen = filter.hasExplicitCurrency
-      ? filter.selectedCurrency
-      : ref.watch(activeCurrencyFilterSpaceProvider)?.defaultCurrency;
+  ref.watch(homeFilterProvider);
+  // Never the shown currency itself: it may be the fallback, whatever currency
+  // the profile got since.
+  final chosen = ref.read(homeFilterProvider.notifier)._pickedCurrency ??
+      ref.watch(activeCurrencyFilterSpaceProvider)?.defaultCurrency;
   final normalized = chosen?.trim().toUpperCase();
   return normalized == null || normalized.isEmpty
       ? ref.watch(appPreferredCurrencyProvider)
       : normalized;
+});
+
+/// The currency a manual entry starts in. A guess is marked when the entry is
+/// saved, so the server does not store it as its user's currency.
+final newEntryCurrencyProvider =
+    Provider<({String code, bool isFallback})>((ref) {
+  final chosen = ref.watch(chosenHomeCurrencyProvider);
+  return (code: chosen ?? 'USD', isFallback: chosen == null);
+});
+
+/// The filter that picks a new entry's wallets: Home's, except while Home still
+/// shows the fallback of a user whose currency is known by now.
+final newEntryCurrencyFilterProvider = Provider<HomeFilterState>((ref) {
+  final filter = ref.watch(homeFilterProvider);
+  final chosen = ref.watch(chosenHomeCurrencyProvider);
+  return filter.hasExplicitCurrency ||
+          chosen == null ||
+          chosen == filter.selectedCurrency?.trim().toUpperCase()
+      ? filter
+      : HomeFilterState(selectedCurrency: chosen);
 });
 
 final selectedHomeCurrencyCodeProvider = Provider<String>((ref) {

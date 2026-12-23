@@ -39,6 +39,7 @@ class AnalyticsData {
     String? preferredCurrency,
     bool? hasLoadedOnce,
     bool clearError = false,
+    bool clearPreferredCurrency = false,
   }) {
     return AnalyticsData(
       contact: contact ?? this.contact,
@@ -47,7 +48,9 @@ class AnalyticsData {
       allBudgets: allBudgets ?? this.allBudgets,
       isLoading: isLoading ?? this.isLoading,
       error: clearError ? null : (error ?? this.error),
-      preferredCurrency: preferredCurrency ?? this.preferredCurrency,
+      preferredCurrency: clearPreferredCurrency
+          ? null
+          : (preferredCurrency ?? this.preferredCurrency),
       hasLoadedOnce: hasLoadedOnce ?? this.hasLoadedOnce,
     );
   }

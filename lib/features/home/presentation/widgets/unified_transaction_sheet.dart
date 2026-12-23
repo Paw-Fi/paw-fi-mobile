@@ -2143,6 +2143,13 @@ class _UnifiedTransactionSheetV2State
 
     if (selected == null || !mounted) return;
     final selectedId = selected.wallet?.id;
+    // A wallet the user picks settles the currency; a preselected one does not.
+    final entry = isNewExpense ? ref.read(pendingExpenseProvider) : null;
+    if (selectedId != null && entry != null && entry.currencyIsFallback) {
+      ref.read(pendingExpenseProvider.notifier).state = entry.copyWith(
+        currencyIsFallback: false,
+      );
+    }
     // Picking "No wallet" is a choice even where none was shown already: an
     // unsynced transaction without one may still be given the default wallet.
     if (selectedId == _selectedFinancialAccountId &&
@@ -2477,6 +2484,7 @@ class _UnifiedTransactionSheetV2State
           ref.read(pendingExpenseProvider.notifier).state = current.copyWith(
             currency: selected,
             currencySymbol: resolveCurrencySymbol(selected),
+            currencyIsFallback: false,
           );
         }
       } else {
@@ -3916,6 +3924,7 @@ class _UnifiedTransactionSheetV2State
         if (expense.categoryIconKey != null)
           'categoryIconKey': expense.categoryIconKey,
         'currency': expense.currency,
+        if (expense.currencyIsFallback) 'currencyIsFallback': true,
         'date': formatDateOnlyYmd(expense.date),
         'clientCreatedAt': optimisticEntry.createdAt.toUtc().toIso8601String(),
         'description': expense.description,
@@ -4416,6 +4425,7 @@ class _UnifiedTransactionSheetV2State
                     : 'income',
                 categoryIconKey: expense.categoryIconKey,
                 currency: expense.currency,
+                currencyIsFallback: expense.currencyIsFallback,
                 date: expenseDateTime,
                 description: expense.description,
                 merchant: expense.merchant,

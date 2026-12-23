@@ -30,11 +30,11 @@ class _Repository implements HouseholdRepository {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  // A saved USD would look like a choice and be used for documents that name
-  // no currency.
-  for (final (stored, isSaved) in [(null, false), ('EUR', true)]) {
-    test('start-up saves a missing preferred currency only when its user chose '
-        'one (chosen: $stored)', () async {
+  // Only its user picking one saves a preferred currency: the fallback is no
+  // choice, and the one kept on this device may be another account's.
+  for (final stored in [null, 'EUR']) {
+    test('start-up never saves a preferred currency by itself (on this device: '
+        '$stored)', () async {
       SharedPreferences.setMockInitialValues({'selected_currency': ?stored});
       PackageInfo.setMockInitialValues(
         appName: 'Moneko',
@@ -46,7 +46,6 @@ void main() {
       InitCacheManagerProvider.reset();
       final preferences = await SharedPreferences.getInstance();
       final saved = <Object?>[];
-      final checked = Completer<void>();
       await Supabase.initialize(
         url: 'https://example.test',
         anonKey: 'test-key',
@@ -61,8 +60,6 @@ void main() {
           } else if (path.endsWith('/update-preferred-currency')) {
             saved.add((jsonDecode(request.body) as Map)['currency']);
             reply = {'ok': true};
-          } else if (path.endsWith('/user_contacts')) {
-            if (!checked.isCompleted) checked.complete();
           }
           return http.Response(
             jsonEncode(reply),
@@ -86,11 +83,14 @@ void main() {
         InitCacheManagerProvider.reset();
       });
 
-      container.listen(appInitializationV2Provider, (_, _) {});
-      await checked.future.timeout(const Duration(seconds: 5));
+      final loaded = Completer<void>();
+      container.listen(appInitializationV2Provider, (_, next) {
+        if (next.data != null && !loaded.isCompleted) loaded.complete();
+      });
+      await loaded.future.timeout(const Duration(seconds: 5));
       await Future<void>.delayed(const Duration(milliseconds: 100));
 
-      expect(saved, isSaved ? [stored] : isEmpty);
+      expect(saved, isEmpty);
       expect(await CurrencyPreferenceService().getSelectedCurrency(), stored);
       // Screens still show the fallback.
       expect(
