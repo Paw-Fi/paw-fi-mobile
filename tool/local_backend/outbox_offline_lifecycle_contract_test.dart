@@ -9,6 +9,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/mobile_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
@@ -442,8 +443,8 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test(
-    'terminal VALIDATION_ERROR rejections roll back exactly and raise an app '
-    'error, without retrying',
+    'terminal VALIDATION_ERROR rejections: an edit rolls back exactly, a new '
+    'entry is held and saved once after its correction',
     () async {
       final day = DateTime(2026, 11, 7);
       final original = await saveOnline(device, 4200, '2026-11-07');
@@ -530,23 +531,25 @@ void main() {
       );
       final outbox = await database.getOutboxMutations();
       expect(
-        outbox.map((row) => row.status),
-        everyElement(localMutationStatusCancelled),
-        reason: 'a terminal rejection is not retried',
+        {for (final row in outbox) row.operation: row.status},
+        {
+          'update_transaction': localMutationStatusCancelled,
+          'create': localMutationStatusNeedsReview,
+        },
       );
       final restored = (await database.getTransactionByIdOrClientRecordId(
         original.id,
       ))!;
       expect(restored.amountCents, 4200);
       expect(restored.merchant, original.merchant);
-      // The rejected create is kept only as a hidden `failed` row.
-      expect(
-        await database.getTransactionByIdOrClientRecordId(
-          optimisticId,
-          visibleOnly: true,
-        ),
-        isNull,
-      );
+      // The refused entry keeps what the user entered (owner decision
+      // 2026-12-23).
+      final kept = (await database.getTransactionByIdOrClientRecordId(
+        optimisticId,
+        visibleOnly: true,
+      ))!;
+      expect(kept.amountCents, 700);
+      expect(kept.merchant, tooLong);
       expect(
         (await database.getTransactionsFeedItems(
           dayFeed(day),
@@ -559,7 +562,7 @@ void main() {
       );
       expect(errors.map((event) => event.feature).toSet(), {
         transactionEditErrorFeature,
-        'transaction',
+        pocketSaveRejectedFeature,
       });
       expect(errors.map((event) => event.ownerId), everyElement(user.uid));
       expect(await serverRows(original.id), [
@@ -570,13 +573,51 @@ void main() {
           'merchant': original.merchant,
         },
       ]);
+      Future<List<Map<String, dynamic>>> savedCreates() => otherDevice
+          .from('expenses')
+          .select('amount_cents,merchant')
+          .eq('idempotency_key', createMetadata.idempotencyKey);
+      expect(await savedCreates(), isEmpty);
+
+      // Not sent again by itself.
+      await coordinator.drainOutbox();
+      expect(network.repliesOf('save-expense'), hasLength(1));
+
+      // Corrected under the same save key: saved once, also when the reply is
+      // lost after the server stored it.
+      final held = (await container
+          .read(pocketSaveReviewProvider)
+          .find(transactionId: optimisticId))!;
+      final payload = jsonDecode(held.payloadJson) as Map<String, dynamic>;
       expect(
-        await otherDevice
-            .from('expenses')
-            .select('id')
-            .eq('idempotency_key', createMetadata.idempotencyKey),
-        isEmpty,
+        await database.requeueReviewedTransactionCreate(
+          clientMutationId: held.clientMutationId,
+          expectedPayloadJson: held.payloadJson,
+          payload: {
+            ...payload,
+            'requestBody': {
+              ...payload['requestBody'] as Map<String, dynamic>,
+              'merchant': 'Corrected',
+            },
+          },
+          entry: kept.copyWith(merchant: 'Corrected'),
+        ),
+        isTrue,
       );
+      network.loseNextReply.add('save-expense');
+      await coordinator.drainOutbox();
+      await SyncCoordinator(
+        database: database,
+        dispatchMutation: coordinator.dispatchMutation,
+        onMutationCancelled: coordinator.onMutationCancelled,
+        onMutationNeedsReview: coordinator.onMutationNeedsReview,
+        now: () => DateTime.now().add(const Duration(hours: 1)),
+      ).drainOutbox();
+      expect(network.repliesOf('save-expense'), hasLength(3));
+      expect(await savedCreates(), [
+        {'amount_cents': 700, 'merchant': 'Corrected'},
+      ]);
+      expect(await database.getReviewedTransactionCreates(user.uid), isEmpty);
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
