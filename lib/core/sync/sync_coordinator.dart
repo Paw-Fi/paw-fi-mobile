@@ -429,6 +429,7 @@ class SyncCoordinator {
   static bool _tracksSyncAttention(LocalMutationOutboxData mutation) {
     if (mutation.entityType == importBatchEntityType) return true;
     if (mutation.entityType != 'transaction') return false;
+    if (mutation.operation == 'delete_recurring_template') return true;
     // The delete of the payment can be waiting behind it.
     if (MonekoDatabase.changesFutureRecurringAmounts(mutation)) return true;
     try {

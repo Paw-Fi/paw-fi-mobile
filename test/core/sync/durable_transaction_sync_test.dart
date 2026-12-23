@@ -102,6 +102,27 @@ void main() {
       },
     );
 
+    test('a series delete the server keeps failing is reported', () async {
+      await queueEdit('delete', operation: 'delete_recurring_template');
+      final delayed = <String>[];
+      final coordinator = SyncCoordinator(
+        database: database,
+        now: () => now,
+        dispatchMutation: (_) async =>
+            throw const FunctionException(status: 500, details: {'code': 'X'}),
+        onMutationSyncDelayed: (row, _) async =>
+            delayed.add(row.clientMutationId),
+      );
+      for (
+        var attempt = 0;
+        attempt < transactionSyncAttentionAttempts;
+        attempt++
+      ) {
+        await drainAfterBackoff(coordinator);
+      }
+      expect(delayed, ['delete']);
+    });
+
     test('an offline device stays pending without an alert', () async {
       await queueEdit('edit');
       final delayed = <String>[];
