@@ -6,7 +6,6 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/widgets/transaction_date_picker.dart';
-import 'package:moneko/core/ui/widgets/transaction_selection_sheet.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
@@ -484,7 +483,7 @@ class _ConfirmRecurringOccurrenceFormState
   late DateTime _paidDate;
   bool _hasEditedPaidDate = false;
   String? _accountId;
-  // The user chose "No wallet".
+  // The user chose "No wallet" for a saved payment.
   bool _clearsWallet = false;
   bool _updateFutureAmount = false;
   bool _isSubmitting = false;
@@ -659,16 +658,6 @@ class _ConfirmRecurringOccurrenceFormState
         );
         return;
       }
-      if (!_isEditing &&
-          widget.recurringTransaction.recurrenceRule?.hasDatedTerms != true &&
-          activeWallets.isNotEmpty &&
-          !_clearsWallet &&
-          (_accountId == null || _accountId!.isEmpty)) {
-        setState(
-          () => _error = context.l10n.recurringOccurrenceChooseWalletInCurrency,
-        );
-        return;
-      }
     }
     // Like the server, only a date the user changed is checked: a payment
     // recorded early can be corrected before its day.
@@ -797,8 +786,6 @@ class _ConfirmRecurringOccurrenceFormState
 
     if (!_isEditing &&
         widget.recurringTransaction.supportsBatchConfirmation &&
-        // The batch always records in a wallet.
-        !_clearsWallet &&
         remainingPastOccurrences.isNotEmpty) {
       showBulkConfirmPastOccurrencesSheet(
         context: context,
@@ -983,26 +970,12 @@ class _ConfirmRecurringOccurrenceFormState
         .toList(growable: false);
     final existingWalletId =
         widget.existingOccurrence?.actualTransaction?.walletId;
-    var selectedWallet = wallets
+    // A payment never moves to another wallet on its own: a series without a
+    // wallet stays without one, and for one missing from the list, which is
+    // archived, the user decides.
+    final selectedWallet = wallets
         .where((wallet) => wallet.id == _accountId)
         .firstOrNull;
-    // An unresolved read must not erase the template, actual, or chosen wallet.
-    // A saved payment never moves to another wallet on its own: one missing
-    // from the list is archived, and the user decides.
-    // Nor does a new one take the first wallet when the series' own is archived.
-    final isSeriesWalletArchived =
-        !_isEditing &&
-        transaction.accountId != null &&
-        wallets.isNotEmpty &&
-        !wallets.any((wallet) => wallet.id == transaction.accountId);
-    if (transaction.recurrenceRule?.hasDatedTerms != true &&
-        loadedWallets != null &&
-        selectedWallet == null &&
-        !isSeriesWalletArchived &&
-        !_isEditing) {
-      selectedWallet = wallets.firstOrNull;
-      _accountId = selectedWallet?.id;
-    }
     final unlistedWallet =
         _isEditing &&
             existingWalletId != null &&
@@ -1031,9 +1004,7 @@ class _ConfirmRecurringOccurrenceFormState
                   : context.l10n.recurringOccurrenceLoadingWallets)
             : unlistedWallet != null && _accountId == unlistedWallet.id
             ? unlistedWallet.name
-            : wallets.isEmpty ||
-                  _clearsWallet ||
-                  (_isEditing && existingWalletId == null && _accountId == null)
+            : wallets.isEmpty || _accountId == null
             ? context.l10n.noWallet
             : context.l10n.recurringOccurrenceChooseWallet);
 
@@ -1172,32 +1143,18 @@ class _ConfirmRecurringOccurrenceFormState
                                     (wallets.isEmpty && unlistedWallet == null)
                                 ? null
                                 : () async {
-                                    // A saved payment may lose its wallet; a new
-                                    // confirmation still needs one, unless the
-                                    // series' own is archived.
-                                    final choices =
-                                        <({String? id, String name})>[
-                                          if (_isEditing ||
-                                              isSeriesWalletArchived)
-                                            (
-                                              id: null,
-                                              name: context.l10n.noWallet,
-                                            ),
-                                          ?unlistedWallet,
-                                          for (final wallet in wallets)
-                                            (id: wallet.id, name: wallet.name),
-                                        ];
                                     final selected =
-                                        await showTransactionSelectionSheet<
-                                          ({String? id, String name})
-                                        >(
+                                        await showOccurrenceWalletPicker(
                                           context: context,
-                                          items: choices,
-                                          getLabel: (choice) => choice.name,
-                                          initial: choices.firstWhere(
-                                            (choice) => choice.id == _accountId,
-                                            orElse: () => choices.first,
-                                          ),
+                                          wallets: [
+                                            ?unlistedWallet,
+                                            for (final wallet in wallets)
+                                              (
+                                                id: wallet.id,
+                                                name: wallet.name,
+                                              ),
+                                          ],
+                                          selectedId: _accountId,
                                         );
                                     if (selected != null && mounted) {
                                       setState(() {

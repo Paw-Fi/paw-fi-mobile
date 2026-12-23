@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/core/ui/widgets/transaction_selection_sheet.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
@@ -16,7 +17,27 @@ import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
 import 'package:moneko/shared/widgets/moneko_input.dart';
 
+/// Lets the user choose the wallet of a payment, or "No wallet" (a null id).
+/// Null when the picker is dismissed.
+Future<({String? id, String name})?> showOccurrenceWalletPicker({
+  required BuildContext context,
+  required List<({String? id, String name})> wallets,
+  required String? selectedId,
+}) {
+  final choices = [(id: null, name: context.l10n.noWallet), ...wallets];
+  return showTransactionSelectionSheet<({String? id, String name})>(
+    context: context,
+    items: choices,
+    getLabel: (choice) => choice.name,
+    initial: choices.firstWhere(
+      (choice) => choice.id == selectedId,
+      orElse: () => choices.first,
+    ),
+  );
+}
+
 /// Opens the bulk confirmation dialog for remaining past unconfirmed cycles.
+/// Starts with the wallet of the payment just confirmed; null is "No wallet".
 Future<bool?> showBulkConfirmPastOccurrencesSheet({
   required BuildContext context,
   required RecurringTransaction recurringTransaction,
@@ -64,8 +85,7 @@ class _BulkConfirmPastOccurrencesFormState
   @override
   void initState() {
     super.initState();
-    _accountId =
-        widget.initialAccountId ?? widget.recurringTransaction.accountId;
+    _accountId = widget.initialAccountId;
   }
 
   Future<void> _submitBulk() async {
@@ -98,11 +118,6 @@ class _BulkConfirmPastOccurrencesFormState
       _accountId = null;
     } else if (_accountId != null &&
         !activeWallets.any((wallet) => wallet.id == _accountId)) {
-      setState(() => _error = context.l10n.chooseAWalletForConfirmation);
-      return;
-    }
-    if (activeWallets.isNotEmpty &&
-        (_accountId == null || _accountId!.isEmpty)) {
       setState(() => _error = context.l10n.chooseAWalletForConfirmation);
       return;
     }
@@ -171,17 +186,11 @@ class _BulkConfirmPastOccurrencesFormState
         .where((wallet) => !wallet.isArchived)
         .toList(growable: false);
 
-    if (!wallets.any((wallet) => wallet.id == _accountId)) {
-      if (loadedWallets != null) {
-        _accountId = wallets.isEmpty ? null : wallets.first.id;
-      }
-    }
-
     var walletName = loadedWallets == null
         ? (walletsAsync.hasError
               ? context.l10n.recurringOccurrenceWalletsUnavailable
               : context.l10n.recurringOccurrenceLoadingWallets)
-        : wallets.isEmpty
+        : wallets.isEmpty || _accountId == null
         ? context.l10n.noWallet
         : context.l10n.recurringOccurrenceChooseWallet;
     for (final wallet in wallets) {
@@ -233,8 +242,20 @@ class _BulkConfirmPastOccurrencesFormState
               onTap: _isSubmitting || wallets.isEmpty
                   ? null
                   : () async {
-                      if (wallets.length <= 1) return;
-                      // Allow selecting wallet from available wallets
+                      final selected = await showOccurrenceWalletPicker(
+                        context: context,
+                        wallets: [
+                          for (final wallet in wallets)
+                            (id: wallet.id, name: wallet.name),
+                        ],
+                        selectedId: _accountId,
+                      );
+                      if (selected != null && mounted) {
+                        setState(() {
+                          _accountId = selected.id;
+                          _error = null;
+                        });
+                      }
                     },
             ),
           ),

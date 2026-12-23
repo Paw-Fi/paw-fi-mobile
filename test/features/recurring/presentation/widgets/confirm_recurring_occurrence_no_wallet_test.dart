@@ -13,6 +13,7 @@ import 'package:moneko/features/recurring/domain/models/recurring_read_models.da
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
+import 'package:moneko/features/recurring/presentation/widgets/bulk_confirm_past_occurrences_sheet.dart';
 import 'package:moneko/features/recurring/presentation/widgets/confirm_recurring_occurrence_sheet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
@@ -121,6 +122,8 @@ void main() {
     RecurringTransaction? transaction,
     bool hasActiveWallets = true,
     bool? isLocked = false,
+    List<DateTime>? remaining,
+    String? initialAccountId,
   }) async {
     tester.view.physicalSize = const Size(800, 1800);
     tester.view.devicePixelRatio = 1;
@@ -168,12 +171,19 @@ void main() {
           home: Builder(
             builder: (context) => Scaffold(
               body: FilledButton(
-                onPressed: () => showConfirmRecurringOccurrenceSheet(
-                  context: context,
-                  recurringTransaction: transaction ?? series,
-                  scheduledOccurrenceDate: date,
-                  existingOccurrence: occurrence,
-                ),
+                onPressed: () => remaining == null
+                    ? showConfirmRecurringOccurrenceSheet(
+                        context: context,
+                        recurringTransaction: transaction ?? series,
+                        scheduledOccurrenceDate: date,
+                        existingOccurrence: occurrence,
+                      )
+                    : showBulkConfirmPastOccurrencesSheet(
+                        context: context,
+                        recurringTransaction: transaction ?? series,
+                        occurrences: remaining,
+                        initialAccountId: initialAccountId,
+                      ),
                 child: const Text('Open'),
               ),
             ),
@@ -279,11 +289,14 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('confirming a payment still asks for a wallet', (tester) async {
+  // Owner decision 2026-12: "No wallet" can always be chosen.
+  testWidgets('confirming a payment offers the wallets and "No wallet"', (
+    tester,
+  ) async {
     await open(tester, isEditing: false);
 
     expect(find.widgetWithText(ListTile, 'Everyday'), findsOneWidget);
-    expect(find.widgetWithText(ListTile, 'No wallet'), findsNothing);
+    expect(find.widgetWithText(ListTile, 'No wallet'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -350,6 +363,98 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 5)),
       );
     }
+  }
+
+  Future<List<Map<String, dynamic>>> savedBodies(
+    MonekoDatabase database,
+  ) async => [
+    for (final saved in await database.getOutboxMutations())
+      (jsonDecode(saved.payloadJson) as Map)['requestBody']
+          as Map<String, dynamic>,
+  ];
+
+  final monthly = RecurringTransaction(
+    id: 'series',
+    userId: 'owner',
+    date: date,
+    category: 'housing',
+    amount: 100,
+    currency: 'USD',
+    ownerType: 'me',
+    privacyScope: 'full',
+    type: 'expense',
+    attachments: const [],
+    createdAt: date,
+    recurrenceRule: RecurrenceRule(
+      frequency: 'monthly',
+      anchorDate: date,
+      endDate: date,
+    ),
+  );
+
+  testWidgets('a payment of a series without a wallet stays without one', (
+    tester,
+  ) async {
+    final database = await openSheet(
+      tester,
+      occurrence: null,
+      transaction: monthly,
+    );
+    expect(find.text('No wallet'), findsOneWidget);
+    expect(find.text('Everyday'), findsNothing);
+    await confirm(tester);
+
+    // The server saves an omitted wallet as none.
+    expect((await savedBodies(database)).single['accountId'], isNull);
+    final payment = await database.getTransactionsByScheduledOccurrenceRange(
+      userId: 'owner',
+      householdId: null,
+      parentRecurringId: 'series',
+      startDate: date,
+      endDate: date,
+    );
+    expect(payment.single.walletId, isNull);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final (initial, choice, accountId) in [
+    (null, null, null),
+    ('travel', null, 'travel'),
+    ('travel', 'No wallet', null),
+    (null, 'Everyday', 'everyday'),
+  ]) {
+    testWidgets('the remaining payments start with the wallet of the first '
+        '($initial) and it can be changed ($choice)', (tester) async {
+      final database = await openSheet(
+        tester,
+        occurrence: null,
+        transaction: monthly.copyWith(accountId: 'travel'),
+        remaining: [DateTime(2026, 8, 1), DateTime(2026, 9, 1)],
+        initialAccountId: initial,
+      );
+      final shown = initial == null ? 'No wallet' : 'Travel';
+      expect(find.text(shown), findsOneWidget);
+      if (choice != null) {
+        await tester.tap(find.text(shown));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ListTile, choice));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byType(ElevatedButton));
+      for (var turn = 0; turn < 30; turn++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+      }
+      expect(
+        [for (final body in await savedBodies(database)) body['accountId']],
+        [accountId, accountId],
+      );
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   // A series with dated terms opens with its due occurrence.
