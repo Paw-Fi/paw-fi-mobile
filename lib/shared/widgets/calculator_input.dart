@@ -91,6 +91,7 @@ class _CalculatorInputState extends State<CalculatorInput> {
       context: context,
       initialValue: _displayValue,
       prefix: symbol,
+      currency: widget.currencyCode,
       header: header,
       onValueChange: (val) {
         setState(() {

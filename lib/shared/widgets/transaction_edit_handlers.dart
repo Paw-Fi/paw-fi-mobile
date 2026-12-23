@@ -20,6 +20,7 @@ class TransactionEditHandlers {
     BuildContext context, {
     required double currentAmount,
     String? prefix,
+    String? currency,
     Widget? header,
   }) async {
     final initialValue = formatAmount(currentAmount);
@@ -63,6 +64,7 @@ class TransactionEditHandlers {
       context: context,
       initialValue: initialValue,
       prefix: prefix,
+      currency: currency,
       header: fallbackHeader,
     );
 

@@ -1,6 +1,7 @@
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/features/utils/amount_input_formatter.dart';
 
 /// Shared building blocks for the Pocket editor sheet. Every surface shares one
 /// radius, one fill and the same left/right edges, and rows are separated by
@@ -196,6 +197,7 @@ class PocketEditorValueRow extends StatelessWidget {
     required this.controller,
     required this.hint,
     required this.symbol,
+    required this.currency,
     required this.keyboardType,
     this.infoMessage,
   });
@@ -204,6 +206,7 @@ class PocketEditorValueRow extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
   final String symbol;
+  final String currency;
   final TextInputType keyboardType;
   final String? infoMessage;
 
@@ -244,6 +247,7 @@ class PocketEditorValueRow extends StatelessWidget {
               child: TextField(
                 controller: controller,
                 keyboardType: keyboardType,
+                inputFormatters: [AmountInputFormatter(currency)],
                 style: valueStyle,
                 decoration: InputDecoration(
                   isDense: true,

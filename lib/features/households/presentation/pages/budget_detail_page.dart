@@ -203,6 +203,7 @@ class _BudgetDetailPageState extends ConsumerState<BudgetDetailPage> {
                                   context: context,
                                   initialValue: _amountController.text,
                                   prefix: symbol,
+                                  currency: currency,
                                   header: header,
                                 );
                                 if (value != null) {

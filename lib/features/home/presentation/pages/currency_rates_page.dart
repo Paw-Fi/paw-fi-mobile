@@ -536,6 +536,7 @@ class _CurrencyRatesPageState extends ConsumerState<CurrencyRatesPage> {
       context: context,
       initialValue: initialValue,
       prefix: symbol,
+      currency: code,
       header: header,
     );
 

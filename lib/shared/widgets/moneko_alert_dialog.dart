@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
@@ -14,6 +15,7 @@ class MonekoAlertDialogInputConfig {
     this.validationPattern,
     this.validationMessage,
     this.keyboardType = TextInputType.text,
+    this.inputFormatters,
   });
 
   final String? initialValue;
@@ -22,6 +24,7 @@ class MonekoAlertDialogInputConfig {
   final RegExp? validationPattern;
   final String? validationMessage;
   final TextInputType keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
 }
 
 /// Structured result of the dialog.
@@ -604,6 +607,7 @@ class _MonekoAlertDialogWidgetState extends State<_MonekoAlertDialogWidget> {
           controller: _controller!,
           placeholder: widget.inputConfig!.placeholder ?? '',
           keyboardType: widget.inputConfig!.keyboardType,
+          inputFormatters: widget.inputConfig!.inputFormatters,
           autofocus: true,
           onChanged: _onChanged,
           onSubmitted: (_) => _handleConfirm(),
@@ -635,6 +639,7 @@ class _MonekoAlertDialogWidgetState extends State<_MonekoAlertDialogWidget> {
           controller: _secondaryController!,
           placeholder: widget.secondaryInputConfig!.placeholder ?? '',
           keyboardType: widget.secondaryInputConfig!.keyboardType,
+          inputFormatters: widget.secondaryInputConfig!.inputFormatters,
           autofocus: !_hasInput,
           onChanged: _onSecondaryChanged,
           onSubmitted: (_) => _handleConfirm(),

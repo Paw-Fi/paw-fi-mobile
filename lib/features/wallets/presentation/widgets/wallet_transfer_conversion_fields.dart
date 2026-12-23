@@ -135,6 +135,7 @@ class WalletTransferConversionFields extends HookConsumerWidget {
         context: context,
         initialValue: cents == null ? '' : (cents / 100).toStringAsFixed(2),
         prefix: fee ? draft.sourceCurrency : draft.targetCurrency,
+        currency: fee ? draft.sourceCurrency : draft.targetCurrency,
       );
       if (result == null || !context.mounted) return;
       final parsed = tryParseMoneyToCents(result)?.toInt();

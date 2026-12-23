@@ -121,6 +121,7 @@ class EditRowSheetState extends ConsumerState<EditRowSheet> {
     final result = await TransactionEditHandlers.editAmount(
       context,
       currentAmount: _amount,
+      currency: _currency,
     );
     if (result != null) {
       setState(() => _amount = result);

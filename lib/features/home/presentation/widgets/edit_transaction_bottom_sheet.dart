@@ -265,6 +265,7 @@ class _EditTransactionBottomSheetState
                     context: context,
                     initialValue: _controller.text,
                     prefix: symbol,
+                    currency: currency,
                     header: header,
                   );
                   if (value != null) {

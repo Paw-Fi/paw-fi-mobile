@@ -554,6 +554,29 @@ String resolveCurrencySymbol(String? currencyCode) {
   return currencyOptions[code]!; // Safe to use ! now after validation
 }
 
+/// Currencies nobody pays with decimals in (Unicode CLDR: no fraction digits),
+/// as in Desktop `lib/currencies.ts`. In them, a typed "50,000" is fifty
+/// thousand, never fifty.
+const _wholeNumberCurrencies = {
+  'CLP',
+  'COP',
+  'HUF',
+  'IDR',
+  'IQD',
+  'JPY',
+  'KRW',
+  'MMK',
+  'PKR',
+  'PYG',
+  'SYP',
+  'VND',
+  'XAF',
+  'XOF',
+};
+
+bool isWholeNumberCurrency(String? code) =>
+    _wholeNumberCurrencies.contains(canonicalizeCurrencyCode(code));
+
 bool isSupportedCurrencyCode(String? code) {
   if (code == null || code.isEmpty) return false;
   final upper = code.toUpperCase().trim();

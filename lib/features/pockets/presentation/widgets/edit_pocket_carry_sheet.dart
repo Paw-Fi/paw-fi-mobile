@@ -6,6 +6,7 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:moneko/features/utils/amount_input_formatter.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
@@ -118,6 +119,7 @@ class EditPocketCarrySheet extends HookWidget {
                 signed: true,
                 decimal: true,
               ),
+              inputFormatters: [AmountInputFormatter(pocket.currency)],
               onChanged: (_) {
                 reset.value = false;
                 saveFailed.value = false;

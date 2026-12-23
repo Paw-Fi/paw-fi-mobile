@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/features/utils/amount_input_formatter.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -948,6 +949,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
         isRequired: true,
         validationMessage: context.l10n.invalidAmount,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: [AmountInputFormatter(currencyCode)],
       ),
       secondaryInputConfig: MonekoAlertDialogInputConfig(
         initialValue: _noteController.text,

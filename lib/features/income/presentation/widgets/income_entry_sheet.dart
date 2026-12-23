@@ -320,6 +320,7 @@ class _IncomeEntrySheetState extends ConsumerState<_IncomeEntrySheet> {
                             context: context,
                             initialValue: _amountController.text,
                             prefix: symbol,
+                            currency: currencyCode,
                             header: header,
                           );
                           if (value != null) {

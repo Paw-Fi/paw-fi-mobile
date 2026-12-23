@@ -305,6 +305,7 @@ class CreateBudgetFromTemplateSheet extends HookConsumerWidget {
                             context: context,
                             initialValue: budgetController.text,
                             prefix: currencySymbol,
+                            currency: currencyCode,
                             header: header,
                           );
                           if (value != null) {
@@ -466,6 +467,7 @@ class CreateBudgetFromTemplateSheet extends HookConsumerWidget {
                           entry: pocket,
                           totalBudget: totalFromPockets,
                           currencySymbol: currencySymbol,
+                          currency: currencyCode,
                           onAmountChanged: (newAmount) {
                             pockets.value = updatePocketEntryById(
                               pockets.value,
@@ -774,6 +776,7 @@ class _PocketRow extends HookWidget {
     required this.entry,
     required this.totalBudget,
     required this.currencySymbol,
+    required this.currency,
     required this.onAmountChanged,
     required this.onEdit,
     required this.onRemove,
@@ -782,6 +785,7 @@ class _PocketRow extends HookWidget {
   final PocketEntry entry;
   final double totalBudget;
   final String currencySymbol;
+  final String currency;
   final ValueChanged<double> onAmountChanged;
   final VoidCallback onEdit;
   final VoidCallback onRemove;
@@ -906,6 +910,7 @@ class _PocketRow extends HookWidget {
                     context: context,
                     initialValue: controller.text,
                     prefix: currencySymbol,
+                    currency: currency,
                     header: header,
                   );
                   if (value != null) {

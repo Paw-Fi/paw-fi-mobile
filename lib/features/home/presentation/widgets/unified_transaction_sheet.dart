@@ -2739,6 +2739,7 @@ class _UnifiedTransactionSheetV2State
       context: context,
       initialValue: currentAmount == 0 ? '' : formatAmount(currentAmount),
       prefix: currencySymbol,
+      currency: currency,
       header: header,
     );
     if (value == null) return;

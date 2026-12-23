@@ -128,6 +128,77 @@ void main() {
     });
   }
 
+  for (final locale in const [Locale('vi'), Locale('en'), Locale('id')]) {
+    for (final (currency, typed, confirmed, cents) in [
+      ('VND', '50,000', '50000', 5000000),
+      ('VND', '1,250,000', '1250000', 125000000),
+      ('IDR', '50,000', '50000', 5000000),
+      ('EUR', '50,25', '50.25', 5025),
+    ]) {
+      testWidgets('$typed $currency is $confirmed in $locale', (tester) async {
+        String? value;
+        await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          supportedLocales: [locale],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: CalculatorKeypad(
+              currency: currency,
+              onConfirm: (result) => value = result,
+            ),
+          ),
+        ));
+        final decimalKey =
+            NumberFormat.decimalPattern(locale.toString()).symbols.DECIMAL_SEP;
+        for (final key in typed.split('')) {
+          await tester.tap(find.descendant(
+            of: find.byType(InkWell),
+            matching: find.text(key == ',' ? decimalKey : key),
+          ));
+          await tester.pump();
+        }
+        await tester.tap(find.byIcon(Icons.check));
+        expect(value, confirmed);
+        expect(tryParseMoneyToCents(value!), cents);
+      });
+    }
+  }
+
+  for (final (currency, keys, confirmed) in [
+    ('VND', '100000÷3', '33333'),
+    ('VND', '100000×1.1', '110000'),
+    ('VND', '2×50.000', '100000'),
+    ('VND', '2×3+50.000', '50006'),
+    // Two decimals at most: fifty never reads "50.000".
+    ('EUR', '50.000', '50.00'),
+    ('EUR', '100×1.125', '112.5'),
+  ]) {
+    testWidgets('$keys in $currency is $confirmed', (tester) async {
+      String? value;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: CalculatorKeypad(
+            currency: currency,
+            onConfirm: (result) => value = result,
+          ),
+        ),
+      ));
+      for (final key in keys.split('')) {
+        await tester.tap(switch (key) {
+          '×' => find.byIcon(Icons.close),
+          '+' => find.byIcon(Icons.add),
+          _ => find.descendant(
+              of: find.byType(InkWell),
+              matching: find.text(key),
+            ),
+        });
+        await tester.pump();
+      }
+      await tester.tap(find.byIcon(Icons.check));
+      expect(value, confirmed);
+    });
+  }
+
   for (final initial in ['100', '-100']) {
     testWidgets('confirming a trailing operator preserves $initial',
         (tester) async {

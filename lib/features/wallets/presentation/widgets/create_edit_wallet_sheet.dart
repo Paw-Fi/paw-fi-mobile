@@ -345,6 +345,7 @@ class _CreateEditWalletSheet extends HookConsumerWidget {
                       initialValue: openingController.text,
                       allowNegative: true,
                       prefix: currencySymbol,
+                      currency: selectedCurrency.value,
                       header: header,
                     );
                     if (value != null) {
@@ -423,6 +424,7 @@ class _CreateEditWalletSheet extends HookConsumerWidget {
                       context: context,
                       initialValue: goalController.text,
                       prefix: currencySymbol,
+                      currency: selectedCurrency.value,
                       header: header,
                     );
                     if (value != null) {

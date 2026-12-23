@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/features/utils/currency_codes.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 
 Future<String?> showCalculatorKeypadSheet({
@@ -12,6 +13,7 @@ Future<String?> showCalculatorKeypadSheet({
   Widget? prefixWidget,
   Widget? header,
   bool allowNegative = false,
+  String? currency,
 }) {
   return MonekoBottomSheet.show<String>(
     context: context,
@@ -23,6 +25,7 @@ Future<String?> showCalculatorKeypadSheet({
       prefixWidget: prefixWidget,
       header: header,
       allowNegative: allowNegative,
+      currency: currency,
       onConfirm: (value) {
         if (sheetContext.mounted) {
           Navigator.pop(sheetContext, value);
@@ -42,6 +45,7 @@ class CalculatorKeypad extends StatefulWidget {
     this.prefixWidget,
     this.header,
     this.allowNegative = false,
+    this.currency,
   });
 
   final String initialValue;
@@ -51,6 +55,11 @@ class CalculatorKeypad extends StatefulWidget {
   final Widget? prefixWidget;
   final Widget? header;
   final bool allowNegative;
+
+  /// What the amount is in. Without decimals, "50,000" is fifty thousand, never
+  /// fifty: the decimal key works only for a factor ("× 1.1"). Otherwise an
+  /// amount takes two decimals, so "50.000" never stands for fifty.
+  final String? currency;
 
   @override
   State<CalculatorKeypad> createState() => _CalculatorKeypadState();
@@ -63,6 +72,18 @@ class _CalculatorKeypadState extends State<CalculatorKeypad> {
   bool _shouldResetDisplay = false;
   late String _decimalSeparator;
   bool _isFirstInput = true;
+
+  bool get _isWholeNumber => isWholeNumberCurrency(widget.currency);
+
+  bool get _isFactor => _operation == '×' || _operation == '÷';
+
+  /// [_display] with [digit] added.
+  String _withDigit(String digit) {
+    final decimals = _display.split('.').skip(1).join().length;
+    if (widget.currency == null || decimals < 2) return _display + digit;
+    if (_isWholeNumber && _isFactor) return _display.replaceAll('.', '') + digit;
+    return _isFactor ? _display + digit : _display;
+  }
 
   @override
   void initState() {
@@ -104,7 +125,7 @@ class _CalculatorKeypadState extends State<CalculatorKeypad> {
           _shouldResetDisplay = false;
           _isFirstInput = false;
         } else {
-          _display = _display == '0' ? key : _display + key;
+          _display = _display == '0' ? key : _withDigit(key);
         }
       } else if (key == '.') {
         if (_shouldResetDisplay || _isFirstInput) {
@@ -225,8 +246,8 @@ class _CalculatorKeypadState extends State<CalculatorKeypad> {
   }
 
   String _formatDisplay(double value) {
-    if (value == value.toInt()) {
-      return value.toInt().toString();
+    if (_isWholeNumber || value == value.toInt()) {
+      return value.round().toString();
     }
     final fixed = value.toStringAsFixed(2);
     return fixed.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
@@ -398,6 +419,7 @@ class _CalculatorKeypadState extends State<CalculatorKeypad> {
       required double width}) {
     final scheme = Theme.of(context).colorScheme;
     final isSelected = _operation == value && !_shouldResetDisplay;
+    final isEnabled = value != '.' || !_isWholeNumber || _isFactor;
 
     Color bgColor;
     Color fgColor;
@@ -415,13 +437,15 @@ class _CalculatorKeypadState extends State<CalculatorKeypad> {
         fgColor = scheme.onPrimary;
       case _KeyVariant.standard:
         bgColor = scheme.muted.withValues(alpha: 0.3);
-        fgColor = scheme.foreground;
+        fgColor = isEnabled
+            ? scheme.foreground
+            : scheme.foreground.withValues(alpha: 0.25);
     }
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => _handleKeyPress(value),
+        onTap: isEnabled ? () => _handleKeyPress(value) : null,
         borderRadius: BorderRadius.circular(16),
         child: Ink(
           width: width,

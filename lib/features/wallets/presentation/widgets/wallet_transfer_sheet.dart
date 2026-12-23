@@ -489,6 +489,7 @@ class _WalletTransferSheet extends HookConsumerWidget {
             ? ''
             : (draft.sourceCents! / 100).toStringAsFixed(2),
         prefix: symbol,
+        currency: currencyCode,
         header: header,
       );
       if (result != null) {

@@ -1057,6 +1057,7 @@ class _ConfirmRecurringOccurrenceFormState
                         context: context,
                         initialValue: _amountController.text,
                         prefix: resolveCurrencySymbol(transaction.currency),
+                        currency: transaction.currency,
                       );
                       if (amount != null && mounted) {
                         setState(() {

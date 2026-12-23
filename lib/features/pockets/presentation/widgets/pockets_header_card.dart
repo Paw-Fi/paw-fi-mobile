@@ -745,6 +745,7 @@ class PocketsHeaderCard extends StatelessWidget {
       context: context,
       initialValue: currentAmount == 0 ? '' : formatAmount(currentAmount),
       prefix: symbol,
+      currency: currencyCode,
       header: header,
     );
     if (value == null) return;

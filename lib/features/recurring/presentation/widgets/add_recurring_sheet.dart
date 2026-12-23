@@ -2052,6 +2052,7 @@ class AddRecurringSheet extends HookConsumerWidget {
             ? ''
             : amountController.text.trim(),
         prefix: resolveCurrencySymbol(selectedCurrency.value),
+        currency: selectedCurrency.value,
         header: header,
       );
       if (value != null) {

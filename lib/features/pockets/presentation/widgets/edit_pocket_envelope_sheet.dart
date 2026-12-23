@@ -900,6 +900,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
         context: context,
         initialValue: amountController.text,
         prefix: resolveCurrencySymbol(currency),
+        currency: currency,
         header: header,
       );
       if (value != null) {
@@ -1690,6 +1691,7 @@ class _RolloverSettingsSection extends StatelessWidget {
                         controller: openingRolloverController,
                         hint: '${currencySymbol}0',
                         symbol: currencySymbol,
+                        currency: currency,
                         keyboardType: const TextInputType.numberWithOptions(
                           signed: true,
                           decimal: true,
@@ -1701,6 +1703,7 @@ class _RolloverSettingsSection extends StatelessWidget {
                         controller: rolloverCapController,
                         hint: l10n.pocketRolloverUnlimitedPlaceholder,
                         symbol: currencySymbol,
+                        currency: currency,
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),

@@ -216,6 +216,7 @@ class CreateBudgetPage extends HookConsumerWidget {
                           context: context,
                           initialValue: amountController.text,
                           prefix: symbol,
+                          currency: currency,
                           header: header,
                         );
                         if (value != null) {
