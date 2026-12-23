@@ -532,8 +532,9 @@ class RecurringOccurrenceOptimisticNotifier
       if (!entry.isCommitted || entry.recurringId != recurringId) continue;
       final server =
           serverByDate[formatDateOnlyYmd(entry.scheduledOccurrenceDate)];
+      // Without its payment a slot is unpaid, or skipped when it was before.
       final isReconciled = entry.occurrence == null
-          ? server == null || server.status == 'pending'
+          ? server == null || server.status == 'pending' || server.isSkipped
           : server?.status == entry.occurrence!.status;
       if (isReconciled) {
         next.remove(entry.key);

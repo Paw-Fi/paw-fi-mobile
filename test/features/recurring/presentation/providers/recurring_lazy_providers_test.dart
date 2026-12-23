@@ -364,6 +364,33 @@ void main() {
     expect(notifier.state.values.single.occurrence?.amountCents, 2500);
   });
 
+  test('undoing a payment ends with the state the slot had before it', () {
+    for (final (status, settles) in [
+      ('pending', true),
+      ('skipped', true),
+      ('confirmed', false),
+    ]) {
+      final notifier = RecurringOccurrenceOptimisticNotifier();
+      notifier.remove(
+        mutationId: 'undo',
+        recurringId: _seriesId,
+        scheduledOccurrenceDate: DateTime(2026, 7, 15),
+      );
+      final server = [_occurrence(status, 2500)];
+
+      notifier.reconcile(_seriesId, server);
+      expect(notifier.state, isNotEmpty, reason: '$status, not sent yet');
+
+      notifier.commitMutation('undo');
+      notifier.reconcile(_seriesId, server);
+      expect(notifier.state.isEmpty, settles, reason: status);
+      expect(
+        notifier.apply(_seriesId, server).map((item) => item.status),
+        settles ? [status] : isEmpty,
+      );
+    }
+  });
+
   test('complete cached summaries drive a revision-safe optimistic badge',
       () async {
     remote.responses['recurring-read:listSeries'] = _seriesEnvelope('Cached');

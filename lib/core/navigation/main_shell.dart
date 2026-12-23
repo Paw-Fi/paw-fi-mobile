@@ -378,6 +378,10 @@ Future<void> _refreshDeferredMainShellData(
   } catch (_) {}
 }
 
+@visibleForTesting
+Future<void> pullMobileDeltaForTesting(WidgetRef ref, String userId) =>
+    _pullMobileDelta(ref, userId, _MainShellAsyncGuard());
+
 Future<void> _pullMobileDelta(
   WidgetRef ref,
   String userId,
@@ -411,6 +415,8 @@ Future<void> _pullMobileDelta(
     if (result.changedLocally) {
       ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+      // The recurring list, badge and history read only this one.
+      ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
     }
   } catch (_) {}
 }
