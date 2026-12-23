@@ -282,6 +282,44 @@ void main() {
     expect(listed('all'), hasLength(rows.length));
   });
 
+  test('an amount typed with a decimal comma is asked for with a point', () {
+    String? asked(String typed) =>
+        buildQuery().copyWith(searchQuery: typed).normalizedSearchQuery;
+    expect(asked(' 12,50 '), '12.50');
+    expect(asked('12.50'), '12.50');
+    expect(asked('Starbucks'), 'Starbucks');
+    expect(asked(' '), isNull);
+  });
+
+  test('a row saved during a search is listed by merchant and amount', () {
+    final row = ExpenseEntry(
+      id: 'coffee',
+      userId: 'user-1',
+      date: DateTime(2026, 7, 28),
+      createdAt: DateTime.utc(2026, 7, 28, 12),
+      amountCents: 1250,
+      currency: 'USD',
+      category: 'food',
+      rawText: 'coffee',
+      merchant: 'Starbucks',
+      type: 'expense',
+    );
+    bool listed(String search) {
+      final notifier = TransactionsFeedNotifier(
+        service: _FakeTransactionsFeedService(const []),
+        query: buildQuery().copyWith(searchQuery: search),
+      );
+      addTearDown(notifier.dispose);
+      notifier.applyOptimisticEntries([row]);
+      return notifier.state.items.isNotEmpty;
+    }
+
+    for (final search in ['starbucks', '12.50', '12,50', '12.5', '']) {
+      expect(listed(search), isTrue, reason: search);
+    }
+    expect(listed('12.51'), isFalse);
+  });
+
   test('loadMore appends next page and preserves summary', () async {
     final service = _FakeTransactionsFeedService([
       TransactionsFeedPageResult(

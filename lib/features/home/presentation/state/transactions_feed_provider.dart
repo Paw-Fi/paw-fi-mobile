@@ -13,6 +13,7 @@ import 'package:moneko/features/home/presentation/constants/category_constants.d
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/utils/chart_interval_utils.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_grouping.dart';
+import 'package:moneko/features/home/presentation/utils/transaction_search.dart';
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -118,7 +119,7 @@ class TransactionsFeedQuery {
   }
 
   String? get normalizedSearchQuery {
-    final query = searchQuery.trim();
+    final query = transactionSearchText(searchQuery);
     return query.isEmpty ? null : query;
   }
 
@@ -1664,17 +1665,8 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
     };
     if (!matchesType) return false;
 
-    final search = _query.normalizedSearchQuery?.toLowerCase();
-    if (search != null) {
-      final rawText = (entry.rawText ?? '').toLowerCase();
-      final merchant = (entry.merchant ?? '').toLowerCase();
-      final amount = entry.amount.toString();
-      if (!category.contains(search) &&
-          !rawText.contains(search) &&
-          !merchant.contains(search) &&
-          !amount.contains(search)) {
-        return false;
-      }
+    if (!matchesTransactionSearch(entry, _query.searchQuery)) {
+      return false;
     }
 
     final entryDate =

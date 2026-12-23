@@ -2,6 +2,7 @@ import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/date_range_utils.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_grouping.dart';
+import 'package:moneko/features/home/presentation/utils/transaction_search.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 
@@ -270,11 +271,16 @@ TransactionsPageDerivedData deriveTransactionsPageData(
 
   var expenses = input.baseExpenses.toList();
 
-  if (input.projectedRecurringExpenses.isNotEmpty) {
+  // The loaded rows are what the search found; only the forecasts, which are
+  // made here, still have to be searched.
+  final projectedExpenses = input.projectedRecurringExpenses
+      .where((expense) => matchesTransactionSearch(expense, input.searchQuery))
+      .toList(growable: false);
+  if (projectedExpenses.isNotEmpty) {
     expenses = [
       ...expenses,
       ...dedupeProjectedRecurringExpenseEntries(
-        projectedExpenses: input.projectedRecurringExpenses,
+        projectedExpenses: projectedExpenses,
         actualExpenses: expenses,
       ),
     ];
@@ -307,18 +313,6 @@ TransactionsPageDerivedData deriveTransactionsPageData(
   if (selectedCurrencies != null) {
     expenses = expenses.where((expense) {
       return selectedCurrencies.contains(expense.currency?.toUpperCase());
-    }).toList();
-  }
-
-  final normalizedSearchQuery = input.searchQuery.trim().toLowerCase();
-  if (normalizedSearchQuery.isNotEmpty) {
-    expenses = expenses.where((expense) {
-      final category = (expense.category ?? 'uncategorized').toLowerCase();
-      final amount = expense.amount.toString();
-      final rawText = (expense.rawText ?? '').toLowerCase();
-      return category.contains(normalizedSearchQuery) ||
-          amount.contains(normalizedSearchQuery) ||
-          rawText.contains(normalizedSearchQuery);
     }).toList();
   }
 

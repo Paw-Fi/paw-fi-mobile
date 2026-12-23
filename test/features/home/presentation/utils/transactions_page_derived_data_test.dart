@@ -14,6 +14,7 @@ ExpenseEntry _entry({
   String? currency,
   String? category,
   String? rawText,
+  String? merchant,
   String? type,
   int? analyticsSpendingMultiplier,
   bool isRecurring = false,
@@ -26,6 +27,7 @@ ExpenseEntry _entry({
     currency: currency,
     category: category,
     rawText: rawText,
+    merchant: merchant,
     type: type,
     analyticsSpendingMultiplier: analyticsSpendingMultiplier,
     isRecurring: isRecurring,
@@ -154,6 +156,56 @@ void main() {
       );
       expect(result.categories, ['all', 'food', 'rent', 'salary']);
       expect(result.monthGroups, hasLength(1));
+    });
+
+    test('keeps every row the search found, and searches the forecasts', () {
+      TransactionsPageDerivedData search(String query) =>
+          deriveTransactionsPageData(
+            TransactionsPageFilterInput(
+              // What the server found for "Starbucks": its merchant matches.
+              baseExpenses: [
+                _entry(
+                  id: 'found',
+                  date: DateTime(2026, 4, 10),
+                  amountCents: 1250,
+                  currency: 'EUR',
+                  category: 'Food',
+                  rawText: 'coffee',
+                  merchant: 'Starbucks',
+                ),
+              ],
+              projectedRecurringExpenses: [
+                _entry(
+                  id: 'forecast',
+                  date: DateTime(2026, 4, 20),
+                  amountCents: 990,
+                  currency: 'EUR',
+                  category: 'Subscriptions',
+                  rawText: 'music',
+                  merchant: 'Spotify',
+                ),
+              ],
+              searchQuery: query,
+              selectedCategory: 'all',
+              selectedType: 'all',
+              selectedCurrency: 'EUR',
+              selectedDateFilter: DateRangeFilter.allTime,
+              customStart: null,
+              customEnd: null,
+              now: DateTime(2026, 4, 30),
+              pinnedHouseholdId: null,
+              activeAccountType: ActiveWalletType.personal,
+              activeAccountHouseholdId: null,
+              selectedHouseholdId: null,
+            ),
+          );
+      List<String> ids(String query) =>
+          [for (final row in search(query).filteredExpenses) row.id];
+
+      expect(ids('Starbucks'), ['found']);
+      expect(ids('12,50'), ['found']);
+      expect(ids('spotify'), ['forecast', 'found']);
+      expect(ids('9,90'), ['forecast', 'found']);
     });
 
     test('applies search, type, and custom date range together', () {
