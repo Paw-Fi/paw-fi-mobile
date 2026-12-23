@@ -45,7 +45,7 @@ void main() {
         startDate: DateTime(2026, 5),
         endDate: DateTime(2026, 5, 31));
     final request =
-        SpendingDailyOverviewQuery(query: query, now: DateTime(2026, 5, 7));
+        SpendingDailyOverviewQuery(query: query, now: DateTime(2026, 5, 10));
     final container = ProviderContainer(overrides: [
       dashboardCalendarTransactionsProvider
           .overrideWith((ref, q) async => [legacy]),
@@ -60,7 +60,7 @@ void main() {
     await container.pump();
     final result =
         container.read(spendingDailyOverviewProvider(request)).requireValue;
-    expect(result.dailyAverage, 120);
+    expect(result.dailyAverage, 84);
     expect(result.transactions.single.amountCents, 84000);
     expect(result.transactions.single.parentRecurringId, 'series');
     expect(result.transactions.single.date, legacy.date);
@@ -172,9 +172,7 @@ void main() {
             now: DateTime(2026, 5, 10)),
         42);
   });
-  test(
-      'reporting dates keep a late-paid recurring actual in its scheduled period',
-      () {
+  test('a late-paid recurring actual counts in the period it was paid', () {
     final actual = _expense(42000, DateTime(2026, 6, 2)).copyWith(
         parentRecurringId: 'series',
         scheduledOccurrenceDate: DateTime(2026, 5, 10));
@@ -182,7 +180,13 @@ void main() {
         calculateDailySpendingAverage([actual],
             start: DateTime(2026, 5),
             end: DateTime(2026, 5, 31),
-            now: DateTime(2026, 5, 10)),
+            now: DateTime(2026, 6, 10)),
+        0);
+    expect(
+        calculateDailySpendingAverage([actual],
+            start: DateTime(2026, 6),
+            end: DateTime(2026, 6, 30),
+            now: DateTime(2026, 6, 10)),
         42);
   });
   test(

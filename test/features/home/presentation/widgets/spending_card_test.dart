@@ -69,7 +69,7 @@ Widget _card(List<ExpenseEntry> entries,
 
 void main() {
   testWidgets(
-      'same-ID occurrence hydration invalidates the cached chart reporting date',
+      'a payment keeps its paid day in the chart once its due date is known',
       (tester) async {
     final legacy = _entry('one');
     await tester
@@ -99,8 +99,7 @@ void main() {
             .spots
             .map((spot) => spot.y)
             .toList(),
-        isNot(equals(before)),
-        reason: 'date-only recurrence enrichment must replace the old curve');
+        before);
   });
   testWidgets(
       'daily average and comparison replace the activity count and total',

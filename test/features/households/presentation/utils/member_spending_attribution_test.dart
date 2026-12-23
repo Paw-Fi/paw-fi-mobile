@@ -164,8 +164,9 @@ void main() {
     expect(totals.totalForUser('member-user'), 12000);
   });
 
-  test('uses the scheduled date for a confirmed recurring occurrence', () {
-    final totals = computeSplitAwareMemberSpendingTotals(
+  test('counts a confirmed recurring payment in the month it was paid', () {
+    HouseholdMemberSpendingTotals totalsFor(DateTime from, DateTime to) =>
+        computeSplitAwareMemberSpendingTotals(
       transactions: [
         _expense(
           id: 'late-recurring-actual',
@@ -178,8 +179,8 @@ void main() {
           splitGroupId: 'split-1',
         ),
       ],
-      from: DateTime(2026, 8, 1),
-      to: DateTime(2026, 8, 31),
+      from: from,
+      to: to,
       splits: [
         _splitGroup(
           id: 'split-1',
@@ -193,7 +194,11 @@ void main() {
       selectedCurrency: 'USD',
     );
 
-    expect(totals.totalForUser('payer-user'), 47500);
-    expect(totals.totalForUser('member-user'), 47500);
+    final due = totalsFor(DateTime(2026, 8), DateTime(2026, 8, 31));
+    final paid = totalsFor(DateTime(2026, 9), DateTime(2026, 9, 30));
+    expect(due.totalForUser('payer-user'), 0);
+    expect(due.totalForUser('member-user'), 0);
+    expect(paid.totalForUser('payer-user'), 47500);
+    expect(paid.totalForUser('member-user'), 47500);
   });
 }

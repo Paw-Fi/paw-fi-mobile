@@ -32,7 +32,7 @@ double calculateDailySpendingAverage(
           .inDays +
       1;
   final included = entries.where((entry) {
-    final date = _day(recurringOccurrenceReportingDate(entry));
+    final date = _day(entry.date);
     return !entry.isRecurring &&
         !entry.id.startsWith('transfer:') &&
         !date.isBefore(first) &&

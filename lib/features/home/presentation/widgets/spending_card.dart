@@ -18,7 +18,6 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/features/home/presentation/state/spending_daily_overview_provider.dart';
-import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/home/presentation/widgets/multi_currency_total_breakdown_sheet.dart';
 
 class SpendingCard extends StatefulWidget {
@@ -576,7 +575,7 @@ class _SpendingCardState extends State<SpendingCard> {
     for (final expense in widget.expenses) {
       if (expense.effectiveSpendingMultiplier == 0) continue;
 
-      final date = recurringOccurrenceReportingDate(expense);
+      final date = expense.date;
       if (date.isBefore(from) || date.isAfter(to)) continue;
 
       final currency = (expense.currency ?? widget.selectedCurrency ?? 'USD')
@@ -668,9 +667,8 @@ class _SpendingCardState extends State<SpendingCard> {
     final filteredExpenses = <ExpenseEntry>[];
     double directTotal = 0;
     for (final expense in sourceExpenses) {
-      final reportingDate = recurringOccurrenceReportingDate(expense);
-      final date =
-          DateTime(reportingDate.year, reportingDate.month, reportingDate.day);
+      final date = DateTime(
+          expense.date.year, expense.date.month, expense.date.day);
       final dateOk = !date.isBefore(from) && !date.isAfter(to);
       final rawCode = (expense.currency ?? '').trim().toUpperCase();
       final currencyOk = shouldConvertCurrencies ||

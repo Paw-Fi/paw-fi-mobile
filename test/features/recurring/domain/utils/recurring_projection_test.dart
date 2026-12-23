@@ -881,7 +881,7 @@ void main() {
   });
 
   test(
-    'keeps a confirmed occurrence in its scheduled period when paid later',
+    'counts a confirmed occurrence in the period it was paid',
     () {
       final recurring = RecurringTransaction(
         id: 'rent-series',
@@ -914,17 +914,20 @@ void main() {
         type: 'expense',
       );
 
-      final merged = mergeActualExpensesWithProjectedRecurring(
-        actualExpenses: [movedActual],
-        recurringTransactions: [recurring],
-        rangeStart: DateTime(2026, 8, 1),
-        rangeEnd: DateTime(2026, 8, 31),
-        selectedCurrency: 'USD',
-      );
+      List<ExpenseEntry> merge(DateTime from, DateTime to) =>
+          mergeActualExpensesWithProjectedRecurring(
+            actualExpenses: [movedActual],
+            recurringTransactions: [recurring],
+            rangeStart: from,
+            rangeEnd: to,
+            selectedCurrency: 'USD',
+          );
 
-      expect(merged, hasLength(1));
-      expect(merged.single.id, 'actual-rent-paid-late');
-      expect(merged.single.amountCents, 95000);
+      // The due month shows neither the payment nor its open slot.
+      expect(merge(DateTime(2026, 8), DateTime(2026, 8, 31)), isEmpty);
+      final paid = merge(DateTime(2026, 9), DateTime(2026, 9, 30));
+      expect(paid.single.id, 'actual-rent-paid-late');
+      expect(paid.single.amountCents, 95000);
     },
   );
 
