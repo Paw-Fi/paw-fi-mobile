@@ -76,6 +76,34 @@ void main() {
     expect(amounts(table), [123, 123400, 123400]);
   });
 
+  test('every item the analysis returned is shown', () {
+    final table = analyzedItemsToImportTable([
+      for (final (description, date) in [
+        ('TOTALENERGIES PARIS', '2026-12-16'),
+        ('Total Energies', null),
+        ('Synthetic shop', '2026-12-16'),
+      ])
+        {
+          'date': date,
+          'amount': 45,
+          'currency': 'EUR',
+          'category': 'other',
+          'description': description,
+          'type': 'expense',
+        },
+    ]);
+    final rows = parseImportTableRows(
+      table,
+      autoMapFields(table.headers),
+      defaultCurrency: 'EUR',
+    );
+    expect(rows.map((row) => row.description), [
+      'TOTALENERGIES PARIS',
+      'Total Energies',
+      'Synthetic shop',
+    ]);
+  });
+
   test('a lone point is not read until a currency decides what it is', () {
     const table = ImportTable(
       headers: ['Date', 'Description', 'Amount'],

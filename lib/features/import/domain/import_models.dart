@@ -186,6 +186,9 @@ class ImportTable {
   /// "1.234" as text is 1,234.00, the number 1.234 is not.
   final List<List<num?>>? numericCells;
 
+  /// The rows are the server's analysed items: each one is shown.
+  final bool isAnalyzed;
+
   const ImportTable({
     required this.headers,
     required this.rows,
@@ -193,6 +196,7 @@ class ImportTable {
     this.formatHint = CsvFormatHint.unknown,
     this.merchantAutoResolutionBlockedRowIndices = const {},
     this.numericCells,
+    this.isAnalyzed = false,
   });
 }
 

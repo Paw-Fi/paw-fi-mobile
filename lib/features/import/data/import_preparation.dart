@@ -177,9 +177,8 @@ int importBatchEnd(
 }
 
 ImportTable analyzedItemsToImportTable(List<dynamic> items) {
-  final filtered = _filterAnalyzedItems(items);
   final blockedRowIndices = <int>{};
-  final normalized = filtered.asMap().entries.map((entry) {
+  final normalized = items.asMap().entries.map((entry) {
     final rawItem = entry.value;
     final item = rawItem is Map
         ? Map<String, dynamic>.from(rawItem)
@@ -218,8 +217,9 @@ ImportTable analyzedItemsToImportTable(List<dynamic> items) {
       'type',
     ],
     rows: normalized,
+    isAnalyzed: true,
     numericCells: [
-      for (final item in filtered)
+      for (final item in items)
         [
           null,
           if (item is Map && item['amount'] is num) item['amount'] as num,
@@ -228,42 +228,6 @@ ImportTable analyzedItemsToImportTable(List<dynamic> items) {
     merchantAutoResolutionBlockedRowIndices:
         Set<int>.unmodifiable(blockedRowIndices),
   );
-}
-
-List<dynamic> _filterAnalyzedItems(List<dynamic> items) {
-  if (items.length <= 1) return items;
-
-  bool isTotalLike(dynamic it) {
-    final desc = (it is Map && it['description'] is String)
-        ? (it['description'] as String)
-        : '';
-    return RegExp(
-      r'(sub\s*total|subtotal|grand\s*total|total)',
-      caseSensitive: false,
-    ).hasMatch(desc);
-  }
-
-  final withoutTotals = items.where((it) => !isTotalLike(it)).toList();
-  final base = withoutTotals.isNotEmpty ? withoutTotals : items;
-
-  double amt(dynamic it) {
-    if (it is Map && it['amount'] != null) {
-      final a = it['amount'];
-      if (a is num) return a.toDouble();
-      return double.tryParse(a.toString()) ?? 0.0;
-    }
-    return 0.0;
-  }
-
-  final filtered = base.where((it) {
-    // Only apply sum-of-others removal to total-like rows.
-    if (!isTotalLike(it)) return true;
-    final others = base.where((x) => !identical(x, it)).toList();
-    final sumOthers = others.fold<double>(0.0, (s, x) => s + amt(x));
-    return (amt(it) - sumOthers).abs() > 1e-6;
-  }).toList(growable: false);
-
-  return filtered.isNotEmpty ? filtered : base;
 }
 
 /// The user's currency choice for this import: the chosen wallet's currency,
@@ -315,7 +279,7 @@ List<ImportParsedRow> parseImportTableRows(
       ),
       defaultCurrency,
     );
-    if (_isSummaryFooterRow(parsed)) {
+    if (!table.isAnalyzed && _isSummaryFooterRow(parsed)) {
       continue;
     }
     rows.add(parsed);

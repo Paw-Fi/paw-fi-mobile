@@ -234,11 +234,15 @@ void main() {
           'currency',
           'type'
         ]);
-        expect(notifier.state.parsedRows, hasLength(2));
+        expect(notifier.state.parsedRows, hasLength(3));
         expect(notifier.state.parsedRows.first.merchantAutoResolutionBlocked,
+            isTrue);
+        expect(notifier.state.parsedRows[1].merchantAutoResolutionBlocked,
             marker == true);
         expect(notifier.state.parsedRows.last.merchantAutoResolutionBlocked,
             isFalse);
+        // The user removes the undated total the analysis returned.
+        notifier.deleteParsedRow(0);
         notifier.updateMapping(ImportField.category, 2);
         final row = notifier.state.parsedRows.first;
         notifier.updateParsedRow(row.copyWith(description: '記録の編集'));
