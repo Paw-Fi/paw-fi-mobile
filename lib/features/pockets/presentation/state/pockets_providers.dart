@@ -8701,13 +8701,16 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             '${scopeType.name}:${householdId ?? 'personal'}:$periodMonth:$currency',
         build: (existingMutations) {
           // Checked in the same transaction as the write: a copy, template or
-          // online-only step never replaces a change that has not synced, and
-          // no change but its own review replaces a copy made across
-          // currencies.
+          // online-only step never replaces a change that has not synced, no
+          // change but its own review replaces a copy made across currencies,
+          // and a carry-over edit, which holds no plan of its own, never
+          // replaces a plan held for review.
           for (final row in existingMutations) {
             if (row.clientMutationId == mutation.clientMutationId &&
                 isWaitingOutboxStatus(row.status) &&
                 (onlyIfNoWaitingChange ||
+                    (carryPocketId != null &&
+                        row.status == localMutationStatusNeedsReview) ||
                     (!(resolvesReview &&
                             row.status == localMutationStatusNeedsReview) &&
                         isPocketsCopyAcrossCurrencies(row.payloadJson)))) {

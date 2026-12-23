@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
+import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/presentation/widgets/edit_pocket_carry_sheet.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
@@ -60,6 +61,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(writes, [-1231]);
   });
+
+  for (final (name, failure, inlineError) in [
+    (
+      'a refusal reported by the app is not repeated as a failed save',
+      const PocketsEarlierChangeWaiting(needsReview: true),
+      findsNothing,
+    ),
+    ('any other failed save says so', StateError('failed'), findsOneWidget),
+  ]) {
+    testWidgets(name, (tester) async {
+      await _open(tester, [], failure: failure);
+      final input = find.byKey(const ValueKey('carry-target-input'));
+      await tester.ensureVisible(input);
+      await tester.enterText(input, '100');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Save'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      // The sheet stays open with the entered amount.
+      expect(find.text('100'), findsOneWidget);
+      expect(
+        find.text(
+          lookupAppLocalizations(const Locale('en')).pocketCarrySaveFailed,
+        ),
+        inlineError,
+      );
+    });
+  }
 }
 
 Future<void> _open(
@@ -67,6 +96,7 @@ Future<void> _open(
   List<int?> writes, {
   int? initial,
   Locale locale = const Locale('en'),
+  Object? failure,
 }) async {
   final start = DateTime(2026, 12, 15);
   final pocket = PocketEnvelope(
@@ -94,7 +124,10 @@ Future<void> _open(
               pocket: pocket,
               periodStart: start,
               periodEnd: DateTime(2027, 1, 14),
-              onSave: (cents) async => writes.add(cents),
+              onSave: (cents) async {
+                if (failure != null) throw failure;
+                writes.add(cents);
+              },
             ),
             child: const Text('Open carry editor'),
           ),

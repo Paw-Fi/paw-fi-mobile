@@ -5,6 +5,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
+import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
@@ -80,6 +81,8 @@ class EditPocketCarrySheet extends HookWidget {
         if (context.mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
           Navigator.of(context).pop();
         }
+      } on PocketsEarlierChangeWaiting {
+        // Already reported app-wide, with what to do about it.
       } catch (_) {
         if (context.mounted) saveFailed.value = true;
       } finally {
