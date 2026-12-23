@@ -32,6 +32,7 @@ import 'package:moneko/features/import/data/import_local_parser.dart';
 import 'package:moneko/features/import/data/import_mapping.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
+import 'package:moneko/features/import/presentation/import_l10n.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -257,6 +258,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   }
 
   String _toImportErrorMessage(Object error) {
+    // The excel package refuses the file, as it does every old .xls.
+    if (error is UnsupportedError) return _l10n.importUnreadableExcelMessage;
     if (error is _ImportBackendException) {
       final code = error.code?.toUpperCase();
       if (code == 'UNAUTHORIZED' ||

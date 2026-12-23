@@ -260,6 +260,71 @@ void main() {
     }
   });
 
+  test('a formula is read by its stored result, like any other cell', () {
+    // The first amount (5, a "$" format) as a formula.
+    (String?, int?, String?, bool) readFormula(
+      String formula, {
+      String? result = '5',
+      String type = '',
+      String currency = 'EUR',
+    }) {
+      final archive = ZipDecoder().decodeBytes(
+        File(
+          'test/features/import/data/currency_cell_formats.xlsx',
+        ).readAsBytesSync(),
+      );
+      final file = archive.findFile('xl/worksheets/sheet1.xml')!;
+      const cell = '<c r="C2" s="1"><v>5</v></c>';
+      final sheet = utf8.decode(file.content as List<int>);
+      expect(sheet, contains(cell));
+      final bytes = utf8.encode(
+        sheet.replaceFirst(
+          cell,
+          '<c r="C2" s="1"$type><f>$formula</f>'
+          '${result == null ? '' : '<v>$result</v>'}</c>',
+        ),
+      );
+      archive.addFile(ArchiveFile(file.name, bytes.length, bytes));
+      final table = parseImportExcelTable(
+        Uint8List.fromList(ZipEncoder().encode(archive)!),
+      );
+      final row = parseImportTableRows(
+        table,
+        autoMapFields(table.headers),
+        defaultCurrency: currency,
+      ).first;
+      return (row.currency, row.amountCents, row.type, row.isValid);
+    }
+
+    const review = (r'$', 500, 'income', false);
+    expect(readFormula('5'), review);
+    expect(readFormula('(5)'), review);
+    expect(readFormula('SUM(C3:C4)'), review);
+    expect(readFormula('5', currency: 'USD'), ('USD', 500, 'income', true));
+    expect(readFormula('0.234+1', result: '1.234'), (
+      r'$',
+      123,
+      'income',
+      false,
+    ));
+    expect(readFormula('-5', result: '-5'), (r'$', 500, 'expense', false));
+    // A program that stores no result: a plain number is its own.
+    expect(readFormula('1.5', result: null), (r'$', 150, 'income', false));
+    for (final formula in ['SUM(C3:C4)', '(5)', '5+7']) {
+      final (_, amount, _, isValid) = readFormula(formula, result: null);
+      expect((amount, isValid), (null, false), reason: formula);
+    }
+    // A faulty program can store a text as a number.
+    expect(readFormula('B3', result: 'abc').$2, isNull);
+    // The text a formula gives stays text.
+    expect(readFormula('T(C3)', result: '7,50', type: ' t="str"'), (
+      'EUR',
+      750,
+      'income',
+      true,
+    ));
+  });
+
   test('date cells are read as before', () {
     final excel = Excel.createExcel();
     final sheet = excel['Sheet1'];

@@ -501,6 +501,42 @@ void main() {
     expect(parsed.description, isNull);
   });
 
+  test('a word of any script is kept; only text with a digit can be an id',
+      () {
+    const mapping = ImportMapping(
+      fieldToColumnIndex: {
+        ImportField.date: 0,
+        ImportField.amount: 1,
+        ImportField.description: 2,
+        ImportField.merchant: 3,
+        ImportField.reference: 4,
+      },
+    );
+    for (final text in [
+      'Supermarket',
+      'Lebensmittelgeschäft',
+      'Drogerie-Markt',
+      'продуктовый',
+      'スーパーマーケット',
+      'ร้านสะดวกซื้อ',
+      'Покупка 1234567',
+      '購入 1234567',
+    ]) {
+      ImportParsedRow read(List<String> cells) =>
+          parseRow(['2026-02-01', '12.50', ...cells], mapping);
+      expect(read([text, '', '']).description, text);
+      expect(read(['', text, '']).merchant, text);
+      expect(read(['', '', text]).description, text);
+    }
+    for (final id in ['TXN1234567890', 'a1b2c3d4e5f6', '№ 1234567', '1234567']) {
+      expect(
+        parseRow(['2026-02-01', '12.50', '', '', id], mapping).description,
+        isNull,
+        reason: id,
+      );
+    }
+  });
+
   test('parseRow uses meaningful reference text as description fallback', () {
     const mapping = ImportMapping(
       fieldToColumnIndex: {

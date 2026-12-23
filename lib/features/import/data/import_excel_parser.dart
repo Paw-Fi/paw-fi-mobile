@@ -14,7 +14,7 @@ typedef ImportNumberCell = ({num value, String format});
 /// Parses all sheets from an Excel file and returns one [ImportSheetResult]
 /// per sheet that contains at least one non-empty row.
 List<ImportSheetResult> parseImportExcelSheets(Uint8List bytes) {
-  final excel = Excel.decodeBytes(_withReadableFormats(bytes));
+  final excel = Excel.decodeBytes(_withReadableCells(bytes));
   final results = <ImportSheetResult>[];
 
   for (final name in excel.tables.keys) {
@@ -62,24 +62,67 @@ const _builtInFormats = {
 /// The first number a file may give a format of its own.
 const _firstCustomFormatId = 164;
 
-/// [bytes] with cell formats the excel package reads as they are meant. It
-/// takes a built-in currency format for a plain number, refuses a file that
-/// defines one, and takes a letter in brackets ([$Rs-420], [Red]) for a date.
-Uint8List _withReadableFormats(Uint8List bytes) {
+/// [bytes] with cells the excel package reads as they are meant.
+Uint8List _withReadableCells(Uint8List bytes) {
   final Archive archive;
   try {
     archive = ZipDecoder().decodeBytes(bytes);
   } catch (_) {
     return bytes; // Not a workbook: the package says so.
   }
-  final file = archive.files
-      .where(
-        (file) =>
-            file.name.startsWith('xl/') && file.name.endsWith('styles.xml'),
-      )
-      .firstOrNull;
-  if (file == null) return bytes;
-  final document = XmlDocument.parse(utf8.decode(file.content as List<int>));
+  var isChanged = false;
+  for (final file in archive.files.toList(growable: false)) {
+    if (!file.name.startsWith('xl/') || !file.name.endsWith('.xml')) continue;
+    final String? content;
+    if (file.name.endsWith('styles.xml')) {
+      content = _withReadableFormats(_textOf(file));
+    } else if (file.name.startsWith('xl/worksheets/')) {
+      content = _withFormulaResults(_textOf(file));
+    } else {
+      continue;
+    }
+    if (content == null) continue;
+    final encoded = utf8.encode(content);
+    archive.addFile(ArchiveFile(file.name, encoded.length, encoded));
+    isChanged = true;
+  }
+  return isChanged ? Uint8List.fromList(ZipEncoder().encode(archive)!) : bytes;
+}
+
+String _textOf(ArchiveFile file) => utf8.decode(file.content as List<int>);
+
+/// The [sheet] with each number a formula gives as if it were typed in the
+/// cell, or null without formulas. The excel package reads the formula instead
+/// of the result Excel stored with it, and drops the cell's format.
+String? _withFormulaResults(String sheet) {
+  if (!sheet.contains('<f')) return null;
+  final document = XmlDocument.parse(sheet);
+  for (final cell in document.findAllElements('c')) {
+    final formula = cell.getElement('f');
+    if (formula == null || (cell.getAttribute('t') ?? 'n') != 'n') continue;
+    bool isNumber(String text) => num.tryParse(text)?.isFinite ?? false;
+    if (!isNumber(cell.getElement('v')?.innerText ?? '')) {
+      // Stored without its result: only a plain number needs no calculation.
+      // Another formula is no amount, even if it looks like one: "(5)".
+      if (!isNumber(formula.innerText)) {
+        formula.innerText = '=${formula.innerText}';
+        continue;
+      }
+      cell.getElement('v')?.remove();
+      cell.children.add(
+        XmlElement(XmlName('v'), [], [XmlText(formula.innerText)]),
+      );
+    }
+    formula.remove();
+  }
+  return document.toXmlString();
+}
+
+/// The [styles] with number formats the excel package reads as they are meant.
+/// It takes a built-in currency format for a plain number, refuses a file that
+/// defines one, and takes a letter in brackets ([$Rs-420], [Red]) for a date.
+String _withReadableFormats(String styles) {
+  final document = XmlDocument.parse(styles);
   final definitions = document.findAllElements('numFmts').firstOrNull;
   final formats = {..._builtInFormats};
   for (final format in definitions?.findElements('numFmt') ??
@@ -112,9 +155,7 @@ Uint8List _withReadableFormats(Uint8List bytes) {
       }
     }
   }
-  final content = utf8.encode(document.toXmlString());
-  archive.addFile(ArchiveFile(file.name, content.length, content));
-  return Uint8List.fromList(ZipEncoder().encode(archive)!);
+  return document.toXmlString();
 }
 
 /// [format] of a number as only its text, in quotes; of a date in the small

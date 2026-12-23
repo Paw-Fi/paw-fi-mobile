@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/import/data/import_mapping.dart';
+import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 
@@ -36,6 +37,31 @@ void main() {
           'amountCents': hasAmount ? row.amountCents : null,
           'type': row.type,
           'currencyReview': row.errors.contains('invalid_currency'),
+        }, entry['expect']);
+      });
+    }
+  });
+
+  // Description, merchant and reference columns.
+  group('shared import text fixture', () {
+    for (final entry
+        in (fixture['texts'] as List).cast<Map<String, dynamic>>()) {
+      test(entry['note'] as String, () {
+        final row = parseRow(
+          ['2026-12-16', '-12.00', ...(entry['row'] as List).cast<String>()],
+          const ImportMapping(
+            fieldToColumnIndex: {
+              ImportField.date: 0,
+              ImportField.amount: 1,
+              ImportField.description: 2,
+              ImportField.merchant: 3,
+              ImportField.reference: 4,
+            },
+          ),
+        );
+        expect({
+          'description': row.description ?? '',
+          'merchant': row.merchant ?? '',
         }, entry['expect']);
       });
     }

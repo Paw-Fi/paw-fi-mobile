@@ -780,5 +780,22 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "importUnreadableExcelMessage": {
+    "en": "This Excel file can't be opened here. Save it as .xlsx or CSV and try again, or choose Import in background.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }

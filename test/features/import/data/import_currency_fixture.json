@@ -2194,5 +2194,57 @@
       "rows": [["x", "y"]],
       "mapping": {}
     }
+  ],
+  "texts": [
+    {
+      "note": "a description keeps a name with a digit",
+      "row": ["Supermarkt24", "", ""],
+      "expect": { "description": "Supermarkt24", "merchant": "" }
+    },
+    {
+      "note": "a description keeps what looks like a reference",
+      "row": ["TXN1234567890", "", "Lunch"],
+      "expect": { "description": "TXN1234567890", "merchant": "" }
+    },
+    {
+      "note": "a description of digits is kept",
+      "row": ["№ 1234567", "", ""],
+      "expect": { "description": "№ 1234567", "merchant": "" }
+    },
+    {
+      "note": "a description is one line",
+      "row": [" {Кафе}\n24\t7  ул. ", "", ""],
+      "expect": { "description": "{Кафе} 24 7 ул.", "merchant": "" }
+    },
+    {
+      "note": "a merchant keeps a name with a digit",
+      "row": ["", "Drogeriemarkt24", ""],
+      "expect": { "description": "", "merchant": "Drogeriemarkt24" }
+    },
+    {
+      "note": "a merchant keeps a number",
+      "row": ["", "1234567890", ""],
+      "expect": { "description": "", "merchant": "1234567890" }
+    },
+    {
+      "note": "a readable reference is the description",
+      "row": ["", "", "スーパーマーケット"],
+      "expect": { "description": "スーパーマーケット", "merchant": "" }
+    },
+    {
+      "note": "a reference with a number and a word is readable",
+      "row": ["", "", "購入 1234567"],
+      "expect": { "description": "購入 1234567", "merchant": "" }
+    },
+    {
+      "note": "a reference number is no description",
+      "row": ["", "Café", "TXN1234567890"],
+      "expect": { "description": "", "merchant": "Café" }
+    },
+    {
+      "note": "a reference of digits is no description",
+      "row": ["", "", "№ 1234567"],
+      "expect": { "description": "", "merchant": "" }
+    }
   ]
 }

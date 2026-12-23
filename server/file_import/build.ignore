@@ -7,7 +7,9 @@
 !lib/core/utils/text_sanitizer.dart
 !lib/core/utils/money_parser.dart
 !lib/features/home/presentation/models/expense_entry.dart
+!lib/features/home/presentation/constants/category_catalog.generated.dart
 !lib/features/home/presentation/constants/category_names.dart
+!lib/features/home/presentation/constants/user_custom_category_names.dart
 !lib/features/utils/currency_codes.dart
 !lib/features/import/domain/import_models.dart
 !lib/features/import/data/import_mapping.dart

@@ -18,17 +18,33 @@ final RegExp _opaqueImportIdPattern = RegExp(
   caseSensitive: false,
 );
 
-String? _normalizeUserFacingImportNote(String? value) {
-  final trimmed = value == null ? null : sanitizeUtf16(value).trim();
-  if (trimmed == null || trimmed.isEmpty) return null;
+/// The text of a cell on one line, or null.
+String? _importText(String? value) {
+  if (value == null) return null;
+  final text = _onOneLine(sanitizeUtf16(value).trim());
+  return text.isEmpty ? null : text;
+}
+
+String _onOneLine(String value) => value
+    .replaceAll(RegExp(r'[\r\n\t]+'), ' ')
+    .replaceAll(RegExp(r'\s{2,}'), ' ');
+
+/// A reference people can read. Only a reference can be an ID: a description or
+/// merchant is the user's text and is kept as written.
+String? _readableImportReference(String? value) {
+  final trimmed = _importText(value);
+  if (trimmed == null) return null;
   if ((trimmed.startsWith('{') && trimmed.endsWith('}')) ||
       (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
     return null;
   }
-  if (_opaqueImportIdPattern.hasMatch(trimmed) && !trimmed.contains(' ')) {
+  // An ID holds a digit: letters alone, of any script, are a word. Mirrors
+  // Desktop (import-api.ts normalizeImportReference).
+  if (_opaqueImportIdPattern.hasMatch(trimmed) &&
+      trimmed.split('').any(_isAsciiDigits)) {
     return null;
   }
-  if (!RegExp(r'[A-Za-z]').hasMatch(trimmed) &&
+  if (_isAsciiDigits(normalizeImportHeaderToken(trimmed)) &&
       RegExp(r'\d{6,}').hasMatch(trimmed)) {
     return null;
   }
@@ -707,9 +723,9 @@ ImportParsedRow parseRow(
     errors.add('invalid_amount');
   }
 
-  final finalDescription = _normalizeUserFacingImportNote(descriptionValue) ??
-      _normalizeUserFacingImportNote(referenceValue);
-  final finalMerchant = _normalizeUserFacingImportNote(merchantValue);
+  final finalDescription =
+      _importText(descriptionValue) ?? _readableImportReference(referenceValue);
+  final finalMerchant = _importText(merchantValue);
   final normalizedType = isUnread
       ? resolveImportTypeValue(typeValue) ?? 'unknown'
       : _resolveType(typeValue, parsedAmount);
@@ -739,13 +755,7 @@ ImportParsedRow parseRow(
 
 bool isBatchSaveCategorySafe(String? value) {
   if (value == null) return false;
-  final normalized = value
-      .toString()
-      .toLowerCase()
-      .trim()
-      .replaceAll(RegExp(r'[\r\n\t]+'), ' ')
-      .replaceAll(RegExp(r'\s{2,}'), ' ')
-      .trim();
+  final normalized = _onOneLine(value.toLowerCase().trim()).trim();
 
   if (normalized.isEmpty) return false;
   if (normalized.length > 96) return false;
