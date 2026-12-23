@@ -33,13 +33,16 @@ class UserFinancialCacheCleanup {
 
   final Ref ref;
 
+  /// [clearedSpaceIds]: the Spaces the server cleared beside Personal. Unsent
+  /// changes to any other Space are kept.
   Future<void> clearForFinancialDataReset({
     required String userId,
+    Set<String> clearedSpaceIds = const {},
     void Function()? guard,
   }) async {
     await _withMainShellSuspended(
       () async {
-        await _purge(userId, guard: guard);
+        await _purge(userId, guard: guard, clearedSpaceIds: clearedSpaceIds);
         guard?.call();
         _refreshMainShellProviders();
       },
@@ -105,6 +108,7 @@ class UserFinancialCacheCleanup {
     String userId, {
     void Function()? guard,
     bool parkPending = false,
+    Set<String>? clearedSpaceIds,
   }) async {
     if (userId.trim().isEmpty) return;
 
@@ -152,11 +156,17 @@ class UserFinancialCacheCleanup {
         final database = await ref.read(localDatabaseProvider.future);
         await database.waitForOutboxIdle();
         guard?.call();
-        if (!parkPending) await database.eraseOwnedQueuedReceipts(userId);
+        if (!parkPending) {
+          await database.eraseOwnedQueuedReceipts(
+            userId,
+            clearedSpaceIds: clearedSpaceIds,
+          );
+        }
         guard?.call();
         await database.clearAllLocalData(
           parkPendingForUser: parkPending ? userId : null,
           eraseParkedForUser: parkPending ? null : userId,
+          clearedSpaceIds: clearedSpaceIds,
         );
       });
       await runCleanup(

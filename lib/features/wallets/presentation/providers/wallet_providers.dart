@@ -991,6 +991,7 @@ class WalletActions {
     try {
       final queued = await _enqueueWalletMutation(
         entityId: walletId,
+        wallet: existingWallet,
         functionName: 'update-wallet',
         requestBody: requestBody,
       );
@@ -1042,6 +1043,7 @@ class WalletActions {
       final requestBody = {'accountId': accountId};
       final queued = await _enqueueWalletMutation(
         entityId: accountId,
+        wallet: existingWallet,
         functionName: 'archive-wallet',
         requestBody: requestBody,
       );
@@ -1085,6 +1087,7 @@ class WalletActions {
       final requestBody = {'accountId': accountId};
       final queued = await _enqueueWalletMutation(
         entityId: accountId,
+        wallet: existingWallet,
         functionName: 'restore-wallet',
         requestBody: requestBody,
       );
@@ -1821,6 +1824,7 @@ class WalletActions {
       };
       final queued = await _enqueueWalletMutation(
         entityId: walletId,
+        wallet: existingWallet,
         functionName: 'update-wallet-balance',
         requestBody: requestBody,
       );
@@ -1912,6 +1916,7 @@ class WalletActions {
     required String entityId,
     required String functionName,
     required Map<String, dynamic> requestBody,
+    WalletEntity? wallet,
     Set<String>? affectedWalletIds,
   }) async {
     final database = await ref.read(localDatabaseProvider.future);
@@ -1927,6 +1932,8 @@ class WalletActions {
         'functionName': functionName,
         // Whose change it is, for the notice if the server rejects it.
         'userId': ref.read(authProvider).uid,
+        // Where it belongs, for a financial reset, which keeps shared Spaces.
+        if (wallet != null) 'householdId': wallet.householdId,
         'requestBody': requestBody,
         // Older builds sent the opening balance with every edit; see
         // [MonekoDatabase.readUnconfirmedOpeningBalanceEdits].

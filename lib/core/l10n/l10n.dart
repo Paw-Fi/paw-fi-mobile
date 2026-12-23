@@ -66,10 +66,10 @@ extension DestructiveWarningL10n on AppLocalizations {
       "balances. Want to keep them? Use Archive instead. This can't be "
       "undone.";
   String get resetDataWarning =>
-      "This will permanently remove all your transactions, including the "
-      "ones you recorded in Spaces, your Personal budgets and wallets, "
-      "your insights history, and the Pocket plans you created in Spaces. "
-      "Type RESET to continue.";
+      "This permanently removes your Personal transactions, budgets, "
+      "wallets and insights history, and your transactions and Pocket plans "
+      "in Spaces nobody else is in. Spaces you share with others stay as they "
+      "are. Type RESET to continue.";
   String get deleteAccountWarning =>
       "This will permanently delete your account and all your data, "
       "including the entries you recorded in Spaces. If you own a shared "

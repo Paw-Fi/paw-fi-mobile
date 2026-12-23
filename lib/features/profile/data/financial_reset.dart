@@ -4,18 +4,26 @@ import 'package:uuid/uuid.dart';
 enum ResetStatus { prepared, pending, completed, failed }
 
 class ResetJob {
-  const ResetJob(this.id, this.status, [this.message]);
+  const ResetJob(this.id, this.status,
+      [this.message, this.clearedSpaceIds = const {}]);
 
   final String id;
   final ResetStatus status;
   final String? message;
+
+  /// The Spaces a completed reset cleared beside Personal: those nobody else
+  /// is in. Everything in other Spaces stays, also what was not sent yet.
+  final Set<String> clearedSpaceIds;
 
   factory ResetJob.parse(Object? value, {bool local = false}) {
     if (value case {'id': final String id, 'status': final String status}
         when Uuid.isValidUUID(fromString: id)) {
       final state = ResetStatus.values.byName(status);
       if (local || state != ResetStatus.prepared) {
-        return ResetJob(id, state, (value as Map)['message'] as String?);
+        final map = value as Map;
+        return ResetJob(id, state, map['message'] as String?, {
+          ...(map['clearedSpaceIds'] as List? ?? const []).whereType<String>(),
+        });
       }
     }
     throw const FormatException('Invalid financial reset job');
@@ -25,6 +33,8 @@ class ResetJob {
         'id': id,
         'status': status.name,
         if (message != null) 'message': message,
+        if (clearedSpaceIds.isNotEmpty)
+          'clearedSpaceIds': clearedSpaceIds.toList(),
       };
 }
 

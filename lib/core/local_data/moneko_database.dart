@@ -6408,12 +6408,14 @@ class MonekoDatabase {
 
   /// Names of the capture folders and receipt copies that [userId]'s saved AI
   /// inputs keep in the `pending_ai_inputs` folders, parked work included.
-  Set<String> _ownedAiInputNames(String userId) {
+  Set<String> _ownedAiInputNames(String userId, Set<String> keptMutationIds) {
     _ensureLogoutJournal();
     final names = <String>{};
-    void collect(Object? type, Object? entityId, Object? raw) {
+    void collect(Object? id, Object? type, Object? entityId, Object? raw) {
       final payload = raw is String ? _tryDecodeJsonObject(raw) : null;
-      if (payload == null || transactionMutationOwner(payload) != userId) {
+      if (payload == null ||
+          transactionMutationOwner(payload) != userId ||
+          keptMutationIds.contains(id)) {
         return;
       }
       if (type == 'ai_input' && entityId is String) names.add(entityId);
@@ -6422,9 +6424,17 @@ class MonekoDatabase {
     }
 
     for (final row in _db.select(
-      'SELECT entity_type, entity_id, payload_json FROM local_mutation_outbox',
+      '''
+      SELECT client_mutation_id, entity_type, entity_id, payload_json
+      FROM local_mutation_outbox
+      ''',
     )) {
-      collect(row['entity_type'], row['entity_id'], row['payload_json']);
+      collect(
+        row['client_mutation_id'],
+        row['entity_type'],
+        row['entity_id'],
+        row['payload_json'],
+      );
     }
     for (final row in _db.select(
       'SELECT snapshot FROM $_logoutJournal WHERE user_id = ?',
@@ -6434,7 +6444,12 @@ class MonekoDatabase {
       final parked = snapshot?['local_mutation_outbox'];
       for (final item
           in (parked is List ? parked : const []).whereType<Map>()) {
-        collect(item['entity_type'], item['entity_id'], item['payload_json']);
+        collect(
+          item['client_mutation_id'],
+          item['entity_type'],
+          item['entity_id'],
+          item['payload_json'],
+        );
       }
     }
     return names;
@@ -6473,33 +6488,39 @@ class MonekoDatabase {
     }
   }
 
-  Future<void> eraseOwnedQueuedReceipts(String userId) async {
+  /// [clearedSpaceIds]: see [clearAllLocalData].
+  Future<void> eraseOwnedQueuedReceipts(
+    String userId, {
+    Set<String>? clearedSpaceIds,
+  }) async {
     _ensureLogoutJournal();
-    final active = _db.select(
-      "SELECT payload_json FROM local_mutation_outbox WHERE entity_type = 'transaction'",
-    );
+    final kept = _mutationsKeptByReset(userId, clearedSpaceIds);
+    final active = _db.select('''
+      SELECT client_mutation_id, payload_json FROM local_mutation_outbox
+      WHERE entity_type = 'transaction'
+      ''');
     final parked = _db.select('SELECT snapshot FROM $_logoutJournal');
     final paths = <String>{};
     final protected = <String>{};
-    void collect(Object? raw) {
+    void collect(Object? id, Object? raw) {
       if (raw is! String) return;
       final payload = _tryDecodeJsonObject(raw);
       if (payload == null || payload['localReceiptImagePath'] is! String)
         return;
       final path = p.normalize(payload['localReceiptImagePath'] as String);
-      (transactionMutationOwner(payload) == userId ? paths : protected).add(
-        path,
-      );
+      final erased =
+          transactionMutationOwner(payload) == userId && !kept.contains(id);
+      (erased ? paths : protected).add(path);
     }
 
     for (final row in active) {
-      collect(row['payload_json']);
+      collect(row['client_mutation_id'], row['payload_json']);
     }
     for (final row in parked) {
       final snapshot = jsonDecode(row['snapshot'] as String) as Map;
       for (final item
           in (snapshot['local_mutation_outbox'] as List).whereType<Map>()) {
-        collect(item['payload_json']);
+        collect(item['client_mutation_id'], item['payload_json']);
       }
     }
     if (paths.isEmpty && activeTransactionOwner == null) return;
@@ -6700,14 +6721,21 @@ class MonekoDatabase {
     _db.execute('DELETE FROM $_logoutJournal WHERE user_id = ?', [userId]);
   }
 
+  /// [clearedSpaceIds]: after a financial reset, the Spaces it cleared beside
+  /// Personal. The unsent changes of [eraseParkedForUser] to other Spaces stay
+  /// parked, until [removeResetJob] brings them back.
   Future<void> clearAllLocalData({
     String? parkPendingForUser,
     String? eraseParkedForUser,
+    Set<String>? clearedSpaceIds,
   }) async {
+    final kept = eraseParkedForUser == null
+        ? const <String>{}
+        : _mutationsKeptByReset(eraseParkedForUser, clearedSpaceIds);
     // Only these rows say whose media it is, so read them in the same turn.
     final aiInputs = eraseParkedForUser == null
         ? const <String>{}
-        : _ownedAiInputNames(eraseParkedForUser);
+        : _ownedAiInputNames(eraseParkedForUser, kept);
     _runInTransaction(() {
       _ensureLogoutJournal();
       final target = parkPendingForUser ?? eraseParkedForUser;
@@ -6716,11 +6744,14 @@ class MonekoDatabase {
           : _boundTransactionOwner();
       final mayClearActive =
           dataOwner == null || dataOwner == target || target == null;
-      if (mayClearActive && target != null) _parkPendingTransactions();
+      if (mayClearActive && target != null) {
+        // A settlement does not name its owner; a reset keeps it as theirs.
+        _parkPendingTransactions(
+          ownerless: clearedSpaceIds == null ? null : target,
+        );
+      }
       if (eraseParkedForUser != null) {
-        _db.execute('DELETE FROM $_logoutJournal WHERE user_id = ?', [
-          eraseParkedForUser,
-        ]);
+        _eraseParked(eraseParkedForUser, except: kept);
         _db.execute('DELETE FROM $_receiptNotices WHERE user_id = ?', [
           eraseParkedForUser,
         ]);
@@ -6731,9 +6762,122 @@ class MonekoDatabase {
     await _deleteAiInputs(aiInputs);
   }
 
+  void _eraseParked(String userId, {required Set<String> except}) {
+    final raw = _db.select(
+      'SELECT snapshot FROM $_logoutJournal WHERE user_id = ?',
+      [userId],
+    ).firstOrNull?['snapshot'];
+    if (raw is! String) return;
+    if (except.isEmpty) {
+      _db.execute('DELETE FROM $_logoutJournal WHERE user_id = ?', [userId]);
+      return;
+    }
+    final snapshot = jsonDecode(raw) as Map<String, dynamic>;
+    for (final table in _logoutTables) {
+      snapshot[table] = (snapshot[table] as List? ?? const [])
+          .whereType<Map>()
+          .where((row) => except.contains(row['client_mutation_id']))
+          .toList();
+    }
+    _db.execute('UPDATE $_logoutJournal SET snapshot = ? WHERE user_id = ?', [
+      jsonEncode(snapshot),
+      userId,
+    ]);
+  }
+
+  /// The unfinished operations of [userId] in Spaces a financial reset did not
+  /// clear: what is in a shared Space stays, sent or not. A change that does
+  /// not say where it belongs is kept when it only names something the server
+  /// has, which refuses it if the reset removed that.
+  Set<String> _mutationsKeptByReset(
+    String userId,
+    Set<String>? clearedSpaceIds,
+  ) {
+    final kept = <String>{};
+    if (clearedSpaceIds == null) return kept;
+    void judge(Map<String, Object?> mutation, List<Map> parkedRows) {
+      final payload = _tryDecodeJsonObject(mutation['payload_json'] as String);
+      if (payload == null ||
+          (transactionMutationOwner(payload) ?? userId) != userId) {
+        return;
+      }
+      final id = mutation['client_mutation_id'] as String;
+      final spaces = <String>{};
+      // An edit belongs where the entry was: moving a Personal one into a
+      // Space has nothing left to move.
+      final originals = [
+        payload['originalEntry'],
+        if (payload['originalEntries'] case final List entries) ...entries,
+      ].whereType<Map>().toList();
+      _collectHouseholdIds(originals.isEmpty ? payload : originals, spaces);
+      var isPlaced = originals.isNotEmpty || payload.containsKey('householdId');
+      if (originals.isEmpty) {
+        final entityId = '${mutation['entity_id']}'.split(':').first;
+        final entryId = payload['expenseId']?.toString() ?? entityId;
+        for (final row in [
+          ...parkedRows.where(
+            (row) =>
+                row['client_mutation_id'] == id ||
+                row['id'] == entityId ||
+                row['id'] == entryId,
+          ),
+          ..._db.select(
+            '''
+            SELECT household_id FROM local_transactions
+            WHERE client_mutation_id = ?1 OR id IN (?2, ?3)
+            UNION ALL
+            SELECT household_id FROM local_transaction_tombstones
+            WHERE client_mutation_id = ?1
+            ''',
+            [id, entityId, entryId],
+          ),
+        ]) {
+          isPlaced = true;
+          if (row['household_id'] case final String space
+              when space.isNotEmpty) {
+            spaces.add(space);
+          }
+        }
+      }
+      final namesOnlyItsTarget =
+          const {
+            'wallet',
+            'recurring_occurrence',
+            'pocket_assignment',
+            'pocket_category',
+          }.contains(mutation['entity_type']) &&
+          payload['functionName'] != 'save-wallet';
+      if (spaces.isEmpty
+          ? !isPlaced && namesOnlyItsTarget
+          : !clearedSpaceIds.containsAll(spaces)) {
+        kept.add(id);
+      }
+    }
+
+    for (final row in _db.select('SELECT * FROM local_mutation_outbox')) {
+      judge(row, const []);
+    }
+    for (final row in _db.select(
+      'SELECT snapshot FROM $_logoutJournal WHERE user_id = ?',
+      [userId],
+    )) {
+      final snapshot = _tryDecodeJsonObject(row['snapshot'] as String);
+      List<Map> parked(String table) =>
+          (snapshot?[table] as List? ?? const []).whereType<Map>().toList();
+      final rows = [
+        ...parked('local_transactions'),
+        ...parked('local_transaction_tombstones'),
+      ];
+      for (final mutation in parked('local_mutation_outbox')) {
+        judge(mutation.cast<String, Object?>(), rows);
+      }
+    }
+    return kept;
+  }
+
   /// Parks every unfinished operation whose payload names its owner, from any
   /// feature, so an account change can neither send nor discard it.
-  void _parkPendingTransactions() {
+  void _parkPendingTransactions({String? ownerless}) {
     final byOwner = <String, List<Map<String, Object?>>>{};
     for (final row in _db.select(
       'SELECT * FROM local_mutation_outbox WHERE status NOT IN (?, ?)',
@@ -6741,7 +6885,7 @@ class MonekoDatabase {
     )) {
       final payload = _tryDecodeJsonObject(row['payload_json'] as String);
       if (payload == null) continue;
-      final owner = transactionMutationOwner(payload);
+      final owner = transactionMutationOwner(payload) ?? ownerless;
       if (owner == null) continue;
       byOwner.putIfAbsent(owner, () => []).add({
         ...row,

@@ -33,9 +33,16 @@ final resetCleanupProvider =
           final initialization = ref.read(appInitializationV2Provider.notifier);
           await initialization.onLogout(guard: guard);
           guard();
+          // Stored with the completed job before the cleanup starts.
+          final job = await ref.read(financialResetProvider).saved(id);
+          guard();
           await ref
               .read(userFinancialCacheCleanupProvider)
-              .clearForFinancialDataReset(userId: id, guard: guard);
+              .clearForFinancialDataReset(
+                userId: id,
+                clearedSpaceIds: job?.clearedSpaceIds ?? const {},
+                guard: guard,
+              );
           guard();
           initialization.reset();
           ref.invalidate(incomeSummaryProvider);
