@@ -18,6 +18,7 @@ import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/features/profile/presentation/widgets/capture_setting_failure.dart';
+import 'package:moneko/features/profile/presentation/capture_destination.dart';
 import 'package:moneko/features/profile/presentation/notification_capture_l10n.dart';
 import 'package:moneko/shared/widgets/beta_pill.dart';
 import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
@@ -73,28 +74,16 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
         : const AsyncValue<List<Household>>.data([]);
     final captureScopeHouseholdId =
         config.value.scopeId == 'personal' ? null : config.value.scopeId;
-    final walletsAsync =
-        ref.watch(walletsByHouseholdIdProvider(captureScopeHouseholdId));
-    final hasWalletOptions = walletsAsync.valueOrNull?.isNotEmpty == true;
+    final leftSpace = hasLeftCaptureSpace(
+        householdsAsync.valueOrNull, captureScopeHouseholdId);
+    // Every currency: a wallet outside the currency filter is not gone.
+    final walletsAsync = ref.watch(
+        shortcutDestinationWalletsByHouseholdIdProvider(
+            captureScopeHouseholdId));
+    final hasWalletOptions =
+        !leftSpace && walletsAsync.valueOrNull?.isNotEmpty == true;
     final hasNoWalletOptions =
-        walletsAsync.hasValue && walletsAsync.valueOrNull?.isEmpty == true;
-
-    WalletEntity? resolveDefaultWallet(List<WalletEntity> wallets) {
-      for (final wallet in wallets) {
-        if (wallet.isDefault) return wallet;
-      }
-      return null;
-    }
-
-    WalletEntity? resolveEffectiveWallet(List<WalletEntity> wallets) {
-      final selectedId = config.value.accountId;
-      if (selectedId != null) {
-        for (final wallet in wallets) {
-          if (wallet.id == selectedId) return wallet;
-        }
-      }
-      return resolveDefaultWallet(wallets);
-    }
+        leftSpace || walletsAsync.valueOrNull?.isEmpty == true;
 
     String walletLabel(WalletEntity wallet) {
       final currency = wallet.currency.trim().toUpperCase();
@@ -102,11 +91,15 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
     }
 
     String selectedWalletLabel(AsyncValue<List<WalletEntity>> state) {
+      if (leftSpace) return context.l10n.noWallet;
       return state.when(
         data: (wallets) {
-          if (wallets.isEmpty) return context.l10n.noWallet;
-          final wallet = resolveEffectiveWallet(wallets);
-          return wallet == null ? context.l10n.tapToSet : walletLabel(wallet);
+          final chosenId = config.value.accountId;
+          final wallet = resolveCaptureWallet(wallets, chosenId);
+          if (wallet != null) return walletLabel(wallet);
+          return wallets.isEmpty || chosenId != null
+              ? context.l10n.noWallet
+              : context.l10n.tapToSet;
         },
         loading: () => context.l10n.loading,
         error: (_, __) => context.l10n.tapToSet,
@@ -230,20 +223,7 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
       final wallets = walletsAsync.valueOrNull;
       if (wallets == null || wallets.isEmpty) return null;
 
-      WalletEntity? walletToPersist;
-      final configuredAccountId = config.value.accountId;
-      if (configuredAccountId == null) {
-        walletToPersist = resolveDefaultWallet(wallets);
-      } else {
-        for (final wallet in wallets) {
-          if (wallet.id == configuredAccountId) {
-            walletToPersist = wallet;
-            break;
-          }
-        }
-      }
-
-      final wallet = walletToPersist;
+      final wallet = resolveCaptureWallet(wallets, config.value.accountId);
       if (wallet == null) return null;
       final walletCurrency = wallet.currency.trim().toUpperCase();
       final currentCurrency =
@@ -318,8 +298,8 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
             config.value = previous;
             return;
           }
-          walletToPersist =
-              resolveEffectiveWallet(walletsAsync.valueOrNull ?? const []);
+          walletToPersist = resolveCaptureWallet(
+              walletsAsync.valueOrNull ?? const [], config.value.accountId);
           if (walletToPersist != null) {
             config.value = config.value.copyWith(
               accountId: walletToPersist.id,
@@ -339,7 +319,9 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
           accountId: walletToPersist?.id,
           accountName: walletToPersist?.name,
           accountCurrency: walletToPersist?.currency.trim().toUpperCase(),
-          clearAccount: enabled && walletToPersist == null,
+          // A chosen wallet that is gone stays chosen: without it the payments
+          // would go to the primary wallet.
+          clearAccount: enabled && config.value.accountId == null,
         );
 
         // Write to Supabase via the update-wallet-capture-setting edge function
@@ -738,7 +720,9 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
                         iconColor: Colors.white,
                         iconBackgroundColor: colorScheme.primary,
                         title: context.l10n.destinationSpace,
-                        subtitle: config.value.scopeName,
+                        subtitle: leftSpace
+                            ? context.l10n.personal
+                            : config.value.scopeName,
                         enabled: config.value.enabled,
                         trailing: isUpdatingDestination.value
                             ? const SizedBox(

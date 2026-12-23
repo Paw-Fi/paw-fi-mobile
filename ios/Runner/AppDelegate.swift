@@ -2098,13 +2098,17 @@ func resolveShortcutCaptureDestination(
 ) throws -> ShortcutCaptureDestination {
   let destination: ShortcutCaptureDestination
   if let selectedSpace {
-    guard let catalog = catalog(),
-          let space = catalog.spaces.first(where: { $0.id == selectedSpace.id }) else {
+    guard let catalog = catalog() else {
       throw SiriShortcutIntentError.invalidDestination
     }
+    // A Space the user left or a wallet that was archived or deleted is no longer
+    // in the catalog. Its ID is still sent: the server then saves the payment to
+    // Personal or without a wallet. Only a wallet of another Space is refused.
+    let space = catalog.spaces.first(where: { $0.id == selectedSpace.id }) ?? selectedSpace
     if let selectedWallet {
-      guard selectedWallet.spaceId == space.id,
-            catalog.wallets.contains(where: { $0.id == selectedWallet.id && $0.spaceId == space.id }) else {
+      let walletSpaceId = catalog.wallets.first(where: { $0.id == selectedWallet.id })?.spaceId
+        ?? selectedWallet.spaceId
+      guard walletSpaceId == space.id || walletSpaceId.isEmpty else {
         throw SiriShortcutIntentError.invalidDestination
       }
     }

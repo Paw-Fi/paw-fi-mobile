@@ -869,12 +869,17 @@ class RunnerTests: XCTestCase {
 
     let fallback = ShortcutCaptureDestination(householdId: nil, isPortfolio: false, accountId: nil)
     let personal = try XCTUnwrap(cardCatalog.spaces.first { $0.id == "personal" })
-    XCTAssertThrowsError(try resolveShortcutCaptureDestination(
-      selectedSpace: spaces.first, selectedWallet: nil, fallback: fallback, catalog: cardCatalog
-    ))
-    XCTAssertThrowsError(try resolveShortcutCaptureDestination(
+    // The server saves these to Personal, or without a wallet.
+    let leftSpace = try resolveShortcutCaptureDestination(
+      selectedSpace: spaces.first, selectedWallet: wallets.first, fallback: fallback, catalog: cardCatalog
+    )
+    XCTAssertEqual(leftSpace.householdId, missing)
+    XCTAssertEqual(leftSpace.accountId, missing)
+    let deletedWallet = try resolveShortcutCaptureDestination(
       selectedSpace: personal, selectedWallet: wallets.first, fallback: fallback, catalog: cardCatalog
-    ))
+    )
+    XCTAssertNil(deletedWallet.householdId)
+    XCTAssertEqual(deletedWallet.accountId, missing)
   }
 
   func testSavedShortcutSelectionsCannotFallBackAfterDeletionOrAccountChange() throws {
@@ -887,9 +892,9 @@ class RunnerTests: XCTestCase {
       )
     }
     XCTAssertThrowsError(try resolve(nil, wallet: wallet))
-    XCTAssertThrowsError(try resolve(ShortcutDestinationCatalog(spaces: [], wallets: []), wallet: nil))
+    XCTAssertEqual(try resolve(ShortcutDestinationCatalog(spaces: [], wallets: []), wallet: nil).householdId, space.id)
     let deletedWallet = ShortcutDestinationCatalog(spaces: [space], wallets: [])
-    XCTAssertThrowsError(try resolve(deletedWallet, wallet: wallet))
+    XCTAssertEqual(try resolve(deletedWallet, wallet: wallet).accountId, wallet.id)
     XCTAssertNil(try resolve(deletedWallet, wallet: nil).accountId)
     let moved = ShortcutDestinationWallet(id: wallet.id, name: wallet.name, spaceId: "personal", currency: "EUR")
     XCTAssertThrowsError(try resolve(ShortcutDestinationCatalog(spaces: [space], wallets: [moved]), wallet: wallet))

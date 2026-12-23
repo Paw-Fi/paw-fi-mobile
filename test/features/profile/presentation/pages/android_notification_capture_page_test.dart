@@ -21,6 +21,7 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/profile/presentation/pages/android_notification_capture_page.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
+import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,6 +49,24 @@ class _PlusSubscription extends SubscriptionNotifier {
       );
 }
 
+WalletEntity _wallet(String id, String name,
+        {String currency = 'EUR', bool isDefault = false}) =>
+    WalletEntity(
+      id: id,
+      userId: _actor,
+      householdId: null,
+      name: name,
+      icon: 'wallet',
+      color: '#000000',
+      currency: currency,
+      openingBalanceCents: 0,
+      goalAmountCents: null,
+      isDefault: isDefault,
+      isSystem: false,
+      isArchived: false,
+      currentBalanceCents: 0,
+    );
+
 class _HouseholdRepository extends Mock implements HouseholdRepository {}
 
 Map<String, dynamic> _session(String actor) => {
@@ -72,6 +91,11 @@ class _CaptureFixture {
   bool nativeEnabled = false;
   bool failSettingsLaunch = false;
   bool hasAuthStorage = true;
+  Map<String, Object?> destination = {
+    'scopeId': 'personal',
+    'scopeName': 'Personal',
+  };
+  List<WalletEntity> wallets = [];
   int saveStatus = 200;
   String saveBody = '{"contactId":"contact"}';
   int settingsLaunches = 0;
@@ -91,8 +115,7 @@ class _CaptureFixture {
       case 'getConfig':
         return {
           'enabled': nativeEnabled,
-          'scopeId': 'personal',
-          'scopeName': 'Personal',
+          ...destination,
           'hasAuthStorage': hasAuthStorage,
           'hasCredentials': hasAuthStorage,
           'isReady': hasAuthStorage,
@@ -200,7 +223,11 @@ class _CaptureFixture {
           userHouseholdsProvider(actor).overrideWith((ref) =>
               UserHouseholdsNotifier(_HouseholdRepository(), actor, ref,
                   initialHouseholds: [])),
-        walletsByHouseholdIdProvider(null).overrideWith((ref) async => []),
+        // The list behind the currency filter, with only EUR selected.
+        walletsByHouseholdIdProvider.overrideWith((ref, _) async =>
+            wallets.where((wallet) => wallet.currency == 'EUR').toList()),
+        shortcutDestinationWalletsByHouseholdIdProvider
+            .overrideWith((ref, _) async => wallets),
       ],
       child: plusRoute
           ? MaterialApp.router(
@@ -413,6 +440,62 @@ void main() {
     fixture.access = true;
     await fixture.resume(tester);
     fixture.expectDisabled(tester);
+  });
+
+  testWidgets('a chosen wallet that is gone shows No wallet and stays chosen',
+      (tester) async {
+    fixture
+      ..access = true
+      ..wallets = [_wallet('primary', 'Everyday', isDefault: true)]
+      ..destination = {
+        ...fixture.destination,
+        'accountId': 'archived',
+        'accountName': 'Holiday',
+      };
+    await fixture.mount(tester);
+    expect(find.text('No wallet'), findsOneWidget);
+    expect(find.textContaining('Everyday'), findsNothing);
+
+    // Turning capture on must not choose the primary wallet either, nor clear
+    // the choice, which would save to it.
+    await fixture.tapEnable(tester);
+    fixture.expectEnabledOnce(tester);
+    expect(fixture.nativeEnableWrites.single, isNot(contains('accountId')));
+    expect(find.text('No wallet'), findsOneWidget);
+  });
+
+  testWidgets('a chosen wallet that exists and the primary one are named',
+      (tester) async {
+    fixture
+      ..wallets = [
+        _wallet('primary', 'Everyday', isDefault: true),
+        _wallet('holiday', 'Holiday', currency: 'USD'),
+      ]
+      ..destination = {...fixture.destination, 'accountId': 'holiday'};
+    await fixture.mount(tester);
+    expect(find.text('Holiday (USD)'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    fixture
+      ..contactReads = 0
+      ..destination = {'scopeId': 'personal', 'scopeName': 'Personal'};
+    await fixture.mount(tester);
+    expect(find.text('Everyday (EUR)'), findsOneWidget);
+  });
+
+  testWidgets('a Space the user left shows Personal and No wallet',
+      (tester) async {
+    fixture
+      ..wallets = [_wallet('primary', 'Everyday', isDefault: true)]
+      ..destination = {
+        'scopeId': '33333333-3333-4333-8333-333333333333',
+        'scopeName': 'Family',
+        'accountId': 'space-wallet',
+      };
+    await fixture.mount(tester);
+    expect(find.text('Personal'), findsOneWidget);
+    expect(find.text('Family'), findsNothing);
+    expect(find.text('No wallet'), findsOneWidget);
   });
 
   testWidgets('leaving during native enable still finishes the remote save',

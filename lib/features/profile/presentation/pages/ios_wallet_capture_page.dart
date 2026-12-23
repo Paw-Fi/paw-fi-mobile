@@ -28,6 +28,7 @@ import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
+import 'package:moneko/features/profile/presentation/capture_destination.dart';
 import 'package:moneko/features/profile/presentation/widgets/wallet_sync_setup_sheet.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/features/profile/presentation/widgets/capture_setting_failure.dart';
@@ -61,37 +62,29 @@ class IosWalletCapturePage extends HookConsumerWidget {
     final captureScopeHouseholdId = config.value.scopeId == 'personal'
         ? null
         : config.value.scopeId;
-    final walletsAsync = ref.watch(
-      walletsByHouseholdIdProvider(captureScopeHouseholdId),
+    final leftSpace = hasLeftCaptureSpace(
+      householdsAsync.valueOrNull,
+      captureScopeHouseholdId,
     );
-    final hasWalletOptions = walletsAsync.valueOrNull?.isNotEmpty == true;
+    // Every currency: a wallet outside the currency filter is not gone.
+    final walletsAsync = ref.watch(
+      shortcutDestinationWalletsByHouseholdIdProvider(captureScopeHouseholdId),
+    );
+    final hasWalletOptions =
+        !leftSpace && walletsAsync.valueOrNull?.isNotEmpty == true;
     final hasNoWalletOptions =
-        walletsAsync.hasValue && walletsAsync.valueOrNull?.isEmpty == true;
-
-    String? resolveDefaultWalletId(List<WalletEntity> wallets) {
-      for (final wallet in wallets) {
-        if (wallet.isDefault) return wallet.id;
-      }
-      return null;
-    }
+        leftSpace || walletsAsync.valueOrNull?.isEmpty == true;
 
     String selectedWalletLabel(AsyncValue<List<WalletEntity>> state) {
+      if (leftSpace) return context.l10n.noWallet;
       return state.when(
         data: (wallets) {
-          if (wallets.isEmpty) return context.l10n.noWallet;
-          final selectedId = config.value.accountId;
-          if (selectedId != null) {
-            for (final wallet in wallets) {
-              if (wallet.id == selectedId) return wallet.name;
-            }
-          }
-          final fallbackId = resolveDefaultWalletId(wallets);
-          if (fallbackId != null) {
-            for (final wallet in wallets) {
-              if (wallet.id == fallbackId) return wallet.name;
-            }
-          }
-          return context.l10n.tapToSet;
+          final chosenId = config.value.accountId;
+          final wallet = resolveCaptureWallet(wallets, chosenId);
+          if (wallet != null) return wallet.name;
+          return wallets.isEmpty || chosenId != null
+              ? context.l10n.noWallet
+              : context.l10n.tapToSet;
         },
         loading: () => context.l10n.loading,
         error: (_, __) => context.l10n.tapToSet,
@@ -727,7 +720,7 @@ class IosWalletCapturePage extends HookConsumerWidget {
                                 child: Row(
                                   children: [
                                     Icon(
-                                      config.value.isPortfolio
+                                      config.value.isPortfolio && !leftSpace
                                           ? Icons.business_center_rounded
                                           : Icons.person_rounded,
                                       size: 20,
@@ -736,7 +729,9 @@ class IosWalletCapturePage extends HookConsumerWidget {
                                     const SizedBox(width: 12),
                                     Expanded(
                                       child: Text(
-                                        config.value.scopeName,
+                                        leftSpace
+                                            ? context.l10n.personal
+                                            : config.value.scopeName,
                                         style: TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w600,
