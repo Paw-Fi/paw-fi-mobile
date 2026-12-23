@@ -73,8 +73,9 @@ extension DestructiveWarningL10n on AppLocalizations {
   String get deleteAccountWarning =>
       "This will permanently delete your account and all your data, "
       "including the entries you recorded in Spaces. If you own a shared "
-      "Space, its longest-standing member becomes the owner. This action "
-      "cannot be undone. Type DELETE to confirm.";
+      "Space, its longest-standing member becomes the owner. Your Pocket "
+      "plans in shared Spaces go to the Space's owner. This action cannot be "
+      "undone. Type DELETE to confirm.";
 }
 
 /// English fallback until the future transfer refusal is exported.

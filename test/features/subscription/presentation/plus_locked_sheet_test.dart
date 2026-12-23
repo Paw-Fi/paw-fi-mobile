@@ -511,6 +511,28 @@ void main() {
             expect(tester.takeException(), isNull);
           }));
 
+  testWidgets('the plan table names the two Spaces of the free plan',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme(),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showFreeVsPlusComparisonDialog(context),
+          child: const Text('Compare'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Compare'));
+    await tester.pumpAndSettle();
+    final row = tester.getCenter(find.text('Space Creation')).dy;
+    final limit = tester.getCenter(find.text('1 private + 1 shared')).dy;
+    expect(limit, moreOrLessEquals(row, epsilon: 1));
+    expect(find.text('2'), findsOneWidget, reason: 'only the wallets');
+    expect(tester.takeException(), isNull);
+  });
+
   for (final outcome in ['canceled', 'pending', 'failed']) {
     testWidgets(
         'locked sheet does not report $outcome as a purchase',

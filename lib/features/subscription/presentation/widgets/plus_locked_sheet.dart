@@ -1045,7 +1045,8 @@ class _ComparisonValueCell extends StatelessWidget {
       null => Text(
           value.label ?? '',
           textAlign: TextAlign.center,
-          maxLines: 2,
+          // "1 private + 1 shared" takes four in some languages on a small phone.
+          maxLines: 4,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 11,
@@ -1080,7 +1081,7 @@ _PlanComparisonContent _freeVsPlusComparison(
     _ComparisonRowData(
       feature: context.l10n.plusLockedSharedBudgets,
       values: [
-        _ComparisonValue.text('2'),
+        _ComparisonValue.text(context.l10n.plusLockedOnePrivateOneShared),
         _ComparisonValue.text(context.l10n.unlimited),
       ],
       featureKey: PlusFeature.spaceCreation,
