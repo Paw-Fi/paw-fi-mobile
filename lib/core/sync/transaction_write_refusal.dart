@@ -33,19 +33,24 @@ const occurrenceSpaceRoleRequiredCode = 'OCCURRENCE_SPACE_ROLE_REQUIRED';
 const recurringSharedSplitReviewCode =
     'OCCURRENCE_SHARED_SPLIT_REVIEW_REQUIRED';
 
+/// The edit chose a wallet that is archived: 400 `VALIDATION_ERROR` with this
+/// as its `reason`. A transaction already in one keeps it through every edit.
+const walletUnavailableCode = 'WALLET_UNAVAILABLE';
+
 /// Client-side code: [spaceRoleRequiredCode] or
 /// [occurrenceSpaceRoleRequiredCode] answered for a recurring series, so the
 /// app explains it with the recurring copy.
 const recurringSpaceRoleRequiredCode = 'RECURRING_SPACE_ROLE_REQUIRED';
 
 /// The refusal code when [functionName] answered [status] with [code] because
-/// the expense is settled or the user may not change another member's
-/// expense; otherwise null.
+/// the expense is settled, the user may not change another member's expense
+/// or ([reason]) the chosen wallet is archived; otherwise null.
 String? transactionWriteRefusalCode(
   String? functionName,
   int status,
-  String? code,
-) {
+  String? code, {
+  String? reason,
+}) {
   if (_recurringSeriesFunctions.contains(functionName)) {
     if (code == recurringSharedSplitReviewCode && status == 400) {
       return recurringSharedSplitReviewCode;
@@ -65,12 +70,16 @@ String? transactionWriteRefusalCode(
   if (code == spaceRoleRequiredCode && status == 403) {
     return spaceRoleRequiredCode;
   }
+  if (reason == walletUnavailableCode && status == 400) {
+    return walletUnavailableCode;
+  }
   return null;
 }
 
 bool isTransactionWriteRefusalCode(String? code) =>
     code == settledExpenseLockedCode ||
     code == spaceRoleRequiredCode ||
+    code == walletUnavailableCode ||
     code == recurringSpaceRoleRequiredCode ||
     code == recurringSharedSplitReviewCode;
 

@@ -118,6 +118,7 @@ void main() {
   Future<MonekoDatabase> openSheet(
     WidgetTester tester, {
     required RecurringOccurrenceTimelineItem? occurrence,
+    RecurringTransaction? transaction,
     bool hasActiveWallets = true,
     bool? isLocked = false,
   }) async {
@@ -169,7 +170,7 @@ void main() {
               body: FilledButton(
                 onPressed: () => showConfirmRecurringOccurrenceSheet(
                   context: context,
-                  recurringTransaction: series,
+                  recurringTransaction: transaction ?? series,
                   scheduledOccurrenceDate: date,
                   existingOccurrence: occurrence,
                 ),
@@ -255,11 +256,9 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  // The server refuses every edit of a payment in an archived wallet, so the
-  // user picks what happens to it; the sheet never swaps the wallet silently.
   for (final hasActiveWallets in [true, false]) {
-    testWidgets('a payment in an archived wallet is never moved silently '
-        '(other wallets: $hasActiveWallets)', (tester) async {
+    testWidgets('a payment in an archived wallet is corrected without asking '
+        'and keeps it (other wallets: $hasActiveWallets)', (tester) async {
       final database = await openSheet(
         tester,
         occurrence: occurrenceOf(
@@ -272,18 +271,124 @@ void main() {
       expect(find.text('No wallet'), findsNothing);
 
       await saveChanges(tester);
+      final edit = (await database.getOutboxMutations()).single;
+      final body = (jsonDecode(edit.payloadJson) as Map)['requestBody'] as Map;
+      expect(body['accountId'], 'archived');
+      final stored = await database.getTransactionByIdOrClientRecordId(
+        'payment',
+      );
+      expect(stored?.walletId, 'archived');
+      expect(stored?.accountName, 'Old card');
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('a payment in an archived wallet can be set to "No wallet"', (
+    tester,
+  ) async {
+    final database = await openSheet(
+      tester,
+      occurrence: occurrenceOf(
+        payment.copyWith(accountId: 'archived', accountName: 'Old card'),
+      ),
+      hasActiveWallets: false,
+    );
+    await tester.ensureVisible(find.text('Old card'));
+    await tester.tap(find.text('Old card'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'No wallet'));
+    await tester.pumpAndSettle();
+    await saveChanges(tester);
+    final edit = (await database.getOutboxMutations()).single;
+    final body = (jsonDecode(edit.payloadJson) as Map)['requestBody'] as Map;
+    expect(body.containsKey('accountId'), isTrue);
+    expect(body['accountId'], isNull);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // A new payment cannot go into the series' archived wallet: the user says
+  // where it goes instead of the sheet taking the first wallet.
+  Future<void> confirm(WidgetTester tester) async {
+    await tester.ensureVisible(find.byIcon(Icons.check_rounded));
+    await tester.tap(find.byIcon(Icons.check_rounded));
+    for (var turn = 0; turn < 20; turn++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+    }
+  }
+
+  // A series with dated terms opens with its due occurrence.
+  final due = RecurringOccurrenceTimelineItem(
+    occurrenceId: 'occurrence',
+    scheduledOccurrenceDate: date,
+    status: 'pending',
+    amountCents: 10000,
+    currency: 'USD',
+  );
+
+  RecurringTransaction archivedSeries({bool hasDatedTerms = false}) =>
+      series.copyWith(
+        accountId: 'archived',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'monthly',
+          anchorDate: date,
+          endDate: date,
+          hasDatedTerms: hasDatedTerms,
+        ),
+      );
+
+  for (final (choice, accountId, hasDatedTerms) in [
+    ('Everyday', 'everyday', false),
+    ('No wallet', null, false),
+    ('Everyday', 'everyday', true),
+    ('No wallet', null, true),
+  ]) {
+    testWidgets('confirming a payment of a series in an archived wallet asks '
+        'first ($choice, dated terms: $hasDatedTerms)', (tester) async {
+      final database = await openSheet(
+        tester,
+        occurrence: hasDatedTerms ? due : null,
+        transaction: archivedSeries(hasDatedTerms: hasDatedTerms),
+      );
+      expect(find.text('Everyday'), findsNothing);
+      expect(find.text('Choose wallet'), findsOneWidget);
+
+      await confirm(tester);
       expect(find.text('Choose a wallet in this currency.'), findsOneWidget);
       expect(await database.getOutboxMutations(), isEmpty);
 
-      await tester.ensureVisible(find.text('Old card'));
-      await tester.tap(find.text('Old card'));
+      await tester.tap(find.text('Choose wallet'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, 'No wallet'));
+      await tester.tap(find.widgetWithText(ListTile, choice));
       await tester.pumpAndSettle();
-      await saveChanges(tester);
-      final edit = (await database.getOutboxMutations()).single;
-      final body = (jsonDecode(edit.payloadJson) as Map)['requestBody'] as Map;
-      expect(body.containsKey('accountId'), isTrue);
+      await confirm(tester);
+      final saved = (await database.getOutboxMutations()).single;
+      final body = (jsonDecode(saved.payloadJson) as Map)['requestBody'] as Map;
+      expect(body['accountId'], accountId);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  // With no other wallet in the currency, "No wallet" is what the sheet shows
+  // and the only choice there is.
+  for (final hasDatedTerms in [false, true]) {
+    testWidgets('a payment of a series whose only wallet is archived is '
+        'confirmed without one (dated terms: $hasDatedTerms)', (tester) async {
+      final database = await openSheet(
+        tester,
+        occurrence: hasDatedTerms ? due : null,
+        transaction: archivedSeries(hasDatedTerms: hasDatedTerms),
+        hasActiveWallets: false,
+      );
+      expect(find.text('No wallet'), findsOneWidget);
+      await confirm(tester);
+      final saved = (await database.getOutboxMutations()).single;
+      final body = (jsonDecode(saved.payloadJson) as Map)['requestBody'] as Map;
       expect(body['accountId'], isNull);
       await tester.pump(const Duration(seconds: 8));
       await tester.pumpWidget(const SizedBox());

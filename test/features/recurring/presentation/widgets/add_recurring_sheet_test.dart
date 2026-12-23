@@ -410,7 +410,10 @@ WalletEntity _wallet({
   );
 }
 
-List<Override> _defaultWalletOverrides() => [
+List<Override> _defaultWalletOverrides({
+  List<WalletEntity>? personal,
+  bool isPersonalUnavailable = false,
+}) => [
   walletAuthHeadersProvider.overrideWith(
     (ref) => const {'Authorization': 'Bearer test'},
   ),
@@ -432,9 +435,16 @@ List<Override> _defaultWalletOverrides() => [
   walletsByCurrencyProvider(
     const WalletsCurrencyQuery(householdId: null, currency: 'USD'),
   ).overrideWith(
-    (ref) async => [
-      _wallet(id: 'w_personal', name: 'Personal Wallet', isDefault: true),
-    ],
+    (ref) async => isPersonalUnavailable
+        ? throw Exception('offline')
+        : personal ??
+              [
+                _wallet(
+                  id: 'w_personal',
+                  name: 'Personal Wallet',
+                  isDefault: true,
+                ),
+              ],
   ),
   walletsByCurrencyProvider(
     const WalletsCurrencyQuery(householdId: 'h1', currency: 'USD'),
@@ -1308,6 +1318,8 @@ void main() {
     WidgetTester tester,
     RecurringTransaction? series, {
     String type = 'expense',
+    List<WalletEntity>? wallets,
+    bool walletsFail = false,
   }) async {
     tester.view.physicalSize = const Size(1000, 2600);
     tester.view.devicePixelRatio = 1;
@@ -1336,7 +1348,10 @@ void main() {
               initialHouseholds: const [],
             ),
           ),
-          ..._defaultWalletOverrides(),
+          ..._defaultWalletOverrides(
+            personal: wallets,
+            isPersonalUnavailable: walletsFail,
+          ),
           householdScopeProvider.overrideWith(
             (ref) => HouseholdScope(
               viewMode: ViewMode.personal,
@@ -1450,6 +1465,58 @@ void main() {
     expect(saveNotifier().lastUpdateArgs?['isRecurringReminder'], isTrue);
     expect(saveNotifier().lastUpdateArgs?['amount'], 0);
     expect(saveNotifier().lastUpdateArgs?['accountId'], isNull);
+  });
+
+  // The wallet list only holds active wallets.
+  for (final hasActiveWallets in [true, false]) {
+    testWidgets('editing a series in an archived wallet keeps that wallet '
+        '(other wallets: $hasActiveWallets)', (tester) async {
+      final saveNotifier = await pumpPersonalEditor(
+        tester,
+        _recurringExpense(id: 'exp_archived', accountId: 'w_archived'),
+        wallets: hasActiveWallets ? null : const [],
+      );
+      expect(find.text('Personal Wallet'), findsNothing);
+      expect(find.text('No wallet'), findsNothing);
+      await _tapUpdateRecurringButton(tester);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+
+      expect(saveNotifier().lastUpdateArgs?['accountId'], 'w_archived');
+    });
+  }
+
+  testWidgets('a series in an archived wallet can move to another wallet', (
+    tester,
+  ) async {
+    final saveNotifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_archived', accountId: 'w_archived'),
+    );
+    await tester.ensureVisible(find.text('Wallet').first);
+    await tester.tap(find.text('Wallet').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Personal Wallet'));
+    await tester.pumpAndSettle();
+    await _tapUpdateRecurringButton(tester);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+
+    expect(saveNotifier().lastUpdateArgs?['accountId'], 'w_personal');
+  });
+
+  testWidgets('a series saved while the wallets are unavailable keeps its '
+      'wallet', (tester) async {
+    final saveNotifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_offline', accountId: 'w_personal'),
+      walletsFail: true,
+    );
+    await _tapUpdateRecurringButton(tester);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+
+    expect(saveNotifier().lastUpdateArgs?['accountId'], 'w_personal');
   });
 
   group('recurring item kind', () {

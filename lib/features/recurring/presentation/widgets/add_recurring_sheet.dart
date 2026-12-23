@@ -509,8 +509,34 @@ class AddRecurringSheet extends HookConsumerWidget {
         ),
       ),
     );
-    final scopedAccounts =
+    final activeAccounts =
         scopedAccountsAsync.valueOrNull ?? const <WalletEntity>[];
+    // The series' own wallet stays a choice where the list lacks it (archived,
+    // or not loaded) until the user changes the currency or Space.
+    final ownAccountId = existingTransaction?.accountId;
+    final scopedAccounts = [
+      ...activeAccounts,
+      if (ownAccountId != null &&
+          selectedCurrency.value.toUpperCase() ==
+              existingTransaction!.currency.toUpperCase() &&
+          walletScopeHouseholdId == existingHouseholdId &&
+          !activeAccounts.any((account) => account.id == ownAccountId))
+        WalletEntity(
+          id: ownAccountId,
+          userId: existingTransaction!.userId ?? '',
+          householdId: existingHouseholdId,
+          name: context.l10n.wallet,
+          icon: 'wallet',
+          color: '',
+          currency: selectedCurrency.value,
+          openingBalanceCents: 0,
+          goalAmountCents: null,
+          isDefault: false,
+          isSystem: false,
+          isArchived: true,
+          currentBalanceCents: 0,
+        ),
+    ];
     final canSelectFinancialAccount =
         scopedAccountsAsync.hasValue && scopedAccounts.isNotEmpty;
 

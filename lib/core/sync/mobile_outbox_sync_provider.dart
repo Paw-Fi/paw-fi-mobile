@@ -2555,6 +2555,7 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
       functionName,
       error.status,
       code,
+      reason: details?['reason']?.toString(),
     );
     if (refusal != null) {
       throw NonRetryableLocalMutationException(

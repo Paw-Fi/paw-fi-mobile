@@ -105,6 +105,10 @@ void main() {
   });
 
   group('HoldRecordingIndicator', () {
+    final startedAt = DateTime(2026, 7, 1, 12);
+    setUp(() => holdRecordingNow = () => startedAt);
+    tearDown(() => holdRecordingNow = DateTime.now);
+
     Widget harness({
       required bool isRecording,
       required bool isCancelled,
@@ -122,7 +126,7 @@ void main() {
               isCancelled: isCancelled,
               cancelProgress: cancelProgress,
               levels: levels,
-              startedAt: DateTime.now(),
+              startedAt: startedAt,
               width: 300,
             ),
           ),
@@ -140,6 +144,10 @@ void main() {
       expect(find.text('Slide to cancel'), findsOneWidget);
       expect(find.text('0:00'), findsOneWidget);
       expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
+
+      holdRecordingNow = () => startedAt.add(const Duration(seconds: 65));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('1:05'), findsOneWidget);
 
       await tester.pumpWidget(harness(
         isRecording: true,

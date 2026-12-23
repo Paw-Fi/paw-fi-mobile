@@ -495,6 +495,10 @@ class _SlideToCancelHintState extends State<_SlideToCancelHint>
   }
 }
 
+/// The clock of the elapsed label, replaced in tests.
+@visibleForTesting
+DateTime Function() holdRecordingNow = DateTime.now;
+
 class _ElapsedLabel extends StatefulWidget {
   const _ElapsedLabel({required this.startedAt, required this.isRunning});
 
@@ -537,7 +541,7 @@ class _ElapsedLabelState extends State<_ElapsedLabel> {
     final startedAt = widget.startedAt;
     _elapsed = startedAt == null
         ? Duration.zero
-        : DateTime.now().difference(startedAt);
+        : holdRecordingNow().difference(startedAt);
   }
 
   @override

@@ -123,6 +123,23 @@ void main() {
       );
     });
 
+    test('a newly chosen archived wallet is known by its reason', () {
+      for (final name in ['update-expense', 'update-transactions-batch']) {
+        String? refusal(int status, String? reason) =>
+            transactionWriteRefusalCode(
+              name,
+              status,
+              'VALIDATION_ERROR',
+              reason: reason,
+            );
+        expect(refusal(400, 'WALLET_UNAVAILABLE'), walletUnavailableCode);
+        expect(refusal(400, 'SPLIT_LINES_SETTLED'), isNull);
+        expect(refusal(400, null), isNull);
+        expect(refusal(500, 'WALLET_UNAVAILABLE'), isNull);
+      }
+      expect(isTransactionWriteRefusalCode(walletUnavailableCode), isTrue);
+    });
+
     test('recognises refusal codes carried by a cancelled mutation', () {
       expect(isTransactionWriteRefusalCode(settledExpenseLockedCode), isTrue);
       expect(isTransactionWriteRefusalCode(spaceRoleRequiredCode), isTrue);
@@ -174,6 +191,24 @@ void main() {
       expect(message, contains('This wallet'));
       expect(message, contains('Contact support'));
       expect(ErrorHandler.isRetryable(refusal), isFalse);
+    });
+
+    test('an archived wallet says to choose another one', () {
+      expect(
+        ErrorHandler.getUserFriendlyMessage(
+          const FunctionException(
+            status: 400,
+            details: {
+              'success': false,
+              'code': 'VALIDATION_ERROR',
+              'reason': 'WALLET_UNAVAILABLE',
+              'error': 'server text',
+            },
+          ),
+          context: BackendErrorContext.updateExpense,
+        ),
+        'This wallet is archived. Choose another wallet.',
+      );
     });
 
     test('a missing Space role names who may change the expense', () {

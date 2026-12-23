@@ -484,7 +484,7 @@ class _ConfirmRecurringOccurrenceFormState
   late DateTime _paidDate;
   bool _hasEditedPaidDate = false;
   String? _accountId;
-  // The user chose "No wallet" for a payment that is already confirmed.
+  // The user chose "No wallet".
   bool _clearsWallet = false;
   bool _updateFutureAmount = false;
   bool _isSubmitting = false;
@@ -615,7 +615,13 @@ class _ConfirmRecurringOccurrenceFormState
       setState(() => _error = context.l10n.recurringOccurrenceNotAvailable);
       return;
     }
+    // A saved payment keeps its wallet, archived or not.
+    final keepsWallet =
+        _isEditing &&
+        _accountId != null &&
+        _accountId == widget.existingOccurrence?.actualTransaction?.walletId;
     if (!_isSettlementLocked &&
+        !keepsWallet &&
         widget.recurringTransaction.recurrenceRule?.isReminder != true) {
       final walletsAsync = ref.read(
         walletsByCurrencyStateProvider(
@@ -638,10 +644,7 @@ class _ConfirmRecurringOccurrenceFormState
           .where((wallet) => !wallet.isArchived)
           .toList(growable: false);
       if (activeWallets.isEmpty) {
-        if ((_isEditing ||
-                widget.recurringTransaction.recurrenceRule?.hasDatedTerms ==
-                    true) &&
-            _accountId != null) {
+        if (_isEditing && _accountId != null) {
           setState(
             () =>
                 _error = context.l10n.recurringOccurrenceChooseWalletInCurrency,
@@ -659,6 +662,7 @@ class _ConfirmRecurringOccurrenceFormState
       if (!_isEditing &&
           widget.recurringTransaction.recurrenceRule?.hasDatedTerms != true &&
           activeWallets.isNotEmpty &&
+          !_clearsWallet &&
           (_accountId == null || _accountId!.isEmpty)) {
         setState(
           () => _error = context.l10n.recurringOccurrenceChooseWalletInCurrency,
@@ -788,6 +792,8 @@ class _ConfirmRecurringOccurrenceFormState
 
     if (!_isEditing &&
         widget.recurringTransaction.supportsBatchConfirmation &&
+        // The batch always records in a wallet.
+        !_clearsWallet &&
         remainingPastOccurrences.isNotEmpty) {
       showBulkConfirmPastOccurrencesSheet(
         context: context,
@@ -978,9 +984,16 @@ class _ConfirmRecurringOccurrenceFormState
     // An unresolved read must not erase the template, actual, or chosen wallet.
     // A saved payment never moves to another wallet on its own: one missing
     // from the list is archived, and the user decides.
+    // Nor does a new one take the first wallet when the series' own is archived.
+    final isSeriesWalletArchived =
+        !_isEditing &&
+        transaction.accountId != null &&
+        wallets.isNotEmpty &&
+        !wallets.any((wallet) => wallet.id == transaction.accountId);
     if (transaction.recurrenceRule?.hasDatedTerms != true &&
         loadedWallets != null &&
         selectedWallet == null &&
+        !isSeriesWalletArchived &&
         !_isEditing) {
       selectedWallet = wallets.firstOrNull;
       _accountId = selectedWallet?.id;
@@ -1154,10 +1167,12 @@ class _ConfirmRecurringOccurrenceFormState
                                 ? null
                                 : () async {
                                     // A saved payment may lose its wallet; a new
-                                    // confirmation still needs one.
+                                    // confirmation still needs one, unless the
+                                    // series' own is archived.
                                     final choices =
                                         <({String? id, String name})>[
-                                          if (_isEditing)
+                                          if (_isEditing ||
+                                              isSeriesWalletArchived)
                                             (
                                               id: null,
                                               name: context.l10n.noWallet,

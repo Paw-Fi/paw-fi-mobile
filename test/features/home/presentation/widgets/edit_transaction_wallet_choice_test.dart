@@ -370,21 +370,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> tapSave(WidgetTester tester) async {
-    final confirm = find.descendant(
-      of: find.byType(MonekoSheetConfirmButton),
-      matching: find.byType(IconButton),
-    );
-    await tester.ensureVisible(confirm);
-    await tester.tap(confirm);
-    for (var turn = 0; turn < 20; turn++) {
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
-    }
-  }
-
   /// Saves and returns the queued edit's `updates`, or null when none was
   /// queued.
   Future<Map<String, dynamic>?> save(
@@ -654,10 +639,8 @@ void main() {
     }
   }
 
-  // The server's split writer refuses an archived wallet, even an unchanged
-  // one, and that refusal would be retried forever.
-  testWidgets('changing the amount of a split expense in an archived wallet '
-      'asks for a wallet first', (tester) async {
+  testWidgets('changing the amount of a split expense keeps its archived '
+      'wallet', (tester) async {
     final database = await openEdit(
       tester,
       _expense(
@@ -668,15 +651,10 @@ void main() {
       ),
     );
     await editAmount(tester);
-    await tapSave(tester);
-    expect(find.text('Choose a wallet in this currency.'), findsOneWidget);
-    expect(await database.getOutboxMutations(), isEmpty);
 
-    await tester.pump(const Duration(seconds: 8));
-    await pickFrom(tester, 'Wallet', 'Everyday');
     final updates = await save(tester, database);
     expect(updates?['amount_cents'], 900);
-    expect(updates?['account_id'], _everydayId);
+    expect(updates!.containsKey('account_id'), isFalse);
   });
 
   testWidgets('changing the amount of an unsplit expense keeps its archived '

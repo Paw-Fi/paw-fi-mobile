@@ -152,6 +152,8 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
           l10n.recurringHasHistoryCannotDelete,
         _ when next.code == recurringSpaceRoleRequiredCode =>
           l10n.recurringSpaceManageRestricted,
+        _ when next.code == walletUnavailableCode =>
+          l10n.transactionWalletArchived,
         _ when next.code == recurringSharedSplitReviewCode =>
           l10n.recurringSharedSplitReviewRequired,
         _ when ErrorHandler.transactionWriteRefusalMessage(next.code) != null =>

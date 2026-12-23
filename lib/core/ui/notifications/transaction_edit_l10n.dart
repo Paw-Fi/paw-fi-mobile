@@ -9,6 +9,9 @@ extension TransactionEditL10nX on AppLocalizations {
 
   String get recurringPaymentAlreadyRemoved =>
       'This payment was already removed. The latest details are shown.';
+
+  String get transactionWalletArchived =>
+      'This wallet is archived. Choose another wallet.';
 }
 
 /// English fallback until the strings in translations.json are exported to

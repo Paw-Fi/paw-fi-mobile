@@ -36,6 +36,7 @@ void main() {
   // The server's rows, by id; a missing id was deleted.
   final server = <String, Map<String, dynamic>>{};
   var editStatus = 404;
+  String? editReason;
   var rowsAvailable = true;
   final rowReads = <List<Object?>>[];
   var deleteCalls = 0;
@@ -64,12 +65,14 @@ void main() {
       httpClient: MockClient((request) async {
         final path = request.url.path;
         final body = jsonDecode(request.body) as Map<String, dynamic>;
-        if (path.endsWith('/functions/v1/update-expense')) {
+        if (path.endsWith('/functions/v1/update-expense') ||
+            path.endsWith('/functions/v1/update-transactions-batch')) {
           editCalls += 1;
           return reply(request, editStatus, {
             'success': false,
             'code': editStatus == 404 ? 'NOT_FOUND' : 'VALIDATION_ERROR',
             'error': 'refused',
+            if (editReason != null) 'reason': editReason,
           });
         }
         if (path.endsWith('/functions/v1/delete-expense')) {
@@ -120,6 +123,7 @@ void main() {
     deleteStatus = 403;
     deleteCode = 'UNAUTHORIZED';
     editStatus = 404;
+    editReason = null;
     rowsAvailable = true;
     db = MonekoDatabase.inMemory();
     container = ProviderContainer(
@@ -227,6 +231,55 @@ void main() {
 
     expect((await local())!.amountCents, 3300);
   });
+
+  for (final isBatch in [false, true]) {
+    test('an edit that picked an archived wallet is final and says so '
+        '(batch: $isBatch)', () async {
+      await start();
+      editStatus = 400;
+      editReason = 'WALLET_UNAVAILABLE';
+      server[_rowId] = serverRow(amountCents: 3300);
+      final confirmed = ExpenseEntry.fromJson(serverRow(amountCents: 3300));
+      final moved = confirmed.copyWith(accountId: 'archived');
+      await db.upsertTransactions([confirmed]);
+      if (isBatch) {
+        await db.writeOptimisticTransactionBatchUpdate(
+          originalEntries: [confirmed],
+          updatedEntries: [moved],
+          clientMutationId: 'edit-1',
+          payload: {
+            'userId': 'owner',
+            'transactionIds': [_rowId],
+            'updates': {'account_id': 'archived'},
+          },
+        );
+      } else {
+        await db.writeOptimisticTransactionUpdate(
+          originalEntry: confirmed,
+          updatedEntry: moved,
+          clientMutationId: 'edit-1',
+          payload: {
+            'userId': 'owner',
+            'expenseId': _rowId,
+            'updates': {'account_id': 'archived'},
+          },
+        );
+      }
+
+      await coordinator.drainOutbox();
+
+      expect(editCalls, 1);
+      expect(
+        (await db.getOutboxMutations()).single.status,
+        localMutationStatusCancelled,
+      );
+      expect((await local())!.walletId, isNull);
+      expect(
+        container.read(appMutationErrorProvider)?.code,
+        walletUnavailableCode,
+      );
+    });
+  }
 
   test('when the server cannot be asked, the original is restored and the '
       'next sync compares its Space', () async {

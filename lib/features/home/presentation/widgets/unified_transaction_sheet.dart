@@ -4898,34 +4898,6 @@ class _UnifiedTransactionSheetV2State
           }
         }
 
-        // The server's split writer refuses an archived wallet, even an
-        // unchanged one, and that refusal is retried forever: the user picks
-        // another wallet or "No wallet" first.
-        if ((extraBody?.containsKey('splitUpdate') == true ||
-                extraBody?.containsKey('customSplits') == true) &&
-            !updates.containsKey('account_id') &&
-            availableAccounts.any(
-              (account) =>
-                  account.isArchived &&
-                  account.id == selectedFinancialAccountId,
-            )) {
-          if (uploadedReplacementReceiptImageUrl != null) {
-            unawaited(
-              expenseSaveNotifier
-                  .deleteReceiptImage(uploadedReplacementReceiptImageUrl)
-                  .catchError((Object error) {}),
-            );
-          }
-          closeDialog();
-          if (!mounted || !toastContext.mounted) return;
-          AppToast.error(
-            toastContext,
-            toastContext.l10n.recurringOccurrenceChooseWalletInCurrency,
-            duration: const Duration(seconds: 5),
-          );
-          return;
-        }
-
         // Only update if there are actual changes or we need to create a split
         final originalDate = widget.existingExpense!.date;
         final originalLocalDate = DateTime(

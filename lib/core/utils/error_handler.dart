@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:moneko/core/network/network_request_evidence.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum BackendErrorContext {
@@ -185,7 +186,9 @@ class ErrorHandler {
       status = error.status;
       final details = error.details;
       if (details is Map) {
-        code = (details['errorCode'] ?? details['code'])?.toString();
+        code = details['reason'] == walletUnavailableCode
+            ? walletUnavailableCode
+            : (details['errorCode'] ?? details['code'])?.toString();
         final statusValue = details['status'];
         if (statusValue is int) {
           status = statusValue;
@@ -484,6 +487,10 @@ class ErrorHandler {
   static const recurringSharedSplitReviewMessage =
       'This recurring payment\'s shared split needs a review in the series editor before its future amount can change. You can still record this payment without updating future payments.';
 
+  /// English fallback of `transactionWalletArchived`.
+  static const walletUnavailableMessage =
+      'This wallet is archived. Choose another wallet.';
+
   static const settledWalletLockedMessage =
       'This wallet holds shared expenses that are part of a recorded settlement, so it can\'t be deleted. Contact support if that settlement needs to be reversed.';
 
@@ -501,6 +508,8 @@ class ErrorHandler {
         return 'Only the person who added this recurring payment, the Space owner or a Space admin can change it.';
       case 'OCCURRENCE_SHARED_SPLIT_REVIEW_REQUIRED':
         return recurringSharedSplitReviewMessage;
+      case walletUnavailableCode:
+        return walletUnavailableMessage;
     }
     return null;
   }

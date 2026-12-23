@@ -29,6 +29,7 @@ void main() {
     (recurringSpaceRoleRequiredCode, 'added this recurring payment'),
     (recurringSharedSplitReviewCode, 'series editor'),
     (occurrenceNotConfirmedCode, 'already removed'),
+    (walletUnavailableCode, 'This wallet is archived. Choose another wallet.'),
     (savedNotAccessibleCode, 'Already saved in the Space before you left'),
   ]) {
     testWidgets('a queued write refused with $code says why it was undone', (
