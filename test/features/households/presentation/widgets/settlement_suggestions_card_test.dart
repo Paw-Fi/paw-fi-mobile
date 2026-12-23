@@ -279,6 +279,62 @@ void main() {
     expect(find.text('RM30'), findsOneWidget);
   });
 
+  testWidgets('a currency without an exchange rate is never summed one to one',
+      (tester) async {
+    await _pumpSettlementCard(
+      tester,
+      // MYR has no quote: its 30 must not count as 30 dollars.
+      rates: const {'USD': 1, 'EUR': 2},
+      splits: const [],
+      balancesByCurrency: const {
+        'USD': [
+          SettlementPairwiseBalance(
+              otherUserId: 'alex',
+              currency: 'USD',
+              splitToCents: 0,
+              splitFromCents: 500,
+              paidToCents: 0,
+              paidFromCents: 0,
+              netCents: -500)
+        ],
+        'EUR': [
+          SettlementPairwiseBalance(
+              otherUserId: 'alex',
+              currency: 'EUR',
+              splitToCents: 2000,
+              splitFromCents: 0,
+              paidToCents: 0,
+              paidFromCents: 0,
+              netCents: 2000)
+        ],
+        'MYR': [
+          SettlementPairwiseBalance(
+              otherUserId: 'alex',
+              currency: 'MYR',
+              splitToCents: 3000,
+              splitFromCents: 0,
+              paidToCents: 0,
+              paidFromCents: 0,
+              netCents: 3000)
+        ],
+      },
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(r'$40'), findsNothing, reason: '10 + 30 one to one');
+    expect(find.text(r'$10'), findsNothing, reason: 'a partial total');
+    expect(find.text('Failed to load'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('You owe')).dy,
+        tester.getTopLeft(find.text('You are owed')).dy);
+    // The other direction is complete, and every row keeps its own amount.
+    expect(find.text(r'$5'), findsNWidgets(2));
+    expect(find.text('€20'), findsOneWidget);
+    expect(find.text('RM30'), findsOneWidget);
+    // A row that can't be compared comes after the ones that can.
+    expect(tester.getTopLeft(find.text('RM30')).dy,
+        greaterThan(tester.getTopLeft(find.text(r'$5').last).dy));
+  });
+
   testWidgets('single-currency settlement rows do not display flags',
       (tester) async {
     await _pumpSettlementCard(

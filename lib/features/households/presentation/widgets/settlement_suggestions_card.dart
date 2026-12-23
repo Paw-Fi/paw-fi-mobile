@@ -5,7 +5,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
-import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
@@ -232,18 +231,21 @@ class _SettlementSuggestionsCardState
         );
 
         // 4. Calculate Stats for Current User
-        int youOweTotal = 0;
-        int owedToYouTotal = 0;
-        for (final s in mySuggestions) {
-          if (s.fromUserId == currentUserId) {
-            youOweTotal += s.displayAmountCents;
-          } else if (s.toUserId == currentUserId) {
-            owedToYouTotal += s.displayAmountCents;
+        // Null: an exchange rate is missing, so there is no total to show.
+        int? totalFor(bool Function(_Suggestion) include) {
+          var total = 0;
+          for (final s in mySuggestions.where(include)) {
+            final cents = s.displayAmountCents;
+            if (cents == null) return null;
+            total += cents;
           }
+          return total;
         }
 
-        final isAllSettled =
-            mySuggestions.isEmpty && youOweTotal == 0 && owedToYouTotal == 0;
+        final youOweTotal = totalFor((s) => s.fromUserId == currentUserId);
+        final owedToYouTotal = totalFor((s) => s.toUserId == currentUserId);
+
+        final isAllSettled = mySuggestions.isEmpty;
 
         Widget buildSuggestionRow(int index) {
           final suggestion = mySuggestions[index];
@@ -356,7 +358,8 @@ class _SettlementSuggestionsCardState
                                         amountCents: youOweTotal,
                                         color: colorScheme.destructive,
                                         currency: selectedCurrency,
-                                        onTap: youOweTotal > 0 &&
+                                        onTap: youOweTotal != null &&
+                                                youOweTotal > 0 &&
                                                 !hasMultiCurrencySelection
                                             ? () => _openSettleUpSheet(
                                                   context,
@@ -387,7 +390,7 @@ class _SettlementSuggestionsCardState
                             )
                           : Flex(
                               direction: Axis.horizontal,
-                              crossAxisAlignment: CrossAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Flexible(
                                   fit: FlexFit.loose,
@@ -396,7 +399,8 @@ class _SettlementSuggestionsCardState
                                     amountCents: youOweTotal,
                                     color: colorScheme.destructive,
                                     currency: selectedCurrency,
-                                    onTap: youOweTotal > 0 &&
+                                    onTap: youOweTotal != null &&
+                                            youOweTotal > 0 &&
                                             !hasMultiCurrencySelection
                                         ? () => _openSettleUpSheet(
                                               context,
@@ -636,15 +640,12 @@ class _SettlementSuggestionsCardState
     required String displayCurrency,
     required CurrencyRateTable rates,
   }) {
-    int displayAmount(int amountCents, String currency) =>
-        currency == displayCurrency
-            ? amountCents
-            : convertAmountCentsToCurrency(
-                amountCents,
-                fromCurrency: currency,
-                targetCurrency: displayCurrency,
-                rates: rates,
-              );
+    int? displayAmount(int amountCents, String currency) {
+      if (currency == displayCurrency) return amountCents;
+      final converted =
+          rates.tryConvert(amountCents / 100.0, currency, displayCurrency);
+      return converted == null ? null : (converted * 100).round();
+    }
 
     final out = <_Suggestion>[];
     for (final entry in balancesByCurrency.entries) {
@@ -675,7 +676,9 @@ class _SettlementSuggestionsCardState
       }
     }
 
-    out.sort((a, b) => b.displayAmountCents.compareTo(a.displayAmountCents));
+    // Rows without a rate can't be compared, so they come last.
+    out.sort((a, b) =>
+        (b.displayAmountCents ?? -1).compareTo(a.displayAmountCents ?? -1));
     return out;
   }
 }
@@ -696,7 +699,9 @@ class _Suggestion {
   final String fromName;
   final String toName;
   final int amountCents;
-  final int displayAmountCents;
+
+  /// In the display currency; null without an exchange rate.
+  final int? displayAmountCents;
   final String currency;
   _Suggestion({
     required this.fromUserId,
@@ -737,7 +742,9 @@ class _HistoryButton extends StatelessWidget {
 
 class _StatCard extends StatelessWidget {
   final String label;
-  final int amountCents;
+
+  /// Null when the total can't be calculated.
+  final int? amountCents;
   final Color color;
   final String? currency;
   final VoidCallback? onTap;
@@ -753,7 +760,7 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isZero = amountCents == 0;
-    final amountValue = amountCents / 100.0;
+    final cents = amountCents;
     final labelColor = isZero
         ? Theme.of(context).colorScheme.mutedForeground
         : color.withValues(alpha: 0.8);
@@ -774,17 +781,35 @@ class _StatCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          AnimatedAmountText(
-            value: amountValue,
-            symbol: currency != null && currency!.isNotEmpty
-                ? resolveCurrencySymbol(currency)
-                : '',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: valueColor,
-              letterSpacing: -1,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            layoutBuilder: (current, previous) => Stack(
+              alignment: AlignmentDirectional.topStart,
+              children: [...previous, if (current != null) current],
             ),
+            child: cents == null
+                ? Text(
+                    context.l10n.failedToLoad,
+                    key: const ValueKey('unavailable'),
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Theme.of(context).colorScheme.mutedForeground,
+                    ),
+                  )
+                : AnimatedAmountText(
+                    key: const ValueKey('amount'),
+                    value: cents / 100.0,
+                    symbol: currency != null && currency!.isNotEmpty
+                        ? resolveCurrencySymbol(currency)
+                        : '',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: valueColor,
+                      letterSpacing: -1,
+                    ),
+                  ),
           ),
         ],
       ),

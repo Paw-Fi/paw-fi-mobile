@@ -1300,33 +1300,7 @@ class _ReminderModalContentState extends State<_ReminderModalContent> {
     final supabase = Supabase.instance.client;
 
     try {
-      // Check cooldown (re-implemented check here to be safe)
-      // Note: In a real app this should be in a service/repository
-      final twentyFourHoursAgo =
-          DateTime.now().subtract(const Duration(hours: 24));
-      final checkResponse = await supabase
-          .from('notification_events')
-          .select('created_at')
-          .eq('household_id', widget.householdId)
-          .eq('user_id', widget.targetUserId)
-          .eq('event_type', 'member_reminded')
-          .gte('created_at', twentyFourHoursAgo.toIso8601String())
-          .limit(1)
-          .maybeSingle();
-
-      if (checkResponse != null) {
-        if (mounted) Navigator.of(context).pop();
-        if (widget.parentContext.mounted) {
-          AppToast.warning(
-              widget.parentContext,
-              widget.parentContext.l10n
-                  .pleaseWait24HoursBeforeSendingAnotherReminder(
-                      widget.targetUserName));
-        }
-        return;
-      }
-
-      // Send reminder
+      // The server owns the 24-hour cooldown and answers when it ends.
       final response = await supabase.functions.invoke(
         'households-remind-member',
         body: {
