@@ -762,6 +762,207 @@ void main() {
     });
   }
 
+  group('a series change made while an earlier one waits to sync', () {
+    late MonekoDatabase database;
+    late ProviderContainer container;
+    late bool online;
+    late List<String> requests;
+    late Map<String, Map<String, dynamic>> stored;
+
+    setUp(() {
+      database = MonekoDatabase.inMemory();
+      container = _container(database);
+      online = false;
+      requests = [];
+      stored = {};
+      requestHandler = (request) async {
+        if (!online) throw const SocketException('offline');
+        final name = request.url.path.split('/').last;
+        if (!request.url.path.contains('/functions/v1/')) {
+          return http.Response('[]', 200, request: request);
+        }
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final updates = body['updates'] as Map<String, dynamic>?;
+        final target =
+            body['expenseId'] ?? body['recurringId'] ?? body['operation'];
+        final cents = updates?['amount_cents'];
+        requests.add([name, ?target, ?cents].join(' '));
+        // The stored row, as the server returns it.
+        http.Response storeRow(String id, Map<String, dynamic> from) {
+          final reply =
+              jsonDecode(_successResponse(request, from).body)
+                  as Map<String, dynamic>;
+          final row = reply['data'] as Map<String, dynamic>
+            ..['id'] = id
+            ..['is_recurring'] = true;
+          row['amount_cents'] = ((row['amount'] as num) * 100).round();
+          stored[id] = row;
+          return http.Response(
+            jsonEncode(reply),
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }
+
+        if (name == 'delete-recurring-template') {
+          stored.remove(target);
+          return http.Response(
+            jsonEncode({'success': true}),
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }
+        if (name != 'update-expense') return _terminalResponse(request);
+        return storeRow('$target', body);
+      };
+    });
+    tearDown(() async {
+      container.dispose();
+      await database.close();
+    });
+
+    Future<RecurringTransaction?> edit(
+      RecurringTransaction series,
+      double amount, {
+      String? householdId,
+      List<MemberSplit>? splits,
+    }) {
+      final notifier = container.read(
+        recurringTransactionSaveProvider.notifier,
+      );
+      return (series.type == 'income'
+          ? notifier.updateRecurringIncome
+          : notifier.updateRecurringExpense)(
+        userId: 'user_1',
+        expenseId: series.id,
+        amount: amount,
+        category: series.category,
+        currency: 'USD',
+        startDate: series.date,
+        frequency: 'monthly',
+        householdId: householdId ?? series.householdId,
+        previousHouseholdId: series.householdId,
+        customSplitType: splits == null ? null : SplitType.amount,
+        customSplits: splits,
+        payerUserId: splits == null ? null : 'user_1',
+        accountId: 'wallet_usd',
+      );
+    }
+
+    Future<RecurringTransaction> storedSeries({
+      String type = 'expense',
+      String? householdId,
+    }) async {
+      final series = _recurring(
+        type: type,
+        category: type == 'income' ? 'income:salary' : 'housing',
+        householdId: householdId,
+      );
+      await database.upsertTransactions([_entry(series)]);
+      container
+          .read(recurringTransactionsProvider(householdId).notifier)
+          .addRecurring(series);
+      return series;
+    }
+
+    // Changes start a sync of their own; let it end first.
+    Future<void> settle() =>
+        container.read(mobileOutboxDrainerProvider).drain();
+
+    Future<void> sync() async {
+      await settle();
+      final live = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await SyncCoordinator(
+        database: database,
+        // Past every retry delay.
+        now: () => DateTime.now().add(const Duration(minutes: 10)),
+        dispatchMutation: live.dispatchMutation,
+        onMutationCancelled: live.onMutationCancelled,
+      ).drainOutbox();
+    }
+
+    for (final type in ['expense', 'income']) {
+      test('the last $type edit wins', () async {
+        final series = await storedSeries(type: type);
+        expect((await edit(series, 12))?.amount, 12);
+        online = true;
+        expect((await edit(series, 15))?.amount, 15);
+        await sync();
+
+        expect(requests, [
+          'update-expense recurring_1 1200',
+          'update-expense recurring_1 1500',
+        ]);
+        expect(stored[series.id]?['amount'], 15);
+        final row = await database.getTransactionByIdOrClientRecordId(
+          series.id,
+        );
+        expect(row?.amountCents, 1500);
+        expect(
+          (await database.getOutboxMutations())
+              .map((row) => row.status)
+              .toSet(),
+          {localMutationStatusSynced},
+        );
+      });
+    }
+
+    test('a move to a Space with a split follows the waiting edit', () async {
+      final series = await storedSeries();
+      await edit(series, 12);
+      online = true;
+      await edit(
+        series,
+        120,
+        householdId: 'household_1',
+        splits: _amountSplits(),
+      );
+      await sync();
+
+      expect(requests, [
+        'update-expense recurring_1 1200',
+        'update-expense recurring_1 12000',
+      ]);
+      expect(stored[series.id]?['household_id'], 'household_1');
+      final last = (await database.getOutboxMutations()).last;
+      final body =
+          (jsonDecode(last.payloadJson) as Map<String, dynamic>)['extraBody']
+              as Map<String, dynamic>;
+      expect(body['customSplits'], _amountSplitPayload);
+    });
+
+    test('a delete follows the waiting edit', () async {
+      final series = await storedSeries();
+      await edit(series, 12);
+      online = true;
+      final result = await container
+          .read(recurringTransactionsProvider(null).notifier)
+          .deleteRecurring('user_1', series.id, transaction: series);
+      expect(result.success, isTrue);
+      await sync();
+
+      expect(requests, [
+        'update-expense recurring_1 1200',
+        'delete-recurring-template recurring_1',
+      ]);
+      expect(
+        await database.getTransactionByIdOrClientRecordId(series.id),
+        isNull,
+      );
+    });
+
+    test('an online edit with nothing waiting is still sent at once', () async {
+      final series = await storedSeries();
+      online = true;
+      await edit(series, 15);
+      expect(requests, ['update-expense recurring_1 1500']);
+    });
+  });
+
   test('a series with history refused with 403 is reported by its code, not as '
       'a permission failure', () async {
     final database = MonekoDatabase.inMemory();

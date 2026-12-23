@@ -7821,6 +7821,7 @@ class MonekoDatabase {
     final targets = switch (mutation.operation) {
       'update_transaction' => [mutation.entityId, ...ids(payload['expenseId'])],
       'update_recurring_occurrence' => [mutation.entityId],
+      'delete_recurring_template' => ids(mutation.entityId),
       'delete_transaction' => [
         ...ids(mutation.entityId),
         ...ids(payload['expenseIds']),

@@ -2537,6 +2537,17 @@ class RecurringTransactionsNotifier
         _publishRecurringMutation(ref);
       }
 
+      // An earlier edit of the series is still in the outbox, which sends this
+      // delete after it.
+      if (await localDatabase?.mutationWaitsForEarlierWrite(
+            mutationMetadata.clientMutationId,
+          ) ==
+          true) {
+        unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
+        ref.invalidate(pocketsProvider);
+        return const DeleteRecurringResult.success();
+      }
+
       // Backend call
       FunctionResponse response;
       try {
@@ -4120,6 +4131,18 @@ class RecurringTransactionSaveNotifier
         }
       } catch (_) {}
 
+      // Sent now, this edit would be overwritten by an earlier one still in
+      // the outbox, which sends both in order.
+      if (await localDatabase?.mutationWaitsForEarlierWrite(
+            mutationMetadata.clientMutationId,
+          ) ==
+          true) {
+        unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
+        state = AsyncValue.data(optimisticExpense);
+        ref.invalidate(pocketsProvider);
+        return optimisticExpense;
+      }
+
       final response = await supabase.functions.invoke(
         'update-expense',
         body: requestBody,
@@ -4529,6 +4552,18 @@ class RecurringTransactionSaveNotifier
           _publishRecurringMutation(ref);
         }
       } catch (_) {}
+
+      // Sent now, this edit would be overwritten by an earlier one still in
+      // the outbox, which sends both in order.
+      if (await localDatabase?.mutationWaitsForEarlierWrite(
+            mutationMetadata.clientMutationId,
+          ) ==
+          true) {
+        unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
+        state = AsyncValue.data(optimisticIncome);
+        ref.invalidate(pocketsProvider);
+        return optimisticIncome;
+      }
 
       final response = await supabase.functions.invoke(
         'update-expense',
