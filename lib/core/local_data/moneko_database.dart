@@ -15,6 +15,7 @@ import 'package:sqlite3/sqlite3.dart';
 part 'moneko_database_category_learning.dart';
 part 'moneko_database_import_lookup.dart';
 part 'moneko_database_sync_scopes.dart';
+part 'moneko_database_waiting_files.dart';
 
 const String localSyncStatusSynced = 'synced';
 const String localSyncStatusLocal = 'local';
@@ -827,7 +828,20 @@ class MonekoDatabase {
     final directory = await getApplicationSupportDirectory();
     await directory.create(recursive: true);
     final dbPath = p.join(directory.path, 'moneko_local.sqlite');
-    return MonekoDatabase._(sqlite3.open(dbPath));
+    final database = MonekoDatabase._(sqlite3.open(dbPath));
+    try {
+      final documents = await getApplicationDocumentsDirectory();
+      database._repointWaitingFiles([directory.path, documents.path]);
+    } catch (error, stack) {
+      // The waiting work itself is intact, and the next start tries again.
+      developer.log(
+        'Paths of waiting files were not checked',
+        name: 'MonekoDatabase',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+    return database;
   }
 
   final Database _db;
