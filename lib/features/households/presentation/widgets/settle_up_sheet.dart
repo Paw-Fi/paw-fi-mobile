@@ -18,6 +18,7 @@ import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
+import 'package:moneko/features/households/presentation/held_settlement_l10n.dart';
 import 'package:moneko/features/households/presentation/pages/settlement_calculation_breakdown_page.dart';
 import 'package:moneko/features/households/presentation/utils/settlement_input_utils.dart';
 import 'package:moneko/features/households/presentation/utils/pending_settlement_payment.dart';
@@ -1286,6 +1287,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
           mobileOutboxSyncCoordinatorProvider.future,
         );
         await coordinator.database.enqueueHouseholdSettlementMutation(
+          userId: ref.read(authProvider).uid,
           householdId: attempt.householdId,
           memberUserId: attempt.memberUserId,
           mode: attempt.mode,
@@ -1364,7 +1366,12 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
           isHouseholdSettlementRefusal(e) &&
           await _cancelRefusedSettlementAttempt(refusedAttempt, e)) {
         if (mounted) {
-          AppToast.error(context, context.l10n.formerSpaceBalanceSettleFailed);
+          AppToast.error(
+            context,
+            isHouseholdSettlementUnavailable(e)
+                ? context.l10n.heldSettlementReason
+                : context.l10n.formerSpaceBalanceSettleFailed,
+          );
         }
       } else if (mounted) {
         AppToast.error(context, '${context.l10n.error}: $e');
@@ -1460,6 +1467,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       database: coordinator.database,
       actorUserId: actorUserId,
       payload: LocalHouseholdSettlementMutationPayload(
+        userId: actorUserId,
         householdId: attempt.householdId,
         memberUserId: attempt.memberUserId,
         mode: attempt.mode,

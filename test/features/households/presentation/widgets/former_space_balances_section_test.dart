@@ -4,6 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/data/services/household_service.dart';
 import 'package:moneko/features/households/domain/entities/former_space_balance.dart';
@@ -11,6 +16,7 @@ import 'package:moneko/features/households/presentation/providers/former_space_b
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/widgets/former_space_balances_section.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 class _User extends Auth {
   @override
@@ -50,11 +56,16 @@ void main() {
   late _MockHouseholdService service;
   late List<Future<List<FormerSpaceBalance>> Function()> reads;
   late int readCount;
+  late MonekoDatabase database;
+  late List<String> sentByQueue;
 
   setUp(() {
     service = _MockHouseholdService();
     readCount = 0;
+    database = MonekoDatabase.inMemory();
+    sentByQueue = [];
   });
+  tearDown(() => database.close());
 
   Future<void> pump(WidgetTester tester) async {
     await tester.pumpWidget(
@@ -62,6 +73,16 @@ void main() {
         overrides: [
           authProvider.overrideWith(_User.new),
           householdServiceProvider.overrideWithValue(service),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          mobileOutboxSyncCoordinatorProvider.overrideWith(
+            (ref) async => SyncCoordinator(
+              database: database,
+              dispatchMutation: (mutation) async {
+                sentByQueue.add(mutation.clientMutationId);
+                throw TimeoutException('no reply');
+              },
+            ),
+          ),
           formerSpaceBalancesProvider.overrideWith((ref) {
             final read =
                 reads[readCount < reads.length ? readCount : reads.length - 1];
@@ -171,11 +192,148 @@ void main() {
     await tester.pump(const Duration(seconds: 8));
   });
 
-  testWidgets('a failed request keeps the balance and says so', (tester) async {
+  testWidgets('a payment without a reply stays pending and is sent again with '
+      'its key, not offered a second time', (tester) async {
     reads = [
       () async => const [_owedToUser],
     ];
-    stubSettle(() async => throw Exception('offline'));
+    stubSettle(() async => throw TimeoutException('no reply'));
+    await pump(tester);
+    await tester.pumpAndSettle();
+    await confirmSettle(tester);
+    await tester.pumpAndSettle();
+    final waiting = (await database.getOpenSettlements('leaver')).single;
+    final sent = verify(
+      () => service.settleAmountAndNotifyV2(
+        householdId: any(named: 'householdId'),
+        memberUserId: any(named: 'memberUserId'),
+        mode: any(named: 'mode'),
+        amountCents: any(named: 'amountCents'),
+        currency: any(named: 'currency'),
+        expectedSnapshotToken: any(named: 'expectedSnapshotToken'),
+        clientMutationId: captureAny(named: 'clientMutationId'),
+      ),
+    ).captured;
+    expect(sent, [waiting.clientMutationId]);
+    expect(sentByQueue, sent, reason: 'the same payment, never a second one');
+    expect(find.textContaining('Ana owes you'), findsOneWidget);
+    expect(find.text('Mark as settled'), findsNothing);
+    expect(find.text('Pending settlement'), findsWidgets);
+    expect(
+      find.text("Couldn't record the settlement. Please try again."),
+      findsNothing,
+    );
+    await tester.pump(const Duration(seconds: 8));
+  });
+
+  testWidgets('a payment that can no longer be recorded is listed with its '
+      'reason until it is dismissed', (tester) async {
+    await database.enqueueHouseholdSettlementMutation(
+      userId: 'leaver',
+      householdId: 'space_2',
+      memberUserId: 'gone',
+      mode: 'to_member',
+      amountCents: 4000,
+      currency: 'EUR',
+      note: 'März',
+      expectedSnapshotToken: _token,
+      clientMutationId: 'held',
+    );
+    await database.markMutationNeedsReviewIfPayloadMatches(
+      clientMutationId: 'held',
+      expectedPayloadJson: (await database.getHouseholdSettlementMutation(
+        'held',
+      ))!.payloadJson,
+      error: householdSettlementUnavailableCode,
+    );
+    reads = [() async => const <FormerSpaceBalance>[]];
+    await pump(tester);
+    await tester.pumpAndSettle();
+    final title = tester.widget<Text>(find.textContaining('Payment of')).data!;
+    expect(title, startsWith('Payment of €40'));
+    expect(find.text('März'), findsOneWidget);
+    expect(
+      find.text(
+        "This payment isn't recorded. You and this person no longer share "
+        'the Space, or it was deleted.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Payments not recorded'), findsOneWidget);
+    expect(find.text('Balances from Spaces you left'), findsNothing);
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Payment of'), findsNothing);
+    expect(await database.getOpenSettlements('leaver'), isEmpty);
+    expect(sentByQueue, isEmpty);
+  });
+
+  testWidgets('while a payment to one person waits, one to another person of '
+      'that Space is not called pending', (tester) async {
+    await database.enqueueHouseholdSettlementMutation(
+      userId: 'leaver',
+      householdId: 'space_1',
+      memberUserId: 'ben',
+      mode: 'both',
+      amountCents: 700,
+      currency: 'EUR',
+      note: null,
+      expectedSnapshotToken: _token,
+      clientMutationId: 'to-ben',
+    );
+    reads = [
+      () async => const [_owedToUser],
+    ];
+    await pump(tester);
+    await tester.pumpAndSettle();
+    await confirmSettle(tester);
+    await tester.pumpAndSettle();
+    expect(
+      find.text("Couldn't record the settlement. Please try again."),
+      findsOneWidget,
+    );
+    expect(find.text('Pending settlement'), findsNothing);
+    expect(
+      (await database.getOpenSettlements('leaver')).single.clientMutationId,
+      'to-ben',
+    );
+    await tester.pump(const Duration(seconds: 8));
+  });
+
+  testWidgets('a payment the queue settled during the request is told once', (
+    tester,
+  ) async {
+    reads = [
+      () async => const [_owedToUser],
+    ];
+    stubSettle(() async {
+      final waiting = (await database.getOpenSettlements('leaver')).single;
+      await database.markMutationSynced(waiting.clientMutationId);
+      return _result('applied');
+    });
+    await pump(tester);
+    await tester.pumpAndSettle();
+    await confirmSettle(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Balance settled'), findsNothing);
+    expect(find.text('Mark as settled'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 8));
+  });
+
+  testWidgets('a refused request keeps the balance and says so', (
+    tester,
+  ) async {
+    reads = [
+      () async => const [_owedToUser],
+    ];
+    stubSettle(
+      () async => throw const PostgrestException(
+        message:
+            'households_settle_amount_and_notify: '
+            'computed payment must be positive',
+        code: 'P0001',
+      ),
+    );
     await pump(tester);
     await tester.pumpAndSettle();
     await confirmSettle(tester);
@@ -185,6 +343,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('Ana owes you'), findsOneWidget);
+    expect(find.text('Mark as settled'), findsOneWidget);
+    expect(await database.getOpenSettlements('leaver'), isEmpty);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     await tester.pump(const Duration(seconds: 8));
   });

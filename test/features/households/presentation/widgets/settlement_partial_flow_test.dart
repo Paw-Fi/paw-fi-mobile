@@ -533,14 +533,14 @@ void main() {
         if (outboxClaimsFirst) {
           // Left to the outbox, which resolves it: still pending, not undone.
           expect(
-            find.text("Couldn't record the settlement. Please try again."),
+            find.textContaining("This payment isn't recorded."),
             findsNothing,
           );
           expect(pending, hasLength(1));
           expect(rows.single.status, localMutationStatusSyncing);
         } else {
           expect(
-            find.text("Couldn't record the settlement. Please try again."),
+            find.textContaining("This payment isn't recorded."),
             findsOneWidget,
           );
           expect(pending, isEmpty);

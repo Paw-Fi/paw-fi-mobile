@@ -1528,6 +1528,8 @@ class WalletActions {
         transferId: existingTransfer.id,
         payload: {
           'functionName': 'update-wallet-transfer',
+          // Whose change it is: the transfer can be another member's.
+          'userId': ref.read(authProvider).uid,
           'requestBody': requestBody,
           'affectedWalletIds': {
             existingTransfer.fromAccountId,
@@ -1656,6 +1658,8 @@ class WalletActions {
         transferId: transfer.id,
         payload: {
           'functionName': 'delete-wallet-transfer',
+          // Whose change it is: the transfer can be another member's.
+          'userId': ref.read(authProvider).uid,
           'requestBody': requestBody,
           'affectedWalletIds': [transfer.fromAccountId, transfer.toAccountId],
         },

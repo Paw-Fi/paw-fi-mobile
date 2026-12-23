@@ -180,6 +180,7 @@ void main() {
     );
     kept.add('confirm');
     await db.enqueueHouseholdSettlementMutation(
+      userId: _user,
       householdId: _shared,
       memberUserId: 'user-b',
       mode: 'to_member',

@@ -44,6 +44,7 @@ void main() {
     ]);
     addTearDown(container.dispose);
     await database.enqueueHouseholdSettlementMutation(
+      userId: 'me',
       householdId: _householdId,
       memberUserId: 'alex',
       mode: 'to_member',
@@ -141,6 +142,7 @@ void main() {
               ),
             ];
       await database.enqueueHouseholdSettlementMutation(
+        userId: 'me',
         householdId: _householdId,
         memberUserId: 'alex',
         mode: mode,
@@ -459,6 +461,7 @@ void main() {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
     await database.enqueueHouseholdSettlementMutation(
+      userId: 'me',
       householdId: _householdId,
       memberUserId: 'alex',
       mode: 'to_member',

@@ -1,4 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/data/services/household_service.dart';
 import 'package:moneko/features/households/domain/entities/former_space_balance.dart';
@@ -15,6 +17,16 @@ final formerSpaceBalancesProvider =
           .read(supabaseClientProvider)
           .rpc('households_get_former_space_balances_v1');
       return parseFormerSpaceBalances(rows);
+    });
+
+/// The user's payments, in any Space, that the server has not answered yet and
+/// those held because it did not record them.
+final openSettlementsProvider =
+    FutureProvider.autoDispose<List<LocalMutationOutboxData>>((ref) async {
+      final userId = ref.watch(authProvider.select((user) => user.uid));
+      if (userId.isEmpty) return const <LocalMutationOutboxData>[];
+      final database = await ref.watch(localDatabaseProvider.future);
+      return database.getOpenSettlements(userId);
     });
 
 /// Records that the whole balance was paid, bound to the confirmed snapshot.

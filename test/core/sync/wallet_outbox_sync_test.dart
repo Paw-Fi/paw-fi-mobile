@@ -608,6 +608,11 @@ void main() {
       await editAmount(shown(1000), 1200),
       WalletTransferUpdateResult.queued,
     );
+    // It says whose change it is: the transfer can be another member's.
+    expect(
+      jsonDecode((await db.getOutboxMutations()).single.payloadJson),
+      containsPair('userId', 'owner'),
+    );
     offline = false;
     // The editor now shows the first edit's preview.
     expect(

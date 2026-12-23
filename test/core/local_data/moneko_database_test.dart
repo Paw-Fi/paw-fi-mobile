@@ -819,6 +819,7 @@ void main() {
     test('stores settlement attempts as immutable idempotent mutations',
         () async {
       final first = await database.enqueueHouseholdSettlementMutation(
+        userId: 'user_1',
         householdId: ' household_1 ',
         memberUserId: ' member_1 ',
         mode: 'TO_MEMBER',
@@ -834,6 +835,7 @@ void main() {
       expect(first.entityId, 'household_1');
       expect(first.operation, localHouseholdSettlementMutationOperation);
       expect(payload, {
+        'userId': 'user_1',
         'householdId': 'household_1',
         'memberUserId': 'member_1',
         'mode': 'to_member',
@@ -850,6 +852,7 @@ void main() {
         retryAfter: DateTime.now().toUtc().add(const Duration(minutes: 1)),
       );
       final repeated = await database.enqueueHouseholdSettlementMutation(
+        userId: 'user_1',
         householdId: 'household_1',
         memberUserId: 'member_1',
         mode: 'to_member',
@@ -864,6 +867,7 @@ void main() {
       expect(repeated.attemptCount, 1);
       expect(
         () => database.enqueueHouseholdSettlementMutation(
+          userId: 'user_1',
           householdId: 'household_1',
           memberUserId: 'member_1',
           mode: 'to_member',
@@ -889,6 +893,7 @@ void main() {
     test('settlement blocker filters unresolved attempts and fails closed',
         () async {
       await database.enqueueHouseholdSettlementMutation(
+        userId: 'user_1',
         householdId: 'household_1',
         memberUserId: 'member_1',
         mode: 'to_member',
@@ -900,6 +905,7 @@ void main() {
       );
       await expectLater(
         () => database.enqueueHouseholdSettlementMutation(
+          userId: 'user_1',
           householdId: 'household_1',
           memberUserId: 'member_2',
           mode: 'from_member',
@@ -912,6 +918,7 @@ void main() {
         throwsStateError,
       );
       await database.enqueueHouseholdSettlementMutation(
+        userId: 'user_1',
         householdId: 'household_2',
         memberUserId: 'member_1',
         mode: 'both',
@@ -949,6 +956,7 @@ void main() {
 
       await database.markMutationSynced('settlement-1');
       await database.enqueueHouseholdSettlementMutation(
+        userId: 'user_1',
         householdId: 'household_1',
         memberUserId: 'member_2',
         mode: 'from_member',
@@ -980,6 +988,7 @@ void main() {
       );
 
       await database.enqueueHouseholdSettlementMutation(
+        userId: 'user_1',
         householdId: 'household_1',
         memberUserId: 'member_2',
         mode: 'from_member',
@@ -1027,6 +1036,7 @@ void main() {
     test('rejects settlement payloads that the server cannot accept', () async {
       expect(
         () => database.enqueueHouseholdSettlementMutation(
+          userId: 'user_1',
           householdId: 'household_1',
           memberUserId: 'member_1',
           mode: 'invalid',
@@ -1040,6 +1050,7 @@ void main() {
       );
       expect(
         () => database.enqueueHouseholdSettlementMutation(
+          userId: 'user_1',
           householdId: 'household_1',
           memberUserId: 'member_1',
           mode: 'both',
@@ -1053,6 +1064,7 @@ void main() {
       );
       expect(
         () => database.enqueueHouseholdSettlementMutation(
+          userId: 'user_1',
           householdId: 'household_1',
           memberUserId: 'member_1',
           mode: 'both',

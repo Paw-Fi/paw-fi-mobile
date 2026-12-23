@@ -86,6 +86,45 @@ Future<void> _queueCreate(
   );
 }
 
+/// Queues a payment that was sent, but whose reply never came.
+Future<void> _queueSettlement(
+  MonekoDatabase db,
+  String owner,
+  String key, {
+  required String space,
+  required String mode,
+  int amountCents = 4000,
+}) async {
+  await db.enqueueHouseholdSettlementMutation(
+    userId: owner,
+    householdId: space,
+    memberUserId: 'member-c',
+    mode: mode,
+    amountCents: amountCents,
+    currency: 'EUR',
+    note: null,
+    expectedSnapshotToken: 'v1:${'a' * 64}',
+    clientMutationId: key,
+  );
+  await db.markMutationFailed(
+    clientMutationId: key,
+    error: 'TimeoutException',
+    retryAfter: DateTime.now().toUtc(),
+  );
+}
+
+/// The same record as an earlier build stored it: it names nobody.
+void _dropSettlementOwner(String path, {bool dropMarker = false}) {
+  final raw = sqlite.sqlite3.open(path);
+  raw.execute(
+    "UPDATE local_mutation_outbox "
+    "SET payload_json = json_remove(payload_json, '\$.userId') "
+    "WHERE entity_type = 'household_settlement'",
+  );
+  if (dropMarker) raw.execute('DROP TABLE local_transaction_session_owner');
+  raw.dispose();
+}
+
 /// Writes the same fixture as 5.1.0+280 code would, then removes the three
 /// tables that only the durability patch creates. Set MONEKO_LEGACY_510_DB to
 /// a file produced by the genuine 5.1.0 build to replay that file instead.
@@ -296,6 +335,26 @@ void main() {
           requests.add('delete:${ids.join(',')}');
           ledger.removeWhere((_, row) => ids.contains(row['id']));
           return reply({'success': true});
+        }
+        if (path.endsWith('/households_settle_amount_and_notify_v2')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final key = body['p_client_mutation_id'] as String;
+          requests.add('settle:$key');
+          final amount = body['p_amount_cents'] as int;
+          // Recorded before the reply was lost: the stored answer.
+          return reply({
+            'status': 'applied',
+            'replayed': true,
+            'client_mutation_id': key,
+            'settlement_event_id': 'event-$key',
+            'requested_amount_cents': amount,
+            'applied_amount_cents': amount,
+            'pair_balance_before_cents': 10000,
+            'pair_balance_after_cents': 10000 - amount,
+            'current_net_cents': 10000 - amount,
+            'cleared_pair_balance': amount == 10000,
+            'result_snapshot_token': 'v1:${'b' * 64}',
+          });
         }
         requests.add('other:$path');
         return http.Response('{"message":"held"}', 503);
@@ -1125,12 +1184,51 @@ void main() {
         },
       );
       await _queueCreate(db, _owner, 'manual-1', 146);
+      // A part, the whole balance of a Space the user left, and a payment
+      // the other person made.
+      await _queueSettlement(
+        db,
+        _owner,
+        'settle-part',
+        space: 'space-1',
+        mode: 'to_member',
+      );
+      await _queueSettlement(
+        db,
+        _owner,
+        'settle-former',
+        space: 'space-2',
+        mode: 'both',
+        amountCents: 10000,
+      );
+      await _queueSettlement(
+        db,
+        _owner,
+        'settle-received',
+        space: 'space-3',
+        mode: 'from_member',
+      );
+      // A change of a transfer someone else in the Space made, as an earlier
+      // build stored it.
+      await db.enqueueMutation(
+        clientMutationId: 'transfer-edit',
+        entityType: 'wallet',
+        entityId: 'transfer-1',
+        operation: 'invoke_function',
+        payload: {
+          'functionName': 'update-wallet-transfer',
+          'requestBody': {'transferId': 'transfer-1'},
+          'originalEntries': [
+            {'user_id': 'member-c'},
+          ],
+        },
+      );
       Future<Map<String, String>> pending(MonekoDatabase db) async => {
         for (final row in await db.getOutboxMutations())
           row.clientMutationId: row.status,
       };
       final before = await pending(db);
-      expect(before.keys, hasLength(5));
+      expect(before.keys, hasLength(9));
 
       if (boundary == 'session expiry') {
         app.auth.become('');
@@ -1164,7 +1262,103 @@ void main() {
         'optimistic-ai-child',
         'optimistic-manual-1',
       });
+      final live = await app.container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await live.drainOutbox();
+      await live.drainOutbox();
+      final sent = requests.where((r) => r.startsWith('settle:')).toList();
+      expect(sent..sort(), [
+        'settle:settle-former',
+        'settle:settle-part',
+        'settle:settle-received',
+      ], reason: 'each payment is sent once, with its own key');
     });
+  }
+
+  for (final (name, marker, twoAccounts, hasEntries) in [
+    ('a session marker', true, false, true),
+    ('the entries of one account', false, false, true),
+    ('the stored lists of one account', false, false, false),
+    ('entries of two accounts', false, true, true),
+  ]) {
+    test(
+      'a stored payment that names nobody, beside $name, is '
+      '${twoAccounts ? 'kept but never sent' : 'sent once, by its owner'}',
+      () async {
+        final previous = PathProviderPlatform.instance;
+        final directory = await Directory.systemTemp.createTemp('unnamed-');
+        PathProviderPlatform.instance = _SupportPath(directory.path);
+        var app = await launch(directory, startUid: _owner);
+        addTearDown(() async {
+          app.container.dispose();
+          PathProviderPlatform.instance = previous;
+          await directory.delete(recursive: true);
+        });
+        await _queueSettlement(
+          app.db,
+          _owner,
+          'unnamed',
+          space: 'space-1',
+          mode: 'to_member',
+        );
+        // A device used only for a Space has no Personal entries.
+        await app.db.markTransactionsFeedCacheComplete(
+          const LocalTransactionsFeedQuery(
+            userId: _owner,
+            householdId: 'space-1',
+          ),
+          isComplete: true,
+        );
+        await app.db.upsertTransactions([
+          for (final account in [
+            if (hasEntries) _owner,
+            if (twoAccounts) 'other-c',
+          ])
+            ExpenseEntry(
+              id: 'entry-$account',
+              userId: account,
+              amountCents: 5000,
+              currency: 'EUR',
+              date: DateTime(2026, 11, 20),
+              createdAt: DateTime.utc(2026, 11, 20, 8),
+              type: 'expense',
+            ),
+        ]);
+        app.container.dispose();
+        _dropSettlementOwner(
+          '${directory.path}/moneko_local.sqlite',
+          dropMarker: !marker,
+        );
+
+        for (final (account, sent) in [
+          ('other-b', <String>[]),
+          if (twoAccounts) ('other-c', <String>[]),
+          (_owner, twoAccounts ? <String>[] : ['settle:unnamed']),
+        ]) {
+          app = await launch(directory, startUid: account);
+          final live = await app.container.read(
+            mobileOutboxSyncCoordinatorProvider.future,
+          );
+          await live.drainOutbox();
+          await live.drainOutbox();
+          expect(requests, sent, reason: account);
+          if (account == _owner) break;
+          app.container.dispose();
+        }
+        app.container.dispose();
+        final raw = sqlite.sqlite3.open(
+          '${directory.path}/moneko_local.sqlite',
+        );
+        final stored = raw.select(
+          "SELECT snapshot FROM local_transaction_logout_journal "
+          "WHERE snapshot LIKE '%unnamed%'",
+        );
+        raw.dispose();
+        expect(stored, hasLength(twoAccounts ? 1 : 0));
+        app = await launch(directory, startUid: _owner);
+      },
+    );
   }
 
   test('restoring parked work while another account resets its data waits '

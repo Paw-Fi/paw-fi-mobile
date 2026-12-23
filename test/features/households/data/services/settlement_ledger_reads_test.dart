@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/domain/app_user.dart';
@@ -71,11 +72,13 @@ void main() {
   setUpAll(() => registerFallbackValue(<String, dynamic>{}));
 
   test(
-      'background snapshot conflict retires projection and reports an app-level error',
+      'background snapshot conflict retires projection, keeps the payment for '
+      'the user and reports an app-level error',
       () async {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
     await database.enqueueHouseholdSettlementMutation(
+        userId: 'me',
         householdId: householdId,
         memberUserId: 'alex',
         mode: 'to_member',
@@ -107,16 +110,22 @@ void main() {
     addTearDown(container.dispose);
     final coordinator =
         await container.read(mobileOutboxSyncCoordinatorProvider.future);
-    expect(await coordinator.drainOutbox(maxMutations: 1), 1);
+    await coordinator.drainOutbox(maxMutations: 1);
     expect(
         await database.getPendingHouseholdSettlementMutations(
             householdId: householdId),
         isEmpty);
+    final held = (await database.getOpenSettlements('me')).single;
+    expect(held.status, localMutationStatusNeedsReview);
+    expect(held.lastError, householdSettlementBalanceChangedCode);
     expect(
         await database.getHouseholdSettlementAcknowledgements(
             actorUserId: 'me', householdId: householdId),
         isEmpty);
-    expect(container.read(appMutationErrorProvider)?.id, 'conflict');
+    final event = container.read(appMutationErrorProvider);
+    expect(event?.id, 'conflict');
+    expect(event?.feature, householdSettlementHeldFeature);
+    expect(event?.code, householdSettlementBalanceChangedCode);
   });
 
   test(
@@ -125,6 +134,7 @@ void main() {
       final database = MonekoDatabase.inMemory();
       addTearDown(database.close);
       await database.enqueueHouseholdSettlementMutation(
+        userId: 'me',
         householdId: householdId,
         memberUserId: 'alex',
         mode: 'to_member',
@@ -145,7 +155,7 @@ void main() {
               'code': 'P0001',
               'message':
                   'households_settle_amount_and_notify: '
-                  'actor not member of household',
+                  'computed payment must be positive',
               'details': null,
               'hint': null,
             }),
@@ -209,6 +219,175 @@ void main() {
       expect(requests, 1);
     },
   );
+
+  test(
+    'a payment to a deleted Space is kept, off the balance, and told once',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      await database.enqueueHouseholdSettlementMutation(
+        userId: 'me',
+        householdId: householdId,
+        memberUserId: 'alex',
+        mode: 'to_member',
+        amountCents: 4000,
+        currency: 'EUR',
+        note: null,
+        expectedSnapshotToken: 'v1:${List.filled(64, 'a').join()}',
+        clientMutationId: 'held',
+      );
+      var requests = 0;
+      final transport = SupabaseClient(
+        'https://settlement.test',
+        'test-key',
+        httpClient: MockClient((request) async {
+          requests++;
+          return http.Response(
+            jsonEncode({
+              'code': 'P0001',
+              'message':
+                  'households_get_settlement_calculation_v3: '
+                  'actor not member of household',
+              'details': null,
+              'hint': null,
+            }),
+            400,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(transport.dispose);
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_Auth.new),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          mobileOutboxSupabaseClientProvider.overrideWithValue(transport),
+        ],
+      );
+      addTearDown(container.dispose);
+      expect(
+        await container.read(
+          pendingHouseholdSettlementPaymentsProvider(householdId).future,
+        ),
+        hasLength(1),
+      );
+
+      final coordinator = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await coordinator.drainOutbox();
+      await coordinator.drainOutbox();
+
+      expect(requests, 1);
+      expect(
+        await container.read(
+          pendingHouseholdSettlementPaymentsProvider(householdId).future,
+        ),
+        isEmpty,
+      );
+      expect(
+        (await database.getOpenSettlements('me')).single.status,
+        localMutationStatusNeedsReview,
+      );
+      expect(await database.getOpenSettlements('other'), isEmpty);
+      final event = container.read(appMutationErrorProvider);
+      expect(event?.id, 'held');
+      expect(event?.feature, householdSettlementHeldFeature);
+    },
+  );
+
+  test('a waiting payment the server already counts is not taken off twice '
+      'because a stored ledger lacks it', () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    await database.enqueueHouseholdSettlementMutation(
+      userId: 'me',
+      householdId: householdId,
+      memberUserId: 'alex',
+      mode: 'to_member',
+      amountCents: 4000,
+      currency: 'EUR',
+      note: null,
+      expectedSnapshotToken: 'v1:${List.filled(64, 'a').join()}',
+      clientMutationId: 'counted',
+    );
+    var events = <Map<String, dynamic>>[];
+    final transport = SupabaseClient(
+      'https://settlement.test',
+      'test-key',
+      httpClient: MockClient(
+        (request) async => _json(request, {
+          'household_id': householdId,
+          'actor_user_id': 'me',
+          'events': events,
+          'event_count': events.length,
+        }),
+      ),
+    );
+    addTearDown(transport.dispose);
+    final client = _Client();
+    final auth = _AuthClient();
+    final user = _User();
+    when(() => user.id).thenReturn('me');
+    when(() => auth.currentUser).thenReturn(user);
+    when(() => client.auth).thenReturn(auth);
+    when(() => client.rpc(any(), params: any(named: 'params'))).thenAnswer(
+      (call) => transport.rpc(
+        call.positionalArguments.single as String,
+        params: call.namedArguments[#params] as Map<String, dynamic>?,
+      ),
+    );
+    Future<List<Map<String, dynamic>>> openAfterRestart({
+      bool databaseFails = false,
+    }) async {
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_Auth.new),
+          supabaseClientProvider.overrideWithValue(client),
+          householdServiceProvider.overrideWithValue(HouseholdService(client)),
+          localDatabaseProvider.overrideWith(
+            (ref) async =>
+                databaseFails ? throw StateError('disk full') : database,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final sub = container.listen(
+        householdSettlementEventsProvider(householdId),
+        (_, __) {},
+      );
+      addTearDown(sub.close);
+      return container.read(
+        householdSettlementEventsProvider(householdId).future,
+      );
+    }
+
+    // Stores the ledger as it was before the payment.
+    expect(await openAfterRestart(), isEmpty);
+    events = [
+      {
+        'id': 'event-1',
+        'household_id': householdId,
+        'actor_user_id': 'me',
+        'client_mutation_id': 'counted',
+        'payer_user_id': 'alex',
+        'participant_user_id': 'me',
+        'amount_cents': 4000,
+        'currency': 'EUR',
+        'created_at': '2026-10-12T00:00:00Z',
+        'is_express_netting': false,
+      },
+    ];
+    // The app restarts within the 30 minutes that ledger is reused.
+    expect(await openAfterRestart(), hasLength(1));
+    // Nothing waits any more: the stored ledger is reused again.
+    await database.markMutationSynced('counted');
+    events = [];
+    expect(await openAfterRestart(), hasLength(1));
+    // Without the local database the server is asked, and nothing fails.
+    expect(await openAfterRestart(databaseFails: true), isEmpty);
+  });
 
   test('a late old event response cannot overwrite a newer persisted snapshot',
       () async {
@@ -323,6 +502,7 @@ void main() {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
     await database.enqueueHouseholdSettlementMutation(
+      userId: 'me',
       householdId: householdId,
       memberUserId: 'alex',
       mode: 'to_member',
@@ -489,6 +669,7 @@ void main() {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
     await database.enqueueHouseholdSettlementMutation(
+      userId: 'me',
       householdId: householdId,
       memberUserId: 'alex',
       mode: 'to_member',

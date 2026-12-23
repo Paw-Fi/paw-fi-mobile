@@ -1779,6 +1779,9 @@ final householdSettlementEventsProvider = FutureProvider.autoDispose
   final currentUserId = supabase.auth.currentUser?.id;
   if (currentUserId == null) return const <Map<String, dynamic>>[];
   final service = ref.watch(householdServiceProvider);
+  final waitingPayments = ref.watch(
+    pendingHouseholdSettlementPaymentsProvider(householdId).future,
+  );
   bool ownsRead() =>
       !disposed && supabase.auth.currentUser?.id == currentUserId;
   final cacheKey = _householdSettlementPaymentsCacheKey(
@@ -1792,7 +1795,14 @@ final householdSettlementEventsProvider = FutureProvider.autoDispose
   if (remoteRevision == 0 &&
       transactionRevision == 0 &&
       cached != null &&
-      _isFresh(cached.cachedAt, _householdEntityCacheTtl)) {
+      _isFresh(cached.cachedAt, _householdEntityCacheTtl) &&
+      // A payment waiting on this device may be recorded already: a stored
+      // ledger without it, beside a balance that counts it, would take it off
+      // twice. Without the local database, ask the server too.
+      await waitingPayments.then(
+        (payments) => payments.isEmpty,
+        onError: (_) => false,
+      )) {
     return cached.items;
   }
 

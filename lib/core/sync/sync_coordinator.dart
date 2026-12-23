@@ -217,7 +217,8 @@ class SyncCoordinator {
 
   bool _acceptsMutation(LocalMutationOutboxData mutation) {
     if (recurringActorId == null ||
-        !_isDurableRecurringOccurrenceMutation(mutation)) {
+        !_isDurableRecurringOccurrenceMutation(mutation) &&
+            !isDurableHouseholdSettlementMutation(mutation)) {
       return true;
     }
     final actor = recurringActorId!();

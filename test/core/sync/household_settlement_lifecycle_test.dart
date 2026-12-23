@@ -29,6 +29,7 @@ Map<String, dynamic> _result(String id, {String status = 'applied'}) => {
 
 Future<LocalMutationOutboxData> _enqueue(MonekoDatabase database, String id) =>
     database.enqueueHouseholdSettlementMutation(
+      userId: 'actor',
       householdId: '00000000-0000-0000-0000-000000000001',
       memberUserId: '00000000-0000-0000-0000-000000000002',
       mode: 'to_member',
@@ -278,7 +279,7 @@ void main() {
         final setup = await setUpRpcError(400, {
           'code': 'P0001',
           'message':
-              'households_settle_amount_and_notify: actor not member of household',
+              'households_settle_amount_and_notify: computed payment must be positive',
           'details': null,
           'hint': null,
         });
@@ -306,6 +307,37 @@ void main() {
         expect(setup.requests(), 1);
       },
     );
+
+    for (final person in ['actor', 'member']) {
+      test('that no longer finds the $person in the Space keeps the payment '
+          'for the user, and sends it no more', () async {
+        final setup = await setUpRpcError(400, {
+          'code': 'P0001',
+          'message':
+              'households_get_settlement_calculation_v3: $person not member of household',
+          'details': null,
+          'hint': null,
+        });
+        var now = DateTime.now().toUtc();
+        await setup.coordinator(now).drainOutbox();
+        final row = await setup.database.getHouseholdSettlementMutation(
+          setup.mutation.clientMutationId,
+        );
+        expect(row!.status, localMutationStatusNeedsReview);
+        expect(row.payloadJson, setup.mutation.payloadJson);
+        expect(setup.cancelled, isEmpty);
+        // Not an open attempt: another payment in the Space can be recorded.
+        expect(
+          await setup.database.getPendingHouseholdSettlementMutations(
+            householdId: setup.mutation.entityId,
+          ),
+          isEmpty,
+        );
+        now = now.add(const Duration(days: 1));
+        await setup.coordinator(now).drainOutbox();
+        expect(setup.requests(), 1);
+      });
+    }
 
     for (final (status, body) in <(int, Object)>[
       (

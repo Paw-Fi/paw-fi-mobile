@@ -32,6 +32,7 @@ import 'package:moneko/features/home/presentation/state/state.dart'
     show widgetSyncVersionProvider;
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
+import 'package:moneko/features/households/presentation/providers/former_space_balances_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/utils/pending_settlement_payment.dart';
@@ -173,7 +174,6 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
     active = false;
     sessionResume?.cancel();
   });
-  final settlementResults = <String, SettlementWriteStatusV2>{};
   Future<void> onCancelled(
     LocalMutationOutboxData mutation,
     Object error, [
@@ -247,13 +247,8 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
         rethrow;
       }
     },
-    dispatchMutation: (mutation) => _dispatchMobileMutation(
-      ref,
-      database,
-      mutation,
-      onSettlementResult: (status) =>
-          settlementResults[mutation.clientMutationId] = status,
-    ),
+    dispatchMutation: (mutation) =>
+        _dispatchMobileMutation(ref, database, mutation),
     onMutationSynced: (mutation) async {
       if (!active) return;
       if (isCategoryLearningMutation(mutation)) {
@@ -299,25 +294,31 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
       }
       if (!isDurableHouseholdSettlementMutation(mutation)) return;
       _releaseSettlementOverlay(ref, mutation);
-      final feature = switch (settlementResults.remove(
-        mutation.clientMutationId,
-      )) {
-        SettlementWriteStatusV2.applied => householdSettlementCompletedFeature,
-        SettlementWriteStatusV2.snapshotConflict => 'households',
-        _ => null,
-      };
-      if (feature != null) {
-        ref
-            .read(appMutationErrorProvider.notifier)
-            .state = AppMutationErrorEvent(
-          id: mutation.clientMutationId,
-          feature: feature,
-        );
-      }
+      ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+        id: mutation.clientMutationId,
+        feature: householdSettlementCompletedFeature,
+        ownerId: MonekoDatabase.transactionMutationOwner(
+          _decodePayload(mutation.payloadJson),
+        ),
+      );
     },
     onMutationCancelled: onCancelled,
     onMutationCancelledWithStack: onCancelled,
     onMutationNeedsReview: (mutation, error) async {
+      if (isDurableHouseholdSettlementMutation(mutation)) {
+        _releaseSettlementOverlay(ref, mutation);
+        ref
+            .read(appMutationErrorProvider.notifier)
+            .state = AppMutationErrorEvent(
+          id: mutation.clientMutationId,
+          feature: householdSettlementHeldFeature,
+          code: error.toString(),
+          ownerId: MonekoDatabase.transactionMutationOwner(
+            _decodePayload(mutation.payloadJson),
+          ),
+        );
+        return;
+      }
       if (mutation.entityType == importBatchEntityType ||
           mutation.entityType == 'transaction' &&
               mutation.operation == 'create') {
@@ -837,9 +838,8 @@ void _noticeKeptNewerValues(
 Future<void> _dispatchMobileMutation(
   Ref ref,
   MonekoDatabase database,
-  LocalMutationOutboxData mutation, {
-  void Function(SettlementWriteStatusV2)? onSettlementResult,
-}) async {
+  LocalMutationOutboxData mutation,
+) async {
   // A wallet created on this device is sent under the ID the server stored.
   // The ordering keeps a write naming it behind its create; one whose create
   // was refused is refused here, as the server would refuse the local ID.
@@ -904,18 +904,28 @@ Future<void> _dispatchMobileMutation(
       final actorUserId = ref.read(authProvider).uid;
       final settlementPayload =
           LocalHouseholdSettlementMutationPayload.fromJson(payload);
+      final client = ref.read(mobileOutboxSupabaseClientProvider);
+      final sessionOwner = client.auth.currentSession?.user.id;
+      if (settlementPayload.userId != actorUserId ||
+          (sessionOwner != null && sessionOwner != actorUserId)) {
+        throw StateError('Settlement session changed');
+      }
       await dispatchHouseholdSettlementMutation(
-        ref.read(mobileOutboxSupabaseClientProvider),
+        client,
         mutation,
         payload,
-        onResult: (result) async {
-          await persistHouseholdSettlementAcknowledgement(
+        onResult: (result) {
+          if (result.status != SettlementWriteStatusV2.applied) {
+            throw const ManualReviewLocalMutationException(
+              householdSettlementBalanceChangedCode,
+            );
+          }
+          return persistHouseholdSettlementAcknowledgement(
             database: database,
             actorUserId: actorUserId,
             payload: settlementPayload,
             result: result,
           );
-          onSettlementResult?.call(result.status);
         },
       );
       return;
@@ -2003,6 +2013,8 @@ void _releaseSettlementOverlay(Ref ref, LocalMutationOutboxData mutation) {
       .state++;
   ref.invalidate(householdPairwiseSettlementBalancesV2Provider);
   ref.invalidate(householdSettlementCalculationV3Provider);
+  ref.invalidate(openSettlementsProvider);
+  ref.invalidate(formerSpaceBalancesProvider);
 }
 
 Future<void> _handleCancelledMobileMutation(
@@ -2032,6 +2044,9 @@ Future<void> _handleCancelledMobileMutation(
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: mutation.clientMutationId,
       feature: householdSettlementRefusedFeature,
+      ownerId: MonekoDatabase.transactionMutationOwner(
+        _decodePayload(mutation.payloadJson),
+      ),
       originalError: diagnosticError,
       stackTrace: stackTrace,
       diagnostics: {

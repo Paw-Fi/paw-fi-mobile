@@ -11,6 +11,7 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart'
     show categoryLearningErrorFeature;
 import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
+import 'package:moneko/features/households/presentation/held_settlement_l10n.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/recurring/presentation/recurring_space_l10n.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_refusal.dart';
@@ -49,6 +50,10 @@ const householdSettlementRefusedFeature = 'household_settlement_refused';
 /// A queued settlement whose reply was lost is recorded. A notice, not a
 /// failure: without it the remaining balance reads as if nothing was paid.
 const householdSettlementCompletedFeature = 'household_settlement_completed';
+
+/// A queued settlement was not recorded (its code says why). It is held until
+/// the user dismisses it.
+const householdSettlementHeldFeature = 'household_settlement_held';
 
 /// A queued edit reached the server after the transaction had changed
 /// elsewhere; the newer values were kept and are now shown. A notice, not a
@@ -122,6 +127,11 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
       }
       if (next.feature == householdSettlementCompletedFeature) {
         AppToast.success(context, l10n.settlementCompleted);
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
+      if (next.feature == householdSettlementHeldFeature) {
+        AppToast.warning(context, l10n.heldSettlementReasonFor(next.code));
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }

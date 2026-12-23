@@ -1098,6 +1098,7 @@ void main() {
   test('durable settlement mutations never use generic cancellation', () async {
     final now = DateTime.utc(2026, 4, 8, 12);
     await database.enqueueHouseholdSettlementMutation(
+      userId: 'user-1',
       householdId: 'household-1',
       memberUserId: 'member-1',
       mode: 'both',

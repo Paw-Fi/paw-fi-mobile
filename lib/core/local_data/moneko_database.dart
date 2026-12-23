@@ -331,9 +331,13 @@ class LocalHouseholdSettlementMutationPayload {
     required this.note,
     required this.expectedSnapshotToken,
     required this.clientMutationId,
+    required this.userId,
   });
 
+  /// [userId]: who recorded the payment. Null only in a record stored before
+  /// settlements named their owner.
   factory LocalHouseholdSettlementMutationPayload({
+    String? userId,
     required String householdId,
     required String memberUserId,
     required String mode,
@@ -397,6 +401,7 @@ class LocalHouseholdSettlementMutationPayload {
           : normalizedNote,
       expectedSnapshotToken: normalizedSnapshotToken,
       clientMutationId: normalizedClientMutationId,
+      userId: userId == null || userId.trim().isEmpty ? null : userId.trim(),
     );
   }
 
@@ -419,9 +424,11 @@ class LocalHouseholdSettlementMutationPayload {
       note: json['note']?.toString(),
       expectedSnapshotToken: json['expectedSnapshotToken']?.toString() ?? '',
       clientMutationId: json['clientMutationId']?.toString() ?? '',
+      userId: json['userId']?.toString(),
     );
   }
 
+  final String? userId;
   final String householdId;
   final String memberUserId;
   final String mode;
@@ -432,6 +439,7 @@ class LocalHouseholdSettlementMutationPayload {
   final String clientMutationId;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+    if (userId != null) 'userId': userId,
     'householdId': householdId,
     'memberUserId': memberUserId,
     'mode': mode,
@@ -5506,6 +5514,7 @@ class MonekoDatabase {
   }
 
   Future<LocalMutationOutboxData> enqueueHouseholdSettlementMutation({
+    required String userId,
     required String householdId,
     required String memberUserId,
     required String mode,
@@ -5515,7 +5524,12 @@ class MonekoDatabase {
     required String expectedSnapshotToken,
     required String clientMutationId,
   }) async {
+    if (userId.trim().isEmpty ||
+        (activeTransactionOwner != null && activeTransactionOwner != userId)) {
+      throw StateError('Settlement session changed before commit');
+    }
     final payload = LocalHouseholdSettlementMutationPayload(
+      userId: userId,
       householdId: householdId,
       memberUserId: memberUserId,
       mode: mode,
@@ -5703,6 +5717,32 @@ class MonekoDatabase {
           }
         })
         .toList(growable: false);
+  }
+
+  /// The settlements of [userId] in any Space that the server has not answered
+  /// yet, and those held because it did not record them.
+  Future<List<LocalMutationOutboxData>> getOpenSettlements(
+    String userId,
+  ) async {
+    final rows = _db.select(
+      '''
+      SELECT * FROM local_mutation_outbox
+      WHERE entity_type = ? AND operation = ? AND status NOT IN (?, ?)
+      ORDER BY id
+      ''',
+      [
+        localHouseholdSettlementMutationEntityType,
+        localHouseholdSettlementMutationOperation,
+        localMutationStatusSynced,
+        localMutationStatusCancelled,
+      ],
+    );
+    return [
+      for (final row in rows)
+        if (_tryDecodeJsonObject(row['payload_json'] as String)
+            case final payload? when payload['userId'] == userId)
+          _mutationFromRow(row),
+    ];
   }
 
   Future<bool> hasPendingHouseholdSettlementMutations({
@@ -6615,7 +6655,7 @@ class MonekoDatabase {
       _runInTransaction(() {
         final dataOwner = _boundTransactionOwner() ?? _legacyTransactionOwner();
         if (dataOwner != null && dataOwner != userId) {
-          _parkPendingTransactions();
+          _parkPendingTransactions(ownerless: dataOwner);
           _clearActiveFinancialData();
           ownerChanged = true;
         }
@@ -6623,6 +6663,7 @@ class MonekoDatabase {
           userId,
         ]);
         _restorePendingTransactions(userId);
+        if (dataOwner != null) _nameOwnerlessMutations(userId);
       });
     }
     activeTransactionOwner = userId;
@@ -6638,8 +6679,46 @@ class MonekoDatabase {
 
   /// Databases from before owner binding have no marker. Their pending manual
   /// work names its owner; several owners mean nobody may adopt the data.
+  /// A settlement of that time names nobody: it belongs to the only account
+  /// the device has work, Personal entries or stored lists of, and to nobody
+  /// without one.
   String? _legacyTransactionOwner() {
     final owners = <String>{};
+    var hasOwnerlessSettlement = false;
+    for (final row in _db.select(
+      'SELECT entity_type, status, payload_json FROM local_mutation_outbox',
+    )) {
+      final payload = _tryDecodeJsonObject(row['payload_json'] as String);
+      if (payload == null) continue;
+      if (_namedMutationOwner(payload) case final owner?) {
+        owners.add(owner);
+      } else if (row['entity_type'] ==
+              localHouseholdSettlementMutationEntityType &&
+          row['status'] != localMutationStatusSynced &&
+          row['status'] != localMutationStatusCancelled) {
+        hasOwnerlessSettlement = true;
+      }
+    }
+    if (hasOwnerlessSettlement) {
+      for (final row in _db.select(
+        'SELECT DISTINCT user_id FROM local_transactions '
+        'WHERE household_id IS NULL',
+      )) {
+        if (row['user_id'] case final String owner when owner.isNotEmpty) {
+          owners.add(owner);
+        }
+      }
+      for (final row in _db.select(
+        'SELECT query_key FROM local_transaction_feed_cache',
+      )) {
+        if (_tryDecodeJsonObject(row['query_key'] as String)?['userId']
+            case final String viewer when viewer.isNotEmpty) {
+          owners.add(viewer);
+        }
+      }
+      return owners.length == 1 ? owners.single : '';
+    }
+    owners.clear();
     for (final row in _db.select(
       '''
       SELECT operation, payload_json FROM local_mutation_outbox
@@ -6664,6 +6743,44 @@ class MonekoDatabase {
       1 => owners.single,
       _ => '',
     };
+  }
+
+  /// Who made a queued change, when its payload says so. The owner of the
+  /// entry it changes ([transactionMutationOwner]) can be another member.
+  static String? _namedMutationOwner(Map<String, dynamic> payload) {
+    final request = payload['requestBody'];
+    final owner =
+        payload['userId'] ?? (request is Map ? request['userId'] : null);
+    return owner is String && owner.isNotEmpty ? owner : null;
+  }
+
+  /// Writes [userId] into the settlements and wallet changes of the active
+  /// queue, proven to be theirs, that earlier builds stored without an owner.
+  void _nameOwnerlessMutations(String userId) {
+    for (final row in _db.select(
+      '''
+      SELECT client_mutation_id, payload_json FROM local_mutation_outbox
+      WHERE entity_type IN (?, 'wallet') AND status NOT IN (?, ?)
+      ''',
+      [
+        localHouseholdSettlementMutationEntityType,
+        localMutationStatusSynced,
+        localMutationStatusCancelled,
+      ],
+    )) {
+      final payload = _tryDecodeJsonObject(row['payload_json'] as String);
+      if (payload == null || _namedMutationOwner(payload) != null) continue;
+      _db.execute(
+        '''
+        UPDATE local_mutation_outbox SET payload_json = ?
+        WHERE client_mutation_id = ?
+        ''',
+        [
+          jsonEncode({...payload, 'userId': userId}),
+          row['client_mutation_id'],
+        ],
+      );
+    }
   }
 
   static String? transactionMutationOwner(Map<String, dynamic> body) {
@@ -6706,7 +6823,10 @@ class MonekoDatabase {
         (activeTransactionOwner != null && activeTransactionOwner != userId))
       return;
     _ensureLogoutJournal();
-    _runInTransaction(() => _restorePendingTransactions(userId));
+    _runInTransaction(() {
+      _restorePendingTransactions(userId);
+      if (_boundTransactionOwner() == userId) _nameOwnerlessMutations(userId);
+    });
     _notifyChanged();
   }
 
@@ -6765,10 +6885,7 @@ class MonekoDatabase {
       final mayClearActive =
           dataOwner == null || dataOwner == target || target == null;
       if (mayClearActive && target != null) {
-        // A settlement does not name its owner; a reset keeps it as theirs.
-        _parkPendingTransactions(
-          ownerless: clearedSpaceIds == null ? null : target,
-        );
+        _parkPendingTransactions(ownerless: target);
       }
       if (eraseParkedForUser != null) {
         _eraseParked(eraseParkedForUser, except: kept);
@@ -6895,9 +7012,11 @@ class MonekoDatabase {
     return kept;
   }
 
-  /// Parks every unfinished operation whose payload names its owner, from any
-  /// feature, so an account change can neither send nor discard it.
-  void _parkPendingTransactions({String? ownerless}) {
+  /// Parks every unfinished operation, from any feature, so an account change
+  /// can neither send nor discard it. One that does not name its owner is of
+  /// [ownerless], whose queue this is. Empty when that is not known: then it
+  /// is of the entry's owner, or else kept for nobody and never sent.
+  void _parkPendingTransactions({required String ownerless}) {
     final byOwner = <String, List<Map<String, Object?>>>{};
     for (final row in _db.select(
       'SELECT * FROM local_mutation_outbox WHERE status NOT IN (?, ?)',
@@ -6905,8 +7024,11 @@ class MonekoDatabase {
     )) {
       final payload = _tryDecodeJsonObject(row['payload_json'] as String);
       if (payload == null) continue;
-      final owner = transactionMutationOwner(payload) ?? ownerless;
-      if (owner == null) continue;
+      final owner =
+          _namedMutationOwner(payload) ??
+          (ownerless.isNotEmpty
+              ? ownerless
+              : transactionMutationOwner(payload) ?? ownerless);
       byOwner.putIfAbsent(owner, () => []).add({
         ...row,
         if (row['status'] == localMutationStatusSyncing)

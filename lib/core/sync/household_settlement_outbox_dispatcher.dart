@@ -12,6 +12,15 @@ const Set<String> householdSettlementTerminalStatuses = <String>{
 /// The settlement RPC refused a queued settlement; it was cancelled.
 const householdSettlementRefusedCode = 'HOUSEHOLD_SETTLEMENT_REFUSED';
 
+/// The settlement RPC no longer finds both people in the Space (the Space or
+/// the other person's account was deleted): the payment is held for the user.
+const householdSettlementUnavailableCode = 'HOUSEHOLD_SETTLEMENT_UNAVAILABLE';
+
+/// The balance changed before a queued payment arrived, or nothing is owed any
+/// more: the server recorded nothing, and the payment is held for the user.
+const householdSettlementBalanceChangedCode =
+    'HOUSEHOLD_SETTLEMENT_BALANCE_CHANGED';
+
 /// Raised (P0001) while a split the settlement covers is between its write
 /// steps; the same request succeeds once that split is finalized.
 const _incompleteSplitGroupToken = 'settlement_data_incomplete_split_group';
@@ -29,6 +38,15 @@ bool isHouseholdSettlementRefusal(Object error) {
   }
   return code.length == 5 && (code.startsWith('22') || code.startsWith('23'));
 }
+
+/// True when the refusal says that one of the two is not in the Space and
+/// the pair has no history there either. Someone who only left it can still
+/// settle, and a payment already recorded is answered with its result.
+bool isHouseholdSettlementUnavailable(Object error) =>
+    isHouseholdSettlementRefusal(error) &&
+    error is PostgrestException &&
+    (error.message.endsWith(': actor not member of household') ||
+        error.message.endsWith(': member not member of household'));
 
 Future<String> dispatchHouseholdSettlementMutation(
   SupabaseClient client,
@@ -62,6 +80,11 @@ Future<String> dispatchHouseholdSettlementMutation(
     );
   } on PostgrestException catch (error, stackTrace) {
     if (!isHouseholdSettlementRefusal(error)) rethrow;
+    if (isHouseholdSettlementUnavailable(error)) {
+      throw const ManualReviewLocalMutationException(
+        householdSettlementUnavailableCode,
+      );
+    }
     // Nothing was recorded and the same request is refused again: cancel it
     // so the pending payment is undone and the user is told.
     throw NonRetryableLocalMutationException(
