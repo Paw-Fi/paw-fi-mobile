@@ -410,28 +410,44 @@ List<ExpenseEntry> dedupeProjectedRecurringExpenseEntries({
     return projectedExpenses;
   }
 
-  final legacyActualKeys = actualExpenses
-      .where((expense) => expense.parentRecurringId?.trim().isNotEmpty != true)
-      .map(_projectedExpenseComparisonKey)
-      .toSet();
   final linkedActualOccurrences = actualExpenses
       .where((expense) => expense.parentRecurringId?.trim().isNotEmpty == true)
       .map(_linkedActualOccurrenceKey)
       .toSet();
+  // A payment linked to no series hides one identical slot, not the slots of
+  // every identical series.
+  final unlinkedPayments = <String, Set<String>>{};
+  for (final expense in actualExpenses) {
+    if (expense.parentRecurringId?.trim().isNotEmpty == true) continue;
+    (unlinkedPayments[_projectedExpenseComparisonKey(expense)] ??= {}).add(
+      expense.id,
+    );
+  }
 
-  return projectedExpenses
-      .where((expense) {
-        final occurrenceKey = _projectedOccurrenceKey(expense);
-        if (occurrenceKey != null &&
-            linkedActualOccurrences.contains(occurrenceKey)) {
-          return false;
-        }
-        return !legacyActualKeys.contains(
-          _projectedExpenseComparisonKey(expense),
-        );
-      })
+  final openSlots = projectedExpenses
+      .where(
+        (slot) =>
+            !linkedActualOccurrences.contains(_projectedOccurrenceKey(slot)),
+      )
+      .toList(growable: false);
+  // The same slot as the server (get_projected_scoped_recurring_expenses_v1):
+  // identical open slots are taken in series id order.
+  final hiddenSlotIds = <String>{};
+  for (final slot in [...openSlots]..sort(_compareSlotSeries)) {
+    final payments = unlinkedPayments[_projectedExpenseComparisonKey(slot)];
+    if (payments == null || payments.isEmpty) continue;
+    payments.remove(payments.first);
+    hiddenSlotIds.add(slot.id);
+  }
+  return openSlots
+      .where((slot) => !hiddenSlotIds.contains(slot.id))
       .toList(growable: false);
 }
+
+int _compareSlotSeries(ExpenseEntry left, ExpenseEntry right) =>
+    (_projectedOccurrenceKey(left) ?? left.id).compareTo(
+      _projectedOccurrenceKey(right) ?? right.id,
+    );
 
 List<ExpenseEntry> buildConfirmedOccurrenceSuppressionEntries({
   required String recurringId,
@@ -538,7 +554,8 @@ String _projectedExpenseComparisonKey(ExpenseEntry expense) {
   final walletId = expense.walletId?.trim() ?? '';
   final splitGroupId = expense.splitGroupId?.trim() ?? '';
   final description = expense.rawText?.trim().toLowerCase() ?? '';
-  return '${_dateKey(_dateOnly(expense.date))}|$currency|$category|${expense.amountCents}|$householdId|$userId|$walletId|$splitGroupId|$description';
+  final type = expense.type?.trim().toLowerCase() ?? 'expense';
+  return '${_dateKey(_dateOnly(expense.date))}|$type|$currency|$category|${expense.amountCents.abs()}|$householdId|$userId|$walletId|$splitGroupId|$description';
 }
 
 String _linkedActualOccurrenceKey(ExpenseEntry expense) {

@@ -28,6 +28,7 @@ void main() {
     (recurringHasHistoryCode, 'Stop it instead'),
     (recurringSpaceRoleRequiredCode, 'added this recurring payment'),
     (recurringSharedSplitReviewCode, 'series editor'),
+    (occurrenceNotConfirmedCode, 'already removed'),
   ]) {
     testWidgets('a queued write refused with $code says why it was undone', (
       tester,

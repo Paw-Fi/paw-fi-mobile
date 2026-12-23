@@ -6,6 +6,9 @@ extension TransactionEditL10nX on AppLocalizations {
   String get transactionEditKeptNewer =>
       'This transaction was changed elsewhere, so some of your changes '
       'were not applied.';
+
+  String get recurringPaymentAlreadyRemoved =>
+      'This payment was already removed. The latest details are shown.';
 }
 
 /// English fallback until the strings in translations.json are exported to

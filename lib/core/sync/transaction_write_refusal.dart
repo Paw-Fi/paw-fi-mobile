@@ -74,6 +74,11 @@ bool isTransactionWriteRefusalCode(String? code) =>
     code == recurringSpaceRoleRequiredCode ||
     code == recurringSharedSplitReviewCode;
 
+/// An edit or undo of a recurring payment the server no longer has: deleted,
+/// or undone, on another device or before the change was sent. Final (400);
+/// the local copy is dropped, never restored.
+const occurrenceNotConfirmedCode = 'OCCURRENCE_NOT_CONFIRMED';
+
 /// A recurring series with due or recorded occurrences cannot be deleted; it
 /// is stopped instead. The server answers 403 with this code
 /// (delete-recurring-template, delete-expense): a rule, not a permission.

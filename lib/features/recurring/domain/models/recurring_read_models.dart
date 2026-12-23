@@ -99,13 +99,20 @@ class RecurringSeriesPage {
     required this.items,
     required this.hasMore,
     required this.nextCursor,
+    this.cachedAt,
   });
 
   final List<RecurringSeriesSummary> items;
   final bool hasMore;
   final RecurringSeriesCursor? nextCursor;
 
-  factory RecurringSeriesPage.fromJson(Map<String, dynamic> json) {
+  /// When the page was requested from the server.
+  final DateTime? cachedAt;
+
+  factory RecurringSeriesPage.fromJson(
+    Map<String, dynamic> json, {
+    DateTime? cachedAt,
+  }) {
     final rawItems = json['items'];
     final rawCursor = json['next_cursor'];
     return RecurringSeriesPage(
@@ -123,6 +130,7 @@ class RecurringSeriesPage {
       nextCursor: rawCursor is Map
           ? RecurringSeriesCursor.fromJson(Map<String, dynamic>.from(rawCursor))
           : null,
+      cachedAt: cachedAt,
     );
   }
 }

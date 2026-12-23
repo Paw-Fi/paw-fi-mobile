@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
@@ -105,6 +106,13 @@ class _RecurringSeriesRow extends ConsumerWidget {
             .valueOrNull
             ?.contains(transaction.id) ??
         false;
+    final isNotSynced = ref.watch(
+      transactionSyncStatesProvider.select(
+        (states) =>
+            states.valueOrNull?[transaction.id] ==
+            TransactionSyncState.notSynced,
+      ),
+    );
     final actionableDate = summary.latestActionableOccurrenceDate;
     final materialized = actionableDate == null || actor.isEmpty || pending
         ? null
@@ -131,6 +139,7 @@ class _RecurringSeriesRow extends ConsumerWidget {
     return RecurringTransactionCard(
       transaction: transaction,
       isPending: pending,
+      isNotSynced: isNotSynced,
       nextOccurrenceDate: summary.nextOccurrenceDate,
       // Unknown materialization must not briefly expose a stale confirm CTA.
       latestActionableOccurrenceDate: materialized?.valueOrNull == false

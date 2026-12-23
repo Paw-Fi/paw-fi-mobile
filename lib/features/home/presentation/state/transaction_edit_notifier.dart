@@ -21,6 +21,7 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/utils/household_member_permissions.dart';
+import 'package:moneko/features/recurring/presentation/providers/recurring_payment_deletion.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -502,6 +503,11 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           clientRecordId: localTargets.map((entry) => entry.id).join('_'),
           operation: 'delete_transaction',
         );
+        final recurringPayments = await RecurringPaymentDeletion.of(
+          ref,
+          localTargets,
+          userId: user.uid,
+        );
         final database = await _writeOptimisticDeleteToLocalStore(
           entries: localTargets,
           mutationMetadata: mutationMetadata,
@@ -509,6 +515,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
             ...mutationMetadata.toRequestJson(),
             'userId': user.uid,
             'expenseIds': localTargets.map((entry) => entry.id).join(','),
+            ...recurringPayments.payloadFields,
           },
         );
         if (database == null) {
@@ -517,6 +524,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           );
           return false;
         }
+        recurringPayments.show(ref, mutationMetadata.clientMutationId);
       }
 
       _removeLocalOptimisticTransactionsFromProviders(localTargets);
@@ -533,6 +541,11 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       clientRecordId: ids.join('_'),
       operation: 'delete_transaction',
     );
+    final recurringPayments = await RecurringPaymentDeletion.of(
+      ref,
+      serverTargets,
+      userId: user.uid,
+    );
     MonekoDatabase? localDatabase;
     var backendCommitted = false;
     var removedPendingExpenses = const <ExpenseEntry>[];
@@ -546,9 +559,22 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           ...mutationMetadata.toRequestJson(),
           'userId': user.uid,
           'expenseIds': ids.join(','),
+          ...recurringPayments.payloadFields,
         },
       );
+      if (localDatabase != null) {
+        recurringPayments.show(ref, mutationMetadata.clientMutationId);
+      }
       await _refreshAfterLocalTransactionMutation(user.uid);
+      if (localDatabase != null &&
+          await localDatabase.deleteWaitsForFutureAmountEdit(
+            mutationMetadata.clientMutationId,
+          )) {
+        // Queued behind an edit that also changes future amounts.
+        unawaited(drainMobileOutbox(ref));
+        state = state.copyWith(clearError: true);
+        return true;
+      }
 
       final response = await ref
           .read(transactionEditSupabaseClientProvider)
@@ -588,9 +614,17 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       );
 
       if (localDatabase != null) {
-        await localDatabase.markOptimisticTransactionDeleteSynced(
-          clientMutationId: mutationMetadata.clientMutationId,
+        final droppedEdits = await localDatabase
+            .markOptimisticTransactionDeleteSynced(
+              clientMutationId: mutationMetadata.clientMutationId,
+            );
+        RecurringPaymentDeletion.confirmed(
+          ref,
+          mutationMetadata.clientMutationId,
+          droppedEdits: droppedEdits,
         );
+        // Changes of the slot queued since waited for this delete.
+        if (!recurringPayments.isEmpty) unawaited(drainMobileOutbox(ref));
       }
 
       await _refreshAfterTransactionMutation(user.uid);
@@ -621,6 +655,10 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           entries: serverTargets,
           clientMutationId: mutationMetadata.clientMutationId,
           error: e,
+        );
+        RecurringPaymentDeletion.refused(
+          ref,
+          mutationMetadata.clientMutationId,
         );
         // The restored copy is checked against the server, as for a refused
         // queued delete: a row it no longer has ("not found") must not come

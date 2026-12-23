@@ -103,6 +103,11 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }
+      if (next.code == occurrenceNotConfirmedCode) {
+        AppToast.warning(context, l10n.recurringPaymentAlreadyRemoved);
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
       if (next.feature == pocketSaveRejectedFeature) {
         // Nothing was saved and nothing is lost: offer to fix it.
         AppToast.action(

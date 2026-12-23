@@ -478,6 +478,56 @@ class LocalRecurringMutationOverlay {
   final Set<String> deletedIds;
 }
 
+/// Payload field of a transaction delete: the scheduled slots of confirmed
+/// recurring payments among the deleted rows, unpaid again from then on.
+const String localReopenedRecurringSlotsField = 'reopenedRecurringSlots';
+
+/// A slot made unpaid by deleting its payment (see
+/// [MonekoDatabase.reopenedRecurringSlots]).
+class LocalReopenedRecurringSlot {
+  const LocalReopenedRecurringSlot({
+    required this.recurringId,
+    required this.date,
+    required this.amountCents,
+    this.isConfirmed = false,
+    this.isPaidAgain = false,
+  });
+
+  final String recurringId;
+  final DateTime date;
+
+  /// What the deleted payment had recorded.
+  final int amountCents;
+
+  /// The server has the delete; only older answers still show the payment.
+  final bool isConfirmed;
+
+  /// A later payment or skip of the slot is queued or sent: it is not open,
+  /// but answers from before the delete still count the deleted payment.
+  final bool isPaidAgain;
+
+  Map<String, dynamic> toJson() => {
+    'recurringId': recurringId,
+    'date': _dateOnly(date),
+    'amountCents': amountCents,
+  };
+
+  static LocalReopenedRecurringSlot? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final date = DateTime.tryParse(json['date']?.toString() ?? '');
+    final recurringId = json['recurringId'];
+    final amountCents = json['amountCents'];
+    if (date == null || recurringId is! String || amountCents is! int) {
+      return null;
+    }
+    return LocalReopenedRecurringSlot(
+      recurringId: recurringId,
+      date: date,
+      amountCents: amountCents,
+    );
+  }
+}
+
 /// Columns written by a transaction upsert, in bind order.
 const List<String> _transactionUpsertColumns = <String>[
   'id',
@@ -623,6 +673,10 @@ final String _remoteTransactionUpsertSql =
             '$localMutationStatusQueued', '$localMutationStatusFailed',
             '$localMutationStatusSyncing', '$localMutationStatusSynced'
           )
+          OR transaction_id = ?1
+          AND status LIKE '$_droppedTombstonePrefix%'
+          AND COALESCE(?${_transactionUpsertColumns.length + 1}, 0)
+            <= CAST(substr(status, ${_droppedTombstonePrefix.length + 1}) AS INTEGER)
       )
       ON CONFLICT(id) DO UPDATE SET
         $_transactionUpsertAssignments,
@@ -670,6 +724,21 @@ class _PendingCreateReceipt {
   final String? userId;
   final String? idempotencyKey;
 }
+
+Map<String, dynamic>? _tryDecodeJsonObject(String value) {
+  try {
+    final decoded = jsonDecode(value);
+    return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Status of a tombstone for a payment the server said it no longer has, with
+/// the revision of the dropped copy. A newer server copy (a payment that came
+/// back, such as one of a re-enabled bank account) replaces it; one from a
+/// read without a revision may be older and does not.
+const String _droppedTombstonePrefix = 'dropped:';
 
 class MonekoDatabase {
   MonekoDatabase._(this._db) {
@@ -2523,6 +2592,13 @@ class MonekoDatabase {
           appliedColumns: appliedColumns,
         );
       }
+      // The series of an edit that also changed future amounts: the server's
+      // copies may replace it again.
+      _db.execute(
+        'UPDATE local_transactions SET sync_status = ? '
+        'WHERE client_mutation_id = ? AND is_recurring = 1',
+        [localSyncStatusSynced, clientMutationId],
+      );
       _markMutationStatus(
         clientMutationId: clientMutationId,
         status: localMutationStatusSynced,
@@ -2574,6 +2650,7 @@ class MonekoDatabase {
     ExpenseEntry? relatedUpdatedEntry,
   }) async {
     if (entries.isEmpty) return;
+    entries = entries.map(withStoredRecurringLink).toList(growable: false);
 
     final outboxPayload = <String, dynamic>{
       ...payload,
@@ -2620,10 +2697,677 @@ class MonekoDatabase {
     _notifyChanged();
   }
 
-  Future<void> markOptimisticTransactionDeleteSynced({
+  /// [entry] with the series link of its stored row. Some lists (Home's recent
+  /// transactions) show a payment without the link or without its slot date.
+  /// A payment with an unsent edit is the stored row itself: the list may
+  /// still show it as it was before (its old wallet after "No wallet").
+  ExpenseEntry withStoredRecurringLink(ExpenseEntry entry) {
+    if (entry.isRecurring) return entry;
+    final row = _db.select('SELECT * FROM local_transactions WHERE id = ?', [
+      entry.id,
+    ]).firstOrNull;
+    if (row == null) return entry;
+    final stored = _entryFromTransactionRow(row);
+    if (stored.parentRecurringId?.trim().isNotEmpty == true &&
+        row['sync_status'] == localSyncStatusLocal) {
+      return stored;
+    }
+    if (entry.parentRecurringId?.trim().isNotEmpty == true &&
+        entry.scheduledOccurrenceDate != null) {
+      return entry;
+    }
+    return entry.copyWith(
+      parentRecurringId: stored.parentRecurringId,
+      scheduledOccurrenceDate: stored.scheduledOccurrenceDate,
+    );
+  }
+
+  /// Slots of recurring payments this device deleted and the server has not
+  /// confirmed yet: unpaid again. The server resets them with the delete, so
+  /// they are derived from the queued deletes and nothing is stored for them:
+  /// a refused delete puts the series back exactly as it was. A slot paid or
+  /// skipped again since is not listed.
+  ///
+  /// [asOf] is when a server answer was requested. It also lists the deletes
+  /// confirmed since, whose slots that answer can still show as paid.
+  List<LocalReopenedRecurringSlot> reopenedRecurringSlots({
+    DateTime? asOf,
+    bool includePaidAgain = false,
+  }) {
+    final rows = _db.select(
+      '''
+      SELECT * FROM local_mutation_outbox
+      WHERE entity_type = 'transaction'
+        AND (status IN (?, ?, ?) OR (status = ? AND ? IS NOT NULL
+          AND julianday(updated_at) > julianday(?)))
+        AND operation IN ('delete_transaction', ?, 'skip_recurring_occurrence')
+      ORDER BY id
+      ''',
+      [
+        localMutationStatusQueued,
+        localMutationStatusSyncing,
+        localMutationStatusFailed,
+        localMutationStatusSynced,
+        asOf == null ? null : _instant(asOf),
+        asOf == null ? null : _instant(asOf),
+        localRecurringOccurrenceConfirmationMutationOperation,
+      ],
+    );
+    final slots = <String, LocalReopenedRecurringSlot>{};
+    for (final mutation in rows.map(_mutationFromRow)) {
+      final payload = _tryDecodeJsonObject(mutation.payloadJson) ?? const {};
+      if (mutation.operation != 'delete_transaction') {
+        for (final key in _recurringSlotKeys(mutation.operation, payload)) {
+          final slot = slots[key];
+          if (slot == null) continue;
+          slots[key] = LocalReopenedRecurringSlot(
+            recurringId: slot.recurringId,
+            date: slot.date,
+            amountCents: slot.amountCents,
+            isConfirmed: slot.isConfirmed,
+            isPaidAgain: true,
+          );
+        }
+        continue;
+      }
+      for (final slot in _reopenedSlotsOf(payload)) {
+        slots[_recurringSlotKey(
+          slot.recurringId,
+          _dateOnly(slot.date),
+        )] = LocalReopenedRecurringSlot(
+          recurringId: slot.recurringId,
+          date: slot.date,
+          amountCents: slot.amountCents,
+          isConfirmed: mutation.status == localMutationStatusSynced,
+        );
+      }
+    }
+    return [
+      for (final slot in slots.values)
+        if (includePaidAgain || !slot.isPaidAgain) slot,
+    ];
+  }
+
+  /// The slots a queued delete reopens. A delete queued by an app version
+  /// that did not record them lists the deleted payments themselves.
+  static List<LocalReopenedRecurringSlot> _reopenedSlotsOf(
+    Map<String, dynamic> deletePayload,
+  ) {
+    final recorded = deletePayload[localReopenedRecurringSlotsField];
+    final originals = deletePayload['originalEntries'];
+    final slots = recorded is List
+        ? recorded
+        : [
+            if (originals is List)
+              for (final row in originals.whereType<Map>())
+                if (row['is_recurring'] != true)
+                  {
+                    'recurringId': row['parent_recurring_id'],
+                    'date': row['scheduled_occurrence_date'],
+                    'amountCents': row['amount_cents'],
+                  },
+          ];
+    return slots
+        .map(LocalReopenedRecurringSlot.tryParse)
+        .whereType<LocalReopenedRecurringSlot>()
+        .toList(growable: false);
+  }
+
+  /// Whether [mutation] deletes the payment of a recurring slot.
+  bool deletesRecurringPayment(LocalMutationOutboxData mutation) =>
+      mutation.operation == 'delete_transaction' &&
+      _recurringSlotKeys(
+        mutation.operation,
+        _tryDecodeJsonObject(mutation.payloadJson) ?? const {},
+      ).isNotEmpty;
+
+  /// Which of [transactionIds] this device deleted.
+  Set<String> deletedTransactionIds(Iterable<String> transactionIds) {
+    final ids = transactionIds.toSet();
+    if (ids.isEmpty) return const {};
+    return {
+      for (final row in _db.select(
+        'SELECT transaction_id FROM local_transaction_tombstones '
+        'WHERE transaction_id IN (${List.filled(ids.length, '?').join(',')})',
+        [...ids],
+      ))
+        row['transaction_id'] as String,
+    };
+  }
+
+  /// Whether the outbox row [clientMutationId] of an earlier payment of this
+  /// slot is history: it was settled, or a later change of the slot (the
+  /// deletion of that payment) waits behind it. Reusing the row would send the
+  /// new payment from the old position, ahead of that change.
+  bool isPastRecurringPayment(
+    String clientMutationId,
+    String recurringId,
+    DateTime date,
+  ) {
+    final row = _db.select(
+      'SELECT id, status FROM local_mutation_outbox WHERE client_mutation_id = ?',
+      [clientMutationId],
+    ).firstOrNull;
+    if (row == null) return false;
+    if (!const {
+      localMutationStatusQueued,
+      localMutationStatusFailed,
+      localMutationStatusSyncing,
+    }.contains(row['status'])) {
+      return true;
+    }
+    final key = _recurringSlotKey(recurringId, _dateOnly(date));
+    return _activeMutationsInServerOrder().any(
+      (item) =>
+          item.$1.id > _rowInt(row['id']) &&
+          _serverOrderKeys(item.$1).contains(key),
+    );
+  }
+
+  /// Edits of a recurring payment that a later delete of that payment in
+  /// [deletes] makes pointless, by outbox id. Such an edit names only the
+  /// series and the date: sent after the slot was paid again, it would change
+  /// the new payment. One already being sent keeps its place in the queue.
+  /// So does an edit that also changes the series' future amounts, with the
+  /// edits before it: that change outlives the payment, so the delete waits.
+  Set<int> _editsOfDeletedPayments(
+    Iterable<LocalMutationOutboxData> edits,
+    Iterable<LocalMutationOutboxData> deletes, {
+    bool includeSending = false,
+  }) {
+    final slotEdits = edits
+        .where((edit) => edit.operation == 'update_recurring_occurrence')
+        .toList(growable: false);
+    final candidates = slotEdits
+        .where(
+          (edit) =>
+              !changesFutureRecurringAmounts(edit) &&
+              (includeSending || edit.status != localMutationStatusSyncing),
+        )
+        .toList(growable: false);
+    if (candidates.isEmpty) return const {};
+    final kept = [
+      for (final edit in slotEdits)
+        if (changesFutureRecurringAmounts(edit))
+          (id: edit.id, keys: _serverOrderKeys(edit)),
+    ];
+    final deleted = [
+      for (final delete in deletes)
+        if (delete.operation == 'delete_transaction')
+          (id: delete.id, keys: _serverOrderKeys(delete)),
+    ];
+    return {
+      for (final edit in candidates)
+        if (deleted.any(
+          (delete) =>
+              delete.id > edit.id &&
+              _serverOrderKeys(edit).any(delete.keys.contains) &&
+              !kept.any(
+                (later) =>
+                    later.id > edit.id &&
+                    later.id < delete.id &&
+                    _serverOrderKeys(edit).any(later.keys.contains),
+              ),
+        ))
+          edit.id,
+    };
+  }
+
+  /// Whether [mutation] edits a recurring payment and, with it, the amount of
+  /// the series' future payments.
+  static bool changesFutureRecurringAmounts(LocalMutationOutboxData mutation) {
+    if (mutation.operation != 'update_recurring_occurrence') return false;
+    final request = _tryDecodeJsonObject(mutation.payloadJson)?['requestBody'];
+    return request is Map && request['updateFutureAmount'] == true;
+  }
+
+  /// The series a queued recurring payment change names.
+  static Set<String> recurringSeriesIdsOf(LocalMutationOutboxData mutation) {
+    final request = _tryDecodeJsonObject(mutation.payloadJson)?['requestBody'];
+    final id = request is Map ? request['recurringId'] : null;
+    return {if (id is String && id.isNotEmpty) id};
+  }
+
+  /// Unconfirmed edits of [userId] that also change future amounts.
+  Future<List<LocalMutationOutboxData>> getActiveFutureAmountEdits(
+    String userId,
+  ) async => [
+    for (final (mutation, _) in _activeMutationsInServerOrder())
+      if (changesFutureRecurringAmounts(mutation) &&
+          transactionMutationOwner(
+                _tryDecodeJsonObject(mutation.payloadJson) ?? const {},
+              ) ==
+              userId)
+        mutation,
+  ];
+
+  /// Whether the queued delete [clientMutationId] comes after an edit of the
+  /// same payment that also changes future amounts: only the outbox may send
+  /// it then, behind that edit.
+  Future<bool> deleteWaitsForFutureAmountEdit(String clientMutationId) async {
+    final active = [
+      for (final (mutation, _) in _activeMutationsInServerOrder()) mutation,
+    ];
+    final delete = active
+        .where((item) => item.clientMutationId == clientMutationId)
+        .firstOrNull;
+    if (delete == null) return false;
+    final keys = _serverOrderKeys(delete);
+    return active.any(
+      (item) =>
+          item.id < delete.id &&
+          changesFutureRecurringAmounts(item) &&
+          _serverOrderKeys(item).any(keys.contains),
+    );
+  }
+
+  /// A later change queued on top of the refused [edit] keeps, as its own
+  /// "before", values the server never had. It gets the ones from before
+  /// [edit]: its own refusal must not bring the refused values back.
+  void _passBeforeCopiesOn(LocalMutationOutboxData edit) {
+    final payment = _originalEntryFromMutationPayload(edit);
+    final series = _relatedOriginalEntryFromMutationPayload(edit);
+    final refused = _tryDecodeJsonObject(edit.payloadJson)?['requestBody'];
+    final refusedAmount = refused is Map && refused['amount'] is num
+        ? ((refused['amount'] as num) * 100).round()
+        : null;
+    final later = [
+      for (final (mutation, _) in _activeMutationsInServerOrder())
+        if (mutation.id > edit.id) mutation,
+    ]..sort((a, b) => a.id - b.id);
+    void rewrite(
+      LocalMutationOutboxData mutation,
+      Map<String, dynamic> payload,
+    ) => _db.execute(
+      'UPDATE local_mutation_outbox SET payload_json = ? WHERE id = ?',
+      [jsonEncode(payload), mutation.id],
+    );
+    if (payment != null) {
+      for (final next in later) {
+        final payload = _tryDecodeJsonObject(next.payloadJson);
+        if (next.operation != 'update_recurring_occurrence' ||
+            payload == null ||
+            !_payloadEntryReferencesId(payload['originalEntry'], payment.id)) {
+          continue;
+        }
+        rewrite(next, {...payload, 'originalEntry': payment.toJson()});
+        break;
+      }
+    }
+    if (series == null || refusedAmount == null) return;
+    // Any later change of the series: another payment's edit, a payment with
+    // a new future amount, an undo. Only the amount came from [edit].
+    for (final next in later) {
+      final row = _db.select(
+        'SELECT payload_json FROM local_mutation_outbox WHERE id = ?',
+        [next.id],
+      ).first;
+      final payload = _tryDecodeJsonObject(row['payload_json'] as String);
+      final before = payload?['relatedOriginalEntry'];
+      if (payload == null || !_payloadEntryReferencesId(before, series.id)) {
+        continue;
+      }
+      if ((before as Map)['amount_cents'] == refusedAmount) {
+        rewrite(next, {
+          ...payload,
+          'relatedOriginalEntry': {
+            ...before,
+            'amount_cents': series.amountCents,
+          },
+        });
+      }
+      break;
+    }
+  }
+
+  /// Puts back the series a refused edit of a deleted payment had changed for
+  /// future payments. The slots excluded by now stay as they are: the delete
+  /// may have reopened the edited one since the copy was taken.
+  void _undoFutureAmount(LocalMutationOutboxData edit) {
+    final series = _relatedOriginalEntryFromMutationPayload(edit);
+    if (series == null ||
+        !_transactionMutationStillOwnsEntry(series.id, edit.clientMutationId)) {
+      return;
+    }
+    final current = _decodeJsonMap(
+      _db.select(
+            'SELECT recurrence_rule_json FROM local_transactions WHERE id = ?',
+            [series.id],
+          ).first['recurrence_rule_json']
+          as String?,
+    );
+    final rule = series.recurrenceRuleJson;
+    _upsertTransaction(
+      rule == null || current == null
+          ? series
+          : series.copyWith(
+              recurrenceRuleJson: {
+                ...rule,
+                'excluded_dates': current['excluded_dates'],
+              },
+            ),
+      syncStatus: localSyncStatusSynced,
+      preserveLocalPending: false,
+    );
+    _rebuildSummary(_SummaryKey.fromEntry(series));
+  }
+
+  /// A queued delete of the payment keeps the copy it would restore. When an
+  /// edit made before it is refused, that copy is the one before the edit.
+  void _undoEditInQueuedDelete(
+    LocalMutationOutboxData edit,
+    ExpenseEntry original,
+  ) {
+    // A later edit still queued decides what the delete would restore.
+    if (_activeMutationsInServerOrder().any(
+      (item) =>
+          item.$1.id > edit.id &&
+          item.$1.operation == 'update_recurring_occurrence' &&
+          item.$1.entityId == edit.entityId,
+    )) {
+      return;
+    }
+    final deletes = _db.select(
+      "SELECT * FROM local_mutation_outbox WHERE id > ? "
+      "AND operation = 'delete_transaction' AND status IN (?, ?, ?)",
+      [
+        edit.id,
+        localMutationStatusQueued,
+        localMutationStatusFailed,
+        localMutationStatusSyncing,
+      ],
+    ).map(_mutationFromRow).toList(growable: false);
+    for (final delete in deletes) {
+      final payload = _tryDecodeJsonObject(delete.payloadJson);
+      final rows = payload?['originalEntries'];
+      if (payload == null ||
+          rows is! List ||
+          !rows.any((row) => _payloadEntryReferencesId(row, original.id))) {
+        continue;
+      }
+      final slots = payload[localReopenedRecurringSlotsField];
+      final slot = original.scheduledOccurrenceDate == null
+          ? null
+          : _dateOnly(original.scheduledOccurrenceDate!);
+      _db.execute(
+        'UPDATE local_mutation_outbox SET payload_json = ? WHERE id = ?',
+        [
+          jsonEncode({
+            ...payload,
+            'originalEntries': [
+              for (final row in rows)
+                _payloadEntryReferencesId(row, original.id)
+                    ? original.toJson()
+                    : row,
+            ],
+            if (slots is List)
+              localReopenedRecurringSlotsField: [
+                for (final item in slots)
+                  item is Map &&
+                          item['recurringId'] == original.parentRecurringId &&
+                          item['date'] == slot
+                      ? {...item, 'amountCents': original.amountCents}
+                      : item,
+              ],
+          }),
+          delete.id,
+        ],
+      );
+    }
+  }
+
+  /// Whether the payment a queued edit changes was deleted here since, and
+  /// the server has that delete: the edit must not be sent any more.
+  bool isEditOfDeletedPayment(LocalMutationOutboxData edit) {
+    if (edit.operation != 'update_recurring_occurrence') return false;
+    final deletes = _db.select(
+      "SELECT * FROM local_mutation_outbox WHERE id > ? AND status = ? "
+      "AND operation = 'delete_transaction'",
+      [edit.id, localMutationStatusSynced],
+    ).map(_mutationFromRow);
+    return _editsOfDeletedPayments(
+      [edit],
+      deletes,
+      includeSending: true,
+    ).isNotEmpty;
+  }
+
+  /// The server has no payment for the slot [mutation] edits or undoes: the
+  /// local copy goes too, instead of the restore of other refusals. An edit's
+  /// new future amount was refused with it. Returns false when this device
+  /// itself deleted the payment.
+  Future<bool> dropMissingRecurringPayment(
+    LocalMutationOutboxData mutation, {
+    bool restoreSeries = true,
+  }) async {
+    final isEdit = mutation.operation == 'update_recurring_occurrence';
+    final originals = isEdit
+        ? [?_originalEntryFromMutationPayload(mutation)]
+        : _originalEntriesFromMutationPayload(mutation);
+    final touched = <_SummaryKey>{};
+    var deletedElsewhere = true;
+    _runInTransaction(() {
+      for (final original in originals) {
+        final key = _summaryKeyForTransactionId(original.id);
+        if (key != null) touched.add(key);
+        touched.add(_SummaryKey.fromEntry(original));
+        final tombstone = _db.select(
+          'SELECT client_mutation_id FROM local_transaction_tombstones '
+          'WHERE transaction_id = ?',
+          [original.id],
+        ).firstOrNull;
+        if (tombstone != null &&
+            tombstone['client_mutation_id'] != mutation.clientMutationId) {
+          deletedElsewhere = false;
+          _undoEditInQueuedDelete(mutation, original);
+          continue;
+        }
+        final revision = _db.select(
+          'SELECT server_revision FROM local_transactions WHERE id = ?',
+          [original.id],
+        ).firstOrNull?['server_revision'];
+        // Keeps older cached answers from showing the payment again.
+        _upsertTransactionTombstone(
+          entry: original,
+          clientMutationId: mutation.clientMutationId,
+          status: '$_droppedTombstonePrefix${revision ?? 0}',
+          fallbackUserId: transactionMutationOwner(
+            _tryDecodeJsonObject(mutation.payloadJson) ?? const {},
+          ),
+        );
+        _db.execute('DELETE FROM local_transactions WHERE id = ?', [
+          original.id,
+        ]);
+      }
+      if (restoreSeries && isEdit) {
+        _passBeforeCopiesOn(mutation);
+        _undoFutureAmount(mutation);
+      } else {
+        // The next server copy of the series may replace this one.
+        _db.execute(
+          'UPDATE local_transactions SET sync_status = ? '
+          'WHERE client_mutation_id = ?',
+          [localSyncStatusSynced, mutation.clientMutationId],
+        );
+      }
+      for (final key in touched) {
+        _rebuildSummary(key);
+      }
+    });
+    _notifyChanged();
+    return deletedElsewhere;
+  }
+
+  /// The server still lists these rows, so [clientMutationId] did not remove
+  /// them after all (see [dropMissingRecurringPayment]).
+  void forgetDroppedTransactions(
+    String clientMutationId,
+    Iterable<String> listedIds,
+  ) {
+    for (final id in listedIds) {
+      if (_transactionTombstoneOwnedBy(id, clientMutationId)) {
+        _deleteTransactionTombstone(id);
+      }
+    }
+  }
+
+  /// Puts back a row whose delete was refused. An edit the delete had
+  /// superseded is pending again and owns the row.
+  void _restoreDeletedTransaction(ExpenseEntry entry, String deleteMutationId) {
+    _deleteTransactionTombstone(entry.id);
+    final rows = _db.select(
+      'SELECT * FROM local_mutation_outbox WHERE client_mutation_id = ? '
+      "OR (operation = 'update_recurring_occurrence' AND status IN (?, ?, ?)) "
+      'ORDER BY id',
+      [
+        deleteMutationId,
+        localMutationStatusQueued,
+        localMutationStatusFailed,
+        localMutationStatusSyncing,
+      ],
+    ).map(_mutationFromRow).toList(growable: false);
+    final delete = rows
+        .where((row) => row.clientMutationId == deleteMutationId)
+        .firstOrNull;
+    final slot = entry.scheduledOccurrenceDate == null
+        ? null
+        : _recurringSlotKey(
+            entry.parentRecurringId ?? '',
+            _dateOnly(entry.scheduledOccurrenceDate!),
+          );
+    final edit = delete == null
+        ? null
+        : rows
+              .where(
+                (row) =>
+                    row.operation == 'update_recurring_occurrence' &&
+                    row.id < delete.id &&
+                    (row.entityId == entry.id ||
+                        _serverOrderKeys(row).contains(slot)),
+              )
+              .lastOrNull;
+    _upsertTransaction(
+      edit == null
+          ? entry
+          : entry.copyWith(clientMutationId: edit.clientMutationId),
+      syncStatus: edit == null ? localSyncStatusSynced : localSyncStatusLocal,
+      preserveLocalPending: false,
+    );
+  }
+
+  static String _recurringSlotKey(String recurringId, String date) =>
+      'recurring_slot:$recurringId|$date';
+
+  /// The scheduled slots a queued transaction mutation changes.
+  Set<String> _recurringSlotKeys(
+    String operation,
+    Map<String, dynamic> payload,
+  ) {
+    if (operation == 'delete_transaction') {
+      final originals = payload['originalEntries'];
+      return {
+        if (originals is List)
+          for (final row in originals.whereType<Map>())
+            if (row['is_recurring'] != true &&
+                row['parent_recurring_id'] is String &&
+                row['scheduled_occurrence_date'] is String)
+              _recurringSlotKey(
+                row['parent_recurring_id'] as String,
+                (row['scheduled_occurrence_date'] as String).split('T').first,
+              ),
+      };
+    }
+    final request = payload['requestBody'];
+    return {
+      if (operation.contains('recurring_occurrence') &&
+          request is Map &&
+          request['recurringId'] is String &&
+          request['scheduledOccurrenceDate'] is String)
+        _recurringSlotKey(
+          request['recurringId'] as String,
+          request['scheduledOccurrenceDate'] as String,
+        ),
+    };
+  }
+
+  /// [rule] without the dates of [slots] that belong to [recurringId].
+  static Map<String, dynamic>? _ruleWithReopenedSlots(
+    Map<String, dynamic>? rule,
+    String recurringId,
+    Iterable<LocalReopenedRecurringSlot> slots,
+  ) {
+    final excluded = rule?['excluded_dates'];
+    if (rule == null || excluded is! List) return rule;
+    final dates = {
+      for (final slot in slots)
+        if (slot.recurringId == recurringId) _dateOnly(slot.date),
+    };
+    if (!excluded.any(dates.contains)) return rule;
+    return {
+      ...rule,
+      'excluded_dates': [
+        for (final date in excluded)
+          if (!dates.contains(date)) date,
+      ],
+    };
+  }
+
+  /// The server removed the deleted payments' slots from their series with
+  /// the delete; the stored series follows without waiting for the next sync.
+  void _storeReopenedSlots(String clientMutationId) {
+    final row = _db.select(
+      'SELECT payload_json FROM local_mutation_outbox '
+      "WHERE client_mutation_id = ? AND operation = 'delete_transaction'",
+      [clientMutationId],
+    ).firstOrNull;
+    final keys = {
+      for (final slot in _reopenedSlotsOf(
+        _tryDecodeJsonObject(row?['payload_json'] as String? ?? '') ??
+            const {},
+      ))
+        _recurringSlotKey(slot.recurringId, _dateOnly(slot.date)),
+    };
+    final slots = reopenedRecurringSlots().where(
+      (slot) => keys.contains(
+        _recurringSlotKey(slot.recurringId, _dateOnly(slot.date)),
+      ),
+    );
+    for (final recurringId in {for (final slot in slots) slot.recurringId}) {
+      final series = _db.select(
+        'SELECT recurrence_rule_json FROM local_transactions WHERE id = ?',
+        [recurringId],
+      ).firstOrNull;
+      final rule = _decodeJsonMap(series?['recurrence_rule_json'] as String?);
+      final next = _ruleWithReopenedSlots(rule, recurringId, slots);
+      if (identical(next, rule)) continue;
+      _db.execute(
+        'UPDATE local_transactions SET recurrence_rule_json = ? WHERE id = ?',
+        [_encodeJsonMap(next), recurringId],
+      );
+    }
+  }
+
+  /// Returns the queued edits of the deleted payments, dropped with them.
+  Future<List<String>> markOptimisticTransactionDeleteSynced({
     required String clientMutationId,
   }) async {
+    final droppedEdits = <String>[];
     _runInTransaction(() {
+      final active = [
+        for (final (mutation, _) in _activeMutationsInServerOrder()) mutation,
+      ];
+      final dropped = _editsOfDeletedPayments(
+        active,
+        active.where((item) => item.clientMutationId == clientMutationId),
+      );
+      for (final edit in active.where((item) => dropped.contains(item.id))) {
+        droppedEdits.add(edit.clientMutationId);
+        _markMutationCancelledRow(
+          clientMutationId: edit.clientMutationId,
+          error: 'The payment was deleted',
+        );
+      }
+      _storeReopenedSlots(clientMutationId);
       _markMutationStatus(
         clientMutationId: clientMutationId,
         status: localMutationStatusSynced,
@@ -2638,6 +3382,7 @@ class MonekoDatabase {
         [localSyncStatusSynced, clientMutationId],
       );
     });
+    return droppedEdits;
   }
 
   Future<void> markTransactionMutationExhausted({
@@ -2667,12 +3412,7 @@ class MonekoDatabase {
             continue;
           }
           touched.add(_SummaryKey.fromEntry(original));
-          _deleteTransactionTombstone(original.id);
-          _upsertTransaction(
-            original,
-            syncStatus: localSyncStatusSynced,
-            preserveLocalPending: false,
-          );
+          _restoreDeletedTransaction(original, mutation.clientMutationId);
         }
         if (relatedOriginal != null &&
             _transactionMutationStillOwnsEntry(
@@ -2693,6 +3433,9 @@ class MonekoDatabase {
       }
 
       if (_isTransactionUpdateOperation(mutation.operation)) {
+        if (mutation.operation == 'update_recurring_occurrence') {
+          _passBeforeCopiesOn(mutation);
+        }
         if (mutation.operation == 'batch_update_transaction') {
           final originals = _originalEntriesFromMutationPayload(mutation);
           for (final original in originals) {
@@ -2753,6 +3496,11 @@ class MonekoDatabase {
               mutation.clientMutationId,
               originalEntry,
             );
+          } else if (mutation.operation == 'update_recurring_occurrence') {
+            // The payment was deleted since. The amount for future payments
+            // was refused as well, and the delete may not bring it back.
+            _undoEditInQueuedDelete(mutation, originalEntry);
+            _undoFutureAmount(mutation);
           }
           // A newer mutation owns the row; never mark or overwrite it.
           return;
@@ -3155,15 +3903,21 @@ class MonekoDatabase {
   }) async {
     if (entries.isEmpty) return;
 
+    // As queued: a shown row can lack the series link its stored row had.
+    final queued = _db.select(
+      'SELECT * FROM local_mutation_outbox WHERE client_mutation_id = ?',
+      [clientMutationId],
+    ).firstOrNull;
+    if (queued != null) {
+      final originals = _originalEntriesFromMutationPayload(
+        _mutationFromRow(queued),
+      );
+      if (originals.isNotEmpty) entries = originals;
+    }
     final touched = entries.map(_SummaryKey.fromEntry).toSet();
     _runInTransaction(() {
       for (final entry in entries) {
-        _deleteTransactionTombstone(entry.id);
-        _upsertTransaction(
-          entry,
-          syncStatus: localSyncStatusSynced,
-          preserveLocalPending: false,
-        );
+        _restoreDeletedTransaction(entry, clientMutationId);
       }
       _markMutationCancelledRow(
         clientMutationId: clientMutationId,
@@ -3298,7 +4052,7 @@ class MonekoDatabase {
       FROM local_mutation_outbox
       WHERE entity_type = ?
         AND status IN (?, ?, ?)
-        AND operation IN (?, ?)
+        AND operation IN (?, ?, ?, ?)
       ''',
       [
         'transaction',
@@ -3307,6 +4061,8 @@ class MonekoDatabase {
         localMutationStatusSyncing,
         'update_transaction',
         'delete_transaction',
+        'update_recurring_occurrence',
+        'unconfirm_recurring_occurrence',
       ],
     );
     for (final mutation in mutations) {
@@ -4074,7 +4830,19 @@ class MonekoDatabase {
       [scope, localSyncStatusFailed, limit.clamp(1, 1000)],
     );
 
-    return rows.map(_entryFromTransactionRow).toList(growable: false);
+    final entries = rows.map(_entryFromTransactionRow).toList(growable: false);
+    final reopened = reopenedRecurringSlots();
+    if (reopened.isEmpty) return entries;
+    return [
+      for (final entry in entries)
+        entry.copyWith(
+          recurrenceRuleJson: _ruleWithReopenedSlots(
+            entry.recurrenceRuleJson,
+            entry.id,
+            reopened,
+          ),
+        ),
+    ];
   }
 
   Future<LocalRecurringMutationOverlay> getPendingRecurringMutationOverlay({
@@ -5395,6 +6163,21 @@ class MonekoDatabase {
   /// or null to keep it. A row is replaced only if it still holds the payload
   /// that was read, so a newer write (a fetched page) is never overwritten;
   /// the cache keeps its age.
+  Future<List<Map<String, dynamic>>> getJsonCachesByPrefix({
+    required String namespace,
+    required String cacheKeyPrefix,
+  }) async => [
+    for (final row in _db.select(
+      '''
+      SELECT payload_json FROM local_json_cache
+      WHERE namespace = ? AND cache_key LIKE ?
+      ORDER BY julianday(cached_at) DESC
+      ''',
+      [namespace, '$cacheKeyPrefix%'],
+    ))
+      ?_tryDecodeJsonObject(row['payload_json']?.toString() ?? ''),
+  ];
+
   Future<void> rewriteJsonCacheByPrefix({
     required String namespace,
     required String cacheKeyPrefix,
@@ -5946,15 +6729,6 @@ class MonekoDatabase {
       ''',
       [entityName, scopeKey, cursor, _instant(now)],
     );
-  }
-
-  Map<String, dynamic>? _tryDecodeJsonObject(String value) {
-    try {
-      final decoded = jsonDecode(value);
-      return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
-    } catch (_) {
-      return null;
-    }
   }
 
   Future<void> enqueueMutation({
@@ -6637,8 +7411,11 @@ class MonekoDatabase {
     // sort equal-millisecond writes out of order, and disagreeing with the
     // id-ordered dependency checks would let two edits block each other.
     final claimed = <String>{};
-    final waiting = <int>{};
+    // Edits a later queued delete supersedes: kept while that delete can still
+    // be refused, without holding it up.
+    final waiting = {..._editsOfDeletedPayments(mutations, mutations)};
     for (final mutation in [...mutations]..sort((a, b) => a.id - b.id)) {
+      if (waiting.contains(mutation.id)) continue;
       final keys = _serverOrderKeys(mutation);
       // A write naming a wallet created on this device waits for that
       // wallet's queued create and changes, without holding up other writes
@@ -6682,6 +7459,7 @@ class MonekoDatabase {
     };
     final targets = switch (mutation.operation) {
       'update_transaction' => [mutation.entityId, ...ids(payload['expenseId'])],
+      'update_recurring_occurrence' => [mutation.entityId],
       'delete_transaction' => [
         ...ids(mutation.entityId),
         ...ids(payload['expenseIds']),
@@ -6692,6 +7470,9 @@ class MonekoDatabase {
     return {
       for (final id in targets)
         if (id.trim().isNotEmpty) 'transaction:${id.trim()}',
+      // Deleting a payment and paying its slot again must arrive in that
+      // order, or the delete would take the new payment.
+      ..._recurringSlotKeys(mutation.operation, payload),
     };
   }
 
@@ -7998,6 +8779,14 @@ class MonekoDatabase {
       }
       return false;
     }
+    if (remoteWrite) {
+      // The server has the payment after all.
+      _db.execute(
+        'DELETE FROM local_transaction_tombstones WHERE transaction_id = ? '
+        "AND status LIKE '$_droppedTombstonePrefix%'",
+        [entry.id],
+      );
+    }
     // A confirmed receipt resolves the missing-attachment notice for good.
     if (syncStatus == localSyncStatusSynced &&
         entry.receiptImageUrl?.trim().isNotEmpty == true) {
@@ -8131,7 +8920,8 @@ class MonekoDatabase {
     _db.execute(
       '''
       DELETE FROM local_transaction_tombstones
-      WHERE status = ? AND updated_at < ?
+      WHERE (status = ? OR status LIKE '$_droppedTombstonePrefix%')
+        AND updated_at < ?
       ''',
       [
         localMutationStatusSynced,

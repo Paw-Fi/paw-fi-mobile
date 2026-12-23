@@ -66,6 +66,13 @@ class RecurringReadRepository {
   final MonekoDatabase _database;
   final RecurringReadRemoteDataSource _remote;
 
+  /// See [MonekoDatabase.reopenedRecurringSlots].
+  List<LocalReopenedRecurringSlot> reopenedSlots({DateTime? asOf}) =>
+      _database.reopenedRecurringSlots(asOf: asOf, includePaidAgain: true);
+
+  Set<String> deletedTransactionIds(Iterable<String> transactionIds) =>
+      _database.deletedTransactionIds(transactionIds);
+
   Future<bool?> readCachedBadge(RecurringReadScope scope) async {
     final cached = await _database.getJsonCache(
       namespace: _badgeNamespace,
@@ -104,7 +111,10 @@ class RecurringReadRepository {
         ? null
         : _overlayPendingSeries(
             scope,
-            RecurringSeriesPage.fromJson(cached.payload),
+            RecurringSeriesPage.fromJson(
+              cached.payload,
+              cachedAt: cached.cachedAt,
+            ),
           );
   }
 
@@ -113,6 +123,8 @@ class RecurringReadRepository {
     RecurringSeriesCursor? cursor,
     int limit = 50,
   }) async {
+    // Changes the server confirms while it answers may not be in the answer.
+    final requestedAt = DateTime.now().toUtc();
     final data = _requireMap(
       await _invokeData(
         'recurring-read',
@@ -132,8 +144,12 @@ class RecurringReadRepository {
       namespace: _seriesPageNamespace,
       cacheKey: _seriesPageKey(scope, cursor, limit),
       payload: data,
+      cachedAt: requestedAt,
     );
-    return _overlayPendingSeries(scope, RecurringSeriesPage.fromJson(data));
+    return _overlayPendingSeries(
+      scope,
+      RecurringSeriesPage.fromJson(data, cachedAt: requestedAt),
+    );
   }
 
   Future<RecurringTransaction?> readCachedSeriesDetail({
@@ -153,6 +169,7 @@ class RecurringReadRepository {
     required String userId,
     required String recurringId,
   }) async {
+    final requestedAt = DateTime.now().toUtc();
     final data = _requireMap(
       await _invokeData(
         'recurring-read',
@@ -167,9 +184,19 @@ class RecurringReadRepository {
       namespace: _seriesDetailNamespace,
       cacheKey: '$userId|$recurringId',
       payload: data,
+      cachedAt: requestedAt,
     );
     return RecurringTransaction.fromJson(data);
   }
+
+  /// When the cached series detail was requested from the server.
+  Future<DateTime?> seriesDetailReadAt({
+    required String userId,
+    required String recurringId,
+  }) async => (await _database.getJsonCache(
+    namespace: _seriesDetailNamespace,
+    cacheKey: '$userId|$recurringId',
+  ))?.cachedAt;
 
   Future<({int? remainingCount, DateTime firstStartDate})>
   fetchReplacementBudget({
@@ -215,6 +242,18 @@ class RecurringReadRepository {
         ? null
         : RecurringOccurrencePage.fromJson(cached.payload);
   }
+
+  /// Every occurrence of a series in the pages read before, newest page first.
+  Future<List<RecurringOccurrenceSummary>> readKnownOccurrences({
+    required String userId,
+    required String recurringId,
+  }) async => [
+    for (final page in await _database.getJsonCachesByPrefix(
+      namespace: _occurrencePageNamespace,
+      cacheKeyPrefix: '$userId|$recurringId|',
+    ))
+      ...RecurringOccurrencePage.fromJson(page).items,
+  ];
 
   Future<RecurringOccurrencePage> fetchOccurrencePage({
     required String userId,
@@ -408,6 +447,7 @@ class RecurringReadRepository {
       items: items,
       hasMore: page.hasMore,
       nextCursor: page.nextCursor,
+      cachedAt: page.cachedAt,
     );
   }
 

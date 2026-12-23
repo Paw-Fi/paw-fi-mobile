@@ -695,5 +695,22 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "recurringPaymentAlreadyRemoved": {
+    "en": "This payment was already removed. The latest details are shown.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }

@@ -64,6 +64,9 @@ class RecurringTransactionCard extends StatelessWidget {
   final bool grouped;
   final bool isPending;
 
+  /// A change of this series keeps failing and is still retried.
+  final bool isNotSynced;
+
   const RecurringTransactionCard({
     super.key,
     required this.transaction,
@@ -74,6 +77,7 @@ class RecurringTransactionCard extends StatelessWidget {
     this.showCurrencyFlag = false,
     this.grouped = false,
     this.isPending = false,
+    this.isNotSynced = false,
   });
 
   @override
@@ -153,7 +157,9 @@ class RecurringTransactionCard extends StatelessWidget {
             const SizedBox(width: 4),
             Flexible(
               child: Text(
-                isPending
+                isNotSynced
+                    ? context.l10n.transactionNotSynced
+                    : isPending
                     ? context.l10n.pending
                     : nextOccurrence == null
                     ? transaction.recurrenceRule?.stoppedAt == null
@@ -161,7 +167,9 @@ class RecurringTransactionCard extends StatelessWidget {
                           : context.l10n.recurringStoppedSchedule
                     : formatLocalizedDate(context, nextOccurrence),
                 style: TextStyle(
-                  color: colorScheme.mutedForeground,
+                  color: isNotSynced
+                      ? colorScheme.destructive
+                      : colorScheme.mutedForeground,
                   fontSize: 11,
                   fontWeight: FontWeight.w500,
                 ),

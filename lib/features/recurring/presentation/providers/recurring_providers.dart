@@ -24,6 +24,7 @@ import 'package:moneko/features/recurring/domain/models/recurring_read_models.da
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/utils/recurring_occurrence_schedule.dart';
+import 'package:moneko/features/recurring/presentation/utils/reopened_recurring_slots.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart'
     show SplitType, MemberSplit;
 import 'package:moneko/features/households/domain/entities/expense_split.dart'
@@ -324,6 +325,7 @@ class RecurringOccurrenceConfirmationCommand {
     this.category,
     this.currency,
     this.source,
+    this.repeat,
   });
 
   final String userId;
@@ -350,8 +352,40 @@ class RecurringOccurrenceConfirmationCommand {
     scheduledOccurrenceDate: scheduledOccurrenceDate,
   );
 
+  /// Set when this slot was paid from this device before (its payment was
+  /// deleted since): the new payment then needs its own row and queue position.
+  /// The server's key stays [idempotencyKey], one payment per slot.
+  final String? repeat;
+
+  String get mutationId =>
+      repeat == null ? idempotencyKey : '$idempotencyKey:$repeat';
+
   String get optimisticId =>
-      'optimistic-recurring-occurrence-${recurringTransaction.id}-${formatDateOnlyYmd(scheduledOccurrenceDate)}';
+      'optimistic-recurring-occurrence-${recurringTransaction.id}-'
+      '${formatDateOnlyYmd(scheduledOccurrenceDate)}'
+      '${repeat == null ? '' : '-$repeat'}';
+
+  RecurringOccurrenceConfirmationCommand repeated(String repeat) =>
+      RecurringOccurrenceConfirmationCommand(
+        userId: userId,
+        recurringTransaction: recurringTransaction,
+        scheduledOccurrenceDate: scheduledOccurrenceDate,
+        paidDate: paidDate,
+        amountCents: amountCents,
+        accountId: accountId,
+        merchant: merchant,
+        description: description,
+        customSplits: customSplits,
+        payerUserId: payerUserId,
+        updateFutureAmount: updateFutureAmount,
+        functionName: functionName,
+        allowUnassignedAccount: allowUnassignedAccount,
+        allowNextPreconfirmation: allowNextPreconfirmation,
+        category: category,
+        currency: currency,
+        source: source,
+        repeat: repeat,
+      );
 
   Map<String, dynamic> toRequestBody({
     Map<String, dynamic>? resolvedCustomSplits,
@@ -853,11 +887,24 @@ final recurringOccurrenceTimelineProvider =
               : await database.getTransactionByIdOrClientRecordId(
                   actualTransactionId,
                 );
-          final item =
-              RecurringOccurrenceTimelineItem.fromOccurrenceSummaryJson(
-                summary,
-                actualTransaction: actualTransaction,
-              );
+          var item = RecurringOccurrenceTimelineItem.fromOccurrenceSummaryJson(
+            summary,
+            actualTransaction: actualTransaction,
+          );
+          if (item.isConfirmed &&
+              actualTransactionId != null &&
+              database.deletedTransactionIds([
+                actualTransactionId,
+              ]).isNotEmpty) {
+            // Its payment was deleted here: unpaid again, or skipped again.
+            if (!item.wasSkippedBeforeConfirmation) continue;
+            item = RecurringOccurrenceTimelineItem(
+              occurrenceId: item.occurrenceId,
+              scheduledOccurrenceDate: item.scheduledOccurrenceDate,
+              status: 'skipped',
+              confirmationSource: 'user',
+            );
+          }
           if (!item.scheduledOccurrenceDate.isBefore(query.startDate) &&
               !item.scheduledOccurrenceDate.isAfter(query.endDate)) {
             persistedItems.add(item);
@@ -1140,6 +1187,7 @@ class RecurringOccurrenceUpdateController {
               transaction: optimisticSeries,
               currentMonthConfirmedAmountDeltaCents:
                   currentMonthDeltaAdjustmentCents,
+              slotDate: scheduledDate,
             );
       }
       final updated = applyTransactionUpdate(original, {
@@ -1492,6 +1540,13 @@ class RecurringOccurrenceConfirmationController {
     }
 
     final database = await _ref.read(localDatabaseProvider.future);
+    if (database.isPastRecurringPayment(
+      command.idempotencyKey,
+      command.recurringTransaction.id,
+      scheduledDate,
+    )) {
+      command = command.repeated('${now.microsecondsSinceEpoch}');
+    }
     final materializedOccurrences = await database
         .getTransactionsByScheduledOccurrenceRange(
           userId: command.userId,
@@ -1569,7 +1624,7 @@ class RecurringOccurrenceConfirmationController {
       recurringConfirmedAt: now,
       recurringConfirmationSource: 'user',
       clientRecordId: command.optimisticId,
-      clientMutationId: command.idempotencyKey,
+      clientMutationId: command.mutationId,
       idempotencyKey: command.idempotencyKey,
     );
 
@@ -1584,11 +1639,11 @@ class RecurringOccurrenceConfirmationController {
       );
       await database.writeOptimisticTransaction(
         entry: optimisticEntry,
-        clientMutationId: command.idempotencyKey,
+        clientMutationId: command.mutationId,
         operation: recurringOccurrenceConfirmationOperation,
         payload: {
           'idempotencyKey': command.idempotencyKey,
-          'clientMutationId': command.idempotencyKey,
+          'clientMutationId': command.mutationId,
           if (command.functionName != 'confirm-recurring-occurrence')
             'functionName': command.functionName,
           'requestBody': command.toRequestBody(
@@ -1612,7 +1667,7 @@ class RecurringOccurrenceConfirmationController {
       _ref
           .read(recurringSeriesOptimisticProvider.notifier)
           .upsert(
-            mutationId: command.idempotencyKey,
+            mutationId: command.mutationId,
             transaction: optimisticSeries,
             currentMonthConfirmedAmountDeltaCents:
                 scheduledDate.year == userNow.year &&
@@ -1620,11 +1675,12 @@ class RecurringOccurrenceConfirmationController {
                 ? command.amountCents -
                       (command.recurringTransaction.amount * 100).round()
                 : null,
+            slotDate: scheduledDate,
           );
       _ref
           .read(recurringOccurrenceOptimisticProvider.notifier)
           .upsert(
-            mutationId: command.idempotencyKey,
+            mutationId: command.mutationId,
             occurrence: RecurringOccurrenceSummary(
               id: command.optimisticId,
               recurringId: command.recurringTransaction.id,
@@ -1905,7 +1961,12 @@ final recurringTransactionsProvider =
       RecurringTransactionsState,
       String?
     >((ref, householdId) {
-      return RecurringTransactionsNotifier(ref, householdId);
+      final notifier = RecurringTransactionsNotifier(ref, householdId);
+      ref.listen(
+        recurringReopenedSlotsSignalProvider,
+        (_, _) => unawaited(notifier.reloadExcludedDates()),
+      );
+      return notifier;
     });
 
 class RecurringTransactionsNotifier
@@ -1933,6 +1994,39 @@ class RecurringTransactionsNotifier
       return true;
     }
     return false;
+  }
+
+  /// Takes the excluded dates of the loaded series from SQLite, where queued
+  /// deletes of their payments are applied and refused ones are undone.
+  Future<void> reloadExcludedDates() async {
+    final userId = ref.read(authProvider).uid;
+    if (userId.isEmpty || !state.data.hasValue) return;
+    final database = await ref.read(localDatabaseProvider.future);
+    final rows = await database.getRecurringTransactions(
+      userId: userId,
+      householdId: householdId,
+      limit: 1000,
+    );
+    if (!mounted) return;
+    final stored = {
+      for (final row in rows) row.id: _recurrenceRuleFromExpenseEntry(row),
+    };
+    state.data.whenData((transactions) {
+      state = state.copyWith(
+        data: AsyncValue.data([
+          for (final transaction in transactions)
+            if (stored[transaction.id] case final rule?
+                when transaction.recurrenceRule != null)
+              transaction.copyWith(
+                recurrenceRule: transaction.recurrenceRule!.copyWith(
+                  excludedDates: rule.excludedDates,
+                ),
+              )
+            else
+              transaction,
+        ]),
+      );
+    });
   }
 
   /// Load recurring transactions for the current scope (Personal or Household)
@@ -2021,6 +2115,7 @@ class RecurringTransactionsNotifier
   }) async {
     if (!mounted) return;
 
+    final requestedAt = DateTime.now().toUtc();
     try {
       // For recurring transactions we only need rows from the `expenses`
       // table where is_recurring=true. This avoids the heavier
@@ -2112,6 +2207,10 @@ class RecurringTransactionsNotifier
         offset += pageSize;
       }
 
+      // This answer can predate the delete of a payment and exclude its slot.
+      final reopenedSlots = (await ref.read(
+        localDatabaseProvider.future,
+      )).reopenedRecurringSlots(asOf: requestedAt);
       if (!mounted) return;
 
       final currentTransactions =
@@ -2128,7 +2227,8 @@ class RecurringTransactionsNotifier
         ...pendingOptimistic.where(
           (transaction) => !serverIds.contains(transaction.id),
         ),
-        ...allTransactions,
+        for (final transaction in allTransactions)
+          withReopenedSlots(transaction, reopenedSlots),
       ];
 
       state = state.copyWith(
@@ -2136,7 +2236,14 @@ class RecurringTransactionsNotifier
         hasLoadedOnce: true,
       );
 
-      unawaited(_cacheRecurringTransactions(allTransactions, userId));
+      // A delete still queued can be refused: its slot stays excluded there.
+      final confirmedSlots = reopenedSlots.where((slot) => slot.isConfirmed);
+      unawaited(
+        _cacheRecurringTransactions([
+          for (final transaction in allTransactions)
+            withReopenedSlots(transaction, confirmedSlots),
+        ], userId),
+      );
     } catch (e, st) {
       if (!mounted) return;
       if (preserveCachedDataOnError && state.data.hasValue) {

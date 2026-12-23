@@ -1054,4 +1054,72 @@ void main() {
 
     expect(merged, [legacyActual]);
   });
+
+  group('identical series', () {
+    final day = DateTime(2026, 8, 10);
+    ExpenseEntry slot(String series, {String type = 'expense'}) => ExpenseEntry(
+      id: buildProjectedRecurringExpenseId(series, day),
+      parentRecurringId: series,
+      scheduledOccurrenceDate: day,
+      userId: 'user_1',
+      date: day,
+      amountCents: 2000,
+      currency: 'USD',
+      category: 'allowance',
+      createdAt: DateTime(2026, 8, 1),
+      rawText: 'Allowance',
+      type: type,
+    );
+    ExpenseEntry payment(
+      String id, {
+      String? series,
+      String type = 'expense',
+    }) => ExpenseEntry(
+      id: id,
+      parentRecurringId: series,
+      scheduledOccurrenceDate: series == null ? null : day,
+      userId: 'user_1',
+      date: day,
+      amountCents: 2000,
+      currency: 'USD',
+      category: 'allowance',
+      createdAt: day,
+      rawText: 'Allowance',
+      type: type,
+    );
+    List<String?> open(List<ExpenseEntry> actual) =>
+        dedupeProjectedRecurringExpenseEntries(
+          // Not in id order: the server numbers identical slots by series id.
+          projectedExpenses: [slot('child-b'), slot('child-a')],
+          actualExpenses: actual,
+        ).map((entry) => entry.parentRecurringId).toList();
+
+    test('one unlinked payment hides one slot, the first by series id', () {
+      expect(open([payment('cash')]), ['child-b']);
+    });
+
+    test('two unlinked payments hide two slots', () {
+      expect(open([payment('cash-1'), payment('cash-2')]), isEmpty);
+    });
+
+    test('a linked payment hides only its own slot', () {
+      expect(open([payment('paid', series: 'child-a')]), ['child-b']);
+      expect(open([payment('paid', series: 'child-b')]), ['child-a']);
+    });
+
+    test('an unlinked payment pairs with a slot that is still open', () {
+      expect(
+        open([payment('paid', series: 'child-a'), payment('cash')]),
+        isEmpty,
+      );
+    });
+
+    test('a payment listed twice still hides one slot', () {
+      expect(open([payment('cash'), payment('cash')]), ['child-b']);
+    });
+
+    test('an income does not hide an expense slot', () {
+      expect(open([payment('cash', type: 'income')]), ['child-b', 'child-a']);
+    });
+  });
 }

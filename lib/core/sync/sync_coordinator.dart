@@ -396,6 +396,8 @@ class SyncCoordinator {
 
   static bool _tracksSyncAttention(LocalMutationOutboxData mutation) {
     if (mutation.entityType != 'transaction') return false;
+    // The delete of the payment can be waiting behind it.
+    if (MonekoDatabase.changesFutureRecurringAmounts(mutation)) return true;
     try {
       final payload = jsonDecode(mutation.payloadJson);
       return payload is Map<String, dynamic> &&

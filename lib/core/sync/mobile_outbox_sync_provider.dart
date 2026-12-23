@@ -36,6 +36,7 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/households/presentation/utils/pending_settlement_payment.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
+import 'package:moneko/features/recurring/presentation/providers/recurring_payment_deletion.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart'
     show
         recurringReminderRequestId,
@@ -1260,8 +1261,14 @@ Future<void> _dispatchMobileMutation(
         'expenseIds': payload['expenseIds'] ?? mutation.entityId,
       });
       checkManualSession();
-      await database.markOptimisticTransactionDeleteSynced(
+      final droppedEdits = await database.markOptimisticTransactionDeleteSynced(
         clientMutationId: mutation.clientMutationId,
+      );
+      RecurringPaymentDeletion.confirmed(
+        ref,
+        mutation.clientMutationId,
+        droppedEdits: droppedEdits,
+        reopenedSlots: database.deletesRecurringPayment(mutation),
       );
       // A synced tombstone remains as a short-lived cache guard, but it is no
       // longer a local financial overlay. Re-evaluate mounted settlement
@@ -1284,6 +1291,13 @@ Future<void> _dispatchMobileMutation(
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
       return;
     case 'update_recurring_occurrence':
+      if (database.isEditOfDeletedPayment(mutation)) {
+        // Deleted here while this edit waited. Naming only the series and the
+        // date, it would change whatever payment the slot has now.
+        throw const NonRetryableLocalMutationException(
+          occurrenceNotConfirmedCode,
+        );
+      }
       final responseBody = await _invokeMutationFunction(
         payload['functionName']?.toString(),
         _mapValue(payload['requestBody']),
@@ -1294,8 +1308,18 @@ Future<void> _dispatchMobileMutation(
           'Recurring occurrence update sync succeeded without a transaction payload',
         );
       }
+      final savedEntry = ExpenseEntry.fromJson(savedPayload);
+      if (savedEntry.id != mutation.entityId &&
+          syncRecordIdChecksum(mutation.entityId) != null) {
+        // The payment was deleted and the slot paid again elsewhere: the edit
+        // reached the new payment, and the old one is gone.
+        await database.dropMissingRecurringPayment(
+          mutation,
+          restoreSeries: false,
+        );
+      }
       await database.markOptimisticTransactionUpdateSynced(
-        entry: ExpenseEntry.fromJson(savedPayload),
+        entry: savedEntry,
         clientMutationId: mutation.clientMutationId,
       );
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
@@ -1557,6 +1581,10 @@ Future<void> reconcileRefusedTransactionEdits(
   MonekoDatabase database, {
   required String ownerId,
   required Iterable<String> ids,
+  // Set when the rows were removed as missing on the server
+  // ([MonekoDatabase.dropMissingRecurringPayment]) instead of restored.
+  String? droppedByMutationId,
+  Iterable<ExpenseEntry> dropped = const [],
 }) async {
   final userId = ref.read(authProvider).uid;
   final serverIds = [
@@ -1587,6 +1615,9 @@ Future<void> reconcileRefusedTransactionEdits(
     ];
     if (ref.read(authProvider).uid != userId) return;
     final listed = {for (final row in rows) row.id};
+    if (droppedByMutationId != null) {
+      database.forgetDroppedTransactions(droppedByMutationId, listed);
+    }
     // Stored revisions are kept when newer; pending local work is untouched.
     await database.upsertTransactions(rows);
     await database.deleteSyncedTransactions(
@@ -1596,7 +1627,9 @@ Future<void> reconcileRefusedTransactionEdits(
   } catch (_) {
     if (ref.read(authProvider).uid != userId) return;
     for (final id in serverIds) {
-      final row = await database.getTransactionByIdOrClientRecordId(id);
+      final row =
+          await database.getTransactionByIdOrClientRecordId(id) ??
+          dropped.where((entry) => entry.id == id).firstOrNull;
       if (row == null) continue;
       database.markSyncScope(
         userId: userId,
@@ -1606,6 +1639,49 @@ Future<void> reconcileRefusedTransactionEdits(
       );
     }
   }
+}
+
+/// The server has no payment for the slot a queued edit or undo names: it was
+/// deleted or undone elsewhere. Unlike other refusals this one never restores
+/// the copy the change was made from; the payment and its series are read
+/// again. Returns whether the user should be told: not when they deleted the
+/// payment on this device.
+Future<bool> _dropMissingRecurringPayment(
+  Ref ref,
+  MonekoDatabase database,
+  LocalMutationOutboxData mutation,
+) async {
+  final isUnexpected = await database.dropMissingRecurringPayment(mutation);
+  final payload = _decodePayload(mutation.payloadJson);
+  final owner = recurringOutboxMutationActor(mutation);
+  final recurringId = _mapValue(payload['requestBody'])?['recurringId'];
+  final originals =
+      [payload['originalEntry'], ...?(payload['originalEntries'] as List?)]
+          .whereType<Map>()
+          .map((row) => ExpenseEntry.fromJson(Map<String, dynamic>.from(row)));
+  if (owner != null) {
+    await reconcileRefusedTransactionEdits(
+      ref,
+      database,
+      ownerId: owner,
+      ids: [
+        for (final entry in originals) entry.id,
+        if (recurringId is String) recurringId,
+      ],
+      droppedByMutationId: mutation.clientMutationId,
+      dropped: originals,
+    );
+  }
+  if (mutation.operation == 'unconfirm_recurring_occurrence') {
+    // What the user asked for already holds: keep showing it.
+    ref
+        .read(recurringSeriesOptimisticProvider.notifier)
+        .commitMutation(mutation.clientMutationId);
+    ref
+        .read(recurringOccurrenceOptimisticProvider.notifier)
+        .commitMutation(mutation.clientMutationId);
+  }
+  return isUnexpected;
 }
 
 /// A settlement attempt is resolved (recorded or refused): it no longer
@@ -1788,9 +1864,34 @@ Future<void> _handleCancelledMobileMutation(
     return;
   }
   if (mutation.entityType != 'wallet') {
-    await database.markTransactionMutationExhausted(mutation: mutation);
-    if (error is NonRetryableLocalMutationException) {
-      await _reconcileRestoredTransactions(ref, database, mutation);
+    final isMissingPayment =
+        error is NonRetryableLocalMutationException &&
+        error.message == occurrenceNotConfirmedCode;
+    if (isMissingPayment) {
+      final isUnexpected = await _dropMissingRecurringPayment(
+        ref,
+        database,
+        mutation,
+      );
+      // An amount for future payments was lost with it: always said.
+      silent =
+          silent ||
+          !isUnexpected &&
+              !MonekoDatabase.changesFutureRecurringAmounts(mutation);
+    } else {
+      await database.markTransactionMutationExhausted(mutation: mutation);
+      if (error is NonRetryableLocalMutationException) {
+        await _reconcileRestoredTransactions(ref, database, mutation);
+        if (MonekoDatabase.changesFutureRecurringAmounts(mutation)) {
+          // The local copy of the amount for future payments was undone.
+          await reconcileRefusedTransactionEdits(
+            ref,
+            database,
+            ownerId: recurringOutboxMutationActor(mutation) ?? '',
+            ids: MonekoDatabase.recurringSeriesIdsOf(mutation),
+          );
+        }
+      }
     }
     final actorUserId = ref.read(authProvider).uid;
     final payload = _decodePayload(mutation.payloadJson);
@@ -1822,15 +1923,21 @@ Future<void> _handleCancelledMobileMutation(
       mutation,
       _decodePayload(mutation.payloadJson),
     );
-    ref
-        .read(recurringSeriesOptimisticProvider.notifier)
-        .rollbackMutation(mutation.clientMutationId);
-    ref
-        .read(recurringOccurrenceOptimisticProvider.notifier)
-        .rollbackMutation(mutation.clientMutationId);
+    if (!isMissingPayment ||
+        mutation.operation != 'unconfirm_recurring_occurrence') {
+      ref
+          .read(recurringSeriesOptimisticProvider.notifier)
+          .rollbackMutation(mutation.clientMutationId);
+      ref
+          .read(recurringOccurrenceOptimisticProvider.notifier)
+          .rollbackMutation(mutation.clientMutationId);
+    }
     ref
         .read(householdOptimisticSplitsProvider.notifier)
         .removeSplitByExpenseIdAcrossHouseholds(mutation.entityId);
+    if (mutation.operation == 'delete_transaction') {
+      publishRecurringPaymentDeletion(ref);
+    }
     if (mutation.operation.contains('recurring')) {
       // Skip updates the mounted recurring notifier before it is queued. Once
       // a terminal failure restores SQLite, reload that scope from the
@@ -1863,6 +1970,8 @@ Future<void> _handleCancelledMobileMutation(
     final refusal =
         error is NonRetryableLocalMutationException &&
             (isTransactionWriteRefusalCode(error.message) ||
+                error.message == occurrenceNotConfirmedCode &&
+                    !MonekoDatabase.changesFutureRecurringAmounts(mutation) ||
                 error.message == recurringHasHistoryCode)
         ? error.message
         : null;
@@ -2220,7 +2329,9 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
       rethrow;
     }
     throw NonRetryableLocalMutationException(
-      details?['error']?.toString() ?? '$functionName failed',
+      code == occurrenceNotConfirmedCode
+          ? code
+          : details?['error']?.toString() ?? '$functionName failed',
       originalError: error,
       originalStackTrace: stackTrace,
     );
@@ -2255,7 +2366,9 @@ Future<Map<String, dynamic>> _invokeMutationFunction(
     if (isRecurringOccurrenceMutation &&
         _isTerminalRecurringOccurrenceCode(code)) {
       throw NonRetryableLocalMutationException(
-        responseBody?['error']?.toString() ?? '$functionName failed',
+        code == occurrenceNotConfirmedCode
+            ? code
+            : responseBody?['error']?.toString() ?? '$functionName failed',
         originalError: responseBody,
       );
     }

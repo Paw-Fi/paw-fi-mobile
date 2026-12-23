@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
@@ -75,6 +76,34 @@ Widget _harness(
 );
 
 void main() {
+  testWidgets('a series whose change keeps failing says Not synced', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        ..._sessionOverrides,
+        recurringOccurrenceMaterializedProvider.overrideWith(
+          (ref, query) async => false,
+        ),
+        transactionSyncStatesProvider.overrideWith(
+          (ref) async => {'series-0': TransactionSyncState.notSynced},
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      _harness(
+        container,
+        RecurringSeriesGroupSliver(
+          summaries: List.generate(2, _summary),
+          showCurrencyFlag: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Not synced'), findsOneWidget);
+  });
+
   testWidgets('150 series build and read only rows in the viewport cache', (
     tester,
   ) async {

@@ -62,8 +62,18 @@ final transactionSyncStatesProvider =
       final mutations = await database.getActiveManualTransactionMutations(
         userId,
       );
+      final futureAmountEdits = await database.getActiveFutureAmountEdits(
+        userId,
+      );
       return {
-        ...transactionSyncStatesFor(mutations),
+        ...transactionSyncStatesFor([...mutations, ...futureAmountEdits]),
+        // Also on the series: its amount changed, and once the payment is
+        // deleted (a delete that waits for the edit) no other row is left.
+        for (final MapEntry(key: id, value: state) in transactionSyncStatesFor(
+          futureAmountEdits,
+          targetIds: MonekoDatabase.recurringSeriesIdsOf,
+        ).entries)
+          id: state,
         // Held for review: kept locally, not saved until corrected.
         for (final mutation in await database.getReviewedTransactionCreates(
           userId,
@@ -76,8 +86,10 @@ final transactionSyncStatesProvider =
 /// queued write is not synced. The state follows the attempt history, so a
 /// retry in flight or a session pause does not flip it back to Pending.
 Map<String, TransactionSyncState> transactionSyncStatesFor(
-  Iterable<LocalMutationOutboxData> mutations,
-) {
+  Iterable<LocalMutationOutboxData> mutations, {
+  Set<String> Function(LocalMutationOutboxData) targetIds =
+      MonekoDatabase.transactionMutationTargetIds,
+}) {
   final states = <String, TransactionSyncState>{};
   for (final mutation in mutations) {
     final state =
@@ -87,7 +99,7 @@ Map<String, TransactionSyncState> transactionSyncStatesFor(
         )
         ? TransactionSyncState.notSynced
         : TransactionSyncState.pending;
-    for (final id in MonekoDatabase.transactionMutationTargetIds(mutation)) {
+    for (final id in targetIds(mutation)) {
       if (states[id] != TransactionSyncState.notSynced) states[id] = state;
     }
   }
