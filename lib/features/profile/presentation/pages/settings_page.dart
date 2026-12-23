@@ -45,6 +45,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/features/profile/data/account_deletion.dart';
+import 'package:moneko/features/profile/data/deleted_account_cleanup.dart';
 import 'package:moneko/features/profile/data/user_display_name_repository.dart';
 import 'package:moneko/features/profile/presentation/username_l10n.dart';
 import 'package:moneko/features/profile/presentation/providers/notification_repair_provider.dart';
@@ -650,33 +651,16 @@ class SettingsPage extends HookConsumerWidget {
           return;
         }
 
-        try {
-          await container
-              .read(selectedHouseholdProvider.notifier)
-              .clearSelection();
-          await container.read(appInitializationV2Provider.notifier).onLogout();
-          await container
-              .read(userFinancialCacheCleanupProvider)
-              .clearForLogout(userId: authState.uid, accountDeleted: true);
-        } catch (error) {
-          // The account no longer exists remotely. Local cleanup must not keep
-          // its deleted session alive if a cache operation fails.
-        } finally {
-          try {
-            await container.read(authProvider.notifier).signOut();
-          } catch (error) {
-            // Auth clears its persisted session before its remote request.
-          }
-        }
+        await clearDeletedAccount(container, authState.uid);
         if (authState.uid.isNotEmpty) {
-          ref.invalidate(userProfileProvider(authState.uid));
+          container.invalidate(userProfileProvider(authState.uid));
         }
-        ref.invalidate(incomeSummaryProvider);
-        ref.invalidate(incomeListProvider);
-        ref.invalidate(subscriptionManagementProvider);
+        container.invalidate(incomeSummaryProvider);
+        container.invalidate(incomeListProvider);
+        container.invalidate(subscriptionManagementProvider);
 
         try {
-          if (ref.read(previewModeProvider).isActive) {
+          if (container.read(previewModeProvider).isActive) {
             if (context.mounted) {
               AppToast.info(
                 context,

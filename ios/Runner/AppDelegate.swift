@@ -2268,6 +2268,43 @@ struct CaptureTransactionNotificationIntent: AppIntent {
 }
 
 
+/// Removes what a deleted account left in the App Group. Values that name
+/// another account, or none, stay.
+func eraseAppGroupAccountData(userId: String, defaults: UserDefaults) {
+  guard !userId.isEmpty else { return }
+  func owner(of value: Any?) -> String? {
+    guard let data = (value as? String)?.data(using: .utf8),
+          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+    return json["userId"] as? String
+  }
+  for (key, value) in defaults.dictionaryRepresentation()
+  where key.hasPrefix("widget_snapshot_") && owner(of: value) == userId {
+    defaults.removeObject(forKey: key)
+  }
+  let catalogKey = SiriShortcutKeys.shortcutDestinationCatalog
+  if owner(of: defaults.object(forKey: catalogKey)) == userId {
+    defaults.removeObject(forKey: catalogKey)
+  }
+  if defaults.string(forKey: SiriShortcutKeys.shortcutDestinationCatalogUserId) == userId {
+    defaults.removeObject(forKey: SiriShortcutKeys.shortcutDestinationSpaces)
+    defaults.removeObject(forKey: SiriShortcutKeys.shortcutDestinationWallets)
+    defaults.removeObject(forKey: SiriShortcutKeys.shortcutDestinationCatalogUserId)
+  }
+  if defaults.string(forKey: SiriShortcutKeys.walletConfigUserId) == userId {
+    for key in [
+      SiriShortcutKeys.walletCaptureEnabled,
+      SiriShortcutKeys.walletDefaultScopeId,
+      SiriShortcutKeys.walletDefaultScopeName,
+      SiriShortcutKeys.walletDefaultIsPortfolio,
+      SiriShortcutKeys.walletDefaultAccountId,
+      SiriShortcutKeys.walletDefaultAccountName,
+      SiriShortcutKeys.walletConfigUserId,
+    ] {
+      defaults.removeObject(forKey: key)
+    }
+  }
+}
+
 private enum SiriShortcutKeys {
   static let appGroupId = "group.moneko.mobile"
   static let supabaseUrl = "siri_supabase_url"
@@ -3355,6 +3392,12 @@ struct ShortcutCatalogRefreshState {
         self.handleAppendWalletCaptureDebugEntry(call: call, result: result)
       case SiriShortcutChannel.syncPendingWalletCaptures:
         self.handleSyncPendingWalletCaptures(result: result)
+      case "eraseAccountData":
+        if let userId = call.arguments as? String,
+           let defaults = UserDefaults(suiteName: SiriShortcutKeys.appGroupId) {
+          eraseAppGroupAccountData(userId: userId, defaults: defaults)
+        }
+        result(nil)
       case "refreshDestinationCatalog":
         if #available(iOS 16.0, *) {
           guard let args = call.arguments as? [String: Any],

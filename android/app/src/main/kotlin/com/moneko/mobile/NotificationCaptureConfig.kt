@@ -56,6 +56,7 @@ class NotificationCaptureConfig internal constructor(
         private const val KEY_ACCOUNT_ID = "notification_default_account_id"
         private const val KEY_ACCOUNT_NAME = "notification_default_account_name"
         private const val KEY_ACCOUNT_CURRENCY = "notification_default_account_currency"
+        private const val KEY_SETTINGS_OWNER = "notification_settings_user_id"
         private const val KEY_RECENT_APPS = "recent_notification_packages"
         private const val KEY_ENABLED_PACKAGES = "enabled_notification_packages"
         private const val KEY_SUPABASE_URL = "supabase_url"
@@ -203,6 +204,14 @@ class NotificationCaptureConfig internal constructor(
     var accountCurrency: String
         get() = prefs.getString(KEY_ACCOUNT_CURRENCY, "") ?: ""
         set(value) = prefs.edit().putString(KEY_ACCOUNT_CURRENCY, value.trim().uppercase()).apply()
+
+    /** The signed-in account that last changed the capture settings. */
+    fun claimSettings() = prefs.edit().putString(KEY_SETTINGS_OWNER, userId).apply()
+
+    fun eraseSettings(deletedUserId: String) {
+        if (deletedUserId.isBlank() || prefs.getString(KEY_SETTINGS_OWNER, null) != deletedUserId) return
+        prefs.edit().clear().apply()
+    }
 
     val supabaseUrl: String
         get() = authPrefs?.getString(KEY_SUPABASE_URL, "") ?: ""
@@ -402,6 +411,8 @@ class NotificationCaptureConfig internal constructor(
                 apply()
             }
         }
+        // Settings from before owners were recorded are in force for this account.
+        if (prefs.contains(KEY_ENABLED) && prefs.getString(KEY_SETTINGS_OWNER, "").isNullOrBlank()) claimSettings()
     }
 
     /** Invalidate in-flight credentials without discarding a failed transition's queue. */

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:moneko/core/monitoring/performance_trace.dart';
@@ -6369,6 +6370,73 @@ class MonekoDatabase {
   static String queuedReceiptOwnerFolder(String userId) =>
       'owner-${base64Url.encode(utf8.encode(userId))}';
 
+  /// Names of the capture folders and receipt copies that [userId]'s saved AI
+  /// inputs keep in the `pending_ai_inputs` folders, parked work included.
+  Set<String> _ownedAiInputNames(String userId) {
+    _ensureLogoutJournal();
+    final names = <String>{};
+    void collect(Object? type, Object? entityId, Object? raw) {
+      final payload = raw is String ? _tryDecodeJsonObject(raw) : null;
+      if (payload == null || transactionMutationOwner(payload) != userId) {
+        return;
+      }
+      if (type == 'ai_input' && entityId is String) names.add(entityId);
+      final receipt = payload['localReceiptImagePath'];
+      if (receipt is String) names.add(p.basename(receipt));
+    }
+
+    for (final row in _db.select(
+      'SELECT entity_type, entity_id, payload_json FROM local_mutation_outbox',
+    )) {
+      collect(row['entity_type'], row['entity_id'], row['payload_json']);
+    }
+    for (final row in _db.select(
+      'SELECT snapshot FROM $_logoutJournal WHERE user_id = ?',
+      [userId],
+    )) {
+      final snapshot = _tryDecodeJsonObject(row['snapshot'] as String);
+      final parked = snapshot?['local_mutation_outbox'];
+      for (final item
+          in (parked is List ? parked : const []).whereType<Map>()) {
+        collect(item['entity_type'], item['entity_id'], item['payload_json']);
+      }
+    }
+    return names;
+  }
+
+  Future<void> _deleteAiInputs(Set<String> names) async {
+    if (names.isEmpty) return;
+    for (final root in [
+      getApplicationSupportDirectory,
+      getApplicationDocumentsDirectory,
+    ]) {
+      try {
+        final folder = p.join((await root()).path, 'pending_ai_inputs');
+        for (final name in names) {
+          if (const {'', '.', '..'}.contains(name)) continue;
+          if (p.basename(name) != name) continue;
+          await _deleteAiInput(p.join(folder, name));
+        }
+      } catch (error) {
+        // The rows are gone already, so failing here could not be retried.
+        developer.log('AI input folder unavailable: ${error.runtimeType}');
+      }
+    }
+  }
+
+  Future<void> _deleteAiInput(String path) async {
+    try {
+      final type = await FileSystemEntity.type(path, followLinks: false);
+      if (type == FileSystemEntityType.directory) {
+        await Directory(path).delete(recursive: true);
+      } else if (type == FileSystemEntityType.file) {
+        await File(path).delete();
+      }
+    } on FileSystemException catch (error) {
+      developer.log('AI input not deleted: ${error.runtimeType}');
+    }
+  }
+
   Future<void> eraseOwnedQueuedReceipts(String userId) async {
     _ensureLogoutJournal();
     final active = _db.select(
@@ -6600,6 +6668,10 @@ class MonekoDatabase {
     String? parkPendingForUser,
     String? eraseParkedForUser,
   }) async {
+    // Only these rows say whose media it is, so read them in the same turn.
+    final aiInputs = eraseParkedForUser == null
+        ? const <String>{}
+        : _ownedAiInputNames(eraseParkedForUser);
     _runInTransaction(() {
       _ensureLogoutJournal();
       final target = parkPendingForUser ?? eraseParkedForUser;
@@ -6620,6 +6692,7 @@ class MonekoDatabase {
       if (mayClearActive) _clearActiveFinancialData();
     });
     _notifyChanged();
+    await _deleteAiInputs(aiInputs);
   }
 
   /// Parks every unfinished operation whose payload names its owner, from any

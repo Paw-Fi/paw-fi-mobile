@@ -99,6 +99,39 @@ class NotificationCaptureBridgeTest {
         }
     }
 
+    @Test fun accountDeletionErasesOnlyTheSettingsThatAccountSaved() {
+        val storage = context.getSharedPreferences("capture-auth-test", 0)
+        storage.edit().putString("user_id", "owner").commit()
+        val config = NotificationCaptureConfig(context, storage)
+        NotificationCaptureBridge(context, messenger, gate) { config }
+        messenger.call("setConfig", mapOf("enabled" to true, "accountName" to "Private wallet")) {}
+
+        config.eraseSettings("other")
+        assertTrue(config.isEnabled)
+        assertEquals("Private wallet", config.accountName)
+
+        config.eraseSettings("owner")
+        assertFalse(config.isEnabled)
+        assertEquals("", config.accountName)
+    }
+
+    @Test fun settingsFromBeforeOwnersWereRecordedBelongToTheNextSignedInAccount() {
+        context.getSharedPreferences("moneko_notification_capture", 0).edit()
+            .putBoolean("notification_capture_enabled", true)
+            .putString("notification_default_account_name", "Private wallet").commit()
+        val storage = context.getSharedPreferences("capture-auth-legacy", 0)
+        val config = NotificationCaptureConfig(context, storage)
+        fun signIn(userId: String) = config.syncAuthContext("https://x.test", "anon", "token", userId, Long.MAX_VALUE / 2000)
+        signIn("owner")
+        signIn("other")
+
+        config.eraseSettings("other")
+        assertTrue(config.isEnabled)
+        config.eraseSettings("owner")
+        assertFalse(config.isEnabled)
+        assertEquals("", config.accountName)
+    }
+
     @Test fun unavailableAuthStorageReturnsOnlyTheStageAndExceptionTypes() {
         val failure = NotificationCaptureConfig.authStorageFailureDetails(
             "encrypted_preferences",

@@ -33,6 +33,21 @@ internal object MonekoWidgetStore {
         data.edit().putString(key, snapshot).putString("widget_refresh_status", "ready").commit()
     }
 
+    /** Removes a deleted account's snapshots and its Space and wallet names. */
+    fun eraseAccount(data: SharedPreferences, userId: String) = synchronized(lock) {
+        val edit = data.edit()
+        for ((key, value) in data.all) {
+            if (!key.startsWith("widget_snapshot_") || value !is String) continue
+            val owner = runCatching { JSONObject(value).optString("userId") }.getOrNull()
+            if (owner == userId) edit.remove(key)
+        }
+        if (data.getString("shortcut_destination_catalog_user_id", null) == userId) {
+            edit.remove("config_households").remove("config_wallets")
+                .remove("shortcut_destination_catalog_user_id")
+        }
+        check(edit.commit())
+    }
+
     fun readSnapshot(raw: String?, owner: String?, currency: String?): JSONObject? {
         if (owner.isNullOrBlank() || currency.isNullOrBlank() || raw == null) return null
         return runCatching {

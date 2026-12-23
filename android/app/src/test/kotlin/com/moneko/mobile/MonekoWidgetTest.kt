@@ -132,6 +132,21 @@ class MonekoWidgetTest {
         assertEquals(View.GONE, shadowOf(manager).getViewFor(42).findViewById<View>(R.id.widget_content).visibility)
     }
 
+    @Test fun accountDeletionErasesOnlyThatAccountsData() {
+        data.edit().putString("widget_snapshot_personal_EUR", snapshot("gone"))
+            .putString("widget_snapshot_space_EUR", snapshot("other"))
+            .putString("widget_snapshot_bad_EUR", "not json")
+            .putString("config_scope_42", "personal").putString("config_wallets", "[]")
+            .putString("shortcut_destination_catalog_user_id", "gone").commit()
+        MonekoWidgetStore.eraseAccount(data, "gone")
+        assertEquals(setOf("widget_snapshot_space_EUR", "widget_snapshot_bad_EUR", "config_scope_42"), data.all.keys)
+
+        data.edit().putString("config_wallets", "[]")
+            .putString("shortcut_destination_catalog_user_id", "other").commit()
+        MonekoWidgetStore.eraseAccount(data, "gone")
+        assertEquals("[]", data.getString("config_wallets", null))
+    }
+
     @Test fun restorePreservesInstanceScopeAndCurrency() {
         data.edit().putString("config_scope_42", "space-1").putString("config_currency_42", "EUR").commit()
         MonekoWidgetProvider().onRestored(context, intArrayOf(42), intArrayOf(64))

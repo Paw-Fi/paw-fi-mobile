@@ -797,6 +797,36 @@ class RunnerTests: XCTestCase {
     XCTAssertThrowsError(try key(nil, amount: .infinity))
   }
 
+  func testAccountDeletionErasesOnlyThatAccountsAppGroupData() throws {
+    let suite = "test.erase-account." + UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    func fill(settingsOwner: String) {
+      defaults.set(#"{"userId":"gone"}"#, forKey: "widget_snapshot_personal_EUR")
+      defaults.set(#"{"userId":"other"}"#, forKey: "widget_snapshot_space_EUR")
+      defaults.set("personal", forKey: "config_scope_1")
+      defaults.set("{\"userId\":\"\(settingsOwner)\"}", forKey: "shortcut_destination_catalog_v1")
+      defaults.set(settingsOwner, forKey: "shortcut_destination_catalog_user_id")
+      defaults.set("[]", forKey: "config_wallets")
+      defaults.set(settingsOwner, forKey: "wallet_config_user_id")
+      defaults.set(true, forKey: "wallet_capture_enabled")
+      defaults.set("Private wallet", forKey: "wallet_default_account_name")
+    }
+    let settings = ["shortcut_destination_catalog_v1", "shortcut_destination_catalog_user_id", "config_wallets",
+                    "wallet_config_user_id", "wallet_capture_enabled", "wallet_default_account_name"]
+
+    fill(settingsOwner: "gone")
+    eraseAppGroupAccountData(userId: "gone", defaults: defaults)
+    XCTAssertNil(defaults.object(forKey: "widget_snapshot_personal_EUR"))
+    XCTAssertNotNil(defaults.object(forKey: "widget_snapshot_space_EUR"))
+    XCTAssertNotNil(defaults.object(forKey: "config_scope_1"))
+    for key in settings { XCTAssertNil(defaults.object(forKey: key), key) }
+
+    fill(settingsOwner: "other")
+    eraseAppGroupAccountData(userId: "gone", defaults: defaults)
+    for key in settings { XCTAssertNotNil(defaults.object(forKey: key), key) }
+  }
+
   func testUpgradeMinuteKeepsLegacyKeysAcrossInterleavedWalletsAndSettingsEdits() throws {
     let suite = "test.shortcut-key." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

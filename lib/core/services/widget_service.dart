@@ -16,6 +16,10 @@ class WidgetService {
   static const String _iOSTopCategoriesWidgetName = 'MonekoTopCategoriesWidget';
   static Future<void> _writes = Future<void>.value();
 
+  /// A widget test's fake clock dies with it, and so would a queue it started.
+  @visibleForTesting
+  static void resetWrites() => _writes = Future<void>.value();
+
   /// Serializes account transitions with publication in this Flutter engine.
   static Future<void> _write(Future<void> Function() operation) {
     final next = _writes.then((_) => operation());
@@ -45,6 +49,16 @@ class WidgetService {
     }
     await reloadWidgets();
   });
+
+  /// Removes what the native side stored for a deleted account: its widget
+  /// numbers, Space and wallet names, and capture settings.
+  Future<void> eraseAccount(String userId) => _write(
+    () =>
+        (defaultTargetPlatform == TargetPlatform.iOS
+                ? _shortcutChannel
+                : _androidChannel)
+            .invokeMethod<void>('eraseAccountData', userId),
+  );
 
   Future<bool> publishSnapshot({
     required String scopeId,

@@ -80,6 +80,12 @@ class MainActivity : FlutterFragmentActivity() {
                             MonekoWidgetStore.synchronizeOwner(data, call.arguments as String)
                             result.success(null)
                         }
+                        "eraseAccountData" -> {
+                            val userId = call.arguments as String
+                            NotificationCaptureConfig(applicationContext).eraseSettings(userId)
+                            MonekoWidgetStore.eraseAccount(data, userId)
+                            result.success(null)
+                        }
                         "configureRefresh" -> {
                             requireNotNull(args)
                             MonekoWidgetStore.configureRefresh(data, args["userId"] as String, args["context"] as String)

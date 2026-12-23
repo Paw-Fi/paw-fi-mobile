@@ -143,6 +143,7 @@ internal class NotificationCaptureBridge(
                         result.error("INVALID_ARGS", "Expected map argument", null)
                         return@setMethodCallHandler
                     }
+                    config.claimSettings()
                     (args["enabled"] as? Boolean)?.let { config.isEnabled = it }
                     (args["scopeId"] as? String)?.let { config.scopeId = it }
                     (args["scopeName"] as? String)?.let { config.scopeName = it }

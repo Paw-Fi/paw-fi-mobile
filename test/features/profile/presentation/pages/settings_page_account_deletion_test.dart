@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -9,6 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/services/widget_service.dart';
+import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -83,6 +86,8 @@ void main() {
       _json({'code': 'user_not_found', 'message': 'x'}, 403);
   http.Response lost() => throw http.ClientException('socket-secret-detail');
 
+  const pinKey = 'moneko_app_lock:user_1';
+  const emailSettingsKey = 'email-import-settings:user_1';
   late _Reply onDelete;
   late _Reply onPresence;
   late int deletions;
@@ -121,8 +126,8 @@ void main() {
   tearDownAll(() => Supabase.instance.dispose());
 
   setUp(() async {
-    FlutterSecureStorage.setMockInitialValues({});
-    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({pinKey: '{}'});
+    SharedPreferences.setMockInitialValues({emailSettingsKey: '{}'});
     preferences = await SharedPreferences.getInstance();
     deletions = 0;
     onPresence = () => fail('presence was not expected');
@@ -150,7 +155,30 @@ void main() {
   });
   tearDown(() => database.close());
 
+  // The home widgets' and capture's native side.
+  late List<Object?> nativeErasures;
+  setUp(() {
+    nativeErasures = [];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (final name in [
+      'moneko/widgets',
+      'moneko/notification_capture',
+      'moneko/ai_background_execution',
+    ]) {
+      final channel = MethodChannel(name);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'eraseAccountData') {
+          nativeErasures.add(call.arguments);
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    }
+  });
+
   Future<void> openDialog(WidgetTester tester, Locale locale) async {
+    WidgetService.resetWrites();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -195,7 +223,16 @@ void main() {
   ProviderContainer containerOf(WidgetTester tester) =>
       ProviderScope.containerOf(tester.element(find.byType(SettingsPage)));
 
+  Future<bool> hasPin(WidgetTester tester) async =>
+      await containerOf(
+        tester,
+      ).read(appLockRepositoryProvider).loadConfig('user_1') !=
+      null;
+
   Future<void> expectKept(WidgetTester tester, String message) async {
+    expect(await hasPin(tester), isTrue);
+    expect(preferences.containsKey(emailSettingsKey), isTrue);
+    expect(nativeErasures, isEmpty);
     expect(containerOf(tester).read(authProvider).uid, 'user_1');
     expect(
       (await database.getOutboxMutations()).single.clientMutationId,
@@ -209,6 +246,9 @@ void main() {
 
   Future<void> expectCleared(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 400));
+    expect(await hasPin(tester), isFalse);
+    expect(preferences.containsKey(emailSettingsKey), isFalse);
+    expect(nativeErasures, ['user_1']);
     expect(containerOf(tester).read(authProvider).uid, isEmpty);
     expect(await database.getOutboxMutations(), isEmpty);
     // Erased, not parked for a later sign-in.

@@ -348,6 +348,19 @@ class OnboardingPreauthDraftStore {
   bool isSyncedForUser(String uid) =>
       _prefs.getBool('$_kPreauthSyncedPrefix$uid') ?? false;
 
+  /// Forgets the answers given for [uid], so they are not applied to the next
+  /// account. Every save stamps the draft: another stamp means newer answers.
+  Future<void> clearForUser(String uid) async {
+    final bound = _prefs.getString('$_kPreauthBoundPrefix$uid');
+    if (bound == null || !_prefs.containsKey(_kPreauthDraftKey)) return;
+    final decoded = jsonDecode(bound);
+    if (decoded is! Map || decoded['updatedAtIso'] != load().updatedAtIso) {
+      return;
+    }
+    await _prefs.remove(_kPreauthDraftKey);
+    await _prefs.remove(_kPreauthCompletedKey);
+  }
+
   Future<void> markSyncedForUser(
       String uid, OnboardingPreauthDraft draft) async {
     await _prefs.setString(
