@@ -2,11 +2,8 @@
 !lib/
 !lib/**/
 !lib/l10n/*.arb
-!lib/core/recurring/recurring_transaction_inference.dart
-!lib/core/utils/calendar_date.dart
 !lib/core/utils/text_sanitizer.dart
 !lib/core/utils/money_parser.dart
-!lib/features/home/presentation/models/expense_entry.dart
 !lib/features/home/presentation/constants/category_catalog.generated.dart
 !lib/features/home/presentation/constants/category_names.dart
 !lib/features/home/presentation/constants/user_custom_category_names.dart
@@ -16,7 +13,7 @@
 !lib/features/import/data/import_parser.dart
 !lib/features/import/data/import_excel_parser.dart
 !lib/features/import/data/import_preparation.dart
-!lib/features/import/data/import_dedupe.dart
+!lib/features/import/data/import_recurring_plan.dart
 !lib/features/import/data/worker_localizations.dart
 !server/
 !server/file_import/

@@ -11,11 +11,11 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
-import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/import/data/import_excel_parser.dart';
 import 'package:moneko/features/import/data/import_mapping.dart';
 import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
+import 'package:moneko/features/import/data/import_recurring_plan.dart';
 import 'package:moneko/features/import/data/worker_localizations.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'backend.dart';
@@ -26,6 +26,13 @@ class InvalidImport implements Exception {
 }
 
 class LostLease implements Exception {}
+
+const noSpaceAccess = InvalidImport(
+    'You no longer have access to this Space. Select another destination.');
+
+/// What a job saves, decided once and stored before its first request: every
+/// row, and the recurring series some of them name.
+typedef SavePlan = ({List<Json> rows, List<Json> series});
 
 class YieldJob implements Exception {}
 
@@ -61,40 +68,61 @@ class ImportWorker {
     });
   }
 
-  Future<List<ExpenseEntry>> existingExpenses() async {
+  Future<void> checkSpaceAccess() async {
     final household = job['household_id'];
-    if (household != null) {
-      final membership =
-          await api.json('GET', 'rest/v1/household_members', query: {
-        'select': 'id',
-        'user_id': "eq.${job['user_id']}",
-        'household_id': 'eq.$household',
-        'limit': '1'
-      });
-      if ((membership as List).isEmpty) {
-        throw const InvalidImport(
-            'You no longer have access to this Space. Select another destination.');
+    if (household == null) return;
+    final membership =
+        await api.json('GET', 'rest/v1/household_members', query: {
+      'select': 'id',
+      'user_id': "eq.${job['user_id']}",
+      'household_id': 'eq.$household',
+      'limit': '1'
+    });
+    if ((membership as List).isEmpty) throw noSpaceAccess;
+  }
+
+  /// Whether a row of this job was stored already, even when the request that
+  /// stored it was never acknowledged.
+  Future<bool> hasSavedRows() async {
+    if ((job['processed'] as int) > 0) return true;
+    final saved =
+        await api.json('GET', 'rest/v1/file_import_row_receipts', query: {
+      'select': 'row_index',
+      'job_id': "eq.${job['id']}",
+      'limit': '1'
+    });
+    return (saved as List).isNotEmpty;
+  }
+
+  /// [rows] with the recurring series the server finds in them. Without an
+  /// answer every row is a normal transaction.
+  Future<SavePlan> planSeries(List<Json> rows) async {
+    if (rows.length > maxRecurringPlanRows) return (rows: rows, series: <Json>[]);
+    List<ImportRecurringSeries>? series;
+    try {
+      series = readRecurringPlan(
+          await api.invoke('save-transactions-batch', {
+            'planRecurringSeries': true,
+            'userId': job['user_id'],
+            'householdId': job['household_id'],
+            'rows': rows,
+          }).timeout(const Duration(seconds: 20)),
+          rows.length);
+    } catch (error) {
+      if (error is RemoteFailure) {
+        if (error.status == 401) rethrow;
+        if (error.status == 403 && job['household_id'] != null) {
+          throw noSpaceAccess;
+        }
       }
+      stderr.writeln('Import ${job['id']} without a recurring plan: '
+          '${error.runtimeType} ${error is RemoteFailure ? error.status : ''}');
     }
-    final entries = <ExpenseEntry>[];
-    String? after;
-    while (true) {
-      final page = (await api.json('GET', 'rest/v1/expenses', query: {
-        'select':
-            'id,date,created_at,amount_cents,currency,type,raw_text,merchant,category,account_id,is_recurring',
-        if (household == null) 'user_id': "eq.${job['user_id']}",
-        'household_id': household == null ? 'is.null' : 'eq.$household',
-        'deleted_at': 'is.null',
-        'order': 'id',
-        'limit': '1000',
-        if (after != null) 'id': 'gt.$after'
-      }) as List)
-          .cast<Json>();
-      if (page.isEmpty) break;
-      entries.addAll(page.map(ExpenseEntry.fromJson));
-      after = page.last['id'] as String;
-    }
-    return entries;
+    if (series == null) return (rows: rows, series: <Json>[]);
+    return (
+      rows: assignRecurringSeries(rows, series),
+      series: [for (final item in series) item.toRequest()],
+    );
   }
 
   Future<List<dynamic>> extractPdfItems(Uint8List bytes) async {
@@ -258,11 +286,22 @@ class ImportWorker {
     }
   }
 
-  Future<List<dynamic>> plan() async {
+  Future<SavePlan> plan() async {
     final stored = job['plan_path'] as String?;
     if (stored != null) {
-      return jsonDecode(utf8.decode(gzip.decode(await api.read(stored))))
-          as List;
+      final plan = jsonDecode(utf8.decode(gzip.decode(await api.read(stored))));
+      if (plan is Map) {
+        return (
+          rows: (plan['rows'] as List).cast<Json>(),
+          series: (plan['series'] as List).cast<Json>(),
+        );
+      }
+      // A bare list is the plan of an older build, which left out the later
+      // rows of a series. It is made again unless a row of it was saved: row
+      // keys are positions in the plan.
+      if (await hasSavedRows()) {
+        return (rows: (plan as List).cast<Json>(), series: <Json>[]);
+      }
     }
     final source = await api.read('$prefix/source');
     if (source.length != job['byte_count'] ||
@@ -271,8 +310,6 @@ class ImportWorker {
           'The uploaded file did not match the selected file. Select a fresh copy and retry.');
     }
     final format = job['format'];
-    List<dynamic> transactions;
-    var skipped = 0;
     final isLegacyWorkbook = (format == 'xlsx' || format == 'xls') &&
         source.length >= 4 &&
         source[0] == 0xd0 &&
@@ -313,12 +350,11 @@ class ImportWorker {
       throw const InvalidImport(
           'The columns need review. Choose Review before importing to confirm the sheet and mapping.');
     }
-    final rows = parseImportRows(table, mapping.mapping,
+    await checkSpaceAccess();
+    final rows = parseImportTableRows(table, mapping.mapping,
         defaultCurrency: job['currency'],
         accountCurrency:
-            job['account_id'] == null ? null : job['account_currency'],
-        existing: await existingExpenses(),
-        targetAccountId: job['account_id']);
+            job['account_id'] == null ? null : job['account_currency']);
     tz.Location? location;
     try {
       location = tz.getLocation(job['timezone']);
@@ -337,31 +373,31 @@ class ImportWorker {
       throw const InvalidImport(
           'Some rows need review. Choose Review before importing to check the highlighted rows. No transactions were saved.');
     }
-    transactions = groupImportTransactions(prepared.transactions);
-    // Rows grouped into a recurring series are not skipped duplicates.
+    await activeForWrite();
+    final plan =
+        await planSeries(groupImportTransactions(prepared.transactions));
     final path = '$prefix/plan-$lease.gz';
     await activeForWrite();
-    await api.write(path,
-        Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode(transactions)))));
+    await api.write(
+        path,
+        Uint8List.fromList(gzip.encode(utf8
+            .encode(jsonEncode({'rows': plan.rows, 'series': plan.series})))));
     await checkpoint({
       'plan_path': path,
-      'total': transactions.length,
-      'skipped': skipped,
+      'total': plan.rows.length,
+      'skipped': 0,
       'failures': 0
     });
-    return transactions;
+    return plan;
   }
 
-  Future<void> run() async {
-    try {
-      final transactions = await plan();
-      while (job['processed'] < transactions.length) {
-        await active();
-        final start = job['processed'] as int;
-        final end = importBatchEnd(
-            transactions.cast<Map<String, dynamic>>(), start, 50,
-            limit: maxImportRequestSize);
-        final response = await api.invoke('save-transactions-batch', {
+  /// Sends one request until every row has its final answer.
+  Future<ImportChunk> save(ImportChunk chunk, int start) async {
+    while (true) {
+      await active();
+      final Json answer;
+      try {
+        answer = await api.invoke('save-transactions-batch', {
           'userId': job['user_id'],
           'householdId': job['household_id'],
           'isPortfolio': job['is_portfolio'],
@@ -371,38 +407,56 @@ class ImportWorker {
           // occurrence; a group never splits rows that could be the same.
           'skipSemanticDuplicates': job['skip_duplicates'],
           'debugTraceId': "${job['id']}:$start",
-          'transactions': [
-            for (var i = start; i < end; i++)
-              {
-                ...transactions[i] as Json,
-                'idempotencyKey': "file-import-v1:${job['id']}:$i"
-              }
-          ]
+          if (chunk.hasSeries) 'recurringSeries': chunk.requestSeries,
+          'transactions': chunk.rows,
         });
-        final results = response['results'];
-        final acknowledged = <int>{};
-        var saved = 0;
-        if (results is! List) throw RemoteFailure(503);
-        for (final row in results) {
-          final index = row['index'];
-          if (index is! int ||
-              index < 0 ||
-              index >= end - start ||
-              !acknowledged.add(index)) {
-            throw RemoteFailure(503);
-          }
-          if (row['success'] == true ||
-              (row['duplicate'] == true && row['duplicateKind'] == 'request')) {
-            saved++;
-          } else if (row['duplicate'] != true) {
-            throw RemoteFailure(503);
-          }
+      } on RemoteFailure catch (error) {
+        if (error.code == importSeriesInvalidCode && chunk.hasSeries) {
+          chunk = chunk.asNormalRows();
+          continue;
         }
-        if (acknowledged.length != end - start) throw RemoteFailure(503);
+        if (error.code == importSeriesNoAccessCode) throw noSpaceAccess;
+        rethrow;
+      }
+      final (next, step) = chunk.read(answer);
+      chunk = next;
+      switch (step) {
+        case ImportChunkStep.resend:
+          continue;
+        case ImportChunkStep.noAccess:
+          throw noSpaceAccess;
+        case ImportChunkStep.retry:
+          throw RemoteFailure(503);
+        case ImportChunkStep.done:
+          if (chunk.count(ImportRowOutcome.failed) > 0) {
+            throw RemoteFailure(503);
+          }
+          return chunk;
+      }
+    }
+  }
+
+  Future<void> run() async {
+    try {
+      final (rows: transactions, :series) = await plan();
+      while (job['processed'] < transactions.length) {
+        final start = job['processed'] as int;
+        final end =
+            importBatchEnd(transactions, start, 50, limit: maxImportRequestSize);
+        final saved = await save(
+            ImportChunk(rows: [
+              for (var i = start; i < end; i++)
+                {
+                  ...transactions[i],
+                  'idempotencyKey': "file-import-v1:${job['id']}:$i"
+                }
+            ], series: series, saveFailures: job['failures'] as int),
+            start);
+        final imported = saved.count(ImportRowOutcome.imported);
         await checkpoint({
           'processed': end,
-          'imported': job['imported'] + saved,
-          'skipped': job['skipped'] + end - start - saved,
+          'imported': job['imported'] + imported,
+          'skipped': job['skipped'] + end - start - imported,
           'failures': 0
         });
       }

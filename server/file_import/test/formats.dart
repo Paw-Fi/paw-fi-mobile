@@ -21,6 +21,13 @@ class FixtureBackend extends Backend {
   var analyses = 0;
   var failFirstAnalysis = false;
   bool needsReview = false;
+
+  /// A row of the job was stored by a request nobody acknowledged.
+  var savedRow = false;
+  final plannings = <Json>[], requests = <Json>[];
+  Future<Json> Function(Json body) onPlan =
+      (_) async => throw RemoteFailure(503, 'RECURRING_PLAN_UNAVAILABLE');
+  Json Function(int attempt, Json body) onSave = (_, body) => saveAnswer(body);
   @override
   Future<Uint8List> read(String path) async =>
       path.endsWith('/source') ? source : objects[path]!;
@@ -37,7 +44,12 @@ class FixtureBackend extends Backend {
         {'id': 'job'}
       ];
     }
-    if (path == 'rest/v1/expenses') return [];
+    if (path == 'rest/v1/file_import_row_receipts') {
+      return [
+        if (savedRow) {'row_index': 0}
+      ];
+    }
+    if (path == 'rest/v1/household_members') return [{'id': 'member'}];
     if (path.contains('/object/list/')) {
       return objects.keys.map((s) => {'name': s.split('/').last}).toList();
     }
@@ -46,6 +58,15 @@ class FixtureBackend extends Backend {
 
   @override
   Future<Json> invoke(String name, Json body) async {
+    if (name == 'save-transactions-batch') {
+      if (body['planRecurringSeries'] == true) {
+        plannings.add(body);
+        return onPlan(body);
+      }
+      // As sent: the request must not change afterwards.
+      requests.add(jsonDecode(jsonEncode(body)) as Json);
+      return onSave(requests.length, requests.last);
+    }
     check(name == 'analyze-expense', 'unexpected function');
     analyses++;
     if (needsReview) throw RemoteFailure(422, 'PDF_REVIEW_REQUIRED');
@@ -70,6 +91,18 @@ class FixtureBackend extends Backend {
     };
   }
 }
+
+/// Every row saved, except the answers [other] gives by row position.
+Json saveAnswer(Json body, [Map<int, Json> other = const {}]) => {
+      'success': true,
+      'results': [
+        for (var i = 0; i < (body['transactions'] as List).length; i++)
+          {'index': i, 'id': 'saved-$i', 'success': true, ...?other[i]}
+      ]
+    };
+
+Json refusal(String code) =>
+    {'id': '', 'success': false, 'error': 'any text', 'code': code};
 
 Json job(String format, Uint8List bytes) => {
       'id': 'job',
@@ -151,7 +184,8 @@ Future<void> main() async {
   for (final entry in textFiles.entries) {
     final api = FixtureBackend(entry.value),
         settings = job(entry.key, entry.value);
-    final rows = await worker.ImportWorker(api, settings).plan();
+    final (:rows, series: _) =
+        await worker.ImportWorker(api, settings).plan();
     // Two identical rows in one file are two transactions.
     check(rows.length == 2 && settings['skipped'] == 0,
         'identical rows or sheet selection: ${entry.key}');
@@ -184,7 +218,8 @@ Future<void> main() async {
   final numbersApi = FixtureBackend(numbers);
   final amounts = [
     for (final row
-        in await worker.ImportWorker(numbersApi, job('xlsx', numbers)).plan())
+        in (await worker.ImportWorker(numbersApi, job('xlsx', numbers)).plan())
+            .rows)
       row['amount'],
   ];
   check(amounts.join(' ') == '1.23 1234.0 1234567.0', 'numbers: $amounts');
@@ -219,12 +254,13 @@ Future<void> main() async {
   } on worker.YieldJob {
     check(settings['pdf_chunked'] == true, 'missing PDF checkpoint');
   }
-  final rows = await worker.ImportWorker(api, settings).plan();
+  final (:rows, series: _) =
+      await worker.ImportWorker(api, settings).plan();
   check(api.analyses == 3 && rows.length == 2, 'all PDF pages covered');
   check(rows.every((r) => r['merchantAutoResolutionBlocked'] == true),
       'PDF merchant review flag');
   final cached = await worker.ImportWorker(api, settings).plan();
-  check(cached.length == 2 && api.analyses == 3,
+  check(cached.rows.length == 2 && api.analyses == 3,
       'cached plan must not reanalyze PDFs');
   // Replay page checkpoints even when the final plan upload was not acknowledged.
   settings.remove('plan_path');
@@ -250,6 +286,287 @@ Future<void> main() async {
     check(invalid.objects.isEmpty, 'invalid file produced a save plan');
   }
   invalid.close();
+  await recurring();
   stdout.writeln(
-      'File formats, locale, sheet selection, duplicates, DST, ambiguous mapping and PDF replay passed.');
+      'File formats, locale, sheet selection, duplicates, DST, ambiguous mapping, PDF replay and recurring series passed.');
+}
+
+const _seriesId = '5e81e500-0000-4000-8000-000000000001';
+
+/// Three monthly payments (rows 0, 1 and 3) around an ordinary row.
+final _file = Uint8List.fromList(utf8.encode([
+  'Date,Amount,Description,Category,Currency,Type',
+  '2025-01-05,9.99,Müzik,entertainment,EUR,expense',
+  '2025-02-05,9.99,Müzik,entertainment,EUR,expense',
+  '2025-02-07,4.00,Kahve,groceries,EUR,expense',
+  '2025-03-05,9.99,Müzik,entertainment,EUR,expense',
+].join('\n')));
+
+Json _plan(List<int> rows) => {
+      'success': true,
+      'plan': {
+        'today': '2025-03-10',
+        'series': [
+          {
+            'seriesId': _seriesId,
+            'rowIndexes': rows,
+            'frequency': 'monthly',
+            'interval': 1,
+            'firstDate': '2025-01-05',
+            'lastDate': '2025-03-05',
+            'existingRecurringId': null,
+            'paymentCount': rows.length,
+            'ended': false,
+            'endDate': null,
+            'nextOccurrenceDate': '2025-04-05'
+          }
+        ]
+      }
+    };
+
+List<int> _seriesRows(Json request) => [
+      for (final (index, row) in (request['transactions'] as List).indexed)
+        if ((row as Json)['recurringImport'] != null) index
+    ];
+
+String _withoutSeries(Json request) => jsonEncode({
+      ...request,
+      'recurringSeries': null,
+      'transactions': [
+        for (final row in request['transactions'] as List)
+          {...row as Json}..remove('recurringImport')
+      ]
+    });
+
+Future<void> recurring() async {
+  FixtureBackend planned() =>
+      FixtureBackend(_file)..onPlan = (_) async => _plan([0, 1, 3]);
+  Json fresh() => job('csv', _file);
+  // Each run claims the job with a lease of its own.
+  Future<void> run(FixtureBackend api, Json job) =>
+      worker.ImportWorker(api, job..['lease'] = 'lease').run();
+
+  // Every row is planned as it is saved, and the plan survives a restart.
+  var api = planned()..onSave = (_, __) => throw RemoteFailure(502);
+  var settings = fresh();
+  await run(api, settings);
+  check(settings['failures'] == 1 && settings['processed'] == 0,
+      'an unanswered request is tried again');
+  api.onPlan = (_) async => throw StateError('planned again for a retry');
+  api.onSave = (_, body) => {
+        ...saveAnswer(body, {
+          0: {
+            'id': '',
+            'success': false,
+            'duplicate': true,
+            'duplicateKind': 'request',
+            'recurring': {
+              'seriesId': _seriesId,
+              'recurringId': null,
+              'link': 'replayed'
+            }
+          },
+          1: {
+            'id': '',
+            'success': false,
+            'duplicate': true,
+            'duplicateKind': 'recurring_occurrence'
+          }
+        }),
+        // A replay can leave the series and its end open.
+        'recurringSeries': [
+          {
+            'seriesId': _seriesId,
+            'status': 'replayed',
+            'recurringId': null,
+            'endDate': null
+          }
+        ]
+      };
+  await run(api, settings);
+  check(jsonEncode(api.requests[0]) == jsonEncode(api.requests[1]),
+      'a retry sends the same request');
+  final request = api.requests.last;
+  check(
+      jsonEncode(api.plannings.single['rows']) ==
+          jsonEncode([
+            for (final row in request['transactions'] as List)
+              {...row as Json}
+                ..remove('recurringImport')
+                ..remove('idempotencyKey')
+          ]),
+      'the planned rows are the saved rows');
+  check(api.plannings.single['userId'] == 'actor', 'the plan names its user');
+  check(
+      _seriesRows(request).join() == '013' &&
+          (request['transactions'] as List)
+              .every((row) => row['isRecurring'] == false) &&
+          jsonEncode(request['recurringSeries']) ==
+              jsonEncode([
+                {
+                  'seriesId': _seriesId,
+                  'frequency': 'monthly',
+                  'interval': 1,
+                  'firstDate': '2025-01-05',
+                  'lastDate': '2025-03-05',
+                  'existingRecurringId': null
+                }
+              ]),
+      'the request names the series: $request');
+  check(
+      settings['status'] == 'completed' &&
+          settings['total'] == 4 &&
+          settings['imported'] == 3 &&
+          settings['skipped'] == 1,
+      'an already recorded payment is skipped: $settings');
+
+  // A row the user deleted since names its transaction, unless it belongs to
+  // a series: final either way, and nothing is sent again.
+  api = planned()
+    ..onSave = (_, body) => saveAnswer(body, {
+          for (var i = 0; i < (body['transactions'] as List).length; i++)
+            i: {
+              'id': _seriesRows(body).contains(i) ? '' : 'deleted-$i',
+              'success': false,
+              'duplicate': true,
+              'duplicateKind': 'request'
+            }
+        });
+  settings = fresh();
+  await run(api, settings);
+  check(
+      settings['status'] == 'completed' &&
+          settings['processed'] == 4 &&
+          settings['failures'] == 0 &&
+          api.requests.length == 1,
+      'rows deleted since are final: $settings');
+
+  // Without a plan every row is a normal transaction, without a retry.
+  for (final fail in <Future<Json> Function(Json)>[
+    (_) async => throw RemoteFailure(503, 'RECURRING_PLAN_UNAVAILABLE'),
+    (_) async => throw RemoteFailure(400),
+    (_) async => throw const SocketException('offline'),
+    (_) async => {'success': true, 'plan': null},
+  ]) {
+    api = FixtureBackend(_file)..onPlan = fail;
+    settings = fresh();
+    await run(api, settings);
+    check(
+        settings['status'] == 'completed' &&
+            settings['imported'] == 4 &&
+            !api.requests.single.containsKey('recurringSeries') &&
+            _seriesRows(api.requests.single).isEmpty,
+        'no plan: $settings');
+  }
+
+  // Rows final for this plan are saved as normal transactions at once.
+  api = planned()
+    ..onSave = (attempt, body) => attempt == 1
+        ? saveAnswer(body, {
+            0: refusal('RECURRING_SERIES_ROW_MISMATCH'),
+            1: {
+              'success': false,
+              'duplicate': true,
+              'duplicateKind': 'recurring_occurrence'
+            }
+          })
+        : saveAnswer(body, {
+            for (final i in [1, 2, 3])
+              i: {
+                'success': false,
+                'duplicate': true,
+                'duplicateKind': 'request'
+              }
+          });
+  settings = fresh();
+  await run(api, settings);
+  check(
+      api.requests.length == 2 &&
+          _seriesRows(api.requests.last).join() == '13' &&
+          _withoutSeries(api.requests.first) ==
+              _withoutSeries(api.requests.last) &&
+          settings['status'] == 'completed' &&
+          settings['imported'] == 3 &&
+          settings['skipped'] == 1,
+      'only refused rows leave the series: $settings');
+
+  // A request refused as a whole is sent again without its series.
+  api = planned()
+    ..onSave = (attempt, body) => attempt == 1
+        ? throw RemoteFailure(400, 'RECURRING_SERIES_INVALID')
+        : saveAnswer(body);
+  settings = fresh();
+  await run(api, settings);
+  check(
+      settings['imported'] == 4 &&
+          _seriesRows(api.requests.last).isEmpty &&
+          !api.requests.last.containsKey('recurringSeries'),
+      'an invalid series: $settings');
+
+  // A series that cannot be saved ends as normal transactions, long before
+  // the job stops for good.
+  api = planned()
+    ..onSave = (_, body) => saveAnswer(body, {
+          for (final i in _seriesRows(body))
+            i: refusal('RECURRING_SERIES_SAVE_FAILED')
+        });
+  settings = fresh();
+  for (var attempt = 1; attempt <= 2; attempt++) {
+    await run(api, settings);
+    check(settings['failures'] == attempt && _seriesRows(api.requests.last).length == 3,
+        'save failure $attempt: $settings');
+  }
+  await run(api, settings);
+  check(
+      settings['status'] == 'completed' &&
+          settings['imported'] == 4 &&
+          api.requests.length == 4 &&
+          _seriesRows(api.requests.last).isEmpty,
+      'third save failure: $settings');
+
+  // A lost Space ends the job; it never becomes a normal import.
+  for (final lost in [
+    planned()
+      ..onPlan = ((_) async => throw RemoteFailure(403, 'UNAUTHORIZED')),
+    planned()
+      ..onSave = (_, body) =>
+          saveAnswer(body, {0: refusal('IMPORT_RECURRING_UNAUTHORIZED')}),
+  ]) {
+    settings = fresh()..['household_id'] = 'space';
+    await run(lost, settings);
+    check(
+        settings['status'] == 'failed' &&
+            settings['retryable'] == false &&
+            settings['error_message'].contains('access to this Space') &&
+            lost.requests.length <= 1,
+        'lost Space: $settings');
+  }
+
+  // Jobs in progress at release. An older plan left rows out, so it is made
+  // again unless one of its rows was saved.
+  final oldPlan = Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode([
+    {'amount': 9.99, 'isRecurring': true},
+    {'amount': 4.0, 'isRecurring': false},
+    {'amount': 5.0, 'isRecurring': false}
+  ]))));
+  for (final (processed, savedRow) in [(0, false), (0, true), (1, false)]) {
+    api = planned()
+      ..savedRow = savedRow
+      ..objects['old'] = oldPlan;
+    settings = fresh()
+      ..['plan_path'] = 'old'
+      ..['total'] = 3
+      ..['processed'] = processed;
+    await run(api, settings);
+    final sent = api.requests.single['transactions'] as List;
+    check(
+        settings['status'] == 'completed' &&
+            (processed == 0 && !savedRow
+                ? sent.length == 4 && settings['total'] == 4
+                : api.plannings.isEmpty &&
+                    sent.length == 3 - processed &&
+                    sent.last['amount'] == 5.0 &&
+                    sent.last['idempotencyKey'] == 'file-import-v1:job:2'),
+        'older plan, $processed processed, saved $savedRow: $settings');
+  }
 }
