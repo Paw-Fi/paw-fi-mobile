@@ -62,10 +62,10 @@ class AuthCallbackScreen extends HookConsumerWidget {
                   DateTime.now().difference(createdAt).inMinutes < 5;
 
               if (isNewUser) {
-                context.go('/onboarding?stage=prepare');
+                context.go('/splash');
               } else {
                 // Existing user - go to specified redirect or dashboard
-                context.go(next ?? '/onboarding?stage=prepare');
+                context.go(next ?? '/splash');
               }
             }
           } else {
@@ -76,7 +76,7 @@ class AuthCallbackScreen extends HookConsumerWidget {
 
             if (retrySession != null) {
               if (context.mounted) {
-                context.go(next ?? '/onboarding?stage=prepare');
+                context.go(next ?? '/splash');
               }
             } else {
               // Session establishment failed

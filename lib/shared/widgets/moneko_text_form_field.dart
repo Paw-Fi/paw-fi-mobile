@@ -1,5 +1,6 @@
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'moneko_input.dart';
 
@@ -18,6 +19,7 @@ class MonekoTextFormField extends StatelessWidget {
     this.onChanged,
     this.validator,
     this.autovalidateMode,
+    this.inputFormatters,
     this.compact = false,
   });
 
@@ -33,6 +35,7 @@ class MonekoTextFormField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final FormFieldValidator<String>? validator;
   final AutovalidateMode? autovalidateMode;
+  final List<TextInputFormatter>? inputFormatters;
   final bool compact;
 
   @override
@@ -60,8 +63,11 @@ class MonekoTextFormField extends StatelessWidget {
         onChanged: onChanged,
         validator: validator,
         autovalidateMode: autovalidateMode,
+        inputFormatters: inputFormatters,
         padding: compact ? EdgeInsets.zero : null,
         decoration: InputDecoration(
+          // Android shows only the decoration's own hint.
+          hintText: placeholder,
           isDense: compact,
           border: InputBorder.none,
           enabledBorder: InputBorder.none,

@@ -69,6 +69,13 @@ double? parseManualPreauthBudgetAmount(String input) {
   return amount.isFinite ? amount : null;
 }
 
+/// How a typed amount is stored as an answer: 1500, not 1500.0.
+num? budgetAnswerAmount(double? value) => value == null
+    ? null
+    : value == value.roundToDouble()
+    ? value.toInt()
+    : value;
+
 double _niceNumber(double rawStep) {
   if (!rawStep.isFinite || rawStep <= 0) return 1;
   final exponent = (math.log(rawStep) / math.ln10).floor();

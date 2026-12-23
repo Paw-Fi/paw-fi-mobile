@@ -221,10 +221,14 @@ class AiLogSuccess {
   final String targetLabel;
   final List<ParsedExpense> items;
 
+  /// The local id of each of [items].
+  final List<String> localIds;
+
   const AiLogSuccess({
     required this.count,
     required this.targetLabel,
     required this.items,
+    this.localIds = const [],
   });
 }
 
@@ -3763,6 +3767,7 @@ Future<void> _processExpense(
             items: parsed
                 .map((entry) => entry.transaction)
                 .toList(growable: false),
+            localIds: [for (final entry in parsed) entry.optimisticId],
           );
           if (ownsCapture()) onPersisted?.call(logged);
           // A fast local result should not appear over the outgoing drawer.

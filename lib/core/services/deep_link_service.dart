@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/constants/deep_links.dart';
 import 'package:moneko/core/app/router.dart';
+import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
 import 'package:moneko/core/notifications/notification_intent_parser.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
@@ -22,6 +23,7 @@ import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
+import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/profile/domain/email_import_settings.dart';
 import 'package:moneko/features/profile/presentation/providers/email_import_settings_provider.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
@@ -347,6 +349,8 @@ class DeepLinkService {
           path == '/splash' ||
           path == '/error' ||
           path == '/onboarding' ||
+          path == accountCheckLocation ||
+          path == spaceLinkLocation ||
           path == '/avatar' ||
           path == '/login' ||
           path == '/register' ||

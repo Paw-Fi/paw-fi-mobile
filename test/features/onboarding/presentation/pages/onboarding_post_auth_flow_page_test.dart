@@ -232,6 +232,7 @@ void main() {
       'view plans preserves the final step through production redirects',
       (tester) async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('onboarding_account_new:u1', true);
     await prefs.setBool('onboarding_preauth_completed', true);
     await prefs.setBool('onboarding_preauth_synced:u1', true);
     await _pumpPage(tester, prefs: prefs, useProductionRedirect: true);
@@ -305,7 +306,8 @@ void main() {
     testWidgets('$path does not bypass unfinished account preparation',
         (tester) async {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('onboarding_preauth_completed', true);
+      await prefs.setBool('onboarding_account_new:u1', true);
+    await prefs.setBool('onboarding_preauth_completed', true);
       await prefs.setBool('onboarding_preauth_synced:u1', true);
       await _pumpPage(tester, prefs: prefs, useProductionRedirect: true);
       final router =
@@ -324,6 +326,7 @@ void main() {
   testWidgets('confirmed active subscription completes onboarding after plans',
       (tester) async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('onboarding_account_new:u1', true);
     await prefs.setBool('onboarding_preauth_completed', true);
     await prefs.setBool('onboarding_preauth_synced:u1', true);
     await _pumpPage(tester, prefs: prefs, useProductionRedirect: true);

@@ -9,12 +9,15 @@ import 'package:moneko/core/constants/deep_links.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/navigation/navigation_ready_provider.dart';
+import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/core/notifications/notification_dedupe_store.dart';
 import 'package:moneko/core/notifications/notification_intent.dart';
 import 'package:moneko/core/notifications/notification_intent_resolver.dart';
 import 'package:moneko/core/notifications/notification_pending_store.dart';
+import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
@@ -24,6 +27,8 @@ import 'package:moneko/features/home/presentation/state/view_mode_provider.dart'
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/households/presentation/widgets/budget_status_sheet.dart';
 import 'package:moneko/features/households/presentation/widgets/household_invitation_sheet.dart';
+import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
+import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_page_command_provider.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -87,8 +92,143 @@ class NotificationDispatcher {
 
   Future<void> enqueueIntent(NotificationIntent intent,
       {String source = 'unknown'}) async {
+    final ref = _ref;
+    final link = spaceLinkFor(intent);
+    if (ref != null && link != null) {
+      final dedupeId = intent.dedupeId;
+      if (dedupeId != null) {
+        if (await _dedupeStore.hasHandled(dedupeId)) return;
+        await _dedupeStore.markHandled(dedupeId);
+      }
+      // Kept on the device first: signing up, app lock or a restart may come
+      // before the Space can open. The router moves on from here, except for
+      // an invitation that a signed-in user sees over their current screen.
+      await ref.read(pendingSpaceLinkProvider.notifier).open(link);
+      await _showWaitingInvitation();
+      return;
+    }
+    if (ref != null &&
+        intent.action == NotificationIntentAction.openFileImport &&
+        await _continueSetupWithImport(ref, intent)) {
+      return;
+    }
     _queue.add(intent);
     await _drainQueue();
+  }
+
+  /// The Space [intent] asks for when it is an invitation or a plain Space
+  /// link. A notification about a Space opens for its signed-in recipient
+  /// like any other notification.
+  static PendingSpaceLink? spaceLinkFor(NotificationIntent intent) {
+    if (intent.action ==
+        NotificationIntentAction.openHouseholdInviteAcceptance) {
+      final token = intent.inviteToken?.trim() ?? '';
+      return token.isEmpty ? null : PendingSpaceLink.invite(token);
+    }
+    if (intent.action == NotificationIntentAction.openHouseholdDashboard &&
+        intent.dedupeId == null) {
+      final householdId = intent.householdId?.trim() ?? '';
+      return householdId.isEmpty ? null : PendingSpaceLink.space(householdId);
+    }
+    return null;
+  }
+
+  /// An import link says what a new user came to do, so setup goes straight
+  /// there. Returns false once someone has entered the app or already chose.
+  ///
+  /// Whether the account is new shows only after sign-in, so the link itself
+  /// also waits: an account that has data opens the importer from it.
+  Future<bool> _continueSetupWithImport(
+      Ref ref, NotificationIntent intent) async {
+    final userId = _currentUserId();
+    final account = OnboardingAccountState(
+        ref.read(sharedPreferencesProvider), userId ?? '');
+    if (ref.read(previewModeProvider).isActive || account.hasEntered) {
+      return false;
+    }
+    final store = ref.read(onboardingPreauthDraftStoreProvider);
+    final draft = store.load();
+    final isImportChosen = _isImportChosen(draft);
+    if (account.isFirstActionDone ||
+        (draft.intent.isNotEmpty && !isImportChosen)) {
+      return false;
+    }
+    if (!account.isConfirmedNew) {
+      await _forgetWaitingImport();
+      await _pendingStore.add(intent);
+    }
+    if (isImportChosen) return true;
+    await store.save(
+      draft
+          .withAnswer('first_action', OnboardingFirstAction.importTransactions)
+          .copyWith(
+            intent: OnboardingIntent.trackSpending,
+            firstAction: OnboardingFirstAction.importTransactions,
+            wantsStarterPockets: false,
+          ),
+    );
+    await store.markPreauthCompleted();
+    final context = rootNavigatorKey.currentContext;
+    if (context != null && context.mounted) context.go('/splash');
+    return true;
+  }
+
+  static bool _isImportChosen(OnboardingPreauthDraft draft) =>
+      draft.intent == OnboardingIntent.trackSpending &&
+      draft.firstAction == OnboardingFirstAction.importTransactions;
+
+  /// Setup imports for an account that turned out to be new, so the waiting
+  /// link has done its work.
+  Future<void> settleImportForNewAccount() async {
+    final store = _ref?.read(onboardingPreauthDraftStoreProvider);
+    if (store != null && _isImportChosen(store.load())) {
+      await _forgetWaitingImport();
+    }
+  }
+
+  Future<void> _forgetWaitingImport() async {
+    final pending = await _pendingStore.loadAll();
+    if (!pending.any(_isImport)) return;
+    await _pendingStore.clear();
+    for (final intent in pending) {
+      if (!_isImport(intent)) await _pendingStore.add(intent);
+    }
+  }
+
+  static bool _isImport(NotificationIntent intent) =>
+      intent.action == NotificationIntentAction.openFileImport;
+
+  bool _isInvitationShown = false;
+
+  Future<void> _showWaitingInvitation() async {
+    final ref = _ref;
+    if (ref == null || _isInvitationShown) return;
+    while (true) {
+      final link = ref.read(pendingSpaceLinkProvider);
+      final userId = _currentUserId();
+      final context = rootNavigatorKey.currentContext;
+      if (link == null ||
+          link.kind != PendingSpaceLinkKind.invite ||
+          userId == null ||
+          !OnboardingAccountState(ref.read(sharedPreferencesProvider), userId)
+              .hasEntered ||
+          !ref.read(navigationReadyProvider) ||
+          ref.read(previewModeProvider).isActive ||
+          ref.read(appLockControllerProvider).shouldBlockApp ||
+          context == null ||
+          !context.mounted) {
+        return;
+      }
+      _isInvitationShown = true;
+      try {
+        final isDone =
+            await showHouseholdInvitationSheet(context, token: link.value);
+        if (!isDone) return;
+        await ref.read(pendingSpaceLinkProvider.notifier).finish(link);
+      } finally {
+        _isInvitationShown = false;
+      }
+    }
   }
 
   Future<void> replayPendingIntents() async {
@@ -100,6 +240,7 @@ class NotificationDispatcher {
       }
     }
     await _drainQueue();
+    await _showWaitingInvitation();
   }
 
   @visibleForTesting
@@ -225,9 +366,8 @@ class NotificationDispatcher {
       case NotificationIntentAction.openExternalPricingPage:
         await _openExternalPricingPage(intent);
         return;
+      // Never queued: see [spaceLinkFor].
       case NotificationIntentAction.openHouseholdInviteAcceptance:
-        await _openHouseholdInvitation(intent);
-        return;
       case NotificationIntentAction.unknown:
         return;
     }
@@ -696,16 +836,6 @@ class NotificationDispatcher {
     await _ensureDashboard();
     await _selectHouseholdIfNeeded(intent.householdId);
     _ref?.read(mainShellTabIndexProvider.notifier).state = 4;
-  }
-
-  Future<void> _openHouseholdInvitation(NotificationIntent intent) async {
-    final context = rootNavigatorKey.currentContext;
-    final token = intent.inviteToken;
-    if (context == null || !context.mounted || token == null || token.isEmpty) {
-      return;
-    }
-
-    await showHouseholdInvitationSheet(context, token: token);
   }
 }
 

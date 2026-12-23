@@ -24,6 +24,8 @@ import 'package:moneko/features/import/domain/import_source_app.dart';
 
 const _kNotificationsPromptedPrefix = 'notifications_prompted:';
 
+const kOnboardingPhotoSource = 'Take photo';
+
 class OnboardingLoggedExpensePreview {
   const OnboardingLoggedExpensePreview({
     required this.sourceLabel,
@@ -32,6 +34,7 @@ class OnboardingLoggedExpensePreview {
     required this.description,
     required this.category,
     required this.items,
+    this.localIds = const [],
   });
 
   final String sourceLabel;
@@ -40,6 +43,9 @@ class OnboardingLoggedExpensePreview {
   final String description;
   final String category;
   final List<ParsedExpense> items; // Keep track of all items logged
+
+  /// The local id of each of [items], to follow it to the server.
+  final List<String> localIds;
 }
 
 typedef OnboardingPostAuthLogExpenseAction
@@ -109,6 +115,7 @@ Future<OnboardingLoggedExpensePreview?> _defaultLogExpenseAction(
                 : sourceLabel,
             category: firstItem.category,
             items: value.items,
+            localIds: value.localIds,
           ),
         );
   }
@@ -121,7 +128,8 @@ Future<OnboardingLoggedExpensePreview?> _defaultLogExpenseAction(
   if (status.captureId != null) {
     await resumePendingAiInputs(context, ref,
         captureId: status.captureId, onSuccess: captureSuccess);
-  } else if (sourceLabel == 'Take photo') {
+  } else if (sourceLabel == kOnboardingPhotoSource ||
+      sourceLabel == context.l10n.onboardingPostAuthSourceTakePhoto) {
     await handleAiCameraCapture(
       context,
       ref,
@@ -152,6 +160,7 @@ Future<OnboardingLoggedExpensePreview?> _defaultLogExpenseAction(
         : sourceLabel,
     category: firstItem.category,
     items: success?.items ?? [],
+    localIds: success?.localIds ?? const [],
   );
 }
 

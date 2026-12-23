@@ -1,7 +1,6 @@
 // ignore_for_file: unused_element
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
@@ -13,38 +12,41 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/home/presentation/widgets/currency_selector_modal.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/domain/preauth_budget_amounts.dart';
 import 'package:moneko/features/onboarding/domain/budget_recommender.dart';
 import 'package:moneko/features/onboarding/domain/preauth_budget_profile.dart';
+import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
+import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_question_steps.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/onboarding_page_frame.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/starter_plan_list.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
-import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
-import 'package:moneko/features/subscription/data/models/app_store_reviews.dart';
-import 'package:moneko/features/pockets/presentation/widgets/pocket_card.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/currency_flags.dart';
-import 'package:moneko/features/utils/number_format_utils.dart';
-import 'package:moneko/shared/widgets/app_store_review_card.dart';
-import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
+import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
+import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
-const _kStepHousingSituation = 0;
-const _kStepBillSplit = 1;
-const _kStepSubscriptions = 2;
-const _kStepEatingOut = 3;
-const _kStepTestimonial = 4;
-const _kStepLifestyle = 5;
-const _kStepGoal = 6;
-const _kStepSavingsTarget = 7;
-const _kStepCurrency = 8;
-const _kStepCalculating = 9;
-const _kStepStarter = 10;
-const _kQuestionStepCount = 8;
-const _kTotalPreAuthSteps = 11;
+// The first two steps are the whole required path. The questions after them
+// are optional, refine the plan and return to it.
+const _kStepCurrency = 0;
+const _kStepStarter = 1;
+const _kStepHousingSituation = 2;
+const _kStepBillSplit = 3;
+const _kStepSubscriptions = 4;
+const _kStepEatingOut = 5;
+const _kStepLifestyle = 6;
+const _kStepGoal = 7;
+const _kStepSavingsTarget = 8;
+const _kFirstQuestionStep = _kStepHousingSituation;
+const _kQuestionStepCount = 7;
+const _kTotalPreAuthSteps = 9;
 const _kMascotViewportHeight = 156.0;
 const _kMascotImageSize = 136.0;
 
@@ -65,33 +67,25 @@ const _kPreAuthMascotStates = <int, _PreAuthMascotState>{
     assetPath: 'lib/assets/mascots/moneko-boba.png',
     semanticLabel: 'Moneko enjoying a drink',
   ),
-  _kStepTestimonial: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-love.png',
-    semanticLabel: 'Moneko showing appreciation',
-  ),
   _kStepLifestyle: _PreAuthMascotState(
     assetPath: 'lib/assets/mascots/moneko-exploring.png',
     semanticLabel: 'Moneko exploring',
   ),
   _kStepGoal: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-planning.png',
-    semanticLabel: 'Moneko looking ahead',
+    assetPath: 'lib/assets/mascots/moneko-working.png',
+    semanticLabel: 'Moneko working towards a goal',
   ),
   _kStepSavingsTarget: _PreAuthMascotState(
     assetPath: 'lib/assets/mascots/moneko-saving.png',
     semanticLabel: 'Moneko saving a coin',
   ),
   _kStepCurrency: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-cool.png',
-    semanticLabel: 'Moneko ready to get started',
-  ),
-  _kStepCalculating: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-analyzing.png',
-    semanticLabel: 'Moneko analyzing your answers',
+    assetPath: 'lib/assets/mascots/moneko-coin.png',
+    semanticLabel: 'Moneko holding a coin',
   ),
   _kStepStarter: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-celebrating.png',
-    semanticLabel: 'Moneko celebrating your plan',
+    assetPath: 'lib/assets/mascots/moneko-planning.png',
+    semanticLabel: 'Moneko planning your budget',
   ),
 };
 
@@ -116,12 +110,6 @@ class _PreAuthMascot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (step == _kStepTestimonial ||
-        step == _kStepCalculating ||
-        step == _kStepStarter) {
-      return const SizedBox.shrink();
-    }
-
     final mascot = _kPreAuthMascotStates[step] ??
         _kPreAuthMascotStates[_kStepHousingSituation]!;
     final animationsDisabled = MediaQuery.of(context).disableAnimations;
@@ -182,91 +170,26 @@ class _PreAuthMascot extends StatelessWidget {
   }
 }
 
-int _migratePreauthStepIndex(int legacyStep, int flowVersion) {
-  if (flowVersion == 5) {
-    if (legacyStep >= 4 && legacyStep <= 9) {
-      return legacyStep + 1;
-    }
-    return legacyStep.clamp(0, _kTotalPreAuthSteps - 1);
-  }
+/// Where a draft from an earlier version continues. Its answers still count;
+/// only the currency is needed to show the plan.
+int _migratePreauthStepIndex(OnboardingPreauthDraft draft) =>
+    draft.selectedCurrency.trim().isEmpty ? _kStepCurrency : _kStepStarter;
 
-  switch (legacyStep) {
-    case 0:
-    case 1:
-    case 8:
-      return _kStepHousingSituation;
-    case 5:
-      return _kStepCurrency;
-    case 7:
-      return _kStepBillSplit;
-    case 3:
-      return _kStepSubscriptions;
-    case 2:
-      return _kStepEatingOut;
-    case 4:
-    case 14:
-      return _kStepLifestyle;
-    case 6:
-    case 9:
-    case 10:
-      return _kStepSavingsTarget;
-    case 11:
-    case 12:
-    case 13:
-      return _kStepGoal;
-    case 15:
-      return _kStepCalculating;
-    case 16:
-    case 17:
-      return _kStepStarter;
-    default:
-      return _kStepCurrency;
-  }
-}
+Set<int> _answeredSteps(OnboardingPreauthDraft draft) => {
+      for (final MapEntry(key: step, value: answer) in _kStepAnswers.entries)
+        if (draft.answers.containsKey(answer)) step,
+    };
 
-Set<int> _answeredStepsForCurrentPage(int step) {
-  final answeredCount = step.clamp(0, _kQuestionStepCount);
-  return {
-    for (var index = 0; index < answeredCount; index += 1) index,
-  };
-}
-
-int _normalizePreauthStepIndex(int step, int maxStep) {
-  var normalized = step.clamp(0, maxStep);
-  while (normalized < maxStep && _kTransientSteps.contains(normalized)) {
-    normalized += 1;
-  }
-  return normalized;
-}
-
-String _preauthPageId(int step) {
-  switch (step) {
-    case _kStepHousingSituation:
-      return 'preauth_housing_situation';
-    case _kStepBillSplit:
-      return 'preauth_bill_split';
-    case _kStepSubscriptions:
-      return 'preauth_subscriptions';
-    case _kStepEatingOut:
-      return 'preauth_eating_out';
-    case _kStepTestimonial:
-      return 'preauth_testimonial';
-    case _kStepLifestyle:
-      return 'preauth_lifestyle';
-    case _kStepGoal:
-      return 'preauth_goal';
-    case _kStepSavingsTarget:
-      return 'preauth_savings_target';
-    case _kStepCurrency:
-      return 'preauth_currency';
-    case _kStepCalculating:
-      return 'preauth_calculating';
-    case _kStepStarter:
-      return 'preauth_starter_budget';
-    default:
-      return 'preauth_unknown';
-  }
-}
+/// The answer each optional question stores.
+const _kStepAnswers = {
+  _kStepHousingSituation: 'housing',
+  _kStepBillSplit: 'bill_split',
+  _kStepSubscriptions: 'subscriptions',
+  _kStepEatingOut: 'eating_out',
+  _kStepLifestyle: 'lifestyle',
+  _kStepGoal: 'goal',
+  _kStepSavingsTarget: 'savings',
+};
 
 class OnboardingPreAuthFlowPage extends HookConsumerWidget {
   const OnboardingPreAuthFlowPage({super.key});
@@ -281,35 +204,31 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
     final answeredOptionSteps = useState<Set<int>>(<int>{});
     final isAutoAdvancing = useState(false);
     final mascotDirection = useState(1);
-    final budgetSliderDebounce = useRef<Timer?>(null);
     const totalSteps = _kTotalPreAuthSteps;
-
-    useEffect(() {
-      if (!isLoaded.value) return null;
-      return null;
-    }, [isLoaded.value, currentPage.value]);
 
     useEffect(() {
       final store = ref.read(onboardingPreauthDraftStoreProvider);
       var draft = store.load();
       if (draft.flowVersion < kOnboardingPreauthFlowVersion) {
-        final migratedStep =
-            _migratePreauthStepIndex(draft.currentStep, draft.flowVersion);
+        // Before version 5 the currency question came late and USD was only
+        // its default.
         final shouldResetCurrency = draft.flowVersion < 5 &&
-            draft.currentStep <= _kStepCurrency &&
+            draft.currentStep <= 5 &&
             draft.selectedCurrency.trim().toUpperCase() == 'USD';
+        if (shouldResetCurrency) draft = draft.copyWith(selectedCurrency: '');
         draft = draft.copyWith(
           flowVersion: kOnboardingPreauthFlowVersion,
-          currentStep: migratedStep,
-          selectedCurrency: shouldResetCurrency ? '' : draft.selectedCurrency,
+          currentStep: _migratePreauthStepIndex(draft),
+          wantsStarterPockets: true,
         );
         unawaited(store.save(draft));
       }
       draftState.value = draft;
-      final normalizedStep =
-          _normalizePreauthStepIndex(draft.currentStep, totalSteps - 1);
+      final normalizedStep = draft.selectedCurrency.trim().isEmpty
+          ? _kStepCurrency
+          : draft.currentStep.clamp(0, totalSteps - 1);
       currentPage.value = normalizedStep;
-      answeredOptionSteps.value = _answeredStepsForCurrentPage(normalizedStep);
+      answeredOptionSteps.value = _answeredSteps(draft);
       if (normalizedStep != draft.currentStep) {
         unawaited(
           store.save(
@@ -331,25 +250,6 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
       await ref.read(onboardingPreauthDraftStoreProvider).save(draft);
     }
 
-    void persistBudgetDraftDebounced(OnboardingPreauthDraft draft) {
-      draftState.value = draft;
-      budgetSliderDebounce.value?.cancel();
-      budgetSliderDebounce.value = Timer(const Duration(milliseconds: 180), () {
-        unawaited(persistDraft(draft));
-      });
-    }
-
-    Future<void> flushPendingBudgetDraft() async {
-      budgetSliderDebounce.value?.cancel();
-      await persistDraft(draftState.value);
-    }
-
-    useEffect(() {
-      return () {
-        budgetSliderDebounce.value?.cancel();
-      };
-    }, const []);
-
     void markAnswered(int stepIndex) {
       if (!context.mounted) return;
       answeredOptionSteps.value = {...answeredOptionSteps.value, stepIndex};
@@ -358,52 +258,82 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
     Future<void> goToPage(int index) async {
       final nextDraft = draftState.value.copyWith(currentStep: index);
       await persistDraft(nextDraft);
-      if (pageController.hasClients) {
+      if (!pageController.hasClients) return;
+      final isNeighbour = (index - currentPage.value).abs() <= 1;
+      if (isNeighbour &&
+          context.mounted &&
+          !MediaQuery.disableAnimationsOf(context)) {
         await pageController.animateToPage(
           index,
           duration: const Duration(milliseconds: 280),
           curve: Curves.easeInOut,
         );
+      } else {
+        // Sliding past the questions in between would show them.
+        pageController.jumpToPage(index);
       }
     }
 
-    Future<void> goBack() async {
-      if (currentPage.value <= 0) return;
-      var previousStep = currentPage.value - 1;
-      while (previousStep > 0 && _kTransientSteps.contains(previousStep)) {
-        previousStep -= 1;
+    void goBack() {
+      switch (currentPage.value) {
+        case _kStepCurrency:
+          context.go(onboardingIntentLocation);
+        case _kFirstQuestionStep:
+          unawaited(goToPage(_kStepStarter));
+        default:
+          unawaited(goToPage(currentPage.value - 1));
       }
-      await goToPage(previousStep);
+    }
+
+    Future<void> showPlan() async {
+      final preparedDraft = derivePreauthBudgetProfile(draftState.value);
+      final recommendation = BudgetRecommender.recommend(
+        context,
+        preparedDraft,
+      );
+      // The estimate is recalculated from the answers each time, so only an
+      // amount the user entered is stored as the budget.
+      await persistDraft(
+        draftState.value.copyWith(
+          recommendedTemplateId: recommendation.recommendedTemplateId,
+        ),
+      );
+      await goToPage(_kStepStarter);
     }
 
     Future<void> next() async {
-      if (currentPage.value < totalSteps - 1) {
-        if (currentPage.value == _kStepStarter) {
-          await flushPendingBudgetDraft();
-          if (!context.mounted) return;
-        }
-        if (currentPage.value == _kStepCurrency) {
-          final preparedDraft = derivePreauthBudgetProfile(draftState.value);
-          final recommendedTemplate =
-              BudgetRecommender.recommend(context, preparedDraft);
-          await persistDraft(
-            preparedDraft.copyWith(
+      switch (currentPage.value) {
+        case _kStepCurrency || _kStepSavingsTarget:
+          await showPlan();
+        case _kStepStarter:
+          final isSignedIn = !ref.read(authProvider).isEmpty;
+          await finishOnboardingChoice(
+            context,
+            ref,
+            draftState.value.copyWith(
+              intent: OnboardingIntent.makeBudget,
               wantsStarterPockets: true,
-              recommendedTemplateId: recommendedTemplate.recommendedTemplateId,
+              // A guest confirms after signing in, when saving is possible.
+              planChoice: isSignedIn ? OnboardingPlanChoice.save : '',
             ),
           );
-        }
-        final nextStep =
-            _normalizePreauthStepIndex(currentPage.value + 1, totalSteps - 1);
-        await goToPage(nextStep);
-        return;
-      }
-      final store = ref.read(onboardingPreauthDraftStoreProvider);
-      await store.markPreauthCompleted();
-      if (context.mounted) {
-        context.go('/onboarding?stage=save_budget');
+        default:
+          await goToPage(currentPage.value + 1);
       }
     }
+
+    Future<void> trackInstead() => finishOnboardingChoice(
+          context,
+          ref,
+          draftState.value
+              .withAnswer('intent', OnboardingIntent.trackSpending)
+              .withAnswer('first_action', OnboardingFirstAction.addExpense)
+              .copyWith(
+                intent: OnboardingIntent.trackSpending,
+                firstAction: OnboardingFirstAction.addExpense,
+                wantsStarterPockets: false,
+              ),
+        );
 
     Future<void> answerAndAdvance({
       required int stepIndex,
@@ -414,7 +344,9 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
       if (!context.mounted || isAutoAdvancing.value) return;
       HapticFeedback.lightImpact();
       markAnswered(stepIndex);
-      await persistDraft(nextDraft);
+      await persistDraft(
+        nextDraft.withAnswer(_kStepAnswers[stepIndex]!, selectedValue),
+      );
       afterPersist?.call();
       if (!context.mounted) return;
       isAutoAdvancing.value = true;
@@ -427,18 +359,10 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
       }
     }
 
-    final isAutoAdvanceStep = _kAutoAdvanceSteps.contains(currentPage.value);
-    final hasBlockingRecommendation = currentPage.value == _kStepStarter
-        ? BudgetRecommender.recommend(
-            context,
-            derivePreauthBudgetProfile(draftState.value),
-          ).hasBlockingError
-        : false;
-    final isStarterStep = currentPage.value == _kStepStarter;
-    const progressStepCount = _kQuestionStepCount;
-    final canShowBackButton = !isStarterStep &&
-        (currentPage.value < _kPostQuestionStartStep ||
-            hasBlockingRecommendation);
+    final isQuestionStep = currentPage.value >= _kFirstQuestionStep;
+    final plan = derivePreauthBudgetProfile(draftState.value);
+    final hasBlockingRecommendation = currentPage.value == _kStepStarter &&
+        BudgetRecommender.recommend(context, plan).hasBlockingError;
 
     if (!isLoaded.value) {
       return StatusBarOverlayRegion(
@@ -457,52 +381,39 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
           color: colorScheme.appBackground,
           child: Column(
             children: [
-              if (canShowBackButton)
-                Padding(
+              Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                   child: Row(
                     children: [
-                      InkWell(
-                        onTap: currentPage.value > 0
-                            ? () => unawaited(goBack())
-                            : null,
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: colorScheme.cardSurface,
-                          ),
-                          alignment: Alignment.center,
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 2.0),
-                            child: Icon(
-                              Icons.arrow_back_ios_new_rounded,
-                              size: 18,
-                              color: currentPage.value > 0
-                                  ? colorScheme.mutedForeground
-                                  : colorScheme.mutedForeground
-                                      .withValues(alpha: 0.35),
-                            ),
-                          ),
+                      IconButton(
+                        onPressed: goBack,
+                        tooltip: context.l10n.back,
+                        style: IconButton.styleFrom(
+                          backgroundColor: colorScheme.cardSurface,
+                        ),
+                        icon: Icon(
+                          Icons.arrow_back_rounded,
+                          size: 20,
+                          color: colorScheme.mutedForeground,
                         ),
                       ),
                       const SizedBox(width: 16),
                       Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(999),
-                          child: LinearProgressIndicator(
-                            value:
-                                ((_preauthProgressStep(currentPage.value) + 1) /
-                                        progressStepCount)
-                                    .clamp(0.0, 1.0),
-                            minHeight: 10,
-                            backgroundColor: colorScheme.mutedForeground
-                                .withValues(alpha: 0.25),
-                            color: colorScheme.primary,
-                          ),
-                        ),
+                        child: isQuestionStep
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  value: (currentPage.value -
+                                          _kFirstQuestionStep +
+                                          1) /
+                                      _kQuestionStepCount,
+                                  minHeight: 10,
+                                  backgroundColor: colorScheme.mutedForeground
+                                      .withValues(alpha: 0.25),
+                                  color: colorScheme.primary,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
                       ),
                     ],
                   ),
@@ -524,6 +435,37 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
                           currentPage.value = i;
                         },
                         children: [
+                          _PreAuthCurrencyStep(
+                            selectedCurrency: draftState.value.selectedCurrency,
+                            monthlyAmount: draftState.value.hasTypedBudget
+                                ? draftState.value.monthlyBudget
+                                : 0,
+                            onChanged: (value) {
+                              unawaited(
+                                persistDraft(
+                                  draftState.value.withCurrency(value),
+                                ),
+                              );
+                            },
+                            onAmountChanged: (value) => unawaited(
+                              persistDraft(
+                                draftState.value
+                                    .withAnswer(
+                                      'monthly_spending_limit',
+                                      budgetAnswerAmount(value),
+                                    )
+                                    .copyWith(monthlyBudget: value ?? 0),
+                              ),
+                            ),
+                          ),
+                          _PreAuthStarterStep(
+                            draft: draftState.value,
+                            onDraftChanged: (draft) =>
+                                unawaited(persistDraft(draft)),
+                            onImprove: () =>
+                                unawaited(goToPage(_kFirstQuestionStep)),
+                            onTrackInstead: () => unawaited(trackInstead()),
+                          ),
                           _PreAuthLivingSituationStep(
                             selectedLiving: draftState.value.housingType,
                             hasAnswered: answeredOptionSteps.value
@@ -611,7 +553,6 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
                               );
                             },
                           ),
-                          const _PreAuthTestimonialStep(),
                           _PreAuthLifestyleStep(
                             selectedLifestyle: draftState.value.lifestyleFocus,
                             hasAnswered: answeredOptionSteps.value
@@ -665,34 +606,6 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
                               );
                             },
                           ),
-                          _PreAuthCurrencyStep(
-                            selectedCurrency: draftState.value.selectedCurrency,
-                            onChanged: (value) {
-                              final nextDraft = draftState.value.copyWith(
-                                selectedCurrency: value,
-                              );
-                              unawaited(
-                                answerAndAdvance(
-                                  stepIndex: _kStepCurrency,
-                                  nextDraft: nextDraft,
-                                  selectedValue: value,
-                                ),
-                              );
-                            },
-                          ),
-                          _PreAuthCalculatingStep(
-                            isActive: currentPage.value == _kStepCalculating,
-                            onCompleted: () => unawaited(next()),
-                          ),
-                          _PreAuthStarterStep(
-                            draft: derivePreauthBudgetProfile(draftState.value),
-                            onBudgetChanged: (value) {
-                              final nextDraft = draftState.value.copyWith(
-                                monthlyBudget: value,
-                              );
-                              persistBudgetDraftDebounced(nextDraft);
-                            },
-                          ),
                         ],
                       ),
                     ),
@@ -704,23 +617,30 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!isAutoAdvanceStep)
+                    if (isQuestionStep)
+                      PlainAdaptiveButton(
+                        onPressed: () => unawaited(showPlan()),
+                        child: Text(context.l10n.onboardingBudgetBackToPlan),
+                      )
+                    else
                       SizedBox(
                         width: double.infinity,
                         height: MediaQuery.textScalerOf(context).scale(16) > 20
                             ? null
                             : 52,
                         child: PrimaryAdaptiveButton(
-                          onPressed: _canContinuePreAuth(
-                            currentPage: currentPage.value,
-                            draft: draftState.value,
-                            hasBlockingRecommendation:
-                                hasBlockingRecommendation,
-                          )
-                              ? () => unawaited(next())
-                              : null,
+                          onPressed: draftState.value.selectedCurrency
+                                      .trim()
+                                      .isEmpty ||
+                                  hasBlockingRecommendation
+                              ? null
+                              : () => unawaited(next()),
                           child: Text(
-                            context.l10n.next,
+                            currentPage.value == _kStepCurrency
+                                ? context.l10n.onboardingBudgetSeePlan
+                                : ref.watch(authProvider).isEmpty
+                                    ? context.l10n.continueAction
+                                    : context.l10n.onboardingConfirmPlanSave,
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
@@ -738,48 +658,6 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
       ),
     ));
   }
-}
-
-const _kAutoAdvanceSteps = <int>{
-  _kStepHousingSituation,
-  _kStepBillSplit,
-  _kStepSubscriptions,
-  _kStepEatingOut,
-  _kStepLifestyle,
-  _kStepGoal,
-  _kStepSavingsTarget,
-  _kStepCurrency,
-  _kStepCalculating,
-};
-const _kTransientSteps = <int>{};
-const _kPostQuestionStartStep = _kStepCalculating;
-
-bool _canContinuePreAuth({
-  required int currentPage,
-  required OnboardingPreauthDraft draft,
-  required bool hasBlockingRecommendation,
-}) {
-  if (currentPage == _kStepCurrency) {
-    return draft.selectedCurrency.trim().isNotEmpty;
-  }
-  // The starter plan's message asks for a higher total before continuing.
-  if (currentPage == _kStepStarter) {
-    return !hasBlockingRecommendation;
-  }
-  return true;
-}
-
-int _preauthProgressStep(int step) {
-  if (step <= _kStepEatingOut) {
-    return step;
-  }
-  if (step == _kStepTestimonial) {
-    return _kStepEatingOut;
-  }
-  if (step <= _kStepCurrency) {
-    return step - 1;
-  }
-  return _kQuestionStepCount - 1;
 }
 
 OnboardingQuestionStep _sharedQuestionStep(int index) =>
@@ -880,57 +758,6 @@ class _PreAuthSubscriptionsStep extends StatelessWidget {
       options: _sharedQuestionOptions(context, 2),
       selectedValue: hasAnswered ? selectedLevel : '',
       onChanged: onChanged,
-    );
-  }
-}
-
-class _PreAuthTestimonialStep extends StatelessWidget {
-  const _PreAuthTestimonialStep();
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final qualityReview = appStoreReviews.firstWhere(
-      (review) => review.id == 'review-020',
-    );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              context.l10n.onboardingPreauthTestimonialTitle,
-              style: TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.w700,
-                color: colorScheme.foreground,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              context.l10n.onboardingPreauthTestimonialSubtitle,
-              style: TextStyle(
-                fontSize: 14,
-                color: colorScheme.mutedForeground,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Center(
-              child: Image.asset(
-                'lib/assets/mascots/moneko-love.png',
-                height: 185,
-                width: 185,
-                fit: BoxFit.contain,
-              ),
-            ),
-            const SizedBox(height: 12),
-            AppStoreReviewCard(
-              review: qualityReview,
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1662,11 +1489,17 @@ class _PreAuthSavingsTargetStep extends StatelessWidget {
 class _PreAuthCurrencyStep extends HookConsumerWidget {
   const _PreAuthCurrencyStep({
     required this.selectedCurrency,
+    required this.monthlyAmount,
     required this.onChanged,
+    required this.onAmountChanged,
   });
 
   final String selectedCurrency;
+
+  /// 0 until the user enters one.
+  final double monthlyAmount;
   final ValueChanged<String> onChanged;
+  final ValueChanged<double?> onAmountChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1689,85 +1522,96 @@ class _PreAuthCurrencyStep extends HookConsumerWidget {
       onChanged(selected.toUpperCase());
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            context.l10n.onboardingPreAuthCurrencyTitle,
+    Future<void> editAmount() async {
+      final amount = await showBudgetAmountDialog(
+        context,
+        initialAmount: monthlyAmount,
+      );
+      if (amount != null) onAmountChanged(amount);
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            context.l10n.onboardingBudgetSetupTitle,
             style: TextStyle(
               fontSize: 26,
               fontWeight: FontWeight.w700,
+              height: 1.15,
               color: colorScheme.foreground,
             ),
           ),
-          const SizedBox(height: 20),
-          Material(
-            color: colorScheme.surface.withValues(alpha: 0.0),
-            child: InkWell(
-              onTap: handleSelectCurrency,
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                decoration: BoxDecoration(
-                  color: colorScheme.card,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: colorScheme.border.withValues(alpha: 0.35),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          context.l10n.onboardingBudgetSetupBody,
+          style: TextStyle(
+            fontSize: 15,
+            height: 1.4,
+            color: colorScheme.mutedForeground,
+          ),
+        ),
+        const SizedBox(height: 20),
+        OnboardingValueRow(
+          label: context.l10n.currency,
+          value: hasSelectedCurrency
+              ? currency
+              : context.l10n.onboardingPreAuthCurrencySelect,
+          leading: flagPath == null
+              ? null
+              : ClipOval(
+                  child: Image.asset(
+                    flagPath,
+                    width: 22,
+                    height: 22,
+                    fit: BoxFit.cover,
+                    excludeFromSemantics: true,
                   ),
                 ),
-                child: Row(
+          onTap: () => unawaited(handleSelectCurrency()),
+        ),
+        // The amount follows the currency, so it appears once there is one.
+        AnimatedSize(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: !hasSelectedCurrency
+              ? const SizedBox(width: double.infinity)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (flagPath != null) ...[
-                      ClipOval(
-                        child: Image.asset(
-                          flagPath,
-                          width: 22,
-                          height: 22,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                    ],
-                    Expanded(
-                      child: Text(
-                        hasSelectedCurrency
-                            ? currency
-                            : context.l10n.onboardingPreAuthCurrencySelect,
+                    const SizedBox(height: 10),
+                    OnboardingValueRow(
+                      label: context.l10n.onboardingBudgetAmountLabel,
+                      value: monthlyAmount > 0
+                          ? formatPlanAmount(context, monthlyAmount, currency)
+                          : context.l10n.optional,
+                      onTap: () => unawaited(editAmount()),
+                    ),
+                    const SizedBox(height: 10),
+                    if (monthlyAmount > 0)
+                      PlainAdaptiveButton(
+                        onPressed: () => onAmountChanged(null),
+                        child: Text(context.l10n.clear),
+                      )
+                    else
+                      Text(
+                        context.l10n.onboardingBudgetAmountUnknown,
                         style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: hasSelectedCurrency
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: hasSelectedCurrency
-                              ? colorScheme.foreground
-                              : colorScheme.mutedForeground,
+                          fontSize: 14,
+                          height: 1.35,
+                          color: colorScheme.mutedForeground,
                         ),
                       ),
-                    ),
-                    Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      color: colorScheme.mutedForeground,
-                    ),
                   ],
                 ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            context.l10n.onboardingPreAuthCurrencyChangeLater,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: colorScheme.mutedForeground,
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1816,486 +1660,151 @@ class _AdvisorChoiceChip extends StatelessWidget {
   }
 }
 
-class _PreAuthCalculatingStep extends HookWidget {
-  const _PreAuthCalculatingStep({
-    required this.isActive,
-    required this.onCompleted,
-  });
-
-  final bool isActive;
-  final VoidCallback onCompleted;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final progressController = useAnimationController(
-      duration: const Duration(milliseconds: 4500),
-    );
-    final progress = useAnimation(progressController);
-    final hasCompleted = useRef(false);
-
-    useEffect(() {
-      if (!isActive) {
-        progressController.stop();
-        progressController.value = 0;
-        hasCompleted.value = false;
-        return null;
-      }
-
-      Future<void> run() async {
-        hasCompleted.value = false;
-        unawaited(progressController.forward(from: 0.0));
-        await Future<void>.delayed(const Duration(milliseconds: 4500));
-        if (!context.mounted || hasCompleted.value) return;
-        hasCompleted.value = true;
-        onCompleted();
-      }
-
-      unawaited(run());
-
-      return () {
-        hasCompleted.value = true;
-        progressController.stop();
-      };
-    }, [isActive]);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 40, 24, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Spacer(),
-          Container(
-            width: 88,
-            height: 88,
-            margin: const EdgeInsets.only(bottom: 20),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colorScheme.primary.withValues(alpha: 0.14),
-              boxShadow: [
-                BoxShadow(
-                  color: colorScheme.primary.withValues(alpha: 0.2),
-                  blurRadius: 28,
-                  spreadRadius: 4,
-                ),
-              ],
-            ),
-            child: Image.asset(
-              'lib/assets/mascots/moneko-analyzing.png',
-              width: 64,
-              height: 64,
-              fit: BoxFit.contain,
-            ),
-          ),
-          Text(
-            context.l10n.onboardingPreAuthCalculatingTitle,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              color: colorScheme.foreground,
-            ),
-          ),
-          const SizedBox(height: 24),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 10,
-              backgroundColor:
-                  colorScheme.mutedForeground.withValues(alpha: 0.25),
-              color: colorScheme.primary,
-            ),
-          ),
-          const Spacer(flex: 2),
-        ],
-      ),
-    );
-  }
-}
-
 class _PreAuthStarterStep extends StatelessWidget {
   const _PreAuthStarterStep({
     required this.draft,
-    required this.onBudgetChanged,
+    required this.onDraftChanged,
+    required this.onImprove,
+    required this.onTrackInstead,
   });
 
+  /// The user's answers, without anything derived from them.
   final OnboardingPreauthDraft draft;
-  final ValueChanged<double> onBudgetChanged;
+  final ValueChanged<OnboardingPreauthDraft> onDraftChanged;
+  final VoidCallback onImprove;
+  final VoidCallback onTrackInstead;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final now = DateTime.now();
+    final l10n = context.l10n;
     final currency = draft.selectedCurrency.toUpperCase();
-    final recommendation = BudgetRecommender.recommend(context, draft);
-    final totalBudget = draft.monthlyBudget;
-    final sliderConfig = _preauthBudgetSliderConfig(
-      currencyCode: currency,
-      values: [
-        totalBudget,
-        recommendation.fixedCostsTotal,
-        recommendation.totalBudget,
-      ],
+    final plan = BudgetRecommender.recommend(
+      context,
+      derivePreauthBudgetProfile(draft),
     );
-    final previewPockets = recommendation.pockets.map((item) {
-      final budget = (totalBudget * item.weight).clamp(0, totalBudget);
-      final previewFill = _starterPreviewFillRatio(
-        item.name,
-        hasBlockingRecommendation: recommendation.hasBlockingError,
-      );
-      return PocketEnvelope(
-        id: 'starter-${item.name}',
-        name: item.name,
-        budgetAmountCents: (budget * 100).round(),
-        spent: budget * previewFill,
-        currency: currency,
-        icon: item.iconName,
-        color: _colorToHex(item.color),
-        budgetId: null,
-        householdId: null,
-        lastUpdated: now,
-      );
-    }).toList(growable: false);
+    final isOneCategory = draft.starterCategory.isNotEmpty;
 
-    String formatLocalizedCurrency(double amount) {
-      final symbol = resolveCurrencySymbol(currency);
-      final localized = formatLocalizedNumber(context, amount);
-      return '$symbol$localized';
+    Future<void> editAmount() async {
+      final amount = await showBudgetAmountDialog(
+        context,
+        initialAmount: plan.totalBudget,
+      );
+      if (amount == null) return;
+      onDraftChanged(
+        isOneCategory
+            ? draft
+                .withAnswer('starter_category_limit', budgetAnswerAmount(amount))
+                .copyWith(starterCategoryAmount: amount)
+            : draft
+                .withAnswer('monthly_spending_limit', budgetAnswerAmount(amount))
+                .copyWith(monthlyBudget: amount),
+      );
     }
 
-    Future<void> showBudgetInputDialog() async {
-      final result = await MonekoAlertDialog.show(
+    Future<void> pickCategory() async {
+      final category = await MonekoActionSheet.show<String>(
         context: context,
-        title: context.l10n.onboardingPreAuthAdjustBudgetTitle,
-        description: context.l10n.onboardingPreAuthAdjustBudgetSubtitle,
-        confirmLabel: context.l10n.save,
-        cancelLabel: context.l10n.cancel,
-        inputConfig: MonekoAlertDialogInputConfig(
-          initialValue: totalBudget.toStringAsFixed(0),
-          placeholder: '0',
-          isRequired: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          validationPattern: manualPreauthBudgetInputPattern,
-          validationMessage:
-              context.l10n.onboardingPreAuthAdjustBudgetValidation,
-        ),
+        title: l10n.onboardingBudgetPickCategory,
+        actions: [
+          for (final pocket in starterCategoryChoices)
+            MonekoActionSheetAction(
+              label: pocket.localizedName(l10n),
+              value: pocket.name,
+            ),
+        ],
       );
-
-      if (result == null || !result.confirmed || result.text == null) {
-        return;
-      }
-
-      final parsed = parseManualPreauthBudgetAmount(result.text!);
-      if (parsed == null) {
-        return;
-      }
-
-      onBudgetChanged(parsed);
+      if (category == null) return;
+      // Another category starts from its own suggestion.
+      onDraftChanged(
+        draft
+            .withAnswer('starter_category', category)
+            .withAnswer('starter_category_limit', null)
+            .copyWith(starterCategory: category, starterCategoryAmount: 0),
+      );
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              context.l10n.onboardingPreAuthStarterTitle,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w800,
-                color: colorScheme.foreground,
-              ),
+    void useFullPlan() => onDraftChanged(
+          draft
+              .withAnswer('starter_category', null)
+              .withAnswer('starter_category_limit', null)
+              .copyWith(starterCategory: '', starterCategoryAmount: 0),
+        );
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            l10n.onboardingBudgetPlanTitle,
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w700,
+              height: 1.15,
+              color: colorScheme.foreground,
             ),
-            const SizedBox(height: 10),
+          ),
+        ),
+        const SizedBox(height: 16),
+        StarterPlanList(
+          plan: plan,
+          currency: currency,
+          isEstimate: !draft.hasTypedPlanAmount,
+          onEditAmount: () => unawaited(editAmount()),
+        ),
+        OnboardingInlineError(
+          message: plan.hasBlockingError ? l10n.onboardingBudgetTooLow : null,
+        ),
+        const SizedBox(height: 12),
+        if (plan.hasBlockingError) ...[
+          PrimaryAdaptiveButton.outlined(
+            onPressed: () => unawaited(editAmount()),
+            child: Text(l10n.onboardingBudgetChangeAmount),
+          ),
+          PlainAdaptiveButton(
+            onPressed: onTrackInstead,
+            child: Text(l10n.onboardingBudgetTrackInstead),
+          ),
+          const SizedBox(height: 12),
+        ] else ...[
+          if (!isOneCategory)
             Text(
-              context.l10n.onboardingPreAuthStarterSubtitle,
-              textAlign: TextAlign.center,
+              l10n.onboardingBudgetPocketsNote,
               style: TextStyle(
                 fontSize: 14,
+                height: 1.35,
                 color: colorScheme.mutedForeground,
               ),
             ),
-            const SizedBox(height: 16),
-            Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.touch_app_outlined,
-                      size: 16,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      context.l10n.onboardingPreAuthStarterSliderHint,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Material(
-              color: colorScheme.surface.withValues(alpha: 0.0),
-              child: InkWell(
-                onTap: showBudgetInputDialog,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: colorScheme.cardSurface,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: colorScheme.border.withValues(alpha: 0.28),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surfaceContainerHighest
-                                .withValues(alpha: 0.6),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            context.l10n.monthlyBudgetLabel,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: colorScheme.foreground,
-                            ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        height: 72,
-                        child: Center(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              formatLocalizedCurrency(totalBudget),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 34,
-                                fontWeight: FontWeight.w800,
-                                color: colorScheme.foreground,
-                                height: 1,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          activeTrackColor: colorScheme.primary,
-                          inactiveTrackColor: colorScheme.mutedForeground
-                              .withValues(alpha: 0.3),
-                          thumbColor: colorScheme.primaryForeground,
-                          trackHeight: 4,
-                        ),
-                        child: AdaptiveSlider(
-                          activeColor: colorScheme.primary,
-                          thumbColor: colorScheme.primaryForeground,
-                          value: totalBudget.clamp(
-                            sliderConfig.min,
-                            sliderConfig.max,
-                          ),
-                          min: sliderConfig.min,
-                          max: sliderConfig.max,
-                          divisions: sliderConfig.divisions,
-                          onChanged: (value) {
-                            final roundedValue =
-                                ((value - sliderConfig.min) / sliderConfig.step)
-                                            .round() *
-                                        sliderConfig.step +
-                                    sliderConfig.min;
-                            onBudgetChanged(
-                              roundedValue
-                                  .clamp(sliderConfig.min, sliderConfig.max)
-                                  .toDouble(),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            formatLocalizedCurrency(sliderConfig.min),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: colorScheme.mutedForeground,
-                            ),
-                          ),
-                          Text(
-                            formatLocalizedCurrency(sliderConfig.max),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: colorScheme.mutedForeground,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            if (totalBudget > 0)
-              GridView.count(
-                crossAxisCount: 2,
-                childAspectRatio: 0.85,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 14,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                children: List.generate(previewPockets.length, (index) {
-                  return IgnorePointer(
-                    child: PocketCard(
-                      pocket: previewPockets[index],
-                      currency: currency,
-                      colorScheme: colorScheme,
-                      totalBudget: totalBudget,
-                      envelopeMode: true,
-                    ),
-                  );
-                }),
-              ),
-            const SizedBox(height: 16),
-          ],
+          const SizedBox(height: 20),
+        ],
+        if (!isOneCategory)
+          OnboardingChoiceTile(
+            icon: Icons.tune_rounded,
+            label: l10n.onboardingBudgetImprove,
+            hint: l10n.onboardingBudgetImproveHint,
+            onTap: onImprove,
+          ),
+        OnboardingChoiceTile(
+          icon: isOneCategory
+              ? Icons.swap_horiz_rounded
+              : Icons.looks_one_outlined,
+          label: isOneCategory
+              ? l10n.onboardingBudgetPickCategory
+              : l10n.onboardingBudgetOneCategory,
+          hint: isOneCategory ? null : l10n.onboardingBudgetOneCategoryHint,
+          onTap: () => unawaited(pickCategory()),
         ),
-      ),
+        if (isOneCategory)
+          OnboardingChoiceTile(
+            icon: Icons.format_list_bulleted_rounded,
+            label: l10n.onboardingBudgetFullPlan,
+            onTap: useFullPlan,
+          ),
+      ],
     );
   }
-}
-
-double _starterPreviewFillRatio(
-  String pocketName, {
-  required bool hasBlockingRecommendation,
-}) {
-  final hash = pocketName.runes.fold<int>(0, (acc, rune) => acc + rune);
-  final base = 0.22 + ((hash % 38) / 100.0); // 22%..60%
-  if (!hasBlockingRecommendation) {
-    return base;
-  }
-  return (base * 0.85).clamp(0.16, 0.52);
-}
-
-class _PreauthBudgetSliderConfig {
-  const _PreauthBudgetSliderConfig({
-    required this.min,
-    required this.max,
-    required this.step,
-    required this.divisions,
-  });
-
-  final double min;
-  final double max;
-  final double step;
-  final int divisions;
-}
-
-_PreauthBudgetSliderConfig _preauthBudgetSliderConfig({
-  required String currencyCode,
-  required List<double> values,
-}) {
-  final normalizedCode = isSupportedCurrencyCode(currencyCode)
-      ? currencyCode.toUpperCase()
-      : 'USD';
-  final range = preauthBudgetRangeForCurrency(normalizedCode);
-  final observedMax = values
-      .where((value) => value.isFinite && value > 0)
-      .fold<double>(0, math.max);
-  // The starting amount sits below the average, so leave room above it.
-  final candidateMax = math.max(range.baseline * 2.5, observedMax).toDouble();
-  final max = _roundUpToChunk(
-    candidateMax.clamp(range.min, range.max).toDouble(),
-    range.rounding,
-  );
-  final min = range.min;
-  final rawStep = _calculateSliderStep(min, max);
-  final divisions = _calculateSliderDivisions(min, max, rawStep);
-  final step = (max - min) / divisions;
-
-  return _PreauthBudgetSliderConfig(
-    min: min,
-    max: max,
-    step: step,
-    divisions: divisions,
-  );
-}
-
-double _calculateSliderStep(double min, double max) {
-  final span = max - min;
-  if (span <= 0) return 1;
-
-  final targetDivisions = span <= 50000
-      ? 1000
-      : span <= 500000
-          ? 700
-          : span <= 20000000
-              ? 450
-              : 300;
-  return _niceSliderNumber(span / targetDivisions);
-}
-
-int _calculateSliderDivisions(double min, double max, double step) {
-  if (step <= 0) return 1;
-  final divisions = ((max - min) / step).round();
-  return math.max(1, math.min(divisions, 1200));
-}
-
-double _roundUpToChunk(double value, double chunk) {
-  final safeChunk = chunk.isFinite && chunk > 0 ? chunk : 10000.0;
-  if (!value.isFinite || value <= 0) return safeChunk;
-  final quotient = value / safeChunk;
-  final rounded = quotient.isFinite ? quotient.ceilToDouble() : 1.0;
-  return rounded * safeChunk;
-}
-
-double _niceSliderNumber(double rawStep) {
-  if (!rawStep.isFinite || rawStep <= 0) return 1;
-  final exponent = (math.log(rawStep) / math.ln10).floor();
-  final magnitude = math.pow(10.0, exponent).toDouble();
-  final fraction = rawStep / magnitude;
-
-  double niceFraction;
-  if (fraction <= 1) {
-    niceFraction = 1;
-  } else if (fraction <= 5) {
-    niceFraction = 5;
-  } else {
-    niceFraction = 10;
-  }
-
-  return math.max(1, niceFraction * magnitude);
 }
 
 BudgetTemplate _recommendTemplate(OnboardingPreauthDraft draft) {
@@ -2361,12 +1870,6 @@ BudgetTemplate _recommendTemplate(OnboardingPreauthDraft draft) {
   }
 
   return byLifestyle() ?? byGoal() ?? candidates.first;
-}
-
-String? _colorToHex(Color? color) {
-  if (color == null) return null;
-  final hex = color.toARGB32().toRadixString(16).padLeft(8, '0');
-  return '#${hex.substring(2).toUpperCase()}';
 }
 
 BudgetTemplate? _firstMatching(

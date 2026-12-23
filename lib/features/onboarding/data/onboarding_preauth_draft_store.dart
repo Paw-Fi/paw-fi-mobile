@@ -3,9 +3,35 @@ import 'dart:convert';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 
-const kOnboardingPreauthFlowVersion = 6;
+const kOnboardingPreauthFlowVersion = 7;
+
+/// What the user came to do. Stored, routed on and sent with feedback.
+abstract final class OnboardingIntent {
+  static const makeBudget = 'make_budget';
+  static const trackSpending = 'track_spending';
+  static const splitExpenses = 'split_expenses';
+  static const joinSpace = 'join_space';
+}
+
+abstract final class OnboardingFirstAction {
+  static const addExpense = 'add_expense';
+  static const importTransactions = 'import_transactions';
+}
+
+/// What the user decided about the plan they built.
+abstract final class OnboardingPlanChoice {
+  /// Confirmed; saving it is still to come.
+  static const save = 'save';
+
+  /// Set aside. The draft stays and Home offers to finish it.
+  static const later = 'later';
+
+  /// Written to the account, or left out because it already had Pockets.
+  static const saved = 'saved';
+}
 
 const _kPreauthDraftKey = 'onboarding_preauth_draft_v2';
 const _kPreauthCompletedKey = 'onboarding_preauth_completed';
@@ -52,6 +78,12 @@ class OnboardingPreauthDraft {
     required this.planAheadSelections,
     required this.bufferPreference,
     required this.updatedAtIso,
+    this.intent = '',
+    this.firstAction = '',
+    this.starterCategory = '',
+    this.starterCategoryAmount = 0,
+    this.answers = const {},
+    this.planChoice = '',
   });
 
   final int currentStep;
@@ -92,6 +124,73 @@ class OnboardingPreauthDraft {
   final List<String> planAheadSelections;
   final String bufferPreference;
   final String updatedAtIso;
+
+  /// One of [OnboardingIntent]; empty until the user chooses.
+  final String intent;
+
+  /// One of [OnboardingFirstAction]; empty until the user chooses.
+  final String firstAction;
+
+  /// A single category to start with instead of a full plan; empty for a plan.
+  final String starterCategory;
+
+  /// The amount typed for [starterCategory]; 0 while it is an estimate.
+  final double starterCategoryAmount;
+
+  /// Only what the user selected or typed, by stable answer id. Everything
+  /// else in this draft can be a default or an estimate.
+  final Map<String, Object> answers;
+
+  /// One of [OnboardingPlanChoice]; empty until the user decides.
+  final String planChoice;
+
+  bool get hasTypedBudget => answers.containsKey('monthly_spending_limit');
+
+  /// The amount of the plan as it stands is the user's own, not an estimate.
+  bool get hasTypedPlanAmount => starterCategory.isEmpty
+      ? hasTypedBudget
+      : answers.containsKey('starter_category_limit');
+
+  /// The answers that led to the path the user finished, for feedback. What
+  /// was entered for a plan they left behind is not one of them.
+  Map<String, Object> get finalAnswers {
+    final isBudget = intent == OnboardingIntent.makeBudget;
+    return {
+      if (intent.isNotEmpty) 'intent': intent,
+      for (final MapEntry(:key, :value) in answers.entries)
+        if (switch (key) {
+          'intent' => false,
+          'currency' => intent != OnboardingIntent.splitExpenses,
+          'first_action' => intent == OnboardingIntent.trackSpending,
+          'monthly_spending_limit' => isBudget && starterCategory.isEmpty,
+          'starter_category_limit' => isBudget && starterCategory.isNotEmpty,
+          _ => isBudget,
+        })
+          key: value,
+    };
+  }
+
+  /// Records an explicit choice, or forgets it when [value] is null.
+  OnboardingPreauthDraft withAnswer(String id, Object? value) => copyWith(
+        answers: {
+          for (final entry in answers.entries)
+            if (entry.key != id) entry.key: entry.value,
+          if (value != null) id: value,
+        },
+      );
+
+  /// Picks the currency. An amount means nothing in another one, so amounts
+  /// typed for the previous currency are forgotten.
+  OnboardingPreauthDraft withCurrency(String currency) {
+    final base = currency == selectedCurrency
+        ? this
+        : withAnswer('monthly_spending_limit', null)
+            .withAnswer('starter_category_limit', null)
+            .copyWith(monthlyBudget: 0, starterCategoryAmount: 0);
+    return base
+        .withAnswer('currency', currency)
+        .copyWith(selectedCurrency: currency);
+  }
 
   static OnboardingPreauthDraft initial() {
     return OnboardingPreauthDraft(
@@ -175,6 +274,12 @@ class OnboardingPreauthDraft {
     List<String>? planAheadSelections,
     String? bufferPreference,
     String? updatedAtIso,
+    String? intent,
+    String? firstAction,
+    String? starterCategory,
+    double? starterCategoryAmount,
+    Map<String, Object>? answers,
+    String? planChoice,
   }) {
     return OnboardingPreauthDraft(
       currentStep: currentStep ?? this.currentStep,
@@ -216,6 +321,13 @@ class OnboardingPreauthDraft {
       planAheadSelections: planAheadSelections ?? this.planAheadSelections,
       bufferPreference: bufferPreference ?? this.bufferPreference,
       updatedAtIso: updatedAtIso ?? this.updatedAtIso,
+      intent: intent ?? this.intent,
+      firstAction: firstAction ?? this.firstAction,
+      starterCategory: starterCategory ?? this.starterCategory,
+      starterCategoryAmount:
+          starterCategoryAmount ?? this.starterCategoryAmount,
+      answers: answers ?? this.answers,
+      planChoice: planChoice ?? this.planChoice,
     );
   }
 
@@ -259,6 +371,12 @@ class OnboardingPreauthDraft {
       'planAheadSelections': planAheadSelections,
       'bufferPreference': bufferPreference,
       'updatedAtIso': updatedAtIso,
+      'intent': intent,
+      'firstAction': firstAction,
+      'starterCategory': starterCategory,
+      'starterCategoryAmount': starterCategoryAmount,
+      'answers': answers,
+      'planChoice': planChoice,
     };
   }
 
@@ -310,24 +428,51 @@ class OnboardingPreauthDraft {
       bufferPreference: json['bufferPreference'] as String? ?? 'normal',
       updatedAtIso:
           json['updatedAtIso'] as String? ?? DateTime.now().toIso8601String(),
+      intent: json['intent'] as String? ?? '',
+      firstAction: json['firstAction'] as String? ?? '',
+      starterCategory: json['starterCategory'] as String? ?? '',
+      starterCategoryAmount:
+          (json['starterCategoryAmount'] as num?)?.toDouble() ?? 0,
+      answers: {
+        for (final entry in (json['answers'] as Map? ?? const {}).entries)
+          if (entry.value != null) entry.key.toString(): entry.value as Object,
+      },
+      planChoice: json['planChoice'] as String? ?? '',
     );
   }
 }
 
+/// The setup answers. A guest's draft belongs to the device until someone signs
+/// in; [adopt] then moves it to that account, and no other account sees it.
 class OnboardingPreauthDraftStore {
-  const OnboardingPreauthDraftStore(this._prefs);
+  const OnboardingPreauthDraftStore(this._prefs, {this.uid = ''});
 
   final SharedPreferences _prefs;
 
+  /// The signed-in account, or empty for a guest.
+  final String uid;
+
+  String get _draftKey =>
+      uid.isEmpty ? _kPreauthDraftKey : '$_kPreauthDraftKey:$uid';
+
+  String get _completedKey =>
+      uid.isEmpty ? _kPreauthCompletedKey : '$_kPreauthCompletedKey:$uid';
+
+  bool get hasDraft => _prefs.containsKey(_draftKey);
+
   OnboardingPreauthDraft load() {
-    final raw = _prefs.getString(_kPreauthDraftKey);
+    final raw = _prefs.getString(_draftKey);
     if (raw == null || raw.isEmpty) return OnboardingPreauthDraft.initial();
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) {
         return OnboardingPreauthDraft.initial();
       }
-      return OnboardingPreauthDraft.fromJson(decoded);
+      final draft = OnboardingPreauthDraft.fromJson(decoded);
+      // Before version 7 the budget questions were the only path.
+      return draft.intent.isEmpty && draft.flowVersion < 7
+          ? draft.copyWith(intent: OnboardingIntent.makeBudget)
+          : draft;
     } catch (_) {
       return OnboardingPreauthDraft.initial();
     }
@@ -336,14 +481,53 @@ class OnboardingPreauthDraftStore {
   Future<void> save(OnboardingPreauthDraft draft) async {
     final updated =
         draft.copyWith(updatedAtIso: DateTime.now().toIso8601String());
-    await _prefs.setString(_kPreauthDraftKey, jsonEncode(updated.toJson()));
+    await _prefs.setString(_draftKey, jsonEncode(updated.toJson()));
   }
 
-  bool isPreauthCompleted() => _prefs.getBool(_kPreauthCompletedKey) ?? false;
-
-  Future<void> markPreauthCompleted() async {
-    await _prefs.setBool(_kPreauthCompletedKey, true);
+  /// Moves a guest's draft to the account that just signed in. An account that
+  /// already has its own draft keeps it, unless the guest finished a newer one.
+  ///
+  /// Everything is readable for the account as soon as this is called; the
+  /// future completes once it is on the device.
+  Future<void> adopt() async {
+    final guestDraft = _prefs.getString(_kPreauthDraftKey);
+    final isFinished = _prefs.getBool(_kPreauthCompletedKey) ?? false;
+    if (uid.isEmpty || (guestDraft == null && !isFinished)) return;
+    final isTaken = !_wasAppliedToAnotherAccount() &&
+        (isFinished || !_prefs.containsKey(_draftKey));
+    await Future.wait([
+      if (isTaken && guestDraft != null)
+        _prefs.setString(_draftKey, guestDraft),
+      if (isTaken && isFinished) _prefs.setBool(_completedKey, true),
+      _prefs.remove(_kPreauthDraftKey),
+      _prefs.remove(_kPreauthCompletedKey),
+    ]);
   }
+
+  /// Before 6.0.5 a draft kept its place on the device after it was applied to
+  /// an account, so it must not count as a new guest's.
+  bool _wasAppliedToAnotherAccount() {
+    final stamp = OnboardingPreauthDraftStore(_prefs).load().updatedAtIso;
+    return _prefs.getKeys().any(
+          (key) =>
+              key.startsWith(_kPreauthBoundPrefix) &&
+              key != '$_kPreauthBoundPrefix$uid' &&
+              _boundStamp(key) == stamp,
+        );
+  }
+
+  Object? _boundStamp(String key) {
+    try {
+      final decoded = jsonDecode(_prefs.getString(key) ?? '');
+      return decoded is Map ? decoded['updatedAtIso'] : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  bool isPreauthCompleted() => _prefs.getBool(_completedKey) ?? false;
+
+  Future<void> markPreauthCompleted() => _prefs.setBool(_completedKey, true);
 
   bool isSyncedForUser(String uid) =>
       _prefs.getBool('$_kPreauthSyncedPrefix$uid') ?? false;
@@ -351,10 +535,15 @@ class OnboardingPreauthDraftStore {
   /// Forgets the answers given for [uid], so they are not applied to the next
   /// account. Every save stamps the draft: another stamp means newer answers.
   Future<void> clearForUser(String uid) async {
+    await _prefs.remove('$_kPreauthDraftKey:$uid');
+    await _prefs.remove('$_kPreauthCompletedKey:$uid');
     final bound = _prefs.getString('$_kPreauthBoundPrefix$uid');
-    if (bound == null || !_prefs.containsKey(_kPreauthDraftKey)) return;
+    final guestDraft = _prefs.getString(_kPreauthDraftKey);
+    if (bound == null || guestDraft == null) return;
     final decoded = jsonDecode(bound);
-    if (decoded is! Map || decoded['updatedAtIso'] != load().updatedAtIso) {
+    if (decoded is! Map ||
+        decoded['updatedAtIso'] !=
+            OnboardingPreauthDraftStore(_prefs).load().updatedAtIso) {
       return;
     }
     await _prefs.remove(_kPreauthDraftKey);
@@ -371,8 +560,8 @@ class OnboardingPreauthDraftStore {
 
 final onboardingPreauthDraftStoreProvider =
     Provider<OnboardingPreauthDraftStore>(
-  (ref) {
-    final prefs = ref.watch(sharedPreferencesProvider);
-    return OnboardingPreauthDraftStore(prefs);
-  },
+  (ref) => OnboardingPreauthDraftStore(
+    ref.watch(sharedPreferencesProvider),
+    uid: ref.watch(authProvider.select((user) => user.uid)),
+  ),
 );

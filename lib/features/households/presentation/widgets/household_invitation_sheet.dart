@@ -10,7 +10,9 @@ import 'package:moneko/features/households/presentation/widgets/household_invite
 import 'package:moneko/features/households/presentation/utils/household_invite_refusal.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
+import 'package:moneko/core/app/sign_out.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import '../providers/household_providers.dart';
@@ -22,12 +24,27 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 
 class HouseholdInvitationSheet extends ConsumerStatefulWidget {
-  final String token;
-
   const HouseholdInvitationSheet({
     super.key,
     required this.token,
+    this.onDismissed,
+    this.onOpened,
+    this.onUseAnotherAccount,
   });
+
+  final String token;
+
+  /// Set when a page shows this content instead of a sheet. The page then owns
+  /// the title and the navigation.
+  final VoidCallback? onDismissed;
+
+  /// Called once the joined Space is selected, without a further tap.
+  final Future<void> Function()? onOpened;
+
+  /// Offers to sign in as someone else. The invitation stays waiting.
+  final VoidCallback? onUseAnotherAccount;
+
+  bool get _isEmbedded => onDismissed != null;
 
   @override
   ConsumerState<HouseholdInvitationSheet> createState() =>
@@ -44,6 +61,9 @@ class _HouseholdInvitationSheetState
   String? _householdName;
   HouseholdInvitePreviewData? _preview;
   bool _isSelecting = false;
+
+  /// The last failure had no answer from the server, so asking again can help.
+  bool _canRetry = false;
   String? _actorUserId;
   bool _actorChanged = false;
 
@@ -80,6 +100,7 @@ class _HouseholdInvitationSheetState
     if (!_isActorActive) return;
     setState(() {
       _phase = _InvitationPhase.error;
+      _canRetry = false;
       _error = message(context.l10n);
     });
   }
@@ -87,6 +108,24 @@ class _HouseholdInvitationSheetState
   void _failWithRefusal(Object? source) {
     final code = householdInviteErrorCode(source);
     _fail((l10n) => householdInviteRefusalMessage(l10n, code));
+    if (code == null && _isActorActive) setState(() => _canRetry = true);
+  }
+
+  void _close() {
+    final onDismissed = widget.onDismissed;
+    if (onDismissed != null) {
+      onDismissed();
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _phase = _InvitationPhase.loading;
+      _canRetry = false;
+    });
+    _loadInvite();
   }
 
   Future<void> _refreshHouseholdList(String householdId) async {
@@ -181,10 +220,32 @@ class _HouseholdInvitationSheetState
       }
       await _completeMembership(acceptedId);
     } catch (e) {
-      // Accept refusals carry the same codes as validation (FunctionException
-      // details); anything else gets the generic copy.
-      _failWithRefusal(e);
+      await _reconcileFailedJoin(e);
     }
+  }
+
+  /// A lost answer or a "used" refusal can follow a join that did succeed, so
+  /// the server is asked about the membership before anything is shown.
+  Future<void> _reconcileFailedJoin(Object error) async {
+    final code = householdInviteErrorCode(error);
+    if (code != null && code != 'ACCEPTED') {
+      _failWithRefusal(error);
+      return;
+    }
+    final current = await ref
+        .read(householdRepositoryProvider)
+        .validateInvite(widget.token)
+        .then<Map<String, dynamic>?>((value) => value)
+        .catchError((_) => null);
+    if (!_isActorActive) return;
+    final householdId = current?['household']?['id'] as String?;
+    if (householdInviteErrorCode(current) == 'ALREADY_MEMBER' &&
+        householdId != null &&
+        householdId.trim().isNotEmpty) {
+      await _completeMembership(householdId);
+      return;
+    }
+    _failWithRefusal(error);
   }
 
   Future<void> _completeMembership(String householdId) async {
@@ -199,6 +260,7 @@ class _HouseholdInvitationSheetState
       _householdId = householdId;
       _phase = _InvitationPhase.success;
     });
+    if (widget.onOpened != null) await _viewHousehold();
   }
 
   Future<void> _viewHousehold() async {
@@ -222,6 +284,10 @@ class _HouseholdInvitationSheetState
       }
       ref.read(viewModeProvider.notifier).setMode(ViewMode.household);
 
+      if (widget.onOpened case final onOpened?) {
+        await onOpened();
+        return;
+      }
       final navCtx = rootNavigatorKey.currentContext;
       if (navCtx != null && navCtx.mounted) {
         Navigator.of(navCtx).pop();
@@ -270,7 +336,8 @@ class _HouseholdInvitationSheetState
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              if (!widget._isEmbedded)
+                Row(
                 children: [
                   Expanded(
                     child: AnimatedSwitcher(
@@ -298,8 +365,7 @@ class _HouseholdInvitationSheetState
                     child: IconButton(
                       icon:
                           Icon(Icons.close, color: colorScheme.mutedForeground),
-                      onPressed:
-                          isJoining ? null : () => Navigator.of(context).pop(),
+                      onPressed: isJoining ? null : _close,
                     ),
                   ),
                 ],
@@ -398,10 +464,15 @@ class _HouseholdInvitationSheetState
           duration: const Duration(milliseconds: 180),
           opacity: isJoining ? 0.4 : 1,
           child: PlainAdaptiveButton(
-            onPressed: isJoining ? null : () => Navigator.of(context).pop(),
+            onPressed: isJoining ? null : _close,
             child: Text(context.l10n.notNow),
           ),
         ),
+        if (widget.onUseAnotherAccount != null)
+          PlainAdaptiveButton(
+            onPressed: isJoining ? null : widget.onUseAnotherAccount,
+            child: Text(context.l10n.spaceLinkUseAnotherAccount),
+          ),
       ],
     );
   }
@@ -434,10 +505,32 @@ class _HouseholdInvitationSheetState
           ),
         ),
         const SizedBox(height: 24),
-        PrimaryAdaptiveButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.l10n.close),
-        ),
+        if (_canRetry) ...[
+          PrimaryAdaptiveButton(
+            onPressed: _retry,
+            child: Text(context.l10n.tryAgain),
+          ),
+          const SizedBox(height: 8),
+          PlainAdaptiveButton(
+            onPressed: _close,
+            child: Text(widget._isEmbedded
+                ? context.l10n.spaceLinkContinueWithout
+                : context.l10n.close),
+          ),
+        ] else
+          PrimaryAdaptiveButton(
+            onPressed: _close,
+            child: Text(widget._isEmbedded
+                ? context.l10n.spaceLinkContinueWithout
+                : context.l10n.close),
+          ),
+        if (widget.onUseAnotherAccount != null) ...[
+          const SizedBox(height: 8),
+          PlainAdaptiveButton(
+            onPressed: widget.onUseAnotherAccount,
+            child: Text(context.l10n.spaceLinkUseAnotherAccount),
+          ),
+        ],
       ],
     );
   }
@@ -478,7 +571,7 @@ class _HouseholdInvitationSheetState
         ),
         const SizedBox(height: 12),
         AdaptiveButton.child(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _close,
           style: AdaptiveButtonStyle.bordered,
           child: Text(context.l10n.close),
         ),
@@ -528,17 +621,25 @@ class _InvitationPreviewSkeleton extends StatelessWidget {
   }
 }
 
-/// Show household invitation sheet
-Future<void> showHouseholdInvitationSheet(
+/// Shows the invitation over the current screen. Completes with false when the
+/// user chose another account, so the invitation is still waiting.
+Future<bool> showHouseholdInvitationSheet(
   BuildContext context, {
   required String token,
-}) {
+}) async {
+  final container = ProviderScope.containerOf(context, listen: false);
   // The shared sheet supplies the drag handle and shell. Title and close stay
   // inside the sheet because they change per phase (and hide while joining).
-  return MonekoBottomSheet.show<void>(
+  final isSwitchingAccount = await MonekoBottomSheet.show<bool>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Theme.of(context).colorScheme.card,
-    builder: (context) => HouseholdInvitationSheet(token: token),
+    builder: (context) => HouseholdInvitationSheet(
+      token: token,
+      onUseAnotherAccount: () => Navigator.of(context).pop(true),
+    ),
   );
+  if (isSwitchingAccount != true) return true;
+  await signOutForAnotherAccount(container);
+  return false;
 }

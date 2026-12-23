@@ -457,12 +457,12 @@ class _CreateSpacePageState extends ConsumerState<CreateSpacePage> {
     );
 
     if (!mounted) return;
-    if (done == true) {
-      if (widget.fromOnboarding) {
-        Navigator.of(context).pop(true);
-      } else {
-        Navigator.of(context).pop();
-      }
+    if (widget.fromOnboarding) {
+      // The Space exists, invited or not. Staying here would offer the same
+      // form again and create a second one.
+      Navigator.of(context).pop(true);
+    } else if (done == true) {
+      Navigator.of(context).pop();
     }
   }
 }

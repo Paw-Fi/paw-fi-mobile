@@ -92,6 +92,24 @@ bool _hasRecurringExpense(AsyncValue<List<RecurringTransaction>> state) {
       false;
 }
 
+/// Remembers that the user does not want to see [stepId] again.
+Future<void> dismissChecklistStep(WidgetRef ref, String stepId) async {
+  final prefs = ref.read(sharedPreferencesProvider);
+  final userId = ref.read(authProvider).uid;
+  final storageKey = _dismissedChecklistStepsStorageKeyForUser(userId);
+
+  try {
+    final dismissed = prefs.getStringList(storageKey)?.toSet() ?? <String>{};
+    if (!dismissed.add(stepId)) {
+      return;
+    }
+
+    final persisted = dismissed.toList()..sort();
+    await prefs.setStringList(storageKey, persisted);
+    ref.invalidate(dismissedChecklistStepsProvider);
+  } catch (error) {}
+}
+
 class _ConnectSocialBannerSnapshot {
   const _ConnectSocialBannerSnapshot({
     required this.scopeKey,
@@ -341,7 +359,7 @@ class _ConnectSocialBannerState extends ConsumerState<ConnectSocialBanner> {
                         key: ValueKey('connect-social-card-${entry.value.id}'),
                         step: entry.value,
                         colorScheme: colorScheme,
-                        onDismiss: () => _dismissStep(ref, entry.value.id),
+                        onDismiss: () => dismissChecklistStep(ref, entry.value.id),
                       ),
                     ),
                     if (entry.key < orderedSteps.length - 1)
@@ -396,23 +414,6 @@ class _ConnectSocialBannerState extends ConsumerState<ConnectSocialBanner> {
     context.push<void>('/email-import-settings').then((_) {
       ref.invalidate(emailImportEnabledProvider);
     });
-  }
-
-  Future<void> _dismissStep(WidgetRef ref, String stepId) async {
-    final prefs = ref.read(sharedPreferencesProvider);
-    final userId = ref.read(authProvider).uid;
-    final storageKey = _dismissedChecklistStepsStorageKeyForUser(userId);
-
-    try {
-      final dismissed = prefs.getStringList(storageKey)?.toSet() ?? <String>{};
-      if (!dismissed.add(stepId)) {
-        return;
-      }
-
-      final persisted = dismissed.toList()..sort();
-      await prefs.setStringList(storageKey, persisted);
-      ref.invalidate(dismissedChecklistStepsProvider);
-    } catch (error) {}
   }
 
   List<_ChecklistStep> _buildSteps({

@@ -341,7 +341,9 @@ void main() {
           expect(find.text(copy), findsOneWidget);
           expect(find.textContaining('Server wording'), findsNothing);
           expect(find.textContaining('Exception'), findsNothing);
-          expect(find.text(_english.tryAgain), findsNothing);
+          // Without a code the server never answered, so asking again helps.
+          expect(find.text(_english.tryAgain),
+              code == null ? findsOneWidget : findsNothing);
           expect(find.text(_english.retry), findsNothing);
           expect(find.text(_english.joinHouseholdName('家族')), findsNothing);
           verify(() => repository.validateInvite('token')).called(1);
@@ -403,6 +405,45 @@ void main() {
       verifyNever(() => repository.acceptInvite(any()));
       expect(harness.events, contains('refreshed'));
       expect(find.text(_english.viewHousehold), findsOneWidget);
+    });
+
+    for (final MapEntry(key: name, value: error) in <String, Object>{
+      'a lost answer': TimeoutException('lost'),
+      'a "used" refusal': const FunctionException(
+        status: 409,
+        details: {'error_code': 'ACCEPTED'},
+      ),
+    }.entries) {
+      testWidgets('$name after a join that succeeded still opens the Space',
+          (tester) async {
+        final repository = _Repository();
+        var validations = 0;
+        when(() => repository.validateInvite('token')).thenAnswer(
+            (_) async => _validation(alreadyMember: ++validations > 1));
+        when(() => repository.acceptInvite('token')).thenThrow(error);
+        final harness = _Harness(repository);
+        await harness.mount(tester);
+        await tester.pumpAndSettle();
+        expect(find.text(_english.viewHousehold), findsOneWidget);
+        verify(() => repository.acceptInvite('token')).called(1);
+      });
+    }
+
+    testWidgets('a lost answer without a membership can be tried again',
+        (tester) async {
+      final repository = _Repository();
+      when(() => repository.validateInvite('token'))
+          .thenAnswer((_) async => _validation());
+      when(() => repository.acceptInvite('token'))
+          .thenThrow(TimeoutException('lost'));
+      final harness = _Harness(repository);
+      await harness.mount(tester);
+      await tester.pumpAndSettle();
+      expect(find.text(_english.viewHousehold), findsNothing);
+      await tester.tap(find.text(_english.tryAgain));
+      await tester.pumpAndSettle();
+      expect(find.text(_english.joinHouseholdName('家族')), findsOneWidget);
+      verify(() => repository.acceptInvite('token')).called(1);
     });
 
     testWidgets('reconciles a pre-join in-flight list read', (tester) async {

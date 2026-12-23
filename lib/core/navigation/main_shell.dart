@@ -58,6 +58,7 @@ import 'package:moneko/features/home/presentation/state/view_mode_provider.dart'
 import 'package:moneko/core/services/widget_service.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/navigation/navigation_ready_provider.dart';
+import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
 import 'package:moneko/core/sync/derived_cache_purge.dart';
@@ -914,7 +915,33 @@ class MainShell extends HookConsumerWidget {
       return null;
     }
 
-    // One-time native notification prompt logic & listeners
+    // A Space link opens real data, so it ends the demo. The router then
+    // decides where the link continues.
+    final hasWaitingSpaceLink = ref.watch(
+      pendingSpaceLinkProvider.select((link) => link != null),
+    );
+    useEffect(() {
+      if (!previewState.isActive || !hasWaitingSpaceLink) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(() async {
+          if (!context.mounted) return;
+          await exitPreviewMode(restorePreauthOnExit: false);
+          if (context.mounted) context.go('/splash');
+        }());
+      });
+      return null;
+    }, [previewState.isActive, hasWaitingSpaceLink]);
+
+    // An invitation that arrived behind the app lock shows once it opens.
+    useEffect(() {
+      if (isAppLockPromptActive) return null;
+      unawaited(
+        ref.read(notificationDispatcherProvider).replayPendingIntents(),
+      );
+      return null;
+    }, [isAppLockPromptActive]);
+
+    // Pending intents & listeners
     useEffect(() {
       var disposed = false;
       final navigationReadyController = ref.read(
@@ -930,27 +957,12 @@ class MainShell extends HookConsumerWidget {
         }
       });
 
-      Future<void> maybePromptForNotifications() async {
-        final user = ref.read(authProvider);
-        if (user.uid.isEmpty) return;
-        try {
-          final prefs = ref.read(sharedPreferencesProvider);
-          final promptedKey = 'notifications_prompted:${user.uid}';
-          final prompted = prefs.getBool(promptedKey) ?? false;
-          final deviceSvc = ref.read(deviceRegistrationServiceProvider);
-
-          if (!prompted) {
-            await prefs.setBool(promptedKey, true);
-          }
-
-          try {
-            await deviceSvc.initialize();
-          } catch (_) {}
-        } catch (_) {}
-      }
-
       unawaited(() async {
-        await maybePromptForNotifications();
+        // Refreshes the registration of users who already chose. It never asks:
+        // the permission request belongs where the user turns reminders on.
+        try {
+          await ref.read(deviceRegistrationServiceProvider).initialize();
+        } catch (_) {}
         // ignore: discarded_futures
         dispatcher.replayPendingIntents();
       }());

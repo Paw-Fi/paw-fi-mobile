@@ -32,6 +32,7 @@ import 'package:moneko/features/home/presentation/widgets/customizable_dashboard
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_state.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_widgets.dart';
 import 'package:moneko/features/home/presentation/widgets/connect_social_banner.dart';
+import 'package:moneko/features/home/presentation/widgets/next_action_card.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets.dart';
@@ -296,6 +297,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           ),
         ),
         if (householdScope.isHouseholdView) ...[
+          const SliverToBoxAdapter(child: HomeNextActionCard(isSpace: true)),
           const SliverPadding(
             padding: EdgeInsets.only(top: 20),
             sliver: HouseholdHomeContent(),
@@ -313,7 +315,9 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
           ),
           // Personal mode - show customizable dashboard
-          const SliverToBoxAdapter(child: ConnectSocialBanner()),
+          const SliverToBoxAdapter(
+            child: HomeNextActionCard(fallback: ConnectSocialBanner()),
+          ),
           Consumer(
             builder: (context, ref, _) {
               final dashboardContact = ref.watch(

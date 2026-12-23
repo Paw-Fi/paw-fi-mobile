@@ -10,6 +10,11 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/presentation/pages/register_screen.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/analytics/onboarding_flow_analytics_service.dart';
+import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
+import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
+import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/heard_about_sheet.dart';
+import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 
 class OnboardingSaveBudgetPage extends HookConsumerWidget {
   const OnboardingSaveBudgetPage({super.key});
@@ -87,44 +92,73 @@ class OnboardingSaveBudgetPage extends HookConsumerWidget {
       return null;
     }, const []);
 
-    final header = TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: const Duration(milliseconds: 800),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, child) {
-        return Opacity(
-          opacity: value,
-          child: Transform.translate(
-            offset: Offset(0, 20 * (1 - value)),
-            child: child,
+    final l10n = context.l10n;
+    final intent = ref.watch(onboardingPreauthDraftStoreProvider).load().intent;
+    final (image, title, body, backLocation) = switch (intent) {
+      OnboardingIntent.trackSpending => (
+          'lib/assets/mascots/moneko-analyzing.png',
+          l10n.onboardingAccountTrackTitle,
+          l10n.onboardingAccountTrackBody,
+          onboardingIntentLocation,
+        ),
+      OnboardingIntent.splitExpenses => (
+          'lib/assets/images/household/budget-together.png',
+          l10n.onboardingAccountSplitTitle,
+          l10n.onboardingAccountSplitBody,
+          onboardingIntentLocation,
+        ),
+      _ => (
+          'lib/assets/mascots/moneko-saving.png',
+          l10n.onboardingAccountBudgetTitle,
+          l10n.onboardingAccountBudgetBody,
+          onboardingBudgetLocation,
+        ),
+    };
+
+    final header = Column(
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: IconButton(
+            onPressed: () => context.go(backLocation),
+            tooltip: l10n.back,
+            icon: Icon(
+              Icons.arrow_back_rounded,
+              color: theme.colorScheme.foreground,
+            ),
           ),
-        );
-      },
-      child: Column(
-        children: [
-          Text(
-            context.l10n.onboardingPreAuthSaveBudgetTitle,
+        ),
+        Image.asset(
+          image,
+          height: 120,
+          fit: BoxFit.contain,
+          excludeFromSemantics: true,
+        ),
+        const SizedBox(height: 16),
+        Semantics(
+          header: true,
+          child: Text(
+            title,
             style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-              letterSpacing: -0.5,
+              fontSize: 26,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.4,
               color: theme.colorScheme.foreground,
             ),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 12),
-          Text(
-            context.l10n.onboardingPreAuthSaveBudgetSubtitle,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w400,
-              color: theme.colorScheme.mutedForeground,
-              height: 1.4,
-            ),
-            textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          body,
+          style: TextStyle(
+            fontSize: 15,
+            color: theme.colorScheme.mutedForeground,
+            height: 1.4,
           ),
-        ],
-      ),
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
 
     final footer = Column(
@@ -190,7 +224,7 @@ class OnboardingSaveBudgetPage extends HookConsumerWidget {
                     border: Border.all(color: theme.colorScheme.border),
                   ),
                   child: Text(
-                    context.l10n.onboardingPreAuthSaveBudgetPreview,
+                    context.l10n.onboardingExploreDemo,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
@@ -201,6 +235,11 @@ class OnboardingSaveBudgetPage extends HookConsumerWidget {
               ),
             ),
           ),
+        ),
+        const SizedBox(height: 8),
+        PlainAdaptiveButton(
+          onPressed: () => unawaited(showHeardAboutSheet(context)),
+          child: Text(l10n.onboardingHeardAboutLink),
         ),
       ],
     );

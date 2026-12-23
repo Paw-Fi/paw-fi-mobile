@@ -227,6 +227,56 @@ StarterBudget planStarterBudget(OnboardingPreauthDraft draft) {
   );
 }
 
+/// The Pockets offered as a one-category start. Bills are left out: they
+/// depend on what the user pays, which a suggestion cannot know.
+const starterCategoryChoices = [
+  StarterPocket.groceries,
+  StarterPocket.diningOut,
+  StarterPocket.transport,
+  StarterPocket.fun,
+  StarterPocket.subscriptions,
+  StarterPocket.everyday,
+];
+
+/// A plan of one Pocket. Without a typed amount it suggests what the full
+/// plan would give that Pocket. Spending elsewhere stays unplanned.
+/// Keep in sync with moneko-desktop.
+StarterBudget planStarterCategory(
+  OnboardingPreauthDraft draft,
+  StarterPocket pocket,
+) {
+  final typed = _cents(draft.starterCategoryAmount).round();
+  final suggested = planStarterBudget(
+    draft,
+  ).pockets.where((share) => share.pocket == pocket).firstOrNull?.amountCents;
+  final amountCents = typed > 0
+      ? typed
+      : suggested != null && suggested > 0
+      ? suggested
+      : (roundBudgetForCurrency(
+                  draft.monthlyBudget * 0.1,
+                  draft.selectedCurrency,
+                ) *
+                100)
+            .round();
+  return StarterBudget(
+    totalCents: amountCents,
+    fixedCents: 0,
+    pockets: [
+      StarterPocketShare(
+        pocket: pocket,
+        amountCents: amountCents,
+        categories: [
+          for (final MapEntry(key: category, value: owners)
+              in starterCategoryOwners.entries)
+            if ((owners.firstOrNull ?? StarterPocket.everyday) == pocket)
+              category,
+        ],
+      ),
+    ],
+  );
+}
+
 class BudgetRecommender {
   static OnboardingBudgetRecommendation recommend(
     BuildContext context,
@@ -246,7 +296,10 @@ class BudgetRecommender {
       );
     }
 
-    final plan = planStarterBudget(draft);
+    final category = StarterPocket.values.asNameMap()[draft.starterCategory];
+    final plan = category == null
+        ? planStarterBudget(draft)
+        : planStarterCategory(draft, category);
     return OnboardingBudgetRecommendation(
       recommendedTemplateId: _selectTemplateId(draft),
       pockets: [
@@ -265,7 +318,7 @@ class BudgetRecommender {
       blockingError: plan.fixedCostsExceedTotal
           ? l10n.yourFixedCostsAreHigherThanYourTotalIncreaseYourTotalOrLowerAFixedAmountToContinue
           : null,
-      totalBudget: totalBudget,
+      totalBudget: plan.totalCents / 100,
       fixedCostsTotal: plan.fixedCents / 100,
       leftoverAfterFixed: (plan.totalCents - plan.fixedCents) / 100,
     );

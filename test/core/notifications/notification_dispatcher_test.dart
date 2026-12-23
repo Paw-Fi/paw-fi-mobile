@@ -2,12 +2,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/core/notifications/notification_dedupe_store.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
 import 'package:moneko/core/notifications/notification_intent.dart';
 import 'package:moneko/core/notifications/notification_pending_store.dart';
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
+import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
+import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class _FakeDedupeStore extends NotificationDedupeStore {
@@ -45,7 +51,185 @@ class _FakePendingStore extends NotificationPendingStore {
   }
 }
 
+class _TestAuth extends Auth {
+  _TestAuth(this.uid);
+
+  final String uid;
+
+  @override
+  AppUser build() => AppUser(uid: uid, email: '');
+}
+
+/// A dispatcher on a device that holds [values]; [executed] collects what it
+/// opened itself instead of leaving it to setup or the Space link page.
+Future<
+  ({
+    ProviderContainer container,
+    NotificationDispatcher dispatcher,
+    List<NotificationIntentAction> executed,
+  })
+>
+_onDevice({String? userId, Map<String, Object> values = const {}}) async {
+  SharedPreferences.setMockInitialValues(values);
+  final prefs = await SharedPreferences.getInstance();
+  final executed = <NotificationIntentAction>[];
+  final provider = Provider(
+    (ref) => NotificationDispatcher(
+      ref,
+      dedupeStore: _FakeDedupeStore(),
+      pendingStore: _FakePendingStore(),
+      readinessOverride: () async => true,
+      userIdOverride: () => userId,
+      resolverOverride: (intent) async => intent,
+      executorOverride: (intent) async => executed.add(intent.action),
+    ),
+  );
+  final container = ProviderContainer(
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      authProvider.overrideWith(() => _TestAuth(userId ?? '')),
+    ],
+  );
+  addTearDown(container.dispose);
+  return (
+    container: container,
+    dispatcher: container.read(provider),
+    executed: executed,
+  );
+}
+
+const _inviteIntent = NotificationIntent(
+  action: NotificationIntentAction.openHouseholdInviteAcceptance,
+  args: <String, dynamic>{'invite_token': 'token'},
+);
+const _importIntent = NotificationIntent(
+  action: NotificationIntentAction.openFileImport,
+);
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Space links', () {
+    test('an invitation waits on the device, also for a guest', () async {
+      final device = await _onDevice();
+      await device.dispatcher.enqueueIntent(_inviteIntent);
+      // Delivered twice by the system: still one invitation.
+      await device.dispatcher.enqueueIntent(_inviteIntent);
+      expect(
+        device.container.read(pendingSpaceLinkProvider),
+        const PendingSpaceLink.invite('token'),
+      );
+      expect(
+        device.container
+            .read(sharedPreferencesProvider)
+            .getString(pendingSpaceLinkKey),
+        const PendingSpaceLink.invite('token').encode(),
+      );
+      expect(device.executed, isEmpty);
+    });
+
+    test(
+      'a finished invitation does not return with a repeated notification',
+      () async {
+        final device = await _onDevice(userId: 'u1');
+        const notified = NotificationIntent(
+          action: NotificationIntentAction.openHouseholdInviteAcceptance,
+          notificationId: 'n-1',
+          args: <String, dynamic>{'invite_token': 'token'},
+        );
+        await device.dispatcher.enqueueIntent(notified);
+        await device.container
+            .read(pendingSpaceLinkProvider.notifier)
+            .finish(const PendingSpaceLink.invite('token'));
+        await device.dispatcher.enqueueIntent(notified);
+        expect(device.container.read(pendingSpaceLinkProvider), isNull);
+      },
+    );
+
+    test(
+      'a Space link waits, a notification about a Space opens as before',
+      () async {
+        final device = await _onDevice(userId: 'u1');
+        const args = <String, dynamic>{'household_id': 'space-1'};
+        await device.dispatcher.enqueueIntent(
+          const NotificationIntent(
+            action: NotificationIntentAction.openHouseholdDashboard,
+            notificationId: 'n-1',
+            args: args,
+          ),
+        );
+        expect(device.container.read(pendingSpaceLinkProvider), isNull);
+        expect(device.executed, [
+          NotificationIntentAction.openHouseholdDashboard,
+        ]);
+        await device.dispatcher.enqueueIntent(
+          const NotificationIntent(
+            action: NotificationIntentAction.openHouseholdDashboard,
+            args: args,
+          ),
+        );
+        expect(
+          device.container.read(pendingSpaceLinkProvider),
+          const PendingSpaceLink.space('space-1'),
+        );
+        expect(device.executed, hasLength(1));
+      },
+    );
+  });
+
+  group('an import link', () {
+    test('takes someone new straight to importing after sign-up', () async {
+      final device = await _onDevice();
+      await device.dispatcher.enqueueIntent(_importIntent);
+      final store = device.container.read(onboardingPreauthDraftStoreProvider);
+      expect(store.load().intent, OnboardingIntent.trackSpending);
+      expect(
+        store.load().firstAction,
+        OnboardingFirstAction.importTransactions,
+      );
+      expect(store.isPreauthCompleted(), isTrue);
+      expect(device.executed, isEmpty);
+    });
+
+    test('still opens the importer when the account turns out to have data',
+        () async {
+      final device = await _onDevice(userId: 'u1');
+      // Tapped twice: one importer.
+      await device.dispatcher.enqueueIntent(_importIntent);
+      await device.dispatcher.enqueueIntent(_importIntent);
+      expect(device.executed, isEmpty);
+      await OnboardingAccountState(
+              device.container.read(sharedPreferencesProvider), 'u1')
+          .markCompleted();
+      await device.dispatcher.replayPendingIntents();
+      expect(device.executed, [NotificationIntentAction.openFileImport]);
+    });
+
+    test('is done once setup imports for a new account', () async {
+      final device = await _onDevice(userId: 'u1');
+      await device.dispatcher.enqueueIntent(_importIntent);
+      await device.dispatcher.settleImportForNewAccount();
+      await device.dispatcher.replayPendingIntents();
+      expect(device.executed, isEmpty);
+    });
+
+    test('opens the importer for someone who uses the app', () async {
+      final device = await _onDevice(
+        userId: 'u1',
+        values: {'onboarding_completed:u1': true},
+      );
+      await device.dispatcher.enqueueIntent(_importIntent);
+      expect(device.executed, [NotificationIntentAction.openFileImport]);
+      expect(
+        device.container
+            .read(onboardingPreauthDraftStoreProvider)
+            .load()
+            .intent,
+        isEmpty,
+      );
+    });
+  });
+
   test('opens the allowlisted pricing page in the external browser', () async {
     Uri? launchedUri;
     LaunchMode? launchMode;

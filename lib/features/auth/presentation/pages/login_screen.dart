@@ -4,6 +4,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:moneko/features/auth/presentation/widgets/auth_back_button.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/auth/presentation/widgets/wallet_login_button.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -86,7 +87,7 @@ class LoginScreen extends HookConsumerWidget {
         } catch (_) {}
 
         if (context.mounted) {
-          context.go('/onboarding?stage=prepare');
+          context.go('/splash');
         }
       } catch (e) {
         if (!context.mounted) {
@@ -129,6 +130,7 @@ class LoginScreen extends HookConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const AuthBackButton(),
                   // Modern Logo with subtle animation
                   TweenAnimationBuilder<double>(
                     tween: Tween(begin: 0.0, end: 1.0),
@@ -197,19 +199,19 @@ class LoginScreen extends HookConsumerWidget {
                         children: [
                           // OAuth Sign In
                           GoogleLoginButton(
-                            redirectUrl: '/onboarding?stage=prepare',
+                            redirectUrl: '/splash',
                             disabled: isLoading.value,
                           ),
                           if (defaultTargetPlatform == TargetPlatform.iOS) ...[
                             const SizedBox(height: 12),
                             AppleLoginButton(
-                              redirectUrl: '/onboarding?stage=prepare',
+                              redirectUrl: '/splash',
                               disabled: isLoading.value,
                             ),
                           ],
                           const SizedBox(height: 12),
                           WalletLoginButton(
-                            redirectUrl: '/onboarding?stage=prepare',
+                            redirectUrl: '/splash',
                             disabled: isLoading.value,
                           ),
                           const SizedBox(height: 24),

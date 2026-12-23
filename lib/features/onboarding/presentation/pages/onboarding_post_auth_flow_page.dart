@@ -22,10 +22,10 @@ import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
 import 'package:moneko/features/import/presentation/pages/import_wizard_page.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
+import 'package:moneko/features/onboarding/data/onboarding_trial.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_post_auth_flow_actions.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
-import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
@@ -33,77 +33,11 @@ import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
-import 'package:moneko/shared/widgets/trial_welcome_dialog.dart';
 
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
 const _kOnboardingCompletedPrefix = 'onboarding_completed:';
 const _kBaseTotalSteps = 3;
-const _kSubscriptionRefreshTimeout = Duration(seconds: 10);
-const _kTrialGrantTimeout = Duration(seconds: 20);
-
-Future<bool?> _hasSubscriptionRow(String userId) async {
-  try {
-    final row = await supabase
-        .from('subscriptions')
-        .select('id')
-        .eq('user_id', userId)
-        .limit(1)
-        .maybeSingle();
-    return row != null;
-  } catch (error) {
-    return null;
-  }
-}
-
-Future<bool> _ensurePostAuthTrial(ProviderContainer container) async {
-  final userId = container.read(authProvider).uid;
-  if (userId.isEmpty) return false;
-
-  try {
-    await container
-        .read(subscriptionManagementProvider.notifier)
-        .refresh()
-        .timeout(_kSubscriptionRefreshTimeout, onTimeout: () {});
-    await container
-        .read(subscriptionNotifierProvider.notifier)
-        .refresh()
-        .timeout(_kSubscriptionRefreshTimeout, onTimeout: () {});
-
-    final subscriptionDetails = container
-        .read(subscriptionManagementProvider)
-        .valueOrNull;
-    if (subscriptionDetails?.hasActiveSubscription ?? false) {
-      return true;
-    }
-
-    final hasSubscription = await _hasSubscriptionRow(userId);
-    if (hasSubscription == true) return true;
-    if (hasSubscription == null) return false;
-
-    await container
-        .read(subscriptionManagementProvider.notifier)
-        .grantPaywallReturnTrial()
-        .timeout(_kTrialGrantTimeout);
-    await container
-        .read(subscriptionManagementProvider.notifier)
-        .refresh()
-        .timeout(_kSubscriptionRefreshTimeout);
-    await container
-        .read(subscriptionNotifierProvider.notifier)
-        .refresh()
-        .timeout(_kSubscriptionRefreshTimeout);
-
-    final granted = await _hasSubscriptionRow(userId) == true;
-    if (granted) {
-      final prefs = container.read(sharedPreferencesProvider);
-      await prefs.setBool(trialWelcomePendingKey(userId), true);
-    }
-    return granted;
-  } catch (error) {
-    return await _hasSubscriptionRow(userId) == true;
-  }
-}
 
 class OnboardingPostAuthFlowPage extends HookConsumerWidget {
   const OnboardingPostAuthFlowPage({super.key, this.fromSettings = false});
@@ -489,7 +423,7 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
       return;
     }
     context.go('/dashboard');
-    unawaited(_ensurePostAuthTrial(container).then((granted) {}));
+    unawaited(ensurePostAuthTrial(container));
   }
 }
 

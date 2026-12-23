@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -11,14 +10,19 @@ import 'package:moneko/features/subscription/presentation/pages/paywall_screen.d
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/core/navigation/main_shell.dart';
+import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/core/app/app_initialization_provider_v2.dart';
 import 'package:moneko/core/monitoring/auth_logout_debug_telemetry.dart';
 import 'package:moneko/core/ui/pages/splash_screen.dart';
 import 'package:moneko/features/households/presentation/pages/household_invites_page.dart';
 import 'package:moneko/features/households/presentation/pages/household_join_page.dart';
 import 'package:moneko/features/households/presentation/pages/household_members_page.dart';
+import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
+import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
+import 'package:moneko/features/onboarding/presentation/pages/account_check_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_flow_page.dart';
-import 'package:moneko/features/onboarding/presentation/pages/onboarding_post_auth_flow_page.dart';
+import 'package:moneko/features/onboarding/presentation/pages/onboarding_first_run_page.dart';
+import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_username_page.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/households/presentation/pages/household_settings_page.dart';
@@ -35,6 +39,7 @@ import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_pre_auth_flow_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_account_preparing_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_save_budget_page.dart';
+import 'package:moneko/features/onboarding/presentation/pages/space_link_page.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/app_lock/presentation/pages/app_lock_page.dart';
 import 'package:moneko/core/util/constants.dart';
@@ -393,6 +398,16 @@ GoRouter router(RouterRef ref) {
         },
       ),
 
+      // Opens or joins the Space a link asked for, before any setup
+      GoRoute(
+        path: spaceLinkLocation,
+        builder: (context, state) => const SpaceLinkPage(),
+      ),
+      GoRoute(
+        path: accountCheckLocation,
+        builder: (context, state) => const AccountCheckPage(),
+      ),
+
       // Onboarding Routes
       GoRoute(
         path: '/avatar',
@@ -415,10 +430,12 @@ GoRouter router(RouterRef ref) {
           }
           if (stage == 'post') {
             return const OnboardingUsernameGate(
-              child: OnboardingPostAuthFlowPage(),
+              child: OnboardingFirstRunPage(),
             );
           }
-          return OnboardingFlowPage(debugForcePostFlow: debugPost);
+          return debugPost
+              ? const OnboardingFlowPage(debugForcePostFlow: true)
+              : const OnboardingIntentPage();
         },
       ),
       // Catch-all route for deep links with UUID patterns (expense, budget, split IDs)
@@ -438,25 +455,10 @@ GoRouter router(RouterRef ref) {
         final prefs = ref.read(sharedPreferencesProvider);
         final previewMode = ref.read(previewModeProvider);
         final appLock = ref.read(appLockControllerProvider);
-        final hasCompletedPreauth =
-            prefs.getBool('onboarding_preauth_completed') ?? false;
+        final spaceLink = ref.read(pendingSpaceLinkProvider);
         final requiresSingleOwnerReauthentication =
             prefs.getBool(Constants.singleOwnerReauthenticationRequiredKey) ??
             false;
-        final draftRaw =
-            prefs.getString('onboarding_preauth_draft_v2') ??
-            prefs.getString('onboarding_preauth_draft_v1');
-        final hasInProgressPreauthDraft = () {
-          if (draftRaw == null || draftRaw.isEmpty) return false;
-          try {
-            final decoded = jsonDecode(draftRaw);
-            if (decoded is! Map<String, dynamic>) return false;
-            final currentStep = (decoded['currentStep'] as num?)?.toInt() ?? 0;
-            return currentStep > 0;
-          } catch (_) {
-            return false;
-          }
-        }();
         final appInitStateV2 = ref.read(appInitializationV2Provider);
 
         // Handle invitation universal links - redirect to home page
@@ -467,12 +469,6 @@ GoRouter router(RouterRef ref) {
         }
 
         final isAuthenticated = !auth.isEmpty;
-        final isPreauthSynced = isAuthenticated
-            ? (prefs.getBool('onboarding_preauth_synced:${auth.uid}') ?? false)
-            : false;
-        final hasOnboarded = !isAuthenticated
-            ? true
-            : (prefs.getBool('onboarding_completed:${auth.uid}') ?? false);
         final isPreview = previewMode.isActive;
         final onboardingStage = state.uri.queryParameters['stage'];
         final isDebugPostBypass =
@@ -483,20 +479,7 @@ GoRouter router(RouterRef ref) {
             state.matchedLocation == '/register' ||
             state.matchedLocation.startsWith('/auth/callback');
         final isOnAppLockPage = state.matchedLocation == '/app-lock';
-        final isOnPreOnboardingPage =
-            state.matchedLocation == '/onboarding' &&
-            (onboardingStage == 'pre' || onboardingStage == 'save_budget');
-        final isOnPrepareOnboardingPage =
-            state.matchedLocation == '/onboarding' &&
-            onboardingStage == 'prepare';
-        final isOnPostOnboardingPage =
-            state.matchedLocation == '/onboarding' &&
-            onboardingStage != 'pre' &&
-            onboardingStage != 'save_budget' &&
-            onboardingStage != 'prepare';
-        final isOnboardingPage =
-            state.matchedLocation == '/avatar' ||
-            state.matchedLocation == '/onboarding';
+        final isOnOnboardingPage = state.matchedLocation == '/onboarding';
         final isOnPaywallPage = state.matchedLocation == '/paywall';
         final isOnPostOnboardingPlansPage =
             state.matchedLocation == '/plus-locked' ||
@@ -527,28 +510,11 @@ GoRouter router(RouterRef ref) {
           if (isPreview) {
             return '/dashboard';
           }
-          // Redirect from splash to appropriate page
           if (isAuthenticated) {
-            if (hasCompletedPreauth && !isPreauthSynced) {
-              return '/onboarding?stage=prepare';
-            }
-            // Always check onboarding first
-            if (!hasOnboarded) {
-              return '/onboarding?stage=post';
-            }
-            return '/dashboard';
-          } else {
-            if (requiresSingleOwnerReauthentication) {
-              return '/login';
-            }
-            if (hasCompletedPreauth) {
-              return '/onboarding?stage=save_budget';
-            }
-            if (hasInProgressPreauthDraft) {
-              return '/onboarding?stage=pre';
-            }
-            return '/onboarding';
+            return signedInLocation(prefs, auth.uid, spaceLink: spaceLink);
           }
+          if (requiresSingleOwnerReauthentication) return '/login';
+          return guestLocation(prefs, spaceLink: spaceLink);
         }
 
         // Allow auth callback to proceed
@@ -576,58 +542,64 @@ GoRouter router(RouterRef ref) {
           return null;
         }
 
-        // Pre-auth onboarding is only for unauthenticated users.
-        if (!isAuthenticated && isOnPreOnboardingPage) {
-          return null;
-        }
-
-        // Prepare onboarding is only for authenticated users.
-        if (isAuthenticated && isOnPrepareOnboardingPage) {
-          return null;
-        }
-
-        // Post-auth onboarding is only allowed while onboarding is still incomplete.
-        // Once the flow marks onboarding as complete, force the user onward instead of
-        // leaving them on the onboarding route waiting for a widget-level navigation.
-        if (isAuthenticated && isOnPostOnboardingPage) {
-          if (!hasOnboarded) {
-            return null;
+        if (isAuthenticated && !isPreview && !isPublicImportReview) {
+          final account = OnboardingAccountState(prefs, auth.uid);
+          final home = signedInLocation(
+            prefs,
+            auth.uid,
+            spaceLink: spaceLink,
+          );
+          // A waiting Space and the account check come before every other
+          // screen; once they are settled their pages lead on.
+          if (home == spaceLinkLocation || home == accountCheckLocation) {
+            return state.matchedLocation == home ? null : home;
           }
-
-          return '/dashboard';
+          if (isOnAuthPage ||
+              state.matchedLocation == spaceLinkLocation ||
+              state.matchedLocation == accountCheckLocation) {
+            return home;
+          }
+          if (isOnOnboardingPage) {
+            final draft = OnboardingPreauthDraftStore(prefs, uid: auth.uid);
+            return switch (onboardingStage) {
+              // A plan can be finished at any time, also from Home.
+              'pre' => null,
+              'prepare' when draft.isPreauthCompleted() => null,
+              _ when account.isCompleted => dashboardLocation,
+              null => null,
+              'post' when home != onboardingPrepareLocation => null,
+              'prepare' when account.hasEntered => dashboardLocation,
+              _ when account.hasEntered => onboardingPostLocation,
+              _ => home,
+            };
+          }
+          // First-run setup is not finished: nothing but its own plan pages
+          // may be opened yet.
+          if (home != dashboardLocation &&
+              !(home == onboardingPostLocation &&
+                  isOnPostOnboardingPlansPage)) {
+            return home;
+          }
         }
 
-        if (!isAuthenticated && isOnPrepareOnboardingPage) {
-          return '/login';
-        }
-
-        if (!isAuthenticated && isOnPostOnboardingPage && !isDebugPostBypass) {
-          if (hasCompletedPreauth) return '/login';
-          if (hasInProgressPreauthDraft) return '/onboarding?stage=pre';
-          return null;
-        }
-
-        if (!isPublicImportReview &&
-            isAuthenticated &&
-            hasCompletedPreauth &&
-            !isPreauthSynced &&
-            !isOnPrepareOnboardingPage &&
-            !isOnAuthPage &&
-            !isOnSplashPage) {
-          return '/onboarding?stage=prepare';
-        }
-
-        if (!isPublicImportReview &&
+        if (!isAuthenticated &&
             !isPreview &&
-            isAuthenticated &&
-            isPreauthSynced &&
-            !hasOnboarded &&
-            !isOnPrepareOnboardingPage &&
-            !isOnPostOnboardingPage &&
-            !isOnPostOnboardingPlansPage &&
-            !isOnAuthPage &&
-            !isOnSplashPage) {
-          return '/onboarding?stage=post';
+            !isPublicImportReview &&
+            !isOnAuthPage) {
+          final home = guestLocation(prefs, spaceLink: spaceLink);
+          if (home == spaceLinkLocation) {
+            return state.matchedLocation == home ? null : home;
+          }
+          if (isDebugPostBypass) return null;
+          // Guests may go back to the choice and forward again.
+          final isGuestPage =
+              isOnOnboardingPage &&
+              (onboardingStage == null ||
+                  onboardingStage == 'pre' ||
+                  onboardingStage == 'save_budget');
+          return isGuestPage || state.matchedLocation == '/avatar'
+              ? null
+              : home;
         }
 
         // App lock is enforced as a root overlay in App.builder. Do not route
@@ -638,32 +610,6 @@ GoRouter router(RouterRef ref) {
         if (!kIsWeb && isOnPaywallPage && isAuthenticated) {
           if (hasActiveSubscription) return '/dashboard';
           return null;
-        }
-
-        if (!isPublicImportReview &&
-            !isPreview &&
-            !isAuthenticated &&
-            !isOnAuthPage &&
-            !isOnboardingPage) {
-          if (hasCompletedPreauth) {
-            return '/onboarding?stage=save_budget';
-          }
-          if (hasInProgressPreauthDraft) {
-            return '/onboarding?stage=pre';
-          }
-          return '/onboarding';
-        }
-
-        // If authenticated and on auth page, check onboarding then subscription then redirect
-        if (!isPreview && isAuthenticated && isOnAuthPage) {
-          if (hasCompletedPreauth && !isPreauthSynced) {
-            return '/onboarding?stage=prepare';
-          }
-          // Always prioritize onboarding
-          if (!hasOnboarded) {
-            return '/onboarding?stage=post';
-          }
-          return '/dashboard';
         }
 
         // Allow navigation (includes when subscription is loading)
@@ -690,8 +636,10 @@ class RouterNotifier extends ChangeNotifier {
   final Ref _ref;
 
   RouterNotifier(this._ref) {
+    _claimGuestDraft(_ref.read(authProvider));
     // Listen to auth changes which triggers router rebuild
     _ref.listen<AppUser>(authProvider, (previous, next) {
+      _claimGuestDraft(next);
       notifyListeners();
       // Reset initialization when auth changes
       if (previous?.uid != next.uid) {
@@ -721,6 +669,10 @@ class RouterNotifier extends ChangeNotifier {
       subscriptionGateStatusProvider.select((status) => status.isLoading),
       (_, __) => notifyListeners(),
     );
+    _ref.listen<PendingSpaceLink?>(
+      pendingSpaceLinkProvider,
+      (_, __) => notifyListeners(),
+    );
     _ref.listen<PreviewModeState>(
       previewModeProvider,
       (_, __) => notifyListeners(),
@@ -730,4 +682,9 @@ class RouterNotifier extends ChangeNotifier {
       (_, __) => notifyListeners(),
     );
   }
+
+  void _claimGuestDraft(AppUser user) => claimGuestDraftForKnownAccount(
+        _ref.read(sharedPreferencesProvider),
+        user.uid,
+      );
 }

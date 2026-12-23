@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/features/auth/presentation/widgets/auth_back_button.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/auth/presentation/widgets/wallet_login_button.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -176,6 +177,7 @@ class RegistrationFormView extends HookConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (header == null) const AuthBackButton(),
                   if (header != null)
                     header!
                   else
@@ -247,19 +249,19 @@ class RegistrationFormView extends HookConsumerWidget {
                         children: [
                           // OAuth Sign Up
                           GoogleLoginButton(
-                            redirectUrl: '/onboarding?stage=prepare',
+                            redirectUrl: '/splash',
                             disabled: isLoading.value,
                           ),
                           if (defaultTargetPlatform == TargetPlatform.iOS) ...[
                             const SizedBox(height: 12),
                             AppleLoginButton(
-                              redirectUrl: '/onboarding?stage=prepare',
+                              redirectUrl: '/splash',
                               disabled: isLoading.value,
                             ),
                           ],
                           const SizedBox(height: 12),
                           WalletLoginButton(
-                            redirectUrl: '/onboarding?stage=prepare',
+                            redirectUrl: '/splash',
                             disabled: isLoading.value,
                           ),
                           const SizedBox(height: 12),
@@ -672,7 +674,7 @@ class OTPVerificationView extends HookConsumerWidget {
         } catch (_) {}
 
         if (context.mounted) {
-          context.go('/onboarding?stage=prepare');
+          context.go('/splash');
         }
       } catch (e) {
         error.value = formatAuthErrorMessage(e);

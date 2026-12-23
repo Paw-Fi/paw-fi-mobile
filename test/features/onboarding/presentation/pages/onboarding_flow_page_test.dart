@@ -76,12 +76,6 @@ Future<void> _pumpOnboarding(
         ),
         deviceRegistrationServiceProvider
             .overrideWithValue(deviceRegistrationService),
-        onboardingHeardAboutSaveActionProvider.overrideWithValue(({
-          required String source,
-          required String sourceLabel,
-          required String? otherText,
-          required String platform,
-        }) async {}),
       ],
       child: MaterialApp.router(
         routerConfig: router,
@@ -183,42 +177,17 @@ void main() {
     expect(find.byType(PrimaryAdaptiveButton), findsOneWidget);
   });
 
-  testWidgets('Guest onboarding routes into pre-auth onboarding stage',
+  testWidgets('a guest starts with the choice, and a budget leads to its flow',
       (tester) async {
     final prefs = await SharedPreferences.getInstance();
-
-    final deviceService = _MockDeviceRegistrationService();
-    when(() => deviceService.initialize()).thenAnswer(
-      (_) async => DeviceRegistrationResult.registered,
-    );
-    when(() => deviceService.unregisterDevice()).thenAnswer((_) async {});
-
     await _pumpOnboarding(
       tester,
       prefs: prefs,
-      deviceRegistrationService: deviceService,
+      deviceRegistrationService: _MockDeviceRegistrationService(),
       user: AppUser.empty,
     );
 
-    // Intro carousel slides into the plan builder screen.
-    for (var index = 0; index < 5; index += 1) {
-      final nextButton = find.byType(PrimaryAdaptiveButton);
-      expect(nextButton, findsOneWidget);
-      await tester.tap(nextButton);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 800));
-    }
-
-    final getMyPlanButton = find.byType(PrimaryAdaptiveButton);
-    expect(getMyPlanButton, findsOneWidget);
-    await tester.tap(getMyPlanButton);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 800));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Reddit'));
-    await tester.pump();
-    await tester.tap(find.text('Continue'));
+    await tester.tap(find.text('Make a budget'));
     await tester.pumpAndSettle();
 
     expect(find.text('PreAuthOnboarding'), findsOneWidget);
