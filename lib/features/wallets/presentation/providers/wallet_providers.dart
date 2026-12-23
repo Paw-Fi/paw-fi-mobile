@@ -1829,10 +1829,12 @@ class WalletActions {
         if (invalidate) _invalidateAll();
         return;
       }
+      // The outbox replays this change with the same id, so the server sets
+      // the balance once even if this answer is lost.
       final response = await supabase.functions.invoke(
         'update-wallet-balance',
         headers: authHeaders,
-        body: requestBody,
+        body: {...requestBody, 'clientMutationId': queued.clientMutationId},
       );
       _throwIfFailed(response.data, 'Failed to update account balance');
       await queued.database.markMutationSynced(queued.clientMutationId);

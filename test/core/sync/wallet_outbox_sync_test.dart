@@ -226,6 +226,9 @@ void main() {
           }
           committed = {'id': id};
         }
+        if (function == 'update-wallet-balance') {
+          committed = {'id': body['accountId']};
+        }
         if (function == 'save-wallet') {
           storedWallets['created'] ??= (
             body['openingBalanceCents'] as int,
@@ -1091,6 +1094,36 @@ void main() {
       [700, null],
     );
     expect(walletReads, 0);
+  });
+
+  test('a balance change is sent with the same id on every attempt', () async {
+    await start();
+    lostReplies = 2;
+    await container
+        .read(walletActionsProvider)
+        .updateBalance(walletId: 'from', targetBalanceCents: 5000);
+    final mutationId = (await db.getOutboxMutations()).single.clientMutationId;
+    // Queued by a build that did not send the id.
+    await db.enqueueMutation(
+      clientMutationId: 'mobile:wallet_update-wallet-balance_to_1',
+      entityType: 'wallet',
+      entityId: 'to',
+      operation: 'invoke_function',
+      payload: {
+        'functionName': 'update-wallet-balance',
+        'userId': 'owner',
+        'requestBody': {'accountId': 'to', 'targetBalanceCents': 700},
+      },
+    );
+    await drain();
+    await drain();
+
+    List<Object?> idsFor(String wallet) => [
+      for (final (_, body) in requests)
+        if (body['accountId'] == wallet) body['clientMutationId'],
+    ];
+    expect(idsFor('from'), [mutationId, mutationId, mutationId]);
+    expect(idsFor('to'), ['mobile:wallet_update-wallet-balance_to_1']);
   });
 
   test('a balance change that cannot reach the server is undone after the '

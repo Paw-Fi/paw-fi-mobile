@@ -1207,7 +1207,7 @@ Future<void> _dispatchMobileMutation(
       }
       final responseBody = await _invokeMutationFunction(
         functionName,
-        _withWalletCreateMutationId(
+        _withWalletMutationId(
           functionName,
           _withTransferClientRecordId(functionName, requestBody, mutation),
           mutation,
@@ -1568,15 +1568,17 @@ Map<String, dynamic>? _withTransferClientRecordId(
 
 // save-wallet stores one wallet per clientMutationId, so a create replayed
 // after a lost answer gets the wallet it already made. The id is this row's,
-// the one the direct send used; creates queued by older builds without it
-// get it here too.
-Map<String, dynamic>? _withWalletCreateMutationId(
+// the one the direct send used; writes queued by older builds without it
+// get it here too. update-wallet-balance likewise sets a balance once per id,
+// so a late replay cannot overwrite a newer change.
+Map<String, dynamic>? _withWalletMutationId(
   String? functionName,
   Map<String, dynamic>? requestBody,
   LocalMutationOutboxData mutation,
 ) {
   final key = requestBody?['clientMutationId'];
-  if (functionName != 'save-wallet' ||
+  if ((functionName != 'save-wallet' &&
+          functionName != 'update-wallet-balance') ||
       requestBody == null ||
       (key is String && key.trim().isNotEmpty)) {
     return requestBody;
