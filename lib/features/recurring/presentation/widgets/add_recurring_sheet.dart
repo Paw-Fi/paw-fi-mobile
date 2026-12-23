@@ -352,6 +352,8 @@ class AddRecurringSheet extends HookConsumerWidget {
     final customSplitType = useState<SplitType?>(null);
     final customSplits = useState<List<MemberSplit>?>(null);
     final hasManuallyChangedPayer = useState(false);
+    // The payer left the Space: whoever confirms a payment paid it.
+    final hasSeriesNoPayer = useState(false);
     final loadedSplitGroupId = useState<String?>(
       existingTransaction?.splitGroupId,
     );
@@ -794,9 +796,11 @@ class AddRecurringSheet extends HookConsumerWidget {
               memberSplits,
             );
 
-            if (selectedPayerUserId.value == null &&
-                splitGroup.payerUserId.isNotEmpty) {
-              selectedPayerUserId.value = splitGroup.payerUserId;
+            hasSeriesNoPayer.value = splitGroup.payerUserId.isEmpty;
+            if (selectedPayerUserId.value == null) {
+              selectedPayerUserId.value = hasSeriesNoPayer.value
+                  ? currentUserId
+                  : splitGroup.payerUserId;
             }
           } catch (error) {}
         });
@@ -1288,6 +1292,11 @@ class AddRecurringSheet extends HookConsumerWidget {
             currentSplitSignature != null &&
             currentSplitSignature != initialSignature;
         final payerChangedByUser = hasManuallyChangedPayer.value;
+        // Without a payer it stays that way until the user chooses one.
+        final keepsNoPayer =
+            hasSeriesNoPayer.value &&
+            sameSharedHousehold &&
+            !payerChangedByUser;
         final shouldCreateSplitGroup =
             shareWithHousehold &&
             hasSplitConfig &&
@@ -1346,7 +1355,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                       (shouldCreateSplitGroup || shouldSendSplitUpdate)
                       ? customSplits.value
                       : null,
-                  payerUserId: shareWithHousehold
+                  payerUserId: shareWithHousehold && !keepsNoPayer
                       ? (selectedPayerUserId.value ?? userId)
                       : null,
                   createSplitGroup: shouldCreateSplitGroup,
@@ -1477,7 +1486,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                       (shouldCreateSplitGroup || shouldSendSplitUpdate)
                       ? customSplits.value
                       : null,
-                  payerUserId: shareWithHousehold
+                  payerUserId: shareWithHousehold && !keepsNoPayer
                       ? (selectedPayerUserId.value ?? userId)
                       : null,
                   createSplitGroup: shouldCreateSplitGroup,

@@ -177,6 +177,7 @@ void main() {
       ),
       optimisticExpenseId: 'optimistic-occurrence',
       occurrenceAmountCents: 80000,
+      confirmingUserId: 'member',
     );
 
     expect(plan, isNotNull);
@@ -195,6 +196,51 @@ void main() {
       plan.optimisticSplit.splitLines!.map((line) => line.amountCents),
       [48000, 32000],
     );
+  });
+
+  test('whoever confirms pays a series whose payer left the Space', () {
+    // As the server returns it: the payer is null, the lines name who stays.
+    final plan = buildRecurringOccurrenceSplitPlan(
+      templateGroup: ExpenseSplitGroup.fromJson({
+        'id': 'template-split',
+        'household_id': 'household-id',
+        'expense_id': 'recurring-id',
+        'payer_user_id': null,
+        'split_type': 'amount',
+        'currency': 'EUR',
+        'total_amount_cents': 1000,
+        'description': null,
+        'is_recurring_template': true,
+        'created_at': '2026-12-01T00:00:00Z',
+        'updated_at': '2026-12-20T00:00:00Z',
+        'expense_split_lines': [
+          for (final (user, cents) in [('ana', 500), ('ben', 250), ('cat', 250)])
+            {
+              'id': 'line-$user',
+              'split_group_id': 'template-split',
+              'user_id': user,
+              'amount_cents': cents,
+              'percentage': null,
+              'shares': null,
+              'is_settled': false,
+              'settled_at': null,
+              'created_at': '2026-12-01T00:00:00Z',
+              'updated_at': '2026-12-20T00:00:00Z',
+            },
+        ],
+      }),
+      optimisticExpenseId: 'optimistic-occurrence',
+      occurrenceAmountCents: 1000,
+      confirmingUserId: 'ben',
+    );
+
+    expect(plan!.payerUserId, 'ben');
+    expect(plan.optimisticSplit.payerUserId, 'ben');
+    expect(plan.requestPayload['memberSplits'], [
+      {'userId': 'ana', 'amount': 5.0},
+      {'userId': 'ben', 'amount': 2.5},
+      {'userId': 'cat', 'amount': 2.5},
+    ]);
   });
 
   test('builds an unconfirm request for a confirmed occurrence', () {

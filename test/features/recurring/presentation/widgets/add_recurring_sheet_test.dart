@@ -1197,9 +1197,11 @@ void main() {
     expect(saveNotifier!.updateCalled, isFalse);
   });
 
-  testWidgets('Edit save triggers update when splits are valid', (
-    tester,
-  ) async {
+  Future<Map<String, dynamic>> saveValidSplitEdit(
+    WidgetTester tester, {
+    required String storedPayer,
+    String householdId = 'h1',
+  }) async {
     final members = <HouseholdMember>[
       _member('user_1', 'Alice'),
       _member('user_2', 'Bob'),
@@ -1208,8 +1210,8 @@ void main() {
     final splitGroup = household_split.ExpenseSplitGroup(
       id: 'sg2',
       expenseId: 'exp_2',
-      householdId: 'h1',
-      payerUserId: 'user_1',
+      householdId: householdId,
+      payerUserId: storedPayer,
       splitType: household_split.SplitType.amount,
       totalAmountCents: 5000,
       currency: 'USD',
@@ -1246,7 +1248,7 @@ void main() {
     );
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('selected_household_id:user_1', 'h1');
+    await prefs.setString('selected_household_id:user_1', householdId);
 
     final householdRepository = _FakeHouseholdRepository(
       members: members,
@@ -1266,24 +1268,27 @@ void main() {
         ..._defaultWalletOverrides(),
         householdRepositoryProvider.overrideWithValue(householdRepository),
         userHouseholdsProvider('user_1').overrideWith(
-          (ref) =>
-              UserHouseholdsNotifier(householdRepository, 'user_1', ref)
-                ..state = AsyncValue.data([
-                  Household(
-                    id: 'h1',
-                    name: 'Test Household',
-                    ownerId: 'user_1',
-                    currency: 'USD',
-                    createdAt: DateTime(2026, 1, 1),
-                    updatedAt: DateTime(2026, 1, 1),
-                  ),
-                ]),
+          (ref) => UserHouseholdsNotifier(
+            householdRepository,
+            'user_1',
+            ref,
+            initialHouseholds: [
+              Household(
+                id: householdId,
+                name: 'Test Household',
+                ownerId: 'user_1',
+                currency: 'USD',
+                createdAt: DateTime(2026, 1, 1),
+                updatedAt: DateTime(2026, 1, 1),
+              ),
+            ],
+          ),
         ),
-        householdMembersProvider('h1').overrideWith(
-          (ref) => HouseholdMembersNotifier(householdRepository, 'h1'),
+        householdMembersProvider(householdId).overrideWith(
+          (ref) => HouseholdMembersNotifier(householdRepository, householdId),
         ),
         householdSplitsProvider(
-          const HouseholdSplitsParams(householdId: 'h1'),
+          HouseholdSplitsParams(householdId: householdId),
         ).overrideWith((ref) async* {
           await Future<void>.delayed(const Duration(milliseconds: 150));
           yield [splitGroup];
@@ -1323,7 +1328,7 @@ void main() {
                 type: 'expense',
                 existingTransaction: _recurringExpense(
                   id: 'exp_2',
-                  householdId: 'h1',
+                  householdId: householdId,
                 ),
               ),
             ),
@@ -1337,6 +1342,8 @@ void main() {
     // Ensure provider is constructed.
     container.read(recurringTransactionSaveProvider);
 
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
     await _tapUpdateRecurringButton(tester);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 5));
@@ -1344,9 +1351,30 @@ void main() {
     expect(saveNotifier, isNotNull);
     expect(saveNotifier!.updateCalled, isTrue);
     expect(saveNotifier!.lastUpdateArgs?['createSplitGroup'], isFalse);
-    expect(saveNotifier!.lastUpdateArgs?['reSplitRequested'], isFalse);
     await tester.pump(const Duration(seconds: 5));
+    return saveNotifier!.lastUpdateArgs!;
+  }
+
+  testWidgets('Edit save triggers update when splits are valid', (
+    tester,
+  ) async {
+    final sent = await saveValidSplitEdit(tester, storedPayer: 'user_1');
+    expect(sent['reSplitRequested'], isFalse);
+    expect(sent['payerUserId'], 'user_1');
   });
+
+  testWidgets(
+    'Editing a series whose payer left does not make the editor its payer',
+    (tester) async {
+      final sent = await saveValidSplitEdit(
+        tester,
+        storedPayer: '',
+        householdId: '00000000-0000-0000-0000-000000000001',
+      );
+      expect(sent['customSplits'], hasLength(2), reason: 'the split loaded');
+      expect(sent['payerUserId'], isNull);
+    },
+  );
 
   // The save notifier is created on first use, when the sheet saves.
   Future<_TestRecurringSaveNotifier Function()> pumpPersonalEditor(

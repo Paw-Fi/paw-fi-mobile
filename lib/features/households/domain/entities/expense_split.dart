@@ -40,6 +40,9 @@ class ExpenseSplitGroup {
   final String householdId;
   final String
       expenseId; // FIXED: Changed from transactionId to match database schema
+
+  /// Who paid. Empty only for a recurring series whose payer left the Space:
+  /// whoever confirms a payment paid it.
   final String payerUserId;
   final SplitType splitType;
   final String currency;
@@ -77,7 +80,7 @@ class ExpenseSplitGroup {
       id: json['id'] as String,
       householdId: json['household_id'] as String,
       expenseId: json['expense_id'] as String,
-      payerUserId: json['payer_user_id'] as String,
+      payerUserId: json['payer_user_id'] as String? ?? '',
       splitType: SplitType.fromJson(json['split_type'] as String),
       currency: json['currency'] as String,
       totalAmountCents: json['total_amount_cents'] as int,

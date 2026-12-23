@@ -1882,6 +1882,7 @@ class RecurringOccurrenceConfirmationController {
       templateGroup: templateGroup,
       optimisticExpenseId: command.optimisticId,
       occurrenceAmountCents: command.amountCents,
+      confirmingUserId: command.userId,
       description:
           command.description ?? command.recurringTransaction.description,
     );
@@ -1914,8 +1915,14 @@ RecurringOccurrenceSplitPlan? buildRecurringOccurrenceSplitPlan({
   required split_entities.ExpenseSplitGroup templateGroup,
   required String optimisticExpenseId,
   required int occurrenceAmountCents,
+  required String confirmingUserId,
   String? description,
 }) {
+  final templatePayerUserId = templateGroup.payerUserId.trim();
+  // The payer left the Space: whoever confirms the payment paid it.
+  final payerUserId = templatePayerUserId.isEmpty
+      ? confirmingUserId
+      : templatePayerUserId;
   final sourceLines =
       templateGroup.splitLines
           ?.where((line) => line.userId.trim().isNotEmpty)
@@ -1923,7 +1930,7 @@ RecurringOccurrenceSplitPlan? buildRecurringOccurrenceSplitPlan({
       const <split_entities.ExpenseSplitLine>[];
   if (optimisticExpenseId.isEmpty ||
       occurrenceAmountCents <= 0 ||
-      templateGroup.payerUserId.trim().isEmpty ||
+      payerUserId.isEmpty ||
       sourceLines.isEmpty) {
     return null;
   }
@@ -1969,12 +1976,12 @@ RecurringOccurrenceSplitPlan? buildRecurringOccurrenceSplitPlan({
       'splitType': splitType.name,
       'memberSplits': members,
     },
-    payerUserId: templateGroup.payerUserId,
+    payerUserId: payerUserId,
     optimisticSplit: split_entities.ExpenseSplitGroup(
       id: optimisticGroupId,
       householdId: templateGroup.householdId,
       expenseId: optimisticExpenseId,
-      payerUserId: templateGroup.payerUserId,
+      payerUserId: payerUserId,
       splitType: splitType,
       currency: templateGroup.currency,
       totalAmountCents: occurrenceAmountCents,
