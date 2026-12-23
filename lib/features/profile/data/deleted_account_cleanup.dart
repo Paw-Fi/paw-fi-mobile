@@ -60,10 +60,7 @@ Future<void> clearDeletedAccount(
         .read(userFinancialCacheCleanupProvider)
         .clearForLogout(userId: userId, accountDeleted: true),
   );
-  final signedOut = Future<void>.sync(
-    () => container.read(authProvider.notifier).signOut(),
-  );
-  await step('sign out', () => signedOut);
+  await step('sign out', () => container.read(authProvider.notifier).signOut());
 
   // Signed out, so nothing writes for this account any more.
   await step('database', () async {
@@ -116,6 +113,4 @@ Future<void> clearDeletedAccount(
     );
     await step('capture log', WalletCaptureDebugService.instance.clearReport);
   }
-  // A sign-out finishing later could end the next account's session.
-  await signedOut.catchError((_) {});
 }

@@ -20,6 +20,7 @@ import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_cancellation_provider.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
@@ -35,6 +36,7 @@ import 'package:moneko/features/privacy/presentation/ai_processing_consent_provi
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
@@ -62,6 +64,23 @@ class _Biometrics implements AppLockBiometricService {
   @override
   Future<AppLockBiometricAvailability> getAvailability() async =>
       const AppLockBiometricAvailability.unavailable();
+}
+
+class _Paths extends PathProviderPlatform {
+  _Paths(this.root);
+  final String root;
+  @override
+  Future<String?> getApplicationSupportPath() async => '$root/support';
+  @override
+  Future<String?> getApplicationDocumentsPath() async => '$root/documents';
+}
+
+/// Runs last before a capture's transactions are stored.
+class _BeforeHandoff extends AiInputCancellation {
+  _BeforeHandoff(super.ref, this.run);
+  final Future<void> Function() run;
+  @override
+  Future<void> reconcile() => run();
 }
 
 class _PausedDrainer extends MobileOutboxDrainer {
@@ -1168,6 +1187,140 @@ void main() {
         },
       );
     }
+  }
+
+  for (final erased in [false, true]) {
+    testWidgets(
+      'the receipt copy of a capture stays only with its transactions '
+      '(account erased before they are stored: $erased)',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        await SharedPreferencesAiProcessingConsentRepository(
+          () => preferences,
+        ).setConsent('owner', true);
+        final root = Directory.systemTemp.createTempSync('moneko-ai-receipt-');
+        final previousPaths = PathProviderPlatform.instance;
+        PathProviderPlatform.instance = _Paths(root.path);
+        addTearDown(() => PathProviderPlatform.instance = previousPaths);
+        requestHandler = (_) async => http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+        final database = MonekoDatabase.fromExistingDatabaseForTesting(
+          sqlite.sqlite3.open('${root.path}/capture.sqlite'),
+        );
+        final repository = AiInputCaptureRepository(
+          database,
+          directory: () async =>
+              Directory('${root.path}/support/pending_ai_inputs'),
+        );
+        final copies = Directory('${root.path}/documents/pending_ai_inputs');
+        final capture = (await tester.runAsync(
+          () => repository.capture(
+            userId: 'owner',
+            body: {
+              'userId': 'owner',
+              'image': {
+                'data': base64Encode([1, 2, 3]),
+                'contentType': 'image/jpeg',
+              },
+            },
+            target: {'accountType': 'personal'},
+            preferredTimezone: 'Asia/Tokyo',
+            isOnboarding: true,
+          ),
+        ))!;
+        await repository.checkpoint(capture, {
+          'readyResponse': {
+            'success': true,
+            'data': {
+              'interactiveVersion': 1,
+              'requireCorrection': false,
+              'preferredTimezone': 'Asia/Tokyo',
+              'items': [_item('JPY', 'jpy-wallet')],
+            },
+          },
+          'destinationKeys': [
+            jsonEncode([null, false, 'jpy-wallet', 'JPY']),
+          ],
+          'completedDestinations': <String>[],
+        });
+        var copied = 0;
+        final container = ProviderContainer(
+          overrides: [
+            authProvider.overrideWith(_Auth.new),
+            sharedPreferencesProvider.overrideWithValue(preferences),
+            appUserContactProvider.overrideWithValue(null),
+            localDatabaseProvider.overrideWith((ref) async => database),
+            aiInputCaptureRepositoryProvider.overrideWith(
+              (ref) async => repository,
+            ),
+            aiInputCancellationProvider.overrideWith(
+              (ref) => _BeforeHandoff(ref, () async {
+                if (!copies.existsSync()) return;
+                copied = copies.listSync().length;
+                if (erased) {
+                  await database.clearAllLocalData(eraseParkedForUser: 'owner');
+                }
+              }),
+            ),
+            networkReachabilityProvider.overrideWith(
+              (ref) => Stream.value(true),
+            ),
+            mobileOutboxDrainerProvider.overrideWith((ref) => _PausedDrainer()),
+            appLockControllerProvider.overrideWith(
+              (ref) => AppLockController(
+                userId: 'owner',
+                repository: AppLockRepository(store: _Store()),
+                hasher: AppLockPasscodeHasher(),
+                biometricService: _Biometrics(),
+                isEnabledFlagSet: false,
+                setEnabledFlag: (_) async {},
+              ),
+            ),
+          ],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+          root.deleteSync(recursive: true);
+        });
+        late BuildContext mountedContext;
+        late WidgetRef mountedRef;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Consumer(
+                builder: (context, ref, _) {
+                  mountedContext = context;
+                  mountedRef = ref;
+                  return const Scaffold(body: SizedBox());
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await container.read(networkReachabilityProvider.future);
+        await tester.runAsync(
+          () => resumePendingAiInputs(mountedContext, mountedRef),
+        );
+        await tester.pump(const Duration(seconds: 2));
+
+        expect(copied, 1);
+        final transactions = (await database.getOutboxMutations()).where(
+          (row) => row.entityType == 'transaction',
+        );
+        expect(transactions, hasLength(erased ? 0 : 1));
+        expect(copies.listSync(), hasLength(erased ? 0 : 1));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   }
 
   for (final otherSpace in [false, true]) {

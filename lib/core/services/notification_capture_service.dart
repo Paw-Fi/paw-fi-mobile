@@ -307,6 +307,10 @@ class NotificationCaptureService {
   Future<GoTrueClient> Function() _authReady =
       () async => Supabase.instance.client.auth;
   Future<AuthResponse>? _sessionRefresh;
+
+  /// How long a transition waits for a refresh whose request may never end.
+  @visibleForTesting
+  Duration refreshTimeout = const Duration(seconds: 10);
   GoTrueClient? _sessionRefreshOwner;
 
   /// Native workers can request credentials before any Activity or shell exists.
@@ -412,7 +416,11 @@ class NotificationCaptureService {
           // Even a failed native clear must not reopen admission before the SDK
           // finishes mutating its session. Refresh failure must not prevent logout.
           try {
-            await refresh;
+            await refresh?.timeout(refreshTimeout);
+          } on TimeoutException {
+            // The SDK drops its result once the session changes; a later
+            // session must not join it.
+            if (identical(_sessionRefresh, refresh)) _sessionRefresh = null;
           } catch (_) {}
         }
         return await action();

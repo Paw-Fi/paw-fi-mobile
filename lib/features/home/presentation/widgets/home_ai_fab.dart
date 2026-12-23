@@ -1027,6 +1027,15 @@ Future<void> _persistAiTransactions(
       })
       .toList(growable: false);
 
+  // Without its rows nothing would ever find the copy again to remove it.
+  Future<void> discardReceiptCopy() async {
+    final path = durableReceiptImagePath;
+    if (path == null) return;
+    try {
+      await File(path).delete();
+    } catch (_) {}
+  }
+
   final batchTransactions = preparedMutations
       .map((prepared) => prepared.batchRequestBody)
       .toList(growable: false);
@@ -1092,6 +1101,7 @@ Future<void> _persistAiTransactions(
         accepted: wrote,
         itemCount: localMutations.length,
       );
+      if (!wrote) await discardReceiptCopy();
     } else {
       await database.writeOptimisticTransactionBatch(localMutations);
     }
@@ -1106,7 +1116,10 @@ Future<void> _persistAiTransactions(
       error: error,
       stackTrace: stackTrace,
     );
-    if (capturedInput != null) rethrow;
+    if (capturedInput != null) {
+      if (!queuedLocally) await discardReceiptCopy();
+      rethrow;
+    }
   }
 
   if (capturedInput != null) {

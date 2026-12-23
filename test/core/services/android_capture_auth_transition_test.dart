@@ -307,6 +307,22 @@ void main() {
     expect(events.last.event, AuthChangeEvent.signedOut);
   });
 
+  test('a refresh that never ends does not hold up signing out', () async {
+    service.refreshTimeout = const Duration(milliseconds: 100);
+    addTearDown(() => service.refreshTimeout = const Duration(seconds: 10));
+    final asked = request()
+        .then<Object?>((value) => value, onError: (Object error) => error);
+    await refreshStarted.future;
+
+    await transition(() => auth.signOut()).timeout(const Duration(seconds: 5));
+    refreshResponse.complete(http.Response(jsonEncode(_session('A')), 200));
+    await asked;
+    await pumpEventQueue();
+
+    expect(auth.currentSession, isNull);
+    expect(storage.value, isNull);
+  });
+
   test('failed transition releases queued sign-in without signing out B',
       () async {
     final entered = Completer<void>();

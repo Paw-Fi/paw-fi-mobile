@@ -291,6 +291,20 @@ void main() {
     expect(await database.getOutboxMutations(), isEmpty);
   });
 
+  test('a sign-out that never ends does not keep the user waiting', () async {
+    await clearDeletedAccount(
+      open([
+        authProvider.overrideWith(
+          () => _TestAuth(onSignOut: () => Completer<void>().future),
+        ),
+      ]),
+      _gone,
+      stepTimeout: const Duration(milliseconds: 200),
+    ).timeout(const Duration(seconds: 10));
+
+    expect(preferences.getKeys().where((key) => key.contains(_gone)), isEmpty);
+  });
+
   test('a step that never ends does not stop the rest', () async {
     await clearDeletedAccount(
       open([

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/monitoring/auth_logout_debug_telemetry.dart';
@@ -22,6 +23,13 @@ part 'auth.g.dart';
 class Auth extends _$Auth {
   late final StreamSubscription<AuthState> _authStateSubscription;
   bool _isLoading = false;
+
+  /// HTTP requests have no limit of their own: a connection dropped while
+  /// waiting for the reply never ends, and signing out must.
+  @visibleForTesting
+  Duration deviceTimeout = const Duration(seconds: 15);
+  @visibleForTesting
+  Duration logoutTimeout = const Duration(seconds: 10);
 
   @override
   AppUser build() {
@@ -532,6 +540,13 @@ class Auth extends _$Auth {
       NotificationCaptureService.instance.runAuthTransition(_signOut);
 
   Future<void> _signOut() async {
+    final leaving = supabase.auth.currentUser?.id;
+    // Someone else may sign in while a step below waits; theirs stays.
+    bool replaced() {
+      final current = supabase.auth.currentUser?.id;
+      return current != null && current != leaving;
+    }
+
     _isLoading = true;
     state = const AppUser(
       uid: '',
@@ -544,10 +559,22 @@ class Auth extends _$Auth {
       // Ensure device is unregistered on backend before auth session is cleared.
       // The enclosing transition already blocks capture-triggered refresh.
       try {
-        await ref.read(deviceRegistrationServiceProvider).unregisterDevice();
+        await ref
+            .read(deviceRegistrationServiceProvider)
+            .unregisterDevice()
+            .timeout(deviceTimeout);
       } catch (_) {}
+      if (replaced()) return;
 
-      await supabase.auth.signOut();
+      try {
+        // The session is gone from this device before the request is sent.
+        await supabase.auth
+            .signOut()
+            .timeout(logoutTimeout, onTimeout: () {});
+      } catch (_) {
+        if (!replaced()) rethrow;
+      }
+      if (replaced()) return;
       await SiriShortcutAuthService.instance.clearAuthContext();
       await NotificationCaptureService.instance.clearAuthContext();
     } on AuthException catch (error, stackTrace) {
