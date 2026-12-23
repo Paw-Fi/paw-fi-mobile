@@ -599,6 +599,94 @@ void main() {
     },
   );
 
+  test("a left Space takes the caller's own rows along, keeps a save held for "
+      'review, and comes back complete after joining again', () async {
+    server
+      ..put(1)
+      ..put(2, household: _space)
+      ..put(3, owner: _bob, household: _space);
+    await service().sync(userId: _alice);
+    final held = ExpenseEntry(
+      id: 'optimistic-held',
+      userId: _alice,
+      householdId: _space,
+      amountCents: 900,
+      currency: 'EUR',
+      date: DateTime(2026, 12),
+      createdAt: DateTime.utc(2026, 12),
+      type: 'expense',
+    );
+    await database.writeOptimisticTransaction(
+      entry: held,
+      clientMutationId: 'held',
+      operation: 'create',
+      payload: {'transaction': held.toJson()},
+    );
+    final payload =
+        (await database.getOutboxMutations()).single.payloadJson;
+    await database.markMutationNeedsReviewIfPayloadMatches(
+      clientMutationId: 'held',
+      expectedPayloadJson: payload,
+      error: 'SPACE_ACCESS_REVOKED',
+    );
+    Future<Set<String>> inSpace() async => {
+      for (final row in await database.getTransactionsFeedItems(
+        const LocalTransactionsFeedQuery(
+          userId: _alice,
+          householdId: _space,
+          pageSize: 1000,
+        ),
+      ))
+        row.id,
+    };
+
+    // The server lists a Space's rows to its members only, also the caller's.
+    final spaceRows = {
+      for (final id in [_id(2), _id(3)]) id: server.rows.remove(id)!,
+    };
+    server
+      ..households = {}
+      ..access = 'access-2';
+    await service().sync(userId: _alice);
+    expect(await inSpace(), isEmpty);
+    // Still offered as Save to Personal or Discard.
+    expect(
+      (await database.getReviewedTransactionCreates(_alice)).map(
+        (row) => row.clientMutationId,
+      ),
+      ['held'],
+    );
+
+    // Discarded; then the caller joins the Space again.
+    await database.rollbackOptimisticTransaction(
+      optimisticId: held.id,
+      clientMutationId: 'held',
+      error: 'discarded',
+    );
+    server
+      ..rows.addAll(spaceRows)
+      ..households = {_space}
+      ..access = 'access-3';
+    final result = await service().sync(userId: _alice);
+    expect(result.verified, isTrue);
+    expect(await inSpace(), {_id(2), _id(3)});
+  });
+
+  test('a device that holds own rows of a Space left long ago drops them once '
+      'the server notes their removal', () async {
+    server
+      ..households = {}
+      ..put(1)
+      ..put(2, household: _space);
+    await service().sync(userId: _alice);
+    expect(await held(), {_id(1), _id(2)});
+
+    server.remove(2);
+    final result = await service().sync(userId: _alice);
+    expect(result.changedLocally, isTrue);
+    expect(await held(), {_id(1)});
+  });
+
   test('gaining access reads rows that never changed', () async {
     server.put(1);
     await service().sync(userId: _alice);
