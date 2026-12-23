@@ -38,6 +38,8 @@ import 'package:moneko/features/households/presentation/utils/optimistic_split_g
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show FunctionException, FunctionResponse;
 import 'package:uuid/uuid.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
@@ -2506,14 +2508,20 @@ class RecurringTransactionsNotifier
       }
 
       // Backend call
-      final response = await supabase.functions.invoke(
-        'delete-recurring-template',
-        body: {
-          ...mutationMetadata.toRequestJson(),
-          'userId': userId,
-          'recurringId': transactionId,
-        },
-      );
+      FunctionResponse response;
+      try {
+        response = await supabase.functions.invoke(
+          'delete-recurring-template',
+          body: {
+            ...mutationMetadata.toRequestJson(),
+            'userId': userId,
+            'recurringId': transactionId,
+          },
+        );
+      } on FunctionException catch (error) {
+        if (!isRecurringSeriesAlreadyDeleted(error)) rethrow;
+        response = FunctionResponse(data: {'success': true}, status: 200);
+      }
 
       if (response.data is Map<String, dynamic> &&
           (response.data as Map<String, dynamic>)['success'] == true) {

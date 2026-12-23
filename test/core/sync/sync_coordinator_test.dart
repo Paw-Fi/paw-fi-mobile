@@ -158,7 +158,31 @@ void main() {
     'update_transaction',
     'delete_transaction',
     'batch_update_transaction',
+    'delete_recurring_template',
   ]) {
+    test('$operation stays queued while the device is offline', () async {
+      await database.enqueueMutation(
+        clientMutationId: 'edit',
+        entityType: 'transaction',
+        entityId: 'expense',
+        operation: operation,
+        payload: {'expenseId': 'expense'},
+      );
+      var now = DateTime.now().toUtc();
+      final coordinator = SyncCoordinator(
+        database: database,
+        now: () => now,
+        dispatchMutation: (_) async => throw const SocketException('offline'),
+      );
+      for (var attempt = 0; attempt < 12; attempt++) {
+        await coordinator.drainOutbox();
+        now = now.add(const Duration(minutes: 10));
+      }
+      final edit = (await database.getOutboxMutations()).single;
+      expect(edit.status, localMutationStatusFailed);
+      expect(edit.attemptCount, 12);
+    });
+
     for (final status in [400, 401, 409, 429, 500, 503]) {
       test(
         '$operation HTTP $status applies the appropriate retry limit',

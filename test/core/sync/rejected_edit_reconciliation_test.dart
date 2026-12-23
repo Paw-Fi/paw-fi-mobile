@@ -26,6 +26,7 @@ class _Auth extends Auth {
 }
 
 const _rowId = '00000000-0000-4000-8000-0000000000a1';
+const _seriesId = '00000000-0000-4000-8000-0000000000b1';
 
 /// A queued edit the server refuses restores the row it was made from. While
 /// it was pending, the delta skipped that row, so the restored copy is checked
@@ -44,6 +45,8 @@ void main() {
   var deleteAnswersBatchRefusal = false;
   var deleteStatus = 403;
   var deleteCode = 'UNAUTHORIZED';
+  var seriesDeleteStatus = 403;
+  String? seriesDeleteCode;
 
   http.Response reply(http.Request request, int status, Object body) =>
       http.Response(
@@ -73,6 +76,12 @@ void main() {
             'code': editStatus == 404 ? 'NOT_FOUND' : 'VALIDATION_ERROR',
             'error': 'refused',
             if (editReason != null) 'reason': editReason,
+          });
+        }
+        if (path.endsWith('/functions/v1/delete-recurring-template')) {
+          return reply(request, seriesDeleteStatus, {
+            'success': false,
+            if (seriesDeleteCode != null) 'code': seriesDeleteCode,
           });
         }
         if (path.endsWith('/functions/v1/delete-expense')) {
@@ -314,6 +323,86 @@ void main() {
     );
     expect(await local(), isNull);
   }
+
+  /// A series and its stored payment, deleted together on this device.
+  Future<void> deleteSeries() async {
+    final payment = {
+      ...serverRow(amountCents: 3000),
+      'parent_recurring_id': _seriesId,
+      'scheduled_occurrence_date': '2026-10-12',
+    };
+    final series = {
+      ...serverRow(amountCents: 3000),
+      'id': _seriesId,
+      'is_recurring': true,
+      'recurrence_rule': {'frequency': 'monthly', 'anchor_date': '2026-10-12'},
+    };
+    server[_rowId] = payment;
+    server[_seriesId] = series;
+    final entries = [
+      ExpenseEntry.fromJson(series),
+      ExpenseEntry.fromJson(payment),
+    ];
+    await db.upsertTransactions(entries);
+    await db.writeOptimisticTransactionDelete(
+      entries: entries,
+      clientMutationId: 'delete-series',
+      operation: 'delete_recurring_template',
+      payload: {'userId': 'owner', 'recurringId': _seriesId},
+    );
+    expect(await local(), isNull);
+  }
+
+  test('a refused series delete puts back the series and its payments', () async {
+    await start();
+    seriesDeleteStatus = 403;
+    seriesDeleteCode = spaceRoleRequiredCode;
+    await deleteSeries();
+
+    await coordinator.drainOutbox();
+
+    expect(
+      (await db.getOutboxMutations()).single.status,
+      localMutationStatusCancelled,
+    );
+    expect((await local())!.parentRecurringId, _seriesId);
+    final series = await db.getTransactionByIdOrClientRecordId(_seriesId);
+    expect(series!.isRecurring, isTrue);
+    expect(
+      container.read(appMutationErrorProvider)?.code,
+      recurringSpaceRoleRequiredCode,
+    );
+  });
+
+  test('a series that is already deleted completes the queued delete', () async {
+    await start();
+    seriesDeleteStatus = 404;
+    seriesDeleteCode = 'NOT_FOUND';
+    await deleteSeries();
+
+    await coordinator.drainOutbox();
+
+    expect(
+      (await db.getOutboxMutations()).single.status,
+      localMutationStatusSynced,
+    );
+    expect(await local(), isNull);
+    expect(container.read(appMutationErrorProvider), isNull);
+  });
+
+  test('a 404 without the code does not complete a series delete', () async {
+    await start();
+    seriesDeleteStatus = 404;
+    seriesDeleteCode = null;
+    await deleteSeries();
+
+    await coordinator.drainOutbox();
+
+    expect(
+      (await db.getOutboxMutations()).single.status,
+      localMutationStatusFailed,
+    );
+  });
 
   test('a queued delete the server refuses is cancelled and the row restored '
       'on the first attempt', () async {

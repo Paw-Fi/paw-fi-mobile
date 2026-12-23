@@ -724,6 +724,44 @@ void main() {
     },
   );
 
+  for (final code in ['NOT_FOUND', null]) {
+    test('deleting a series answered 404 with code $code', () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      requestHandler = (request) async =>
+          request.url.path.endsWith('/delete-recurring-template')
+          ? http.Response(
+              jsonEncode({'success': false, if (code != null) 'code': code}),
+              404,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            )
+          : _terminalResponse(request);
+      final container = _container(database);
+      addTearDown(container.dispose);
+      final recurring = _recurring(householdId: 'household_1');
+      final notifier = container.read(
+        recurringTransactionsProvider('household_1').notifier,
+      );
+      notifier.addRecurring(recurring);
+
+      final result = await notifier.deleteRecurring(
+        'user_1',
+        recurring.id,
+        transaction: recurring,
+      );
+
+      // Only NOT_FOUND says that the series is already deleted.
+      expect(result.success, code != null);
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        code != null
+            ? localMutationStatusSynced
+            : localMutationStatusCancelled,
+      );
+    });
+  }
+
   test('a series with history refused with 403 is reported by its code, not as '
       'a permission failure', () async {
     final database = MonekoDatabase.inMemory();

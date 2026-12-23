@@ -1451,11 +1451,15 @@ Future<void> _dispatchMobileMutation(
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
       return;
     case 'delete_recurring_template':
-      await _invokeMutationFunction('delete-recurring-template', {
-        ..._metadataFromPayload(payload),
-        'userId': payload['userId'],
-        'recurringId': payload['recurringId'] ?? mutation.entityId,
-      });
+      try {
+        await _invokeMutationFunction('delete-recurring-template', {
+          ..._metadataFromPayload(payload),
+          'userId': payload['userId'],
+          'recurringId': payload['recurringId'] ?? mutation.entityId,
+        });
+      } on FunctionException catch (error) {
+        if (!isRecurringSeriesAlreadyDeleted(error)) rethrow;
+      }
       await database.markOptimisticTransactionDeleteSynced(
         clientMutationId: mutation.clientMutationId,
       );
@@ -1833,6 +1837,7 @@ Future<void> _reconcileRestoredTransactions(
   if (mutation.entityType != 'transaction' ||
       (mutation.operation != 'update_transaction' &&
           mutation.operation != 'batch_update_transaction' &&
+          mutation.operation != 'delete_recurring_template' &&
           mutation.operation != 'delete_transaction')) {
     return;
   }

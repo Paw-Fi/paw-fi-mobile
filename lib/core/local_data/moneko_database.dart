@@ -59,6 +59,7 @@ bool _isTransactionUpdateOperation(String operation) =>
 /// it like a refused edit (`reconcileRefusedTransactionEdits`).
 bool _isTransactionDeleteOperation(String operation) =>
     operation == 'unconfirm_recurring_occurrence' ||
+    operation == 'delete_recurring_template' ||
     operation == 'delete_transaction';
 
 // 16: transactions sync by server revision. The upgrade drops every copy held
@@ -3414,7 +3415,7 @@ class MonekoDatabase {
         for (final original in originals) {
           // Only a server row can be restored as the server's copy; a local
           // id was never stored there.
-          if (mutation.operation == 'delete_transaction' &&
+          if (mutation.operation != 'unconfirm_recurring_occurrence' &&
               syncRecordIdChecksum(original.id) == null) {
             continue;
           }

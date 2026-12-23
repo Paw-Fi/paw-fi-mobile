@@ -100,7 +100,7 @@ const _serverAnswerErrorTypes = [
   'PostgrestException(',
 ];
 
-/// Manual edits, deletes and batch edits replay the same request under the
+/// Manual edits, deletes (of a series too) and batch edits replay the same request under the
 /// same mutation ID, so they never roll back for an infrastructure failure.
 bool isDurableManualTransactionWrite(LocalMutationOutboxData mutation) =>
     mutation.entityType == 'transaction' &&
@@ -108,6 +108,7 @@ bool isDurableManualTransactionWrite(LocalMutationOutboxData mutation) =>
       'update_transaction',
       'delete_transaction',
       'batch_update_transaction',
+      'delete_recurring_template',
     }.contains(mutation.operation);
 
 /// Wallet and transfer writes (creates, edits, archive, restore, deletes):
@@ -142,6 +143,15 @@ bool isClientRejection(Object error) =>
         error.status >= 400 &&
         error.status < 500 &&
         !const {401, 408, 425, 429}.contains(error.status));
+
+/// `delete-recurring-template` answered that the series is already deleted: on
+/// another device, or by an attempt whose reply was lost. The delete is done.
+bool isRecurringSeriesAlreadyDeleted(FunctionException error) {
+  final details = error.details;
+  return error.status == 404 &&
+      details is Map &&
+      details['code'] == 'NOT_FOUND';
+}
 
 /// A save sent from its screen that was refused because the user left its
 /// Space. The outbox still has it and settles it: it holds the draft for
