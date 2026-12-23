@@ -322,7 +322,7 @@ class _JoinSpace extends HookConsumerWidget {
     }
 
     return OnboardingPageFrame(
-      image: 'lib/assets/images/household/shared_space_illustration.png',
+      image: 'lib/assets/mascots/moneko-invite.png',
       title: l10n.onboardingJoinTitle,
       body: l10n.onboardingJoinSubtitle,
       onBack: onBack,

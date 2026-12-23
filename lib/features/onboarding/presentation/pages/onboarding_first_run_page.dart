@@ -202,7 +202,7 @@ class _ExpenseAction extends HookConsumerWidget {
     final isWorking = status.phase == AiLogPhase.working;
     final canStart = !isBusy.value && !isWaiting && !isWorking;
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-analyzing.png',
+      image: 'lib/assets/mascots/moneko-receipt.png',
       title: l10n.onboardingFirstExpenseTitle,
       body: l10n.onboardingFirstExpenseBody,
       onBack: onBack,
@@ -308,7 +308,7 @@ class _LoggedExpense extends HookConsumerWidget {
     );
     if (isWaiting || isRefused) {
       return OnboardingPageFrame(
-        image: 'lib/assets/mascots/moneko-analyzing.png',
+        image: 'lib/assets/mascots/moneko-receipt.png',
         title: isTakingLong.value
             ? l10n.onboardingWaitingToSyncTitle
             : l10n.saving,
@@ -553,7 +553,7 @@ class _SpaceAction extends HookConsumerWidget {
       ),
     );
 
-    const image = 'lib/assets/images/household/shared_space_illustration.png';
+    const image = 'lib/assets/mascots/moneko-splitting.png';
     final ready = opened.value;
     if (ready != null) {
       return OnboardingPageFrame(

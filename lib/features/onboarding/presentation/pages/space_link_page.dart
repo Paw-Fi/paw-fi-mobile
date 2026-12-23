@@ -25,7 +25,7 @@ import 'package:moneko/features/onboarding/presentation/widgets/onboarding_page_
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
-const _spaceImage = 'lib/assets/images/household/shared_space_illustration.png';
+const _inviteImage = 'lib/assets/mascots/moneko-invite.png';
 const _problemImage = 'lib/assets/mascots/moneko-confused.png';
 
 /// Continues a Space link: through sign-in for a guest, then straight into the
@@ -47,7 +47,7 @@ class SpaceLinkPage extends HookConsumerWidget {
 
     if (current == null || (uid.isNotEmpty && isLocked)) {
       return OnboardingPageFrame(
-        image: _spaceImage,
+        image: _inviteImage,
         title: context.l10n.spaceLinkOpening,
       );
     }
@@ -79,7 +79,7 @@ class SpaceLinkPage extends HookConsumerWidget {
 
     if (current.kind == PendingSpaceLinkKind.invite) {
       return OnboardingPageFrame(
-        image: _spaceImage,
+        image: _inviteImage,
         title: context.l10n.spaceLinkGuestInviteTitle,
         children: [
           HouseholdInvitationSheet(
@@ -159,7 +159,7 @@ class _GuestSignIn extends StatelessWidget {
     void signIn() => context.go('/login');
     void register() => context.go('/register');
     return OnboardingPageFrame(
-      image: _spaceImage,
+      image: _inviteImage,
       title: title,
       body: body,
       actions: [
@@ -353,7 +353,7 @@ class _MemberSpace extends HookConsumerWidget {
         phase.value == _MemberSpacePhase.noSpace ||
         phase.value == _MemberSpacePhase.failed;
     return OnboardingPageFrame(
-      image: isProblem ? _problemImage : _spaceImage,
+      image: isProblem ? _problemImage : _inviteImage,
       title: switch (phase.value) {
         _MemberSpacePhase.opening => l10n.spaceLinkOpening,
         _MemberSpacePhase.choosing => l10n.spaceLinkPickTitle,
