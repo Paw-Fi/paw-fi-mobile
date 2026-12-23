@@ -6,6 +6,8 @@ import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart'
+    show dashboardTransactionReconciliationKeys;
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/theme/app_theme.dart';
@@ -31,23 +33,6 @@ String _normalizedRecentText(ExpenseEntry entry) {
       .replaceAll(RegExp(r'\s+'), ' ')
       .replaceAll(RegExp(r'[^a-z0-9 ]'), '')
       .trim();
-}
-
-String? _recentTransactionReconciliationFingerprint(ExpenseEntry entry) {
-  final normalizedText = _normalizedRecentText(entry);
-  if (normalizedText.isEmpty) return null;
-  final dateKey =
-      '${entry.date.year.toString().padLeft(4, '0')}-'
-      '${entry.date.month.toString().padLeft(2, '0')}-'
-      '${entry.date.day.toString().padLeft(2, '0')}';
-  return [
-    dateKey,
-    (entry.currency ?? '').trim().toUpperCase(),
-    (entry.type ?? 'expense').trim().toLowerCase(),
-    entry.householdId?.trim() ?? '',
-    entry.userId?.trim() ?? '',
-    normalizedText,
-  ].join('|');
 }
 
 String _recentTransactionContentSignature(ExpenseEntry entry) {
@@ -82,11 +67,11 @@ bool _canReconcileRecentTransaction({
       _isOptimisticTransactionId(next.id);
   if (!isOptimisticPair) return false;
 
-  final previousFingerprint = _recentTransactionReconciliationFingerprint(
-    previous,
-  );
-  final nextFingerprint = _recentTransactionReconciliationFingerprint(next);
-  return previousFingerprint != null && previousFingerprint == nextFingerprint;
+  // Equal content proves nothing: two identical entries are two entries.
+  final previousKeys = dashboardTransactionReconciliationKeys(previous);
+  return dashboardTransactionReconciliationKeys(
+    next,
+  ).any(previousKeys.contains);
 }
 
 bool _shouldPreferRecentDuplicate({
@@ -103,32 +88,32 @@ List<ExpenseEntry> _dedupeRecentOptimisticReplacements(
   List<ExpenseEntry> sortedEntries,
 ) {
   final deduped = <ExpenseEntry>[];
-  final indexByFingerprint = <String, int>{};
+  final indexByKey = <String, int>{};
 
   for (final entry in sortedEntries) {
-    final fingerprint = _recentTransactionReconciliationFingerprint(entry);
-    if (fingerprint == null) {
-      deduped.add(entry);
-      continue;
-    }
-
-    final existingIndex = indexByFingerprint[fingerprint];
+    final keys = dashboardTransactionReconciliationKeys(entry);
+    final existingIndex = keys
+        .map((key) => indexByKey[key])
+        .whereType<int>()
+        .where(
+          (index) => _canReconcileRecentTransaction(
+            previous: deduped[index],
+            next: entry,
+          ),
+        )
+        .firstOrNull;
     if (existingIndex == null) {
-      indexByFingerprint[fingerprint] = deduped.length;
+      for (final key in keys) {
+        indexByKey[key] = deduped.length;
+      }
       deduped.add(entry);
       continue;
     }
 
-    final existing = deduped[existingIndex];
-    final isOptimisticPair =
-        _isOptimisticTransactionId(existing.id) !=
-        _isOptimisticTransactionId(entry.id);
-    if (!isOptimisticPair) {
-      deduped.add(entry);
-      continue;
-    }
-
-    if (_shouldPreferRecentDuplicate(candidate: entry, current: existing)) {
+    if (_shouldPreferRecentDuplicate(
+      candidate: entry,
+      current: deduped[existingIndex],
+    )) {
       deduped[existingIndex] = entry;
     }
   }

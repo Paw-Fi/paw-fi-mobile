@@ -98,6 +98,54 @@ void main() {
   });
 
   testWidgets(
+    'an unsynced entry shows beside a like one and once with its saved copy',
+    (tester) async {
+      final date = DateTime(2026, 12, 1);
+      ExpenseEntry coffee(String id, {String? saveKey}) => ExpenseEntry(
+        id: id,
+        date: date,
+        amountCents: 350,
+        currency: 'USD',
+        category: 'food',
+        rawText: 'Coffee',
+        idempotencyKey: saveKey,
+        createdAt: date,
+      );
+      for (final (saveKey, rows) in [
+        ('mobile:optimistic_1', 2),
+        ('mobile:optimistic_2', 1),
+      ]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [currentUserIdProvider.overrideWithValue('me')],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: buildRecentTransactionsCard(
+                    context,
+                    Theme.of(context).colorScheme,
+                    [
+                      coffee('optimistic_2'),
+                      coffee('server', saveKey: saveKey),
+                    ],
+                    null,
+                    onViewAll: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Coffee'), findsNWidgets(rows));
+      }
+    },
+  );
+
+  testWidgets(
     'recent transactions rows keep original source-currency amounts',
     (tester) async {
       final transactionDate = DateTime(2026, 5, 22);

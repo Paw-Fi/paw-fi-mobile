@@ -582,7 +582,7 @@ List<ExpenseEntry> mergeDashboardTransactionsWithLocalOverlay({
   final reconciliationKeyIndexes = <String, int>{};
 
   void indexReconciliationKeys(ExpenseEntry entry, int index) {
-    for (final key in _dashboardTransactionReconciliationKeys(entry)) {
+    for (final key in dashboardTransactionReconciliationKeys(entry)) {
       reconciliationKeyIndexes[key] = index;
     }
   }
@@ -604,7 +604,7 @@ List<ExpenseEntry> mergeDashboardTransactionsWithLocalOverlay({
     }
     if (!seen.add(entry.id)) return;
 
-    for (final key in _dashboardTransactionReconciliationKeys(entry)) {
+    for (final key in dashboardTransactionReconciliationKeys(entry)) {
       final existingIndex = reconciliationKeyIndexes[key];
       if (existingIndex == null) continue;
 
@@ -699,7 +699,8 @@ bool _isDashboardLocalOverlayCandidate(ExpenseEntry entry) {
       idempotencyKey.startsWith('mobile:optimistic_');
 }
 
-List<String> _dashboardTransactionReconciliationKeys(ExpenseEntry entry) {
+/// The ids and save keys that an unsynced entry shares with its saved copy.
+List<String> dashboardTransactionReconciliationKeys(ExpenseEntry entry) {
   final keys = <String>[];
   final id = entry.id.trim();
   final clientRecordId = entry.clientRecordId?.trim();
