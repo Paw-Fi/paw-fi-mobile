@@ -500,17 +500,22 @@ class RecurringOccurrenceConfirmationResult {
   const RecurringOccurrenceConfirmationResult.queued({
     required this.optimisticId,
     required this.idempotencyKey,
+    this.wasAlreadyRecorded = false,
   }) : isQueued = true,
        error = null;
 
   const RecurringOccurrenceConfirmationResult.failure(this.error)
     : optimisticId = null,
       idempotencyKey = null,
+      wasAlreadyRecorded = false,
       isQueued = false;
 
   final String? optimisticId;
   final String? idempotencyKey;
   final bool isQueued;
+
+  /// The occurrence already had its payment; nothing new was saved.
+  final bool wasAlreadyRecorded;
   final String? error;
 }
 
@@ -1598,8 +1603,27 @@ class RecurringOccurrenceConfirmationController {
       return RecurringOccurrenceConfirmationResult.queued(
         optimisticId: materializedOccurrences.first.id,
         idempotencyKey: command.idempotencyKey,
+        wasAlreadyRecorded: true,
       );
     }
+    // An older slot leaves the latest open one due and the next one as it is.
+    final series = command.recurringTransaction;
+    final latestOpen = series.serverLatestActionableOccurrenceDate;
+    final keepsLatestOpen =
+        latestOpen != null &&
+        scheduledDate.isBefore(latestOpen) &&
+        (await database.getTransactionsByScheduledOccurrenceRange(
+          userId: command.userId,
+          householdId: series.householdId,
+          parentRecurringId: series.id,
+          startDate: latestOpen,
+          endDate: latestOpen,
+        )).isEmpty;
+    final upcoming = series.serverNextOccurrenceDate;
+    final nextOccurrence =
+        upcoming != null && scheduledDate.isBefore(upcoming)
+        ? upcoming
+        : series.getNextOccurrence(scheduledDate);
     if (command.allowNextPreconfirmation) {
       final otherFutureOccurrences = await database
           .getTransactionsByScheduledOccurrenceRange(
@@ -1669,9 +1693,8 @@ class RecurringOccurrenceConfirmationController {
         amount: command.updateFutureAmount
             ? command.amountCents / 100
             : command.recurringTransaction.amount,
-        serverNextOccurrenceDate: command.recurringTransaction
-            .getNextOccurrence(scheduledDate),
-        clearServerLatestActionableOccurrenceDate: true,
+        serverNextOccurrenceDate: nextOccurrence,
+        clearServerLatestActionableOccurrenceDate: !keepsLatestOpen,
       );
       await database.writeOptimisticTransaction(
         entry: optimisticEntry,

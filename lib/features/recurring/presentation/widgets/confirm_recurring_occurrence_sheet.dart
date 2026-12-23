@@ -16,6 +16,7 @@ import 'package:moneko/features/recurring/presentation/providers/recurring_provi
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
+import 'package:moneko/features/recurring/presentation/utils/open_recurring_cycles.dart';
 import 'package:moneko/features/recurring/presentation/utils/recurring_occurrence_schedule.dart';
 import 'package:moneko/features/recurring/presentation/widgets/bulk_confirm_past_occurrences_sheet.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
@@ -733,60 +734,21 @@ class _ConfirmRecurringOccurrenceFormState
       });
       return;
     }
-    List<DateTime> remainingPastOccurrences = const [];
+    var remainingPastOccurrences = const <DateTime>[];
     if (!_isEditing && widget.recurringTransaction.supportsBatchConfirmation) {
-      final preferredTimezone = ref.read(appPreferredTimezoneProvider);
-      final userNow = effectiveNow(preferredTimezone: preferredTimezone);
-      final userToday = DateTime(userNow.year, userNow.month, userNow.day);
-
-      final generated = getOccurrencesList(
-        widget.recurringTransaction,
-        userNow,
+      remainingPastOccurrences = await readOtherOpenRecurringCycles(
+        ref,
+        userId: userId,
+        transaction: widget.recurringTransaction,
+        confirmedDate: widget.scheduledOccurrenceDate,
+        userNow: userNow,
       );
-      final confirmedDateStr = formatDateOnlyYmd(
-        widget.scheduledOccurrenceDate,
-      );
-
-      final candidatePastOccurrences = generated.where((occ) {
-        final occDate = DateTime(occ.year, occ.month, occ.day);
-        return !occDate.isAfter(userToday) &&
-            formatDateOnlyYmd(occ) != confirmedDateStr;
-      }).toList();
-
-      if (candidatePastOccurrences.isNotEmpty) {
-        final timeline =
-            ref
-                .read(
-                  recurringOccurrenceTimelineProvider(
-                    RecurringOccurrenceTimelineQuery(
-                      userId: userId,
-                      householdId: widget.recurringTransaction.householdId,
-                      recurringId: widget.recurringTransaction.id,
-                      startDate: candidatePastOccurrences.first,
-                      endDate: candidatePastOccurrences.last,
-                    ),
-                  ),
-                )
-                .valueOrNull ??
-            const <RecurringOccurrenceTimelineItem>[];
-
-        final confirmedDates = <String>{
-          for (final item in timeline)
-            if (item.isConfirmed)
-              formatDateOnlyYmd(item.scheduledOccurrenceDate),
-        };
-
-        remainingPastOccurrences = candidatePastOccurrences
-            .where((occ) => !confirmedDates.contains(formatDateOnlyYmd(occ)))
-            .toList();
-      }
+      if (!mounted) return;
     }
 
     Navigator.of(context).pop();
 
-    if (!_isEditing &&
-        widget.recurringTransaction.supportsBatchConfirmation &&
-        remainingPastOccurrences.isNotEmpty) {
+    if (remainingPastOccurrences.isNotEmpty) {
       showBulkConfirmPastOccurrencesSheet(
         context: context,
         recurringTransaction: widget.recurringTransaction,

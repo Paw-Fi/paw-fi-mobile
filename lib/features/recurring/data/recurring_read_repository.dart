@@ -287,6 +287,30 @@ class RecurringReadRepository {
     return RecurringOccurrencePage.fromJson(data);
   }
 
+  /// Every occurrence of a series from the server, newest first.
+  Future<List<RecurringOccurrenceSummary>> fetchAllOccurrences({
+    required String userId,
+    required String recurringId,
+  }) async {
+    final items = <RecurringOccurrenceSummary>[];
+    DateTime? before;
+    while (true) {
+      final page = await fetchOccurrencePage(
+        userId: userId,
+        recurringId: recurringId,
+        beforeScheduledDate: before,
+        limit: 100,
+      );
+      items.addAll(page.items);
+      if (!page.hasMore) return items;
+      final next = page.nextCursor;
+      if (next == null || (before != null && !next.isBefore(before))) {
+        throw const RecurringReadException('Invalid recurring occurrence page');
+      }
+      before = next;
+    }
+  }
+
   Future<RecurringOccurrenceDetail?> readCachedOccurrenceDetail({
     required String userId,
     required String occurrenceId,

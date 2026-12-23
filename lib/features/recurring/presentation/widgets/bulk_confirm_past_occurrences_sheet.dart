@@ -128,6 +128,7 @@ class _BulkConfirmPastOccurrencesFormState
     });
 
     int successCount = 0;
+    var hasRecordedPayment = false;
     final amountCents = (widget.recurringTransaction.amount * 100).round();
     final controller = ref.read(recurringOccurrenceConfirmationProvider);
 
@@ -145,14 +146,16 @@ class _BulkConfirmPastOccurrencesFormState
       );
 
       final result = await controller.confirm(command);
-      if (result.isQueued) {
+      if (result.wasAlreadyRecorded) {
+        hasRecordedPayment = true;
+      } else if (result.isQueued) {
         successCount++;
       }
     }
 
     if (!mounted) return;
 
-    if (successCount == 0) {
+    if (successCount == 0 && !hasRecordedPayment) {
       setState(() {
         _isSubmitting = false;
         _error = context.l10n.unableToConfirmRemainingPayments;
@@ -163,7 +166,9 @@ class _BulkConfirmPastOccurrencesFormState
     Navigator.of(context).pop(true);
     AppToast.success(
       context,
-      context.l10n.successfullyConfirmedPastPayments(successCount),
+      successCount == 0
+          ? context.l10n.recurringOccurrenceConfirmationSaved
+          : context.l10n.successfullyConfirmedPastPayments(successCount),
     );
   }
 

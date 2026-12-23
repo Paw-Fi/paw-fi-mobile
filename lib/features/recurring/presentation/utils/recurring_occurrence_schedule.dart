@@ -33,7 +33,7 @@ List<DateTime> getOccurrencesList(
   final dates = <DateTime>[];
   final endLimit = DateTime(userNow.year, userNow.month, userNow.day + 90);
   final excluded = rule.excludedDates.map(formatDateOnlyYmd).toSet();
-  for (var ordinal = 1; ordinal <= 50; ordinal++) {
+  for (var ordinal = 1; ; ordinal++) {
     if (rule.occurrenceCount != null && ordinal > rule.occurrenceCount!) break;
     final date = RecurrenceRule.finalSlotDate(
       rule.anchorDate,

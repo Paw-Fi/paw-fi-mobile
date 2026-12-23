@@ -585,18 +585,24 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                     context,
                                     occurrence,
                                   );
-                                  final isActionableConfirmation =
-                                      !isPendingSync &&
-                                      !isSkipped &&
-                                      DateUtils.isSameDay(
-                                        occurrence,
-                                        latestUnconfirmedOccurrence,
-                                      );
                                   final occurrenceDateOnly = DateTime(
                                     occurrence.year,
                                     occurrence.month,
                                     occurrence.day,
                                   );
+                                  // Every open slot due up to today, and the
+                                  // latest one, which a reminder may open early.
+                                  final isActionableConfirmation =
+                                      !isPendingSync &&
+                                      !isSkipped &&
+                                      (timelineItem?.status == 'pending' &&
+                                              !occurrenceDateOnly.isAfter(
+                                                userToday,
+                                              ) ||
+                                          DateUtils.isSameDay(
+                                            occurrence,
+                                            latestUnconfirmedOccurrence,
+                                          ));
                                   final daysDifference = calendarDaysBetween(
                                     userToday,
                                     occurrenceDateOnly,

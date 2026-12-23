@@ -207,6 +207,82 @@ void main() {
     );
   }
 
+  testWidgets('every open cycle due up to today can be confirmed', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final now = DateTime.now();
+    DateTime day(int offset) => DateTime(now.year, now.month, now.day + offset);
+    final transaction = RecurringTransaction(
+      id: 'recurring-1',
+      userId: 'user-1',
+      date: day(-35),
+      category: 'housing',
+      description: 'Rent',
+      amount: 100,
+      currency: 'USD',
+      ownerType: 'me',
+      privacyScope: 'full',
+      recurrenceRule: RecurrenceRule(frequency: 'weekly', anchorDate: day(-35)),
+      type: 'expense',
+      attachments: const [],
+      createdAt: day(-35),
+      // The payment ahead of time leaves no further one to confirm early.
+      serverNextOccurrenceDate: day(14),
+      serverLatestActionableOccurrenceDate: day(0),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          analyticsProvider.overrideWith(_TestAnalyticsNotifier.new),
+          recurringOccurrenceHistoryProvider.overrideWith(
+            () => _TestHistoryNotifier(
+              RecurringOccurrenceHistoryState(
+                items: [
+                  for (final (offset, status) in [
+                    (7, 'confirmed'),
+                    (0, 'pending'),
+                    (-7, 'pending'),
+                    (-14, 'confirmed'),
+                    (-21, 'skipped'),
+                    (-28, 'completed_no_transaction'),
+                    (-35, 'pending'),
+                  ])
+                    _occurrence(
+                      id: 'slot$offset',
+                      date: day(offset),
+                      status: status,
+                    ),
+                ],
+                hasMore: false,
+                nextCursor: null,
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: RecurringHistoryPage(transaction: transaction),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Confirm'), findsNWidgets(3));
+    expect(find.text('Due today'), findsOneWidget);
+    expect(find.text('Overdue by 7 days'), findsOneWidget);
+    expect(find.text('Overdue by 35 days'), findsOneWidget);
+  });
+
   testWidgets('shows Ended instead of a stale next due date', (tester) async {
     tester.view.physicalSize = const Size(430, 1000);
     tester.view.devicePixelRatio = 1;
