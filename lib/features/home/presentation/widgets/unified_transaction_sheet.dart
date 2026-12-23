@@ -4951,32 +4951,28 @@ class _UnifiedTransactionSheetV2State
           extraBody = {...?extraBody, 'isPortfolio': true};
         }
         if (shouldCreateSplitGroupForExisting) {
-          final splitTypeStr = _customSplitType!.toString().split('.').last;
           extraBody = {
             ...?extraBody,
             'householdId': targetHouseholdId,
             'isPortfolio': targetIsPortfolio,
-            'customSplits': {
-              'splitType': splitTypeStr,
-              'memberSplits': _customSplits!.map((split) {
-                final memberUserId = split.member.userId;
-                final member = <String, dynamic>{'userId': memberUserId};
-                switch (_customSplitType!) {
-                  case SplitType.amount:
-                    member['amount'] = split.amount;
-                    break;
-                  case SplitType.percentage:
-                    member['percentage'] = split.percentage;
-                    break;
-                  case SplitType.shares:
-                    member['shares'] = split.shares;
-                    break;
-                  case SplitType.equal:
-                    break;
-                }
-                return member;
-              }).toList(),
-            },
+            // In the same Space the user opened the editor to create this
+            // split, so equal amounts are a choice. After a move the editor
+            // may be untouched: its equal amounts leave the Space's default
+            // split in place.
+            'customSplits':
+                sameSharedHousehold || _customSplitType != SplitType.amount
+                ? _customSplitsPayload(_customSplitType!, _customSplits!)
+                : {
+                    'splitType': SplitType.amount.name,
+                    'memberSplits': _customSplits!
+                        .map(
+                          (split) => {
+                            'userId': split.member.userId,
+                            'amount': split.amount,
+                          },
+                        )
+                        .toList(),
+                  },
             'payerUserId': _selectedPayerUserId ?? ref.read(authProvider).uid,
           };
         } else if (hasExistingSplitGroup) {

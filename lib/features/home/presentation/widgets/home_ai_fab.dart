@@ -3612,7 +3612,11 @@ Future<void> _processExpense(
                         autoSplitConfig: optimisticAutoSplitContext
                             ?.household
                             .autoSplitConfig,
-                        rawCustomSplits: item['customSplits'],
+                        // As sent: an equal split the user asked for is kept.
+                        rawCustomSplits: normalizeExplicitCustomSplitsPayload(
+                          item['customSplits'],
+                        ),
+                        keepSemanticallyEqualCustomSplits: true,
                         description: transaction.description,
                       )
                     : null;
