@@ -130,6 +130,42 @@ void main() {
     expect(preferences.getSpaceSelection('viewer', 'family'), ['CAD', 'GBP']);
   });
 
+  testWidgets('a currency with entries can be chosen although it is not offered',
+      (tester) async {
+    final counts = Completer<Map<String, int>>();
+    final preferences = await openPicker(
+      tester,
+      currencies: ['EUR'],
+      counts: counts.future,
+    );
+    expect(currencyRow('ISK'), findsNothing);
+
+    // The order of the list is fixed before the counts arrive.
+    counts.complete({'EUR': 3, 'ISK': 2});
+    await tester.pumpAndSettle();
+    expect(withinCurrency('ISK', find.textContaining('\$')), findsNothing);
+    await tester.tap(withinCurrency(
+        'ISK', find.byIcon(Icons.check_box_outline_blank_rounded)));
+    await tester.pumpAndSettle();
+    await tester.tap(withinCurrency('ISK', find.text('Make Primary')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(preferences.getSpaceSelection('viewer', 'family'), ['ISK', 'EUR']);
+  });
+
+  testWidgets('a chosen currency can be removed after its entries are gone',
+      (tester) async {
+    await openPicker(
+      tester,
+      currencies: ['EUR', 'ISK'],
+      counts: Future.value({'EUR': 3}),
+    );
+    await tester.tap(currencyCheckbox('ISK'));
+    await tester.pumpAndSettle();
+    expect(currencyCheckbox('ISK'), findsNothing);
+  });
+
   testWidgets('ties use selection order and late counts keep the draft primary',
       (tester) async {
     final counts = Completer<Map<String, int>>();

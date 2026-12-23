@@ -37,13 +37,17 @@ void main() {
       expect(resolveCurrencySymbol('   '), '\$');
     });
 
-    test('handles invalid currency codes', () {
-      expect(resolveCurrencySymbol('INVALID'), '\$');
-      expect(resolveCurrencySymbol('XXX'), '\$');
-      expect(resolveCurrencySymbol('123'), '\$');
-      expect(resolveCurrencySymbol('XX'), '\$');
-      expect(resolveCurrencySymbol('USDD'), '\$');
-    });
+    test(
+      'names a currency without a symbol by its code, never by a dollar',
+      () {
+        expect(resolveCurrencySymbol('ISK'), 'ISK');
+        expect(resolveCurrencySymbol(' isk '), 'ISK');
+        expect(formatCurrency(1500, 'ISK'), 'ISK1,500');
+        for (final code in ['INVALID', 'XXX', '123', 'XX', 'USDD']) {
+          expect(resolveCurrencySymbol(code), code);
+        }
+      },
+    );
 
     test('normalizes to uppercase', () {
       expect(resolveCurrencySymbol('usd'), '\$');
@@ -200,13 +204,14 @@ void main() {
       // Valid currencies should return correct symbol
       expect(resolveCurrencySymbol('USD'), '\$');
 
-      // Invalid currencies should return default symbol
-      expect(resolveCurrencySymbol('INVALID'), '\$');
-      expect(resolveCurrencySymbol('XXX'), '\$');
-      expect(resolveCurrencySymbol('123'), '\$');
-
-      // Security: SQL injection attempts should be rejected
-      expect(resolveCurrencySymbol("'; DROP TABLE expenses;--"), '\$');
+      // Anything else is shown as it is, never as dollars
+      expect(resolveCurrencySymbol('INVALID'), 'INVALID');
+      expect(resolveCurrencySymbol('XXX'), 'XXX');
+      expect(resolveCurrencySymbol('123'), '123');
+      expect(
+        resolveCurrencySymbol("'; DROP TABLE expenses;--"),
+        "'; DROP TABLE expenses;--",
+      );
     });
   });
 }

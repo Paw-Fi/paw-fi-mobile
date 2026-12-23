@@ -21,8 +21,12 @@ Future<String?> showCurrencyPicker({
   String? excluded,
 }) async {
   final options = getAvailableCurrencyOptions();
-  final codes = options.keys.where((code) => code != excluded).toList()..sort();
-  final current = currentCurrency.toUpperCase();
+  final current = currentCurrency.trim().toUpperCase();
+  // The entry's own currency is always offered, or confirming would change it.
+  final codes = {
+    ...options.keys,
+    if (current.isNotEmpty) current,
+  }.where((code) => code != excluded).toList()..sort();
   final initial = current.isEmpty || codes.contains(current)
       ? current
       : codes.first;
@@ -30,8 +34,9 @@ Future<String?> showCurrencyPicker({
   final selected = await showTransactionSelectionSheet<String>(
     context: context,
     items: [if (initial.isEmpty) '', ...codes],
-    getLabel: (code) =>
-        code.isEmpty ? context.l10n.selectCurrency : '$code  ${options[code]}',
+    getLabel: (code) => code.isEmpty
+        ? context.l10n.selectCurrency
+        : [code, ?options[code]].join('  '),
     initial: initial,
   );
   return selected == '' ? null : selected;

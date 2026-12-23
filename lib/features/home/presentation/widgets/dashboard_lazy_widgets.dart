@@ -51,6 +51,7 @@ import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/widgets/add_recurring_sheet.dart';
+import 'package:moneko/features/utils/currency.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 class LazyDashboardBudgetHeader extends ConsumerWidget {
@@ -104,7 +105,7 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
             amount: 0,
             category: 'other',
             currency: currency.code,
-            currencySymbol: '\$',
+            currencySymbol: resolveCurrencySymbol(currency.code),
             currencyIsFallback: currency.isFallback,
             date: effectiveToday(
               preferredTimezone: ref.read(appPreferredTimezoneProvider),

@@ -3495,7 +3495,9 @@ Future<void> _processExpense(
                   // Normalize income categories to at least 'income' umbrella if model returns a granular one
                   category: resolvedCategory,
                   currency: currency,
-                  currencySymbol: item['currencySymbol'] as String? ?? '\$',
+                  currencySymbol:
+                      item['currencySymbol'] as String? ??
+                      resolveCurrencySymbol(currency),
                   currencyIsFallback:
                       item['currencyIsFallback'] == true ||
                       (isOlderGuess && currency.toUpperCase() == 'USD'),
@@ -4118,7 +4120,7 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
         amount: 0,
         category: 'other',
         currency: currency.code,
-        currencySymbol: '\$',
+        currencySymbol: resolveCurrencySymbol(currency.code),
         currencyIsFallback: currency.isFallback,
         date: effectiveToday(
           preferredTimezone: ref.read(appPreferredTimezoneProvider),

@@ -457,17 +457,24 @@ class _CurrencySelectorScreenState
             ? summaryCurrencyCounts
             : const <String, int>{});
 
-    // Get all supported currencies from backend
     final currencyOptions = getAvailableCurrencyOptions();
-    final allSupportedCurrencies = currencyOptions.keys.toList();
 
     // Create a map of existing summaries for quick lookup
     final summaryMap = {for (var s in summaries) s.currencyCode: s};
+
+    // The server also saves currencies that are not offered for new entries.
+    // One with entries, or already selected, can be chosen here too.
+    final allCurrencies = {
+      ...currencyOptions.keys,
+      ...summaryMap.keys,
+      ...currencyCounts.keys,
+      ...?_selectedCurrencies,
+      ...?filterState.normalizedSelectedCurrencies,
+    }..remove('');
     int transactionCountFor(String code) =>
         currencyCounts[code] ?? summaryMap[code]?.transactionCount ?? 0;
 
-    // Create full list including all supported currencies
-    final allCurrencySummaries = allSupportedCurrencies.map((code) {
+    final allCurrencySummaries = allCurrencies.map((code) {
       return summaryMap[code] ??
           CurrencySummary(
             currencyCode: code,
@@ -609,8 +616,10 @@ class _CurrencySelectorScreenState
       );
     }
 
-    // Map stable codes back to summaries (preserving the stable order)
-    final stableSummaries = (_stableCurrencyCodes ?? []).map((code) {
+    // Map stable codes back to summaries (preserving the stable order). A
+    // currency the order does not know yet comes last.
+    final stableSummaries =
+        {...?_stableCurrencyCodes, ...allCurrencies}.map((code) {
       return allCurrencySummaries.firstWhere(
         (s) => s.currencyCode == code,
         orElse: () => CurrencySummary(

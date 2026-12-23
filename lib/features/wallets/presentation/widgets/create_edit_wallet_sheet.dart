@@ -99,8 +99,9 @@ class _CreateEditWalletSheet extends HookConsumerWidget {
     final selectedColor = useState<String?>(initial?.color);
     final initialCurrency = initial?.currency.trim().toUpperCase();
     final selectedCurrency = useState<String>(
-      isSupportedCurrencyCode(initialCurrency)
-          ? initialCurrency!
+      // A saved wallet keeps its currency, whether or not it is offered here.
+      initialCurrency != null && initialCurrency.isNotEmpty
+          ? initialCurrency
           : isSupportedCurrencyCode(homeCurrency)
               ? homeCurrency.trim().toUpperCase()
               : 'USD',

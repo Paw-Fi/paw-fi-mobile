@@ -2,6 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 
 void main() {
+  test('an answer without a symbol shows the currency of the entry', () {
+    String shown(String currency) => ParsedExpense.fromJson({
+          'amount': 45.5,
+          'category': 'food',
+          'currency': currency,
+          'date': '2026-12-01',
+        }).formattedAmount;
+
+    expect(shown('EUR'), '€45.50');
+    expect(shown('ISK'), 'ISK45.50');
+    expect(shown('USD'), '\$45.50');
+  });
+
   group('merchant auto-resolution blocker', () {
     for (final type in ['expense', 'income']) {
       for (final marker in [true, false, null, 'true', 1]) {

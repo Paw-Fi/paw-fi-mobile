@@ -540,18 +540,14 @@ String? extractCanonicalCurrencyCode(String? text) {
   return null;
 }
 
+/// What an amount in [currencyCode] is written with. A currency without a
+/// symbol here is named by its code, never by the sign of another one. Only a
+/// missing currency is USD, as in the database.
 String resolveCurrencySymbol(String? currencyCode) {
-  final code = canonicalizeCurrencyCode(currencyCode);
-  if (code == null || code.isEmpty) {
-    return _defaultCurrencySymbol;
-  }
-
-  // Validate currency code before use
-  if (!isSupportedCurrencyCode(code)) {
-    return _defaultCurrencySymbol;
-  }
-
-  return currencyOptions[code]!; // Safe to use ! now after validation
+  final text = currencyCode?.trim() ?? '';
+  if (text.isEmpty) return _defaultCurrencySymbol;
+  final code = canonicalizeCurrencyCode(text) ?? text;
+  return currencyOptions[code] ?? code;
 }
 
 /// Currencies nobody pays with decimals in (Unicode CLDR: no fraction digits),

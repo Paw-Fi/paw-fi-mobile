@@ -110,7 +110,8 @@ class ParsedExpense {
       category: normalizeCategory(json['category'] as String),
       categoryIconKey: json['category_icon_key'] as String?,
       currency: json['currency'] as String,
-      currencySymbol: json['currencySymbol'] as String? ?? '\$',
+      currencySymbol: json['currencySymbol'] as String? ??
+          resolveCurrencySymbol(json['currency'] as String),
       currencyIsFallback: json['currencyIsFallback'] == true,
       date: date,
       transactionTime: json['transactionTime'],

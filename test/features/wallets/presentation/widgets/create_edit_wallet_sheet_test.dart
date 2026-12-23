@@ -59,6 +59,50 @@ void main() {
     expect(result?.openingBalanceCents, -10050);
   });
 
+  testWidgets('editing a wallet keeps a currency that is not offered',
+      (tester) async {
+    CreateEditWalletResult? result;
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await showCreateEditWalletSheet(
+                  context,
+                  initial: const WalletEntity(
+                    id: 'w1',
+                    userId: 'u1',
+                    householdId: null,
+                    name: 'Reykjavík',
+                    icon: 'wallet',
+                    color: '#6B7280',
+                    currency: 'ISK',
+                    openingBalanceCents: 0,
+                    goalAmountCents: null,
+                    isDefault: false,
+                    isSystem: false,
+                    isArchived: false,
+                    currentBalanceCents: 0,
+                  ),
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('ISK · ISK'), findsOneWidget);
+    await _tapConfirm(tester);
+    await tester.pumpAndSettle();
+    expect(result?.currency, 'ISK');
+  });
+
   testWidgets('choosing a built-in wallet icon clears custom logoUrl',
       (tester) async {
     const wallet = WalletEntity(
