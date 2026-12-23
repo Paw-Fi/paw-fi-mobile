@@ -32,6 +32,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/services/sse_service.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
+import 'package:moneko/core/ui/widgets/transaction_currency_picker.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/image_compressor.dart';
 import 'package:moneko/core/utils/image_picker_guard.dart';
@@ -48,6 +49,8 @@ import 'package:moneko/core/preview/preview_data.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/services/interactive_ai_analysis.dart';
+import 'package:moneko/features/home/presentation/ai_document_currency_l10n.dart';
+import 'package:moneko/features/home/presentation/services/ai_document_currency.dart';
 import 'package:moneko/features/home/presentation/services/ai_image_preparation.dart';
 import 'package:moneko/features/home/presentation/services/ai_background_execution.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_cancellation_provider.dart';
@@ -55,6 +58,7 @@ import 'package:moneko/features/home/data/repositories/ai_input_capture_reposito
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_correction_sheet.dart';
+import 'package:moneko/features/home/presentation/widgets/ai_document_currency_sheet.dart';
 import 'package:moneko/features/home/presentation/widgets/expense_activity_pill.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_transaction_receipt.dart';
 import 'package:moneko/features/home/presentation/state/ai_hold_quick_action_preference.dart';
@@ -2282,8 +2286,7 @@ Future<void> resumePendingAiInputs(
         ((!retriesOnItsOwn &&
                 (capture.payload['requiresAnalysisRetry'] == true ||
                     capture.payload['analysisError'] != null)) ||
-            capture.payload['question'] != null ||
-            capture.payload['clockIssue'] != null))
+            capture.needsAnswer))
       continue;
     if (!context.mounted ||
         !consentOwner.isCurrentActor ||
@@ -2475,7 +2478,8 @@ Future<void> _processExpense(
   Future<void> acquireExecution({bool resumeProcessing = false}) async {
     if (capture == null || executionOwner == null || !ownsCapture()) return;
     executionOutcome = AiExecutionOutcome.error;
-    final hasQuestion = capture!.payload['question'] != null;
+    final hasQuestion =
+        capture!.payload['question'] != null || capture!.currencyRows != null;
     final hasError =
         capture!.payload['requiresAnalysisRetry'] == true ||
         (capture!.readyResponse == null &&
@@ -2542,6 +2546,17 @@ Future<void> _processExpense(
   Future<_AutoSplitContext?>? selectedSplitContext;
   var analysisRequestBody = <String, dynamic>{};
   Future<bool> queueCurrentAiInputForRetry() async => capture != null;
+
+  // Whether the USD of a document held by an older build may be a guess.
+  AiAssumedCurrency? assumedCurrency(AiInputCapture capture) =>
+      olderDocumentGuess(
+        capture,
+        chosenCurrency:
+            providerContainer
+                .read(homeFilterProvider.notifier)
+                .chosenPersonalCurrency(user.uid) ??
+            providerContainer.read(appPreferredCurrencyProvider),
+      );
 
   // A cached final category has no mapping revision. Always analyze against
   // current user preferences rather than replaying a stale final category.
@@ -2654,6 +2669,9 @@ Future<void> _processExpense(
     capture = await captureRepository!.checkpoint(capture!, {
       'analysisError': message,
       'requiresAnalysisRetry': true,
+      if (hasAttachments &&
+          ErrorHandler.backendErrorCode(error) == 'CURRENCY_UNRESOLVED')
+        'currencyRefused': true,
       'autoRetryAnalysis': retry ? true : null,
       'failedAutomaticAnalyses': failedCount,
     });
@@ -2691,15 +2709,21 @@ Future<void> _processExpense(
     await pauseForInput(AiExecutionOutcome.error);
     if (!isOnboarding && !allowAttentionModal) return false;
     if (inputExit != null) await inputExit;
-    if (!isActive() || !canPresent()) return false;
+    if (!context.mounted || !isActive() || !canPresent()) return false;
+    // Refused in its currency, the file would be refused in it again.
+    final isCurrencyRefused = capture?.payload['currencyRefused'] == true;
     final result = await MonekoAlertDialog.show(
       context: context,
       title: context.l10n.failedToAnalyze,
-      description: ErrorHandler.getUserFriendlyMessage(
-        error,
-        context: BackendErrorContext.analyzeExpense,
-      ),
-      confirmLabel: context.l10n.retry,
+      description: isCurrencyRefused
+          ? context.l10n.aiFileCurrencyMismatch
+          : ErrorHandler.getUserFriendlyMessage(
+              error,
+              context: BackendErrorContext.analyzeExpense,
+            ),
+      confirmLabel: isCurrencyRefused
+          ? context.l10n.selectCurrency
+          : context.l10n.retry,
       cancelLabel: context.l10n.cancel,
     );
     if (!ownsCapture()) return false;
@@ -2709,6 +2733,22 @@ Future<void> _processExpense(
       return false;
     }
     if (result?.confirmed != true || !isActive()) return false;
+    if (isCurrencyRefused) {
+      if (!context.mounted || !canPresent()) return false;
+      final currency = await showCurrencyPicker(
+        context: context,
+        currentCurrency: '',
+        excluded: analysisRequestBody['currency'] as String?,
+      );
+      if (currency == null || !ownsCapture() || !isActive()) return false;
+      setDocumentCurrency(analysisRequestBody, currency);
+      final storedBody = capture!.body;
+      setDocumentCurrency(storedBody, currency);
+      capture = await captureRepository!.checkpoint(capture!, {
+        'body': storedBody,
+        'currencyRefused': null,
+      });
+    }
     if (capture?.readyResponse == null &&
         providerContainer.read(networkReachabilityProvider).valueOrNull ==
             false) {
@@ -2862,6 +2902,14 @@ Future<void> _processExpense(
     }
 
     if (pendingCapture == null) {
+      // A document is never read in the app's fallback currency: without a
+      // chosen one it names none, and its rows that lack one are reviewed.
+      final requestCurrency = hasAttachments
+          ? ref.read(chosenHomeCurrencyProvider) ??
+                (inputTarget.isWalletExplicit
+                    ? inputTarget.accountCurrency
+                    : null)
+          : effectiveCurrency;
       analysisRequestBody = <String, dynamic>{
         'userId': effectiveUserId,
         'date': defaultDateYmd,
@@ -2875,7 +2923,7 @@ Future<void> _processExpense(
             'version': 1,
             'capturedAt': capturedAt.toUtc().toIso8601String(),
             'date': defaultDateYmd,
-            'currency': effectiveCurrency,
+            'currency': requestCurrency,
             'preferredTimezone': preferredTimezone,
           },
       };
@@ -2895,9 +2943,10 @@ Future<void> _processExpense(
       // Always use selected currency as default (same as personal expense)
       // Backend will use this as a fallback if no currency is detected in the text/image.
       // If this is also missing, backend defaults to USD.
-      if (effectiveCurrency != null && effectiveCurrency.isNotEmpty) {
-        body['currency'] = effectiveCurrency;
+      if (requestCurrency != null && requestCurrency.isNotEmpty) {
+        body['currency'] = requestCurrency;
       }
+      if (hasAttachments) setDocumentCurrency(body, requestCurrency);
 
       // Preserve the original source and accompanying instructions together.
       if (text != null) {
@@ -2942,6 +2991,12 @@ Future<void> _processExpense(
       analysisRequestBody = pendingCapture.readyResponse == null
           ? await captureRepository!.requestBody(pendingCapture)
           : pendingCapture.body;
+      // An unsure USD is still sent: without it the server would read the rows
+      // in the currency its user saved since. They are confirmed below.
+      if (hasAttachments &&
+          assumedCurrency(pendingCapture) == AiAssumedCurrency.none) {
+        setDocumentCurrency(analysisRequestBody, null);
+      }
     }
     if (!preview.isActive) {
       captureRepository ??= await providerContainer.read(
@@ -3248,6 +3303,33 @@ Future<void> _processExpense(
             captureId: capture?.id,
             itemCount: items.length,
           );
+          final reviewsCurrency =
+              hasAttachments && !isInteractiveResult && capture != null;
+          var currencyRows = capture?.currencyRows;
+          final needsCurrencyCheck =
+              reviewsCurrency &&
+              currencyRows == null &&
+              capture!.payload['currenciesSettled'] != true;
+          if (needsCurrencyCheck) {
+            final guess = assumedCurrency(capture!);
+            final missing = missingCurrencyRows(
+              items,
+              // A request that named the USD got it back as a fact.
+              isUsdAssumed:
+                  guess == AiAssumedCurrency.unsure ||
+                  (guess == AiAssumedCurrency.none &&
+                      capture!.readyResponse != null),
+            );
+            currencyRows = missing.isEmpty
+                ? null
+                : [for (final row in missing) row.index];
+          }
+          final currencyReview = <String, dynamic>{
+            if (needsCurrencyCheck) ...{
+              'currencyRows': currencyRows,
+              'currenciesSettled': currencyRows == null,
+            },
+          };
           if (capture != null && capture!.readyResponse == null) {
             final destinations = isInteractiveResult
                 ? groupInteractiveAiItems(
@@ -3266,7 +3348,48 @@ Future<void> _processExpense(
               'completedDestinations': <String>[],
               'question': null,
               'clockIssue': null,
+              ...currencyReview,
             });
+          } else if (currencyReview.isNotEmpty) {
+            capture = await captureRepository!.checkpoint(
+              capture!,
+              currencyReview,
+            );
+          }
+          if (currencyRows != null) {
+            diagnosticStage = 'review_document_currency';
+            setPhase(AiLogPhase.review);
+            processingOverlay?.dismiss();
+            processingOverlay = null;
+            await pauseForInput();
+            if (!isOnboarding && !allowAttentionModal) return;
+            if (inputExit != null) await inputExit;
+            if (!context.mounted || !isActive() || !canPresent()) return;
+            final answer = await showAiDocumentCurrencySheet(
+              context,
+              missingCurrencyRows(items, indexes: currencyRows.toSet()),
+            );
+            if (answer == null || !ownsCapture()) return;
+            if (answer.isCancelled) {
+              await captureRepository!.cancel(capture!);
+              await executionOwner?.revoke();
+              executionOutcome = AiExecutionOutcome.cancelled;
+              return;
+            }
+            responseData = responseWithCurrencies(
+              capture!.readyResponse!,
+              answer.currencies,
+            );
+            items = List.from((responseData['data'] as Map)['items'] as List);
+            capture = await captureRepository!.checkpoint(capture!, {
+              'readyResponse': responseData,
+              'currencyRows': null,
+              'currenciesSettled': true,
+            });
+            if (!canPresent()) return;
+            await acquireExecution(resumeProcessing: true);
+            if (!context.mounted || !isActive()) return;
+            setPhase(AiLogPhase.working);
           }
           diagnosticStage = 'prepare_transaction';
           final analyticsContactId = ref.read(appUserContactProvider)?.id;
@@ -3340,24 +3463,7 @@ Future<void> _processExpense(
                 final item = rawItem is Map
                     ? Map<String, dynamic>.from(rawItem)
                     : <String, dynamic>{};
-                final rawDate = item['date']?.toString();
-                final parsedDateOnly = tryParseDateOnlyYmd(rawDate);
-                DateTime? accountingDate;
-                if (parsedDateOnly != null) {
-                  accountingDate = parsedDateOnly;
-                } else {
-                  final parsedInstant = DateTime.tryParse(rawDate ?? '');
-                  if (parsedInstant != null) {
-                    final effective = parsedInstant.isUtc
-                        ? parsedInstant.toLocal()
-                        : parsedInstant;
-                    accountingDate = DateTime(
-                      effective.year,
-                      effective.month,
-                      effective.day,
-                    );
-                  }
-                }
+                final accountingDate = parseAiItemDate(item['date']);
                 if (accountingDate == null) {
                   return null;
                 }

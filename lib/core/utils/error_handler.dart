@@ -276,6 +276,11 @@ class ErrorHandler {
       return error.message!.trim();
     }
 
+    if (context == BackendErrorContext.analyzeExpense &&
+        code == 'CURRENCY_UNRESOLVED') {
+      return fileCurrencyMismatchMessage;
+    }
+
     if (message.contains('timeout') ||
         message.contains('timed out') ||
         message.contains('bad gateway') ||
@@ -486,6 +491,11 @@ class ErrorHandler {
   /// English fallback of `recurringSharedSplitReviewRequired`.
   static const recurringSharedSplitReviewMessage =
       'This recurring payment\'s shared split needs a review in the series editor before its future amount can change. You can still record this payment without updating future payments.';
+
+  /// English fallback of `aiFileCurrencyMismatch`.
+  static const fileCurrencyMismatchMessage =
+      "This file shows a currency that doesn't match the one it was read in. "
+      "Choose the file's currency to read it again.";
 
   /// English fallback of `transactionWalletArchived`.
   static const walletUnavailableMessage =

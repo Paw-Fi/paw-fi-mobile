@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/data/services/currency_preference_service.dart';
 import 'package:moneko/features/home/presentation/state/currency_preference_service_provider.dart';
@@ -47,6 +48,71 @@ void main() {
     expect(state.selectedCurrencies, ['USD', 'EUR']);
     expect(state.allowsCurrency('EUR'), isTrue);
     expect(state.allowsCurrency('JPY'), isFalse);
+  });
+
+  test('a currency counts as chosen only when its user or the Space set it',
+      () {
+    String? chosen({
+      HomeFilterState? account,
+      String? preferred,
+      String? spaceCurrency,
+    }) {
+      final container = ProviderContainer(overrides: [
+        appPreferredCurrencyProvider.overrideWithValue(preferred),
+        activeCurrencyFilterSpaceProvider.overrideWithValue(
+          spaceCurrency == null
+              ? null
+              : (
+                  scope: (userId: 'viewer', spaceId: 'space'),
+                  defaultCurrency: spaceCurrency,
+                ),
+        ),
+      ]);
+      addTearDown(container.dispose);
+      if (account != null) {
+        container.read(homeFilterProvider.notifier).setAccountDefaults(account);
+      }
+      return container.read(chosenHomeCurrencyProvider);
+    }
+
+    expect(chosen(), isNull);
+    // The start-up fallback when nothing is saved anywhere.
+    expect(
+      chosen(account: HomeFilterState(selectedCurrency: 'USD')),
+      isNull,
+    );
+    expect(
+      chosen(
+        account: HomeFilterState(
+          selectedCurrency: 'usd',
+          hasExplicitCurrency: true,
+        ),
+      ),
+      'USD',
+    );
+    expect(chosen(preferred: 'JPY'), 'JPY');
+    // The profile got its currency after start-up; the fallback is no choice.
+    expect(
+      chosen(
+        account: HomeFilterState(selectedCurrency: 'USD'),
+        preferred: 'EUR',
+      ),
+      'EUR',
+    );
+    expect(
+      chosen(
+        account: HomeFilterState(selectedCurrency: 'JPY'),
+        preferred: 'JPY',
+      ),
+      'JPY',
+    );
+    expect(
+      chosen(
+        account: HomeFilterState(selectedCurrency: 'CAD'),
+        spaceCurrency: 'CAD',
+      ),
+      'CAD',
+    );
   });
 
   test('restores Personal and individual Space filters on switch and restart',

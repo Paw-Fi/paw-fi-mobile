@@ -153,7 +153,7 @@ final expenseActivityProvider = StreamProvider.autoDispose
                         (payload['requiresAnalysisRetry'] == true ||
                             payload['analysisError'] != null)
                   ? ExpenseActivityStatus.retry
-                  : payload['question'] != null || payload['clockIssue'] != null
+                  : capture.needsAnswer
                   ? ExpenseActivityStatus.review
                   : offline
                   ? ExpenseActivityStatus.offline
@@ -277,7 +277,8 @@ final expenseActivityProvider = StreamProvider.autoDispose
                     row.pending == 0 &&
                     row.held == 0 &&
                     row.saved == 0 &&
-                    capture.readyResponse == null,
+                    (capture.readyResponse == null ||
+                        capture.currencyRows != null),
               );
             }
             // Every other save held for review (manual, income, recurring).

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/widgets/transaction_selection_sheet.dart';
 import 'package:moneko/features/utils/currency.dart';
 
@@ -9,22 +10,29 @@ import 'package:moneko/features/utils/currency.dart';
 /// knowledge of what will be done with the selected currency.
 ///
 /// [context] - BuildContext for showing the modal
-/// [currentCurrency] - Currently selected currency code (e.g., 'USD')
+/// [currentCurrency] - Currently selected currency code (e.g., 'USD'), or ''
+/// for none: then none is preselected
+/// [excluded] - A currency code that is not offered
 ///
 /// Returns the selected currency code or null if cancelled
 Future<String?> showCurrencyPicker({
   required BuildContext context,
   required String currentCurrency,
+  String? excluded,
 }) async {
   final options = getAvailableCurrencyOptions();
-  final codes = options.keys.toList()..sort();
+  final codes = options.keys.where((code) => code != excluded).toList()..sort();
   final current = currentCurrency.toUpperCase();
-  final initial = codes.contains(current) ? current : codes.first;
+  final initial = current.isEmpty || codes.contains(current)
+      ? current
+      : codes.first;
 
-  return await showTransactionSelectionSheet<String>(
+  final selected = await showTransactionSelectionSheet<String>(
     context: context,
-    items: codes,
-    getLabel: (code) => '$code  ${options[code]}',
+    items: [if (initial.isEmpty) '', ...codes],
+    getLabel: (code) =>
+        code.isEmpty ? context.l10n.selectCurrency : '$code  ${options[code]}',
     initial: initial,
   );
+  return selected == '' ? null : selected;
 }

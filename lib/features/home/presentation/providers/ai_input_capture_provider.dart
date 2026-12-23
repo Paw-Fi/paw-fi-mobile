@@ -52,7 +52,7 @@ final aiLogStatusProvider = Provider.autoDispose
         payload['analysisError'] != null) {
       return (phase: AiLogPhase.retry, captureId: capture.id);
     }
-    if (payload['question'] != null || payload['clockIssue'] != null) {
+    if (capture.needsAnswer) {
       return (phase: AiLogPhase.review, captureId: capture.id);
     }
   }

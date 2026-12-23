@@ -96,6 +96,13 @@ class HomeFilterNotifier extends StateNotifier<HomeFilterState> {
 
   HomeFilterState get accountDefaults => _accountDefaults;
 
+  /// The currency chosen on this device for Personal, whatever Space is shown.
+  String? chosenPersonalCurrency(String userId) =>
+      _preferences?.getSpaceSelection(userId, null)?.first ??
+      (_accountDefaults.hasExplicitCurrency
+          ? _accountDefaults.selectedCurrency?.trim().toUpperCase()
+          : null);
+
   void setAccountDefaults(HomeFilterState defaults) {
     _accountDefaults = defaults;
     _publishSelection();
@@ -231,6 +238,21 @@ final homeFilterProvider =
     }, fireImmediately: true);
   }
   return notifier;
+});
+
+/// The currency its user chose or saved, or the Space's own; null while the
+/// selected one is only the app's fallback.
+final chosenHomeCurrencyProvider = Provider<String?>((ref) {
+  final filter = ref.watch(homeFilterProvider);
+  // A selection that is not explicit may be the fallback, whatever currency the
+  // profile got since.
+  final chosen = filter.hasExplicitCurrency
+      ? filter.selectedCurrency
+      : ref.watch(activeCurrencyFilterSpaceProvider)?.defaultCurrency;
+  final normalized = chosen?.trim().toUpperCase();
+  return normalized == null || normalized.isEmpty
+      ? ref.watch(appPreferredCurrencyProvider)
+      : normalized;
 });
 
 final selectedHomeCurrencyCodeProvider = Provider<String>((ref) {

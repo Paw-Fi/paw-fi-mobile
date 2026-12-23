@@ -364,18 +364,17 @@ class AppInitializationV2 extends _$AppInitializationV2 {
       }
 
       if (ref.read(authProvider).uid != userId) return;
-      final fallbackCurrency = ref
-              .read(homeFilterProvider.notifier)
-              .accountDefaults
-              .selectedCurrency ??
-          'USD';
+      final defaults = ref.read(homeFilterProvider.notifier).accountDefaults;
+      final chosenCurrency = defaults.selectedCurrency;
+      // The app's own fallback is not saved as if its user had chosen it.
+      if (!defaults.hasExplicitCurrency || chosenCurrency == null) return;
 
       try {
         final response = await supabase.functions.invoke(
           'update-preferred-currency',
           body: {
             'userId': userId,
-            'currency': fallbackCurrency,
+            'currency': chosenCurrency,
           },
         ).timeout(_kCurrencySyncTimeout);
 
@@ -393,7 +392,7 @@ class AppInitializationV2 extends _$AppInitializationV2 {
         await prefs.setBool(cacheKey, true);
         await ref
             .read(currencyPreferenceServiceProvider)
-            .setSelectedCurrency(fallbackCurrency);
+            .setSelectedCurrency(chosenCurrency);
       } catch (error) {}
     }));
   }

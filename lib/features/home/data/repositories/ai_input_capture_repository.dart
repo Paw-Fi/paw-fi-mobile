@@ -20,6 +20,16 @@ class AiInputCapture {
   Map<String, dynamic>? get readyResponse => payload['readyResponse'] is Map
       ? Map<String, dynamic>.from(payload['readyResponse'] as Map)
       : null;
+  /// The analyzed document rows that wait for their user to choose a currency.
+  List<int>? get currencyRows => payload['currencyRows'] is List
+      ? List<int>.from(payload['currencyRows'] as List)
+      : null;
+
+  /// Waits for an answer only its user can give.
+  bool get needsAnswer =>
+      payload['question'] != null ||
+      payload['clockIssue'] != null ||
+      currencyRows != null;
   bool get canResumeOffline =>
       payload['readyResponse'] is Map ||
       payload['requiresAnalysisRetry'] == true ||
