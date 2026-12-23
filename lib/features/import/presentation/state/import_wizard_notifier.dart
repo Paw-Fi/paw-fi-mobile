@@ -221,7 +221,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         sampleRows: sampleRows,
       );
       final rows = _parseRows(table, mappingResult.mapping,
-          dateOrder: null, deletedRowIndices: const {});
+          answers: noImportAnswers, deletedRowIndices: const {});
       // The preview opens once the rows are compared against the Space's
       // rows for the file's dates.
       final range = _comparisonRangeNeeded(rows, state.targetHouseholdId);
@@ -257,7 +257,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         availableSheets: availableSheets,
         selectedSheetIndex: selectedSheetIndex,
         recurringSeries: const [],
-        clearDateOrder: true,
+        answers: noImportAnswers,
         clearDeletedRowIndices: true,
         clearNonRecurringRowIndices: true,
       ));
@@ -577,7 +577,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     }
     final newMapping = current.copyWithField(field, columnIndex);
     final parsedRows =
-        _parseAndDedupe(table, newMapping, dateOrder: state.dateOrder);
+        _parseAndDedupe(table, newMapping, answers: state.answers);
     _publish(state.copyWith(
         table: table,
         mapping: newMapping,
@@ -592,7 +592,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
     final newMapping = current.copyWithSplitDebitCredit(value);
     final parsedRows =
-        _parseAndDedupe(table, newMapping, dateOrder: state.dateOrder);
+        _parseAndDedupe(table, newMapping, answers: state.answers);
     _publish(state.copyWith(
         mapping: newMapping,
         parsedRows: parsedRows,
@@ -614,7 +614,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     final parsedRows = _parseAndDedupe(
       table,
       mappingResult.mapping,
-      dateOrder: null,
+      answers: noImportAnswers,
       deletedRowIndices: const {},
     );
 
@@ -627,37 +627,42 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       mappingResult: mappingResult,
       parsedRows: parsedRows,
       recurringSeries: const [],
-      clearDateOrder: true,
+      answers: noImportAnswers,
       clearDeletedRowIndices: true,
       clearNonRecurringRowIndices: true,
     ));
   }
 
   /// The user's answer for the dates the file does not show the order of.
-  void setDateOrder(ImportDateOrderHint dateOrder) {
-    if (state.dateOrder == dateOrder) return;
-    _applyAnswer(state.copyWith(dateOrder: dateOrder));
-  }
+  void setDateOrder(ImportDateOrderHint dateOrder) =>
+      _applyAnswers((dateOrder: dateOrder, type: state.answers.type));
 
-  /// Reads the file again with the answer in [next]. What the user edited or
-  /// deleted in the preview stays.
-  void _applyAnswer(ImportWizardState next) {
+  /// The user's answer for the rows whose type the file does not show.
+  void setUnknownType(String type) =>
+      _applyAnswers((dateOrder: state.answers.dateOrder, type: type));
+
+  /// Reads the file again with [answers]. What the user edited or deleted in
+  /// the preview stays.
+  void _applyAnswers(ImportAnswers answers) {
+    if (state.answers == answers) return;
     final table = state.table;
     final mapping = state.mapping;
     if (table == null || mapping == null || state.isImporting) return;
-    final before = _parseRows(table, mapping, dateOrder: state.dateOrder);
-    final after = {
-      for (final row
-          in _parseRows(table, mapping, dateOrder: next.dateOrder))
+    final before = {
+      for (final row in _parseRows(table, mapping, answers: state.answers))
         row.index: row,
     };
-    final beforeByIndex = {for (final row in before) row.index: row};
-    _publish(next.copyWith(
+    final after = {
+      for (final row in _parseRows(table, mapping, answers: answers))
+        row.index: row,
+    };
+    _publish(state.copyWith(
+      answers: answers,
       parsedRows: _markRows(
         [
           for (final row in state.parsedRows)
             applyImportAnswer(row,
-                before: beforeByIndex[row.index]!, after: after[row.index]!),
+                before: before[row.index]!, after: after[row.index]!),
         ],
         householdId: state.targetHouseholdId,
         targetAccountId: state.targetAccountId,
@@ -1284,21 +1289,21 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       resolveSupportedAppLocale(_ref.read(localeProvider)));
 
   List<ImportParsedRow> _parseRows(ImportTable table, ImportMapping mapping,
-      {required ImportDateOrderHint? dateOrder, Set<int>? deletedRowIndices}) {
+      {required ImportAnswers answers, Set<int>? deletedRowIndices}) {
     return parseImportTableRows(table, mapping,
         defaultCurrency: _fallbackImportCurrency(),
         accountCurrency:
             state.targetAccountId == null ? null : state.targetAccountCurrency,
-        dateOrder: dateOrder,
+        answers: answers,
         deletedRowIndices: deletedRowIndices ?? state.deletedRowIndices);
   }
 
   List<ImportParsedRow> _parseAndDedupe(
       ImportTable table, ImportMapping mapping,
-      {required ImportDateOrderHint? dateOrder, Set<int>? deletedRowIndices}) {
+      {required ImportAnswers answers, Set<int>? deletedRowIndices}) {
     return _markRows(
       _parseRows(table, mapping,
-          dateOrder: dateOrder, deletedRowIndices: deletedRowIndices),
+          answers: answers, deletedRowIndices: deletedRowIndices),
       householdId: state.targetHouseholdId,
       targetAccountId: state.targetAccountId,
     );
@@ -1326,7 +1331,13 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     }
     final date = ambiguousImportDate(
         table.rows, mapping.fieldToColumnIndex[ImportField.date]);
-    return next.copyWith(ambiguousDate: date, clearAmbiguousDate: date == null);
+    final type = unknownImportType(table, mapping);
+    return next.copyWith(
+      ambiguousDate: date,
+      clearAmbiguousDate: date == null,
+      unknownType: type,
+      clearUnknownType: type == null,
+    );
   }
 
   /// Publishes [next]. Until its rows are compared against the Space's rows

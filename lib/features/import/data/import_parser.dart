@@ -569,14 +569,23 @@ enum ImportDateOrderHint {
   unknown,
 }
 
+/// What the user answered about the file, once for all its rows: the order of
+/// its dates and the type ("expense", "income") of rows without a known one.
+typedef ImportAnswers = ({ImportDateOrderHint? dateOrder, String? type});
+
+const ImportAnswers noImportAnswers = (dateOrder: null, type: null);
+
 /// [defaultCurrency] is the import's currency for rows without their own; it
 /// only decides how such a row's amount text is read. The row's currency stays
 /// unresolved here and is defaulted later (see `applyImportDefaults`).
+/// [unsignedType] is the type of a row that states none and whose amount has
+/// no sign; without it the sign decides alone.
 ImportParsedRow parseRow(
   List<String> row,
   ImportMapping mapping, {
   int index = 0,
   ImportDateOrderHint dateOrderHint = ImportDateOrderHint.auto,
+  String? unsignedType,
   String? defaultCurrency,
   String? chosenCurrency,
   List<num?>? numericCells,
@@ -734,9 +743,10 @@ ImportParsedRow parseRow(
   final finalDescription =
       _importText(descriptionValue) ?? _readableImportReference(referenceValue);
   final finalMerchant = _importText(merchantValue);
+  final isUnsigned = amountCells.length == 1 && !_hasPlus(amountCell);
   final normalizedType = isUnread
       ? resolveImportTypeValue(typeValue) ?? 'unknown'
-      : _resolveType(typeValue, parsedAmount);
+      : _resolveType(typeValue, parsedAmount, isUnsigned ? unsignedType : null);
   final normalizedCategory = _resolveCategory(
     rawCategory: categoryValue,
     fallbackDescription: finalMerchant ?? finalDescription,
@@ -1865,8 +1875,44 @@ String? resolveImportTypeValue(String? rawType) {
   return null;
 }
 
-String _resolveType(String? rawType, int? amountCents) {
-  final explicitType = resolveImportTypeValue(rawType);
+bool _hasPlus(_MoneyCell cell) =>
+    _normalizeImportNumberGlyphs(cell.amount).contains('+');
+
+/// A type of the file that is not known ("Direct Debit") when the file shows
+/// the direction in no other way: no amount has a minus. Null when nothing is
+/// open. The user is then asked. Mirrors Desktop (import-api.ts
+/// unknownImportType).
+String? unknownImportType(ImportTable table, ImportMapping mapping) {
+  final typeColumn = mapping.fieldToColumnIndex[ImportField.type];
+  final amountColumn = mapping.fieldToColumnIndex[ImportField.amount];
+  if (typeColumn == null ||
+      amountColumn == null ||
+      mapping.hasSplitDebitCredit) {
+    return null;
+  }
+  String? unknown;
+  for (final (index, row) in table.rows.indexed) {
+    if (amountColumn >= row.length) continue;
+    final cell = _splitMoneyCell(row[amountColumn]);
+    final numbers = table.numericCells?[index];
+    final amount = (numbers != null && amountColumn < numbers.length
+            ? numbers[amountColumn]
+            : null) ??
+        parseAmountCents(cell.amount);
+    if (amount == null || amount == 0) continue;
+    if (amount < 0) return null;
+    final type = typeColumn < row.length ? _importText(row[typeColumn]) : null;
+    if (type != null &&
+        !_hasPlus(cell) &&
+        resolveImportTypeValue(type) == null) {
+      unknown ??= type;
+    }
+  }
+  return unknown;
+}
+
+String _resolveType(String? rawType, int? amountCents, String? unsignedType) {
+  final explicitType = resolveImportTypeValue(rawType) ?? unsignedType;
   if (explicitType != null) return explicitType;
 
   // Fall back to sign of amount: negative = expense, positive = income.

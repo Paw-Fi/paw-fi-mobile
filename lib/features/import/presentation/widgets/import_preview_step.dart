@@ -98,6 +98,8 @@ class PreviewStep extends ConsumerWidget {
                     children: [
                       if (state.ambiguousDate case final date?)
                         _buildDateOrderQuestion(context, notifier, date),
+                      if (state.unknownType case final type?)
+                        _buildTypeQuestion(context, notifier, type),
                       _buildOverviewCard(
                         context,
                         ref,
@@ -214,12 +216,32 @@ class PreviewStep extends ConsumerWidget {
         ])
           (
             label: format.format(parseDateValue(date, orderHint: order)!),
-            isSelected: state.dateOrder == order,
+            isSelected: state.answers.dateOrder == order,
             onSelected: () => notifier.setDateOrder(order),
           ),
       ],
     );
   }
+
+  /// Asks once for the type of the rows whose direction the file leaves open.
+  Widget _buildTypeQuestion(
+          BuildContext context, ImportWizardNotifier notifier, String type) =>
+      ImportQuestionCard(
+        question: context.l10n.importTypeQuestion,
+        hint: context.l10n.importTypeHint(type),
+        isEnabled: !state.isImporting,
+        options: [
+          for (final (value, label) in [
+            ('expense', context.l10n.expenses),
+            ('income', context.l10n.income),
+          ])
+            (
+              label: label,
+              isSelected: state.answers.type == value,
+              onSelected: () => notifier.setUnknownType(value),
+            ),
+        ],
+      );
 
   Widget _buildOverviewCard(
     BuildContext context,

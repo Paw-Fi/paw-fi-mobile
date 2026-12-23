@@ -874,6 +874,86 @@ void main() {
     });
   });
 
+  group('the type of rows the file does not show', () {
+    Future<ProviderContainer> open(List<List<String>> rows) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          analyticsProvider.overrideWith((ref) => FakeAnalyticsNotifier(ref)),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(importWizardProvider, (_, __) {});
+      final notifier = container.read(importWizardProvider.notifier);
+      notifier.state = notifier.state.copyWith(availableSheets: [
+        ImportSheetResult(
+          sheetName: 'One',
+          table: ImportTable(
+            headers: const [
+              'Date',
+              'Type',
+              'Description',
+              'Amount',
+              'Currency',
+            ],
+            rows: [
+              for (final row in rows) [...row, 'EUR'],
+            ],
+          ),
+        ),
+      ]);
+      notifier.selectSheet(0);
+      return container;
+    }
+
+    test('is asked once and holds the import until it is answered', () async {
+      final container = await open(const [
+        ['2026-01-05', 'Direct Debit', 'GitHub', '12.00'],
+        ['2026-01-06', 'Income', 'Synthetic employer', '900.00'],
+        ['2026-01-07', 'POS', 'Synthetic cafe', '3.00'],
+        ['2026-01-08', 'POS', 'Synthetic refund', '4.00'],
+      ]);
+      final notifier = container.read(importWizardProvider.notifier);
+      ImportWizardState state() => container.read(importWizardProvider);
+      List<String?> types() =>
+          [for (final row in state().parsedRows) row.type];
+
+      expect(state().unknownType, 'Direct Debit');
+      expect(state().needsAnswer, isTrue);
+      expect(state().validRows, 1);
+      await notifier.importRows();
+      expect(state().isImporting, isFalse);
+
+      // What the user edited stays.
+      notifier.updateParsedRow(state().parsedRows[3].copyWith(type: 'income'));
+      notifier.setUnknownType('expense');
+      expect(state().needsAnswer, isFalse);
+      expect(state().validRows, 4);
+      expect(types(), ['expense', 'income', 'expense', 'income']);
+      expect(state().parsedRows.first.category, 'software tools');
+
+      // The answer can be changed and outlives another column mapping.
+      notifier.setUnknownType('income');
+      expect(state().parsedRows.first.category, 'uncategorized');
+      notifier.updateMapping(ImportField.description, null);
+      expect(state().needsAnswer, isFalse);
+      expect(types(), everyElement('income'));
+    });
+
+    test('is not asked when a minus shows it', () async {
+      final container = await open(const [
+        ['2026-01-05', 'Direct Debit', 'GitHub', '-12.00'],
+        ['2026-01-07', 'Transfer in', 'Synthetic employer', '900.00'],
+      ]);
+      final state = container.read(importWizardProvider);
+      expect(state.needsAnswer, isFalse);
+      expect([for (final row in state.parsedRows) row.type],
+          ['expense', 'income']);
+    });
+  });
+
   test('reset clears wizard state back to initial step', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();

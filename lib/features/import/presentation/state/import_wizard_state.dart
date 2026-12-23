@@ -27,8 +27,12 @@ class ImportWizardState {
   /// file shows the order of its dates. The user is asked for it.
   final String? ambiguousDate;
 
-  /// The user's answer: the order of the file's dates.
-  final ImportDateOrderHint? dateOrder;
+  /// A type of the file that is not known while no amount has a minus, or null
+  /// when each row shows its direction. The user is asked for it.
+  final String? unknownType;
+
+  /// What the user answered about this file.
+  final ImportAnswers answers;
 
   /// True while the rows are compared against the target Space's rows for
   /// their dates. Until then no row is confirmed as new and nothing imports.
@@ -80,7 +84,8 @@ class ImportWizardState {
     this.mappingResult,
     this.parsedRows = const [],
     this.ambiguousDate,
-    this.dateOrder,
+    this.unknownType,
+    this.answers = noImportAnswers,
     this.isCheckingDuplicates = false,
     this.skipDuplicates = true,
     this.isParsing = false,
@@ -115,8 +120,9 @@ class ImportWizardState {
     List<ImportParsedRow>? parsedRows,
     String? ambiguousDate,
     bool clearAmbiguousDate = false,
-    ImportDateOrderHint? dateOrder,
-    bool clearDateOrder = false,
+    String? unknownType,
+    bool clearUnknownType = false,
+    ImportAnswers? answers,
     bool? isCheckingDuplicates,
     bool? skipDuplicates,
     bool? isParsing,
@@ -158,7 +164,8 @@ class ImportWizardState {
       parsedRows: parsedRows ?? this.parsedRows,
       ambiguousDate:
           clearAmbiguousDate ? null : (ambiguousDate ?? this.ambiguousDate),
-      dateOrder: clearDateOrder ? null : (dateOrder ?? this.dateOrder),
+      unknownType: clearUnknownType ? null : (unknownType ?? this.unknownType),
+      answers: answers ?? this.answers,
       isCheckingDuplicates: isCheckingDuplicates ?? this.isCheckingDuplicates,
       skipDuplicates: skipDuplicates ?? this.skipDuplicates,
       isParsing: isParsing ?? this.isParsing,
@@ -208,7 +215,9 @@ class ImportWizardState {
 
   /// The file leaves something open that only the user can tell. Nothing
   /// imports until it is answered.
-  bool get needsAnswer => ambiguousDate != null && dateOrder == null;
+  bool get needsAnswer =>
+      (ambiguousDate != null && answers.dateOrder == null) ||
+      (unknownType != null && answers.type == null);
 
   bool get hasMultipleSheets => availableSheets.length > 1;
 

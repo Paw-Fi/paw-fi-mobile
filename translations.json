@@ -2888,5 +2888,39 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "importTypeQuestion": {
+    "en": "Are these expenses or income?",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
+  "importTypeHint": {
+    "en": "This file doesn't show what \"{type}\" is, and no amount has a minus. Your answer applies to every row without a known type.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }

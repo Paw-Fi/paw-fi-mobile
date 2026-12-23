@@ -18,7 +18,7 @@ List<String?> _read(List<String> dates, {ImportDateOrderHint? dateOrder}) {
       table,
       autoMapFields(table.headers),
       defaultCurrency: 'EUR',
-      dateOrder: dateOrder,
+      answers: (dateOrder: dateOrder, type: null),
     ))
       row.date?.toIso8601String().substring(0, 10),
   ];

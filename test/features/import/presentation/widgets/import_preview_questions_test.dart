@@ -146,6 +146,40 @@ void main() {
     await _close(tester, container);
   });
 
+  testWidgets('the preview asks if rows without a known type are expenses', (
+    tester,
+  ) async {
+    final container = await _openPreview(
+      tester,
+      const ImportTable(
+        headers: ['Date', 'Type', 'Description', 'Amount', 'Currency'],
+        rows: [
+          ['2026-01-05', 'Direct Debit', 'Synthetic shop', '12.00', 'EUR'],
+          ['2026-01-06', 'POS', 'Synthetic cafe', '3.00', 'EUR'],
+        ],
+      ),
+    );
+
+    expect(find.text('Are these expenses or income?'), findsOneWidget);
+    expect(find.textContaining('what "Direct Debit" is'), findsOneWidget);
+    expect(_import(tester), isNull);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ImportQuestionCard),
+        matching: find.text('Expenses'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Import (2)'), findsOneWidget);
+    expect(_import(tester), isNotNull);
+    expect([
+      for (final row in container.read(importWizardProvider).parsedRows)
+        row.type,
+    ], everyElement('expense'));
+    await _close(tester, container);
+  });
+
   testWidgets('the preview asks nothing when the file shows the order', (
     tester,
   ) async {

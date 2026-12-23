@@ -251,14 +251,15 @@ ImportParsedRow retargetCurrencyMarkerRow(ImportParsedRow row,
 }
 
 /// The table's rows parsed and validated, before duplicates are marked. [accountCurrency] is the chosen wallet's currency.
-/// [dateOrder] is the user's answer when the file does not show the order of
-/// its dates; until then a date that reads two ways ([ambiguousImportDate]) is
-/// not read, so its row cannot be imported.
+/// [answers] fill what the file does not show. Until the user has answered, a
+/// date that reads two ways ([ambiguousImportDate]) and the type of a row
+/// without a known one ([unknownImportType]) are not read, so the row cannot
+/// be imported.
 List<ImportParsedRow> parseImportTableRows(
     ImportTable table, ImportMapping mapping,
     {required String defaultCurrency,
     String? accountCurrency,
-    ImportDateOrderHint? dateOrder,
+    ImportAnswers answers = noImportAnswers,
     Set<int> deletedRowIndices = const {}}) {
   final chosenCurrency = importChosenCurrency(
       accountCurrency: accountCurrency, importCurrency: defaultCurrency);
@@ -266,8 +267,11 @@ List<ImportParsedRow> parseImportTableRows(
   final dateColumn = mapping.fieldToColumnIndex[ImportField.date];
   final shownOrder = inferDateOrderHint(table.rows, dateColumn);
   final dateOrderHint = shownOrder == ImportDateOrderHint.unknown
-      ? dateOrder ?? shownOrder
+      ? answers.dateOrder ?? shownOrder
       : shownOrder;
+  final unsignedType = unknownImportType(table, mapping) == null
+      ? null
+      : answers.type ?? 'unknown';
   for (var i = 0; i < table.rows.length; i++) {
     final parsed = applyImportDefaults(
       parseRow(
@@ -275,6 +279,7 @@ List<ImportParsedRow> parseImportTableRows(
         mapping,
         index: i,
         dateOrderHint: dateOrderHint,
+        unsignedType: unsignedType,
         defaultCurrency: defaultCurrency,
         chosenCurrency: chosenCurrency,
         numericCells: table.numericCells?[i],
@@ -302,9 +307,17 @@ List<ImportParsedRow> parseImportTableRows(
 /// A preview row after the user's answer changed how the file reads it from
 /// [before] to [after]. What the user edited in the preview stays.
 ImportParsedRow applyImportAnswer(ImportParsedRow row,
-        {required ImportParsedRow before, required ImportParsedRow after}) =>
-    validateImportRow(
-        row.copyWith(date: row.date == before.date ? after.date : row.date));
+    {required ImportParsedRow before, required ImportParsedRow after}) {
+  final followsType = row.type == before.type;
+  return validateImportRow(row.copyWith(
+    date: row.date == before.date ? after.date : row.date,
+    type: followsType ? after.type : row.type,
+    // The category can come from the type (parseRow).
+    category: followsType && row.category == before.category
+        ? after.category
+        : row.category,
+  ));
+}
 
 ImportParsedRow validateImportRow(ImportParsedRow row) {
   final errors = <String>[];
