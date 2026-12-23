@@ -279,6 +279,28 @@ void main() {
       expect(subscription.isSystemGrantedTrial, false);
       expect(subscription.isActiveStripeManagedSubscription, true);
     });
+
+    test('blocks exactly what the server refuses after Apple charged', () {
+      bool blocks(String plan, String status) => Subscription(
+            id: 'sub_1',
+            userId: 'user_1',
+            provider: 'stripe',
+            plan: plan,
+            status: status,
+            stripeSubscriptionId: 'sub_old',
+            // A renewal or trial end Stripe has not told us about yet.
+            currentPeriodEnd: DateTime.now().subtract(const Duration(days: 1)),
+            createdAt: DateTime.now(),
+          ).isActiveStripeManagedSubscription;
+
+      for (final status in ['active', 'trialing', 'past_due']) {
+        expect(blocks('plus', status), true, reason: status);
+      }
+      for (final status in ['paused', 'canceled', 'unpaid', 'incomplete']) {
+        expect(blocks('plus', status), false, reason: status);
+      }
+      expect(blocks('free', 'active'), false);
+    });
   });
 
   group('Subscription - App Store purchase confirmation', () {

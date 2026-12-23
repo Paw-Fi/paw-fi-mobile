@@ -167,9 +167,14 @@ class Subscription {
     return periodEnd != null && periodEnd.isAfter(DateTime.now());
   }
 
+  /// Whether the server refuses an App Store purchase until this subscription
+  /// is canceled. Mirrors `verify-iap-purchase`, which looks at the status and
+  /// not at the period end: Apple charges before the server can refuse.
   bool get isActiveStripeManagedSubscription {
     return provider?.trim().toLowerCase() == 'stripe' &&
-        isSubscribed &&
+        plan?.trim().toLowerCase() != 'free' &&
+        const {'active', 'trialing', 'past_due'}
+            .contains(status?.trim().toLowerCase()) &&
         !isSystemGrantedTrial;
   }
 
