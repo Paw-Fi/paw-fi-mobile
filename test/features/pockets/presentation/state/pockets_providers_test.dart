@@ -1240,8 +1240,8 @@ void main() {
 
       final restored = PocketsState.fromCacheJson(state.toCacheJson());
 
-      expect(restored.saved.single.budgetAmountCents, 1230);
-      expect(restored.editing.single.budgetAmountCents, 1230);
+      expect(restored.saved.single.budgetAmountCents, 1234);
+      expect(restored.editing.single.budgetAmountCents, 1234);
     });
 
     test('restores native currency budget totals from cache', () {
@@ -1464,6 +1464,17 @@ void main() {
 
       expect(result, const [54000, 36000]);
       expect(result.fold<int>(0, (sum, amount) => sum + amount), 90000);
+    });
+
+    test('never exceeds the total when the edited amount has odd cents', () {
+      final result = rebalanceSiblingPocketBudgetAmounts(
+        siblingAmountsCents: const [30000, 20000],
+        targetPocketAmountCents: 10009,
+        totalBudgetCents: 100000,
+        allocationStepCents: pocketBudgetAdjustmentStepCents('EUR'),
+      );
+
+      expect(result, const [53990, 36000]);
     });
 
     test('rounds sibling pockets to currency step under remaining budget', () {

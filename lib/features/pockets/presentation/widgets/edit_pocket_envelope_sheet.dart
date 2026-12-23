@@ -228,19 +228,14 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
     useListenable(rolloverCapController);
     final currency = selectedCurrency;
     final allocationStepCents = pocketBudgetAdjustmentStepCents(currency);
-    final totalBudgetCents = quantizePocketBudgetAmountCents(
-      (totalBudget * 100).round(),
-      stepCents: allocationStepCents,
-    );
+    final totalBudgetCents = (totalBudget * 100).round();
     final maxBudgetCents = math.max(0, totalBudgetCents);
-    final previewAmountCents = quantizePocketBudgetAmountCents(
-      (tryParseMoneyToCents(amountController.text) ??
-              existingEnvelope?.budgetAmountCents ??
-              0)
-          .clamp(0, maxBudgetCents)
-          .toInt(),
-      stepCents: allocationStepCents,
-    );
+    final previewAmountCents =
+        (tryParseMoneyToCents(amountController.text) ??
+                existingEnvelope?.budgetAmountCents ??
+                0)
+            .clamp(0, maxBudgetCents)
+            .toInt();
     final previewShare = maxBudgetCents > 0
         ? (previewAmountCents / maxBudgetCents) * 100
         : 0.0;
@@ -363,10 +358,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
         return value;
       }
 
-      final normalizedCents = quantizePocketBudgetAmountCents(
-        amountCents.clamp(0, maxBudgetCents).toInt(),
-        stepCents: allocationStepCents,
-      );
+      final normalizedCents = amountCents.clamp(0, maxBudgetCents).toInt();
       return formatAmount(centsToAmount(normalizedCents));
     }
 
@@ -385,10 +377,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
         AppToast.error(context, l10n.pleaseEnterAmount);
         return;
       }
-      final clampedAmountCents = quantizePocketBudgetAmountCents(
-        amountCents.clamp(0, maxBudgetCents).toInt(),
-        stepCents: allocationStepCents,
-      );
+      final clampedAmountCents = amountCents.clamp(0, maxBudgetCents).toInt();
       final rolloverEnabledValue = rolloverEnabled.value;
       final rolloverNegativeValue =
           rolloverEnabledValue && rolloverNegative.value;

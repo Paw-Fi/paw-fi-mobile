@@ -145,6 +145,77 @@ void main() {
     expect(find.byType(CalculatorKeypad), findsOneWidget);
   });
 
+  final scope = PocketsScopeParams(
+    scope: PocketsScopeType.personal,
+    currency: 'USD',
+    periodMonth: DateTime(2026, 10),
+  );
+
+  /// The sheet for Food (450.07) next to Coffee (400.04), of 1000.09.
+  Future<_PendingPockets> pumpFoodSheet(WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    PocketEnvelope pocket(String name, int cents) => PocketEnvelope(
+      id: name.toLowerCase(),
+      name: name,
+      budgetAmountCents: cents,
+      spent: 0,
+      currency: 'USD',
+      lastUpdated: DateTime(2026, 10),
+    );
+    final food = pocket('Food', 45007);
+    final all = [food, pocket('Coffee', 40004)];
+    final notifier = _PendingPockets(food)
+      ..state = PocketsState.initial().copyWith(saved: all, editing: all);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          userCategoryListsProvider.overrideWith(
+            (ref) async => const UserCategoryLists(
+              expenseCategories: ['groceries'],
+              incomeCategories: [],
+            ),
+          ),
+          pocketsProvider(scope).overrideWith((ref) => notifier),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: EditPocketEnvelopeSheet(
+              scopeParams: scope,
+              existingEnvelope: food,
+              totalBudget: 1000.09,
+              unallocatedBudget: 149.98,
+              budgetId: 'budget',
+              initialCategories: const ['groceries'],
+              allPockets: all,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return notifier;
+  }
+
+  testWidgets('saving a Pocket keeps the cents of its amount', (tester) async {
+    final notifier = await pumpFoodSheet(tester);
+    await tester.enterText(find.byType(TextField).at(0), 'Groceries');
+    await tester.ensureVisible(find.byType(MonekoSheetConfirmButton));
+    await tester.tap(find.byType(MonekoSheetConfirmButton));
+    await tester.pump();
+
+    expect(
+      notifier.state.saved.map(
+        (pocket) => (pocket.name, pocket.budgetAmountCents),
+      ),
+      [('Groceries', 45007), ('Coffee', 40004)],
+    );
+  });
+
   for (final outcome in ['success', 'terminal failure', 'offline']) {
     testWidgets('Pocket $outcome reconciles after the sheet is disposed', (
       tester,

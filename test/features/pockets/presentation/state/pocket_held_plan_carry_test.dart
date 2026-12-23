@@ -395,4 +395,37 @@ void main() {
     );
     expect(events.single.feature, 'pockets');
   });
+
+  test('loading and saving a plan keep every cent', () async {
+    server
+      ..totalBudgetCents = 85019
+      ..amounts.addAll({'food': 45007, 'coffee': 40004});
+    await notifier().load(bypassCache: true, force: true);
+    expect(state().saved.map((pocket) => pocket.budgetAmountCents), [
+      45007,
+      40004,
+    ]);
+
+    final before = state();
+    notifier().applyOptimisticPockets(
+      pockets: [
+        for (final pocket in before.saved)
+          pocket.id == 'food' ? pocket.copyWith(color: '#112233') : pocket,
+      ],
+      budgetId: before.budgetId,
+    );
+    final change = await notifier().queueCurrentPocketsSnapshotForSync(
+      rollbackState: before,
+    );
+    await notifier().persistQueuedPocketsSnapshotNow(change);
+    expect(server.amounts, {'food': 45007, 'coffee': 40004});
+    expect(server.totalBudgetCents, 85019);
+
+    // The same total again moves nothing.
+    await notifier().saveTotalBudget(850.19);
+    expect(server.amounts, {'food': 45007, 'coffee': 40004});
+
+    await notifier().saveTotalBudget(900.07);
+    expect(server.totalBudgetCents, 90007);
+  });
 }

@@ -820,10 +820,9 @@ List<int> rebalanceSiblingPocketBudgetAmounts({
   }
 
   final sanitizedTotalBudget = math.max(0, totalBudgetCents);
-  final sanitizedTargetPocketAmount = quantizePocketBudgetAmountCents(
-    targetPocketAmountCents.clamp(0, sanitizedTotalBudget).toInt(),
-    stepCents: allocationStepCents,
-  );
+  final sanitizedTargetPocketAmount = targetPocketAmountCents
+      .clamp(0, sanitizedTotalBudget)
+      .toInt();
   final sanitizedSiblingAmounts = siblingAmountsCents
       .map((amount) => math.max(0, amount))
       .toList(growable: false);
@@ -862,6 +861,10 @@ List<int> rescalePocketBudgetAmountsForTotalBudgetChange({
 
   if (sanitizedTarget == 0) {
     return List<int>.filled(sanitizedCurrent.length, 0, growable: false);
+  }
+
+  if (sanitizedTarget == sanitizedPreviousTotal) {
+    return sanitizedCurrent;
   }
 
   if (sanitizedPreviousTotal == 0) {
@@ -921,10 +924,7 @@ PocketsState applyRebalancedBudgetToPocketsState({
       : state.totalBudget;
   final previousTotalBudgetCents = (baselineTotalBudget * 100).round();
   final allocationStepCents = pocketBudgetAdjustmentStepCents(state.currency);
-  final newTotalBudgetCents = quantizePocketBudgetAmountCents(
-    (newTotalBudget * 100).round(),
-    stepCents: allocationStepCents,
-  );
+  final newTotalBudgetCents = (newTotalBudget * 100).round();
   final rebalancedAmounts = rescalePocketBudgetAmountsForTotalBudgetChange(
     currentAmountsCents: baselinePockets
         .map((pocket) => pocket.budgetAmountCents)
@@ -1020,30 +1020,6 @@ bool _canUseSavedPocketBaseline(PocketsState state) {
   }
 
   return true;
-}
-
-List<PocketEnvelope> _normalizePocketBudgetAmountsForCurrency(
-  List<PocketEnvelope> pockets,
-  String fallbackCurrency,
-) {
-  return pockets
-      .map((pocket) {
-        final currency = pocket.currency.trim().isNotEmpty
-            ? pocket.currency
-            : fallbackCurrency;
-        final normalizedBase = normalizePocketBudgetAmountCentsForCurrency(
-          pocket.budgetAmountCents,
-          currency,
-        );
-        return pocket.copyWith(
-          budgetAmountCents: normalizedBase,
-          availableBudgetCents:
-              pocket.availableBudgetCents == pocket.budgetAmountCents
-              ? normalizedBase
-              : pocket.availableBudgetCents,
-        );
-      })
-      .toList(growable: false);
 }
 
 /// Scope for pockets: personal or household.
@@ -2908,8 +2884,8 @@ class PocketsState {
     return PocketsState(
       isLoading: json['is_loading'] == true,
       error: json['error'] as String?,
-      saved: _normalizePocketBudgetAmountsForCurrency(saved, currency),
-      editing: _normalizePocketBudgetAmountsForCurrency(editing, currency),
+      saved: saved,
+      editing: editing,
       budgetId: json['budget_id'] as String?,
       serverRevision: _parseOptionalInt(json['server_revision']),
       periodMonth: DateTime.parse(
@@ -5117,10 +5093,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             return PocketEnvelope(
               id: id,
               name: row['name'] as String? ?? '',
-              budgetAmountCents: normalizePocketBudgetAmountCentsForCurrency(
-                rawAmountCents,
-                currency,
-              ),
+              budgetAmountCents: rawAmountCents,
               spent: 0,
               currency: currency,
               icon: row['icon']?.toString(),
@@ -5144,10 +5117,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               hasRolloverFields: _rowHasRolloverFields(row),
               availableBudgetCents:
                   (row['available_budget_cents'] as num?)?.toInt() ??
-                  normalizePocketBudgetAmountCentsForCurrency(
-                    rawAmountCents,
-                    currency,
-                  ),
+                  rawAmountCents,
               remainingCents: (row['remaining_cents'] as num?)?.toInt(),
               lastUpdated: DateTime.now(),
             );
@@ -5312,14 +5282,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         final id = row['id'] as String;
         final name = row['name'] as String? ?? '';
         final currency = row['currency'] as String? ?? selectedCurrency;
-        final rawAmountCents =
+        final resolvedAmountCents =
             allocationCentsByEnvelopeId[id] ??
             (row['budget_amount_cents'] as num?)?.toInt() ??
             0;
-        final resolvedAmountCents = normalizePocketBudgetAmountCentsForCurrency(
-          rawAmountCents,
-          currency,
-        );
         final spent = spentById[id] ?? 0;
         final hhId = row['household_id'] as String?;
 
@@ -5520,11 +5486,6 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         }
       }
 
-      final normalizedPockets = _normalizePocketBudgetAmountsForCurrency(
-        pockets,
-        selectedCurrency,
-      );
-
       final totalEnvelopeSpend = aggregateSpentById.values.fold<double>(
         0,
         (sum, amount) => sum + amount,
@@ -5545,8 +5506,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         membershipPolicies: effectivePolicies,
         isLoading: false,
         error: null,
-        saved: normalizedPockets,
-        editing: normalizedPockets.map((p) => p.copyWith()).toList(),
+        saved: pockets,
+        editing: pockets.map((p) => p.copyWith()).toList(),
         budgetId: budgetId,
         serverRevision: _parseOptionalInt(payload['server_revision']),
         periodMonth: monthStart,
@@ -6308,10 +6269,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             return PocketEnvelope(
               id: 'optimistic-pocket-${copiedAt.microsecondsSinceEpoch}-$index',
               name: row['name'] as String? ?? '',
-              budgetAmountCents: normalizePocketBudgetAmountCentsForCurrency(
-                rawAmountCents,
-                effectiveCurrency,
-              ),
+              budgetAmountCents: rawAmountCents,
               spent: 0,
               currency: effectiveCurrency,
               icon: row['icon']?.toString(),
@@ -6444,15 +6402,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
 
   Future<void> revertChanges() async {
     if (!mounted) return;
-    final normalizedSaved = _normalizePocketBudgetAmountsForCurrency(
-      state.saved,
-      state.currency,
-    );
-    final restored = normalizedSaved.map((p) => p.copyWith()).toList();
-
     state = state.copyWith(
-      saved: normalizedSaved,
-      editing: restored,
+      editing: state.saved.map((p) => p.copyWith()).toList(),
       totalBudget: state.savedTotalBudget, // Restore original budget
       envelopeCategories: state.savedEnvelopeCategories.isEmpty
           ? state.envelopeCategories
@@ -6688,10 +6639,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       }
 
       final optimisticSaved = carryPocketId == null
-          ? _normalizePocketBudgetAmountsForCurrency(
-              state.editing,
-              selectedCurrency,
-            )
+          ? state.editing
           : [
               for (final pocket in state.editing)
                 if (pocket.id == carryPocketId)
@@ -6862,15 +6810,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     // Fence reads started before this snapshot has a durable outbox owner.
     _stagedEnvelopeSnapshot = Object();
     _prepareFreshMutationReload();
-    final selectedCurrency = _resolveWriteCurrency();
-    final optimisticSaved = _normalizePocketBudgetAmountsForCurrency(
-      pockets,
-      selectedCurrency,
-    );
     state = state.copyWith(
       isLoading: false,
-      saved: optimisticSaved,
-      editing: optimisticSaved.map((pocket) => pocket.copyWith()).toList(),
+      saved: pockets,
+      editing: pockets.map((pocket) => pocket.copyWith()).toList(),
       totalBudget: totalBudget ?? state.totalBudget,
       savedTotalBudget: totalBudget ?? state.totalBudget,
       budgetId: budgetId,
@@ -7151,7 +7094,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
 
   /// [budgetAmountsCents], one per template, saves those exact amounts (an
   /// AI first plan) with their sum as the month total, instead of splitting
-  /// [totalBudget] by weight in editor steps.
+  /// [totalBudget] by weight.
   ///
   /// [allowQueue] false makes it online-only, as for [saveChanges]. It starts
   /// from a month shown as empty, so it never replaces a change still waiting
@@ -7216,9 +7159,6 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         throw Exception('No household selected for scoped budget');
       }
 
-      final allocationStepCents = pocketBudgetAdjustmentStepCents(
-        selectedCurrency,
-      );
       final exactAmountsCents =
           budgetAmountsCents != null &&
               budgetAmountsCents.length == pockets.length
@@ -7226,10 +7166,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           : null;
       final totalBudgetCents = exactAmountsCents != null
           ? exactAmountsCents.fold<int>(0, (sum, amount) => sum + amount)
-          : quantizePocketBudgetAmountCents(
-              (totalBudget * 100).round(),
-              stepCents: allocationStepCents,
-            );
+          : (totalBudget * 100).round();
       final normalizedTotalBudget = totalBudgetCents / 100.0;
       final weightedPocketAmounts = pockets
           .map(
@@ -7242,7 +7179,6 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           rebalancePocketBudgetAmounts(
             currentAmountsCents: weightedPocketAmounts,
             newTotalBudgetCents: totalBudgetCents,
-            allocationStepCents: allocationStepCents,
           );
       final now = DateTime.now();
       final optimisticPockets = pockets
@@ -7940,14 +7876,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       final sourceEnvId = row['id'] as String?;
       if (sourceEnvId == null || sourceEnvId.isEmpty) continue;
       final name = row['name'] as String? ?? '';
-      final rawAmountCents =
+      final amountCents =
           allocationCentsByEnvelopeId[sourceEnvId] ??
           (row['budget_amount_cents'] as num?)?.toInt() ??
           0;
-      final amountCents = normalizePocketBudgetAmountCentsForCurrency(
-        rawAmountCents,
-        currency,
-      );
       final optimisticId =
           'optimistic-pocket-${copiedAt.microsecondsSinceEpoch}-$index';
       optimisticPockets.add(

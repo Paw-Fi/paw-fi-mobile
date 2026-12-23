@@ -1394,6 +1394,37 @@ void main() {
       }
     });
 
+    test('a template plan keeps the amounts typed in its sheet', () async {
+      final (:container, events: _) = await start(single);
+
+      // The sheet sends each typed amount as its share of their sum.
+      await container
+          .read(pocketsProvider(single).notifier)
+          .createBudgetFromTemplate(
+            totalBudget: 850.11,
+            pockets: [
+              PocketTemplate(
+                name: 'Food',
+                weight: 450.07 / 850.11,
+                iconName: 'food',
+              ),
+              PocketTemplate(
+                name: 'Coffee',
+                weight: 400.04 / 850.11,
+                iconName: 'coffee',
+              ),
+            ],
+          );
+
+      expect(sentPlans.single['totalBudgetCents'], 85011);
+      expect(
+        (sentPlans.single['pockets'] as List).map(
+          (pocket) => (pocket as Map)['budgetAmountCents'],
+        ),
+        [45007, 40004],
+      );
+    });
+
     test('a template plan that cannot reach the server is cancelled, '
         'unreported', () async {
       write = _Net.offline;
