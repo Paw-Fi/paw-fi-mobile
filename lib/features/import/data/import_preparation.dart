@@ -1,12 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:intl/intl.dart';
-import 'package:moneko/core/recurring/recurring_transaction_inference.dart';
 import 'package:moneko/core/utils/text_sanitizer.dart';
-import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/utils/currency_codes.dart';
 import '../domain/import_models.dart';
-import 'import_dedupe.dart';
 import 'import_parser.dart';
 
 String? resolveImportAccountIdForCurrency({
@@ -29,9 +26,7 @@ String? resolveImportAccountIdForCurrency({
   return normalizedAccountId;
 }
 
-/// [grouped] counts the rows left out because they are later occurrences of
-/// a recurring series saved once as its template.
-({List<Map<String, dynamic>> transactions, int invalid, int grouped})
+({List<Map<String, dynamic>> transactions, int invalid})
     prepareImportTransactions(List<ImportParsedRow> rows,
         {required bool skipDuplicates,
         required String defaultCurrency,
@@ -41,7 +36,6 @@ String? resolveImportAccountIdForCurrency({
   // 1. Filter importable rows, counting invalid ones upfront.
   final importableRows = <ImportParsedRow>[];
   int preFilterFailed = 0;
-  int grouped = 0;
 
   for (final row in rows) {
     if (!row.isValid) {
@@ -49,12 +43,6 @@ String? resolveImportAccountIdForCurrency({
       continue;
     }
     if (skipDuplicates && row.isDuplicate) {
-      continue;
-    }
-    if (row.isRecurring &&
-        row.recurringSeriesKey != null &&
-        !row.isRecurringSeriesAnchor) {
-      grouped += 1;
       continue;
     }
     importableRows.add(row);
@@ -96,12 +84,12 @@ String? resolveImportAccountIdForCurrency({
       if (hasValidMerchantLabel) 'merchant': merchantLabel,
       if (row.merchantAutoResolutionBlocked)
         'merchantAutoResolutionBlocked': true,
-      'isRecurring': row.isRecurring,
-      if (row.recurrenceRule != null) 'recurrence_rule': row.recurrenceRule,
+      // The series itself is the server's; a file holds only its payments.
+      'isRecurring': false,
     };
   }).toList(growable: false);
 
-  return (transactions: transactions, invalid: preFilterFailed, grouped: grouped);
+  return (transactions: transactions, invalid: preFilterFailed);
 }
 
 // The server skips a row as a stored duplicate per occurrence within one
@@ -278,24 +266,6 @@ List<dynamic> _filterAnalyzedItems(List<dynamic> items) {
   return filtered.isNotEmpty ? filtered : base;
 }
 
-List<ImportParsedRow> parseImportRows(ImportTable table, ImportMapping mapping,
-    {required String defaultCurrency,
-    String? accountCurrency,
-    required List<ExpenseEntry> existing,
-    String? targetAccountId,
-    Set<int> deletedRowIndices = const {},
-    Set<int> nonRecurringRowIndices = const {}}) {
-  return inferAndDedupeImportRows(
-    parseImportTableRows(table, mapping,
-        defaultCurrency: defaultCurrency,
-        accountCurrency: accountCurrency,
-        deletedRowIndices: deletedRowIndices),
-    existing,
-    targetAccountId: targetAccountId,
-    nonRecurringRowIndices: nonRecurringRowIndices,
-  );
-}
-
 /// The user's currency choice for this import: the chosen wallet's currency,
 /// or without a wallet the import currency.
 String importChosenCurrency(
@@ -316,8 +286,7 @@ ImportParsedRow retargetCurrencyMarkerRow(ImportParsedRow row,
       row.copyWith(currency: importCurrencyForMarker(marker, chosen) ?? marker));
 }
 
-/// The table's rows parsed and validated, before recurring series and
-/// duplicates are marked. [accountCurrency] is the chosen wallet's currency.
+/// The table's rows parsed and validated, before duplicates are marked. [accountCurrency] is the chosen wallet's currency.
 List<ImportParsedRow> parseImportTableRows(
     ImportTable table, ImportMapping mapping,
     {required String defaultCurrency,
@@ -359,115 +328,6 @@ List<ImportParsedRow> parseImportTableRows(
       : rows
           .where((row) => !effectiveDeletedRowIndices.contains(row.index))
           .toList(growable: false);
-}
-
-/// Infers recurring series from [existingExpenses] and the rows, then marks
-/// duplicates against [duplicateCandidates], or [existingExpenses] when null.
-List<ImportParsedRow> inferAndDedupeImportRows(
-  List<ImportParsedRow> rows,
-  List<ExpenseEntry> existingExpenses, {
-  List<ExpenseEntry>? duplicateCandidates,
-  String? targetAccountId,
-  Set<int> nonRecurringRowIndices = const {},
-}) {
-  final effectiveNonRecurringRowIndices = nonRecurringRowIndices;
-  final inferred = inferRecurringTransactions([
-    ...existingExpenses
-        .where((expense) => expense.isRecurring || expense.amountCents > 0)
-        .map(
-          (expense) => RecurringInferenceInput(
-            id: 'existing:${expense.id}',
-            date: expense.date,
-            amountCents: expense.amountCents,
-            currency: expense.currency,
-            type: expense.type,
-            accountId: targetAccountId ?? expense.walletId,
-            merchant: expense.merchant,
-            description: expense.rawText,
-            isRecurring: expense.isRecurring,
-          ),
-        ),
-    ...rows
-        .where(
-          (row) => !effectiveNonRecurringRowIndices.contains(row.index),
-        )
-        .map(
-          (row) => RecurringInferenceInput(
-            id: 'import:${row.index}',
-            date: row.date,
-            amountCents: row.amountCents,
-            currency: row.currency,
-            type: row.type,
-            accountId: targetAccountId,
-            merchant: row.merchant,
-            description: row.description,
-            isRecurring: row.isRecurring,
-            recurrenceRule: row.recurrenceRule,
-          ),
-        ),
-  ]);
-
-  final seriesWithExistingRecurringTemplate = <String>{};
-  for (final expense
-      in existingExpenses.where((expense) => expense.isRecurring)) {
-    final result = inferred['existing:${expense.id}'];
-    final seriesKey = result?.seriesKey;
-    if (seriesKey != null && seriesKey.isNotEmpty) {
-      seriesWithExistingRecurringTemplate.add(seriesKey);
-    }
-  }
-
-  final firstImportIdBySeries = <String, String>{};
-  final recurringImportRows = rows.where((row) {
-    final result = inferred['import:${row.index}'];
-    final seriesKey = result?.seriesKey;
-    return result?.isRecurring == true &&
-        seriesKey != null &&
-        seriesKey.isNotEmpty &&
-        !seriesWithExistingRecurringTemplate.contains(seriesKey);
-  }).toList(growable: false)
-    ..sort((a, b) => a.date!.compareTo(b.date!));
-
-  for (final row in recurringImportRows) {
-    final seriesKey = inferred['import:${row.index}']!.seriesKey!;
-    firstImportIdBySeries.putIfAbsent(seriesKey, () => 'import:${row.index}');
-  }
-
-  final recurrenceAwareRows = rows.map((row) {
-    if (effectiveNonRecurringRowIndices.contains(row.index)) {
-      return row.copyWith(
-        isRecurring: false,
-        recurrenceRule: null,
-        recurringSeriesKey: null,
-        isRecurringSeriesAnchor: false,
-      );
-    }
-    final importId = 'import:${row.index}';
-    final result = inferred['import:${row.index}'];
-    if (result == null || !result.isRecurring) {
-      return row.copyWith(
-        isRecurring: false,
-        recurrenceRule: null,
-        recurringSeriesKey: null,
-        isRecurringSeriesAnchor: false,
-      );
-    }
-    final seriesKey = result.seriesKey;
-    final isImportAnchor =
-        seriesKey == null || firstImportIdBySeries[seriesKey] == importId;
-    return row.copyWith(
-      isRecurring: true,
-      recurrenceRule: result.recurrenceRule,
-      recurringSeriesKey: seriesKey,
-      isRecurringSeriesAnchor: isImportAnchor,
-    );
-  }).toList(growable: false);
-
-  return markDuplicates(
-    recurrenceAwareRows,
-    duplicateCandidates ?? existingExpenses,
-    targetAccountId: targetAccountId,
-  );
 }
 
 ImportParsedRow validateImportRow(ImportParsedRow row) {

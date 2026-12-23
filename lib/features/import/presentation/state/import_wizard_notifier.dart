@@ -15,6 +15,10 @@ import 'package:moneko/features/import/data/import_preparation.dart';
 export 'package:moneko/features/import/data/import_preparation.dart'
     show resolveImportAccountIdForCurrency;
 import 'package:moneko/core/services/sse_service.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/outbox_session_recovery.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/util/constants.dart';
 import 'package:moneko/core/app/locale_provider.dart';
@@ -23,8 +27,8 @@ import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/services/ai_background_execution.dart';
 import 'package:moneko/l10n/app_localizations.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
-import 'package:moneko/features/import/data/import_batch_results.dart';
+import 'package:moneko/features/import/data/import_recurring_plan.dart';
+import 'package:moneko/features/import/presentation/import_l10n.dart';
 import 'package:moneko/features/import/data/import_dedupe.dart';
 import 'package:moneko/features/import/data/import_existing_rows.dart';
 import 'package:moneko/features/import/data/import_excel_parser.dart';
@@ -68,23 +72,30 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   static const int _maxPdfImportBytes = 20 * 1024 * 1024;
   static const int _batchSize = 250;
 
+  /// Without an answer in this time the rows are normal transactions.
+  static const _recurringPlanTimeout = Duration(seconds: 10);
+
+  /// How often a batch is sent while the user waits, before it is left to the
+  /// outbox.
+  static const _maxSendAttempts = 3;
+
   /// The target Space's rows dated within the file's dates, read from
   /// SQLite for duplicate marking. Null until a read finishes.
   ({_DuplicateRange range, List<ExpenseEntry> rows, Set<String> queued})?
       _comparisonRows;
   _ComparisonLoad? _comparisonLoad;
 
-  /// The Personal Space history, for recurring inference only. Read from
-  /// SQLite once per wizard session, after the duplicate check; null until
-  /// that read finishes.
-  List<ExpenseEntry>? _personalHistory;
-  Future<void>? _personalHistoryLoad;
-  int _personalHistoryGeneration = 0;
-
   /// The clientMutationId of each wallet create the server has not confirmed,
   /// by its fields. Submitting the same wallet again (a double tap, a retry
   /// after a lost reply) reuses the id, which save-wallet stores once.
   final _walletCreateIds = <String, String>{};
+
+  /// The last request for recurring series.
+  _RecurringPlan? _recurringPlan;
+
+  /// The batches of the running import, whose results the wizard shows.
+  late final _reports = _ref.read(importBatchReportsProvider);
+  Set<String> _awaitedBatches = const {};
 
   /// The duplicates shown when the user chose to import duplicates.
   Set<int>? _keptDuplicateRows;
@@ -121,6 +132,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
   void reset() {
     _forgetExistingRows();
+    _recurringPlan = null;
     state = _initialStateFromScope();
   }
 
@@ -218,7 +230,6 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         rows,
         householdId: state.targetHouseholdId,
         targetAccountId: state.targetAccountId,
-        nonRecurringRowIndices: const {},
       );
 
       // High confidence AND most sample rows parsed → skip mapping step.
@@ -244,6 +255,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         didAutoSkipMapping: autoSkip,
         availableSheets: availableSheets,
         selectedSheetIndex: selectedSheetIndex,
+        recurringSeries: const [],
         clearDeletedRowIndices: true,
         clearNonRecurringRowIndices: true,
       ));
@@ -337,65 +349,6 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     return message;
   }
 
-  String _toImportSaveErrorMessage(Object error) {
-    if (error is _ImportBackendException) {
-      final code = error.code?.toUpperCase();
-      if (code == 'UNAUTHORIZED' ||
-          error.status == 401 ||
-          error.status == 403) {
-        return 'Your session expired while importing. Please sign in again and retry.';
-      }
-      if (code == 'SERVER_ERROR') {
-        return 'We could not finish importing right now. Please try again in a moment.';
-      }
-      if (code == 'VALIDATION_ERROR' || error.status == 400) {
-        return 'Some rows could not be imported. Please review your file and try again.';
-      }
-      return 'We imported what we could, but some rows could not be saved. Please review and try again.';
-    }
-
-    final message = error.toString().toLowerCase();
-
-    if (message.contains('unauthorized') || message.contains('401')) {
-      return 'Your session expired while importing. Please sign in again and retry.';
-    }
-
-    if (message.contains('timeout') ||
-        message.contains('timed out') ||
-        message.contains('gateway')) {
-      return 'Import is taking longer than expected. Please retry in a moment.';
-    }
-
-    if (message.contains('network') ||
-        message.contains('socket') ||
-        message.contains('connection')) {
-      return 'Your connection was interrupted during import. Please check your internet and try again.';
-    }
-
-    return 'We could not finish importing all rows. Please try again.';
-  }
-
-  bool _isRetryableBatchFailure({
-    required Object? error,
-    required int? status,
-  }) {
-    if (status != null) {
-      if (status == 408 || status == 429) return true;
-      if (status >= 500) return true;
-    }
-
-    if (error == null) return false;
-
-    final message = error.toString().toLowerCase();
-    return message.contains('timeout') ||
-        message.contains('timed out') ||
-        message.contains('gateway') ||
-        message.contains('network') ||
-        message.contains('socket') ||
-        message.contains('connection') ||
-        message.contains('runmicrotasks');
-  }
-
   String _buildImportProgressMessage({
     required String message,
     required int currentItem,
@@ -414,175 +367,6 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   String _createImportDebugTraceId(String userId) {
     final suffix = userId.length >= 8 ? userId.substring(0, 8) : userId;
     return 'import-${DateTime.now().millisecondsSinceEpoch}-$suffix';
-  }
-
-  Future<dynamic> _invokeSaveTransactionsBatchWithRetry({
-    required Map<String, dynamic> body,
-    int maxAttempts = 3,
-  }) async {
-    Object? lastError;
-    int? lastStatus;
-
-    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        final response = await supabase.functions.invoke(
-          'save-transactions-batch',
-          body: body,
-        );
-
-        lastStatus = response.status;
-        final data = response.data;
-
-        final shouldRetry = _isRetryableBatchFailure(
-          error: null,
-          status: response.status,
-        );
-        if (shouldRetry && attempt < maxAttempts) {
-          await Future<void>.delayed(Duration(milliseconds: 350 * attempt));
-          continue;
-        }
-
-        return data;
-      } catch (error) {
-        lastError = error;
-        final shouldRetry = _isRetryableBatchFailure(
-          error: error,
-          status: null,
-        );
-        if (shouldRetry && attempt < maxAttempts) {
-          await Future<void>.delayed(Duration(milliseconds: 350 * attempt));
-          continue;
-        }
-        rethrow;
-      }
-    }
-
-    if (lastError != null) {
-      throw lastError;
-    }
-
-    throw Exception(
-      'save-transactions-batch failed after retries (status: ${lastStatus ?? 'unknown'})',
-    );
-  }
-
-  Future<dynamic> _streamSaveTransactionsBatch({
-    required Map<String, dynamic> body,
-    required void Function(StreamingProgressEvent event) onProgress,
-    int maxAttempts = 2,
-  }) async {
-    final session = supabase.auth.currentSession;
-    if (session == null) {
-      throw Exception('No auth session');
-    }
-
-    final supabaseUrl = Constants.supabaseUrl;
-    if (supabaseUrl.isEmpty) {
-      return _invokeSaveTransactionsBatchWithRetry(body: body);
-    }
-
-    Object? lastError;
-
-    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-      var receivedAnyEvent = false;
-      try {
-        final sseUrl = Uri.parse(
-          '$supabaseUrl/functions/v1/save-transactions-batch?stream=true',
-        );
-        Map<String, dynamic>? responseData;
-
-        await for (final event in SSEService.streamRequest(
-          url: sseUrl,
-          body: body,
-          headers: <String, String>{
-            'Authorization': 'Bearer ${session.accessToken}',
-          },
-          timeout: const Duration(minutes: 10),
-        )) {
-          receivedAnyEvent = true;
-
-          if (event.event == 'progress' && event.data is Map<String, dynamic>) {
-            onProgress(
-              StreamingProgressEvent.fromJson(
-                Map<String, dynamic>.from(event.data as Map),
-              ),
-            );
-            continue;
-          }
-
-          if (event.event == 'complete' && event.data is Map<String, dynamic>) {
-            responseData = Map<String, dynamic>.from(event.data as Map);
-            continue;
-          }
-
-          if (event.event == 'error') {
-            if (event.data is Map<String, dynamic>) {
-              final data = Map<String, dynamic>.from(event.data as Map);
-              throw _ImportBackendException(
-                data['error']?.toString() ??
-                    'Failed to save imported transactions',
-                code: data['code']?.toString(),
-                status: (data['status'] as num?)?.toInt(),
-              );
-            }
-            throw Exception(
-              event.data?.toString() ?? 'Failed to save imported transactions',
-            );
-          }
-        }
-
-        if (responseData != null) {
-          return responseData;
-        }
-
-        if (receivedAnyEvent) {
-          return _invokeSaveTransactionsBatchWithRetry(body: body);
-        }
-
-        throw Exception(
-          'We received an unexpected response while saving your import.',
-        );
-      } catch (error) {
-        lastError = error;
-        final status = error is _ImportBackendException ? error.status : null;
-        final shouldConfirmWithDirectInvoke = receivedAnyEvent &&
-            error is! _ImportBackendException &&
-            _isRetryableBatchFailure(error: error, status: status);
-        if (shouldConfirmWithDirectInvoke) {
-          return _invokeSaveTransactionsBatchWithRetry(body: body);
-        }
-        final shouldRetry = !receivedAnyEvent &&
-            _isRetryableBatchFailure(error: error, status: status);
-        if (shouldRetry && attempt < maxAttempts) {
-          await Future<void>.delayed(Duration(milliseconds: 350 * attempt));
-          continue;
-        }
-        rethrow;
-      }
-    }
-
-    if (lastError != null) {
-      throw lastError;
-    }
-
-    throw Exception('save-transactions-batch streaming failed unexpectedly');
-  }
-
-  ({int succeeded, int failed, int skipped, String? errorMessage})
-      _countChunkResults({
-    required dynamic data,
-    required int expectedCount,
-  }) {
-    final counted = countImportBatchResults(
-      data: data,
-      expectedCount: expectedCount,
-    );
-    return (
-      succeeded: counted.succeeded,
-      failed: counted.failed,
-      skipped: counted.skipped,
-      errorMessage: counted.errorMessage,
-    );
   }
 
   Future<ImportTable> _analyzePdfToImportTable({
@@ -760,6 +544,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
   void setStep(ImportStep step) {
     state = state.copyWith(step: step);
+    _refreshRecurringSeries();
   }
 
   /// Navigate back to the map-columns step. Used when the mapping step was
@@ -790,7 +575,10 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     final newMapping = current.copyWithField(field, columnIndex);
     final parsedRows = _parseAndDedupe(table, newMapping);
     _publish(state.copyWith(
-        table: table, mapping: newMapping, parsedRows: parsedRows));
+        table: table,
+        mapping: newMapping,
+        parsedRows: parsedRows,
+        recurringSeries: const []));
   }
 
   void toggleSplitDebitCredit(bool value) {
@@ -800,7 +588,10 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
     final newMapping = current.copyWithSplitDebitCredit(value);
     final parsedRows = _parseAndDedupe(table, newMapping);
-    _publish(state.copyWith(mapping: newMapping, parsedRows: parsedRows));
+    _publish(state.copyWith(
+        mapping: newMapping,
+        parsedRows: parsedRows,
+        recurringSeries: const []));
   }
 
   /// Switch to a different sheet in a multi-sheet Excel file.
@@ -819,7 +610,6 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       table,
       mappingResult.mapping,
       deletedRowIndices: const {},
-      nonRecurringRowIndices: const {},
     );
 
     // Another sheet: no duplicate in it has been shown yet.
@@ -830,6 +620,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       mapping: mappingResult.mapping,
       mappingResult: mappingResult,
       parsedRows: parsedRows,
+      recurringSeries: const [],
       clearDeletedRowIndices: true,
       clearNonRecurringRowIndices: true,
     ));
@@ -845,6 +636,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
               if (row.isDuplicate) row.index,
           };
     state = state.copyWith(skipDuplicates: value);
+    _refreshRecurringSeries();
   }
 
   void setTargetWallet({String? householdId, required bool isPortfolio}) {
@@ -969,6 +761,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   void resetAfterImport() {
     // The import added rows; the next file must be compared against them.
     _forgetExistingRows();
+    _recurringPlan = null;
     state = _initialStateForTarget(
       householdId: state.targetHouseholdId,
       isPortfolio: state.targetIsPortfolio,
@@ -1028,43 +821,12 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     _publish(state.copyWith(parsedRows: deduped, deletedRowIndices: deleted));
   }
 
-  void releaseRecurringSeries(int rowIndex) {
-    ImportParsedRow? selectedRow;
-    for (final row in state.parsedRows) {
-      if (row.index == rowIndex && row.isRecurring) {
-        selectedRow = row;
-        break;
-      }
-    }
-    if (selectedRow == null) return;
-    final selected = selectedRow;
-
-    final seriesKey = selected.recurringSeriesKey;
-    final releasedIndices = state.parsedRows
-        .where(
-          (row) =>
-              row.isRecurring &&
-              (seriesKey == null
-                  ? row.index == selected.index
-                  : row.recurringSeriesKey == seriesKey),
-        )
-        .map((row) => row.index)
-        .toSet();
-    if (releasedIndices.isEmpty) return;
-
-    final nonRecurringRowIndices = {
+  /// Imports the rows of [series] as separate transactions.
+  void releaseRecurringSeries(ImportPreviewSeries series) {
+    state = state.copyWith(nonRecurringRowIndices: {
       ...state.nonRecurringRowIndices,
-      ...releasedIndices,
-    };
-    _publish(state.copyWith(
-      nonRecurringRowIndices: nonRecurringRowIndices,
-      parsedRows: _markRows(
-        state.parsedRows,
-        householdId: state.targetHouseholdId,
-        targetAccountId: state.targetAccountId,
-        nonRecurringRowIndices: nonRecurringRowIndices,
-      ),
-    ));
+      ...series.rows,
+    });
   }
 
   /// Apply a new category to all parsed rows that currently have [fromCategory].
@@ -1123,188 +885,362 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       isImporting: true,
       importedCount: 0,
       failedCount: 0,
-      groupedCount: 0,
+      alreadyRecordedCount: 0,
+      queuedCount: 0,
       clearImportStatusMessage: true,
       clearErrorMessage: true,
     );
 
-    // No row is sent before its duplicate check is final and, in the
-    // Personal Space, before recurring series are inferred from its history.
+    // No row is sent before its duplicate check is final.
     await _settleExistingRows();
     if (!mounted) return;
 
-    final defaultCurrency = _fallbackImportCurrency();
-    final targetHouseholdId = state.targetHouseholdId;
-    final targetIsPortfolio = state.targetIsPortfolio;
-    final selectedAccountId = state.targetAccountId?.trim();
-    final selectedAccountCurrency = state.targetAccountCurrency;
-
-    // With duplicates skipped, every row is sent and the server skips the
-    // rows stored before, per occurrence (the marking here is a preview).
-    // Importing duplicates sends only the duplicates the user saw.
-    final plan = prepareImportTransactions(
-        state.skipDuplicates ? _rowsForServer() : _rowsToImport(shownRows),
-        skipDuplicates: false,
-        defaultCurrency: defaultCurrency,
-        selectedAccountId: selectedAccountId,
-        selectedAccountCurrency: selectedAccountCurrency);
-    final transactions = groupImportTransactions(plan.transactions);
-    final preFilterFailed = plan.invalid;
-    if (transactions.isEmpty) {
+    final targetHouseholdId = _normalizedHouseholdId(state.targetHouseholdId);
+    final rows = _prepareRows(shownRows);
+    final total = rows.transactions.length;
+    if (total == 0) {
       state = state.copyWith(
         isImporting: false,
         importedCount: 0,
-        failedCount: preFilterFailed,
-        groupedCount: plan.grouped,
+        failedCount: rows.invalid,
         step: ImportStep.preview,
         clearImportStatusMessage: true,
-        errorMessage: preFilterFailed > 0
+        errorMessage: rows.invalid > 0
             ? 'We could not import any rows from this file. Please review and fix the highlighted rows, then try again.'
             : 'There is nothing new to import. All selected rows are duplicates.',
       );
       return;
     }
 
-    final totalTransactions = transactions.length;
-    final debugTraceId = _createImportDebugTraceId(authUser.uid);
+    // Nothing of this import is stored or sent.
+    void failAll(String message) => state = state.copyWith(
+          isImporting: false,
+          failedCount: rows.invalid + total,
+          step: ImportStep.preview,
+          clearImportStatusMessage: true,
+          errorMessage: message,
+        );
 
     state = state.copyWith(
       importStatusMessage: _buildImportProgressMessage(
         message: 'Preparing import...',
         currentItem: 0,
-        totalItems: totalTransactions,
+        totalItems: total,
       ),
     );
 
-    // 3. Chunk into manageable batches and call save-transactions-batch.
-    int totalSucceeded = 0;
-    int totalFailed = preFilterFailed;
-    int totalSkipped = 0;
-    String? firstBatchFailureMessage;
-    String? alreadySavedMessage;
-
     try {
-      for (var offset = 0, end = 0;
-          offset < transactions.length;
-          offset = end) {
-        // A group of rows that could be the same transaction larger than a
-        // batch is sent whole, up to what the server accepts.
-        end = importBatchEnd(transactions, offset, _batchSize,
-            limit: maxImportRequestSize);
-        final chunk = transactions.sublist(offset, end);
+      await _planRecurringSeries(rows);
+    } on SessionUnavailableLocalMutationException {
+      if (!mounted) return;
+      failAll(
+        'Your session expired while importing. Please sign in again and retry.',
+      );
+      return;
+    }
+    if (!mounted) return;
 
-        final body = <String, dynamic>{
-          'userId': authUser.uid,
-          'debugTraceId': '$debugTraceId:$offset-$end',
-          'manualImportMode': true,
-          'progressOffset': offset,
-          'progressTotal': totalTransactions,
-          'skipSemanticDuplicates': state.skipDuplicates,
-          'transactions': chunk,
-          if (targetHouseholdId != null && targetHouseholdId.isNotEmpty)
-            'householdId': targetHouseholdId,
-          if (targetHouseholdId != null && targetHouseholdId.isNotEmpty)
-            'isPortfolio': targetIsPortfolio,
-        };
+    final series = [
+      for (final item in state.importedRecurringSeries) item.plan,
+    ];
+    final transactions = assignRecurringSeries(rows.transactions, series);
+    final debugTraceId = _createImportDebugTraceId(authUser.uid);
+    final bodies = <Map<String, dynamic>>[];
+    for (var offset = 0, end = 0; offset < total; offset = end) {
+      // A group of rows that could be the same transaction larger than a
+      // batch is sent whole, up to what the server accepts.
+      end = importBatchEnd(transactions, offset, _batchSize,
+          limit: maxImportRequestSize);
+      final chunk = ImportChunk(
+        rows: transactions.sublist(offset, end),
+        series: [for (final item in series) item.toRequest()],
+      );
+      bodies.add({
+        'userId': authUser.uid,
+        'debugTraceId': '$debugTraceId:$offset-$end',
+        'manualImportMode': true,
+        'skipSemanticDuplicates': state.skipDuplicates,
+        'transactions': chunk.rows,
+        if (chunk.hasSeries) 'recurringSeries': chunk.requestSeries,
+        if (targetHouseholdId != null) 'householdId': targetHouseholdId,
+        if (targetHouseholdId != null) 'isPortfolio': state.targetIsPortfolio,
+      });
+    }
 
-        try {
-          final data = await _streamSaveTransactionsBatch(
-            body: body,
-            onProgress: (event) {
-              state = state.copyWith(
-                importStatusMessage: event.displayMessage,
-              );
-            },
-          );
-          final counted = _countChunkResults(
-            data: data,
-            expectedCount: chunk.length,
-          );
-
-          totalSucceeded += counted.succeeded;
-          totalFailed += counted.failed;
-          totalSkipped += counted.skipped;
-          firstBatchFailureMessage ??= counted.errorMessage;
-        } catch (error) {
-          if (_isSavedNotAccessible(error)) {
-            // An earlier attempt of this request stored every row before the
-            // user left the Space: saved, so never sent again.
-            totalSucceeded += chunk.length;
-            alreadySavedMessage = _l10n.spaceSaveAlreadySavedMessage;
-          } else {
-            totalFailed += chunk.length;
-            final held = await _holdIfSpaceRefused(error, body);
-            firstBatchFailureMessage ??= held
-                ? _l10n.spaceAccessSaveHeldMessage
-                : _toImportSaveErrorMessage(error);
-          }
-        }
-
-        // Update progress after each batch for real-time UI feedback.
-        state = state.copyWith(
-          importedCount: totalSucceeded,
-          failedCount: totalFailed,
-          importStatusMessage: _buildImportProgressMessage(
-            message: 'Saving transactions...',
-            currentItem: totalSucceeded + totalFailed + totalSkipped,
-            totalItems: totalTransactions,
-          ),
-        );
+    // The whole import is stored before its first request, so a retry, also
+    // after a restart, sends exactly the same rows, keys and series.
+    final MonekoDatabase database;
+    final SyncCoordinator coordinator;
+    final List<String> ids;
+    final reports = _reports;
+    try {
+      database = await _ref.read(localDatabaseProvider.future);
+      coordinator =
+          await _ref.read(mobileOutboxSyncCoordinatorProvider.future);
+      if (!mounted) return;
+      _awaitedBatches = {
+        for (final body in bodies) 'import:${body['debugTraceId']}',
+      };
+      reports.awaitAnswers(_awaitedBatches);
+      ids = await database.queueImportBatches(bodies);
+    } catch (_) {
+      _stopAwaitingBatches();
+      if (mounted) {
+        failAll('We could not finish importing all rows. Please try again.');
       }
-    } catch (error) {
-      firstBatchFailureMessage ??= _toImportSaveErrorMessage(error);
+      return;
+    }
+
+    var imported = 0, failed = rows.invalid, recorded = 0, queued = 0;
+    String? failureMessage;
+    String? alreadySavedMessage;
+    var isStopped = false;
+    final shown = <String>[];
+    for (final (index, id) in ids.indexed) {
+      final size = (bodies[index]['transactions'] as List).length;
+      if (!isStopped) isStopped = !await _sendImportBatch(coordinator, id);
+      if (!mounted) return;
+      final report = reports[id];
+      if (report == null && isStopped) {
+        // It stays in the outbox, which goes on by itself.
+        queued += size;
+        continue;
+      }
+      shown.add(id);
+      final chunk = report?.chunk;
+      final settled = (chunk?.count(ImportRowOutcome.imported) ?? 0) +
+          (chunk?.count(ImportRowOutcome.skipped) ?? 0) +
+          (chunk?.count(ImportRowOutcome.alreadyRecorded) ?? 0);
+      imported += chunk?.count(ImportRowOutcome.imported) ?? 0;
+      recorded += chunk?.count(ImportRowOutcome.alreadyRecorded) ?? 0;
+      final rest = size - settled;
+      if (report?.isAlreadySaved ?? false) {
+        // An earlier attempt of this request stored every row before the
+        // user left the Space: saved, so never sent again.
+        imported += rest;
+        alreadySavedMessage = _l10n.spaceSaveAlreadySavedMessage;
+      } else if (rest > 0) {
+        failed += rest;
+        final batch = await database.getOutboxMutation(id);
+        if (!mounted) return;
+        // Held rows wait for the user in the activity list.
+        failureMessage ??= switch (batch) {
+          LocalMutationOutboxData(
+            status: localMutationStatusNeedsReview,
+            :final lastError
+          ) =>
+            lastError == spaceAccessRevokedCode
+                ? _l10n.spaceAccessSaveHeldMessage
+                : _l10n.importRowsNotSavedMessage,
+          _ =>
+            'Some rows could not be imported. Please review your file and try again.',
+        };
+      }
+
+      // Update progress after each batch for real-time UI feedback.
+      state = state.copyWith(
+        importedCount: imported,
+        failedCount: failed,
+        importStatusMessage: _buildImportProgressMessage(
+          message: 'Saving transactions...',
+          currentItem: [
+            for (final body in bodies.take(index + 1))
+              (body['transactions'] as List).length,
+          ].fold(0, (sum, size) => sum + size),
+          totalItems: total,
+        ),
+      );
+    }
+    reports.markShown(shown);
+    _stopAwaitingBatches();
+    if (queued > 0) {
+      unawaited(drainMobileOutbox(_ref).catchError((Object _) => 0));
     }
 
     state = state.copyWith(
       isImporting: false,
-      importedCount: totalSucceeded,
-      failedCount: totalFailed,
-      groupedCount: plan.grouped,
+      importedCount: imported,
+      failedCount: failed,
+      alreadyRecordedCount: recorded,
+      queuedCount: queued,
       step: ImportStep.preview,
       clearImportStatusMessage: true,
-      errorMessage: firstBatchFailureMessage ?? alreadySavedMessage,
+      errorMessage: failureMessage ??
+          (queued > 0 ? _l10n.importStillQueued : alreadySavedMessage),
     );
+  }
+
+  /// Sends a stored batch until its answer is final. False when it is left to
+  /// the outbox: the server cannot be reached or keeps failing.
+  Future<bool> _sendImportBatch(SyncCoordinator coordinator, String id) async {
+    var attempts = 0;
+    while (mounted) {
+      await coordinator.drainOutbox(only: id);
+      var batch = await coordinator.database.getOutboxMutation(id);
+      // The outbox may be sending it already.
+      while (mounted && batch?.status == localMutationStatusSyncing) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        batch = await coordinator.database.getOutboxMutation(id);
+      }
+      if (batch == null ||
+          !const {localMutationStatusQueued, localMutationStatusFailed}
+              .contains(batch.status)) {
+        return true;
+      }
+      final retryAfter = batch.retryAfter;
+      // Without a time to retry the outbox itself is paused.
+      if (retryAfter == null || ++attempts == _maxSendAttempts) return false;
+      final wait = retryAfter.difference(DateTime.now());
+      if (wait > Duration.zero) await Future<void>.delayed(wait);
+    }
+    return false;
+  }
+
+  /// From here on the outbox reports the batches of this import.
+  void _stopAwaitingBatches() {
+    if (_awaitedBatches.isEmpty) return;
+    _reports.stopAwaiting(_awaitedBatches);
+    _awaitedBatches = const {};
+  }
+
+  @override
+  void dispose() {
+    _stopAwaitingBatches();
+    super.dispose();
+  }
+
+  /// The rows an import sends now, as the server gets them, with the parsed
+  /// row each comes from. With duplicates skipped, every row is sent and the
+  /// server skips the rows stored before, per occurrence (the marking here is
+  /// a preview). Importing duplicates sends only the duplicates the user saw.
+  _PreparedRows _prepareRows(List<ImportParsedRow> shownRows) {
+    final rows =
+        state.skipDuplicates ? _rowsForServer() : _rowsToImport(shownRows);
+    final prepared = prepareImportTransactions(rows,
+        skipDuplicates: false,
+        defaultCurrency: _fallbackImportCurrency(),
+        selectedAccountId: state.targetAccountId?.trim(),
+        selectedAccountCurrency: state.targetAccountCurrency);
+    final valid = rows.where((row) => row.isValid).toList(growable: false);
+    final rowOf = Map<Map<String, dynamic>, int>.identity();
+    for (final (index, transaction) in prepared.transactions.indexed) {
+      rowOf[transaction] = valid[index].index;
+    }
+    final transactions = groupImportTransactions(prepared.transactions);
+    return (
+      transactions: transactions,
+      rows: [for (final transaction in transactions) rowOf[transaction]!],
+      invalid: prepared.invalid,
+    );
+  }
+
+  /// Looks for recurring series in the rows to import, once they are shown
+  /// and compared with the stored ones.
+  void _refreshRecurringSeries() {
+    if (!mounted ||
+        state.step != ImportStep.preview ||
+        state.parsedRows.isEmpty ||
+        state.isCheckingDuplicates ||
+        state.isImporting) {
+      return;
+    }
+    // A session that must be renewed is reported by the import itself.
+    unawaited(_planRecurringSeries(_prepareRows(state.parsedRows))
+        .catchError((Object _) {}));
+  }
+
+  /// Asks the server for the recurring series among [rows], once for the same
+  /// rows and target. Without a usable answer every row is a normal
+  /// transaction. Throws [SessionUnavailableLocalMutationException].
+  Future<void> _planRecurringSeries(_PreparedRows rows) {
+    final signature = jsonEncode([
+      state.targetHouseholdId,
+      for (final row in rows.transactions)
+        [
+          for (final field in const [
+            'type',
+            'amount',
+            'currency',
+            'date',
+            'merchant',
+            'description',
+            'accountId',
+          ])
+            row[field],
+        ],
+    ]);
+    final current = _recurringPlan;
+    if (current != null && current.signature == signature) {
+      current.rows = rows.rows;
+      _showRecurringSeries(current);
+      return current.done;
+    }
+    final plan = _RecurringPlan(signature, rows.rows);
+    _recurringPlan = plan;
+    state = state.copyWith(isPlanningRecurring: true);
+    return plan.done = () async {
+      try {
+        plan.series =
+            await _requestRecurringSeries(rows.transactions) ?? const [];
+      } finally {
+        if (mounted && identical(_recurringPlan, plan)) {
+          state = state.copyWith(isPlanningRecurring: false);
+          _showRecurringSeries(plan);
+          // No answer (a session to renew): the import asks again.
+          if (plan.series == null) _recurringPlan = null;
+        }
+      }
+    }();
+  }
+
+  /// Shows the answer of [plan] at its rows, also after another step or
+  /// mapping dropped it from the state.
+  void _showRecurringSeries(_RecurringPlan plan) {
+    if (state.isPlanningRecurring) return;
+    state = state.copyWith(
+      recurringSeries: [
+        for (final item in plan.series ?? const <ImportRecurringSeries>[])
+          (
+            plan: item,
+            rows: [for (final at in item.rowIndexes) plan.rows[at]],
+          ),
+      ],
+    );
+  }
+
+  Future<List<ImportRecurringSeries>?> _requestRecurringSeries(
+    List<Map<String, dynamic>> rows,
+  ) async {
+    if (rows.isEmpty || rows.length > maxRecurringPlanRows) return null;
+    try {
+      final client = supabase;
+      final response = await invokeWithSessionRecovery(
+        auth: client.auth,
+        ownerId: _ref.read(authProvider).uid,
+        invoke: (accessToken) => client.functions.invoke(
+          'save-transactions-batch',
+          body: {
+            'planRecurringSeries': true,
+            'householdId': _normalizedHouseholdId(state.targetHouseholdId),
+            'rows': rows,
+          },
+          headers: accessToken == null
+              ? null
+              : {'Authorization': 'Bearer $accessToken'},
+        ),
+      ).timeout(_recurringPlanTimeout);
+      return readRecurringPlan(response.data, rows.length);
+    } on SessionUnavailableLocalMutationException {
+      rethrow;
+    } catch (_) {
+      // Offline, too slow or refused. A Space the user left refuses the save
+      // as well, which keeps the rows for review.
+      return null;
+    }
   }
 
   AppLocalizations get _l10n => lookupAppLocalizations(
       resolveSupportedAppLocale(_ref.read(localeProvider)));
-
-  ({int? status, Object? code}) _reply(Object error) => switch (error) {
-        _ImportBackendException(:final status, :final code) => (
-            status: status,
-            code: code
-          ),
-        FunctionException(:final status, details: {'code': final code}) => (
-            status: status,
-            code: code
-          ),
-        _ => (status: null, code: null),
-      };
-
-  /// The user left the Space: nothing of this batch was reported saved. The
-  /// wizard closes after an import, so the batch is kept in the outbox for
-  /// the user to save to Personal or discard.
-  Future<bool> _holdIfSpaceRefused(
-      Object error, Map<String, dynamic> body) async {
-    final reply = _reply(error);
-    if (!isSpaceAccessSaveRefusal(
-        reply.status ?? 0, reply.code?.toString(), body)) {
-      return false;
-    }
-    try {
-      final database = await _ref.read(localDatabaseProvider.future);
-      await database.holdImportBatch(
-          requestBody: body, reason: spaceAccessRevokedCode);
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  bool _isSavedNotAccessible(Object error) {
-    final reply = _reply(error);
-    return isSavedNotAccessibleReply(reply.status, reply.code);
-  }
 
   List<ImportParsedRow> _parseRows(ImportTable table, ImportMapping mapping,
       {Set<int>? deletedRowIndices}) {
@@ -1317,42 +1253,27 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
   List<ImportParsedRow> _parseAndDedupe(
       ImportTable table, ImportMapping mapping,
-      {Set<int>? deletedRowIndices, Set<int>? nonRecurringRowIndices}) {
+      {Set<int>? deletedRowIndices}) {
     return _markRows(
       _parseRows(table, mapping, deletedRowIndices: deletedRowIndices),
       householdId: state.targetHouseholdId,
       targetAccountId: state.targetAccountId,
-      nonRecurringRowIndices: nonRecurringRowIndices,
     );
   }
 
-  /// Marks duplicates against the rows known for the target Space and, once
-  /// the history recurring series come from is known, infers those series.
+  /// Marks duplicates against the rows known for the target Space.
   List<ImportParsedRow> _markRows(
     List<ImportParsedRow> rows, {
     required String? householdId,
     required String? targetAccountId,
-    Set<int>? nonRecurringRowIndices,
-  }) {
-    final target = _normalizedHouseholdId(householdId);
-    final duplicateCandidates = _duplicateCandidatesFor(target);
-    final history = _recurringHistoryFor(target);
-    if (history == null) {
-      // Recurring series wait for the Personal Space history. Duplicates
-      // do not need it.
-      return markDuplicates(rows, duplicateCandidates,
+  }) =>
+      markDuplicates(
+          rows, _duplicateCandidatesFor(_normalizedHouseholdId(householdId)),
           targetAccountId: targetAccountId);
-    }
-    return inferAndDedupeImportRows(rows, history,
-        duplicateCandidates: duplicateCandidates,
-        targetAccountId: targetAccountId,
-        nonRecurringRowIndices:
-            nonRecurringRowIndices ?? state.nonRecurringRowIndices);
-  }
 
   /// Publishes [next]. Until its rows are compared against the Space's rows
-  /// for their dates it is marked as checking and that read runs; after
-  /// that, the Personal Space history is read for recurring series.
+  /// for their dates it is marked as checking and that read runs; after that
+  /// the server looks for recurring series in them.
   void _publish(ImportWizardState next) {
     final range =
         _comparisonRangeNeeded(next.parsedRows, next.targetHouseholdId);
@@ -1363,10 +1284,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       unawaited(_loadComparisonRows(range).then((loaded) {
         if (loaded && mounted) _remarkRows();
       }));
-    } else if (_targetIsPersonal &&
-        state.parsedRows.isNotEmpty &&
-        _personalHistory == null) {
-      unawaited(_loadPersonalHistory());
+    } else {
+      _refreshRecurringSeries();
     }
   }
 
@@ -1393,8 +1312,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     return next.copyWith(skipDuplicates: true);
   }
 
-  /// Waits until the duplicate marking is final and, in the Personal Space,
-  /// until recurring series are inferred from its history.
+  /// Waits until the duplicate marking is final.
   Future<void> _settleExistingRows() async {
     var range =
         _comparisonRangeNeeded(state.parsedRows, state.targetHouseholdId);
@@ -1403,7 +1321,6 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       if (!mounted) return;
       range = _comparisonRangeNeeded(state.parsedRows, state.targetHouseholdId);
     }
-    if (_targetIsPersonal) await _loadPersonalHistory();
   }
 
   /// The rows marked once more against the rows read. A row the preview
@@ -1473,20 +1390,6 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     return _preferById(known, _cachedHouseholdRows(householdId) ?? const []);
   }
 
-  /// The rows recurring series are inferred from: a shared Space's
-  /// transaction list (or, while it is empty, its pending rows), or the
-  /// Personal Space history. Null until that history is read.
-  List<ExpenseEntry>? _recurringHistoryFor(String? householdId) {
-    if (householdId != null) {
-      final cached = _cachedHouseholdRows(householdId);
-      if (cached != null && cached.isNotEmpty) return cached;
-      return _pendingRowsFor(householdId);
-    }
-    final history = _personalHistory;
-    if (history == null) return null;
-    return _preferById(_pendingRowsFor(null), history);
-  }
-
   /// Rows this device wrote that SQLite may not hold yet.
   List<ExpenseEntry> _pendingRowsFor(String? householdId) {
     return _ref
@@ -1527,8 +1430,6 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     final trimmed = householdId?.trim();
     return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
-
-  bool get _targetIsPersonal => state.targetHouseholdId?.isEmpty ?? true;
 
   /// The dates the rows still have to be compared over, or null when the
   /// rows read so far cover them. The duplicate key includes the date, so
@@ -1603,37 +1504,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   void _forgetExistingRows() {
     _comparisonRows = null;
     _comparisonLoad = null;
-    _personalHistoryGeneration++;
-    _personalHistory = null;
-    _personalHistoryLoad = null;
     _keptDuplicateRows = null;
-  }
-
-  /// Reads the Personal Space history from SQLite, then marks the rows again
-  /// with their recurring series. This is the one full read of the history
-  /// left in the app. It only runs while the import wizard has rows, after
-  /// their duplicate check.
-  Future<void> _loadPersonalHistory() {
-    return _personalHistoryLoad ??= () async {
-      final generation = _personalHistoryGeneration;
-      var rows = const <ExpenseEntry>[];
-      try {
-        final userId = _ref.read(authProvider).uid;
-        if (userId.isNotEmpty) {
-          rows = await _ref.read(importExistingRowsProvider).personalHistory(
-                userId: userId,
-                isCurrent: () =>
-                    mounted && generation == _personalHistoryGeneration,
-              );
-        }
-      } catch (_) {
-        // SQLite is unavailable: only the pending rows are known.
-        rows = const <ExpenseEntry>[];
-      }
-      if (!mounted || generation != _personalHistoryGeneration) return;
-      _personalHistory = rows;
-      if (_targetIsPersonal && state.parsedRows.isNotEmpty) _remarkRows();
-    }();
   }
 
   void _prefetchHouseholdExpensesForDedupe(String householdId) {
@@ -1709,6 +1580,28 @@ typedef _DuplicateRange = ({
   DateTime first,
   DateTime last,
 });
+
+/// The rows of an import request, the parsed row each comes from, and how many
+/// rows cannot be imported.
+typedef _PreparedRows = ({
+  List<Map<String, dynamic>> transactions,
+  List<int> rows,
+  int invalid,
+});
+
+class _RecurringPlan {
+  _RecurringPlan(this.signature, this.rows);
+
+  /// What the server reads of the planned rows and their target.
+  final String signature;
+
+  /// The parsed row of each planned one.
+  List<int> rows;
+
+  /// Null until answered.
+  List<ImportRecurringSeries>? series;
+  late final Future<void> done;
+}
 
 class _ComparisonLoad {
   _ComparisonLoad(this.range);

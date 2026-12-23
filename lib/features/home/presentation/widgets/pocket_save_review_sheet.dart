@@ -67,6 +67,7 @@ class PocketSaveReviewSheet extends ConsumerStatefulWidget {
 
 class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
   late final Map<String, dynamic> _body;
+  late final int _settledImportRows;
   late final AiInputPocket? _requestedPocket;
   late DateTime _date;
   AiInputPocket? _pocket;
@@ -79,6 +80,7 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
     _body = Map<String, dynamic>.from(
       payload['requestBody'] as Map? ?? const {},
     );
+    _settledImportRows = (payload['outcomes'] as Map?)?.length ?? 0;
     final requested = AiInputPocket.fromJson(payload['pocketSelection']);
     final pocketId = _body['pocketId']?.toString();
     _requestedPocket =
@@ -90,6 +92,10 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
   }
 
   bool get _isImport => widget.mutation.entityType == importBatchEntityType;
+
+  /// The batch also holds the rows the server already has or skipped.
+  int get _heldImportRows =>
+      (_body['transactions'] as List).length - _settledImportRows;
 
   bool get _isFixed => _requestedPocket?.isFixed == true;
 
@@ -229,9 +235,7 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
             const SizedBox(height: 12),
             Text(
               _isImport
-                  ? l10n.importSeriesTransactionCount(
-                      (_body['transactions'] as List).length,
-                    )
+                  ? l10n.importSeriesTransactionCount(_heldImportRows)
                   : [
                       formatCurrency(amount, currency, context: context),
                       if (label.isNotEmpty) label,

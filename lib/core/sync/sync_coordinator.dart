@@ -201,8 +201,9 @@ class SyncCoordinator {
 
   DateTime get _currentTime => (_now ?? DateTime.now)().toUtc();
 
-  Future<int> drainOutbox({int maxMutations = 20}) =>
-      database.runOutboxDrain(() => _drain(maxMutations));
+  /// Sends queued mutations; [only] this one when given.
+  Future<int> drainOutbox({int maxMutations = 20, String? only}) =>
+      database.runOutboxDrain(() => _drain(maxMutations, only));
 
   bool _acceptsMutation(LocalMutationOutboxData mutation) {
     if (recurringActorId == null ||
@@ -225,14 +226,18 @@ class SyncCoordinator {
       isPaused?.call() == true ||
       isAwaitingSession?.call() == true;
 
-  Future<int> _drain(int maxMutations) async {
+  Future<int> _drain(int maxMutations, String? only) async {
     var syncedCount = 0;
 
     for (var index = 0; index < maxMutations; index++) {
       if (_isHeld) break;
       final mutation = await database.nextRetryableMutation(
         _currentTime,
-        accepts: recurringActorId == null ? null : _acceptsMutation,
+        accepts: recurringActorId == null && only == null
+            ? null
+            : (mutation) =>
+                  (only == null || mutation.clientMutationId == only) &&
+                  _acceptsMutation(mutation),
       );
       if (mutation == null) break;
       (Object, StackTrace)? preflightFailure;
@@ -332,7 +337,7 @@ class SyncCoordinator {
               when isDurableManualTransactionWrite(mutation) ||
                   isDurableWalletWrite(mutation) =>
             !isClientRejection(error),
-          // Its dispatcher holds a refused batch; anything else is retried.
+          // Its dispatcher settles a refused batch; anything else is retried.
           LocalMutationOutboxData(entityType: importBatchEntityType) => true,
           // A keyed save also stays queued when its reply was missing or
           // unusable; the server may already have committed it.

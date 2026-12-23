@@ -20,31 +20,37 @@ String getLocalizedFrequencyText(
   BuildContext context,
   RecurringTransaction transaction,
 ) {
+  final rule = transaction.recurrenceRule;
+  if (rule == null) return context.l10n.oneTime;
+  return localizedFrequency(context, rule.frequency, rule.interval);
+}
+
+String localizedFrequency(
+  BuildContext context,
+  String frequency,
+  int? interval,
+) {
   final l10n = context.l10n;
-
-  if (transaction.recurrenceRule == null) return l10n.oneTime;
-
-  final rule = transaction.recurrenceRule!;
-  switch (rule.frequency) {
+  switch (frequency) {
     case 'daily':
-      return rule.interval != null && rule.interval! > 1
-          ? l10n.everyXDays(rule.interval!)
+      return interval != null && interval > 1
+          ? l10n.everyXDays(interval)
           : l10n.daily;
     case 'weekly':
-      return rule.interval != null && rule.interval! > 1
-          ? l10n.everyXWeeks(rule.interval!)
+      return interval != null && interval > 1
+          ? l10n.everyXWeeks(interval)
           : l10n.weekly;
     case 'biweekly':
       return l10n.every2Weeks;
     case 'semi_monthly':
       return l10n.custom;
     case 'monthly':
-      return rule.interval != null && rule.interval! > 1
-          ? l10n.everyXMonths(rule.interval!)
+      return interval != null && interval > 1
+          ? l10n.everyXMonths(interval)
           : l10n.monthly;
     case 'yearly':
-      return rule.interval != null && rule.interval! > 1
-          ? l10n.everyXYears(rule.interval!)
+      return interval != null && interval > 1
+          ? l10n.everyXYears(interval)
           : l10n.yearly;
     case 'custom':
       return l10n.custom;

@@ -2,6 +2,7 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/subscription/plan_access.dart';
 import 'package:moneko/core/theme/app_theme.dart';
@@ -24,6 +25,8 @@ import 'package:moneko/features/import/presentation/widgets/persisted_transactio
 import 'package:moneko/features/import/presentation/widgets/import_shared_widgets.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/recurring/presentation/widgets/recurring_transaction_card.dart'
+    show localizedFrequency;
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
@@ -47,35 +50,18 @@ class PreviewStep extends ConsumerWidget {
     final notifier = ref.read(importWizardProvider.notifier);
     final scheme = Theme.of(context).colorScheme;
 
-    final importableRows = state.parsedRows.where((row) {
-      if (!row.isValid || (state.skipDuplicates && row.isDuplicate)) {
-        return false;
-      }
-      return !row.isRecurring ||
-          row.recurringSeriesKey == null ||
-          row.isRecurringSeriesAnchor;
-    }).length;
-    // Nothing imports until every row is compared against the Space's rows.
-    final canImport = importableRows > 0 &&
-        !state.isImporting &&
-        !state.isCheckingDuplicates;
+    final importableRows = state.parsedRows
+        .where((row) => row.isValid && !(state.skipDuplicates && row.isDuplicate))
+        .length;
+    // Nothing imports until every row is compared against the Space's rows
+    // and the recurring series among them are shown.
+    final isChecking = state.isCheckingDuplicates || state.isPlanningRecurring;
+    final canImport = importableRows > 0 && !state.isImporting && !isChecking;
 
     final rowsToDisplay = state.parsedRows;
-    final recurringSeriesCounts = <int, int>{};
-    final firstRowIndexByRecurringSeries = <String, int>{};
-    for (final row in rowsToDisplay.where((row) => row.isRecurring)) {
-      final seriesKey = row.recurringSeriesKey;
-      if (seriesKey == null) {
-        recurringSeriesCounts[row.index] = 1;
-        continue;
-      }
-      final actionRowIndex = firstRowIndexByRecurringSeries.putIfAbsent(
-        seriesKey,
-        () => row.index,
-      );
-      recurringSeriesCounts[actionRowIndex] =
-          (recurringSeriesCounts[actionRowIndex] ?? 0) + 1;
-    }
+    final recurringRows = {
+      for (final series in state.importedRecurringSeries) ...series.rows,
+    };
 
     // +1 for auto-skip banner when applicable
     final hasAutoSkipBanner = state.didAutoSkipMapping;
@@ -113,7 +99,13 @@ class PreviewStep extends ConsumerWidget {
               if (adjustedIndex == 1) {
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 24),
-                  child: _buildOptionsCard(context, ref, scheme),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildOptionsCard(context, ref, scheme),
+                      _buildRecurringCard(context, ref),
+                    ],
+                  ),
                 );
               }
               if (adjustedIndex == 2) {
@@ -145,11 +137,7 @@ class PreviewStep extends ConsumerWidget {
                 onTap: state.isImporting
                     ? null
                     : () => _openEditRowSheet(context, ref, row),
-                showReleaseAction: recurringSeriesCounts.containsKey(row.index),
-                recurringSeriesCount: recurringSeriesCounts[row.index] ?? 0,
-                onReleaseSeries: state.isImporting
-                    ? null
-                    : () => _confirmReleaseRecurringSeries(context, ref, row),
+                isRecurring: recurringRows.contains(row.index),
               );
             },
           ),
@@ -184,7 +172,7 @@ class PreviewStep extends ConsumerWidget {
                     child: Text(
                       state.isImporting
                           ? context.l10n.importing
-                          : state.isCheckingDuplicates
+                          : isChecking
                               ? context.l10n.importCheckingDuplicates
                               : '${context.l10n.importConfirm} ($importableRows)',
                     ),
@@ -810,49 +798,90 @@ class PreviewStep extends ConsumerWidget {
     }
   }
 
-  List<ImportParsedRow> _recurringSeriesRows(ImportParsedRow selectedRow) {
-    final seriesKey = selectedRow.recurringSeriesKey;
-    final rows = state.parsedRows.where((row) {
-      if (!row.isRecurring) return false;
-      return seriesKey == null
-          ? row.index == selectedRow.index
-          : row.recurringSeriesKey == seriesKey;
-    }).toList(growable: false)
-      ..sort((left, right) {
-        final leftDate = left.date;
-        final rightDate = right.date;
-        if (leftDate == null) return rightDate == null ? 0 : 1;
-        if (rightDate == null) return -1;
-        return leftDate.compareTo(rightDate);
-      });
-    return rows;
+  /// The recurring series this import creates or continues, one line each.
+  /// Tapping one offers to import it as separate transactions instead.
+  Widget _buildRecurringCard(BuildContext context, WidgetRef ref) {
+    final series = state.importedRecurringSeries;
+    return AnimatedSize(
+      duration: MediaQuery.of(context).disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: series.isEmpty
+          ? const SizedBox(width: double.infinity)
+          : Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: GroupedSectionCard(
+                title: context.l10n.recurring,
+                children: [
+                  for (final item in series)
+                    if (_seriesRows(item) case final rows when rows.isNotEmpty)
+                      StandardTile(
+                        leadingIcon: Icons.repeat_rounded,
+                        title: _rowTitle(context, rows.first),
+                        subtitle: _seriesDetails(context, item),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: state.isImporting
+                            ? null
+                            : () => _confirmReleaseRecurringSeries(
+                                context, ref, item),
+                      ),
+                ],
+              ),
+            ),
+    );
+  }
+
+  List<ImportParsedRow> _seriesRows(ImportPreviewSeries series) {
+    final byIndex = {for (final row in state.parsedRows) row.index: row};
+    return [for (final index in series.rows) ?byIndex[index]];
+  }
+
+  String _seriesDetails(BuildContext context, ImportPreviewSeries series) {
+    final plan = series.plan;
+    final next = DateTime.tryParse(plan.nextOccurrenceDate ?? '');
+    return [
+      localizedFrequency(context, plan.frequency, plan.interval),
+      context.l10n.importSeriesTransactionCount(series.rows.length),
+      if (plan.existingRecurringId != null)
+        context.l10n.importAddedToExistingSeries
+      else if (plan.ended)
+        context.l10n.ended
+      else if (next != null)
+        '${context.l10n.nextPaymentDue}: ${DateFormat.yMMMd(
+          Localizations.localeOf(context).toLanguageTag(),
+        ).format(next)}',
+    ].join(' · ');
   }
 
   Future<void> _confirmReleaseRecurringSeries(
     BuildContext context,
     WidgetRef ref,
-    ImportParsedRow selectedRow,
+    ImportPreviewSeries series,
   ) async {
-    final seriesRows = _recurringSeriesRows(selectedRow);
-    if (seriesRows.isEmpty) return;
-
     final confirmed = await MonekoBottomSheet.show<bool>(
       context: context,
       isScrollControlled: true,
       title: context.l10n.importReleaseSeriesTitle,
       onClose: () => Navigator.of(context).pop(false),
       builder: (sheetContext) => _ReleaseRecurringSeriesSheet(
-        rows: seriesRows,
+        rows: _seriesRows(series),
         onConfirm: () => Navigator.of(sheetContext).pop(true),
       ),
     );
     if (confirmed != true || !context.mounted) return;
 
-    ref
-        .read(importWizardProvider.notifier)
-        .releaseRecurringSeries(selectedRow.index);
+    ref.read(importWizardProvider.notifier).releaseRecurringSeries(series);
   }
 }
+
+String _rowTitle(BuildContext context, ImportParsedRow row) =>
+    row.merchant?.isNotEmpty == true
+        ? row.merchant!
+        : row.description?.isNotEmpty == true
+            ? row.description!
+            : getCategoryTranslation(context, row.category ?? 'uncategorized');
 
 String? _resolvePreferredDefaultAccountId(List<WalletEntity> accounts) {
   for (final account in accounts) {
@@ -930,9 +959,7 @@ class TransactionPreviewTile extends StatelessWidget {
     required this.isLast,
     required this.onTap,
     this.isAwaitingDuplicateCheck = false,
-    this.showReleaseAction = false,
-    this.recurringSeriesCount = 0,
-    this.onReleaseSeries,
+    this.isRecurring = false,
   });
 
   final ImportParsedRow row;
@@ -942,9 +969,9 @@ class TransactionPreviewTile extends StatelessWidget {
 
   /// Not yet compared against the Space's rows: shown dimmed, not as new.
   final bool isAwaitingDuplicateCheck;
-  final bool showReleaseAction;
-  final int recurringSeriesCount;
-  final VoidCallback? onReleaseSeries;
+
+  /// A payment of a recurring series this import creates or continues.
+  final bool isRecurring;
 
   @override
   Widget build(BuildContext context) {
@@ -1005,7 +1032,7 @@ class TransactionPreviewTile extends StatelessWidget {
                 onTap: onTap,
                 dense: true,
                 merchantName: row.merchant,
-                showRecurringChip: row.isRecurring,
+                showRecurringChip: isRecurring,
                 trailingWidget: isError
                     ? StatusBadge(
                         label: _issueLabel(row),
@@ -1021,80 +1048,6 @@ class TransactionPreviewTile extends StatelessWidget {
                         : null,
               ),
             ),
-          ),
-          AnimatedSize(
-            duration: MediaQuery.of(context).disableAnimations
-                ? Duration.zero
-                : const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            child: showReleaseAction
-                ? Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(left: 56),
-                        child: Divider(
-                          height: 1,
-                          thickness: 0.5,
-                          color: scheme.border.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      Semantics(
-                        button: true,
-                        label: context.l10n.importNotRecurringAction,
-                        excludeSemantics: true,
-                        child: Material(
-                          color: scheme.surface.withValues(alpha: 0.0),
-                          child: InkWell(
-                            onTap: onReleaseSeries,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 48),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 24),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.repeat_rounded,
-                                      size: 18,
-                                      color: scheme.primary,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        context.l10n.importNotRecurringAction,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          color: scheme.primary,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      context.l10n.importSeriesTransactionCount(
-                                        recurringSeriesCount,
-                                      ),
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: scheme.mutedForeground,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      Icons.chevron_right_rounded,
-                                      size: 18,
-                                      color: scheme.mutedForeground,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                : const SizedBox.shrink(),
           ),
           if (!isLast)
             Padding(

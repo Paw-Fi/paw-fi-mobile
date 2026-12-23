@@ -1,4 +1,9 @@
+import 'package:moneko/features/import/data/import_recurring_plan.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
+
+/// A planned recurring series and the parsed rows ([ImportParsedRow.index])
+/// of its payments, by date.
+typedef ImportPreviewSeries = ({ImportRecurringSeries plan, List<int> rows});
 
 enum ImportStep {
   selectFile,
@@ -30,9 +35,19 @@ class ImportWizardState {
   final int importedCount;
   final int failedCount;
 
-  /// Rows of the last import left out as later occurrences of a recurring
-  /// series (not duplicates).
-  final int groupedCount;
+  /// Payments of the last import their recurring series already records.
+  final int alreadyRecordedCount;
+
+  /// Rows of the last import that are stored on this device and still to be
+  /// sent.
+  final int queuedCount;
+
+  /// The recurring series the server found in the rows to import.
+  final List<ImportPreviewSeries> recurringSeries;
+
+  /// True while the server looks for recurring series. Nothing imports until
+  /// the user can see them.
+  final bool isPlanningRecurring;
   final String? targetHouseholdId;
   final bool targetIsPortfolio;
   final String? targetAccountId;
@@ -65,7 +80,10 @@ class ImportWizardState {
     this.errorMessage,
     this.importedCount = 0,
     this.failedCount = 0,
-    this.groupedCount = 0,
+    this.alreadyRecordedCount = 0,
+    this.queuedCount = 0,
+    this.recurringSeries = const [],
+    this.isPlanningRecurring = false,
     this.targetHouseholdId,
     this.targetIsPortfolio = false,
     this.targetAccountId,
@@ -97,7 +115,10 @@ class ImportWizardState {
     bool clearErrorMessage = false,
     int? importedCount,
     int? failedCount,
-    int? groupedCount,
+    int? alreadyRecordedCount,
+    int? queuedCount,
+    List<ImportPreviewSeries>? recurringSeries,
+    bool? isPlanningRecurring,
     String? targetHouseholdId,
     bool? targetIsPortfolio,
     String? targetAccountId,
@@ -135,7 +156,10 @@ class ImportWizardState {
           clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
       importedCount: importedCount ?? this.importedCount,
       failedCount: failedCount ?? this.failedCount,
-      groupedCount: groupedCount ?? this.groupedCount,
+      alreadyRecordedCount: alreadyRecordedCount ?? this.alreadyRecordedCount,
+      queuedCount: queuedCount ?? this.queuedCount,
+      recurringSeries: recurringSeries ?? this.recurringSeries,
+      isPlanningRecurring: isPlanningRecurring ?? this.isPlanningRecurring,
       targetHouseholdId: clearTargetHouseholdId
           ? null
           : (targetHouseholdId ?? this.targetHouseholdId),
@@ -157,6 +181,13 @@ class ImportWizardState {
       selectedSheetIndex: selectedSheetIndex ?? this.selectedSheetIndex,
     );
   }
+
+  /// The series that will be imported as such. One with a payment the user
+  /// released is imported as separate transactions.
+  List<ImportPreviewSeries> get importedRecurringSeries => [
+        for (final series in recurringSeries)
+          if (!series.rows.any(nonRecurringRowIndices.contains)) series,
+      ];
 
   bool get hasMultipleSheets => availableSheets.length > 1;
 

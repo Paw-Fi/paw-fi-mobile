@@ -120,3 +120,8 @@ const savedNotAccessibleCode = 'SAVED_NOT_ACCESSIBLE';
 
 bool isSavedNotAccessibleReply(int? status, Object? code) =>
     status == 403 && code == savedNotAccessibleCode;
+
+/// Client-side: the server refused rows of a file import for a reason of their
+/// own, after the import screen was gone. They are held for the user to try
+/// again or discard.
+const importRowsNotSavedCode = 'IMPORT_ROWS_NOT_SAVED';

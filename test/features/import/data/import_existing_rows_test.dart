@@ -72,7 +72,7 @@ void main() {
     },
   );
 
-  test('keeps the rules of the history read for the same dates', () async {
+  test('reads only the listed transactions of those dates', () async {
     Future<void> seed(DateTime day, String suffix) async {
       await database.upsertTransactions([
         _row('posted-$suffix', date: day),
@@ -112,25 +112,8 @@ void main() {
       DateTime(2024, 3, 1),
       DateTime(2024, 3, 31),
     );
-    final history = await existing.personalHistory(
-      userId: 'user-1',
-      isCurrent: () => true,
-    );
-    final historyInRange = history
-        .where(
-          (row) =>
-              !row.date.isBefore(DateTime(2024, 3, 1)) &&
-              !row.date.isAfter(DateTime(2024, 3, 31)),
-        )
-        .map((row) => row.id)
-        .toSet();
 
     expect(inRange, {'posted-1', 'pending-1'});
-    expect(inRange, historyInRange);
-    expect(
-      history.map((row) => row.id),
-      containsAll(['posted-2', 'pending-2']),
-    );
   });
 
   test('a shared Space keeps its split rows and only its own rows', () async {

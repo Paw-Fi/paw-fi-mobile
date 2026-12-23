@@ -136,8 +136,8 @@ void main() {
       db.bindTransactionSession('member');
       await tester.runAsync(() async {
         if (kind == 'import') {
-          await db.holdImportBatch(
-            requestBody: {
+          final [id] = await db.queueImportBatches([
+            {
               'userId': 'member',
               'debugTraceId': 'import-1:0-2',
               'householdId': 'space-left',
@@ -146,7 +146,11 @@ void main() {
                 {'amount': 3, 'currency': 'EUR', 'description': '咖啡'},
               ],
             },
-            reason: spaceAccessRevokedCode,
+          ]);
+          await db.markMutationNeedsReviewIfPayloadMatches(
+            clientMutationId: id,
+            expectedPayloadJson: (await db.getOutboxMutation(id))!.payloadJson,
+            error: spaceAccessRevokedCode,
           );
           return;
         }

@@ -11,6 +11,7 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
+import 'package:moneko/features/import/presentation/import_l10n.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
 import 'package:moneko/features/import/presentation/widgets/import_map_columns_step.dart';
 import 'package:moneko/features/import/presentation/widgets/import_preview_step.dart';
@@ -224,9 +225,9 @@ class _ImportWizardPageState extends ConsumerState<ImportWizardPage> {
 
       final succeeded = next.importedCount;
       final failed = next.failedCount;
-      // Rows grouped into a recurring series are not duplicates.
+      final recorded = next.alreadyRecordedCount;
       final skipped =
-          (next.totalRows - succeeded - failed - next.groupedCount)
+          (next.totalRows - succeeded - failed - recorded - next.queuedCount)
               .clamp(0, next.totalRows);
 
       _isCompletionDialogVisible = true;
@@ -238,6 +239,8 @@ class _ImportWizardPageState extends ConsumerState<ImportWizardPage> {
             '${context.l10n.imported}: $succeeded',
             '${context.l10n.failed}: $failed',
             '${context.l10n.duplicates}: $skipped',
+            if (recorded > 0)
+              '${context.l10n.importAlreadyRecorded}: $recorded',
             if (next.errorMessage != null &&
                 next.errorMessage!.trim().isNotEmpty)
               next.errorMessage!.trim(),

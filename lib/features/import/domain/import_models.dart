@@ -268,10 +268,6 @@ class ImportParsedRow {
   final bool merchantAutoResolutionBlocked;
   final String? currency;
   final String? type;
-  final bool isRecurring;
-  final Map<String, dynamic>? recurrenceRule;
-  final String? recurringSeriesKey;
-  final bool isRecurringSeriesAnchor;
 
   /// The ambiguous marker ("$", "Rs", "¥", ...) the row's currency came from;
   /// it follows the import's currency choice (see `retargetCurrencyMarkerRow`).
@@ -300,10 +296,6 @@ class ImportParsedRow {
     this.merchantAutoResolutionBlocked = false,
     required this.currency,
     required this.type,
-    this.isRecurring = false,
-    this.recurrenceRule,
-    this.recurringSeriesKey,
-    this.isRecurringSeriesAnchor = false,
     this.currencyMarker,
     required this.errors,
     this.issues = const [],
@@ -324,10 +316,6 @@ class ImportParsedRow {
     bool? merchantAutoResolutionBlocked,
     Object? currency = _unset,
     Object? type = _unset,
-    bool? isRecurring,
-    Object? recurrenceRule = _unset,
-    Object? recurringSeriesKey = _unset,
-    bool? isRecurringSeriesAnchor,
     Object? currencyMarker = _unset,
     List<String>? errors,
     List<RowIssue>? issues,
@@ -347,15 +335,6 @@ class ImportParsedRow {
           merchantAutoResolutionBlocked ?? this.merchantAutoResolutionBlocked,
       currency: currency == _unset ? this.currency : currency as String?,
       type: type == _unset ? this.type : type as String?,
-      isRecurring: isRecurring ?? this.isRecurring,
-      recurrenceRule: recurrenceRule == _unset
-          ? this.recurrenceRule
-          : recurrenceRule as Map<String, dynamic>?,
-      recurringSeriesKey: recurringSeriesKey == _unset
-          ? this.recurringSeriesKey
-          : recurringSeriesKey as String?,
-      isRecurringSeriesAnchor:
-          isRecurringSeriesAnchor ?? this.isRecurringSeriesAnchor,
       currencyMarker: currencyMarker == _unset
           ? this.currencyMarker
           : currencyMarker as String?,

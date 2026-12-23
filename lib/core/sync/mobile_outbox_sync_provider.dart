@@ -11,6 +11,7 @@ import 'package:moneko/core/monitoring/ai_capture_diagnostics.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/sync/category_learning_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
+import 'package:moneko/core/sync/mobile_sync_provider.dart';
 import 'package:moneko/core/sync/mobile_sync_service.dart';
 import 'package:moneko/core/sync/outbox_session_recovery.dart';
 import 'package:moneko/features/households/data/services/shared_budget_identity.dart';
@@ -42,7 +43,7 @@ import 'package:moneko/features/recurring/presentation/providers/recurring_provi
         recurringReminderRequestId,
         recurringReminderRequestIdMaxLength,
         recurringTransactionsProvider;
-import 'package:moneko/features/import/data/import_batch_results.dart';
+import 'package:moneko/features/import/data/import_recurring_plan.dart';
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
@@ -69,6 +70,90 @@ final manualTransactionRequestTimeoutProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 60),
 );
 
+/// What the server answered for an import batch the import screen waits for.
+typedef ImportBatchReport = ({ImportChunk? chunk, bool isAlreadySaved});
+
+/// The import batches the open import screen waits for, by mutation ID. It
+/// reports them itself; without it the outbox does.
+final importBatchReportsProvider = Provider<ImportBatchReports>(
+  ImportBatchReports.new,
+);
+
+class ImportBatchReports {
+  ImportBatchReports(this._ref) {
+    _ref.onDispose(() => _isDisposed = true);
+  }
+
+  final Ref _ref;
+  var _isDisposed = false;
+  final _reports = <String, ImportBatchReport?>{};
+  final _notices = <String, AppMutationErrorEvent>{};
+
+  /// Null until [id] is answered.
+  ImportBatchReport? operator [](String id) => _reports[id];
+
+  void awaitAnswers(Iterable<String> ids) {
+    for (final id in ids) {
+      _reports[id] = null;
+    }
+  }
+
+  /// The import screen told the user the answers of [ids].
+  void markShown(Iterable<String> ids) {
+    ids.forEach(_reports.remove);
+    ids.forEach(_notices.remove);
+  }
+
+  /// From here on the outbox reports [ids], also what the screen never told.
+  void stopAwaiting(Iterable<String> ids) {
+    ids.forEach(_reports.remove);
+    final untold = [
+      for (final id in ids)
+        if (_notices.remove(id) case final notice?) notice,
+    ];
+    // The screen may be closing: no provider can change now.
+    scheduleMicrotask(() {
+      if (_isDisposed) return;
+      for (final notice in untold) {
+        _ref.read(appMutationErrorProvider.notifier).state = notice;
+      }
+    });
+  }
+
+  bool _report(String id, {ImportChunk? chunk, bool isAlreadySaved = false}) {
+    if (!_reports.containsKey(id)) return false;
+    _reports[id] = (
+      chunk: chunk ?? _reports[id]?.chunk,
+      isAlreadySaved: isAlreadySaved,
+    );
+    return true;
+  }
+}
+
+/// False when no import screen waits for [mutation].
+bool _reportImportBatch(
+  Ref ref,
+  LocalMutationOutboxData mutation, {
+  ImportChunk? chunk,
+  bool isAlreadySaved = false,
+}) => ref
+    .read(importBatchReportsProvider)
+    ._report(
+      mutation.clientMutationId,
+      chunk: chunk,
+      isAlreadySaved: isAlreadySaved,
+    );
+
+/// Tells the user [notice], unless the import screen that waits for it does.
+void _announceImportBatch(Ref ref, AppMutationErrorEvent notice) {
+  final reports = ref.read(importBatchReportsProvider);
+  if (reports._reports.containsKey(notice.id)) {
+    reports._notices[notice.id] = notice;
+    return;
+  }
+  ref.read(appMutationErrorProvider.notifier).state = notice;
+}
+
 final mobileOutboxSupabaseClientProvider = Provider<SupabaseClient>(
   (ref) => supabase,
 );
@@ -93,13 +178,26 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
     LocalMutationOutboxData mutation,
     Object error, [
     StackTrace? stackTrace,
-  ]) => _handleCancelledMobileMutation(
-    ref,
-    database,
-    mutation,
-    error: error,
-    stackTrace: stackTrace,
-  );
+  ]) async {
+    // The import screen is open and says so itself.
+    if (_reportImportBatch(
+      ref,
+      mutation,
+      isAlreadySaved:
+          error is NonRetryableLocalMutationException &&
+          error.message == savedNotAccessibleCode,
+    )) {
+      return;
+    }
+    await _handleCancelledMobileMutation(
+      ref,
+      database,
+      mutation,
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+
   return SyncCoordinator(
     database: database,
     recurringActorId: () => active ? ref.read(authProvider).uid : null,
@@ -224,15 +322,18 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
         ref.read(transactionsFeedRefreshSignalProvider.notifier).state++;
         ref.read(dashboardRefreshSignalProvider.notifier).state++;
         ref.read(pocketsRefreshSignalProvider.notifier).state++;
-        ref
-            .read(appMutationErrorProvider.notifier)
-            .state = AppMutationErrorEvent(
-          id: mutation.clientMutationId,
-          feature: pocketSaveRejectedFeature,
-          code:
-              isPocketSaveRejectionCode(code) || code == spaceAccessRevokedCode
-              ? code
-              : null,
+        _announceImportBatch(
+          ref,
+          AppMutationErrorEvent(
+            id: mutation.clientMutationId,
+            feature: pocketSaveRejectedFeature,
+            code:
+                isPocketSaveRejectionCode(code) ||
+                    code == spaceAccessRevokedCode ||
+                    code == importRowsNotSavedCode
+                ? code
+                : null,
+          ),
         );
         return;
       }
@@ -309,22 +410,28 @@ class PocketSaveReview {
       _mapValue(payload['requestBody']) ?? const <String, dynamic>{},
     );
     if (mutation.entityType == importBatchEntityType) {
-      // The whole batch goes to Personal; every row keeps its key.
+      // Every row keeps its key. Personal has neither the Space's wallets nor
+      // its series. A batch already moved there is sent again as it is.
       final requeued = await database.requeueReviewedTransactionCreate(
         clientMutationId: mutation.clientMutationId,
         expectedPayloadJson: mutation.payloadJson,
-        payload: {
-          ...payload,
-          'requestBody': {
-            ...body
-              ..remove('householdId')
-              ..remove('isPortfolio'),
-            'transactions': [
-              for (final row in body['transactions'] as List)
-                {...row as Map<String, dynamic>, 'accountId': null},
-            ],
-          },
-        },
+        payload: !toPersonal || payload['reviewedToPersonal'] == true
+            ? payload
+            : {
+                'userId': payload['userId'],
+                'reviewedToPersonal': true,
+                'requestBody': {
+                  ...body
+                    ..remove('householdId')
+                    ..remove('isPortfolio')
+                    ..remove('recurringSeries'),
+                  'transactions': [
+                    for (final row in body['transactions'] as List)
+                      {...row as Map<String, dynamic>, 'accountId': null}
+                        ..remove('recurringImport'),
+                  ],
+                },
+              },
         entry: null,
       );
       if (requeued) _publish();
@@ -2358,8 +2465,9 @@ Future<void> _deleteScenarioHistory(Map<String, dynamic> payload) async {
   await supabase.from('ai_scenario_history').delete().eq('id', scenarioId);
 }
 
-/// Sends a reviewed import batch. The rows the server does not save are held
-/// again.
+/// Sends an import batch: always the same rows in the same order with the same
+/// keys, so a repeated request saves nothing twice. What the answer means is
+/// decided by its codes alone (see [ImportChunk.read]).
 Future<void> _dispatchImportBatch(
   Ref ref,
   MonekoDatabase database,
@@ -2375,6 +2483,96 @@ Future<void> _dispatchImportBatch(
   }
 
   checkOwner();
+  final outcomes = _mapValue(payload['outcomes']) ?? const {};
+  final chunk = ImportChunk(
+    rows: (body['transactions'] as List).cast<Map<String, dynamic>>(),
+    series:
+        (body['recurringSeries'] as List?)?.cast<Map<String, dynamic>>() ??
+        const [],
+    outcomes: {
+      for (final MapEntry(:key, :value) in outcomes.entries)
+        int.parse(key): ImportRowOutcome.values.byName(value as String),
+    },
+    saveFailures: payload['saveFailures'] as int? ?? 0,
+  );
+
+  Map<String, dynamic> bodyOf(ImportChunk chunk) => {
+    ...body..remove('recurringSeries'),
+    'transactions': chunk.rows,
+    if (chunk.hasSeries) 'recurringSeries': chunk.requestSeries,
+  };
+
+  int skippedIn(ImportChunk chunk) =>
+      chunk.count(ImportRowOutcome.skipped) +
+      chunk.count(ImportRowOutcome.alreadyRecorded);
+
+  // The same request again, now or from [retryAfter].
+  Future<void> sendAgain(ImportChunk chunk, {DateTime? retryAfter}) =>
+      database.updateSyncingImportBatch(
+        mutation: mutation,
+        retryAfter: retryAfter,
+        payload: {
+          ...payload,
+          'requestBody': bodyOf(chunk),
+          'outcomes': {
+            for (final MapEntry(:key, :value) in chunk.outcomes.entries)
+              '$key': value.name,
+          },
+          'saveFailures': chunk.saveFailures,
+        },
+      );
+
+  // Holds the rows not stored yet for the user. The batch stays whole: tried
+  // again, the server knows its stored rows by their keys, so a held row is
+  // neither taken for its identical twin nor saved beside a copy of itself
+  // that a later import stored. Rows that leave their Space for Personal go
+  // alone, as normal transactions compared there for the first time.
+  Future<void> holdRest(ImportChunk chunk, String reason) async {
+    _reportImportBatch(ref, mutation, chunk: chunk);
+    final isLeavingSpace =
+        reason == spaceAccessRevokedCode &&
+        payload['reviewedToPersonal'] != true;
+    final settled = {
+      for (final MapEntry(:key, :value) in chunk.outcomes.entries)
+        if (chunk.isSettled(key)) '$key': value.name,
+    };
+    if (settled.length == chunk.rows.length) return;
+    final held = await database.updateSyncingImportBatch(
+      mutation: mutation,
+      reviewReason: reason,
+      payload: isLeavingSpace
+          ? {
+              'userId': payload['userId'],
+              'requestBody': {
+                ...body..remove('recurringSeries'),
+                'transactions': [
+                  for (final (index, row) in chunk.asNormalRows().rows.indexed)
+                    if (!chunk.isSettled(index)) row,
+                ],
+              },
+            }
+          : {
+              ...payload..remove('saveFailures'),
+              'requestBody': bodyOf(chunk),
+              'outcomes': settled,
+              'skippedBefore': skippedIn(chunk),
+            },
+    );
+    if (!held) return;
+    ref.read(transactionsFeedRefreshSignalProvider.notifier).state++;
+    _announceImportBatch(
+      ref,
+      AppMutationErrorEvent(
+        id: mutation.clientMutationId,
+        feature: pocketSaveRejectedFeature,
+        code: reason,
+      ),
+    );
+  }
+
+  final notSavedReason = payload['reviewedToPersonal'] == true
+      ? spaceAccessRevokedCode
+      : importRowsNotSavedCode;
   final FunctionResponse response;
   try {
     response = await invokeWithSessionRecovery(
@@ -2384,7 +2582,7 @@ Future<void> _dispatchImportBatch(
       invoke: (accessToken) => supabase.functions
           .invoke(
             'save-transactions-batch',
-            body: body,
+            body: bodyOf(chunk),
             headers: accessToken == null
                 ? null
                 : {'Authorization': 'Bearer $accessToken'},
@@ -2392,10 +2590,9 @@ Future<void> _dispatchImportBatch(
           .timeout(const Duration(minutes: 3)),
     );
   } on FunctionException catch (error, stackTrace) {
-    if (isSavedNotAccessibleReply(
-      error.status,
-      _mapValue(error.details)?['code'],
-    )) {
+    final code = _mapValue(error.details)?['code'];
+    if (isSavedNotAccessibleReply(error.status, code)) {
+      _reportImportBatch(ref, mutation, chunk: chunk);
       throw NonRetryableLocalMutationException(
         savedNotAccessibleCode,
         originalError: error,
@@ -2403,22 +2600,24 @@ Future<void> _dispatchImportBatch(
       );
     }
     if (!isClientRejection(error)) rethrow;
-    throw const ManualReviewLocalMutationException(spaceAccessRevokedCode);
+    if (code == importSeriesInvalidCode && chunk.hasSeries) {
+      return sendAgain(chunk.asNormalRows());
+    }
+    if (code == importSeriesNoAccessCode ||
+        isSpaceAccessSaveRefusal(error.status, code?.toString(), body)) {
+      return holdRest(chunk, spaceAccessRevokedCode);
+    }
+    return holdRest(chunk, notSavedReason);
   }
   checkOwner();
   final reply = _mapValue(response.data);
-  final results = reply?['results'];
-  if (results is! List) throw StateError('Import batch was not acknowledged');
-  final rows = body['transactions'] as List;
-  final counted = countImportBatchResults(
-    data: reply,
-    expectedCount: rows.length,
-  );
+  final (next, step) = chunk.read(reply);
   final saved = [
-    for (final result in results)
-      if (_mapValue(_mapValue(result)?['data']) case final row?
-          when row['id'] is String)
-        ExpenseEntry.fromJson(row),
+    if (reply?['results'] case final List results)
+      for (final result in results)
+        if (_mapValue(_mapValue(result)?['data']) case final row?
+            when row['id'] is String && row['id'] != '')
+          ExpenseEntry.fromJson(row),
   ];
   if (saved.isNotEmpty) {
     await database.upsertTransactions(saved);
@@ -2426,52 +2625,57 @@ Future<void> _dispatchImportBatch(
     ref.read(dashboardRefreshSignalProvider.notifier).state++;
     ref.read(pocketsRefreshSignalProvider.notifier).state++;
     ref.read(widgetSyncVersionProvider.notifier).state++;
-    if (saved.any((entry) => entry.isRecurring)) {
-      ref.read(recurringReadRefreshSignalProvider.notifier).state++;
-    }
   }
-  if (counted.failed == rows.length) {
-    throw const ManualReviewLocalMutationException(spaceAccessRevokedCode);
+  if (_hasEntries(reply?['recurringSeries'])) {
+    unawaited(_pullImportedSeries(ref, owner));
   }
-  if (counted.failed > 0) {
-    final settled = {
-      for (final result in results)
-        if (result is Map &&
-            (result['success'] == true || result['duplicate'] == true))
-          result['index'],
-    };
-    final held = await database.holdRemainingImportRows(
-      mutation: mutation,
-      reason: spaceAccessRevokedCode,
-      payload: {
-        ...payload,
-        'requestBody': {
-          ...body,
-          'transactions': [
-            for (final (index, row) in rows.indexed)
-              if (!settled.contains(index)) row,
-          ],
-          // The server already compared these rows with the stored ones. Sent
-          // without the rest of the file, one could only be taken for its
-          // identical twin stored just now.
-          'skipSemanticDuplicates': false,
-        },
-      },
-    );
-    if (held) {
-      ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
-        id: mutation.clientMutationId,
-        feature: pocketSaveRejectedFeature,
-        code: spaceAccessRevokedCode,
+  switch (step) {
+    case ImportChunkStep.resend:
+      return sendAgain(next);
+    case ImportChunkStep.retry when identical(next, chunk):
+      throw StateError('Import batch was not acknowledged');
+    case ImportChunkStep.retry:
+      return sendAgain(
+        next,
+        retryAfter: DateTime.now().add(
+          SyncCoordinator.retryDelayForAttempt(next.saveFailures),
+        ),
       );
-    }
-  } else if (counted.skipped > 0) {
-    ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
-      id: mutation.clientMutationId,
-      feature: importDuplicatesSkippedFeature,
-      ownerId: owner,
-      message: '${counted.skipped}',
-    );
+    case ImportChunkStep.noAccess:
+      return holdRest(next, spaceAccessRevokedCode);
+    case ImportChunkStep.done:
+      // Refused rows stay stored until the user knows them.
+      if (next.count(ImportRowOutcome.failed) > 0) {
+        return holdRest(next, notSavedReason);
+      }
+      _reportImportBatch(ref, mutation, chunk: next);
+      final skipped = skippedIn(next) - (payload['skippedBefore'] as int? ?? 0);
+      if (skipped == 0) return;
+      _announceImportBatch(
+        ref,
+        AppMutationErrorEvent(
+          id: mutation.clientMutationId,
+          feature: importDuplicatesSkippedFeature,
+          ownerId: owner,
+          message: '$skipped',
+        ),
+      );
+  }
+}
+
+/// The series an import created or continued, and the stored payments it
+/// linked, are not in the answer: they come with the next sync.
+Future<void> _pullImportedSeries(Ref ref, String owner) async {
+  try {
+    final service = await ref.read(mobileSyncServiceProvider.future);
+    // A pass already running may have read before this save.
+    if (service.isSyncing) await service.sync(userId: owner);
+    await service.sync(userId: owner);
+    if (ref.read(authProvider).uid != owner) return;
+    _publishRecurringMutationSurfaces(ref);
+    ref.read(pocketsRefreshSignalProvider.notifier).state++;
+  } catch (_) {
+    // Offline: the next sync brings them.
   }
 }
 

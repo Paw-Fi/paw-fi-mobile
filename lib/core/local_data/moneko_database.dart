@@ -5222,73 +5222,77 @@ class MonekoDatabase {
     ];
   }
 
-  /// Keeps an import batch its Space refused, for review. Every row carries
-  /// the key the server knew it by in [requestBody] (buildImportRequestKey),
-  /// so a row that was stored after all is recognized wherever the batch is
-  /// sent next. The batch is always sent whole and with its own
+  /// Stores the requests of one file import, all of them before the first is
+  /// sent. Every row carries the key the server would give it
+  /// (buildImportRequestKey), so it is saved once however often and wherever
+  /// its batch is sent. A batch is sent whole and with its own
   /// `skipSemanticDuplicates`: the server leaves rows of the same request out
   /// when it looks for stored duplicates, so an identical row of the same
-  /// file is never mistaken for one.
-  Future<void> holdImportBatch({
-    required Map<String, dynamic> requestBody,
-    required String reason,
-  }) async {
-    final traceId = requestBody['debugTraceId'] as String;
-    final transactions = requestBody['transactions'] as List;
+  /// file is never mistaken for one. Returns the mutation IDs.
+  Future<List<String>> queueImportBatches(
+    List<Map<String, dynamic>> requestBodies,
+  ) async {
+    final ids = <String>[];
     _runInTransaction(() {
-      _enqueueMutationRow(
-        clientMutationId: 'import:$traceId',
-        entityType: importBatchEntityType,
-        entityId: traceId,
-        operation: importBatchEntityType,
-        payload: {
-          'userId': requestBody['userId'],
-          'requestBody': {
-            ...requestBody,
-            'transactions': [
-              for (final (index, row) in transactions.indexed)
-                {
-                  ...row as Map<String, dynamic>,
-                  'idempotencyKey': '$traceId:$index',
-                },
-            ],
+      for (final body in requestBodies) {
+        final traceId = body['debugTraceId'] as String;
+        ids.add('import:$traceId');
+        _enqueueMutationRow(
+          clientMutationId: ids.last,
+          entityType: importBatchEntityType,
+          entityId: traceId,
+          operation: importBatchEntityType,
+          payload: {
+            'userId': body['userId'],
+            'requestBody': {
+              ...body,
+              'transactions': [
+                for (final (index, row)
+                    in (body['transactions'] as List).indexed)
+                  {
+                    ...row as Map<String, dynamic>,
+                    'idempotencyKey': '$traceId:$index',
+                  },
+              ],
+            },
           },
-        },
-      );
-      _db.execute(
-        '''UPDATE local_mutation_outbox SET status = ?, last_error = ?
-           WHERE client_mutation_id = ?''',
-        [localMutationStatusNeedsReview, reason, 'import:$traceId'],
-      );
+        );
+      }
     });
     _outboxAttemptChanges.add(null);
+    return ids;
   }
 
-  /// Holds what is left of a batch being sent: the server stored the rows
-  /// missing from [payload]. False when the batch changed meanwhile.
-  Future<bool> holdRemainingImportRows({
+  /// Stores what the server's answer changed in a batch being sent: it is
+  /// sent again (from [retryAfter]) or, with [reviewReason], held for the
+  /// user. False when the batch changed meanwhile.
+  Future<bool> updateSyncingImportBatch({
     required LocalMutationOutboxData mutation,
     required Map<String, dynamic> payload,
-    required String reason,
+    String? reviewReason,
+    DateTime? retryAfter,
   }) async {
     _db.execute(
       '''UPDATE local_mutation_outbox
-         SET payload_json = ?, status = ?, last_error = ?, retry_after = NULL,
+         SET payload_json = ?, status = ?, last_error = ?, retry_after = ?,
              attempt_count = 0, updated_at = ?
          WHERE client_mutation_id = ? AND payload_json = ? AND status = ?''',
       [
         jsonEncode(payload),
-        localMutationStatusNeedsReview,
-        reason,
+        reviewReason == null
+            ? localMutationStatusQueued
+            : localMutationStatusNeedsReview,
+        reviewReason,
+        retryAfter == null ? null : _instant(retryAfter),
         _instant(DateTime.now()),
         mutation.clientMutationId,
         mutation.payloadJson,
         localMutationStatusSyncing,
       ],
     );
-    final held = _lastStatementChangedRow();
-    if (held) _outboxAttemptChanges.add(null);
-    return held;
+    final changed = _lastStatementChangedRow();
+    if (changed) _outboxAttemptChanges.add(null);
+    return changed;
   }
 
   /// Import batches of [userId] waiting to be sent.
@@ -7439,6 +7443,16 @@ class MonekoDatabase {
           row['from_category_name'].toString(): row['to_category_name']
               .toString(),
     };
+  }
+
+  Future<LocalMutationOutboxData?> getOutboxMutation(
+    String clientMutationId,
+  ) async {
+    final rows = _db.select(
+      'SELECT * FROM local_mutation_outbox WHERE client_mutation_id = ?',
+      [clientMutationId],
+    );
+    return rows.isEmpty ? null : _mutationFromRow(rows.first);
   }
 
   Future<List<LocalMutationOutboxData>> getOutboxMutations() async {

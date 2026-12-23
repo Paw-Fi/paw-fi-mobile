@@ -242,6 +242,9 @@ class MobileSyncService {
         now.toUtc().difference(verifiedAt) >= verificationInterval;
   }
 
+  /// A pass is running; it may have read before a write that just finished.
+  bool get isSyncing => _running != null;
+
   /// Pulls server changes and, when due, verifies every Space. Concurrent
   /// callers share one pass.
   Future<MobileSyncResult> sync({required String userId}) {

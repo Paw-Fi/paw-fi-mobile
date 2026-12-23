@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
@@ -8,7 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
+import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/state/analytics_data.dart';
 import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
@@ -137,7 +142,13 @@ void main() {
         SharedPreferences.setMockInitialValues({});
         final preferences = await SharedPreferences.getInstance();
         final executionBridge = _PdfExecutionBridge();
+        final database = MonekoDatabase.inMemory();
+        addTearDown(database.close);
         final container = ProviderContainer(overrides: [
+          localDatabaseProvider.overrideWith((ref) async => database),
+          aiInputCaptureRepositoryProvider.overrideWith(
+              (ref) async => AiInputCaptureRepository(database,
+                  directory: () async => Directory.systemTemp)),
           authProvider.overrideWith(_Auth.new),
           sharedPreferencesProvider.overrideWithValue(preferences),
           analyticsProvider.overrideWith(_Analytics.new),
@@ -190,11 +201,22 @@ void main() {
                 headers: {'content-type': 'application/json'});
           }
           expect(request.url.path, '/functions/v1/save-transactions-batch');
-          savedBodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          if (body['planRecurringSeries'] == true) {
+            return http.Response('{}', 503);
+          }
+          savedBodies.add(body);
           if (savedBodies.length == 1) {
             throw http.ClientException('network disconnected');
           }
-          return http.Response(jsonEncode({'success': true}), 200,
+          return http.Response(
+              jsonEncode({
+                'success': true,
+                'results': [
+                  for (var i = 0; i < 2; i++) {'index': i, 'success': true}
+                ]
+              }),
+              200,
               headers: {'content-type': 'application/json'});
         };
         final notifier = container.read(importWizardProvider.notifier);
@@ -326,7 +348,6 @@ void main() {
                 amountCents: 1234,
                 date: DateTime(2026, 10, 3),
                 description: '記録',
-                isRecurring: true,
                 isDuplicate: true)
             .merchantAutoResolutionBlocked,
         isTrue);

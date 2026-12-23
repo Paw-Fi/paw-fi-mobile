@@ -59,9 +59,7 @@ class _ExistingRows extends ImportExistingRows {
 
   final ranges = <_Range>[];
   final rangeReadIds = <String>{};
-  var historyReads = 0;
   Completer<void>? rangeGate;
-  Completer<void>? historyGate;
 
   @override
   Future<List<ExpenseEntry>> datedBetween({
@@ -81,17 +79,6 @@ class _ExistingRows extends ImportExistingRows {
     );
     rangeReadIds.addAll(rows.map((row) => row.id));
     return rows;
-  }
-
-  @override
-  Future<List<ExpenseEntry>> personalHistory({
-    required String userId,
-    required bool Function() isCurrent,
-  }) async {
-    historyReads++;
-    final gate = historyGate;
-    if (gate != null) await gate.future;
-    return super.personalHistory(userId: userId, isCurrent: isCurrent);
   }
 }
 
@@ -205,8 +192,21 @@ Future<void> _until(bool Function() condition) async {
   expect(condition(), isTrue);
 }
 
+/// The keys of the rows of a held import the user still has to decide on.
+List<Object?> waitingKeys(LocalMutationOutboxData held) {
+  final payload = jsonDecode(held.payloadJson) as Map<String, dynamic>;
+  final settled = payload['outcomes'] as Map? ?? const {};
+  return [
+    for (final (index, row)
+        in (payload['requestBody']['transactions'] as List).indexed)
+      if (!settled.containsKey('$index')) row['idempotencyKey'],
+  ];
+}
+
 void main() {
   late Future<http.Response> Function(http.Request) handler;
+  late Future<http.Response> Function(Map<String, dynamic>) onPlan;
+  var deltaReads = 0;
   late _CsvPicker picker;
 
   setUpAll(() async {
@@ -222,7 +222,17 @@ void main() {
         localStorage: EmptyLocalStorage(),
         detectSessionInUri: false,
       ),
-      httpClient: MockClient((request) => handler(request)),
+      httpClient: MockClient((request) async {
+        if (request.url.path.startsWith('/rest/')) {
+          // The delta sync that brings a saved series.
+          deltaReads++;
+          return http.Response('{}', 404);
+        }
+        final body = jsonDecode(request.body);
+        return body is Map && body['planRecurringSeries'] == true
+            ? onPlan(body.cast<String, dynamic>())
+            : handler(request);
+      }),
     );
     handler = (request) async => http.Response(
       jsonEncode({
@@ -262,6 +272,14 @@ void main() {
     sent = [];
     sentBodies = [];
     serverStored = [];
+    onPlan = (_) async => http.Response(
+      jsonEncode({
+        'success': true,
+        'plan': {'today': '2026-12-22', 'series': <Object?>[]},
+      }),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
     handler = (request) async {
       expect(request.url.path, '/functions/v1/save-transactions-batch');
       final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -303,6 +321,14 @@ void main() {
         authProvider.overrideWith(_Auth.new),
         analyticsProvider.overrideWith(_Analytics.new),
         importExistingRowsProvider.overrideWithValue(existing),
+        localDatabaseProvider.overrideWith((ref) async => database),
+        aiInputCaptureRepositoryProvider.overrideWith(
+          (ref) async => AiInputCaptureRepository(
+            database,
+            directory: () async => Directory.systemTemp,
+          ),
+        ),
+        networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
         ...overrides,
       ],
     );
@@ -428,8 +454,10 @@ void main() {
     gate.complete();
     await importing;
 
-    expect(sent.map((transaction) => transaction['description']),
-        ['kira', 'kahve']);
+    expect(sent.map((transaction) => transaction['description']), [
+      'kira',
+      'kahve',
+    ]);
     expect(sentBodies.single['skipSemanticDuplicates'], isTrue);
     final state = stateOf(container);
     expect(state.importedCount, 1);
@@ -649,18 +677,7 @@ void main() {
       ['2024-03-01|3.0|kahve', '2024-03-01|3.0|kahve', '2024-03-02|2.0|cay'],
     );
 
-    Future<ProviderContainer> open() => wizard(
-      overrides: [
-        localDatabaseProvider.overrideWith((ref) async => database),
-        aiInputCaptureRepositoryProvider.overrideWith(
-          (ref) async => AiInputCaptureRepository(
-            database,
-            directory: () async => Directory.systemTemp,
-          ),
-        ),
-        networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
-      ],
-    );
+    Future<ProviderContainer> open() => wizard();
 
     Future<void> importFile(ProviderContainer container, {String? to}) async {
       final notifier = container.read(importWizardProvider.notifier);
@@ -692,10 +709,67 @@ void main() {
       final container = await open();
       await importFile(container);
       expect(stateOf(container).failedCount, 1);
+      await pumpEventQueue();
       container.dispose();
-      await importFile(await open());
+
+      // The refused row waits for the user, who imports the file once more and
+      // then tries that row again.
+      final again = await open();
+      await importFile(again);
       expectEachRowStoredOnce();
+      final held = (await database.getReviewedTransactionCreates(
+        'user-1',
+      )).single;
+      expect(held.lastError, importRowsNotSavedCode);
+      await again
+          .read(pocketSaveReviewProvider)
+          .retry(held, date: DateTime(2026), pocket: null);
+      final live = await again.read(mobileOutboxSyncCoordinatorProvider.future);
+      await live.drainOutbox();
+      expectEachRowStoredOnce();
+      expect(await database.getReviewedTransactionCreates('user-1'), isEmpty);
     });
+
+    test(
+      'the file is imported twice offline before a row is refused',
+      () async {
+        firstReply = () => json(200, {
+          'success': false,
+          'results': [
+            {'index': 0, 'success': false, 'error': 'failed'},
+            {'index': 1, 'success': true},
+            {'index': 2, 'success': true},
+          ],
+        });
+        final online = handler;
+        handler = (_) async => json(503, {'success': false});
+        final container = await open();
+        await importFile(container);
+        await importFile(container);
+        expect(database.readPendingImportBatches('user-1'), hasLength(2));
+
+        handler = online;
+        final live = await container.read(
+          mobileOutboxSyncCoordinatorProvider.future,
+        );
+        await SyncCoordinator(
+          database: database,
+          now: () => DateTime.now().add(const Duration(minutes: 5)),
+          dispatchMutation: live.dispatchMutation,
+          onMutationCancelledWithStack: live.onMutationCancelledWithStack,
+        ).drainOutbox();
+        final held = (await database.getReviewedTransactionCreates(
+          'user-1',
+        )).single;
+        await container
+            .read(pocketSaveReviewProvider)
+            .retry(held, date: DateTime(2026), pocket: null);
+        await live.drainOutbox();
+        expectEachRowStoredOnce();
+        expect(await database.getReviewedTransactionCreates('user-1'), isEmpty);
+      },
+      timeout: const Timeout(Duration(minutes: 1)),
+    );
 
     test('a batch its Space refuses is held through a restart and goes to '
         'Personal whole, with the same keys', () async {
@@ -723,9 +797,7 @@ void main() {
       expect(activity.values.single.status, ExpenseActivityStatus.review);
       expect(activity.values.single.source, ExpenseActivitySource.file);
       final review = container.read(pocketSaveReviewProvider);
-      final held = (await review.find(
-        clientMutationId: activity.keys.single,
-      ))!;
+      final held = (await review.find(clientMutationId: activity.keys.single))!;
       expect(held.lastError, spaceAccessRevokedCode);
       final coordinator = await container.read(
         mobileOutboxSyncCoordinatorProvider.future,
@@ -804,13 +876,26 @@ void main() {
         });
       };
       await saveToPersonal();
-      final left = jsonDecode((await held()).payloadJson)['requestBody'] as Map;
-      expect(left['transactions'], hasLength(1));
-      expect(left['skipSemanticDuplicates'], isFalse);
+      expect(waitingKeys(await held()), hasLength(1));
       expect(
         container.read(appMutationErrorProvider)?.code,
         spaceAccessRevokedCode,
       );
+
+      // Refused once more, now with the saved rows since deleted: only the
+      // first row still waits.
+      handler = (request) async {
+        final rows = jsonDecode(request.body)['transactions'] as List;
+        return json(200, {
+          'success': false,
+          'results': [
+            for (var i = 0; i < rows.length; i++)
+              {'index': i, 'success': false},
+          ],
+        });
+      };
+      await saveToPersonal();
+      expect(waitingKeys(await held()), hasLength(1));
 
       handler = server;
       await saveToPersonal();
@@ -943,10 +1028,9 @@ void main() {
         savedNotAccessibleCode,
       );
 
-      await database.holdImportBatch(
-        requestBody: sentBodies.first,
-        reason: spaceAccessRevokedCode,
-      );
+      handler = (_) async =>
+          json(403, {'success': false, 'code': 'UNAUTHORIZED'});
+      await importFile(container, to: space);
       expect(await review.discard(await held()), isTrue);
       expect(await database.getReviewedTransactionCreates('user-1'), isEmpty);
     });
@@ -961,7 +1045,8 @@ void main() {
         jsonEncode({
           'success': false,
           'code': 'SAVED_NOT_ACCESSIBLE',
-          'error': 'This was already saved in a Space you can no longer access.',
+          'error':
+              'This was already saved in a Space you can no longer access.',
         }),
         403,
         headers: {'content-type': 'application/json'},
@@ -1143,7 +1228,6 @@ void main() {
         last: DateTime(2024, 6, 1),
       ),
     ]);
-    expect(existing.historyReads, 0);
     expect(stateOf(container).parsedRows.map((row) => row.isDuplicate), [
       true,
       false,
@@ -1151,151 +1235,774 @@ void main() {
     ]);
 
     await notifier.importRows();
-    expect(sent.map((transaction) => transaction['description']),
-        ['ortak', 'kira', 'market']);
+    expect(sent.map((transaction) => transaction['description']), [
+      'ortak',
+      'kira',
+      'market',
+    ]);
     expect(sentBodies.single['skipSemanticDuplicates'], isTrue);
     expect(stateOf(container).importedCount, 1);
     expect(sentBodies.single['householdId'], space);
   });
 
-  test(
-    'recurring series come from the whole history, as in one pass over it',
-    () async {
-      final history = [
-        for (var month = 0; month < 24; month++)
-          _stored(
-            'streamio-$month',
-            date: DateTime(2022, 1 + month, 5),
-            amountCents: 1599,
-            description: 'Streamio',
-          ),
-        for (var day = 0; day < 40; day++)
-          _stored(
-            'market-$day',
-            date: DateTime(2022, 1, 1).add(Duration(days: day * 17)),
-            amountCents: 700 + day * 37,
-            description: 'pazar $day',
-          ),
-      ];
-      await database.upsertTransactions(history);
-      final lines = [
-        _line('2023-12-05', 'Streamio', '15.99'),
-        _line('2024-01-05', 'Streamio', '15.99'),
-        _line('2024-02-05', 'Streamio', '15.99'),
-        _line('2024-03-05', 'Streamio', '15.99'),
-        _line('2024-02-10', 'fırın', '12.00'),
-      ];
-      // What the wizard computed when it held the whole history up front.
-      final expected = parseImportRows(
-        ImportTable(headers: _headers, rows: lines),
-        _mapping,
-        defaultCurrency: 'USD',
-        existing: await ImportExistingRows(
-          () async => database,
-        ).personalHistory(userId: 'user-1', isCurrent: () => true),
-      );
-      expect(expected.where((row) => row.isRecurring), hasLength(4));
-      expect(expected.first.recurrenceRule?['anchor_date'], '2022-01-05');
-      expect(expected.first.isDuplicate, isTrue);
+  group('recurring series', () {
+    const seriesId = '11111111-1111-4111-8111-111111111111';
+    const existingId = '22222222-2222-4222-8222-222222222222';
+    late List<Map<String, dynamic>> plannings;
+    // The server's answers for one request, by row; others are saved.
+    late Map<int, Map<String, dynamic>> Function(Map<String, dynamic> body)
+    answers;
 
+    http.Response json(int status, Object body) => http.Response(
+      jsonEncode(body),
+      status,
+      headers: {'content-type': 'application/json'},
+    );
+    Map<String, dynamic> refused(String code) => {
+      'success': false,
+      'error': 'any text',
+      'code': code,
+    };
+    List<Map<String, dynamic>> rowsOf(Map<String, dynamic> body) =>
+        (body['transactions'] as List).cast<Map<String, dynamic>>();
+    List<int> seriesRows(Map<String, dynamic> body) => [
+      for (final (index, row) in rowsOf(body).indexed)
+        if (row['recurringImport'] != null) index,
+    ];
+    List<Object?> keys(Map<String, dynamic> body) => [
+      for (final row in rowsOf(body)) row['idempotencyKey'],
+    ];
+
+    final file = [
+      _line('2026-01-05', 'Şirket', '15.99'),
+      _line('2026-01-20', 'fırın', '12.00'),
+      _line('2026-02-05', 'Şirket', '15.99'),
+      _line('2026-03-05', 'Şirket', '15.99'),
+      _line('2026-01-20', 'fırın', '12.00'),
+    ];
+
+    setUp(() {
+      plannings = [];
+      answers = (_) => {};
+      // The rows of the merchant 'Şirket' are one series.
+      onPlan = (body) async {
+        plannings.add(body);
+        final rows = [
+          for (final (index, row) in (body['rows'] as List).indexed)
+            if ((row as Map)['description'] == 'Şirket') index,
+        ];
+        return json(200, {
+          'success': true,
+          'plan': {
+            'today': '2026-12-22',
+            'series': [
+              if (rows.length > 1)
+                {
+                  'seriesId': seriesId,
+                  'rowIndexes': rows,
+                  'frequency': 'monthly',
+                  'interval': 1,
+                  'firstDate': '2026-01-05',
+                  'lastDate': '2026-03-05',
+                  'existingRecurringId': null,
+                  'paymentCount': rows.length,
+                  'ended': true,
+                  'endDate': '2026-03-05',
+                  'nextOccurrenceDate': null,
+                },
+            ],
+          },
+        });
+      };
+      handler = (request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        sentBodies.add(body);
+        final special = answers(body);
+        return json(200, {
+          'success': true,
+          'results': [
+            for (var i = 0; i < rowsOf(body).length; i++)
+              {
+                'index': i,
+                'id': 'saved-$i',
+                ...special[i] ?? {'success': true},
+              },
+          ],
+        });
+      };
+    });
+
+    Future<ProviderContainer> preview(List<List<String>> lines) async {
       final container = await wizard();
+      container.read(importWizardProvider.notifier).setStep(ImportStep.preview);
       loadRows(container, lines);
-      await pumpEventQueue();
+      await _until(
+        () =>
+            !stateOf(container).isCheckingDuplicates &&
+            !stateOf(container).isPlanningRecurring,
+      );
+      return container;
+    }
 
-      // The comparison read only the file's dates; the series still span the
-      // whole history.
-      expect(existing.ranges.single.first, DateTime(2023, 12, 5));
-      expect(existing.historyReads, 1);
-      final rows = stateOf(container).parsedRows;
-      expect(rows, hasLength(expected.length));
-      for (var index = 0; index < rows.length; index++) {
-        final row = rows[index];
-        final want = expected[index];
-        expect(row.isRecurring, want.isRecurring, reason: 'row $index');
-        expect(row.recurrenceRule, want.recurrenceRule, reason: 'row $index');
-        expect(
-          row.recurringSeriesKey,
-          want.recurringSeriesKey,
-          reason: 'row $index',
-        );
-        expect(
-          row.isRecurringSeriesAnchor,
-          want.isRecurringSeriesAnchor,
-          reason: 'row $index',
-        );
-        expect(row.isDuplicate, want.isDuplicate, reason: 'row $index');
-        expect(row.duplicateReason, want.duplicateReason, reason: 'row $index');
-      }
-    },
-  );
+    /// Sends what waits, as the outbox does while no import screen is open.
+    Future<void> drainAt(ProviderContainer container, DateTime time) async {
+      final live = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await SyncCoordinator(
+        database: database,
+        now: () => time,
+        dispatchMutation: live.dispatchMutation,
+        onMutationCancelledWithStack: live.onMutationCancelledWithStack,
+      ).drainOutbox();
+    }
 
-  test(
-    'the history is read once, after the comparison, and only for rows',
-    () async {
-      await database.upsertTransactions([
-        for (var month = 0; month < 6; month++)
-          _stored(
-            'streamio-$month',
-            date: DateTime(2023, 1 + month, 5),
-            amountCents: 1599,
-            description: 'Streamio',
-          ),
-        _stored(
-          'kira',
-          date: DateTime(2023, 7, 1),
-          amountCents: 1000,
-          description: 'kira',
-        ),
+    test('the preview shows what is saved', () async {
+      final container = await preview(file);
+      final series = stateOf(container).importedRecurringSeries.single;
+      expect(series.rows, [0, 2, 3]);
+      expect(series.plan.ended, isTrue);
+
+      await container.read(importWizardProvider.notifier).importRows();
+      expect(plannings, hasLength(1));
+      final body = sentBodies.single;
+      // Identical rows stay together, so positions differ from the file.
+      expect(rowsOf(body).map((row) => row['date']), [
+        '2026-01-05',
+        '2026-01-20',
+        '2026-01-20',
+        '2026-02-05',
+        '2026-03-05',
       ]);
+      expect(
+        [
+          for (final index in seriesRows(body))
+            DateTime.parse(rowsOf(body)[index]['date'] as String),
+        ],
+        [
+          for (final index in series.rows)
+            stateOf(container).parsedRows[index].date,
+        ],
+      );
+      expect(plannings.single['rows'], [
+        for (final row in rowsOf(body))
+          {...row}
+            ..remove('idempotencyKey')
+            ..remove('recurringImport'),
+      ]);
+      expect(rowsOf(body).every((row) => row['isRecurring'] == false), isTrue);
+      expect(rowsOf(body)[0]['recurringImport'], {'seriesId': seriesId});
+      expect(body['recurringSeries'], [
+        {
+          'seriesId': seriesId,
+          'frequency': 'monthly',
+          'interval': 1,
+          'firstDate': '2026-01-05',
+          'lastDate': '2026-03-05',
+          'existingRecurringId': null,
+        },
+      ]);
+      expect(stateOf(container).importedCount, 5);
+      expect(stateOf(container).errorMessage, isNull);
+    });
+
+    test(
+      'without a plan everything is imported as normal, without asking',
+      () async {
+        for (final answer in <Future<http.Response> Function()>[
+          () async => json(503, {'code': 'RECURRING_PLAN_UNAVAILABLE'}),
+          () async => json(400, {'code': 'RECURRING_PLAN_INVALID'}),
+          () async => throw http.ClientException('offline'),
+          // An older server.
+          () async => json(200, {'success': true, 'results': <Object?>[]}),
+        ]) {
+          sentBodies.clear();
+          var asked = 0;
+          onPlan = (_) {
+            asked++;
+            return answer();
+          };
+          final container = await preview(file);
+          expect(stateOf(container).recurringSeries, isEmpty);
+          await container.read(importWizardProvider.notifier).importRows();
+          expect(asked, 1);
+          expect(sentBodies.single.containsKey('recurringSeries'), isFalse);
+          expect(seriesRows(sentBodies.single), isEmpty);
+          expect(stateOf(container).importedCount, 5);
+          expect(stateOf(container).errorMessage, isNull);
+        }
+      },
+    );
+
+    test(
+      'changed rows are planned again; a released series is normal',
+      () async {
+        final container = await preview(file);
+        final notifier = container.read(importWizardProvider.notifier);
+        Future<void> settle() async {
+          await pumpEventQueue();
+          await _until(() => !stateOf(container).isPlanningRecurring);
+        }
+
+        ImportParsedRow row(int index) => stateOf(
+          container,
+        ).parsedRows.firstWhere((row) => row.index == index);
+
+        // The server does not read the category.
+        notifier.updateParsedRow(row(0).copyWith(category: 'travel'));
+        await settle();
+        expect(plannings, hasLength(1));
+
+        notifier.updateParsedRow(row(3).copyWith(amountCents: 1700));
+        await settle();
+        expect(plannings, hasLength(2));
+        expect((plannings.last['rows'] as List).last['amount'], 17);
+
+        notifier.deleteParsedRow(2);
+        await settle();
+        expect(plannings, hasLength(3));
+        final series = stateOf(container).importedRecurringSeries.single;
+        expect(series.rows, [0, 3]);
+
+        notifier.releaseRecurringSeries(series);
+        expect(stateOf(container).importedRecurringSeries, isEmpty);
+        await notifier.importRows();
+        expect(plannings, hasLength(3));
+        expect(sentBodies.single.containsKey('recurringSeries'), isFalse);
+        expect(seriesRows(sentBodies.single), isEmpty);
+      },
+    );
+
+    test(
+      'an import confirmed while the plan is awaited waits for it',
+      () async {
+        final plan = onPlan;
+        final gate = Completer<void>();
+        onPlan = (body) async {
+          await gate.future;
+          return plan(body);
+        };
+        final container = await wizard();
+        final notifier = container.read(importWizardProvider.notifier);
+        notifier.setStep(ImportStep.preview);
+        loadRows(container, file);
+        await pumpEventQueue();
+        expect(stateOf(container).isPlanningRecurring, isTrue);
+        final importing = notifier.importRows();
+        await pumpEventQueue();
+        expect(sentBodies, isEmpty);
+        gate.complete();
+        await importing;
+        expect(plannings, hasLength(1));
+        expect(seriesRows(sentBodies.single), [0, 3, 4]);
+      },
+    );
+
+    test(
+      'a retry after a restart sends the same request, plan and all',
+      () async {
+        final save = handler;
+        handler = (request) async {
+          sentBodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return json(503, {'success': false});
+        };
+        final container = await preview(file);
+        unawaited(container.read(importWizardProvider.notifier).importRows());
+        await _until(() => sentBodies.isNotEmpty);
+        await pumpEventQueue();
+        container.dispose();
+
+        handler = save;
+        onPlan = (_) async => fail('A frozen plan is never made again');
+        await drainAt(
+          await wizard(),
+          DateTime.now().add(const Duration(minutes: 1)),
+        );
+        expect(sentBodies, hasLength(2));
+        expect(sentBodies.last, sentBodies.first);
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusSynced,
+        );
+      },
+    );
+
+    test('every chunk names the whole series', () async {
+      final container = await preview([
+        for (var day = 0; day < 260; day++)
+          _line(
+            DateTime(2025, 1, 1 + day).toIso8601String().substring(0, 10),
+            'Şirket',
+            '3.00',
+          ),
+      ]);
+      await container.read(importWizardProvider.notifier).importRows();
+      expect([for (final body in sentBodies) rowsOf(body).length], [250, 10]);
+      expect(
+        sentBodies.last['recurringSeries'],
+        sentBodies.first['recurringSeries'],
+      );
+      expect(sentBodies.last['recurringSeries'], hasLength(1));
+      expect({for (final body in sentBodies) ...keys(body)}, hasLength(260));
+      expect(stateOf(container).importedCount, 260);
+    });
+
+    test(
+      'refused rows are saved as normal at once, each counted once',
+      () async {
+        answers = (body) => sentBodies.length == 1
+            ? {
+                0: refused('RECURRING_SERIES_ROW_MISMATCH'),
+                3: {
+                  'id': '',
+                  'success': false,
+                  'duplicate': true,
+                  'duplicateKind': 'recurring_occurrence',
+                },
+              }
+            : {
+                for (final index in [1, 2, 3, 4])
+                  index: {
+                    'success': false,
+                    'duplicate': true,
+                    'duplicateKind': 'request',
+                  },
+              };
+        final container = await preview(file);
+        await container.read(importWizardProvider.notifier).importRows();
+        final [first, second] = sentBodies;
+        expect(keys(second), keys(first));
+        expect(second['debugTraceId'], first['debugTraceId']);
+        expect(seriesRows(second), [3, 4]);
+        final state = stateOf(container);
+        expect(state.importedCount, 4);
+        expect(state.alreadyRecordedCount, 1);
+        expect(state.failedCount, 0);
+        expect(state.errorMessage, isNull);
+      },
+    );
+
+    test(
+      'a series the server names without its id completes the import',
+      () async {
+        handler = (request) async {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          sentBodies.add(body);
+          return json(200, {
+            'success': true,
+            'results': [
+              for (var i = 0; i < rowsOf(body).length; i++)
+                {
+                  'index': i,
+                  'id': '',
+                  'success': false,
+                  'duplicate': true,
+                  'duplicateKind': 'request',
+                  if (rowsOf(body)[i]['recurringImport'] != null)
+                    'recurring': {
+                      'seriesId': seriesId,
+                      'recurringId': null,
+                      'link': 'replayed',
+                      'scheduledOccurrenceDate': null,
+                      'transactionId': null,
+                    },
+                },
+            ],
+            'recurringSeries': [
+              {
+                'seriesId': seriesId,
+                'status': 'replayed',
+                'reason': null,
+                'recurringId': null,
+                'endDate': null,
+                'nextOccurrenceDate': null,
+                'counts': {'replayed': 3},
+              },
+            ],
+          });
+        };
+        final before = deltaReads;
+        final container = await preview(file);
+        await container.read(importWizardProvider.notifier).importRows();
+        expect(sentBodies, hasLength(1));
+        await _until(() => deltaReads > before);
+        expect(stateOf(container).importedCount, 5);
+        expect(stateOf(container).failedCount, 0);
+        expect(stateOf(container).errorMessage, isNull);
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusSynced,
+        );
+      },
+    );
+
+    test('a series that cannot be saved is retried, also after a restart, and '
+        'on the third answer saved as normal', () async {
+      final save = handler;
+      handler = (request) async {
+        final response = await save(request);
+        return json(200, {
+          ...jsonDecode(response.body) as Map<String, dynamic>,
+          'recurringSeries': [
+            {
+              'seriesId': seriesId,
+              'status': 'failed',
+              'reason': 'RECURRING_SERIES_CONCURRENT_SAVE',
+              'recurringId': null,
+            },
+          ],
+        });
+      };
+      answers = (body) => {
+        for (final index in seriesRows(body))
+          index: refused('RECURRING_SERIES_SAVE_FAILED'),
+      };
+      final container = await preview(file);
+      unawaited(container.read(importWizardProvider.notifier).importRows());
+      await _until(() => sentBodies.isNotEmpty);
+      await pumpEventQueue();
+      container.dispose();
+
+      final restarted = await wizard();
+      for (var minute = 1; minute < 3; minute++) {
+        await drainAt(restarted, DateTime.now().add(Duration(minutes: minute)));
+      }
+      expect(sentBodies, hasLength(4));
+      expect(sentBodies[1], sentBodies[0]);
+      expect(sentBodies[2], sentBodies[0]);
+      expect(seriesRows(sentBodies[3]), isEmpty);
+      expect(sentBodies[3].containsKey('recurringSeries'), isFalse);
+      expect(keys(sentBodies[3]), keys(sentBodies[0]));
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusSynced,
+      );
+    });
+
+    test('a lost right to the series holds the rows without an answer, '
+        'without their series', () async {
+      answers = (body) => {
+        for (final index in seriesRows(body))
+          index: refused('IMPORT_RECURRING_UNAUTHORIZED'),
+        2: {
+          'id': '',
+          'success': false,
+          'duplicate': true,
+          'duplicateKind': 'semantic',
+        },
+      };
       final container = await wizard();
       final notifier = container.read(importWizardProvider.notifier);
-
-      // Opening the wizard and choosing targets reads nothing.
-      notifier.setTargetWallet(householdId: null, isPortfolio: false);
-      notifier.setTargetFinancialWallet(null);
-      notifier.reset();
-      await pumpEventQueue();
-      expect(existing.ranges, isEmpty);
-      expect(existing.historyReads, 0);
-
-      final rangeGate = existing.rangeGate = Completer<void>();
-      final historyGate = existing.historyGate = Completer<void>();
-      loadRows(container, [
-        _line('2023-07-01', 'kira', '10.00'),
-        _line('2023-07-05', 'Streamio', '15.99'),
+      notifier.setTargetWallet(householdId: 'space-1', isPortfolio: false);
+      notifier.setStep(ImportStep.preview);
+      loadRows(container, file);
+      await _until(() => stateOf(container).recurringSeries.isNotEmpty);
+      expect(plannings.last['householdId'], 'space-1');
+      await notifier.importRows();
+      expect(
+        stateOf(container).errorMessage,
+        "Not saved yet: you're no longer a member of this Space.",
+      );
+      final held = (await database.getReviewedTransactionCreates(
+        'user-1',
+      )).single;
+      expect(held.lastError, spaceAccessRevokedCode);
+      final body =
+          jsonDecode(held.payloadJson)['requestBody'] as Map<String, dynamic>;
+      expect(body.containsKey('recurringSeries'), isFalse);
+      expect(seriesRows(body), isEmpty);
+      expect(keys(body), [
+        for (final index in seriesRows(sentBodies.single))
+          keys(sentBodies.single)[index],
       ]);
-      await pumpEventQueue();
-      expect(stateOf(container).isCheckingDuplicates, isTrue);
-      expect(existing.historyReads, 0);
+      // Personal compares them for the first time.
+      expect(body['skipSemanticDuplicates'], isTrue);
+      expect(stateOf(container).importedCount, 1);
+      expect(stateOf(container).failedCount, 3);
+      expect(container.read(appMutationErrorProvider), isNull);
+    });
 
-      // Duplicates are final and the rows can be imported while the history
-      // is still being read.
-      rangeGate.complete();
-      await pumpEventQueue();
-      var state = stateOf(container);
-      expect(state.isCheckingDuplicates, isFalse);
-      expect(state.parsedRows.map((row) => row.isDuplicate), [true, false]);
-      expect(state.parsedRows.any((row) => row.isRecurring), isFalse);
-      expect(existing.historyReads, 1);
+    test(
+      'a changed column the server does not read keeps the series',
+      () async {
+        final container = await preview(file);
+        final notifier = container.read(importWizardProvider.notifier);
+        notifier.goBackToMapColumns();
+        notifier.updateMapping(ImportField.category, 1);
+        expect(stateOf(container).recurringSeries, isEmpty);
+        notifier.setStep(ImportStep.preview);
+        await _until(() => !stateOf(container).isCheckingDuplicates);
+        expect(plannings, hasLength(1));
+        expect(stateOf(container).importedRecurringSeries.single.rows, [
+          0,
+          2,
+          3,
+        ]);
+        await notifier.importRows();
+        expect(seriesRows(sentBodies.single), hasLength(3));
+      },
+    );
 
-      // An import confirmed now waits for the series, so they are the same
-      // as when the history was read first.
-      final importing = notifier.importRows();
-      await pumpEventQueue();
-      expect(sent, isEmpty);
-      historyGate.complete();
-      await importing;
-      state = stateOf(container);
-      expect(state.parsedRows.map((row) => row.isRecurring), [false, true]);
-      // The stored 'kira' is sent too; the server skips it.
-      expect(sent.map((row) => row['description']), ['kira', 'Streamio']);
-      expect(sent.last['isRecurring'], isTrue);
-      expect(sent.last['date'], '2023-07-05');
+    test(
+      'a row saved earlier and then deleted by the user stays deleted',
+      () async {
+        // Such a row names the deleted transaction, one of a series nothing.
+        final save = handler;
+        answers = (body) => {
+          for (var i = 0; i < rowsOf(body).length; i++)
+            i: {
+              'id': seriesRows(body).contains(i) ? '' : 'deleted-$i',
+              'success': false,
+              'duplicate': true,
+              'duplicateKind': 'request',
+            },
+        };
+        Future<void> expectNothingLocal(ProviderContainer container) async {
+          expect(
+            await database.getRecentTransactions(
+              userId: 'user-1',
+              householdId: null,
+              limit: 50,
+            ),
+            isEmpty,
+          );
+          expect(
+            (await database.getOutboxMutations()).map((it) => it.status),
+            everyElement(localMutationStatusSynced),
+          );
+          expect(container.read(appMutationErrorProvider), isNull);
+        }
 
-      // Read once per session.
-      notifier.updateParsedRow(state.parsedRows.last);
+        final container = await preview(file);
+        await container.read(importWizardProvider.notifier).importRows();
+        expect(stateOf(container).failedCount, 0);
+        expect(stateOf(container).errorMessage, isNull);
+        await expectNothingLocal(container);
+
+        // Also when the import waited on this device.
+        handler = (_) async => json(503, {'success': false});
+        container.read(importWizardProvider.notifier).resetAfterImport();
+        container
+            .read(importWizardProvider.notifier)
+            .setStep(ImportStep.preview);
+        loadRows(container, [_line('2026-04-01', 'çay', '4.00')]);
+        await pumpEventQueue();
+        unawaited(container.read(importWizardProvider.notifier).importRows());
+        await _until(
+          () => database.readPendingImportBatches('user-1').isNotEmpty,
+        );
+        await pumpEventQueue();
+        container.dispose();
+        handler = save;
+        final restarted = await wizard();
+        await drainAt(
+          restarted,
+          DateTime.now().add(const Duration(minutes: 1)),
+        );
+        expect(database.readPendingImportBatches('user-1'), isEmpty);
+        await expectNothingLocal(restarted);
+      },
+    );
+
+    // 260 rows in two batches: the server cannot take the first one. The
+    // outbox sends the second meanwhile, which has three refused rows.
+    Future<ProviderContainer> refuseBesideTheScreen() async {
+      handler = (request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        sentBodies.add(body);
+        if (rowsOf(body).length == 250) return json(503, {'success': false});
+        return json(200, {
+          'success': false,
+          'results': [
+            for (var i = 0; i < rowsOf(body).length; i++)
+              {'index': i, 'success': i > 2, 'error': 'Invalid category'},
+          ],
+        });
+      };
+      final container = await preview([
+        for (var day = 0; day < 260; day++)
+          _line(
+            DateTime(2025, 1, 1 + day).toIso8601String().substring(0, 10),
+            'fırın',
+            '3.00',
+          ),
+      ]);
+      return container;
+    }
+
+    test('rows the outbox sent beside the open screen are counted', () async {
+      final container = await refuseBesideTheScreen();
+      final done = container.read(importWizardProvider.notifier).importRows();
+      await _until(() => sentBodies.isNotEmpty);
       await pumpEventQueue();
-      expect(existing.historyReads, 1);
-    },
-  );
+      final live = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await live.drainOutbox();
+      expect(
+        await database.getReviewedTransactionCreates('user-1'),
+        hasLength(1),
+      );
+      await done;
+      final state = stateOf(container);
+      expect(
+        (state.importedCount, state.failedCount, state.queuedCount),
+        (7, 3, 250),
+      );
+      expect(state.errorMessage, contains('Try again, or discard them'));
+      // The screen cannot correct them: they wait in the activity list.
+      final held = (await database.getReviewedTransactionCreates(
+        'user-1',
+      )).single;
+      expect(waitingKeys(held), hasLength(3));
+      expect(container.read(appMutationErrorProvider), isNull);
+    }, timeout: const Timeout(Duration(minutes: 1)));
+
+    test('refused rows the closed screen never showed are kept', () async {
+      final container = await refuseBesideTheScreen();
+      unawaited(container.read(importWizardProvider.notifier).importRows());
+      await _until(() => sentBodies.isNotEmpty);
+      await pumpEventQueue();
+      final live = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await live.drainOutbox();
+      expect(container.read(appMutationErrorProvider), isNull);
+      container.invalidate(importWizardProvider);
+      await pumpEventQueue();
+      final held = (await database.getReviewedTransactionCreates(
+        'user-1',
+      )).single;
+      expect(waitingKeys(held), hasLength(3));
+      expect(
+        container.read(appMutationErrorProvider)?.code,
+        importRowsNotSavedCode,
+      );
+    });
+
+    test('rows refused for their own reason after the wizard is gone can be '
+        'tried again', () async {
+      handler = (request) async {
+        sentBodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+        return json(503, {'success': false});
+      };
+      final container = await preview(file);
+      unawaited(container.read(importWizardProvider.notifier).importRows());
+      await _until(() => sentBodies.isNotEmpty);
+      await pumpEventQueue();
+      container.dispose();
+
+      handler = (request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        sentBodies.add(body);
+        return json(200, {
+          'success': false,
+          'results': [
+            for (var i = 0; i < rowsOf(body).length; i++)
+              {'index': i, 'success': i > 0, 'error': 'Invalid category'},
+          ],
+        });
+      };
+      final restarted = await wizard();
+      await drainAt(restarted, DateTime.now().add(const Duration(minutes: 1)));
+      final held = (await database.getReviewedTransactionCreates(
+        'user-1',
+      )).single;
+      expect(held.lastError, importRowsNotSavedCode);
+      expect(
+        restarted.read(appMutationErrorProvider)?.code,
+        importRowsNotSavedCode,
+      );
+      final body =
+          jsonDecode(held.payloadJson)['requestBody'] as Map<String, dynamic>;
+      expect(waitingKeys(held), [keys(sentBodies.first).first]);
+
+      handler = (request) async {
+        sentBodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+        return json(200, {
+          'success': true,
+          'results': [
+            for (var i = 0; i < 5; i++)
+              {
+                'index': i,
+                'success': i == 0,
+                if (i > 0) ...{'duplicate': true, 'duplicateKind': 'request'},
+              },
+          ],
+        });
+      };
+      await restarted
+          .read(pocketSaveReviewProvider)
+          .retry(held, date: DateTime(2026), pocket: null);
+      await drainAt(restarted, DateTime.now().add(const Duration(minutes: 2)));
+      // The same request, series and all.
+      expect(sentBodies.last, sentBodies.first);
+      expect(sentBodies.last, body);
+      expect(await database.getReviewedTransactionCreates('user-1'), isEmpty);
+    });
+
+    test('a batch stored by an older build is sent as it is', () async {
+      final body = {
+        'userId': 'user-1',
+        'debugTraceId': 'import-1:0-1',
+        'manualImportMode': true,
+        'skipSemanticDuplicates': true,
+        'transactions': [
+          {
+            'amount': 5,
+            'currency': 'TRY',
+            'isRecurring': true,
+            'recurrenceRule': {'frequency': 'monthly'},
+            'idempotencyKey': 'import-1:0-1:0',
+          },
+        ],
+      };
+      await database.enqueueMutation(
+        clientMutationId: 'import:import-1:0-1',
+        entityType: importBatchEntityType,
+        entityId: 'import-1:0-1',
+        operation: importBatchEntityType,
+        payload: {'userId': 'user-1', 'requestBody': body},
+      );
+      await drainAt(await wizard(), DateTime.now());
+      expect(sentBodies, [body]);
+      expect(plannings, isEmpty);
+    });
+
+    test('a series of the user is continued', () async {
+      final plan = onPlan;
+      onPlan = (body) async {
+        final answer = jsonDecode((await plan(body)).body) as Map;
+        ((answer['plan'] as Map)['series'] as List)
+                .single['existingRecurringId'] =
+            existingId;
+        return json(200, answer);
+      };
+      final container = await preview(file);
+      await container.read(importWizardProvider.notifier).importRows();
+      expect(
+        (sentBodies.single['recurringSeries'] as List)
+            .single['existingRecurringId'],
+        existingId,
+      );
+    });
+
+    // Last: the refused refresh ends the signed-in session.
+    test('a session that must be renewed stores and sends nothing', () async {
+      onPlan = (_) async => json(401, {'code': 'UNAUTHORIZED'});
+      handler = (request) async {
+        expect(request.url.path, '/auth/v1/token');
+        return json(400, {
+          'error': 'invalid_grant',
+          'error_description': 'Invalid Refresh Token',
+        });
+      };
+      final container = await preview(file);
+      await container.read(importWizardProvider.notifier).importRows();
+      expect(stateOf(container).errorMessage, contains('sign in again'));
+      expect(stateOf(container).importedCount, 0);
+      expect(stateOf(container).failedCount, 5);
+      expect(await database.getOutboxMutations(), isEmpty);
+    });
+  });
 }

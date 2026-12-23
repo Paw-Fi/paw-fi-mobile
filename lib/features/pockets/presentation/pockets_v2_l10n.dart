@@ -1,3 +1,5 @@
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
+import 'package:moneko/features/import/presentation/import_l10n.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -75,6 +77,7 @@ extension PocketsV2L10nX on AppLocalizations {
       "Not saved yet: this Pocket doesn't exist for the expense's date.",
     'POCKET_INELIGIBLE' =>
       "Not saved yet: this transaction can't be added to a Pocket.",
+    importRowsNotSavedCode => importRowsNotSavedMessage,
     _ => "Not saved yet: the expense couldn't be added to the Pocket.",
   };
   String get pocketSaveReviewTitle => 'Not saved yet';
@@ -87,6 +90,7 @@ extension PocketsV2L10nX on AppLocalizations {
       "This Pocket doesn't exist for the expense's date. Change the date or the Pocket, then save.",
     'POCKET_INELIGIBLE' =>
       "This transaction can't be added to a Pocket. Save it without a Pocket.",
+    importRowsNotSavedCode => importRowsNotSavedMessage,
     _ =>
       "The expense couldn't be added to the Pocket. Change the Pocket, or save it without one.",
   };
