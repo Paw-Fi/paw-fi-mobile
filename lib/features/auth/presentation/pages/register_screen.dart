@@ -860,6 +860,24 @@ class OTPVerificationView extends HookConsumerWidget {
                                 : context.l10n.resendVerificationEmail,
                           ),
                         ),
+                        const SizedBox(height: 16),
+                        // An email that already has an account gets no code, and
+                        // Supabase answers as if it had sent one. Every address
+                        // sees this, so it gives nothing away.
+                        Text(
+                          context.l10n.alreadyHaveAccount,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: theme.colorScheme.mutedForeground,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        TextButton(
+                          onPressed: isVerifying.value
+                              ? null
+                              : () => context.go('/login'),
+                          child: Text(context.l10n.signInLower),
+                        ),
                       ],
                     ),
                   ),
