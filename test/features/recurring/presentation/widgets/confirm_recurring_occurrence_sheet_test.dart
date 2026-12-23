@@ -351,6 +351,81 @@ void main() {
     expect(tester.widget<GestureDetector>(amountTapTarget).onTap, isNull);
   });
 
+  for (final (type, paymentSplit, locked) in [
+    ('income', null, false),
+    ('income', 'payment-split', true),
+    ('expense', null, true),
+  ]) {
+    testWidgets(
+        'a confirmed shared $type with payment split $paymentSplit: '
+        'amount ${locked ? 'locked' : 'editable'}', (tester) async {
+      const walletQuery =
+          WalletsCurrencyQuery(householdId: 'household-id', currency: 'USD');
+      final day = DateTime(2026, 7, 1);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            walletsByCurrencyProvider(walletQuery).overrideWith(
+              (ref) async => [],
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: FilledButton(
+                  onPressed: () => showConfirmRecurringOccurrenceSheet(
+                    context: context,
+                    recurringTransaction: RecurringTransaction(
+                      id: 'recurring-id',
+                      date: day,
+                      category: 'salary',
+                      amount: 100,
+                      currency: 'USD',
+                      ownerType: 'household',
+                      privacyScope: 'full',
+                      householdId: 'household-id',
+                      splitGroupId: 'series-split',
+                      type: type,
+                      attachments: const [],
+                      createdAt: day,
+                    ),
+                    scheduledOccurrenceDate: day,
+                    existingOccurrence: RecurringOccurrenceTimelineItem(
+                      scheduledOccurrenceDate: day,
+                      status: 'confirmed',
+                      amountCents: 10000,
+                      actualTransaction: ExpenseEntry(
+                        id: 'actual-id',
+                        date: day,
+                        amountCents: 10000,
+                        currency: 'USD',
+                        createdAt: day,
+                        type: type,
+                        splitGroupId: paymentSplit,
+                      ),
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final label = find.text(locked ? 'Actual amount' : 'Tap to edit amount');
+      expect(label, findsOneWidget);
+      final target = tester.widget<GestureDetector>(
+        find.ancestor(of: label, matching: find.byType(GestureDetector)),
+      );
+      expect(target.onTap, locked ? isNull : isNotNull);
+    });
+  }
+
   testWidgets('preconfirmation defaults paid date to the scheduled date',
       (tester) async {
     const walletQuery =

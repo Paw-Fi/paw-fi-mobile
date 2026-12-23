@@ -510,13 +510,17 @@ class _ConfirmRecurringOccurrenceFormState
   bool get _isSettlementLocked =>
       _isLockedByServer ||
       widget.existingOccurrence?.isSettlementLocked == true;
+  // The split of a shared income belongs to the series: its payments have none
+  // of their own, so their amount can change.
   bool get _isSharedConfirmedOccurrence =>
       _isEditing &&
       (widget.existingOccurrence?.actualTransaction?.splitGroupId
                   ?.trim()
                   .isNotEmpty ==
               true ||
-          widget.recurringTransaction.splitGroupId?.trim().isNotEmpty == true);
+          (widget.recurringTransaction.type != 'income' &&
+              widget.recurringTransaction.splitGroupId?.trim().isNotEmpty ==
+                  true));
   bool get _isAmountLocked =>
       _isSettlementLocked || _isSharedConfirmedOccurrence;
   // Merchant identity belongs to the recurring template, not the occurrence.
