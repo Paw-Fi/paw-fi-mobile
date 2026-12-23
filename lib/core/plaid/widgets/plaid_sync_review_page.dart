@@ -481,7 +481,12 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
             // omitted logo is kept as stored.
             includeLogoUrl: result.logoUrl != selected.walletLogoUrl,
             currency: result.currency,
-            openingBalanceCents: result.openingBalanceCents,
+            // Likewise the opening balance, which a balance change or the bank
+            // sync may have moved.
+            openingBalanceCents:
+                result.openingBalanceCents == selected.openingBalanceCents
+                    ? null
+                    : result.openingBalanceCents,
             goalAmountCents: result.goalAmountCents,
             includeGoalAmount: true,
             isDefault: result.isDefault,

@@ -793,7 +793,12 @@ class WalletDetailsPage extends HookConsumerWidget {
           // the caller's own folder, and a Space wallet's logo may have been
           // uploaded by another member. An omitted logo is kept as stored.
           includeLogoUrl: result.logoUrl != latestWallet.logoUrl,
-          openingBalanceCents: result.openingBalanceCents,
+          // A balance change made elsewhere moves the opening balance on the
+          // server: sent back unchanged, the one shown here would undo it.
+          openingBalanceCents:
+              result.openingBalanceCents == latestWallet.openingBalanceCents
+              ? null
+              : result.openingBalanceCents,
           goalAmountCents: result.goalAmountCents,
           includeGoalAmount: true,
           isDefault: result.isDefault,

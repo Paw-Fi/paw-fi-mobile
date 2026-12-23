@@ -995,7 +995,15 @@ class WalletActions {
         requestBody: requestBody,
       );
       clientMutationId = queued.clientMutationId;
-      if (await _sendsAfterEarlierChange(queued)) {
+      // A new default also changes the previous one: only the outbox checks
+      // the edits an older build queued before that.
+      final changesCheckedWallets = isDefault == true &&
+          (await queued.database.readUnconfirmedOpeningBalanceEdits())
+              .isNotEmpty;
+      if (changesCheckedWallets) {
+        unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
+      }
+      if (changesCheckedWallets || await _sendsAfterEarlierChange(queued)) {
         if (invalidate) _invalidateAll();
         return;
       }
@@ -1918,6 +1926,11 @@ class WalletActions {
         // Whose change it is, for the notice if the server rejects it.
         'userId': ref.read(authProvider).uid,
         'requestBody': requestBody,
+        // Older builds sent the opening balance with every edit; see
+        // [MonekoDatabase.readUnconfirmedOpeningBalanceEdits].
+        if (functionName == 'update-wallet' &&
+            requestBody.containsKey('openingBalanceCents'))
+          'openingBalanceChanged': true,
         if (affectedWalletIds != null)
           'affectedWalletIds': affectedWalletIds
               .where((id) => id.trim().isNotEmpty)

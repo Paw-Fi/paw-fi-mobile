@@ -105,6 +105,11 @@ void main() {
   var lostReplies = 0;
   // Functions that reject every request with this status.
   final rejections = <String, int>{};
+  // Each wallet on the server: opening balance and last change.
+  final storedWallets = <String, (int, DateTime)>{};
+  // Reads of them, and whether they fail.
+  var walletReads = 0;
+  var walletReadsFail = false;
   // Requests rejected with 400.
   bool Function(String function, Map<String, dynamic> body)? rejectIf;
 
@@ -128,6 +133,23 @@ void main() {
       httpClient: MockClient((request) async {
         if (offline) throw const SocketException('Network is unreachable');
         final function = request.url.pathSegments.last;
+        if (request.method == 'GET' && function == 'accounts') {
+          walletReads++;
+          if (walletReadsFail) return reply(request, {'message': 'down'}, 500);
+          final ids = request.url.queryParameters['id']!;
+          return reply(request, [
+            for (final MapEntry(key: id, value: (opening, time))
+                in storedWallets.entries)
+              if (ids.contains('"$id"') ||
+                  ids.contains('($id') ||
+                  ids.contains(',$id'))
+                {
+                  'id': id,
+                  'opening_balance_cents': opening,
+                  'updated_at': time.toIso8601String(),
+                },
+          ]);
+        }
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         requests.add((function, body));
         final rejection =
@@ -188,7 +210,28 @@ void main() {
           'archive-wallet',
           'restore-wallet',
         }.contains(function)) {
-          committed = {'id': body['accountId']};
+          final id = body['accountId'] as String;
+          final now = DateTime.now().toUtc();
+          storedWallets[id] = (
+            body['openingBalanceCents'] as int? ?? storedWallets[id]?.$1 ?? 0,
+            now,
+          );
+          // As the server does: one default wallet, by changing the others.
+          if (body['isDefault'] == true) {
+            for (final other in storedWallets.keys.toList()) {
+              if (other != id) {
+                storedWallets[other] = (storedWallets[other]!.$1, now);
+              }
+            }
+          }
+          committed = {'id': id};
+        }
+        if (function == 'save-wallet') {
+          storedWallets['created'] ??= (
+            body['openingBalanceCents'] as int,
+            DateTime.now().toUtc(),
+          );
+          committed = {'id': 'created'};
         }
         if (function == 'update-wallet-transfer') {
           final stored = transfers[body['transferId']]!;
@@ -257,6 +300,9 @@ void main() {
     requests.clear();
     transfers.clear();
     rejections.clear();
+    storedWallets.clear();
+    walletReads = 0;
+    walletReadsFail = false;
     rejectIf = null;
     offline = false;
     lostReplies = 0;
@@ -805,6 +851,246 @@ void main() {
       (await db.getOutboxMutations()).single.status,
       localMutationStatusSynced,
     );
+  });
+
+  // Builds before this one sent the opening balance on screen with every edit,
+  // changed or not, so a queued edit does not say which it was.
+  group('a wallet edit queued by an older build', () {
+    DateTime ago(int minutes) =>
+        DateTime.now().toUtc().subtract(Duration(minutes: minutes));
+
+    Future<void> queue(
+      String function,
+      DateTime at, {
+      String wallet = 'from',
+      Map<String, Object?> body = const {},
+    }) => db.enqueueMutation(
+      clientMutationId: 'mobile:wallet_$function:$wallet:$at',
+      entityType: 'wallet',
+      entityId: wallet,
+      operation: 'invoke_function',
+      createdAt: at,
+      payload: {
+        'functionName': function,
+        'userId': 'owner',
+        'requestBody': {
+          if (function != 'save-wallet') 'accountId': wallet,
+          ...body,
+        },
+      },
+    );
+
+    Future<void> queueEdit(
+      DateTime at,
+      String name,
+      int opening, {
+      String wallet = 'from',
+    }) => queue(
+      'update-wallet',
+      at,
+      wallet: wallet,
+      body: {'name': name, 'openingBalanceCents': opening},
+    );
+
+    /// Name and opening balance of each edit sent.
+    List<(Object?, Object?)> sent() => [
+      for (final (function, body) in requests)
+        if (function == 'update-wallet')
+          (body['name'], body['openingBalanceCents']),
+    ];
+
+    test('keeps its opening balance while the wallet is unchanged', () async {
+      await start();
+      storedWallets['from'] = (100, ago(60));
+      await queueEdit(ago(30), 'Travel', 500);
+      await drain();
+      expect(sent(), [('Travel', 500)]);
+    });
+
+    test('leaves it out once the wallet changed on the server', () async {
+      await start();
+      await queueEdit(ago(30), 'Travel', 500);
+      storedWallets['from'] = (700, ago(10));
+      await drain();
+      expect(sent(), [('Travel', null)]);
+      expect(storedWallets['from']!.$1, 700);
+      expect(
+        (await db.getOutboxMutations()).single.status,
+        localMutationStatusSynced,
+      );
+    });
+
+    test('waits while the state of the wallet cannot be read', () async {
+      await start();
+      await queueEdit(ago(30), 'Travel', 500);
+      storedWallets['from'] = (700, ago(10));
+      walletReadsFail = true;
+      for (var i = 0; i < transactionSyncAttentionAttempts + 1; i++) {
+        await drain();
+      }
+      expect(sent(), isEmpty);
+      expect(
+        (await db.getOutboxMutations()).single.status,
+        isNot(localMutationStatusCancelled),
+      );
+
+      walletReadsFail = false;
+      await drain();
+      expect(sent(), [('Travel', null)]);
+    });
+
+    test('does not take earlier writes of this device for a change', () async {
+      await start();
+      storedWallets['from'] = (100, ago(60));
+      await queueEdit(ago(30), 'Travel', 500);
+      await queue('archive-wallet', ago(25));
+      await queue('restore-wallet', ago(20));
+      await queueEdit(ago(15), 'Trips', 900);
+      await drain();
+      expect(sent(), [('Travel', 500), ('Trips', 900)]);
+    });
+
+    test('nor one whose reply was lost', () async {
+      await start();
+      storedWallets['from'] = (100, ago(60));
+      await queueEdit(ago(30), 'Travel', 500);
+      await queueEdit(ago(20), 'Trips', 900);
+      lostReplies = 1;
+      await drain();
+      await drain();
+      expect(sent().first, ('Travel', 500));
+      expect(sent().last, ('Trips', 900));
+      expect(storedWallets['from']!.$1, 900);
+    });
+
+    test('nor losing the default to another wallet', () async {
+      await start();
+      storedWallets['from'] = (100, ago(60));
+      storedWallets['to'] = (0, ago(60));
+      await queue(
+        'update-wallet',
+        ago(30),
+        wallet: 'to',
+        body: {'name': 'Main', 'isDefault': true},
+      );
+      await queueEdit(ago(20), 'Travel', 500);
+      await drain();
+      expect(sent(), [('Main', null), ('Travel', 500)]);
+    });
+
+    test('nor losing the default to one chosen on screen meanwhile', () async {
+      await start();
+      storedWallets['from'] = (100, ago(60));
+      storedWallets['to'] = (0, ago(60));
+      await queueEdit(ago(20), 'Travel', 500);
+      final actions = container.read(walletActionsProvider);
+      await actions.updateAccount(
+        walletId: 'to',
+        name: 'Main',
+        isDefault: true,
+      );
+      await drain();
+      expect(sent(), containsAll([('Main', null), ('Travel', 500)]));
+    });
+
+    test(
+      'is not hidden by such a write from a change made before it',
+      () async {
+        await start();
+        await queueEdit(ago(30), 'Travel', 500);
+        await queueEdit(ago(20), 'Trips', 500);
+        storedWallets['from'] = (700, ago(10));
+        await drain();
+        expect(sent(), [('Travel', null), ('Trips', null)]);
+      },
+    );
+
+    test(
+      'keeps it when only an earlier edit is older than the change',
+      () async {
+        await start();
+        await queueEdit(ago(30), 'Travel', 500);
+        storedWallets['from'] = (700, ago(20));
+        await queueEdit(ago(10), 'Trips', 900);
+        await drain();
+        expect(sent(), [('Travel', null), ('Trips', 900)]);
+      },
+    );
+
+    test(
+      'drops it when the balance changes between two of its edits',
+      () async {
+        await start();
+        storedWallets['from'] = (100, ago(60));
+        await queueEdit(ago(30), 'Travel', 500);
+        await queueEdit(ago(20), 'Trips', 500);
+        rejectIf = (function, body) {
+          // Someone else changes the balance right after the first edit.
+          if (body['name'] == 'Travel') {
+            Future<void>.delayed(
+              Duration.zero,
+              () => storedWallets['from'] = (700, DateTime.now().toUtc()),
+            );
+          }
+          return false;
+        };
+        await drain();
+        expect(sent(), [('Travel', 500), ('Trips', null)]);
+      },
+    );
+
+    group('of a wallet created on this device', () {
+      const local = '${localWalletIdPrefix}1';
+      Future<void> queueCreate() => queue(
+        'save-wallet',
+        ago(30),
+        wallet: local,
+        body: {'name': 'Trips', 'openingBalanceCents': 500},
+      );
+
+      test('keeps it', () async {
+        await start();
+        await queueCreate();
+        await queueEdit(ago(20), 'Trips', 900, wallet: local);
+        await drain();
+        expect(sent(), [('Trips', 900)]);
+      });
+
+      test('drops it when the balance changed after a create whose reply was '
+          'lost', () async {
+        await start();
+        await queueCreate();
+        await queueEdit(ago(20), 'Trips', 500, wallet: local);
+        // The create had reached the server.
+        storedWallets['created'] = (700, ago(10));
+        await drain();
+        expect(sent(), [('Trips', null)]);
+        expect(storedWallets['created']!.$1, 700);
+      });
+    });
+  });
+
+  test('an edit that changes the opening balance now says so and always sends '
+      'it', () async {
+    await start();
+    offline = true;
+    final actions = container.read(walletActionsProvider);
+    await actions.updateAccount(walletId: 'from', openingBalanceCents: 700);
+    await actions.updateAccount(walletId: 'from', name: 'Travel');
+    offline = false;
+    storedWallets['from'] = (
+      100,
+      DateTime.now().toUtc().add(const Duration(minutes: 1)),
+    );
+    await drain();
+    expect(
+      [
+        for (final (function, body) in requests)
+          if (function == 'update-wallet') body['openingBalanceCents'],
+      ],
+      [700, null],
+    );
+    expect(walletReads, 0);
   });
 
   test('a balance change that cannot reach the server is undone after the '

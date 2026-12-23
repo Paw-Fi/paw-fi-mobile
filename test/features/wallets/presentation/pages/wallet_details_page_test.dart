@@ -80,6 +80,7 @@ class _RecordingWalletActions extends WalletActions {
   _RecordingWalletActions(super.ref);
 
   final updates = <({bool includeLogoUrl, String? logoUrl})>[];
+  final openingBalances = <int?>[];
 
   @override
   void setOptimisticWallet(WalletEntity account) {}
@@ -107,6 +108,7 @@ class _RecordingWalletActions extends WalletActions {
     bool invalidate = true,
   }) async {
     updates.add((includeLogoUrl: includeLogoUrl, logoUrl: logoUrl));
+    openingBalances.add(openingBalanceCents);
   }
 }
 
@@ -326,7 +328,7 @@ void main() {
       logoUrl: 'https://project.supabase.co/storage/v1/object/public/public/'
           'user-2/wallet-logos/logo.png',
       currency: 'USD',
-      openingBalanceCents: 0,
+      openingBalanceCents: -123456,
       goalAmountCents: null,
       isDefault: false,
       isSystem: false,
@@ -395,6 +397,38 @@ void main() {
       await save(tester);
 
       expect(actions.updates.single.includeLogoUrl, isFalse);
+    });
+
+    // A balance change made elsewhere moves the opening balance on the server:
+    // sent back unchanged, the one shown here would undo it.
+    testWidgets('leaves the unchanged opening balance out of the update', (
+      tester,
+    ) async {
+      final actions = await openEditSheet(tester);
+
+      await tester.enterText(find.byType(TextField).first, 'Food');
+      await save(tester);
+
+      expect(actions.openingBalances, [null]);
+    });
+
+    testWidgets('still sends an opening balance the user changed', (
+      tester,
+    ) async {
+      final actions = await openEditSheet(tester);
+
+      await tester.ensureVisible(find.text('-1234.56'));
+      await tester.tap(find.text('-1234.56'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.refresh).last);
+      await tester.pump();
+      await tester.tap(find.text('7').last);
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.check).last);
+      await tester.pumpAndSettle();
+      await save(tester);
+
+      expect(actions.openingBalances, [700]);
     });
 
     testWidgets('still sends a logo the user removed', (tester) async {

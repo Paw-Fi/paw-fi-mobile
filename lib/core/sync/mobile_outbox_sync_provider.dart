@@ -1077,6 +1077,15 @@ Future<void> _dispatchMobileMutation(
           transferId?.startsWith('optimistic-transfer-') == true) {
         throw const DeferredLocalMutationException();
       }
+      if (mutation.entityType == 'wallet' &&
+          await _leavesOutOpeningBalance(
+            ref,
+            database,
+            mutation,
+            requestBody,
+          )) {
+        requestBody?.remove('openingBalanceCents');
+      }
       final responseBody = await _invokeMutationFunction(
         functionName,
         _withWalletCreateMutationId(
@@ -1506,6 +1515,109 @@ Future<void> _cacheRecurringLifecycleSeries(
     throw const DeferredLocalMutationException();
   }
   await database.upsertTransactions(snapshots);
+}
+
+/// The key under which a queued wallet edit keeps the opening balances the
+/// server may hold without anyone else having changed them.
+const _knownOpeningBalances = 'knownOpeningBalances';
+
+/// Wallet edits queued by an older build carry the opening balance shown on
+/// screen, changed or not. Sending one would undo a balance change made since,
+/// which is a change of the opening balance on the server. So it is sent only
+/// when nobody changed the wallet after the edit was queued.
+///
+/// This device's own writes change the wallet too. Each such edit is therefore
+/// checked before the first of them is sent, and from then on compared by the
+/// opening balances it keeps under [_knownOpeningBalances].
+///
+/// True when [mutation], about to be sent, must leave its own out.
+Future<bool> _leavesOutOpeningBalance(
+  Ref ref,
+  MonekoDatabase database,
+  LocalMutationOutboxData mutation,
+  Map<String, dynamic>? requestBody,
+) async {
+  final edits = await database.readUnconfirmedOpeningBalanceEdits(
+    // A new default wallet also changes the previous one.
+    walletId: requestBody?['isDefault'] == true ? null : mutation.entityId,
+  );
+  if (edits.isEmpty) return false;
+  final stored = await _readStoredOpeningBalances(ref, {
+    for (final edit in edits)
+      if (!edit.entityId.startsWith(localWalletIdPrefix)) edit.entityId,
+  });
+
+  /// The opening balances to compare [edit] with, null when it must go.
+  List<Object?>? knownFor(
+    LocalMutationOutboxData edit,
+    Map<String, dynamic> payload,
+  ) {
+    final wallet = stored[edit.entityId];
+    if (wallet == null) return null;
+    final known = payload[_knownOpeningBalances];
+    final isUnchanged = known is List
+        ? known.contains(wallet.openingBalanceCents)
+        : !wallet.updatedAt.isAfter(edit.createdAt);
+    if (!isUnchanged) return null;
+    return known is List ? known : [wallet.openingBalanceCents];
+  }
+
+  final own = edits
+      .where((edit) => edit.clientMutationId == mutation.clientMutationId)
+      .firstOrNull;
+  final leavesOut =
+      own != null &&
+      knownFor(own, _mapValue(jsonDecode(own.payloadJson))!) == null;
+  final sent = leavesOut ? null : requestBody?['openingBalanceCents'];
+  for (final edit in edits) {
+    if (edit.clientMutationId == mutation.clientMutationId) continue;
+    final isSameWallet = edit.entityId == mutation.entityId;
+    final payload = _mapValue(jsonDecode(edit.payloadJson))!;
+    final List<Object?>? known;
+    if (edit.entityId.startsWith(localWalletIdPrefix)) {
+      // Only the create can be sent before it: the server then holds its
+      // opening balance.
+      if (!isSameWallet) continue;
+      known = const [];
+    } else {
+      // Not visible to this account: decided when the edit itself is sent.
+      if (!stored.containsKey(edit.entityId)) continue;
+      known = knownFor(edit, payload);
+    }
+    await database.rewriteWaitingMutationPayload(edit, {
+      ...payload,
+      if (known == null)
+        'requestBody': {...?_mapValue(payload['requestBody'])}
+          ..remove('openingBalanceCents')
+      else
+        _knownOpeningBalances: {
+          ...known,
+          if (isSameWallet && sent != null) sent,
+        }.toList(),
+    });
+  }
+  return leavesOut;
+}
+
+/// Opening balance and last change of each wallet on the server, without the
+/// ones this account cannot see.
+Future<Map<String, ({int openingBalanceCents, DateTime updatedAt})>>
+_readStoredOpeningBalances(Ref ref, Set<String> walletIds) async {
+  if (walletIds.isEmpty) return const {};
+  final rows = await ref
+      .read(mobileOutboxSupabaseClientProvider)
+      .from('accounts')
+      .select('id, opening_balance_cents, updated_at')
+      .inFilter('id', walletIds.toList())
+      .timeout(const Duration(seconds: 30));
+  return {
+    for (final row in rows)
+      row['id'] as String: (
+        openingBalanceCents: (row['opening_balance_cents'] as num? ?? 0)
+            .toInt(),
+        updatedAt: DateTime.parse(row['updated_at'] as String),
+      ),
+  };
 }
 
 Future<void> _reconcileSyncedWalletMutation(

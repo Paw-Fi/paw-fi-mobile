@@ -7661,6 +7661,52 @@ class MonekoDatabase {
     );
   }
 
+  /// Wallet edits still to be sent (all, or those of [walletId]) that carry an
+  /// opening balance without saying that the user changed it: older builds
+  /// sent the one shown on screen with every edit.
+  Future<List<LocalMutationOutboxData>> readUnconfirmedOpeningBalanceEdits({
+    String? walletId,
+  }) async => _db
+      .select(
+        '''
+        SELECT * FROM local_mutation_outbox
+        WHERE entity_type = 'wallet' AND entity_id = COALESCE(?, entity_id)
+          AND json_valid(payload_json)
+          AND json_extract(payload_json, '\$.functionName') = 'update-wallet'
+          AND json_type(payload_json, '\$.requestBody.openingBalanceCents')
+            IS NOT NULL
+          AND json_extract(payload_json, '\$.openingBalanceChanged') IS NOT 1
+          AND status IN (?, ?, ?)
+        ORDER BY id
+        ''',
+        [
+          walletId,
+          localMutationStatusQueued,
+          localMutationStatusFailed,
+          localMutationStatusSyncing,
+        ],
+      )
+      .map(_mutationFromRow)
+      .toList(growable: false);
+
+  /// Replaces the payload of a queued write that did not change meanwhile.
+  Future<void> rewriteWaitingMutationPayload(
+    LocalMutationOutboxData mutation,
+    Map<String, dynamic> payload,
+  ) async => _db.execute(
+    '''
+    UPDATE local_mutation_outbox SET payload_json = ?
+    WHERE client_mutation_id = ? AND payload_json = ? AND status IN (?, ?)
+    ''',
+    [
+      jsonEncode(payload),
+      mutation.clientMutationId,
+      mutation.payloadJson,
+      localMutationStatusQueued,
+      localMutationStatusFailed,
+    ],
+  );
+
   bool _hasActiveLocalWalletCreate(String localWalletId) => _db
       .select(
         '''
