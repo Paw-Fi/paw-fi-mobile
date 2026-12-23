@@ -24,6 +24,8 @@ import 'package:moneko/features/home/presentation/state/transaction_edit_notifie
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_rollover_breakdown.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:moneko/features/pockets/presentation/widgets/pockets_grid_section.dart'
+    show pocketsLoadErrorMessage;
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -177,14 +179,11 @@ class PocketDetailsPage extends HookConsumerWidget {
       ref.watch(pocketWallClockProvider)(),
       startDay: scopeParams.normalizedFinancialMonthStartDay,
     );
-    final writeScope = scopeParams.normalizedSelectedCurrencies == null
-        ? scopeParams
-        : scopeParams.copyWith(
-            currency: pocket.currency,
-            selectedCurrencies: const [],
-            periodMonth: state.periodMonth,
-            isBootstrapCurrency: false,
-          );
+    final writeScope = nativePocketsScopeParams(
+      scopeParams,
+      currency: pocket.currency,
+      periodMonth: state.periodMonth,
+    );
     final writeState = writeScope == scopeParams
         ? state
         : ref.watch(pocketsProvider(writeScope));
@@ -532,14 +531,57 @@ class PocketDetailsPage extends HookConsumerWidget {
       await refreshPocketDetails(linkedCategories);
     }
 
-    // Calculate unallocated budget for the edit sheet based on the effective
-    // limits shown in the UI (supports fixed allocations).
-    final totalBudgetCents = (totalBudget * 100).round();
-    final allocatedCents = state.editing.fold<int>(
-      0,
-      (sum, p) => sum + p.getLimitFromTotalBudgetCents(totalBudgetCents),
-    );
-    final unallocatedBudget = (totalBudgetCents - allocatedCents) / 100.0;
+    // Edits and deletes save the plan of the Pocket's own currency; this
+    // page's total may be converted from several currencies.
+    Future<void> openPocketEditor() async {
+      if (writePocket == null) {
+        AppToast.error(
+          context,
+          pocketsLoadErrorMessage(
+            context.l10n,
+            writeState.error ?? context.l10n.failedToLoad,
+          ),
+        );
+        // Read it again for the next try.
+        await ref.read(pocketsProvider(writeScope).notifier).load(force: true);
+        return;
+      }
+      final rootNavigator = Navigator.of(context);
+      // Outlives this page, which a delete closes.
+      final container = ProviderScope.containerOf(context, listen: false);
+      // Combine both saved and editing pockets for complete rebalancing
+      final seenIds = <String>{};
+      final allPockets = <PocketEnvelope>[
+        for (final candidate in [...writeState.editing, ...writeState.saved])
+          if (seenIds.add(candidate.id)) candidate,
+      ];
+      // Unallocated budget based on the effective limits shown in the UI
+      // (supports fixed allocations).
+      final totalBudgetCents = (writeState.totalBudget * 100).round();
+      final allocatedCents = writeState.editing.fold<int>(
+        0,
+        (sum, p) => sum + p.getLimitFromTotalBudgetCents(totalBudgetCents),
+      );
+      await EditPocketEnvelopeSheet.show(
+        context: context,
+        scopeParams: writeScope,
+        existingEnvelope: writePocket,
+        totalBudget: writeState.totalBudget,
+        unallocatedBudget: (totalBudgetCents - allocatedCents) / 100.0,
+        budgetId: writeState.budgetId,
+        allPockets: allPockets,
+        onDeleteCompleted: () {
+          rootNavigator.pop();
+        },
+      );
+      if (writeScope != scopeParams) {
+        await container
+            .read(pocketsProvider(scopeParams).notifier)
+            .applyNativePocketsProjection(
+              container.read(pocketsProvider(writeScope)),
+            );
+      }
+    }
 
     final pocketColor = pocket.color != null
         ? Color(int.parse(pocket.color!.replaceAll('#', '0xff')))
@@ -602,36 +644,10 @@ class PocketDetailsPage extends HookConsumerWidget {
                   actions: [
                     IconButton(
                       icon: Icon(Icons.edit, color: textColor),
-                      onPressed: () {
-                        final rootNavigator = Navigator.of(context);
-                        // Combine both saved and editing pockets for complete rebalancing
-                        final seenIds = <String>{};
-                        final allPockets = <PocketEnvelope>[
-                          ...state.editing.where((p) {
-                            if (seenIds.contains(p.id)) return false;
-                            seenIds.add(p.id);
-                            return true;
-                          }),
-                          ...state.saved.where((p) {
-                            if (seenIds.contains(p.id)) return false;
-                            seenIds.add(p.id);
-                            return true;
-                          }),
-                        ];
-
-                        EditPocketEnvelopeSheet.show(
-                          context: context,
-                          scopeParams: scopeParams,
-                          existingEnvelope: pocket,
-                          totalBudget: totalBudget,
-                          unallocatedBudget: unallocatedBudget,
-                          budgetId: state.budgetId,
-                          allPockets: allPockets,
-                          onDeleteCompleted: () {
-                            rootNavigator.pop();
-                          },
-                        );
-                      },
+                      // Its own plan is still being read.
+                      onPressed: writePocket == null && writeState.isLoading
+                          ? null
+                          : openPocketEditor,
                     ),
                   ],
                   flexibleSpace: FlexibleSpaceBar(

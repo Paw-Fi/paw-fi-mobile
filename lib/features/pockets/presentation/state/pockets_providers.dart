@@ -985,6 +985,43 @@ PocketsState applyNativeBudgetProjectionToState({
   );
 }
 
+/// Shows [native]'s Pockets, one currency's plan, in a view of several
+/// currencies.
+@foundation.visibleForTesting
+PocketsState applyNativePocketsProjectionToState({
+  required PocketsState state,
+  required PocketsState native,
+}) {
+  final currency = native.currency.trim().toUpperCase();
+  bool isNative(PocketEnvelope pocket) =>
+      pocket.currency.trim().toUpperCase() == currency;
+  final nativeById = {for (final pocket in native.saved) pocket.id: pocket};
+  final shownIds = {for (final pocket in state.saved) pocket.id};
+  final pockets = <PocketEnvelope>[
+    for (final pocket in state.saved)
+      if (!isNative(pocket)) pocket else ?nativeById[pocket.id],
+    for (final pocket in native.saved)
+      if (!shownIds.contains(pocket.id)) pocket,
+  ];
+  final removedIds = {
+    for (final pocket in state.saved)
+      if (isNative(pocket) && !nativeById.containsKey(pocket.id)) pocket.id,
+  };
+  final categories = {
+    for (final entry in state.envelopeCategories.entries)
+      if (!removedIds.contains(entry.key)) entry.key: entry.value,
+    ...native.envelopeCategories,
+  };
+  return state.copyWith(
+    saved: pockets,
+    editing: pockets.map((pocket) => pocket.copyWith()).toList(),
+    envelopeCategories: categories,
+    savedEnvelopeCategories: categories,
+    isLoading: false,
+    clearError: true,
+  );
+}
+
 @foundation.visibleForTesting
 bool canReusePocketBudgetRowForCurrency(
   Map<String, dynamic>? row,
@@ -1136,6 +1173,21 @@ class PocketsScopeParams {
     includeUpcomingRecurring,
   );
 }
+
+/// The scope that owns [currency]'s plan. A view of several currencies mixes
+/// their Pockets and shows a converted total, so nothing is saved from it.
+PocketsScopeParams nativePocketsScopeParams(
+  PocketsScopeParams params, {
+  required String currency,
+  DateTime? periodMonth,
+}) => params.normalizedSelectedCurrencies == null
+    ? params
+    : params.copyWith(
+        currency: currency.trim().toUpperCase(),
+        selectedCurrencies: const [],
+        periodMonth: periodMonth,
+        isBootstrapCurrency: false,
+      );
 
 PocketsScopeParams previousPocketsScopeParams(PocketsScopeParams params) {
   final currentMonth = financialCycleStartForDate(
@@ -3754,7 +3806,9 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       // A malformed acknowledgement can follow a committed create. Resolve
       // its original idempotency key before a fresh snapshot can duplicate it.
       PocketMonthWriteResult? acknowledged;
-      if (pocketMonthReviewNeedsAcknowledgement(review.lastError)) {
+      final isMixedCurrency = isMixedCurrencyPocketSnapshot(payload);
+      if (!isMixedCurrency &&
+          pocketMonthReviewNeedsAcknowledgement(review.lastError)) {
         acknowledged = await recoverPocketMonthAcknowledgement(
           clientMutationId: review.clientMutationId,
           payload: payload,
@@ -3823,7 +3877,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       } else {
         native.applyOptimisticPockets(
           pockets: draft.pockets,
-          totalBudget: (payload['totalBudgetCents'] as num).toDouble() / 100,
+          // An older version's converted total is not this currency's.
+          totalBudget: isMixedCurrency
+              ? previous.totalBudget
+              : (payload['totalBudgetCents'] as num).toDouble() / 100,
           envelopeCategories: draft.categories,
         );
       }
@@ -5917,6 +5974,31 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     } catch (error) {}
   }
 
+  /// Shows a change saved through its own currency's scope ([native]) in
+  /// this view of several currencies, before a reload can bring it.
+  Future<void> applyNativePocketsProjection(PocketsState native) async {
+    if (!mounted ||
+        params.normalizedSelectedCurrencies == null ||
+        !native.hasDisplayData ||
+        !state.hasDisplayData) {
+      return;
+    }
+    state = applyNativePocketsProjectionToState(state: state, native: native);
+    try {
+      await _persistCurrentStateSnapshot(
+        userId: ref.read(authProvider).uid,
+        scopeType: params.scope,
+        householdId: params.householdId,
+        periodMonth: _formatDate(state.periodMonth),
+        currency: state.currency,
+      );
+    } catch (_) {
+      // Only the cache; the next load rebuilds it.
+    }
+    // A read that started before the save must not replace what it saved.
+    _scheduleSilentReload();
+  }
+
   void reusePreviousBudget(double amount) {
     if (amount <= 0) return;
     updateTotalBudget(amount);
@@ -6877,6 +6959,14 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       throw StateError('Not authenticated');
     }
     final selectedCurrency = _resolveWriteCurrency();
+    // As in [_saveChanges]: this view's total is converted and its Pockets
+    // belong to several plans.
+    if (params.normalizedSelectedCurrencies != null) {
+      throw Exception('Select one currency before editing pockets');
+    }
+    if (!pocketCurrenciesMatchWriteCurrency(state.saved, selectedCurrency)) {
+      throw Exception('Pocket currencies do not match the selected budget');
+    }
     final monthStart = state.periodMonth;
     final financialPeriodMonth = _formatDate(monthStart);
     final periodMonth = _formatBudgetMonth(monthStart);

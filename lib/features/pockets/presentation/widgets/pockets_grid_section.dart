@@ -1197,7 +1197,6 @@ class _RolloverSummaryRow extends StatelessWidget {
 }
 
 /// The message for a month that has no data to show.
-@visibleForTesting
 String pocketsLoadErrorMessage(AppLocalizations l10n, String error) =>
     error == pocketsOfflineUnavailableError ? l10n.errorLoadingBudgets : error;
 

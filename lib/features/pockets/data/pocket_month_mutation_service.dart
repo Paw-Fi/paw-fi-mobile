@@ -104,6 +104,28 @@ bool isPocketsCopyAcrossCurrencies(String payloadJson) {
   }
 }
 
+/// Whether [snapshot] was queued by an older version from a view of several
+/// currencies that held another currency's plan too: its total is the
+/// converted sum of them, not the total of its own currency.
+bool isMixedCurrencyPocketSnapshot(Map<String, dynamic> snapshot) {
+  final selected = snapshot['selectedCurrencies'];
+  final before = snapshot['rollbackState'];
+  if (selected is! List || selected.length < 2 || before is! Map) return false;
+  String code(Object? value) => value?.toString().trim().toUpperCase() ?? '';
+  final currency = code(snapshot['currency']);
+  final budgets = before['native_budget_by_currency'];
+  final pockets = before['saved'];
+  return (budgets is Map &&
+          budgets.entries.any((entry) =>
+              code(entry.key) != currency &&
+              entry.value is num &&
+              entry.value != 0)) ||
+      (pockets is List &&
+          pockets
+              .whereType<Map>()
+              .any((pocket) => code(pocket['currency']) != currency));
+}
+
 String pocketMonthReviewError(Object error) => jsonEncode({
       'code': error is PocketMonthRevisionConflict
           ? 'REVISION_CONFLICT'
@@ -173,6 +195,11 @@ Future<PocketMonthWriteResult> savePocketMonthSnapshot({
   required Map<String, dynamic> snapshot,
   PocketMonthRpcInvoker? invokeRpc,
 }) async {
+  if (isMixedCurrencyPocketSnapshot(snapshot)) {
+    throw const PocketMonthWriteRejected(
+      'Pocket plan was edited in a view of several currencies.',
+    );
+  }
   if (expectedRevision == null) {
     throw const PocketMonthRevisionUnavailable();
   }

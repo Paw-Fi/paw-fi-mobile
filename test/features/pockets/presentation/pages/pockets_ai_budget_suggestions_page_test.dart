@@ -741,6 +741,83 @@ void main() {
   });
 
   testWidgets(
+      'opened from a view of two currencies, a plan changes only its own '
+      'currency\'s Pockets', (tester) async {
+    final viewScope = PocketsScopeParams(
+      scope: PocketsScopeType.personal,
+      currency: 'EUR',
+      selectedCurrencies: const ['EUR', 'USD'],
+      periodMonth: DateTime(2026, 12, 1),
+    );
+    final planScope = PocketsScopeParams(
+      scope: PocketsScopeType.personal,
+      currency: 'EUR',
+      periodMonth: DateTime(2026, 12, 1),
+    );
+    const plan = PocketsAiBudgetSuggestions(
+      summary: 'Last month, adjusted.',
+      totalSuggestedCents: 40000,
+      suggestedTotalBudgetCents: 40000,
+      usesPreviousMonthPockets: true,
+      suggestions: [
+        PocketsAiBudgetSuggestion(
+          envelopeId: 'source-food',
+          pocketName: 'Food',
+          amountCents: 40000,
+          reason: 'Based on last month.',
+        ),
+      ],
+    );
+    final emptyMonth = PocketsState.initial().copyWith(
+      isLoading: false,
+      currency: 'EUR',
+      periodMonth: DateTime(2026, 12, 1),
+      hasPreviousMonthPockets: true,
+    );
+    final view = _TestPocketsNotifier(emptyMonth);
+    final eur = _TestPocketsNotifier(
+      emptyMonth,
+      copiedPockets: const {'source-food': 'copied-food'},
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pocketsProvider(viewScope).overrideWith((ref) => view),
+          pocketsProvider(planScope).overrideWith((ref) => eur),
+          for (final scope in [viewScope, planScope])
+            pocketsAiBudgetSuggestionsProvider(
+              PocketsAiBudgetSuggestionsRequest(
+                scopeParams: scope,
+                currency: 'EUR',
+                locale: 'en-US',
+              ),
+            ).overrideWith((ref) => Future.value(plan)),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en', 'US'),
+          home: PocketsAiBudgetSuggestionsPage(
+            scopeParams: viewScope,
+            currency: 'EUR',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(PrimaryAdaptiveButton));
+    await tester.tap(find.byType(PrimaryAdaptiveButton));
+    await tester.pumpAndSettle();
+
+    expect(eur.copyAllowsQueue, [false]);
+    expect(eur.appliedAmounts, [
+      {'copied-food': 40000},
+    ]);
+    expect(eur.saveCount, 1);
+    expect(view.copyAllowsQueue, isEmpty);
+    expect(view.saveCount, 0);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets(
       'a held copy of last month\'s Pockets keeps the plan here, unapplied, '
       'and says so; trying again does not copy again', (tester) async {
     final scopeParams = PocketsScopeParams(

@@ -73,6 +73,10 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    // The plan is for one currency: apply it to that currency's Pockets only.
+    final scopeParams = currency.trim().isEmpty
+        ? this.scopeParams
+        : nativePocketsScopeParams(this.scopeParams, currency: currency);
     final isApplying = useState(false);
     // Source-to-copied Pocket IDs from a copy this page already made, so a
     // retry after a failed save applies the plan to those Pockets.
@@ -345,7 +349,9 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
 
                           // Bottom Apply Button
                           PrimaryAdaptiveButton(
-                            onPressed: isApplying.value
+                            onPressed: isApplying.value ||
+                                    (pocketsState.isLoading &&
+                                        !pocketsState.hasDisplayData)
                                 ? null
                                 : () async {
                                     final rootNavigator = Navigator.of(context,
@@ -525,6 +531,13 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
                                         );
                                       }
 
+                                      if (scopeParams != this.scopeParams) {
+                                        // The view it was opened from.
+                                        ref
+                                            .read(pocketsRefreshSignalProvider
+                                                .notifier)
+                                            .state++;
+                                      }
                                       closeDialog();
                                       if (context.mounted) {
                                         AppToast.success(
