@@ -12,6 +12,9 @@ import 'package:moneko/features/wallets/presentation/widgets/wallet_icon_resolve
 
 const _headerShadowInset = 10.0;
 
+/// Shown instead of an amount that is not known, so it can't look like 0.
+const noBalanceLabel = '—';
+
 class WalletStackCard extends StatelessWidget {
   const WalletStackCard({
     super.key,
@@ -30,7 +33,9 @@ class WalletStackCard extends StatelessWidget {
 
   final WalletEntity wallet;
   final String currencyCode;
-  final int displayBalanceCents;
+
+  /// Null when the balance is not known.
+  final int? displayBalanceCents;
   final bool isExpanded;
   final String? subtitle;
   final Widget? headerAction;
@@ -47,8 +52,14 @@ class WalletStackCard extends StatelessWidget {
     final symbol = resolveCurrencySymbol(
       nativeCurrencyCode.isEmpty ? currencyCode : nativeCurrencyCode,
     );
+    final hasBalance = this.displayBalanceCents != null;
+    final displayBalanceCents = this.displayBalanceCents ?? 0;
     final amount = displayBalanceCents / 100.0;
     final isNegative = amount < 0;
+    final balanceText = hasBalance
+        ? '${isNegative ? '-' : ''}$symbol${formatLocalizedNumber(context, double.parse(formatAmount(amount.abs())))}'
+        : noBalanceLabel;
+    final balanceSemantics = hasBalance ? null : context.l10n.noData;
 
     final isDebtWallet = wallet.openingBalanceCents < 0;
     final targetBalanceCents = wallet.goalAmountCents ?? 0;
@@ -64,7 +75,7 @@ class WalletStackCard extends StatelessWidget {
         isDebtWallet ? repaidCents / 100.0 : (amount < 0 ? 0.0 : amount);
     final balanceLabel = isDebtWallet && isNegative
         ? context.l10n.walletRemainingDebt
-        : isDebtWallet && displayBalanceCents == 0
+        : isDebtWallet && hasBalance && displayBalanceCents == 0
             ? context.l10n.walletDebtPaidOff
             : context.l10n.balance;
 
@@ -152,7 +163,8 @@ class WalletStackCard extends StatelessWidget {
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerRight,
             child: Text(
-              '${isNegative ? '-' : ''}$symbol${formatLocalizedNumber(context, double.parse(formatAmount(amount.abs())))}',
+              balanceText,
+              semanticsLabel: balanceSemantics,
               style: TextStyle(
                 color: palette.headlineText,
                 fontSize: 20,
@@ -316,7 +328,8 @@ class WalletStackCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${isNegative ? '-' : ''}$symbol${formatLocalizedNumber(context, double.parse(formatAmount(amount.abs())))}',
+                      balanceText,
+                      semanticsLabel: balanceSemantics,
                       style: TextStyle(
                         color: palette.headlineText,
                         fontSize: 24,
@@ -390,7 +403,7 @@ class WalletStackCard extends StatelessWidget {
                     children: [
                       if (footer != null)
                         footer!
-                      else if (showGoalProgress) ...[
+                      else if (showGoalProgress && hasBalance) ...[
                         if (isDebtWallet) ...[
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,

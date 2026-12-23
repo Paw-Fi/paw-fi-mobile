@@ -335,6 +335,48 @@ void main() {
     expect(find.byIcon(Icons.chevron_right), findsNothing);
   });
 
+  testWidgets('shows a dash, not 0, when the balance is not known',
+      (tester) async {
+    const wallet = WalletEntity(
+      id: 'wallet-1',
+      userId: 'user-1',
+      householdId: null,
+      name: 'Checking',
+      icon: 'bank',
+      color: '#3B82F6',
+      openingBalanceCents: 0,
+      goalAmountCents: 500000,
+      isDefault: false,
+      isSystem: false,
+      isArchived: false,
+      currentBalanceCents: 325000,
+      hasProviderBalance: true,
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 360,
+              height: 304,
+              child: WalletStackCard(
+                wallet: wallet,
+                currencyCode: 'USD',
+                displayBalanceCents: null,
+                isExpanded: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('—'), findsNWidgets(2));
+    expect(find.textContaining(RegExp('[0-9]')), findsNothing);
+  });
+
   testWidgets('marks wallets excluded from analytics', (tester) async {
     const wallet = WalletEntity(
       id: 'wallet-1',

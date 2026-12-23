@@ -207,9 +207,15 @@ class _FailingSnapshotWalletsDataService implements WalletsDataService {
 }
 
 class _WindowedWalletsDataService implements WalletsDataService {
-  _WindowedWalletsDataService({required this.delayedMonths});
+  _WindowedWalletsDataService({
+    required this.delayedMonths,
+    this.unknownMonths = const <DateTime>{},
+  });
 
   final Map<DateTime, Completer<void>> delayedMonths;
+
+  /// Months that end before the bank wallet's first imported entry.
+  final Set<DateTime> unknownMonths;
 
   @override
   Future<WalletsHistorySummary> fetchHistory(WalletsScopeQuery query) async {
@@ -243,6 +249,20 @@ class _WindowedWalletsDataService implements WalletsDataService {
     final completer = delayedMonths[query.monthStart];
     if (completer != null) {
       await completer.future;
+    }
+
+    if (unknownMonths.contains(query.monthStart)) {
+      return WalletsMonthSnapshot(
+        monthStart: query.monthStart,
+        monthEndExclusive:
+            DateTime(query.monthStart.year, query.monthStart.month + 1, 1),
+        incomeTotalCents: 500,
+        spentTotalCents: 300,
+        netWorthCents: 0,
+        walletBalances: const {},
+        walletsWithoutBalance: const {'a1'},
+        hasNetWorth: false,
+      );
     }
 
     return WalletsMonthSnapshot(
@@ -502,7 +522,7 @@ void main() {
       child: const MaterialApp(home: AccountsPage()),
     ));
     await tester.pumpAndSettle();
-    int balance(String id) => tester
+    int? balance(String id) => tester
         .widget<WalletStackCard>(find.byWidgetPredicate(
           (widget) => widget is WalletStackCard && widget.wallet.id == id,
         ))
@@ -755,78 +775,87 @@ void main() {
     expect(find.text('Excluded from analytics'), findsOneWidget);
   });
 
-  testWidgets('wallet cards follow the carousel selected month',
-      (tester) async {
-    final prefs = await SharedPreferences.getInstance();
-    final scopeQuery = WalletsScopeQuery(
-      userId: 'u1',
-      householdId: null,
-      selectedCurrency: 'USD',
-      currentMonthStart: DateTime(2026, 4, 1),
-    );
-    const wallets = [
-      WalletEntity(
-        id: 'a1',
+  for (final marchIsKnown in [true, false]) {
+    testWidgets(
+        'wallet cards follow the carousel selected month'
+        '${marchIsKnown ? '' : ', without a figure where none is known'}',
+        (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      final scopeQuery = WalletsScopeQuery(
         userId: 'u1',
         householdId: null,
-        name: 'Spending',
-        icon: 'wallet',
-        color: '#6B7280',
-        openingBalanceCents: 0,
-        goalAmountCents: null,
-        isDefault: true,
-        isSystem: true,
-        isArchived: false,
-        currentBalanceCents: 1200,
-      ),
-    ];
+        selectedCurrency: 'USD',
+        currentMonthStart: DateTime(2026, 4, 1),
+      );
+      const wallets = [
+        WalletEntity(
+          id: 'a1',
+          userId: 'u1',
+          householdId: null,
+          name: 'Spending',
+          icon: 'wallet',
+          color: '#6B7280',
+          openingBalanceCents: 0,
+          goalAmountCents: null,
+          isDefault: true,
+          isSystem: true,
+          isArchived: false,
+          currentBalanceCents: 1200,
+        ),
+      ];
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          authProvider.overrideWith(_FakeAuthNotifier.new),
-          authAccessTokenProvider.overrideWith((ref) => 'token-123'),
-          bankConnectionsProvider.overrideWith((ref) async => const []),
-          appPreferredTimezoneProvider.overrideWith((ref) => null),
-          mainShellTabIndexProvider.overrideWith((ref) => 0),
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          walletsScopeQueryProvider.overrideWith((ref) => scopeQuery),
-          scopedWalletsProvider
-              .overrideWith(() => _StaticScopedWalletsNotifier(wallets)),
-          effectiveScopeWalletsProvider.overrideWith((ref) => wallets),
-          walletsDataServiceProvider.overrideWithValue(
-            _WindowedWalletsDataService(delayedMonths: const {}),
-          ),
-          householdScopeProvider.overrideWith(
-            (ref) => const HouseholdScope(
-              viewMode: ViewMode.personal,
-              selected: SelectedHouseholdState(),
-              portfolioHouseholdIds: <String>{},
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith(_FakeAuthNotifier.new),
+            authAccessTokenProvider.overrideWith((ref) => 'token-123'),
+            bankConnectionsProvider.overrideWith((ref) async => const []),
+            appPreferredTimezoneProvider.overrideWith((ref) => null),
+            mainShellTabIndexProvider.overrideWith((ref) => 0),
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            walletsScopeQueryProvider.overrideWith((ref) => scopeQuery),
+            scopedWalletsProvider
+                .overrideWith(() => _StaticScopedWalletsNotifier(wallets)),
+            effectiveScopeWalletsProvider.overrideWith((ref) => wallets),
+            walletsDataServiceProvider.overrideWithValue(
+              _WindowedWalletsDataService(
+                delayedMonths: const {},
+                unknownMonths: {if (!marchIsKnown) DateTime(2026, 3, 1)},
+              ),
             ),
-          ),
-          viewModeProvider.overrideWith(
-            (ref) => ViewModeNotifier()..setPersonalMode(),
-          ),
-        ],
-        child: const MaterialApp(home: AccountsPage()),
-      ),
-    );
+            householdScopeProvider.overrideWith(
+              (ref) => const HouseholdScope(
+                viewMode: ViewMode.personal,
+                selected: SelectedHouseholdState(),
+                portfolioHouseholdIds: <String>{},
+              ),
+            ),
+            viewModeProvider.overrideWith(
+              (ref) => ViewModeNotifier()..setPersonalMode(),
+            ),
+          ],
+          child: const MaterialApp(home: AccountsPage()),
+        ),
+      );
 
-    await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
 
-    WalletStackCard walletCard() => tester.widget<WalletStackCard>(
-          find.byWidgetPredicate(
-            (widget) => widget is WalletStackCard && widget.wallet.id == 'a1',
-          ),
-        );
+      WalletStackCard walletCard() => tester.widget<WalletStackCard>(
+            find.byWidgetPredicate(
+              (widget) => widget is WalletStackCard && widget.wallet.id == 'a1',
+            ),
+          );
 
-    expect(walletCard().displayBalanceCents, 1200);
+      expect(walletCard().displayBalanceCents, 1200);
 
-    await tester.drag(find.byType(PageView), const Offset(500, 0));
-    await tester.pumpAndSettle();
+      await tester.drag(find.byType(PageView), const Offset(500, 0));
+      await tester.pumpAndSettle();
 
-    expect(walletCard().displayBalanceCents, 1100);
-  });
+      expect(walletCard().displayBalanceCents, marchIsKnown ? 1100 : null);
+      // The total and the wallet show a dash, never an amount that reads as 0.
+      expect(find.text('—'), marchIsKnown ? findsNothing : findsAtLeast(2));
+    });
+  }
 
   testWidgets('connect bank option remains available from new wallet sheet',
       (tester) async {

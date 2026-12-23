@@ -15,6 +15,10 @@ class WalletEntity {
   final int currentBalanceCents;
   final bool hasProviderBalance;
   final String? linkedBankAccountId;
+
+  /// Day of the first imported entry of a bank wallet. Its past balances are
+  /// worked out backwards from today's bank balance and are unknown before it.
+  final DateTime? bankHistoryStart;
   final bool excludeFromAnalytics;
 
   const WalletEntity({
@@ -34,6 +38,7 @@ class WalletEntity {
     required this.currentBalanceCents,
     this.hasProviderBalance = false,
     this.linkedBankAccountId,
+    this.bankHistoryStart,
     this.excludeFromAnalytics = false,
   });
 
@@ -59,6 +64,9 @@ class WalletEntity {
       linkedBankAccountId: _nullableTrimmedString(
         json['linked_bank_account_id'],
       ),
+      bankHistoryStart: DateTime.tryParse(
+        json['bank_history_start']?.toString() ?? '',
+      ),
       excludeFromAnalytics: json['exclude_from_analytics'] == true,
     );
   }
@@ -81,6 +89,9 @@ class WalletEntity {
       'current_balance_cents': currentBalanceCents,
       'has_provider_balance': hasProviderBalance,
       'linked_bank_account_id': linkedBankAccountId,
+      'bank_history_start': bankHistoryStart
+          ?.toIso8601String()
+          .substring(0, 10),
       'exclude_from_analytics': excludeFromAnalytics,
     };
   }
@@ -103,6 +114,7 @@ class WalletEntity {
     int? currentBalanceCents,
     bool? hasProviderBalance,
     String? linkedBankAccountId,
+    DateTime? bankHistoryStart,
     bool? excludeFromAnalytics,
   }) {
     return WalletEntity(
@@ -122,6 +134,7 @@ class WalletEntity {
       currentBalanceCents: currentBalanceCents ?? this.currentBalanceCents,
       hasProviderBalance: hasProviderBalance ?? this.hasProviderBalance,
       linkedBankAccountId: linkedBankAccountId ?? this.linkedBankAccountId,
+      bankHistoryStart: bankHistoryStart ?? this.bankHistoryStart,
       excludeFromAnalytics: excludeFromAnalytics ?? this.excludeFromAnalytics,
     );
   }

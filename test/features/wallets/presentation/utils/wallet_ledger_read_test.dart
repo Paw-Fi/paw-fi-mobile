@@ -45,6 +45,7 @@ void main() {
           isArchived: false,
           currentBalanceCents: random.nextInt(500000),
           hasProviderBalance: index == 3,
+          linkedBankAccountId: index == 3 ? 'bank-account' : null,
           excludeFromAnalytics: index == 5,
         ),
     ];
@@ -74,6 +75,7 @@ void main() {
               random.nextInt(250000) * (random.nextInt(15) == 0 ? -1 : 1),
           currency: currency,
           category: pick(['food', 'rent', 'transfers', null]),
+          bankAccountId: pick<String?>([null, 'bank-account']),
           walletId: pick<String?>([
             null,
             'unknown-wallet',

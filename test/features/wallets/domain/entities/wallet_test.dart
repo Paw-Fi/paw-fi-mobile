@@ -3,7 +3,7 @@ import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 
 void main() {
   test('WalletEntity serializes wallet preferences', () {
-    const wallet = WalletEntity(
+    final wallet = WalletEntity(
       id: 'wallet-1',
       userId: 'user-1',
       householdId: null,
@@ -18,6 +18,7 @@ void main() {
       isArchived: false,
       currentBalanceCents: 1000,
       hasProviderBalance: true,
+      bankHistoryStart: DateTime(2026, 9, 4),
       excludeFromAnalytics: true,
     );
 
@@ -30,6 +31,8 @@ void main() {
     expect(parsed.excludeFromAnalytics, isTrue);
     expect(json['has_provider_balance'], isTrue);
     expect(parsed.hasProviderBalance, isTrue);
+    expect(json['bank_history_start'], '2026-09-04');
+    expect(parsed.bankHistoryStart, DateTime(2026, 9, 4));
   });
 
   test('WalletEntity defaults analytics exclusion to false', () {
@@ -41,6 +44,7 @@ void main() {
 
     expect(wallet.excludeFromAnalytics, isFalse);
     expect(wallet.hasProviderBalance, isFalse);
+    expect(wallet.bankHistoryStart, isNull);
   });
 
   test('WalletEntity copyWith can replace logoUrl', () {

@@ -138,6 +138,8 @@ class WalletsMonthSnapshot {
     required this.spentTotalCents,
     required this.netWorthCents,
     required this.walletBalances,
+    this.walletsWithoutBalance = const <String>{},
+    this.hasNetWorth = true,
     this.appliedPendingTransactionKeys = const <String>{},
   });
 
@@ -145,10 +147,19 @@ class WalletsMonthSnapshot {
   final DateTime monthEndExclusive;
   final int incomeTotalCents;
   final int spentTotalCents;
+
+  /// Not a net worth to show without [hasNetWorth]: a wallet is missing.
   final int netWorthCents;
 
   /// Each wallet's balance in the wallet's own currency.
   final Map<String, int> walletBalances;
+
+  /// Bank wallets whose balance in this month is not known, because it ends
+  /// before their first imported entry.
+  final Set<String> walletsWithoutBalance;
+
+  /// False when a wallet that counts toward the net worth has no balance.
+  final bool hasNetWorth;
   final Set<String> appliedPendingTransactionKeys;
 
   factory WalletsMonthSnapshot.fromJson(Map<String, dynamic> json) {
@@ -166,6 +177,12 @@ class WalletsMonthSnapshot {
       walletBalances: <String, int>{
         for (final row in balancesJson) row.walletId: row.balanceCents,
       },
+      walletsWithoutBalance:
+          (json['wallets_without_balance'] as List<dynamic>? ??
+                  const <dynamic>[])
+              .map((value) => value.toString())
+              .toSet(),
+      hasNetWorth: json['has_net_worth'] != false,
       appliedPendingTransactionKeys:
           (json['applied_pending_transaction_keys'] as List<dynamic>? ??
                   const <dynamic>[])
@@ -189,6 +206,8 @@ class WalletsMonthSnapshot {
             'balance_cents': entry.value,
           }
       ],
+      'wallets_without_balance': walletsWithoutBalance.toList(growable: false),
+      'has_net_worth': hasNetWorth,
       'applied_pending_transaction_keys':
           appliedPendingTransactionKeys.toList(growable: false)..sort(),
     };
@@ -236,6 +255,8 @@ class WalletsHistorySummary {
   });
 
   final List<DateTime> availableMonths;
+
+  /// Oldest first. A month without a known net worth has no point.
   final List<WalletNetWorthPoint> netWorthSeries;
 
   factory WalletsHistorySummary.fromJson(Map<String, dynamic> json) {

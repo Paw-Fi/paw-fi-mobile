@@ -36,9 +36,9 @@ String walletsListCacheKey({
   return 'wallets:list:v4:$userId:${householdId ?? 'personal'}';
 }
 
-// v9: wallet balances are in each wallet's currency; v8 stored them converted.
+// v10: past bank balances are worked back from today's; v9 started them at 0.
 String walletsPageStateCacheKey(WalletsScopeQuery query) {
-  return 'wallets:page-state:v9:${query.userId}:${query.householdId ?? 'personal'}:${query.selectedCurrency}:${_cacheDate(query.currentMonthStart)}:fmsd${query.financialMonthStartDay}:${_currencySelectionCacheSegment(query.normalizedSelectedCurrencies)}';
+  return 'wallets:page-state:v10:${query.userId}:${query.householdId ?? 'personal'}:${query.selectedCurrency}:${_cacheDate(query.currentMonthStart)}:fmsd${query.financialMonthStartDay}:${_currencySelectionCacheSegment(query.normalizedSelectedCurrencies)}';
 }
 
 List<WalletEntity>? readPersistedWalletsList(
@@ -269,7 +269,7 @@ Future<void> clearWalletAnalyticsPageStateCachesForUser(
     final database = await ref.read(localDatabaseProvider.future);
     await database.deleteJsonCacheByPrefix(
       namespace: _walletsPageStateJsonCacheNamespace,
-      cacheKeyPrefix: 'wallets:page-state:v9:$userId:',
+      cacheKeyPrefix: 'wallets:page-state:v10:$userId:',
     );
   } catch (_) {}
 

@@ -34,6 +34,35 @@ void main() {
     expect(restored.history.netWorthSeries.single.netWorthCents, -7500);
   });
 
+  test('an unknown net worth stays unknown after a page cache round-trip', () {
+    final month = DateTime(2026, 4);
+    WalletsMonthSnapshot restore(WalletsMonthSnapshot snapshot) =>
+        WalletsMonthSnapshot.fromJson(snapshot.toJson());
+    final unknown = restore(WalletsMonthSnapshot(
+      monthStart: month,
+      monthEndExclusive: DateTime(2026, 5),
+      incomeTotalCents: 0,
+      spentTotalCents: 0,
+      netWorthCents: 0,
+      walletBalances: const {'cash': 5},
+      walletsWithoutBalance: const {'bank'},
+      hasNetWorth: false,
+    ));
+    expect(unknown.hasNetWorth, isFalse);
+    expect(unknown.walletsWithoutBalance, {'bank'});
+
+    final known = restore(WalletsMonthSnapshot(
+      monthStart: month,
+      monthEndExclusive: DateTime(2026, 5),
+      incomeTotalCents: 0,
+      spentTotalCents: 0,
+      netWorthCents: 5,
+      walletBalances: const {'cash': 5},
+    ));
+    expect(known.hasNetWorth, isTrue);
+    expect(known.walletsWithoutBalance, isEmpty);
+  });
+
   group('WalletsScopeQuery', () {
     test('normalizes month and keeps equality/hash stable', () {
       final a = WalletsScopeQuery(

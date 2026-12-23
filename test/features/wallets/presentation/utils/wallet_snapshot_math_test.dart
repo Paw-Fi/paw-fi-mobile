@@ -19,6 +19,8 @@ void main() {
     bool isDefault = false,
     bool isSystem = false,
     bool excludeFromAnalytics = false,
+    String? linkedBankAccountId,
+    DateTime? bankHistoryStart,
   }) {
     return WalletEntity(
       id: id,
@@ -34,6 +36,8 @@ void main() {
       isArchived: false,
       currentBalanceCents: current ?? opening,
       hasProviderBalance: hasProviderBalance,
+      linkedBankAccountId: linkedBankAccountId,
+      bankHistoryStart: bankHistoryStart,
       excludeFromAnalytics: excludeFromAnalytics,
     );
   }
@@ -48,6 +52,7 @@ void main() {
     String currency = 'USD',
     bool isRecurring = false,
     bool analyticsIsFinal = true,
+    String? bankAccountId,
   }) {
     return ExpenseEntry(
       id: id,
@@ -60,6 +65,7 @@ void main() {
       walletId: walletId,
       isRecurring: isRecurring,
       analyticsIsFinal: analyticsIsFinal,
+      bankAccountId: bankAccountId,
     );
   }
 
@@ -415,29 +421,147 @@ void main() {
     expect(snapshot.walletBalances['manual'], 7500);
   });
 
-  test('historical snapshot never reuses a current provider balance', () {
-    final snapshot = buildWalletSnapshot(
-      wallets: [
-        wallet(
-          id: 'paypal',
-          opening: 10000,
-          current: 0,
-          hasProviderBalance: true,
-        ),
-      ],
-      transactions: [
+  group("a bank wallet's past", () {
+    ExpenseEntry imported(String id, DateTime date, int cents,
+            {String type = 'expense', bool isFinal = true}) =>
         tx(
-          id: 'historical-expense',
-          date: DateTime(2026, 8, 2),
-          cents: 2500,
+          id: id,
+          date: date,
+          cents: cents,
+          type: type,
+          walletId: 'bank',
+          bankAccountId: 'account-1',
+          analyticsIsFinal: isFinal,
+        );
+    final cash = wallet(id: 'cash', opening: 50000);
+    WalletEntity bank({DateTime? start, bool excluded = false}) => wallet(
+          id: 'bank',
+          // A new bank wallet is created with 0.
+          opening: 0,
+          current: 200000,
+          hasProviderBalance: true,
+          linkedBankAccountId: 'account-1',
+          bankHistoryStart: start,
+          excludeFromAnalytics: excluded,
+        );
+    final rows = [
+      imported('first', DateTime(2026, 10, 5), 300),
+      imported('salary', DateTime(2026, 11, 20), 50000, type: 'income'),
+      imported('rent', DateTime(2026, 12, 1), 20000),
+      imported('pending', DateTime(2026, 12, 9), 777, isFinal: false),
+      // Added in the app: the bank's balance never moved for these.
+      tx(
+          id: 'by-hand',
+          date: DateTime(2026, 12, 5),
+          cents: 9900,
           type: 'expense',
-          walletId: 'paypal',
-        ),
-      ],
-      endExclusive: DateTime(2026, 9, 1),
-    );
+          walletId: 'bank'),
+      tx(
+          id: 'transfer:t1:out',
+          date: DateTime(2026, 12, 6),
+          cents: 4000,
+          type: 'expense',
+          walletId: 'bank'),
+      tx(
+          id: 'cash-1',
+          date: DateTime(2026, 8, 2),
+          cents: 1000,
+          type: 'expense',
+          walletId: 'cash'),
+    ];
 
-    expect(snapshot.walletBalances['paypal'], 7500);
+    test("is worked back from today's bank balance", () {
+      WalletSnapshot at(DateTime end) => buildWalletSnapshot(
+            wallets: [bank(start: DateTime(2026, 10, 5)), cash],
+            transactions: rows,
+            endExclusive: end,
+          );
+
+      final november = at(DateTime(2026, 12, 1));
+      expect(november.walletBalances, {'bank': 220000, 'cash': 49000});
+      expect(november.netWorthCents, 269000);
+      expect(november.hasNetWorth, isTrue);
+      expect(at(DateTime(2026, 11, 1)).walletBalances['bank'], 170000);
+      expect(at(DateTime(2026, 10, 6)).walletBalances['bank'], 170000);
+    });
+
+    test('has no figure before the first imported entry', () {
+      WalletSnapshot september({bool excluded = false}) => buildWalletSnapshot(
+            wallets: [
+              bank(start: DateTime(2026, 10, 5), excluded: excluded),
+              cash
+            ],
+            transactions: rows,
+            endExclusive: DateTime(2026, 10, 1),
+          );
+
+      expect(september().walletBalances, {'cash': 49000});
+      expect(september().walletsWithoutBalance, {'bank'});
+      expect(september().hasNetWorth, isFalse);
+      // A wallet left out of the total doesn't hide it.
+      expect(september(excluded: true).walletsWithoutBalance, {'bank'});
+      expect(september(excluded: true).hasNetWorth, isTrue);
+      expect(september(excluded: true).netWorthCents, 49000);
+      expect(
+        buildWalletNetWorthSeries(
+          wallets: [bank(start: DateTime(2026, 10, 5)), cash],
+          transactions: rows,
+          endsExclusive: [
+            DateTime(2026, 9, 1),
+            DateTime(2026, 10, 1),
+            DateTime(2026, 11, 1),
+            DateTime(2026, 12, 1),
+          ],
+        ),
+        [null, null, 219000, 269000],
+      );
+    });
+
+    test('starts with the first imported row when the server names no start',
+        () {
+      WalletSnapshot at(DateTime end) => buildWalletSnapshot(
+          wallets: [bank()], transactions: rows, endExclusive: end);
+
+      expect(at(DateTime(2026, 11, 1)).walletBalances, {'bank': 170000});
+      expect(at(DateTime(2026, 10, 1)).hasNetWorth, isFalse);
+    });
+
+    test('still counts the rows imported before the bank was reconnected', () {
+      final snapshot = buildWalletSnapshot(
+        wallets: [bank(start: DateTime(2026, 9, 3))],
+        transactions: [
+          // Imported by the earlier link: these name no bank account any more.
+          tx(
+              id: 'old-1',
+              date: DateTime(2026, 9, 3),
+              cents: 500,
+              type: 'expense',
+              walletId: 'bank'),
+          tx(
+              id: 'old-2',
+              date: DateTime(2026, 10, 20),
+              cents: 700,
+              type: 'expense',
+              walletId: 'bank'),
+          tx(
+              id: 'transfer:t2:out',
+              date: DateTime(2026, 10, 21),
+              cents: 60,
+              type: 'expense',
+              walletId: 'bank'),
+          imported('new', DateTime(2026, 11, 15), 900),
+          tx(
+              id: 'by-hand',
+              date: DateTime(2026, 11, 16),
+              cents: 40,
+              type: 'expense',
+              walletId: 'bank'),
+        ],
+        endExclusive: DateTime(2026, 10, 1),
+      );
+
+      expect(snapshot.walletBalances['bank'], 201600);
+    });
   });
 
   test(
@@ -715,6 +839,11 @@ void main() {
             isArchived: false,
             currentBalanceCents: random.nextInt(200000),
             hasProviderBalance: random.nextInt(4) == 0,
+            linkedBankAccountId: pick<String?>([null, 'account-$index']),
+            bankHistoryStart: pick<DateTime?>([
+              null,
+              DateTime(2024, 1, 1).add(Duration(days: random.nextInt(500))),
+            ]),
             excludeFromAnalytics: random.nextInt(4) == 0,
           ),
       ];
@@ -730,6 +859,10 @@ void main() {
             // Null, a wallet's own currency, or one that does not match it.
             currency: pick<String?>([null, ...currencies]),
             createdAt: DateTime(2024),
+            bankAccountId: pick<String?>([
+              null,
+              for (var wallet = 0; wallet < 5; wallet++) 'account-$wallet',
+            ]),
             // No wallet, an unknown wallet, or one of the wallets.
             walletId: pick<String?>([
               null,
@@ -756,7 +889,7 @@ void main() {
           targetCurrency: target,
           rates: target == null ? null : rates,
         );
-        expect(series, [
+        final snapshots = [
           for (final end in ends)
             buildWalletSnapshot(
               wallets: wallets,
@@ -764,7 +897,11 @@ void main() {
               endExclusive: end,
               targetCurrency: target,
               rates: target == null ? null : rates,
-            ).netWorthCents,
+            ),
+        ];
+        expect(series, [
+          for (final snapshot in snapshots)
+            snapshot.hasNetWorth ? snapshot.netWorthCents : null,
         ], reason: 'round $round, target $target');
       }
     }

@@ -737,6 +737,8 @@ class AccountsPage extends HookConsumerWidget {
                               isPreviewMode: isPreviewMode,
                               walletBalances:
                                   displayedSelectedSnapshot.walletBalances,
+                              walletsWithoutBalance: displayedSelectedSnapshot
+                                  .walletsWithoutBalance,
                             ),
                           ),
                         ),
@@ -827,6 +829,13 @@ class _WalletsOverviewCard extends HookConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final symbol = resolveCurrencySymbol(currencyCode);
     final monthLabel = HeaderMonthLabel.format(context, monthStart);
+    final totalStyle = TextStyle(
+      fontSize: 40,
+      fontWeight: FontWeight.w800,
+      color: colorScheme.foreground,
+      letterSpacing: -1.2,
+      height: 1.05,
+    );
     Widget buildMetric(String label, double value) {
       return Row(
         mainAxisSize: MainAxisSize.min,
@@ -899,17 +908,20 @@ class _WalletsOverviewCard extends HookConsumerWidget {
                                 const ValueKey('wallets-overview-total-amount'),
                             fit: BoxFit.scaleDown,
                             alignment: AlignmentDirectional.centerStart,
-                            child: _AnimatedNumberText(
-                              value: snapshot.netWorth,
-                              symbol: symbol,
-                              singleLine: true,
-                              style: TextStyle(
-                                fontSize: 40,
-                                fontWeight: FontWeight.w800,
-                                color: colorScheme.foreground,
-                                letterSpacing: -1.2,
-                                height: 1.05,
-                              ),
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 200),
+                              child: snapshot.hasNetWorth
+                                  ? _AnimatedNumberText(
+                                      value: snapshot.netWorth,
+                                      symbol: symbol,
+                                      singleLine: true,
+                                      style: totalStyle,
+                                    )
+                                  : Text(
+                                      noBalanceLabel,
+                                      semanticsLabel: context.l10n.noData,
+                                      style: totalStyle,
+                                    ),
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -960,11 +972,13 @@ class _WalletAccountStack extends ConsumerWidget {
   final List<WalletEntity> wallets;
   final bool isPreviewMode;
   final Map<String, int> walletBalances;
+  final Set<String> walletsWithoutBalance;
 
   const _WalletAccountStack({
     required this.wallets,
     required this.isPreviewMode,
     required this.walletBalances,
+    required this.walletsWithoutBalance,
   });
 
   @override
@@ -997,8 +1011,9 @@ class _WalletAccountStack extends ConsumerWidget {
       cardBuilder: (wallet, isExpanded) => WalletStackCard(
         wallet: wallet,
         currencyCode: wallet.currency,
-        displayBalanceCents:
-            walletBalances[wallet.id] ?? wallet.currentBalanceCents,
+        displayBalanceCents: walletsWithoutBalance.contains(wallet.id)
+            ? null
+            : walletBalances[wallet.id] ?? wallet.currentBalanceCents,
         isExpanded: isExpanded,
         headerAction: isExpanded && (selectedCurrencies?.length ?? 0) > 1
             ? _WalletCurrencyFlagBadge(
@@ -1314,6 +1329,8 @@ _AccountsSnapshot _accountsSnapshotFromMonthSnapshot(
     totalSpent: snapshot.spentTotalCents / 100.0,
     netWorth: snapshot.netWorthCents / 100.0,
     walletBalances: snapshot.walletBalances,
+    walletsWithoutBalance: snapshot.walletsWithoutBalance,
+    hasNetWorth: snapshot.hasNetWorth,
   );
 }
 
@@ -1367,14 +1384,22 @@ class _AccountsSnapshot {
     required this.totalSpent,
     required this.netWorth,
     required this.walletBalances,
+    this.walletsWithoutBalance = const <String>{},
+    this.hasNetWorth = true,
   });
 
   final double totalIncome;
   final double totalSpent;
+
+  /// Only shown when [hasNetWorth].
   final double netWorth;
 
   /// Each wallet's balance in the wallet's own currency.
   final Map<String, int> walletBalances;
+
+  /// Bank wallets whose balance in this month is not known.
+  final Set<String> walletsWithoutBalance;
+  final bool hasNetWorth;
 }
 
 class _WalletsPageSkeleton extends StatelessWidget {

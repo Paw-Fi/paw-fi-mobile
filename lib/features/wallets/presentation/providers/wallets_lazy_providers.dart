@@ -296,11 +296,14 @@ class LocalWalletsLegacyDataLoader implements WalletsLegacyDataLoader {
       targetCurrency: query.selectedCurrency,
       rates: rates,
     );
-    final netWorthByMonth = <DateTime, int>{
+    final netWorthByMonth = <DateTime, int?>{
       for (var index = 0; index < pastMonths.length; index++)
         pastMonths[index]: pastNetWorth[index],
     };
-    final netWorthSeries = historyMonths.map((monthStart) {
+    final netWorthSeries = historyMonths
+        .where(
+            (month) => isCurrent(month) || netWorthByMonth[month] != null)
+        .map((monthStart) {
       final netWorthCents = netWorthByMonth[monthStart] ??
           buildWalletSnapshot(
             wallets: recurringAwareData.wallets,
@@ -351,8 +354,11 @@ class LocalWalletsLegacyDataLoader implements WalletsLegacyDataLoader {
     final rates = await PerformanceTrace.measureAsync(
         'wallet.fx-read', () => _walletCurrencyRates(ref),
         identity: () => _walletsMonthDebugFields(query));
+    // Past bank balances are worked out backwards from today's.
+    final today = DateTime(now.year, now.month, now.day);
+    final lastDay = endExclusive.subtract(const Duration(days: 1));
     final recurringAwareData = await _loadInputs(
-        query.scope, endExclusive.subtract(const Duration(days: 1)));
+        query.scope, lastDay.isAfter(today) ? lastDay : today);
     final pendingTransactions = await _loadPendingLocalWalletTransactions(
       ref,
       query.scope,
@@ -394,6 +400,8 @@ class LocalWalletsLegacyDataLoader implements WalletsLegacyDataLoader {
       spentTotalCents: snapshot.totalSpentCents,
       netWorthCents: snapshot.netWorthCents,
       walletBalances: snapshot.walletBalances,
+      walletsWithoutBalance: snapshot.walletsWithoutBalance,
+      hasNetWorth: snapshot.hasNetWorth,
       appliedPendingTransactionKeys: {
         for (final transaction in pendingTransactions)
           if (transaction.date.isBefore(endExclusive))
@@ -1975,6 +1983,8 @@ Future<WalletsHistorySummary> _overlayPendingLocalWalletHistory(
           effect.key,
         ),
       );
+      // The bank's own past does not change with what is waiting to be sent.
+      final isPast = !endExclusive.isAfter(now);
       final localDeltaCents = unappliedEffects.fold<int>(0, (sum, effect) {
         final baseline = _walletEffectBaseline(
           effect,
@@ -1985,6 +1995,7 @@ Future<WalletsHistorySummary> _overlayPendingLocalWalletHistory(
             ? 0
             : _walletTransactionNetDeltaCents(
                 effect.current!,
+                isPast: isPast,
                 wallets: wallets,
                 walletsById: walletsById,
                 targetCurrency: query.selectedCurrency,
@@ -1995,6 +2006,7 @@ Future<WalletsHistorySummary> _overlayPendingLocalWalletHistory(
                 ? 0
                 : _walletTransactionNetDeltaCents(
                     baseline,
+                    isPast: isPast,
                     wallets: wallets,
                     walletsById: walletsById,
                     targetCurrency: query.selectedCurrency,
@@ -2127,6 +2139,8 @@ Future<WalletsMonthSnapshot> _overlayPendingLocalWalletMonthSnapshot(
     spentTotalCents: spentTotalCents,
     netWorthCents: netWorthCents,
     walletBalances: walletBalances,
+    walletsWithoutBalance: snapshot.walletsWithoutBalance,
+    hasNetWorth: snapshot.hasNetWorth,
     appliedPendingTransactionKeys: {
       ...snapshot.appliedPendingTransactionKeys,
       for (final effect in pendingEffects) effect.key,
@@ -2195,9 +2209,10 @@ _WalletSnapshotContribution _walletSnapshotContributionForEntry(
       );
   final amountCents = amountCentsIn(targetCurrency);
   final isIncome = (transaction.type ?? 'expense').toLowerCase() == 'income';
+  // The bank's own past does not change with what is waiting to be sent.
   final canAdjustBalance = walletId != null &&
       wallet != null &&
-      (!isCurrentCycle || !wallet.hasProviderBalance || isCreate);
+      (!wallet.hasProviderBalance || (isCurrentCycle && isCreate));
   final isExcludedFromAnalytics = wallet?.excludeFromAnalytics ?? false;
   var incomeCents = 0;
   var spentCents = 0;
@@ -2234,6 +2249,7 @@ bool _walletSnapshotIncludesTransactionBalance(
 
 int _walletTransactionNetDeltaCents(
   ExpenseEntry transaction, {
+  required bool isPast,
   required List<WalletEntity> wallets,
   required Map<String, WalletEntity> walletsById,
   required String targetCurrency,
@@ -2247,6 +2263,9 @@ int _walletTransactionNetDeltaCents(
     return 0;
   }
   if (walletsById[walletId]?.excludeFromAnalytics ?? false) {
+    return 0;
+  }
+  if (isPast && walletsById[walletId]!.hasProviderBalance) {
     return 0;
   }
   final amountCents = _convertWalletAmountCents(

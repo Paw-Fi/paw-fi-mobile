@@ -255,6 +255,8 @@ ProviderContainer _offlineWalletContainer(
   WalletsPageState? sessionState,
   int openingBalanceCents = 10000,
   bool hasProviderBalance = true,
+  String? linkedBankAccountId,
+  DateTime? bankHistoryStart,
 }) {
   final container = ProviderContainer(overrides: [
     appPreferredTimezoneProvider.overrideWith((ref) => null),
@@ -293,6 +295,8 @@ ProviderContainer _offlineWalletContainer(
         isArchived: false,
         currentBalanceCents: openingBalanceCents,
         hasProviderBalance: hasProviderBalance,
+        linkedBankAccountId: linkedBankAccountId,
+        bankHistoryStart: bankHistoryStart,
       ),
     ],
   };
@@ -383,7 +387,7 @@ void main() {
 
   test('wallet page state cache uses analytics-exclusion-aware version', () {
     expect(walletsPageStateCacheKey(buildScope()),
-        startsWith('wallets:page-state:v9:'));
+        startsWith('wallets:page-state:v10:'));
   });
 
   test('wallet page cache preserves applied pending transaction keys', () {
@@ -433,15 +437,15 @@ void main() {
     );
   });
 
-  test('v9 wallet cache does not read v8 balances, stored converted',
+  test('the wallet cache does not read past bank balances stored as 0 by v9',
       () async {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
     final scope = buildScope();
     final currentKey = walletsPageStateCacheKey(scope);
     final legacyKey = currentKey.replaceFirst(
+      'wallets:page-state:v10:',
       'wallets:page-state:v9:',
-      'wallets:page-state:v8:',
     );
     await database.upsertJsonCache(
       namespace: 'wallets_page_state',
@@ -975,7 +979,8 @@ void main() {
       final container = _offlineWalletContainer(database, scope,
           sessionState: initial,
           openingBalanceCents: scenario.opening,
-          hasProviderBalance: scenario.providerBacked);
+          hasProviderBalance: scenario.providerBacked,
+          bankHistoryStart: DateTime(2026, 1, 5));
       addTearDown(container.dispose);
       final networkSubscription =
           container.listen(networkReachabilityProvider, (_, __) {});
@@ -1009,7 +1014,13 @@ void main() {
       await pumpEventQueue();
 
       final state = container.read(provider).requireValue;
-      final expectedBalance = scenario.opening < 0 ? -8500 : 8500;
+      // April is over: a transfer recorded in the app does not change what the
+      // bank's balance was then.
+      final expectedBalance = scenario.providerBacked
+          ? scenario.opening
+          : scenario.opening < 0
+              ? -8500
+              : 8500;
       expect(state.displayedSnapshot?.walletBalances['w1'], expectedBalance);
       expect(state.displayedSnapshot?.spentTotalCents, 0);
       expect(state.displayedSnapshot?.incomeTotalCents, 0);
@@ -1069,7 +1080,11 @@ void main() {
               .requireValue
               .displayedSnapshot
               ?.walletBalances['w1'],
-          scenario.opening < 0 ? -8000 : 8000);
+          scenario.providerBacked
+              ? scenario.opening
+              : scenario.opening < 0
+                  ? -8000
+                  : 8000);
       await database.rollbackOptimisticWalletTransfer(
         optimisticIds: secondEntries.map((entry) => entry.id),
         clientMutationId: 'transfer-second',
@@ -1183,7 +1198,7 @@ void main() {
   });
 
   test(
-      'provider balance ignores whole-row update overlay but includes pending create once',
+      'a past provider balance ignores a pending update and a pending create',
       () async {
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
@@ -1280,7 +1295,112 @@ void main() {
     container.invalidate(provider);
     state = await container.read(provider.future);
 
+    expect(state.displayedSnapshot?.walletBalances['w1'], 10000);
+    expect(state.displayedSnapshot?.spentTotalCents, 1500);
+  });
+
+  test("past months of a bank wallet come from today's bank balance",
+      () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final now = DateTime.now();
+    final month = DateTime(now.year, now.month);
+    DateTime monthsAgo(int count) => DateTime(now.year, now.month - count);
+    final scope = WalletsScopeQuery(
+      userId: 'user-1',
+      householdId: null,
+      selectedCurrency: 'USD',
+      currentMonthStart: month,
+    );
+    ExpenseEntry row(String id, DateTime date, int cents, {String? account}) =>
+        ExpenseEntry(
+          id: id,
+          userId: 'user-1',
+          date: date,
+          amountCents: cents,
+          currency: 'USD',
+          category: 'food',
+          createdAt: date.toUtc(),
+          type: 'expense',
+          walletId: account == null ? null : 'w1',
+          bankAccountId: account,
+        );
+    await database.upsertTransactions([
+      row('unassigned', monthsAgo(3), 50),
+      row('first', monthsAgo(2), 300, account: 'account-1'),
+      row('this-month', month, 2000, account: 'account-1'),
+    ]);
+    final container = _offlineWalletContainer(database, scope,
+        linkedBankAccountId: 'account-1');
+    addTearDown(container.dispose);
+    await container.read(localDatabaseProvider.future);
+    await container.read(networkReachabilityProvider.future);
+
+    final loader = Provider((ref) => LocalWalletsLegacyDataLoader(ref));
+    Future<WalletsMonthSnapshot> snapshot(int count) =>
+        container.read(loader).fetchMonthSnapshot(
+            WalletsMonthQuery(scope: scope, monthStart: monthsAgo(count)));
+
+    expect((await snapshot(0)).walletBalances, {'w1': 10000});
+    // The entry of this month is still in the balance of the months before it.
+    expect((await snapshot(1)).walletBalances, {'w1': 12000});
+    expect((await snapshot(1)).netWorthCents, 12000);
+    expect((await snapshot(2)).walletBalances, {'w1': 12000});
+    // Before the first imported entry nothing is known.
+    final unknown = await snapshot(3);
+    expect(unknown.walletBalances, isEmpty);
+    expect(unknown.walletsWithoutBalance, {'w1'});
+    expect(unknown.hasNetWorth, isFalse);
+
+    final history = await container.read(loader).fetchHistory(scope);
+    expect(history.availableMonths.last, monthsAgo(3));
+    expect(
+      {
+        for (final point in history.netWorthSeries)
+          point.monthStart: point.netWorthCents,
+      },
+      {monthsAgo(2): 12000, monthsAgo(1): 12000, month: 10000},
+    );
+  });
+
+  test('the current provider balance includes a pending create once', () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final now = DateTime.now();
+    final month = DateTime(now.year, now.month);
+    final scope = WalletsScopeQuery(
+      userId: 'user-1',
+      householdId: null,
+      selectedCurrency: 'USD',
+      currentMonthStart: month,
+    );
+    await database.writeOptimisticTransaction(
+      entry: ExpenseEntry(
+        id: 'optimistic_create',
+        userId: 'user-1',
+        date: DateTime(now.year, now.month, now.day),
+        amountCents: 1500,
+        currency: 'USD',
+        category: 'food',
+        createdAt: now.toUtc(),
+        type: 'expense',
+        walletId: 'w1',
+      ),
+      clientMutationId: 'pending-create',
+      operation: 'create',
+      payload: const {'id': 'optimistic_create'},
+    );
+    final container = _offlineWalletContainer(database, scope,
+        sessionState: _cachedWalletState(
+            monthStart: month, balanceCents: 10000, spentCents: 0));
+    addTearDown(container.dispose);
+    await container.read(localDatabaseProvider.future);
+    await container.read(networkReachabilityProvider.future);
+
+    final state = await container.read(walletsPageStateProvider(scope).future);
     expect(state.displayedSnapshot?.walletBalances['w1'], 8500);
+    expect(state.displayedSnapshot?.netWorthCents, 8500);
+    expect(state.history.netWorthSeries.single.netWorthCents, 8500);
     expect(state.displayedSnapshot?.spentTotalCents, 1500);
   });
 
@@ -1586,7 +1706,6 @@ void main() {
           isSystem: false,
           isArchived: false,
           currentBalanceCents: 10000,
-          hasProviderBalance: true,
         ),
       ],
     };
@@ -1666,7 +1785,8 @@ void main() {
         clientMutationId: 'mutation-second',
         payload: {'expenseId': original.id},
       );
-      final container = _offlineWalletContainer(database, scope);
+      final container = _offlineWalletContainer(database, scope,
+          hasProviderBalance: false);
       addTearDown(container.dispose);
       await container.read(localDatabaseProvider.future);
       await container.read(networkReachabilityProvider.future);
@@ -1831,6 +1951,7 @@ void main() {
       payload: {'expenseId': original.id},
     );
     final container = _offlineWalletContainer(database, scope,
+        hasProviderBalance: false,
         sessionState: _cachedWalletState(
             monthStart: DateTime(2026, 4, 1),
             balanceCents: 8500,
@@ -1885,7 +2006,8 @@ void main() {
       clientMutationId: 'mutation-second',
       payload: {'expenseId': original.id},
     );
-    final container = _offlineWalletContainer(database, scope);
+    final container = _offlineWalletContainer(database, scope,
+        hasProviderBalance: false);
     addTearDown(container.dispose);
     await container.read(localDatabaseProvider.future);
     await container.read(networkReachabilityProvider.future);
@@ -1926,7 +2048,8 @@ void main() {
       payload: const {'id': 'optimistic_create'},
     );
     final container =
-        _offlineWalletContainer(database, scope, sessionState: cached);
+        _offlineWalletContainer(database, scope,
+            hasProviderBalance: false, sessionState: cached);
     addTearDown(container.dispose);
     await container.read(localDatabaseProvider.future);
     await container.read(networkReachabilityProvider.future);
@@ -1951,7 +2074,8 @@ void main() {
     expect(mounted.displayedSnapshot?.spentTotalCents, 0);
 
     final restored =
-        _offlineWalletContainer(database, scope, sessionState: cached);
+        _offlineWalletContainer(database, scope,
+            hasProviderBalance: false, sessionState: cached);
     addTearDown(restored.dispose);
     await restored.read(localDatabaseProvider.future);
     await restored.read(networkReachabilityProvider.future);

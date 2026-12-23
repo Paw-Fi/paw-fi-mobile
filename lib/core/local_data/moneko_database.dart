@@ -4983,8 +4983,8 @@ class MonekoDatabase {
 
   /// Every row [query] would list, carrying only what ledger arithmetic reads
   /// (wallet balances, period totals, net worth): date, amount, currency,
-  /// wallet, type, analytics flags, scope, recurring flag, category and the
-  /// mutation id. Same rows and order as [getTransactionsFeedItems], without
+  /// wallet, bank account, type, analytics flags, scope, recurring flag,
+  /// category and the mutation id. Same rows and order as [getTransactionsFeedItems], without
   /// building the full row for each, which dominates the cost of a long
   /// history.
   Future<List<ExpenseEntry>> getTransactionsLedgerItems(
@@ -4994,9 +4994,9 @@ class MonekoDatabase {
     final rows = _db.select(
       '''
       SELECT id, user_id, household_id, date, created_at, amount_cents,
-        currency, category, wallet_id, type, analytics_is_final,
-        analytics_spending_multiplier, analytics_counts_toward_income,
-        is_recurring, client_mutation_id
+        currency, category, bank_account_id, wallet_id, type,
+        analytics_is_final, analytics_spending_multiplier,
+        analytics_counts_toward_income, is_recurring, client_mutation_id
       FROM local_transactions
       WHERE ${filter.whereSql} AND sync_status != ?
       ORDER BY date DESC, created_at DESC, id DESC
@@ -5014,6 +5014,7 @@ class MonekoDatabase {
           amountCents: row['amount_cents'] as int,
           currency: row['currency'] as String?,
           category: row['category'] as String?,
+          bankAccountId: row['bank_account_id'] as String?,
           walletId: row['wallet_id'] as String?,
           type: row['type'] as String?,
           analyticsIsFinal: (row['analytics_is_final'] as int? ?? 1) == 1,
