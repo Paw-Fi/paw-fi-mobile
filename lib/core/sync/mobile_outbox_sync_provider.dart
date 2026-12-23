@@ -3246,7 +3246,7 @@ Future<PocketMonthWriteResult> _savePocketsMonth(
       currency: currency,
       expectedRevision: expectedRevision,
       mutationId: '${mutation.clientMutationId}:$revision',
-      snapshot: payload,
+      snapshot: withoutUnknownPocketCategories(payload),
     );
     await reconcilePocketsMonthWriteResult(
       database: database,

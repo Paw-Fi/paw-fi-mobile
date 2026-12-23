@@ -126,6 +126,37 @@ bool isMixedCurrencyPocketSnapshot(Map<String, dynamic> snapshot) {
               .any((pocket) => code(pocket['currency']) != currency));
 }
 
+/// Marks a queued month save whose empty category lists the user chose. Older
+/// versions also stored an empty list when they could not read a Pocket's
+/// categories.
+const pocketEmptyCategoriesKnownKey = 'emptyCategoriesKnown';
+
+/// [payload] as it may be applied: without the mark, an empty category list
+/// can mean "not read", so it is left out and the Pocket keeps its links.
+/// Categories somebody meant to clear stay, and can be cleared again.
+Map<String, dynamic> withoutUnknownPocketCategories(
+  Map<String, dynamic> payload,
+) {
+  final pockets = payload['pockets'];
+  if (payload[pocketEmptyCategoriesKnownKey] == true || pockets is! List) {
+    return payload;
+  }
+  bool isUnknown(Object? pocket) =>
+      pocket is Map &&
+      pocket['categories'] is List &&
+      (pocket['categories'] as List).isEmpty;
+  if (!pockets.any(isUnknown)) return payload;
+  return {
+    ...payload,
+    'pockets': [
+      for (final pocket in pockets)
+        isUnknown(pocket)
+            ? ({...(pocket as Map)}..remove('categories'))
+            : pocket,
+    ],
+  };
+}
+
 String pocketMonthReviewError(Object error) => jsonEncode({
       'code': error is PocketMonthRevisionConflict
           ? 'REVISION_CONFLICT'

@@ -165,11 +165,27 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
     final amountController = useTextEditingController(text: initialAmountText);
     useListenable(amountController);
 
+    // The month already loaded lists the Pocket's categories, also offline.
+    final loadedCategories = useMemoized(
+      () => isEditing && ref.exists(pocketsProvider(scopeParams))
+          ? ref
+                .read(pocketsProvider(scopeParams))
+                .envelopeCategories[existingEnvelope!.id]
+          : null,
+    );
     final selectedCategories = useState<List<String>>(
       existingEnvelope == null
           ? (template?.suggestedCategories ?? initialCategories)
-          : (initialCategories.isNotEmpty ? initialCategories : []),
+          : (initialCategories.isNotEmpty
+                ? initialCategories
+                : loadedCategories ?? const []),
     );
+    // Until they are read or chosen, a save leaves the Pocket's categories
+    // alone.
+    final categoriesKnown = useRef(
+      !isEditing || initialCategories.isNotEmpty || loadedCategories != null,
+    );
+    final categoriesChosen = useRef(false);
 
     // Helper to extract hex from template color
     String? getTemplateColorHex() {
@@ -324,9 +340,11 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
               .map((row) => (row['category'] as String).toLowerCase())
               .toSet()
               .toList();
+          if (!context.mounted || categoriesChosen.value) return;
+          categoriesKnown.value = true;
           selectedCategories.value = list;
         } catch (_) {
-          // ignore load errors, user can still edit categories manually
+          // The month's own list stays; without one, the save sends none.
         }
       });
 
@@ -430,6 +448,7 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       );
 
       if (selectedCategories.value.isEmpty &&
+          categoriesKnown.value &&
           !pocketFeatures.canAssignTransactions) {
         AppToast.info(context, l10n.pleaseSelectCategory);
         return;
@@ -648,7 +667,8 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
           budgetId: budgetId,
           envelopeCategories: {
             ...previousPocketsState.envelopeCategories,
-            optimisticEnvelopeId: normalizedCategories,
+            if (categoriesKnown.value)
+              optimisticEnvelopeId: normalizedCategories,
           },
         );
         queuedMutation = await pocketsNotifier
@@ -852,6 +872,8 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
             customCategories: customExpenseCategories,
             selectedCategories: selectedCategories.value,
             onChanged: (value) {
+              categoriesChosen.value = true;
+              categoriesKnown.value = true;
               selectedCategories.value = List<String>.from(value);
             },
           );

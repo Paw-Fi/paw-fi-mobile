@@ -2387,6 +2387,7 @@ Map<String, dynamic> buildPocketsMonthMutationPayload({
     'totalBudgetCents': totalBudgetCents,
     'replaceMissingPockets': false,
     'replaceCategories': replaceCategories,
+    pocketEmptyCategoriesKnownKey: true,
     'deletedPocketIds': deletedPocketIds
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
@@ -2412,11 +2413,18 @@ Map<String, dynamic> buildPocketsMonthMutationPayload({
               'rolloverCapCents': pocket.rolloverCapCents,
               'openingRolloverCents': pocket.openingRolloverCents,
             },
-            'categories': (envelopeCategories[pocket.id] ?? const <String>[])
-                .map((category) => category.trim().toLowerCase())
-                .where((category) => category.isNotEmpty)
-                .toSet()
-                .toList(growable: false),
+            // Without this key the server keeps the Pocket's links; a new
+            // Pocket has none to keep.
+            if (envelopeCategories[pocket.id] ??
+                    (pocket.id.startsWith('optimistic-')
+                        ? const <String>[]
+                        : null)
+                case final categories?)
+              'categories': categories
+                  .map((category) => category.trim().toLowerCase())
+                  .where((category) => category.isNotEmpty)
+                  .toSet()
+                  .toList(growable: false),
             // Pockets V2: only sent when the server supplied a policy, so a
             // snapshot built from an older payload never changes it.
             if (pocket.currencyTracking != null)
@@ -2462,9 +2470,8 @@ buildPocketReviewDraft({
     for (final pocket in current.saved) pocket.id: pocket,
   };
   final pockets = <PocketEnvelope>[];
-  final categories = <String, List<String>>{
-    if (!replaceCategories) ...current.envelopeCategories,
-  };
+  // A Pocket the draft lists without categories keeps its own.
+  final categories = <String, List<String>>{...current.envelopeCategories};
   for (final deletedId in deletedIds) {
     categories.remove(deletedId);
   }
@@ -2567,8 +2574,8 @@ Future<bool> reconcilePocketsMonthWriteResult({
   required LocalMutationOutboxData completed,
   required PocketMonthWriteResult result,
 }) async {
-  final original = Map<String, dynamic>.from(
-    jsonDecode(completed.payloadJson) as Map,
+  final original = withoutUnknownPocketCategories(
+    Map<String, dynamic>.from(jsonDecode(completed.payloadJson) as Map),
   );
   final rows = await database.getOutboxMutations();
   final current = rows
@@ -3863,7 +3870,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       }
       final draft = buildPocketReviewDraft(
         current: previous,
-        rawPockets: payload['pockets'] as List,
+        rawPockets: withoutUnknownPocketCategories(payload)['pockets'] as List,
         deletedPocketIds: (payload['deletedPocketIds'] as List?) ?? const [],
         replaceCategories: payload['replaceCategories'] != false,
         replaceMissingPockets: payload['replaceMissingPockets'] == true,
@@ -8812,6 +8819,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               if (carryPocketId != null) rethrow;
             }
           }
+          // It may show an empty list an older version stored unread.
+          if (prior != null && prior[pocketEmptyCategoriesKnownKey] != true) {
+            payload.remove(pocketEmptyCategoriesKnownKey);
+          }
           if (carryOverrides != null) {
             payload.addAll({
               'carryOverridesOnly': true,
@@ -8928,7 +8939,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         currency: currency,
         expectedRevision: expectedRevision,
         mutationId: '${mutation.clientMutationId}:${mutation.revision}',
-        snapshot: payload,
+        snapshot: withoutUnknownPocketCategories(payload),
       );
     } catch (error) {
       if (error is PocketMonthRevisionUnavailable ||
