@@ -129,6 +129,65 @@ void main() {
       expect(merged.map((entry) => entry.id), ['confirmed-occurrence']);
       expect(merged.single.amountCents, 80000);
     });
+
+    const query = DashboardScopeQuery(
+      userId: 'user-1',
+      householdId: null,
+      selectedCurrency: 'USD',
+      startDate: null,
+      endDate: null,
+    );
+    const saveKey = 'mobile:optimistic_2';
+
+    test('an identical entry not yet synced is shown beside the synced one',
+        () {
+      // Saved from this device earlier, and one with no save key (WhatsApp).
+      for (final firstKey in ['mobile:optimistic_1', null]) {
+        final merged = mergeDashboardTransactionsWithLocalOverlay(
+          base: [
+            _entry(id: 'optimistic_2').copyWith(
+              clientRecordId: 'optimistic_2',
+              clientMutationId: saveKey,
+              idempotencyKey: saveKey,
+            ),
+            _entry(id: 'server-1').copyWith(idempotencyKey: firstKey),
+          ],
+          localOverlay: [
+            _entry(id: 'optimistic_2').copyWith(clientRecordId: 'optimistic_2'),
+          ],
+          query: query,
+        );
+
+        expect(merged.map((entry) => entry.id),
+            unorderedEquals(['optimistic_2', 'server-1']));
+      }
+    });
+
+    test('an entry and its saved copy are shown once before reconciliation',
+        () {
+      final alias =
+          _entry(id: 'optimistic_2').copyWith(clientRecordId: 'optimistic_2');
+      final queued = alias.copyWith(
+        clientMutationId: saveKey,
+        idempotencyKey: saveKey,
+      );
+      final savedCopy =
+          _entry(id: 'server-2').copyWith(idempotencyKey: saveKey);
+
+      for (final (overlay, base) in [
+        ([alias], [savedCopy]),
+        ([queued], [savedCopy]),
+        ([alias], [queued, savedCopy]),
+        (<ExpenseEntry>[], [savedCopy, queued]),
+      ]) {
+        final merged = mergeDashboardTransactionsWithLocalOverlay(
+          base: base,
+          localOverlay: overlay,
+          query: query,
+        );
+        expect(merged.map((entry) => entry.id), ['server-2']);
+      }
+    });
   });
 }
 

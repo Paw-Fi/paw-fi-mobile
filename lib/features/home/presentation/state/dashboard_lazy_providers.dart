@@ -609,7 +609,7 @@ List<ExpenseEntry> mergeDashboardTransactionsWithLocalOverlay({
       if (existingIndex == null) continue;
 
       final existing = merged[existingIndex];
-      if (_shouldReconcileDashboardTransactions(existing, entry, key)) {
+      if (_shouldReconcileDashboardTransactions(existing, entry)) {
         final replacement =
             _preferredDashboardTransaction(existing: existing, incoming: entry);
         merged[existingIndex] = replacement;
@@ -708,6 +708,10 @@ List<String> _dashboardTransactionReconciliationKeys(ExpenseEntry entry) {
 
   if (_isOptimisticTransactionId(id)) {
     keys.add('client_record:$id');
+    // The save key its create sends (buildTransactionMutationMetadata). The
+    // server returns it with the saved copy, so equal content proves nothing:
+    // two identical entries are two entries.
+    keys.add('idempotency:mobile:$id');
   }
   if (clientRecordId != null && clientRecordId.isNotEmpty) {
     keys.add('client_record:$clientRecordId');
@@ -718,31 +722,15 @@ List<String> _dashboardTransactionReconciliationKeys(ExpenseEntry entry) {
   if (idempotencyKey != null && idempotencyKey.isNotEmpty) {
     keys.add('idempotency:$idempotencyKey');
   }
-
-  final contentKey = _dashboardTransactionContentFingerprint(entry);
-  if (contentKey != null) {
-    keys.add('content:$contentKey');
-  }
   return keys;
 }
 
 bool _shouldReconcileDashboardTransactions(
   ExpenseEntry existing,
   ExpenseEntry incoming,
-  String key,
-) {
-  final existingIsOptimistic = _isOptimisticTransactionId(existing.id);
-  final incomingIsOptimistic = _isOptimisticTransactionId(incoming.id);
-  if (existingIsOptimistic != incomingIsOptimistic) {
-    return true;
-  }
-
-  if (!existingIsOptimistic) {
-    return false;
-  }
-
-  return !key.startsWith('content:');
-}
+) =>
+    _isOptimisticTransactionId(existing.id) ||
+    _isOptimisticTransactionId(incoming.id);
 
 ExpenseEntry _preferredDashboardTransaction({
   required ExpenseEntry existing,
@@ -757,36 +745,6 @@ ExpenseEntry _preferredDashboardTransaction({
   final existingUpdatedAt = existing.updatedAt ?? existing.createdAt;
   final incomingUpdatedAt = incoming.updatedAt ?? incoming.createdAt;
   return incomingUpdatedAt.isAfter(existingUpdatedAt) ? incoming : existing;
-}
-
-String? _dashboardTransactionContentFingerprint(ExpenseEntry entry) {
-  final normalizedText = _normalizedDashboardTransactionText(entry);
-  if (normalizedText.isEmpty) return null;
-  final dateKey = '${entry.date.year.toString().padLeft(4, '0')}-'
-      '${entry.date.month.toString().padLeft(2, '0')}-'
-      '${entry.date.day.toString().padLeft(2, '0')}';
-  return [
-    dateKey,
-    entry.amountCents.toString(),
-    (entry.currency ?? '').trim().toUpperCase(),
-    (entry.type ?? 'expense').trim().toLowerCase(),
-    entry.householdId?.trim() ?? '',
-    entry.userId?.trim() ?? '',
-    normalizedText,
-  ].join('|');
-}
-
-String _normalizedDashboardTransactionText(ExpenseEntry entry) {
-  final source = (entry.rawText?.trim().isNotEmpty == true)
-      ? entry.rawText!.trim()
-      : (entry.merchant?.trim().isNotEmpty == true)
-          ? entry.merchant!.trim()
-          : (entry.category ?? '').trim();
-  return source
-      .toLowerCase()
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .replaceAll(RegExp(r'[^a-z0-9 ]'), '')
-      .trim();
 }
 
 TransactionsFeedQuery dashboardTransactionsQuery(
