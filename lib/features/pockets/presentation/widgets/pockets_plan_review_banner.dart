@@ -61,8 +61,9 @@ class PocketsPlanReviewBanner extends HookWidget {
         if (!context.mounted) return;
         String describe(Map pocket) {
           final budget = pocket['budgetAmountCents'] as num?;
-          if (budget != null)
+          if (budget != null) {
             return '${pocket['name']}: ${money(budget / 100)}';
+          }
           // Only the carry-over changed: the row holds no more than its ID.
           final name = names[pocket['id']];
           final carry = pocket['carryOverrideCents'] as num?;
