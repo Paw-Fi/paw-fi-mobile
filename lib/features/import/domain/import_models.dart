@@ -181,12 +181,18 @@ class ImportTable {
   // Analyze metadata stays separate from editable financial string columns.
   final Set<int> merchantAutoResolutionBlockedRowIndices;
 
+  /// The numbers the file or the analysis stores as numbers, by row and
+  /// column (null: text). Amounts are read from them, never from their text:
+  /// "1.234" as text is 1,234.00, the number 1.234 is not.
+  final List<List<num?>>? numericCells;
+
   const ImportTable({
     required this.headers,
     required this.rows,
     this.detectedDelimiter,
     this.formatHint = CsvFormatHint.unknown,
     this.merchantAutoResolutionBlockedRowIndices = const {},
+    this.numericCells,
   });
 }
 

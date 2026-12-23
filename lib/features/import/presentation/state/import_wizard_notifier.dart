@@ -781,6 +781,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         rows: table.rows,
         detectedDelimiter: table.detectedDelimiter,
         formatHint: table.formatHint,
+        numericCells: table.numericCells,
       );
     }
     final newMapping = current.copyWithField(field, columnIndex);
@@ -1000,6 +1001,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
             rows: table.rows,
             detectedDelimiter: table.detectedDelimiter,
             formatHint: table.formatHint,
+            numericCells: table.numericCells,
             merchantAutoResolutionBlockedRowIndices: Set<int>.unmodifiable(
               table.merchantAutoResolutionBlockedRowIndices
                   .where((index) => index != updated.index),

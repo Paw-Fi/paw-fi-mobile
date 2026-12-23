@@ -978,6 +978,37 @@ void main() {
     expect(state.errorMessage, startsWith('Already saved in the Space'));
   });
 
+  // Owner rule: identical rows in one file are all imported. The wizard
+  // starts over after an import, so a corrected twin comes with its whole
+  // file again and the server skips only the rows stored before.
+  test('the corrected twin of a row imported before is imported', () async {
+    final container = await wizard();
+    final notifier = container.read(importWizardProvider.notifier);
+    final file = [
+      _line('2024-03-01', 'kahve', '10.00'),
+      _line('2024-03-01', 'kahve', '1,0,0'),
+    ];
+    loadRows(container, file);
+    await pumpEventQueue();
+    await notifier.importRows();
+    expect(stateOf(container).importedCount, 1);
+    expect(stateOf(container).failedCount, 1);
+    serverStored = ['kahve'];
+    notifier.resetAfterImport();
+
+    loadRows(container, file);
+    await pumpEventQueue();
+    final twin = stateOf(container).parsedRows[1];
+    notifier.updateParsedRow(twin.copyWith(amountCents: 1000));
+    await pumpEventQueue();
+    sent.clear();
+    await notifier.importRows();
+    expect(sentBodies.last['skipSemanticDuplicates'], isTrue);
+    expect(sent.map((row) => row['amount']), [10, 10]);
+    expect(stateOf(container).importedCount, 1);
+    expect(stateOf(container).failedCount, 0);
+  });
+
   test(
     'importing duplicates is a choice made on the final marking only',
     () async {

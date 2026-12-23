@@ -1305,7 +1305,7 @@
       "expect": {
         "currency": "EUR",
         "amountCents": null,
-        "type": "expense",
+        "type": "unknown",
         "currencyReview": false
       }
     },
@@ -1867,6 +1867,332 @@
         "type": "expense",
         "currencyReview": false
       }
+    },
+    {
+      "note": "a decimal comma before three digits after 0 is not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-0,250"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "single digits between commas are not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1,2,3"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "two digits after grouping commas are not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1,234,56"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "four digits before a grouping comma are not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1234,567"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a space inside two digits is not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12 34"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an apostrophe before two digits is not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1'23"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "two minus signs are not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "--12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "points group thousands throughout",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1.234.567"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 123456700,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "points group thousands before a decimal comma",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1.234.567,89"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 123456789,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "single digits between points are not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-1.2.3"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "commas in the Indian way",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-12,34,567.50"],
+      "importCurrency": "INR",
+      "expect": {
+        "currency": "INR",
+        "amountCents": 123456750,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an amount beyond safe precision is not read",
+      "headers": ["Date", "Description", "Amount"],
+      "row": ["2026-12-16", "Synthetic shop", "-99999999999999999.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an unread debit is not replaced by the credit",
+      "headers": ["Date", "Description", "Debit", "Credit"],
+      "row": ["2026-12-16", "Synthetic shop", "1.2.3", "12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an unread credit is not dropped beside the debit",
+      "headers": ["Date", "Description", "Debit", "Credit"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00", "1,2,3"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an unread debit alone is not read",
+      "headers": ["Date", "Description", "Debit", "Credit"],
+      "row": ["2026-12-16", "Synthetic shop", "1,2,3", ""],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": null,
+        "type": "unknown",
+        "currencyReview": false
+      }
+    }
+  ],
+  "mappings": [
+    {
+      "note": "money out and money in",
+      "headers": ["Date", "Description", "Money out", "Money in"],
+      "rows": [
+        ["2026-12-16", "Synthetic shop", "12.00", ""],
+        ["2026-12-17", "Synthetic pay", "", "5.00"]
+      ],
+      "mapping": {
+        "date": 0,
+        "debit": 2,
+        "credit": 3,
+        "description": 1,
+        "confident": true
+      }
+    },
+    {
+      "note": "bank wording for debit and credit",
+      "headers": [
+        "Posting date",
+        "Narrative",
+        "Withdrawals",
+        "Deposits",
+        "Running balance"
+      ],
+      "rows": [["2026-12-16", "Synthetic shop", "12.00", "", "88.00"]],
+      "mapping": {
+        "date": 0,
+        "debit": 2,
+        "credit": 3,
+        "balance": 4,
+        "description": 1,
+        "confident": true
+      }
+    },
+    {
+      "note": "payment method beside money out and in",
+      "headers": ["Date", "Payment Method", "Money out", "Money in"],
+      "rows": [
+        ["2026-12-16", "Card", "12.00", ""],
+        ["2026-12-17", "Cash", "", "5.00"]
+      ],
+      "mapping": { "date": 0, "debit": 2, "credit": 3, "confident": true }
+    },
+    {
+      "note": "payment method and value date beside an amount",
+      "headers": ["Date", "Value Date", "Payment Method", "Amount"],
+      "rows": [["2026-12-16", "2026-12-17", "Card", "-12.00"]],
+      "mapping": { "date": 0, "amount": 3, "credit": 2, "confident": true }
+    },
+    {
+      "note": "a fee and a payment method beside an amount are no debit and credit",
+      "headers": ["Date", "Description", "Payment Method", "Fee", "Amount"],
+      "rows": [["2026-12-16", "Synthetic shop", "Card", "1.00", "-12.00"]],
+      "mapping": {
+        "date": 0,
+        "amount": 4,
+        "credit": 2,
+        "balance": 3,
+        "description": 1,
+        "confident": true
+      }
+    },
+    {
+      "note": "value date alone is a date",
+      "headers": ["Value Date", "Description", "Amount"],
+      "rows": [["2026-12-16", "Synthetic shop", "-12.00"]],
+      "mapping": { "date": 0, "amount": 2, "description": 1, "confident": true }
+    },
+    {
+      "note": "amounts beside unread text",
+      "headers": ["Date", "Description", "Amount"],
+      "rows": [["2026-12-16", "Synthetic shop", "12.00 DR"]],
+      "mapping": { "date": 0, "amount": 2, "description": 1, "confident": true }
+    },
+    {
+      "note": "transaction id and code are not a currency",
+      "headers": ["Date", "Code", "Transaction ID", "Amount"],
+      "rows": [["2026-12-16", "POS", "8841", "-12.00"]],
+      "mapping": { "date": 0, "amount": 3, "reference": 2, "confident": true }
+    },
+    {
+      "note": "a type column beside a category",
+      "headers": ["Date", "Type", "Category", "Amount"],
+      "rows": [["2026-12-16", "expense", "food", "12.00"]],
+      "mapping": {
+        "date": 0,
+        "amount": 3,
+        "category": 2,
+        "type": 1,
+        "confident": true
+      }
+    },
+    {
+      "note": "part of a longer header",
+      "headers": [
+        "Booking date (local)",
+        "Shop name",
+        "Amount in account currency"
+      ],
+      "rows": [["2026-12-16", "Synthetic shop", "-12.00"]],
+      "mapping": { "date": 0, "amount": 2, "merchant": 1 }
+    },
+    {
+      "note": "German labels",
+      "headers": ["Datum", "Beschreibung", "Betrag"],
+      "rows": [["2026-12-16", "Synthetischer Laden", "-12.00"]],
+      "mapping": { "date": 0, "amount": 2, "description": 1, "confident": true }
+    },
+    {
+      "note": "German split labels",
+      "headers": ["Datum", "Ausgabe", "Einkommen"],
+      "rows": [["2026-12-16", "12.00", ""]],
+      "mapping": { "date": 0, "debit": 1, "credit": 2, "confident": true }
+    },
+    {
+      "note": "Japanese labels",
+      "headers": ["日付", "金額", "メモ"],
+      "rows": [["2026-12-16", "-1200", "店"]],
+      "mapping": { "date": 0, "amount": 1, "description": 2, "confident": true }
+    },
+    {
+      "note": "Russian labels",
+      "headers": ["Дата", "Описание", "Сумма"],
+      "rows": [["2026-12-16", "Тестовый магазин", "-12.00"]],
+      "mapping": { "date": 0, "amount": 2, "description": 1, "confident": true }
+    },
+    {
+      "note": "Urdu labels",
+      "headers": ["تاریخ", "تفصیل", "رقم"],
+      "rows": [["2026-12-16", "دکان", "-12.00"]],
+      "mapping": { "date": 0, "amount": 2, "description": 1, "confident": true }
+    },
+    {
+      "note": "headers in an unlisted language are found by their values",
+      "headers": ["거래일자", "적요", "출금액"],
+      "rows": [["2026-12-16", "합성 상점 거래", "4500"]],
+      "mapping": { "date": 0, "amount": 2 }
+    },
+    {
+      "note": "unknown headers without values stay unmapped",
+      "headers": ["Column A", "Column B"],
+      "rows": [["x", "y"]],
+      "mapping": {}
     }
   ]
 }

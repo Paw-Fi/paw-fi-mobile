@@ -40,4 +40,24 @@ void main() {
       });
     }
   });
+
+  group('shared import header fixture', () {
+    for (final entry
+        in (fixture['mappings'] as List).cast<Map<String, dynamic>>()) {
+      test(entry['note'] as String, () {
+        final result = autoMapFieldsWithConfidence(
+          (entry['headers'] as List).cast<String>(),
+          sampleRows: [
+            for (final row in entry['rows'] as List)
+              (row as List).cast<String>(),
+          ],
+        );
+        expect({
+          for (final field in result.mapping.fieldToColumnIndex.entries)
+            field.key.name: field.value,
+          if (result.confidence == MappingConfidence.high) 'confident': true,
+        }, entry['mapping']);
+      });
+    }
+  });
 }

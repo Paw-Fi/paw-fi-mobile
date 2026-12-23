@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:csv/csv.dart';
@@ -554,6 +555,7 @@ ImportParsedRow parseRow(
   ImportDateOrderHint dateOrderHint = ImportDateOrderHint.auto,
   String? defaultCurrency,
   String? chosenCurrency,
+  List<num?>? numericCells,
 }) {
   final errors = <String>[];
 
@@ -601,7 +603,8 @@ ImportParsedRow parseRow(
       ? [amountCell]
       : [debitCell, creditCell];
   final money = _readNotation(amountCells);
-  final isUnread = money.review != null || amountCells.any((c) => c.mixed);
+  final hasUnreadText =
+      money.review != null || amountCells.any((c) => c.mixed);
   final statedText = _currencyText(currencyValue);
   String? normalizedCurrency;
   String? unrecognizedCurrency;
@@ -646,30 +649,56 @@ ImportParsedRow parseRow(
   final amountCurrency =
       normalizedCurrency ?? _normalizeCurrencyCode(defaultCurrency);
 
+  // The amount a money cell holds; null when it is empty or not read. Choosing
+  // a currency later does not read the cell again, so when the import has none
+  // a point that only the currency can decide ("1.234") is not read.
+  int? amountIn(ImportField field, _MoneyCell cell) {
+    final column = mapping.fieldToColumnIndex[field];
+    final number = column == null || column >= (numericCells?.length ?? 0)
+        ? null
+        : numericCells![column];
+    if (number != null) return _numberCents(number);
+    // The Arabic decimal separator is decided by itself.
+    if (amountCurrency == null &&
+        defaultCurrency != null &&
+        !cell.amount.contains('\u066B') &&
+        _isUndecidedPoint(
+          _normalizeImportNumberGlyphs(
+            cell.amount,
+          ).split('').where((char) => !'+-() '.contains(char)).join(),
+        )) {
+      return null;
+    }
+    return parseAmountCents(cell.amount, currency: amountCurrency);
+  }
+
+  final amountCents = amountIn(ImportField.amount, amountCell);
+  final debitCents = amountIn(ImportField.debit, debitCell);
+  final creditCents = amountIn(ImportField.credit, creditCell);
+  // A money cell with text ("12.00 DR") or a number ("1,2,3") not read here
+  // gives no amount: its sign and direction are not guessed. A cell without a
+  // digit ("-") is empty.
+  bool isUnreadNumber(String? value, int? cents) =>
+      cents == null &&
+      _normalizeImportNumberGlyphs(value ?? '').split('').any(_isAsciiDigits);
+  final isUnread =
+      hasUnreadText ||
+      (amountCells.length == 1
+          ? isUnreadNumber(amountValue, amountCents)
+          : isUnreadNumber(debitValue, debitCents) ||
+                isUnreadNumber(creditValue, creditCents));
+
   // Amount resolution: support both single-column and split debit/credit.
   int? parsedAmount;
   if (isUnread) {
-    // A money cell with text not read here gives no amount: its sign and
-    // direction are not guessed ("12.00 DR").
     parsedAmount = null;
   } else if (mapping.hasSplitDebitCredit) {
-    parsedAmount = _resolveDebitCreditAmount(
-      debitCell.amount,
-      creditCell.amount,
-      currency: amountCurrency,
-    );
+    parsedAmount = _resolveDebitCreditAmount(debitCents, creditCents);
   } else if (amountValue != null && amountValue.isNotEmpty) {
-    parsedAmount = parseAmountCents(
-      amountCell.amount,
-      currency: amountCurrency,
-    );
+    parsedAmount = amountCents;
   } else if ((debitValue?.isNotEmpty ?? false) ||
       (creditValue?.isNotEmpty ?? false)) {
-    parsedAmount = _resolveSingleDirectionalAmount(
-      debit: debitCell.amount,
-      credit: creditCell.amount,
-      currency: amountCurrency,
-    );
+    parsedAmount = _resolveSingleDirectionalAmount(debitCents, creditCents);
   } else {
     parsedAmount = null;
   }
@@ -890,36 +919,14 @@ _Notation _readNotation(Iterable<_MoneyCell> cells) {
 /// Resolves a net amount from separate debit and credit columns.
 /// Debit is treated as negative (expense), credit as positive (income).
 /// Returns the net in cents, or null if both columns are empty.
-int? _resolveDebitCreditAmount(
-  String? debit,
-  String? credit, {
-  String? currency,
-}) {
-  final debitCents = debit != null && debit.isNotEmpty
-      ? parseAmountCents(debit, currency: currency)
-      : null;
-  final creditCents = credit != null && credit.isNotEmpty
-      ? parseAmountCents(credit, currency: currency)
-      : null;
-
+int? _resolveDebitCreditAmount(int? debitCents, int? creditCents) {
   if (debitCents == null && creditCents == null) return null;
 
   final net = (creditCents?.abs() ?? 0) - (debitCents?.abs() ?? 0);
   return net;
 }
 
-int? _resolveSingleDirectionalAmount({
-  String? debit,
-  String? credit,
-  String? currency,
-}) {
-  final debitCents = debit != null && debit.isNotEmpty
-      ? parseAmountCents(debit, currency: currency)
-      : null;
-  final creditCents = credit != null && credit.isNotEmpty
-      ? parseAmountCents(credit, currency: currency)
-      : null;
-
+int? _resolveSingleDirectionalAmount(int? debitCents, int? creditCents) {
   if (debitCents == null && creditCents == null) return null;
   if (debitCents != null && debitCents != 0) {
     return -debitCents.abs();
@@ -1554,7 +1561,7 @@ ImportDateOrderHint inferDateOrderHint(
 
 /// Amount text in cents. With the row's resolved [currency], a lone '.' or
 /// ',' before exactly three digits follows that currency's precision (see
-/// [_resolveLoneSeparatorForCurrency]); without one, parsing is unchanged.
+/// [_centsOf]); without one, a lone '.' is a decimal point.
 int? parseAmountCents(String? value, {String? currency}) {
   if (value == null || value.trim().isEmpty) return null;
   // The Arabic decimal and thousands separators are explicit, never ambiguous.
@@ -1562,8 +1569,14 @@ int? parseAmountCents(String? value, {String? currency}) {
       value.contains('\u066B') || value.contains('\u066C');
   var cleaned = _normalizeImportNumberGlyphs(value.trim());
 
-  // Strip surrounding quotes.
-  cleaned = cleaned.replaceAll(RegExp("[\"'＂＇]"), '');
+  // Strip surrounding quotes; an apostrophe inside groups thousands.
+  cleaned = cleaned.replaceAll('"', '').trim();
+  while (cleaned.startsWith("'")) {
+    cleaned = cleaned.substring(1).trim();
+  }
+  while (cleaned.endsWith("'")) {
+    cleaned = cleaned.substring(0, cleaned.length - 1).trim();
+  }
   cleaned = cleaned.replaceAll(RegExp(r'[−–—]'), '-');
 
   // Accounting-style negatives: "(1,234.56)" or "(1.234,56)"
@@ -1600,16 +1613,16 @@ int? parseAmountCents(String? value, {String? currency}) {
 
   if (cleaned.isEmpty) return null;
 
-  // Determine number format: EU (1.234,56) vs US/standard (1,234.56).
-  final parsed = _parseNumericString(
-    hasExplicitSeparator
-        ? cleaned
-        : _resolveLoneSeparatorForCurrency(cleaned, currency),
+  // A lone point is a decimal point unless the currency says otherwise.
+  final digits = currency == null || currency.isEmpty
+      ? null
+      : _decimalDigitsOf(currency);
+  final cents = _centsOf(
+    cleaned,
+    isDecimalWritten: hasExplicitSeparator,
+    isPointGrouping: digits == 0 || digits == 2,
   );
-  if (parsed == null) return null;
-
-  final cents = (parsed * 100).round();
-  return negative ? -cents : cents;
+  return cents == null || !negative ? cents : -cents;
 }
 
 String _stripIsoCurrencyCodeFromAmountText(String value) {
@@ -1671,15 +1684,6 @@ String _extractPotentialAmountNumberText(String value) {
       .trim();
 }
 
-/// Parses a numeric string that may use either:
-///   - US format: thousands separator = comma, decimal = period  → "1,234.56"
-///   - EU format: thousands separator = period, decimal = comma  → "1.234,56"
-///   - Plain: no separators                                      → "1234.56"
-double? _parseNumericString(String value) {
-  final cents = tryParseMoneyToCents(value);
-  return cents != null ? centsToAmount(cents) : null;
-}
-
 final Map<String, int> _currencyDecimalDigits = {};
 
 /// The CLDR decimal digits of a resolved ISO 4217 [currency] code.
@@ -1688,31 +1692,100 @@ int _decimalDigitsOf(String currency) => _currencyDecimalDigits.putIfAbsent(
   () => NumberFormat.currency(locale: 'en', name: currency).decimalDigits ?? 2,
 );
 
-/// [value] with a lone '.' or ',' before exactly three digits read as a
-/// thousands separator when [currency] has zero or two decimals: "100.000" VND
-/// is 100,000 and "1.234" EUR is 1,234.00 (a group of one to three digits that
-/// does not start with 0). Any other shape, any other precision (including
-/// three-decimal currencies) or an unresolved currency is unchanged.
-String _resolveLoneSeparatorForCurrency(String value, String? currency) {
-  if (currency == null || currency.isEmpty) return value;
-  final digits = _decimalDigitsOf(currency);
-  if (digits != 0 && digits != 2) return value;
-  final dot = value.indexOf('.');
-  final comma = value.indexOf(',');
-  // Neither or both separators: the existing parsing already decides.
-  if ((dot == -1) == (comma == -1)) return value;
-  final index = dot == -1 ? comma : dot;
-  if (value.contains(value[index], index + 1)) return value;
-  final whole = value.substring(0, index);
-  final fraction = value.substring(index + 1);
-  if (fraction.length != 3 ||
-      whole.length > 3 ||
-      whole.startsWith('0') ||
-      !_isAsciiDigits(fraction) ||
-      !_isAsciiDigits(whole)) {
-    return value;
+/// Whether [text] is a number with one '.' before exactly three digits
+/// ("1.234", not "0.250"): only its currency says if that groups thousands.
+bool _isUndecidedPoint(String text) {
+  final point = text.indexOf('.');
+  return point >= 1 &&
+      point <= 3 &&
+      text.length - point == 4 &&
+      !text.contains(',') &&
+      !text.startsWith('0') &&
+      text.indexOf('.', point + 1) < 0;
+}
+
+/// A cell's own number in cents, whose '.' is always its decimal point.
+int? _numberCents(num number) {
+  final cents = _centsOf(
+    number.abs().toString(),
+    isDecimalWritten: true,
+    isPointGrouping: false,
+  );
+  return cents == null || !number.isNegative ? cents : -cents;
+}
+
+/// An unsigned number in cents: the last of '.' and ',' is the decimal
+/// separator ("1.234,56", "1,234.56"). A lone ',' before other than one or two
+/// digits groups thousands, as does a lone '.' before three
+/// ([_isUndecidedPoint]) when [isPointGrouping]; [isDecimalWritten]: a '.' is
+/// the decimal separator and a ',' never is. Grouping that fits no number
+/// ("1,2,3", "0,250") is not read. Mirrors Desktop (import-api.ts parseAmount).
+int? _centsOf(
+  String text, {
+  required bool isDecimalWritten,
+  required bool isPointGrouping,
+}) {
+  final dot = text.lastIndexOf('.');
+  final comma = text.lastIndexOf(',');
+  var decimal = math.max(dot, comma);
+  if (decimal >= 0 && (dot < 0 || comma < 0)) {
+    final isRepeated = text.indexOf(text[decimal]) != decimal;
+    final isGrouping = comma >= 0
+        ? isDecimalWritten || text.length - decimal - 1 > 2
+        : !isDecimalWritten && isPointGrouping && _isUndecidedPoint(text);
+    if (isRepeated || isGrouping) decimal = -1;
   }
-  return '$whole$fraction';
+  final whole = (decimal < 0 ? text : text.substring(0, decimal)).trim();
+  final fraction = decimal < 0 ? '' : text.substring(decimal + 1);
+  // One grouping separator throughout: '.', ',', an apostrophe or a space.
+  final separators = {
+    for (final char in whole.split(''))
+      if (!_isAsciiDigits(char))
+        char == '’'
+            ? "'"
+            : char.trim().isEmpty
+            ? ' '
+            : char,
+  };
+  if (whole.isEmpty ||
+      separators.length > 1 ||
+      !" .,'".contains(separators.join()) ||
+      (decimal >= 0 && separators.contains(text[decimal])) ||
+      (fraction.isNotEmpty && !_isAsciiDigits(fraction))) {
+    return null;
+  }
+  final groups = separators.isEmpty
+      ? [whole]
+      : whole.replaceAll('’', "'").split(separators.single);
+  if (!groups.every(_isAsciiDigits) ||
+      !_isDigitGrouping(groups, separators.contains(','))) {
+    return null;
+  }
+  final units = int.tryParse(groups.join());
+  // Beyond this a double no longer holds every cent.
+  const maxCents = 9007199254740991;
+  if (units == null || units > maxCents ~/ 100) return null;
+  final decimals = fraction.padRight(3, '0');
+  final cents =
+      units * 100 +
+      int.parse(decimals.substring(0, 2)) +
+      (decimals.codeUnitAt(2) >= 0x35 ? 1 : 0);
+  return cents <= maxCents && (centsToAmount(cents) * 100).round() == cents
+      ? cents
+      : null;
+}
+
+/// Whether [groups] is a number written in thousands ("1", "234", "567") or,
+/// [withCommas], in the Indian way ("12", "34", "567").
+bool _isDigitGrouping(List<String> groups, bool withCommas) {
+  if (groups.length == 1) return true;
+  if (groups.first.startsWith('0') || groups.last.length != 3) return false;
+  final middle = groups.sublist(1, groups.length - 1);
+  return [3, if (withCommas) 2].any(
+    (size) =>
+        groups.first.length <= size &&
+        middle.every((group) => group.length == size),
+  );
 }
 
 bool _isAsciiDigits(String value) =>

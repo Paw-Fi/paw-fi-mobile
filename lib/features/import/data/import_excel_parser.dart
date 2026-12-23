@@ -39,11 +39,10 @@ ImportTable parseImportExcelTable(Uint8List bytes) {
 
 ImportTable _sheetToTable(Sheet sheet) {
   // Collect all non-completely-empty rows.
-  final rawRows = <List<String>>[];
+  final rawRows = <List<Object>>[];
   for (final row in sheet.rows) {
-    final cells =
-        row.map((cell) => _cellToString(cell)).toList(growable: false);
-    if (cells.any((v) => v.isNotEmpty)) {
+    final cells = row.map(_cellValue).toList(growable: false);
+    if (cells.any((v) => v != '')) {
       rawRows.add(cells);
     }
   }
@@ -51,39 +50,56 @@ ImportTable _sheetToTable(Sheet sheet) {
   return importExcelRowsToTable(rawRows);
 }
 
-ImportTable importExcelRowsToTable(List<List<String>> rawRows) {
-  if (rawRows.isEmpty) return const ImportTable(headers: [], rows: []);
+/// [cells] holds text and numbers; an empty cell is ''.
+ImportTable importExcelRowsToTable(List<List<Object>> cells) {
+  if (cells.isEmpty) return const ImportTable(headers: [], rows: []);
+  final rawRows = [
+    for (final row in cells) [for (final cell in row) cell.toString()],
+  ];
 
   // Detect the header row — skip leading metadata/title rows that don't look
   // like column headers (e.g. "Account: Checking", "Downloaded: 2024-01-01").
   final headerIndex = _detectHeaderRowIndex(rawRows);
 
   final headerRow = rawRows[headerIndex];
-  final dataRows = rawRows
-      .skip(headerIndex + 1)
-      .where((row) => row.any((v) => v.isNotEmpty))
-      .toList(growable: false);
+  final dataRowIndices = [
+    for (var i = headerIndex + 1; i < rawRows.length; i++)
+      if (rawRows[i].any((v) => v.isNotEmpty)) i,
+  ];
 
   // Trim trailing empty columns using the header as the column count guide.
   final columnCount = _effectiveColumnCount(headerRow);
   final headers =
       headerRow.take(columnCount).map((h) => h.trim()).toList(growable: false);
 
-  final trimmedRows = dataRows.map((row) {
+  final trimmedRows = <List<String>>[];
+  final numericCells = <List<num?>>[];
+  for (final index in dataRowIndices) {
     final padded = List<String>.filled(columnCount, '');
-    for (var i = 0; i < columnCount && i < row.length; i++) {
-      padded[i] = row[i];
+    final numbers = List<num?>.filled(columnCount, null);
+    for (var i = 0; i < columnCount && i < rawRows[index].length; i++) {
+      padded[i] = rawRows[index][i];
+      final cell = cells[index][i];
+      if (cell is num) numbers[i] = cell;
     }
-    return padded;
-  }).toList(growable: false);
+    trimmedRows.add(padded);
+    numericCells.add(numbers);
+  }
 
-  return ImportTable(headers: headers, rows: trimmedRows);
+  return ImportTable(
+    headers: headers,
+    rows: trimmedRows,
+    numericCells: numericCells,
+  );
 }
 
-String _cellToString(Data? cell) {
+/// A cell's number, or its text ('' when empty).
+Object _cellValue(Data? cell) {
   if (cell == null) return '';
   final value = cell.value;
   if (value == null) return '';
+  if (value is IntCellValue) return value.value;
+  if (value is DoubleCellValue) return value.value;
   if (value is DateTimeCellValue) {
     // Return ISO date string for date cells so downstream parsers can handle.
     return value.asDateTimeLocal().toIso8601String();

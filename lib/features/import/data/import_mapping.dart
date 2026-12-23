@@ -48,6 +48,23 @@ MappingResult autoMapFieldsWithConfidence(
     fieldScores[field] = best;
   }
 
+  // Numbers alone do not make a debit or credit column beside a column named
+  // as the amount ("Fee").
+  final amount = fieldScores[ImportField.amount]!;
+  if (amount.columnIndex != null &&
+      amount.confidence != FieldConfidence.valueBased) {
+    for (final field in [ImportField.debit, ImportField.credit]) {
+      if (fieldScores[field]!.confidence != FieldConfidence.valueBased) continue;
+      fieldScores[field] = FieldMappingScore(
+        field: field,
+        columnIndex: null,
+        confidence: FieldConfidence.none,
+        score: 0.0,
+        reason: 'the amount column is named',
+      );
+    }
+  }
+
   // ── Collision resolution ──────────────────────────────────────────────
   // When two fields map to the same column, the higher score wins.
 

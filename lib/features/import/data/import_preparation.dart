@@ -230,6 +230,13 @@ ImportTable analyzedItemsToImportTable(List<dynamic> items) {
       'type',
     ],
     rows: normalized,
+    numericCells: [
+      for (final item in filtered)
+        [
+          null,
+          if (item is Map && item['amount'] is num) item['amount'] as num,
+        ],
+    ],
     merchantAutoResolutionBlockedRowIndices:
         Set<int>.unmodifiable(blockedRowIndices),
   );
@@ -332,6 +339,7 @@ List<ImportParsedRow> parseImportTableRows(
         dateOrderHint: dateOrderHint,
         defaultCurrency: defaultCurrency,
         chosenCurrency: chosenCurrency,
+        numericCells: table.numericCells?[i],
       ).copyWith(
         merchantAutoResolutionBlocked:
             table.merchantAutoResolutionBlockedRowIndices.contains(i),

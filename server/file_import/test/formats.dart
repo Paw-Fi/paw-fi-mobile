@@ -164,6 +164,40 @@ Future<void> main() async {
     check(rows.every((r) => r['accountId'] == null), 'unassigned wallet');
     api.close();
   }
+  // A number is read from its cell ("1.234" as text is 1,234.00 in EUR); one
+  // grouped in no known way is left for review.
+  Uint8List workbook(List<CellValue> amounts) {
+    final book = Excel.createExcel();
+    book['Sheet1'].appendRow(headers.map(TextCellValue.new).toList());
+    for (final amount in amounts) {
+      book['Sheet1'].appendRow([
+        TextCellValue('2025-07-01'),
+        amount,
+        for (final text in line.skip(2)) TextCellValue(text),
+      ]);
+    }
+    return Uint8List.fromList(book.encode()!);
+  }
+
+  const readable = [DoubleCellValue(1.234), IntCellValue(1234)];
+  final numbers = workbook([...readable, TextCellValue('1.234.567')]);
+  final numbersApi = FixtureBackend(numbers);
+  final amounts = [
+    for (final row
+        in await worker.ImportWorker(numbersApi, job('xlsx', numbers)).plan())
+      row['amount'],
+  ];
+  check(amounts.join(' ') == '1.23 1234.0 1234567.0', 'numbers: $amounts');
+  numbersApi.close();
+  final unread = workbook([...readable, TextCellValue('5,6,7')]);
+  final unreadApi = FixtureBackend(unread);
+  try {
+    await worker.ImportWorker(unreadApi, job('xlsx', unread)).plan();
+    throw StateError('an amount that cannot be read was accepted');
+  } on worker.InvalidImport catch (error) {
+    check(error.message.contains('rows need review'), error.message);
+  }
+  unreadApi.close();
   final document = pdf(7),
       api = FixtureBackend(document)..failFirstAnalysis = true;
   final settings = job('pdf', document);

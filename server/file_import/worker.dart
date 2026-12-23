@@ -231,7 +231,7 @@ class ImportWorker {
             'The Excel file could not be opened. Export it as XLSX or CSV and retry.');
       }
       var best = const ImportTable(headers: [], rows: []);
-      var cells = <List<String>>[];
+      var cells = <List<Object>>[];
       final lines = converted
           .openRead()
           .transform(utf8.decoder)
@@ -243,7 +243,7 @@ class ImportWorker {
           if (sheet.rows.length > best.rows.length) best = sheet;
           cells = [];
         } else {
-          cells.add((row as List).cast<String>());
+          cells.add((row as List).cast<Object>());
         }
       }
       return best;
