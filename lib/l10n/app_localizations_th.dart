@@ -11721,4 +11721,171 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get recurringPaymentNoLongerExists => 'ไม่มีรายการชำระเงินที่เกิดซ้ำนี้แล้ว';
+
+  @override
+  String get aiEntryAddingTo => 'เพิ่มไปยัง';
+
+  @override
+  String get aiPocketAutoTrack => 'ติดตามอัตโนมัติ';
+
+  @override
+  String get aiInputBusyWithAnotherInput => 'กำลังวิเคราะห์อีกรายการอยู่ รายการนี้จะได้รับการวิเคราะห์ถัดไป';
+
+  @override
+  String get aiInputWaitingToAnalyze => 'รอการวิเคราะห์';
+
+  @override
+  String get accountDeletionUnconfirmed => 'ยังยืนยันไม่ได้ว่าบัญชีของคุณถูกลบแล้วหรือไม่ จึงยังไม่ได้ลบอะไรออกจากอุปกรณ์นี้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้งนะ';
+
+  @override
+  String get notificationCaptureSecureStorageUnavailable => 'เปิดพื้นที่จัดเก็บข้อมูลที่ปลอดภัยบนอุปกรณ์นี้ไม่ได้ ลองปิดแล้วเปิด Moneko ใหม่ แล้วลองอีกครั้งนะ หากยังพบปัญหา ให้ติดต่อทีมช่วยเหลือ';
+
+  @override
+  String get recurringSharedSplitReviewRequired => 'หากต้องการเปลี่ยนยอดชำระครั้งถัด ๆ ไป ให้ตรวจสอบการแบ่งจ่ายในหน้าแก้ไขชุดรายการก่อน คุณยังบันทึกยอดครั้งนี้ได้โดยไม่เปลี่ยนยอดในอนาคต';
+
+  @override
+  String get aiFileCurrencyMissing => 'ไฟล์นี้ไม่ได้ระบุสกุลเงินของรายการเหล่านี้ สกุลเงินที่คุณเลือกครั้งแรกจะถูกใช้กับรายการที่คล้ายกันด้วย ตรวจสอบทีละรายการก่อนบันทึกนะ';
+
+  @override
+  String get aiFileCurrencyMismatch => 'สกุลเงินที่ระบุในไฟล์ไม่ตรงกับสกุลเงินที่ใช้ตอนอ่านไฟล์ เลือกสกุลเงินตามที่ระบุในไฟล์เพื่ออ่านใหม่';
+
+  @override
+  String get transactionWalletArchived => 'กระเป๋าเงินนี้ถูกเก็บเข้าคลังแล้ว เลือกกระเป๋าเงินใบอื่นเพื่อดำเนินการต่อ';
+
+  @override
+  String get walletDeleteProtected => 'กระเป๋าเงินนี้ได้รับการป้องกัน จึงลบไม่ได้';
+
+  @override
+  String get walletSpaceManageRestricted => 'เฉพาะผู้ที่เพิ่มกระเป๋าเงินนี้ เจ้าของสเปซ หรือผู้ดูแลสเปซเท่านั้นที่เก็บเข้าคลังหรือลบได้';
+
+  @override
+  String get walletDeletePendingChanges => 'การเปลี่ยนแปลงของกระเป๋าเงินนี้บนอุปกรณ์ยังซิงค์ไม่เสร็จ ลองอีกครั้งหลังซิงค์เสร็จนะ';
+
+  @override
+  String get recurringSpaceManageRestricted => 'เฉพาะผู้ที่เพิ่มรายการชำระเงินที่เกิดซ้ำนี้ เจ้าของสเปซ หรือผู้ดูแลสเปซเท่านั้นที่แก้ไขได้';
+
+  @override
+  String get pocketsCopyOfflineFailed => 'คัดลอกพ็อกเก็ตขณะออฟไลน์ไม่ได้ ลองอีกครั้งเมื่อกลับมาออนไลน์นะ';
+
+  @override
+  String get pocketsAiPlanOfflineFailed => 'นำแผนไปใช้ขณะออฟไลน์ไม่ได้ ลองอีกครั้งเมื่อกลับมาออนไลน์นะ';
+
+  @override
+  String get pocketsEarlierChangeSyncing => 'การเปลี่ยนแปลงพ็อกเก็ตก่อนหน้านี้ยังซิงค์อยู่ รอสักครู่แล้วลองอีกครั้งนะ';
+
+  @override
+  String pocketsEarlierChangeNeedsReview(Object reviewTitle) {
+    return 'เปิด \"$reviewTitle\" ในหน้าพ็อกเก็ตเพื่อตรวจสอบการเปลี่ยนแปลงก่อนหน้านี้ แล้วลองอีกครั้งนะ';
+  }
+
+  @override
+  String get pocketsMonthAlreadyPlanned => 'เดือนนี้มีแผนอยู่แล้ว คุณแก้ไขแผนได้ในหน้าพ็อกเก็ต';
+
+  @override
+  String pocketsAiPlanNeedsReview(Object reviewTitle) {
+    return 'แผนของคุณยังอยู่บนอุปกรณ์นี้ เปิด \"$reviewTitle\" ในหน้าพ็อกเก็ตเพื่อตรวจสอบก่อนบันทึก';
+  }
+
+  @override
+  String pocketsAiCopyNeedsReview(Object reviewTitle) {
+    return 'คัดลอกพ็อกเก็ตจากเดือนที่แล้วเรียบร้อยแล้ว เปิด \"$reviewTitle\" ในหน้าพ็อกเก็ตเพื่อตรวจสอบก่อนนำแผนไปใช้นะ';
+  }
+
+  @override
+  String get pocketsAiPlanApplyFailed => 'ยังนำแผนไปใช้ไม่ได้ ลองอีกครั้งนะ';
+
+  @override
+  String get pocketsAiCopiedApplyAgain => 'คัดลอกพ็อกเก็ตของเดือนที่แล้วเรียบร้อยแล้ว แตะ \"นำไปใช้\" อีกครั้ง';
+
+  @override
+  String get pocketsAiStillSaving => 'กำลังบันทึกพ็อกเก็ตของคุณอยู่ รอสักครู่แล้วลองอีกครั้งนะ';
+
+  @override
+  String get householdInviteExpired => 'คำเชิญนี้หมดอายุแล้ว ขอให้สมาชิกในสเปซส่งคำเชิญใหม่ให้คุณได้เลย';
+
+  @override
+  String get householdInviteRevoked => 'คำเชิญนี้ถูกยกเลิกแล้ว ขอให้สมาชิกในสเปซส่งคำเชิญใหม่ให้คุณได้เลย';
+
+  @override
+  String get householdInviteAlreadyUsed => 'คำเชิญนี้ถูกใช้แล้ว ขอให้สมาชิกในสเปซส่งคำเชิญใหม่ให้คุณได้เลย';
+
+  @override
+  String get householdInviteNoLongerValid => 'คำเชิญนี้ใช้ไม่ได้แล้ว ขอให้สมาชิกในสเปซส่งคำเชิญใหม่ให้คุณได้เลย';
+
+  @override
+  String get householdInviteNotFound => 'ลิงก์คำเชิญนี้ไม่ถูกต้อง ตรวจสอบลิงก์หรือขอคำเชิญใหม่ได้เลย';
+
+  @override
+  String get householdInvitePrivateSpace => 'สเปซนี้เป็นส่วนตัว จึงเข้าร่วมผ่านลิงก์คำเชิญไม่ได้';
+
+  @override
+  String get householdInviteFailed => 'ยังรับคำเชิญไม่สำเร็จ ลองเปิดลิงก์อีกครั้งในภายหลังนะ';
+
+  @override
+  String memberReminderCooldownUntil(Object name, Object time) {
+    return 'คุณส่งข้อความเตือนถึง $name แล้ว ส่งอีกครั้งได้หลัง $time';
+  }
+
+  @override
+  String get spaceLeave => 'ออกจากสเปซ';
+
+  @override
+  String spaceLeaveConfirmTitle(Object name) {
+    return 'ออกจาก \"$name\" ใช่ไหม?';
+  }
+
+  @override
+  String get spaceLeaveConfirmBody => 'หลังออกจากสเปซ คุณจะไม่เห็นสเปซนี้และรายการที่แชร์กันแล้ว ยอดค้างชำระระหว่างคุณกับสมาชิกจะยังอยู่ และคุณยังเคลียร์บิลได้';
+
+  @override
+  String get spaceLeaveUnsyncedWarning => 'หลังออกจากสเปซ การเปลี่ยนแปลงบนอุปกรณ์นี้ที่ยังไม่ได้ซิงค์อาจไม่ถูกนำไปใช้ หากเป็นเช่นนั้น รายการใหม่จะยังถูกเก็บไว้ ให้คุณเลือกบันทึกไว้ใน \"ส่วนตัว\" หรือทิ้งได้';
+
+  @override
+  String spaceLeft(Object name) {
+    return 'คุณออกจาก \"$name\" แล้ว';
+  }
+
+  @override
+  String get spaceLeaveFailed => 'ยังออกจากสเปซนี้ไม่ได้ ลองอีกครั้งนะ';
+
+  @override
+  String removeMemberConfirm(Object name) {
+    return 'นำ $name ออกจากสเปซนี้ใช่ไหม?';
+  }
+
+  @override
+  String get walletTransferClientUpdateRequired => 'การแก้ไขของคุณไม่ได้ระบุยอดรับหรือค่าธรรมเนียมของการโอนนี้ จึงไม่ได้บันทึกการเปลี่ยนแปลง เปิดรายการโอนแล้วแก้ไขอีกครั้งนะ';
+
+  @override
+  String get walletTransferFeeConflict => 'มีการแก้ไขค่าธรรมเนียมของรายการโอนนี้แยกต่างหาก จึงไม่ได้บันทึกการเปลี่ยนแปลงของคุณ เปิดรายการโอนแล้วลองอีกครั้งนะ';
+
+  @override
+  String get walletTransferFeeSettled => 'ค่าธรรมเนียมของการโอนนี้รวมอยู่ในยอดเคลียร์บิลที่บันทึกไว้แล้ว จึงแก้ไขหรือลบรายการโอนไม่ได้ หากต้องการยกเลิกการเคลียร์บิล ให้ติดต่อทีมช่วยเหลือ';
+
+  @override
+  String get walletTransferDeleted => 'รายการโอนนี้ถูกลบแล้ว จึงไม่ได้บันทึกการเปลี่ยนแปลงของคุณ';
+
+  @override
+  String get walletTransferFeeSplit => 'ค่าธรรมเนียมของการโอนนี้ถูกแบ่งกันจ่ายในสเปซของรายการโอน แก้ไขการแบ่งค่าธรรมเนียมก่อนนะ';
+
+  @override
+  String get recurringPaymentAlreadyRemoved => 'นำรายการชำระเงินนี้ออกไปแล้ว ตอนนี้คุณจะเห็นรายละเอียดล่าสุด';
+
+  @override
+  String get spaceSaveAlreadySavedMessage => 'รายการนี้บันทึกไว้ในสเปซแล้วก่อนที่คุณจะออก จึงไม่แสดงที่นี่อีก';
+
+  @override
+  String get importUnreadableExcelMessage => 'เปิดไฟล์ Excel นี้ที่นี่ไม่ได้ บันทึกเป็น .xlsx หรือ CSV แล้วลองอีกครั้ง หรือเลือก \"นำเข้าในเบื้องหลัง\"';
+
+  @override
+  String get importAddedToExistingSeries => 'เพิ่มในรายการชำระเงินที่เกิดซ้ำที่มีอยู่แล้ว';
+
+  @override
+  String get importAlreadyRecorded => 'บันทึกไว้แล้ว';
+
+  @override
+  String get importStillQueued => 'ข้อมูลสำหรับนำเข้าถูกบันทึกไว้บนอุปกรณ์นี้แล้ว ระบบจะนำเข้าให้เสร็จโดยอัตโนมัติ';
+
+  @override
+  String get importRowsNotSavedMessage => 'บันทึกรายการที่นำเข้าบางรายการไม่ได้ คุณลองอีกครั้งหรือทิ้งรายการที่ยังไม่ได้บันทึกได้';
 }
