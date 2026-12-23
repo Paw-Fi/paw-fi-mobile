@@ -46,6 +46,10 @@ const transferChangeErrorFeature = 'transfer_change';
 /// A queued settlement was refused by the server and undone.
 const householdSettlementRefusedFeature = 'household_settlement_refused';
 
+/// A queued settlement whose reply was lost is recorded. A notice, not a
+/// failure: without it the remaining balance reads as if nothing was paid.
+const householdSettlementCompletedFeature = 'household_settlement_completed';
+
 /// A queued edit reached the server after the transaction had changed
 /// elsewhere; the newer values were kept and are now shown. A notice, not a
 /// failure: nothing that was confirmed is lost.
@@ -113,6 +117,11 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
       }
       if (next.feature == pocketCarryNotSavedFeature) {
         AppToast.warning(context, l10n.pocketCarrySaveFailed);
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
+      if (next.feature == householdSettlementCompletedFeature) {
+        AppToast.success(context, l10n.settlementCompleted);
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }

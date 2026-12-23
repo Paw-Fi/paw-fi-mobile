@@ -299,13 +299,19 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
       }
       if (!isDurableHouseholdSettlementMutation(mutation)) return;
       _releaseSettlementOverlay(ref, mutation);
-      if (settlementResults.remove(mutation.clientMutationId) ==
-          SettlementWriteStatusV2.snapshotConflict) {
+      final feature = switch (settlementResults.remove(
+        mutation.clientMutationId,
+      )) {
+        SettlementWriteStatusV2.applied => householdSettlementCompletedFeature,
+        SettlementWriteStatusV2.snapshotConflict => 'households',
+        _ => null,
+      };
+      if (feature != null) {
         ref
             .read(appMutationErrorProvider.notifier)
             .state = AppMutationErrorEvent(
           id: mutation.clientMutationId,
-          feature: 'households',
+          feature: feature,
         );
       }
     },

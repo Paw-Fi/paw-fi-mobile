@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import '../../../../../core/theme/widget_text_styles.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -146,6 +148,10 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
   _ConfirmedSettlementContext? _confirmedSettlementContext;
   _PendingSettlementAttempt? _pendingSettlementAttempt;
   SettlementPaymentRecord? _pendingOptimisticPayment;
+
+  /// The outbox still holds a payment to this member, which the server may
+  /// have recorded already: its rest is not offered until it resolves.
+  bool _settlementWaiting = false;
 
   String _shortTraceId(String? value) {
     final normalized = value?.trim() ?? '';
@@ -298,8 +304,16 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
     );
 
     late final List<SettlementPairwiseBalance> balances;
+    late final bool settlementWaiting;
     try {
       balances = await balancesFuture;
+      if (!mounted) return;
+      final database = await ref.read(localDatabaseProvider.future);
+      settlementWaiting = await database.hasPendingHouseholdSettlementMutations(
+        householdId: widget.householdId,
+        memberUserId: memberId,
+        currency: currencyCode,
+      );
     } catch (error) {
       _traceSettlementConfirmation(
         'baseline-balance-error',
@@ -363,8 +377,19 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       _maxSettleCents = maxSettleCents;
       _settlementCurrencyCode = currencyCode;
       _snapshotToken = null;
+      _settlementWaiting = settlementWaiting;
       _balanceStatus = _SettlementBalanceStatus.data;
     });
+    if (settlementWaiting) {
+      // Once it resolves, the outbox tells the result and its refresh signal
+      // recomputes this balance.
+      unawaited(
+        ref
+            .read(mobileOutboxDrainerProvider)
+            .drain()
+            .catchError((Object _) => 0),
+      );
+    }
   }
 
   void _openCalculationBreakdownPage(
@@ -553,6 +578,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
     final canSettle = hasResolvedBalance &&
         hasSelectedMember &&
         !nothingToSettle &&
+        !_settlementWaiting &&
         _maxSettleCents > 0;
     final hasPendingSettlementAttempt = _pendingSettlementAttempt != null;
     final interactionLocked = _isProcessing || hasPendingSettlementAttempt;
@@ -792,6 +818,20 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
                               );
                             }
                           : null,
+                    ),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 200),
+                      child: hasResolvedBalance && _settlementWaiting
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 16),
+                              child: Text(
+                                context.l10n.pendingSettlement,
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: colorScheme.mutedForeground,
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
                     ),
                   ],
                 ),
@@ -1429,7 +1469,11 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       ),
       result: result,
     );
-    await coordinator.database.markMutationSynced(attempt.clientMutationId);
+    // A dismissed sheet can't tell the result or refresh a reopened one: the
+    // outbox then resolves the payment with the same key and does both.
+    if (mounted) {
+      await coordinator.database.markMutationSynced(attempt.clientMutationId);
+    }
     return result;
   }
 
