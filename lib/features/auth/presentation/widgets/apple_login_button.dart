@@ -130,7 +130,7 @@ class AppleLoginButton extends HookConsumerWidget {
         }
       } catch (e) {
         if (!context.mounted) return;
-        error.value = formatAuthErrorMessage(e);
+        error.value = socialSignInErrorText(e, context.l10n);
       } finally {
         if (context.mounted) {
           isLoading.value = false;

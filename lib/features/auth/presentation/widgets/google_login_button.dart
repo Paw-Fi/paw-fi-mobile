@@ -78,7 +78,8 @@ class GoogleLoginButton extends HookConsumerWidget {
         // The actual sign-in completion is handled via onAuthStateChange.
         isLoading.value = false;
       } catch (e) {
-        error.value = formatAuthErrorMessage(e);
+        if (!context.mounted) return;
+        error.value = socialSignInErrorText(e, context.l10n);
         isLoading.value = false;
       }
     }

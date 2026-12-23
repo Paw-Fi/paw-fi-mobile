@@ -84,6 +84,11 @@ extension TransferDateRefusalL10n on AppLocalizations {
       "date.";
 }
 
+/// English fallback until the sign-in failure is exported.
+extension SignInFailureL10n on AppLocalizations {
+  String get signInFailedTryAgain => 'Could not sign in. Please try again.';
+}
+
 /// English fallback until the consent translation catalog is exported.
 extension AiProcessingConsentL10nX on AppLocalizations {
   String get aiConsentPrivacySettings => 'Privacy Settings';

@@ -2,17 +2,21 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:moneko/core/core.dart';
+import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/monitoring/auth_logout_debug_telemetry.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/auth/presentation/states/auth_session_renewed_provider.dart';
 import 'package:flutter/services.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:moneko/core/services/preferred_language_sync_service.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/core/services/siri_shortcut_auth_service.dart';
 import 'package:moneko/core/services/notification_capture_service.dart';
 import 'package:moneko/core/services/wallet_capture_debug_service.dart';
@@ -649,4 +653,21 @@ String formatAuthErrorMessage(Object error) {
       .replaceAll('Exception: ', '')
       .replaceAll('AuthException: ', '')
       .replaceAll('AuthApiException: ', '');
+}
+
+/// What the Google or Apple button shows after a failed sign-in, or null when
+/// the user closed the sign-in window themselves.
+String? socialSignInErrorText(Object error, AppLocalizations l10n) {
+  final canceled = switch (error) {
+    GoogleSignInException(:final code) =>
+      code == GoogleSignInExceptionCode.canceled,
+    SignInWithAppleAuthorizationException(:final code) =>
+      code == AuthorizationErrorCode.canceled,
+    _ => false,
+  };
+  appLog('Social sign-in ${canceled ? 'canceled' : 'failed'}: $error',
+      name: 'Auth');
+  if (canceled) return null;
+  // Only the server's own answer is written for people.
+  return error is AuthApiException ? error.message : l10n.signInFailedTryAgain;
 }
