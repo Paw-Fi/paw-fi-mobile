@@ -105,6 +105,11 @@ void main() {
       "This transfer's fee was changed separately, so your transfer change "
           "wasn't saved. Open the transfer and try again.",
     ),
+    (
+      'TRANSFER_DATE_IN_FUTURE',
+      "A transfer can't be dated in the future. Choose today or an earlier "
+          'date.',
+    ),
   ]) {
     testWidgets('a refused transfer change explains $code', (tester) async {
       final container = await pump(tester);

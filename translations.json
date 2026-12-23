@@ -2837,5 +2837,22 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "walletTransferDateInFuture": {
+    "en": "A transfer can't be dated in the future. Choose today or an earlier date.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
   }
 }

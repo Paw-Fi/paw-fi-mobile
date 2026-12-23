@@ -77,6 +77,13 @@ extension DestructiveWarningL10n on AppLocalizations {
       "cannot be undone. Type DELETE to confirm.";
 }
 
+/// English fallback until the future transfer refusal is exported.
+extension TransferDateRefusalL10n on AppLocalizations {
+  String get walletTransferDateInFuture =>
+      "A transfer can't be dated in the future. Choose today or an earlier "
+      "date.";
+}
+
 /// English fallback until the consent translation catalog is exported.
 extension AiProcessingConsentL10nX on AppLocalizations {
   String get aiConsentPrivacySettings => 'Privacy Settings';
