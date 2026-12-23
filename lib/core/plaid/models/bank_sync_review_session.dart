@@ -146,8 +146,9 @@ class BankSyncReviewAccount {
     final current = providerCurrentBalanceCents;
     if (current == null) return null;
     final normalizedType = type?.trim().toLowerCase();
+    // Plaid reports what is owed as positive and an overpaid card as negative.
     return normalizedType == 'credit' || normalizedType == 'loan'
-        ? -current.abs()
+        ? -current
         : current;
   }
 

@@ -145,6 +145,31 @@ void main() {
       expect(session.accounts.first.providerDisplayBalanceCents, -42000);
     });
 
+    test('shows an overpaid card or loan as money in the user\'s favour', () {
+      for (final type in ['credit', 'loan']) {
+        final session = BankSyncReviewSession.fromResponse(
+          data: {
+            'connectionId': 'connection-5',
+            'accounts': [
+              {
+                'id': 'bank-account-5',
+                'name': 'Overpaid',
+                'currency': 'eur',
+                'type': type,
+                'providerBalanceCurrentCents': -5000,
+              },
+            ],
+          },
+          flowReason: null,
+          provider: 'plaid',
+          targetHouseholdId: null,
+          defaultAccountName: 'Bank account',
+        );
+
+        expect(session.accounts.first.providerDisplayBalanceCents, 5000);
+      }
+    });
+
     test('does not fabricate a provider balance when Plaid omits it', () {
       final session = BankSyncReviewSession.fromResponse(
         data: {
