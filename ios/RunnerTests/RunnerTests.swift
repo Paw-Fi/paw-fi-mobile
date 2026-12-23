@@ -395,6 +395,16 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testAFailingWalletCaptureGoesBehindTheOnesWaitingForIt() {
+    let queue: [[String: Any]] = [
+      ["idempotencyKey": "fails", "lastAttemptAt": "2026-12-23T10:00:15.250Z", "attemptCount": 9],
+      ["idempotencyKey": "tried-earlier", "lastAttemptAt": "2026-12-23T10:00:00.000Z", "attemptCount": 12],
+      ["idempotencyKey": "new", "attemptCount": 0],
+    ]
+    let order = pendingWalletCapturesInRetryOrder(queue).compactMap { $0["idempotencyKey"] as? String }
+    XCTAssertEqual(order, ["new", "tried-earlier", "fails"])
+  }
+
   func testWalletCaptureInProgressIsRetryableAndMalformedSuccessIsUnconfirmed() {
     XCTAssertTrue(WalletCaptureRetryPolicy.isRetryable(statusCode: 409,
       responseBody: Data(#"{"code":"REQUEST_IN_PROGRESS"}"#.utf8)))

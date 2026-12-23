@@ -1422,6 +1422,14 @@ private func submitWalletCaptureRequestBodyOnce(
   return (false, (json["ignored"] as? Bool) == true)
 }
 
+/// Never tried first, then the one tried longest ago. A capture that keeps
+/// failing for now goes behind the others instead of holding them back.
+func pendingWalletCapturesInRetryOrder(_ records: [[String: Any]]) -> [[String: Any]] {
+  records.sorted {
+    ($0["lastAttemptAt"] as? String ?? "") < ($1["lastAttemptAt"] as? String ?? "")
+  }
+}
+
 @available(iOS 16.0, watchOS 9.0, *)
 private func syncPendingWalletCaptures() async -> [String: Any] {
   let records = loadPendingWalletCaptureRecords()
@@ -1473,8 +1481,9 @@ private func syncPendingWalletCaptures() async -> [String: Any] {
   var failedSiriCaptures: [[String: String]] = []
   var completedIdempotencyKeys = Set<String>()
   var updatedRecordsByIdempotencyKey: [String: [String: Any]] = [:]
+  var temporaryServerFailures = 0
 
-  for record in records {
+  for record in pendingWalletCapturesInRetryOrder(records) {
     guard let idempotencyKey = record["idempotencyKey"] as? String,
           let body = record["body"] as? [String: Any] else {
       SiriShortcutDiagnostics.record(
@@ -1513,7 +1522,10 @@ private func syncPendingWalletCaptures() async -> [String: Any] {
         record,
         error: "HTTP \(statusCode)"
       )
-      break
+      // The server answered, so the next capture can still be saved. After a
+      // few such answers it is the server that is down.
+      temporaryServerFailures += 1
+      if temporaryServerFailures == 3 { break }
     } catch SiriShortcutIntentError.savedNotAccessible {
       // Stored by an earlier attempt: never held, sent again or reported lost.
       completedIdempotencyKeys.insert(idempotencyKey)
