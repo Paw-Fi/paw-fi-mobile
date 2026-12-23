@@ -234,7 +234,9 @@ class _ImportWizardPageState extends ConsumerState<ImportWizardPage> {
       try {
         await AdaptiveAlertDialog.show(
           context: context,
-          title: context.l10n.importCompleted,
+          title: next.hasImportFailed
+              ? context.l10n.importAllFailed(failed)
+              : context.l10n.importCompleted,
           message: [
             '${context.l10n.imported}: $succeeded',
             '${context.l10n.failed}: $failed',

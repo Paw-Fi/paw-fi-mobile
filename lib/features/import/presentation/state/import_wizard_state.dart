@@ -219,6 +219,13 @@ class ImportWizardState {
       (ambiguousDate != null && answers.dateOrder == null) ||
       (unknownType != null && answers.type == null);
 
+  /// Nothing of the last import was saved or is still to be sent.
+  bool get hasImportFailed =>
+      failedCount > 0 &&
+      importedCount == 0 &&
+      alreadyRecordedCount == 0 &&
+      queuedCount == 0;
+
   bool get hasMultipleSheets => availableSheets.length > 1;
 
   int get totalRows => parsedRows.length;

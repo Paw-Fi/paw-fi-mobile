@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:excel/excel.dart';
 import 'package:xml/xml.dart';
 
+import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/utils/currency_codes.dart';
 
@@ -188,20 +190,28 @@ ImportTable importExcelRowsToTable(List<List<Object>> cells) {
     for (final row in cells) [for (final cell in row) _cellText(cell)],
   ];
 
-  // Detect the header row — skip leading metadata/title rows that don't look
-  // like column headers (e.g. "Account: Checking", "Downloaded: 2024-01-01").
-  final headerIndex = _detectHeaderRowIndex(rawRows);
-
-  final headerRow = rawRows[headerIndex];
+  final headerLine = importHeaderLine(rawRows);
+  final firstDataLine =
+      headerLine == null ? importFirstDataLine(rawRows) : headerLine + 1;
   final dataRowIndices = [
-    for (var i = headerIndex + 1; i < rawRows.length; i++)
+    for (var i = firstDataLine; i < rawRows.length; i++)
       if (rawRows[i].any((v) => v.isNotEmpty)) i,
   ];
 
   // Trim trailing empty columns using the header as the column count guide.
-  final columnCount = _effectiveColumnCount(headerRow);
-  final headers =
-      headerRow.take(columnCount).map((h) => h.trim()).toList(growable: false);
+  final List<String> headers;
+  if (headerLine != null) {
+    final headerRow = rawRows[headerLine];
+    headers = headerRow
+        .take(_effectiveColumnCount(headerRow))
+        .map((h) => h.trim())
+        .toList(growable: false);
+  } else {
+    final counts = rawRows.skip(firstDataLine).map(_effectiveColumnCount);
+    headers = List.generate(
+        counts.fold(0, math.max), (index) => 'Column ${index + 1}');
+  }
+  final columnCount = headers.length;
 
   final trimmedRows = <List<String>>[];
   final numericCells = <List<num?>>[];
@@ -320,49 +330,6 @@ List<String>? _formatTexts(String format) {
 }
 
 const _generalFormat = 'general';
-
-/// Detect which row is actually the column-header row.
-/// Skips leading rows that look like metadata (≤2 non-empty cells, or
-/// contain known metadata keywords like "account", "downloaded", "period").
-int _detectHeaderRowIndex(List<List<String>> rows) {
-  const metadataKeywords = {
-    'account',
-    'downloaded',
-    'period',
-    'from',
-    'to',
-    'bank',
-    'statement',
-    'balance',
-    'opening',
-    'closing',
-    'customer',
-    'iban',
-    'bic',
-    'sort code',
-    'account number',
-  };
-
-  for (var i = 0; i < rows.length && i < 10; i++) {
-    final row = rows[i];
-    final nonEmpty = row.where((v) => v.isNotEmpty).toList();
-    if (nonEmpty.isEmpty) continue;
-
-    // If the row has only 1–2 cells, it's likely a title/metadata row.
-    if (nonEmpty.length <= 2) continue;
-
-    // If every non-empty cell contains a metadata keyword → skip.
-    final allMetadata = nonEmpty.every((cell) {
-      final lower = cell.toLowerCase();
-      return metadataKeywords.any((kw) => lower.contains(kw));
-    });
-    if (allMetadata) continue;
-
-    return i;
-  }
-  // Default: first row.
-  return 0;
-}
 
 /// Returns the number of columns we should keep — trailing empty header cells
 /// are ignored.

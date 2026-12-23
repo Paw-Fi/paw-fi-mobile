@@ -284,24 +284,17 @@ ImportTable parseImportTable(String content, {bool hasHeader = true}) {
         headers: const [], rows: const [], detectedDelimiter: delimiter);
   }
 
-  // Skip leading rows that look like metadata (e.g., bank statement headers
-  // that have only 1 non-empty cell when the rest of the file has many columns).
-  final int expectedColumns = _detectHeaderRowIndex(rows);
-  final usableRows =
-      expectedColumns > 0 ? rows.skip(expectedColumns).toList() : rows;
-
-  List<String> headers;
-  List<List<String>> dataRows;
-  final headerLikely = hasHeader &&
-      usableRows.isNotEmpty &&
-      _looksLikeHeaderRow(usableRows.first);
-  if (headerLikely) {
-    headers = usableRows.first;
-    dataRows = usableRows.skip(1).toList();
+  final headerLine = hasHeader ? importHeaderLine(rows) : null;
+  final List<String> headers;
+  final List<List<String>> dataRows;
+  if (headerLine != null) {
+    headers = rows[headerLine];
+    dataRows = rows.sublist(headerLine + 1);
   } else {
-    final colCount = usableRows.isNotEmpty ? usableRows.first.length : 0;
-    headers = List.generate(colCount, (i) => 'Column ${i + 1}');
-    dataRows = usableRows;
+    dataRows = rows.sublist(importFirstDataLine(rows));
+    final columnCount =
+        dataRows.fold(0, (count, row) => math.max(count, row.length));
+    headers = List.generate(columnCount, (i) => 'Column ${i + 1}');
   }
 
   final formatHint = _detectFormatHint(headers);
@@ -368,23 +361,36 @@ String _normalizeImportCsvContent(String content) {
   return buffer.toString().trim();
 }
 
-/// Returns the index of the first "real" header row. Some bank exports prepend
-/// 1–3 metadata rows before the actual column headers. We detect the row with
-/// the most non-empty cells as the likely header.
-int _detectHeaderRowIndex(List<List<String>> rows) {
-  if (rows.length < 2) return 0;
+/// How many lines at the top of a file can be title lines ("Account: 123").
+const _maxTitleLines = 10;
 
-  int bestIndex = 0;
-  int bestCount = 0;
-  for (var i = 0; i < rows.length.clamp(0, 6); i++) {
-    final count = rows[i].where((c) => c.trim().isNotEmpty).length;
-    if (count > bestCount) {
-      bestCount = count;
-      bestIndex = i;
+/// The line that names the columns: of the first lines that look like names,
+/// the one with the most cells, since title lines above it have fewer. Null
+/// when none names most of the columns. Mirrors Desktop (import-api.ts
+/// findImportTableHeader).
+int? importHeaderLine(List<List<String>> rows) {
+  final counts = [
+    for (final row in rows.take(_maxTitleLines))
+      row.where((cell) => cell.trim().isNotEmpty).length,
+  ];
+  int? header;
+  var most = counts.fold(0, math.max) ~/ 2;
+  for (final (index, count) in counts.indexed) {
+    if (count > most && _looksLikeHeaderRow(rows[index])) {
+      most = count;
+      header = index;
     }
   }
-  return bestIndex;
+  return header;
 }
+
+/// Where the rows of a file without column names start: at the first line with
+/// a date. No transaction is taken for a title line.
+int importFirstDataLine(List<List<String>> rows) => math.max(
+      0,
+      rows.take(_maxTitleLines).toList().indexWhere(
+          (row) => row.any((cell) => parseDateValue(cell) != null)),
+    );
 
 const Set<String> _knownImportHeaderTokens = {
   'item',
@@ -453,6 +459,12 @@ bool _looksLikeHeaderRow(List<String> row) {
   final nonEmpty =
       row.map((cell) => cell.trim()).where((cell) => cell.isNotEmpty).toList();
   if (nonEmpty.isEmpty) return false;
+  // A line with a date or an amount is a transaction, whatever words it has
+  // ("Income").
+  if (nonEmpty.any((cell) =>
+      parseDateValue(cell) != null || parseAmountCents(cell) != null)) {
+    return false;
+  }
 
   final normalized = nonEmpty.map(normalizeImportHeaderToken).toList();
   final matchedHeaderCells = normalized.where((cell) {
@@ -469,7 +481,7 @@ bool _looksLikeHeaderRow(List<String> row) {
   }
 
   final shortTextCells = nonEmpty.where((cell) {
-    return RegExp(r'[A-Za-z]').hasMatch(cell) &&
+    return RegExp(r'\p{L}', unicode: true).hasMatch(cell) &&
         !RegExp(r'\d').hasMatch(cell) &&
         cell.split(RegExp(r'\s+')).length <= 3;
   }).length;
@@ -493,8 +505,6 @@ bool _looksLikeDataCellForHeaderDetection(String value) {
   final trimmed = value.trim();
   if (trimmed.isEmpty) return false;
 
-  if (parseDateValue(trimmed) != null) return true;
-  if (parseAmountCents(trimmed) != null) return true;
   if (_normalizeCurrencyCode(trimmed) != null) return true;
   return resolveImportTypeValue(trimmed) != null;
 }
@@ -1075,7 +1085,7 @@ DateTime? parseDateValue(
   final trimmed = _dateText(value);
 
   // Try DateTime.parse first (handles full ISO 8601 including timezone).
-  final iso = DateTime.tryParse(trimmed);
+  final iso = DateTime.tryParse(_withGregorianYear(trimmed));
   if (iso != null) return DateTime(iso.year, iso.month, iso.day);
 
   // Unix timestamp (seconds since epoch).
@@ -1209,6 +1219,17 @@ DateTime? _validDate(int year, int month, int day) {
 int _normalizeCalendarYear(int year) {
   if (year >= 2400 && year <= 2800) return year - 543;
   return year;
+}
+
+/// An ISO date with a Buddhist year ("2569-01-05") in ours, before its day is
+/// checked: the two calendars have their leap years at other numbers.
+String _withGregorianYear(String text) {
+  if (text.length < 5 || text[4] != '-') return text;
+  final year = int.tryParse(text.substring(0, 4));
+  return year == null
+      ? text
+      : '${_normalizeCalendarYear(year).toString().padLeft(4, '0')}'
+          '${text.substring(4)}';
 }
 
 DateTime? _parseLocalizedMonthDate(String value) {
