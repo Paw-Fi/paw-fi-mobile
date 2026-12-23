@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/features/income/domain/models/income_entry.dart'
+    as income_entry;
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -112,6 +114,47 @@ void main() {
       );
       expect(projected.map((entry) => entry.date), [anchor]);
     });
+  });
+
+  test('a stored semi-monthly series is daily x 15 from its start date', () {
+    for (final (interval, step) in [(null, 15), (1, 15), (2, 30)]) {
+      final json = {
+        'frequency': 'semi_monthly',
+        'interval': interval,
+        'anchor_date': '2026-01-31',
+        'end_date': '2026-12-31',
+        'excluded_dates': ['2026-01-31'],
+      };
+      final rule = RecurrenceRule.fromJson({
+        ...json,
+        'effective_terms': [
+          {
+            'through_date': '2026-01-31',
+            'amount_cents': 900,
+            'currency': 'EUR',
+            'category': 'rent',
+            'account_id': null,
+            'recurrence_rule': json,
+          },
+        ],
+      });
+      expect((rule.frequency, rule.interval), ('daily', step));
+      final terms = rule.effectiveTerms.single.rule;
+      expect((terms.frequency, terms.interval), ('daily', step));
+      final income = income_entry.RecurrenceRule.fromJson(json);
+      expect((income.frequency, income.interval), ('daily', step));
+
+      final projected = projectRecurringTransactionsAsExpenseEntries(
+        recurringTransactions: [_series(rule: RecurrenceRule.fromJson(json))],
+        rangeStart: DateTime(2026, 1, 1),
+        rangeEnd: DateTime(2027, 3, 1),
+        includeUnconfirmedOccurrences: true,
+      );
+      // Start date + n x 15 days, across both clock changes.
+      expect(projected.map((entry) => entry.date), [
+        for (var n = 1; n * step <= 334; n++) DateTime(2026, 1, 31 + n * step),
+      ]);
+    }
   });
 
   group('optimistic conversion keeps due slots on their previous terms', () {

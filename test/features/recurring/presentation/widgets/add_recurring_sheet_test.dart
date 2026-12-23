@@ -1547,6 +1547,39 @@ void main() {
     expect(saveNotifier().lastUpdateArgs?['accountId'], isNull);
   });
 
+  testWidgets('a series every 15 days without a time is not given one', (
+    tester,
+  ) async {
+    final saveNotifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(
+        id: 'exp_15_days',
+        accountId: 'wallet_usd',
+        recurrenceRule: RecurrenceRule.fromJson({
+          'frequency': 'semi_monthly',
+          'anchor_date': '2026-01-01',
+        }),
+      ),
+    );
+    expect(find.text('Every 15 days'), findsOneWidget);
+    expect(find.text('Time'), findsNothing);
+    // Opening the schedule and leaving it as it is changes nothing.
+    await tester.tap(find.text('Frequency'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Time'), findsNothing);
+    await _tapUpdateRecurringButton(tester);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+
+    final saved = saveNotifier().lastUpdateArgs!;
+    expect(
+      (saved['frequency'], saved['interval'], saved['dueTime']),
+      ('daily', 15, null),
+    );
+  });
+
   // The wallet list only holds active wallets.
   for (final hasActiveWallets in [true, false]) {
     testWidgets('editing a series in an archived wallet keeps that wallet '

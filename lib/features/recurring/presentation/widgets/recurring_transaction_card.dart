@@ -42,8 +42,6 @@ String localizedFrequency(
           : l10n.weekly;
     case 'biweekly':
       return l10n.every2Weeks;
-    case 'semi_monthly':
-      return l10n.custom;
     case 'monthly':
       return interval != null && interval > 1
           ? l10n.everyXMonths(interval)

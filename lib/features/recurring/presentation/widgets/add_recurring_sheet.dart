@@ -2388,12 +2388,16 @@ class AddRecurringSheet extends HookConsumerWidget {
                                               );
                                           if (result == null) return;
 
-                                          selectedFrequency.value =
-                                              result.frequency;
+                                          // A daily series saved without a
+                                          // time keeps none.
                                           if (result.frequency == 'daily' &&
+                                              selectedFrequency.value !=
+                                                  'daily' &&
                                               selectedDueTime.value == null) {
                                             selectedDueTime.value = '09:00:00';
                                           }
+                                          selectedFrequency.value =
+                                              result.frequency;
                                           final interval = result.interval;
                                           customInterval.value =
                                               (interval != null && interval > 1)
@@ -2405,7 +2409,12 @@ class AddRecurringSheet extends HookConsumerWidget {
                                 AnimatedSize(
                                   duration: const Duration(milliseconds: 200),
                                   curve: Curves.easeInOut,
-                                  child: selectedFrequency.value == 'daily'
+                                  // A series every 15 days saved without a
+                                  // time is not due at 09:00.
+                                  child:
+                                      selectedFrequency.value == 'daily' &&
+                                          (selectedDueTime.value != null ||
+                                              (customInterval.value ?? 1) < 15)
                                       ? Column(
                                           children: [
                                             _buildDetailCard(

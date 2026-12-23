@@ -353,13 +353,19 @@ class RecurrenceRule {
       return null;
     }
 
+    // "Every 15 days" used to be a frequency of its own; see the rule in
+    // recurring_transaction.dart.
+    final isSemiMonthly = json['frequency'] == 'semi_monthly';
+    final interval = parseInt(json['interval']);
     return RecurrenceRule(
-      frequency: (json['frequency'] as String?) ?? 'monthly',
+      frequency: isSemiMonthly
+          ? 'daily'
+          : (json['frequency'] as String?) ?? 'monthly',
       anchorDate: parseDate(json['anchor_date'] ?? json['anchorDate']) ??
           DateTime.now(),
       endDate: parseDate(json['end_date'] ?? json['endDate']),
       dueTime: json['due_time'] as String? ?? json['dueTime'] as String?,
-      interval: parseInt(json['interval']),
+      interval: isSemiMonthly ? 15 * (interval ?? 1) : interval,
     );
   }
 

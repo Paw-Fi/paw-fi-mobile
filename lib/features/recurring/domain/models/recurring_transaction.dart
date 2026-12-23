@@ -919,8 +919,12 @@ class RecurrenceRule {
               .toList()
             ..sort((a, b) => a.throughDate.compareTo(b.throughDate)))
         : <RecurringEffectiveTerms>[];
+    // "Every 15 days" is daily with an interval of 15. It used to be a
+    // frequency of its own, which a copy saved on this device can still have.
+    final isSemiMonthly = json['frequency'] == 'semi_monthly';
+    final interval = json['interval'] as int?;
     return RecurrenceRule(
-      frequency: json['frequency'] as String,
+      frequency: isSemiMonthly ? 'daily' : json['frequency'] as String,
       anchorDate: DateTime.parse(json['anchor_date'] as String),
       endDate: _parseRecurrenceCalendarDate(json['end_date']),
       occurrenceCount: json['occurrence_count'] as int?,
@@ -933,7 +937,7 @@ class RecurrenceRule {
           (rawTerms is List && rawTerms.isNotEmpty),
       effectiveTerms: List.unmodifiable(terms),
       dueTime: json['due_time'] as String?,
-      interval: json['interval'] as int?,
+      interval: isSemiMonthly ? 15 * (interval ?? 1) : interval,
       reminderEnabled: reminder?['enabled'] as bool?,
       reminderValue: reminder?['value'] as int?,
       reminderUnit: reminder?['unit'] as String?,
