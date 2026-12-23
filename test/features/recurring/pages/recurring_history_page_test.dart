@@ -9,7 +9,9 @@ import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/analytics_data.dart';
 import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
@@ -282,6 +284,129 @@ void main() {
     expect(find.text('Overdue by 7 days'), findsOneWidget);
     expect(find.text('Overdue by 35 days'), findsOneWidget);
   });
+
+  // After a restart only the local database knows of the payment.
+  testWidgets(
+    'a payment waiting to sync is shown as such until it is deleted',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final now = DateTime.now();
+      DateTime day(int offset) =>
+          DateTime(now.year, now.month, now.day + offset);
+      final transaction = RecurringTransaction(
+        id: 'recurring-1',
+        userId: 'user-1',
+        date: day(-14),
+        category: 'housing',
+        description: 'Rent',
+        amount: 100,
+        currency: 'USD',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(
+          frequency: 'weekly',
+          anchorDate: day(-14),
+        ),
+        type: 'expense',
+        attachments: const [],
+        createdAt: day(-14),
+        serverLatestActionableOccurrenceDate: day(0),
+      );
+      ExpenseEntry payment(int offset, {String series = 'recurring-1'}) =>
+          ExpenseEntry(
+            id: 'optimistic-recurring-occurrence-$series-$offset',
+            userId: 'user-1',
+            date: day(offset),
+            amountCents: 12345,
+            currency: 'USD',
+            category: 'housing',
+            createdAt: now,
+            type: 'expense',
+            parentRecurringId: series,
+            scheduledOccurrenceDate: day(offset),
+            recurringConfirmedAt: now,
+            recurringConfirmationSource: 'user',
+          );
+      for (final entry in [payment(0), payment(-7, series: 'recurring-2')]) {
+        await database.writeOptimisticTransaction(
+          entry: entry,
+          clientMutationId: 'confirm-${entry.id}',
+          operation: localRecurringOccurrenceConfirmationMutationOperation,
+          payload: {
+            'requestBody': {
+              'userId': 'user-1',
+              'recurringId': entry.parentRecurringId,
+              'scheduledOccurrenceDate': formatDateOnlyYmd(
+                entry.scheduledOccurrenceDate!,
+              ),
+            },
+          },
+        );
+      }
+      late WidgetRef widgetRef;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith(_TestAuth.new),
+            localDatabaseProvider.overrideWith((ref) async => database),
+            analyticsProvider.overrideWith(_TestAnalyticsNotifier.new),
+            recurringOccurrenceHistoryProvider.overrideWith(
+              () => _TestHistoryNotifier(
+                RecurringOccurrenceHistoryState(
+                  items: [
+                    for (final offset in [0, -7])
+                      _occurrence(
+                        id: 'slot$offset',
+                        date: day(offset),
+                        status: 'pending',
+                      ),
+                  ],
+                  hasMore: false,
+                  nextCursor: null,
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Consumer(
+              builder: (_, ref, _) {
+                widgetRef = ref;
+                return RecurringHistoryPage(transaction: transaction);
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Only the other cycle is open.
+      expect(find.text('Confirm'), findsOneWidget);
+      expect(find.text('Overdue by 7 days'), findsOneWidget);
+      expect(find.text('Paid · Not synced'), findsOneWidget);
+      expect(find.text(r'-$123.45'), findsWidgets);
+
+      await database.writeOptimisticTransactionDelete(
+        entries: [payment(0)],
+        clientMutationId: 'delete-payment',
+        actingUserId: 'user-1',
+        payload: {'userId': 'user-1', 'expenseIds': payment(0).id},
+      );
+      widgetRef.read(recurringReadRefreshSignalProvider.notifier).state++;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Confirm'), findsNWidgets(2));
+      expect(find.text('Paid · Not synced'), findsNothing);
+    },
+  );
 
   testWidgets('shows Ended instead of a stale next due date', (tester) async {
     tester.view.physicalSize = const Size(430, 1000);

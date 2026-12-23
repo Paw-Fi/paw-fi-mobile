@@ -13,7 +13,7 @@ final pendingRecurringSeriesLifecycleProvider = FutureProvider.autoDispose
       if (userId.isEmpty) return const {};
       final database = await ref.watch(localDatabaseProvider.future);
       final ids = <String>{};
-      for (final row in await database.getSchedulableOutboxMutations()) {
+      for (final row in await database.getActiveOutboxMutations()) {
         if (row.entityType != 'recurring_occurrence' ||
             row.operation != 'invoke_function') {
           continue;
@@ -47,14 +47,44 @@ final pendingReminderHistoryProvider = FutureProvider.autoDispose
       );
     });
 
-/// The queued skips and reminder changes of a series, by scheduled date.
+/// The queued payments, skips and reminder changes of a series, by scheduled
+/// date. A payment the user deleted again before it synced is left out.
 Future<Map<String, RecurringOccurrenceSummary>> readPendingOccurrenceIntents(
   MonekoDatabase database, {
   required String userId,
   required String recurringId,
 }) async {
   final intents = <String, RecurringOccurrenceSummary>{};
-  for (final row in await database.getSchedulableOutboxMutations()) {
+  for (final row in await database.getActiveOutboxMutations()) {
+    if (row.operation ==
+        localRecurringOccurrenceConfirmationMutationOperation) {
+      final payment = await database.getTransactionByIdOrClientRecordId(
+        row.entityId,
+      );
+      final date = payment?.scheduledOccurrenceDate;
+      if (payment == null ||
+          date == null ||
+          payment.userId != userId ||
+          payment.parentRecurringId != recurringId) {
+        continue;
+      }
+      intents[formatDateOnlyYmd(date)] = RecurringOccurrenceSummary(
+        id: 'optimistic-recurring-occurrence-${row.clientMutationId}',
+        recurringId: recurringId,
+        scheduledOccurrenceDate: date,
+        status: 'confirmed',
+        confirmationSource: 'user',
+        actualTransactionId: payment.id,
+        paidDate: payment.date,
+        amountCents: payment.amountCents,
+        currency: payment.currency,
+        confirmedAt: payment.recurringConfirmedAt,
+        confirmedByUserId: userId,
+        createdAt: payment.createdAt,
+        updatedAt: payment.updatedAt,
+      );
+      continue;
+    }
     if (row.entityId != recurringId) continue;
     final skip = row.operation == 'skip_recurring_occurrence';
     final lifecycle =

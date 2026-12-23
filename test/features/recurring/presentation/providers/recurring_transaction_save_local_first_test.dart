@@ -26,6 +26,7 @@ import 'package:moneko/features/households/presentation/providers/household_scop
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
+import 'package:moneko/features/recurring/presentation/providers/pending_reminder_history_provider.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1126,6 +1127,13 @@ void main() {
       ];
       expect(await ready(), ['create']);
 
+      // The stop shows as pending while it waits.
+      expect(
+        await container.read(
+          pendingRecurringSeriesLifecycleProvider('user_1').future,
+        ),
+        {series.id},
+      );
       final create = (await database.getOutboxMutations()).first;
       await database.replaceOptimisticTransaction(
         optimisticId: series.id,

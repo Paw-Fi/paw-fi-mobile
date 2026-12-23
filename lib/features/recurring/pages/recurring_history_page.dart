@@ -1088,7 +1088,25 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                                       ],
                                                     )
                                                   else if (isPendingSync)
-                                                    Text(context.l10n.pending)
+                                                    timelineItem?.isConfirmed ==
+                                                            true
+                                                        ? Text(
+                                                            '$confirmedDateText · '
+                                                            '${context.l10n.transactionNotSynced}',
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                              color: colorScheme
+                                                                  .mutedForeground,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w600,
+                                                            ),
+                                                          )
+                                                        : Text(
+                                                            context
+                                                                .l10n
+                                                                .pending,
+                                                          )
                                                   else if (isSkipped)
                                                     Text(
                                                       context.l10n.skipped,

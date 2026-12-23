@@ -7726,6 +7726,11 @@ class MonekoDatabase {
      ))
   ''';
 
+  /// Every write not settled yet, also one waiting behind another.
+  Future<List<LocalMutationOutboxData>> getActiveOutboxMutations() async => [
+    for (final (mutation, _) in _activeMutationsInServerOrder()) mutation,
+  ];
+
   Future<List<LocalMutationOutboxData>> getSchedulableOutboxMutations() async =>
       [
         for (final (mutation, ready) in _activeMutationsInServerOrder())
