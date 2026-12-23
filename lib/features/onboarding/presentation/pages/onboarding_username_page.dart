@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/onboarding_backdrop.dart';
 import 'package:moneko/features/profile/data/user_display_name_repository.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/username_form.dart';
@@ -47,11 +48,7 @@ class OnboardingUsernameGate extends HookConsumerWidget {
         onSaved: (_) => isCompleted.value = true,
       );
     } else {
-      content = ColoredBox(
-        key: const ValueKey('loading'),
-        color: Theme.of(context).colorScheme.appBackground,
-        child: const SizedBox.expand(),
-      );
+      content = const OnboardingBackdrop(key: ValueKey('loading'));
     }
 
     return AnimatedSwitcher(
@@ -89,9 +86,8 @@ class OnboardingUsernamePage extends HookConsumerWidget {
     return StatusBarOverlayRegion(
       child: AdaptiveScaffold(
         appBar: null,
-        body: SafeArea(
-          child: Material(
-            color: colorScheme.appBackground,
+        body: OnboardingBackdrop(
+          child: SafeArea(
             child: Column(
               children: [
                 Expanded(

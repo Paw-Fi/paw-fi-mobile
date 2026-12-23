@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/onboarding_backdrop.dart';
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
 /// One first-run screen: a graphic, one heading, its content and the actions.
@@ -58,9 +59,8 @@ class OnboardingPageFrame extends StatelessWidget {
     return StatusBarOverlayRegion(
       child: AdaptiveScaffold(
         appBar: null,
-        body: SafeArea(
-          child: Material(
-            color: colorScheme.appBackground,
+        body: OnboardingBackdrop(
+          child: SafeArea(
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: _maxContentWidth),

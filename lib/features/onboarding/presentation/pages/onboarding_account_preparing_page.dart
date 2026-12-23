@@ -16,6 +16,7 @@ import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/util/logger.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/onboarding_backdrop.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -1037,9 +1038,8 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
     return StatusBarOverlayRegion(
       child: AdaptiveScaffold(
         appBar: null,
-        body: SafeArea(
-          child: Material(
-            color: colorScheme.appBackground,
+        body: OnboardingBackdrop(
+          child: SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
                 return SingleChildScrollView(
