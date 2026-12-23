@@ -179,6 +179,10 @@ class CustomSplitEditor extends StatefulWidget {
   final double totalAmount;
   final String currencySymbol;
   final void Function(SplitType splitType, List<MemberSplit> splits)? onChanged;
+
+  /// The user changed the split or picked its type. [onChanged] also reports
+  /// the equal values the editor starts with, which nobody chose.
+  final VoidCallback? onEdited;
   final SplitType? initialSplitType;
   final List<MemberSplit>? initialSplits;
   final bool showEqualOption;
@@ -191,6 +195,7 @@ class CustomSplitEditor extends StatefulWidget {
     required this.totalAmount,
     required this.currencySymbol,
     this.onChanged,
+    this.onEdited,
     this.initialSplitType,
     this.initialSplits,
     this.showEqualOption = false,
@@ -213,6 +218,9 @@ class GroupSplitEditorSection extends StatelessWidget {
   final bool showEqualOption;
   final void Function(SplitType splitType, List<MemberSplit> splits)
       onSplitChanged;
+
+  /// See [CustomSplitEditor.onEdited].
+  final VoidCallback? onSplitEdited;
   final bool showNotYetSplitBanner;
   final String? notYetSplitMessage;
   final Key? splitEditorKey;
@@ -230,6 +238,7 @@ class GroupSplitEditorSection extends StatelessWidget {
     required this.initialSplits,
     this.showEqualOption = false,
     required this.onSplitChanged,
+    this.onSplitEdited,
     this.showNotYetSplitBanner = false,
     this.notYetSplitMessage,
     this.splitEditorKey,
@@ -381,6 +390,7 @@ class GroupSplitEditorSection extends StatelessWidget {
                         initialSplits: initialSplits,
                         showEqualOption: showEqualOption,
                         onChanged: onSplitChanged,
+                        onEdited: onSplitEdited,
                       ),
                     ],
                   )
@@ -748,6 +758,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
     if (_isUpdatingProgrammatically) return;
     // Guard against out-of-bounds access
     if (index < 0 || index >= _memberSplits.length) return;
+    widget.onEdited?.call();
 
     double? parsedDouble;
     int? parsedInt;
@@ -1024,6 +1035,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
   void _setMemberIncludedAt(int index, bool included) {
     // Guard against out-of-bounds access
     if (index < 0 || index >= _memberSplits.length) return;
+    widget.onEdited?.call();
     switch (_selectedType) {
       case SplitType.amount:
         setState(() {
@@ -1231,6 +1243,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
     final isSelected = _selectedType == type;
     return GestureDetector(
       onTap: () {
+        widget.onEdited?.call();
         setState(() {
           final previousType = _selectedType;
           _selectedType = type;

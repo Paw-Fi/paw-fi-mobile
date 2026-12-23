@@ -44,6 +44,7 @@ import 'package:moneko/features/households/presentation/providers/cached_provide
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart'
     hide SplitType;
+import 'package:moneko/features/home/presentation/widgets/custom_split_config_codec.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -351,6 +352,7 @@ class AddRecurringSheet extends HookConsumerWidget {
     );
     final customSplitType = useState<SplitType?>(null);
     final customSplits = useState<List<MemberSplit>?>(null);
+    final hasEditedSplit = useRef(false);
     final hasManuallyChangedPayer = useState(false);
     // The payer left the Space: whoever confirms a payment paid it.
     final hasSeriesNoPayer = useState(false);
@@ -442,6 +444,7 @@ class AddRecurringSheet extends HookConsumerWidget {
     void clearSplitConfig() {
       customSplitType.value = null;
       customSplits.value = null;
+      hasEditedSplit.value = false;
       initialSplitSignature.value = null;
       loadedSplitGroupId.value = null;
     }
@@ -878,6 +881,7 @@ class AddRecurringSheet extends HookConsumerWidget {
       if (!isEditing) {
         customSplitType.value = null;
         customSplits.value = null;
+        hasEditedSplit.value = false;
       }
       return null;
     }, [currentAmountText]);
@@ -1268,6 +1272,17 @@ class AddRecurringSheet extends HookConsumerWidget {
             customSplitType.value != null &&
             customSplits.value != null &&
             customSplits.value!.isNotEmpty;
+        // For a new split, equal amounts the user entered are a choice. Those
+        // of an untouched editor leave the Space's default split in place.
+        final newSplitType =
+            hasSplitConfig &&
+                hasEditedSplit.value &&
+                hasEqualPositiveValues(
+                  customSplitType.value!,
+                  customSplits.value!,
+                )
+            ? SplitType.equal
+            : customSplitType.value;
         final currentSplitSignature = hasSplitConfig
             ? _buildSplitSignature(customSplitType.value!, customSplits.value!)
             : null;
@@ -1347,8 +1362,9 @@ class AddRecurringSheet extends HookConsumerWidget {
                   reminderUnit: hasReminder.value ? reminderUnit.value : null,
                   householdId: activeHouseholdId,
                   previousHouseholdId: existingTransaction?.householdId,
-                  customSplitType:
-                      (shouldCreateSplitGroup || shouldSendSplitUpdate)
+                  customSplitType: shouldCreateSplitGroup
+                      ? newSplitType
+                      : shouldSendSplitUpdate
                       ? customSplitType.value
                       : null,
                   customSplits:
@@ -1398,9 +1414,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                   reminderValue: hasReminder.value ? reminderValue.value : null,
                   reminderUnit: hasReminder.value ? reminderUnit.value : null,
                   householdId: activeHouseholdId,
-                  customSplitType: shareWithHousehold
-                      ? customSplitType.value
-                      : null,
+                  customSplitType: shareWithHousehold ? newSplitType : null,
                   customSplits: shareWithHousehold && !isRecurringReminder.value
                       ? customSplits.value
                       : null,
@@ -1478,8 +1492,9 @@ class AddRecurringSheet extends HookConsumerWidget {
                   reminderUnit: hasReminder.value ? reminderUnit.value : null,
                   householdId: activeHouseholdId,
                   previousHouseholdId: existingTransaction?.householdId,
-                  customSplitType:
-                      (shouldCreateSplitGroup || shouldSendSplitUpdate)
+                  customSplitType: shouldCreateSplitGroup
+                      ? newSplitType
+                      : shouldSendSplitUpdate
                       ? customSplitType.value
                       : null,
                   customSplits:
@@ -1529,9 +1544,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                   reminderValue: hasReminder.value ? reminderValue.value : null,
                   reminderUnit: hasReminder.value ? reminderUnit.value : null,
                   householdId: activeHouseholdId,
-                  customSplitType: shareWithHousehold
-                      ? customSplitType.value
-                      : null,
+                  customSplitType: shareWithHousehold ? newSplitType : null,
                   customSplits: shareWithHousehold && !isRecurringReminder.value
                       ? customSplits.value
                       : null,
@@ -2882,6 +2895,8 @@ class AddRecurringSheet extends HookConsumerWidget {
                                     hasManuallyChangedPayer,
                                 customSplitType: customSplitType,
                                 customSplits: customSplits,
+                                onSplitEdited: () =>
+                                    hasEditedSplit.value = true,
                                 amountController: amountController,
                                 currencySymbol: resolveCurrencySymbol(
                                   selectedCurrency.value,
@@ -3119,6 +3134,7 @@ class AddRecurringSheet extends HookConsumerWidget {
     required ValueNotifier<bool> hasManuallyChangedPayer,
     required ValueNotifier<SplitType?> customSplitType,
     required ValueNotifier<List<MemberSplit>?> customSplits,
+    required VoidCallback onSplitEdited,
     required TextEditingController amountController,
     required String currencySymbol,
     required bool isEditing,
@@ -3199,6 +3215,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                   customSplitType.value = splitType;
                   customSplits.value = splits;
                 },
+                onSplitEdited: onSplitEdited,
               );
             },
             loading: () => const Skeletonizer(

@@ -184,7 +184,7 @@ Map<String, dynamic>? buildCustomSplitsPayload({
   // a manually entered 50/50 amount split is indistinguishable from a stale
   // default-shaped payload when Auto split is disabled.
   if (splitType == SplitType.equal ||
-      _hasEqualPositiveValues(splitType, splits)) {
+      hasEqualPositiveValues(splitType, splits)) {
     return {
       'splitType': SplitType.equal.name,
       'memberSplits': splits
@@ -273,7 +273,8 @@ Map<String, dynamic>? normalizeExplicitCustomSplitsPayload(
   return customSplits;
 }
 
-bool _hasEqualPositiveValues(SplitType splitType, List<MemberSplit> splits) {
+/// Every member has the same share.
+bool hasEqualPositiveValues(SplitType splitType, List<MemberSplit> splits) {
   final values = switch (splitType) {
     SplitType.amount => splits.map((split) => split.amount).toList(),
     SplitType.percentage => splits.map((split) => split.percentage).toList(),

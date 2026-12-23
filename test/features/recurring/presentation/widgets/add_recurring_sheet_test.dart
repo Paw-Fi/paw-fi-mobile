@@ -46,6 +46,7 @@ class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
   bool updateCalled = false;
   Map<String, dynamic>? lastUpdateArgs;
   final created = <(String, bool)>[];
+  final createdSplitTypes = <SplitType?>[];
 
   @override
   Future<RecurringTransaction?> saveRecurringExpense({
@@ -78,6 +79,7 @@ class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
     String? accountId,
   }) async {
     created.add((currency, currencyIsFallback));
+    createdSplitTypes.add(customSplitType);
     return null;
   }
 
@@ -1384,6 +1386,8 @@ void main() {
     List<WalletEntity>? wallets,
     bool walletsFail = false,
     bool isCurrencyChosen = true,
+    List<Household> households = const [],
+    List<HouseholdMember> members = const [],
   }) async {
     tester.view.physicalSize = const Size(1000, 2600);
     tester.view.devicePixelRatio = 1;
@@ -1391,7 +1395,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final prefs = await SharedPreferences.getInstance();
     final repository = _FakeHouseholdRepository(
-      members: const [],
+      members: members,
       splits: const [],
     );
     _TestRecurringSaveNotifier? saveNotifier;
@@ -1409,9 +1413,15 @@ void main() {
               repository,
               'user_1',
               ref,
-              initialHouseholds: const [],
+              initialHouseholds: households,
             ),
           ),
+          if (members.isNotEmpty)
+            householdMembersProvider('h1').overrideWith(
+              (ref) =>
+                  HouseholdMembersNotifier(repository, 'h1')
+                    ..state = AsyncValue.data(members),
+            ),
           ..._defaultWalletOverrides(
             personal: wallets,
             isPersonalUnavailable: walletsFail,
@@ -1464,6 +1474,68 @@ void main() {
     await tester.ensureVisible(row);
     await tester.tap(row);
     await tester.pumpAndSettle();
+  }
+
+  for (final isNew in [true, false]) {
+    for (final isEdited in [true, false]) {
+      testWidgets('equal amounts are the split only if the user entered them '
+          '(new series: $isNew, edited: $isEdited) (B-04)', (tester) async {
+        final notifier = await pumpPersonalEditor(
+          tester,
+          isNew ? null : _recurringExpense(id: 'exp_1'),
+          households: [
+            Household(
+              id: 'h1',
+              name: 'Test Household',
+              ownerId: 'user_1',
+              currency: 'USD',
+              createdAt: DateTime(2026, 1, 1),
+              updatedAt: DateTime(2026, 1, 1),
+            ),
+          ],
+          members: [_member('user_1', 'Alice'), _member('user_2', 'Bob')],
+        );
+        await openDropdown(tester, find.text('Space'));
+        await tester.tap(find.textContaining('Test Household').last);
+        await tester.pumpAndSettle();
+        if (isNew) {
+          await openDropdown(tester, find.text('Category'));
+          await tester.tap(find.text('Groceries').last);
+          await tester.pumpAndSettle();
+          await openDropdown(tester, find.text('0.00'));
+          final keypad = find.byType(CalculatorKeypad);
+          await tester.tap(
+            find.descendant(of: keypad, matching: find.text('6')),
+          );
+          await tester.tap(
+            find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
+          );
+          await tester.pumpAndSettle();
+        }
+        final amounts = find.descendant(
+          of: find.byType(CustomSplitEditor),
+          matching: find.text('Amount'),
+        );
+        expect(amounts, findsOneWidget);
+        if (isEdited) {
+          await tester.ensureVisible(amounts);
+          await tester.tap(amounts);
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byType(MonekoSheetConfirmButton));
+        await tester.pump(const Duration(seconds: 1));
+
+        // The server keeps "equal"; for equal amounts it uses the Space's
+        // default split.
+        expect(
+          isNew
+              ? notifier().createdSplitTypes.single
+              : notifier().lastUpdateArgs?['customSplitType'],
+          isEdited ? SplitType.equal : SplitType.amount,
+        );
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
   }
 
   for (final (isChosen, isPicked) in [
