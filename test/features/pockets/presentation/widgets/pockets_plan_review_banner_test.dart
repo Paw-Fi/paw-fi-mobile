@@ -65,6 +65,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets("an older version's converted total is not shown as the plan", (
+    tester,
+  ) async {
+    await database.enqueueMutation(
+      clientMutationId: 'eur-plan',
+      entityType: 'pockets_month',
+      entityId: 'EUR',
+      operation: 'save_pockets_month',
+      payload: {
+        'currency': 'EUR',
+        'totalBudgetCents': 145000,
+        'selectedCurrencies': ['EUR', 'USD'],
+        'rollbackState': {
+          'native_budget_by_currency': {'EUR': 1000, 'USD': 500},
+        },
+        'pockets': [
+          {'name': '食費', 'budgetAmountCents': 46000, 'currency': 'EUR'},
+          {'name': 'Travel', 'budgetAmountCents': 50000, 'currency': 'USD'},
+        ],
+      },
+    );
+    final row = (await database.getOutboxMutations()).singleWhere(
+      (row) => row.clientMutationId == 'eur-plan',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PocketsPlanReviewBanner(
+            reviews: [row],
+            prepare: (_) async => PocketsState.initial().copyWith(
+              currency: 'EUR',
+              savedTotalBudget: 1000,
+            ),
+            resolve: (_, _) async {},
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Needs review EUR'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Saved changes: EUR 1,000'), findsOneWidget);
+    expect(find.textContaining('食費: EUR 460'), findsOneWidget);
+    expect(find.textContaining('Travel'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard saved changes'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1,450'), findsNothing);
+    expect(find.textContaining('食費: EUR 460'), findsOneWidget);
+  });
+
   testWidgets('discard works offline without a canonical read', (tester) async {
     var reads = 0;
     final resolved = <bool>[];

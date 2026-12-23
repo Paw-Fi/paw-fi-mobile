@@ -3257,6 +3257,13 @@ Future<PocketMonthWriteResult> _savePocketsMonth(
       'This saved Pocket plan needs a fresh server read before reapplying.',
     );
   }
+  if (isMixedCurrencyPocketSnapshot(payload)) {
+    // Its total can't be sent, its Pocket changes can: the review applies them
+    // to this currency's own plan.
+    throw ManualReviewLocalMutationException(
+      pocketMonthReviewError(const PocketMonthRevisionUnavailable()),
+    );
+  }
   final periodMonth = DateTime(
     parsedPeriodMonth.year,
     parsedPeriodMonth.month,

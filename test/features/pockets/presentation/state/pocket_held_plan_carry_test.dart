@@ -370,6 +370,55 @@ void main() {
     );
   });
 
+  test('an edit an older version queued across currencies waits for review and '
+      "keeps this currency's total", () async {
+    final before = state();
+    notifier().applyOptimisticPockets(
+      pockets: [
+        for (final pocket in state().saved)
+          pocket.id == 'food'
+              ? pocket.copyWith(budgetAmountCents: 46000)
+              : pocket,
+      ],
+      budgetId: 'budget',
+    );
+    await notifier().queueCurrentPocketsSnapshotForSync(
+      rollbackState: before,
+    );
+    final row = (await database.getOutboxMutations()).single;
+    final payload = jsonDecode(row.payloadJson) as Map<String, dynamic>;
+    await database.enqueueMutation(
+      clientMutationId: row.clientMutationId,
+      entityType: row.entityType,
+      entityId: row.entityId,
+      operation: row.operation,
+      payload: {
+        ...payload,
+        'totalBudgetCents': 130000,
+        'selectedCurrencies': ['EUR', 'USD'],
+        'rollbackState': {
+          ...payload['rollbackState'] as Map,
+          'native_budget_by_currency': {'EUR': 850, 'USD': 500},
+        },
+      },
+    );
+
+    await container.read(mobileOutboxDrainerProvider).drain();
+
+    final held = (await database.getOutboxMutations()).single;
+    expect(held.status, localMutationStatusNeedsReview);
+    expect(server.writes, isEmpty);
+
+    await notifier().resolvePocketReview(held, reapply: true);
+
+    expect(server.amounts, {'food': 46000, 'coffee': 40000});
+    expect(server.totalBudgetCents, 85000);
+    expect(
+      (await database.getOutboxMutations()).single.status,
+      localMutationStatusSynced,
+    );
+  });
+
   /// A 100 carry-over for food saved without a connection.
   Future<void> carryWhileOffline() async {
     server.offline = true;

@@ -7,6 +7,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
@@ -31,13 +32,21 @@ class PocketsPlanReviewBanner extends HookWidget {
     Future<void> review(LocalMutationOutboxData row, bool discard) async {
       busy.value = row.clientMutationId;
       try {
-        final payload = jsonDecode(row.payloadJson) as Map;
+        final payload = Map<String, dynamic>.from(
+          jsonDecode(row.payloadJson) as Map,
+        );
         final currency = payload['currency'] as String;
         String money(num value) =>
             '$currency ${formatLocalizedNumber(context, value)}';
-        final pendingBudget = (payload['totalBudgetCents'] as num) / 100;
-        final pendingPockets = (payload['pockets'] as List).cast<Map>();
         final current = discard ? null : await prepare(row);
+        // An older version's converted total isn't applied: this currency
+        // keeps its own.
+        final pendingBudget = isMixedCurrencyPocketSnapshot(payload)
+            ? current?.savedTotalBudget
+            : (payload['totalBudgetCents'] as num) / 100;
+        final pendingPockets = (payload['pockets'] as List).cast<Map>().where(
+          (pocket) => (pocket['currency'] ?? currency) == currency,
+        );
         if (!context.mounted) return;
         final result = await MonekoAlertDialog.show(
           context: context,
@@ -53,7 +62,8 @@ class PocketsPlanReviewBanner extends HookWidget {
                 '${pocket.name}: ${money(pocket.baseBudget)}',
               '',
             ],
-            '${context.l10n.pocketPlanSaved}: ${money(pendingBudget)}',
+            '${context.l10n.pocketPlanSaved}:'
+                '${pendingBudget == null ? '' : ' ${money(pendingBudget)}'}',
             for (final pocket in pendingPockets)
               '${pocket['name']}: ${money((pocket['budgetAmountCents'] as num) / 100)}',
           ].join('\n'),
@@ -92,8 +102,10 @@ class PocketsPlanReviewBanner extends HookWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(context.l10n.pocketPlanNeedsReview,
-                        style: Theme.of(context).textTheme.titleSmall),
+                    Text(
+                      context.l10n.pocketPlanNeedsReview,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
                     for (final row in reviews)
                       Wrap(
                         spacing: 12,
@@ -103,7 +115,8 @@ class PocketsPlanReviewBanner extends HookWidget {
                                 ? null
                                 : () => review(row, false),
                             child: Text(
-                                '${context.l10n.needsReview} ${(jsonDecode(row.payloadJson) as Map)['currency']}'),
+                              '${context.l10n.needsReview} ${(jsonDecode(row.payloadJson) as Map)['currency']}',
+                            ),
                           ),
                           AdaptiveButton.child(
                             onPressed: busy.value != null
