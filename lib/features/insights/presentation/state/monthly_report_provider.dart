@@ -908,7 +908,7 @@ String _monthlyReportCacheKey({
   final month = formatFinancialPeriodDate(monthStart);
   final start = formatFinancialPeriodDate(periodStart);
   final end = formatFinancialPeriodDate(periodEnd);
-  return 'monthly-report:v10:$userId:$scope:${householdId ?? 'personal'}:$month:fmsd$financialMonthStartDay:${range.key}:$start:$end:${currencyCode.toUpperCase()}:${_currencySelectionCacheSegment(selectedCurrencies)}:$localeTag';
+  return 'monthly-report:v11:$userId:$scope:${householdId ?? 'personal'}:$month:fmsd$financialMonthStartDay:${range.key}:$start:$end:${currencyCode.toUpperCase()}:${_currencySelectionCacheSegment(selectedCurrencies)}:$localeTag';
 }
 
 String _currencySelectionCacheSegment(List<String>? currencies) {
@@ -2069,9 +2069,14 @@ Future<double?> _readPreviousNetWorth(
       const <ExpenseEntry>[],
 }) {
   final today = DateTime(now.year, now.month, now.day);
+  // A transfer moves money between the Space's own wallets: the forecast
+  // leaves it out, like Desktop.
   final actualFuture = actualTransactions.where((entry) {
     final day = DateTime(entry.date.year, entry.date.month, entry.date.day);
-    return day.isAfter(today) && !day.isAfter(monthEnd);
+    return day.isAfter(today) &&
+        !day.isAfter(monthEnd) &&
+        entry.analyticsIsFinal &&
+        !entry.id.startsWith('transfer:');
   }).toList(growable: false);
   final tomorrow = DateTime(today.year, today.month, today.day + 1);
   final periodStartDay =
@@ -2444,8 +2449,7 @@ List<MonthlyReportBudgetInput> _budgetInputs(
                       .contains(pocket.rolloverGroupId) ??
                   false));
       final sourceTransactionIds = transactions
-          .where((transaction) =>
-              (transaction.type ?? 'expense').toLowerCase() != 'income')
+          .where((transaction) => transaction.effectiveSpendingMultiplier != 0)
           .where((transaction) => isV2Pocket
               ? resolvePocketMembership(
                     expenseId: transaction.id,
@@ -2528,6 +2532,8 @@ MonthlyReportTransactionInput _transactionInput(
     currencyCode: (entry.currency ?? '').toUpperCase(),
     nativeAmount: sourceEntry.amount.abs(),
     nativeCurrencyCode: (sourceEntry.currency ?? '').toUpperCase(),
+    spendingMultiplier: entry.effectiveSpendingMultiplier,
+    countsTowardIncome: entry.countsTowardIncome,
   );
 }
 

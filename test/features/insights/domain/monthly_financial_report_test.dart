@@ -28,6 +28,61 @@ void main() {
       expect(report.netWorthTrend?.changePercent, 0.25);
     });
 
+    test('comparisons count what each row counts as', () {
+      final report = buildMonthlyFinancialReport(MonthlyReportInput(
+        monthStart: DateTime(2026, 5),
+        now: DateTime(2026, 5, 20),
+        currencyCode: 'EUR',
+        currentBalance: 1000,
+        currentMonthTransactions: [
+          _tx('food', DateTime(2026, 5, 3), 200, category: 'Food'),
+          _tx('moved', DateTime(2026, 5, 4), 900,
+              category: 'Transfers', spendingMultiplier: 0),
+        ],
+        previousMonthTransactions: [
+          _tx('old-food', DateTime(2026, 4, 3), 140, category: 'Food'),
+          _tx('old-refund', DateTime(2026, 4, 4), 40,
+              type: 'income',
+              category: 'Food',
+              spendingMultiplier: -1,
+              countsTowardIncome: false),
+          _tx('old-moved', DateTime(2026, 4, 5), 300,
+              category: 'Transfers', spendingMultiplier: 0),
+          _tx('old-moved-in', DateTime(2026, 4, 5), 300,
+              type: 'income',
+              category: 'Transfers',
+              spendingMultiplier: 0,
+              countsTowardIncome: false),
+        ],
+        historicalTransactions: [
+          _tx('old-food', DateTime(2026, 4, 3), 140, category: 'Food'),
+          _tx('old-refund', DateTime(2026, 4, 4), 40,
+              type: 'income',
+              category: 'Food',
+              spendingMultiplier: -1,
+              countsTowardIncome: false),
+        ],
+        budgetItems: const [],
+        recurringItems: const [],
+        futureTransactions: [
+          _tx('loan', DateTime(2026, 5, 26), 50,
+              category: 'Debt payments', spendingMultiplier: 0),
+        ],
+      ));
+
+      expect(report.trendSummary.previousIncome, 0);
+      expect(report.trendSummary.previousSpending, 100);
+      expect(report.trendSummary.spendingChange, 100);
+      final trend = report.categoryTrends.single;
+      expect(trend.name, 'Food');
+      expect(trend.previousSpent, 100);
+      expect(trend.baselineAverageSpent, 100);
+      expect(report.anomalies.single.increasePercent, 100);
+      // Not spending, but it leaves the wallet.
+      expect(report.overview.forecastedBalance, 950);
+      expect(report.cashFlowHealth.lowWaterBalance, 950);
+    });
+
     test('calculates overview, safe-to-spend, and cashflow from real inputs',
         () {
       final report = buildMonthlyFinancialReport(
@@ -676,6 +731,8 @@ MonthlyReportTransactionInput _tx(
   String? recurringId,
   double? nativeAmount,
   String? nativeCurrencyCode,
+  int? spendingMultiplier,
+  bool? countsTowardIncome,
 }) {
   return MonthlyReportTransactionInput(
     id: id,
@@ -688,6 +745,8 @@ MonthlyReportTransactionInput _tx(
     nativeAmount: nativeAmount,
     nativeCurrencyCode: nativeCurrencyCode,
     currencyCode: currencyCode,
+    spendingMultiplier: spendingMultiplier,
+    countsTowardIncome: countsTowardIncome,
   );
 }
 

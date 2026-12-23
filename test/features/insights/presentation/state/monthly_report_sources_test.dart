@@ -4,8 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
+import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
@@ -26,10 +28,14 @@ class _Auth extends Auth {
   AppUser build() => const AppUser(uid: 'owner', email: 'owner@example.test');
 }
 
-class _NoTransactions extends TransactionsFeedService {
+class _Transactions extends TransactionsFeedService {
+  _Transactions(this.rows);
+
+  final List<Map<String, dynamic>> rows;
+
   @override
   Future<List<ExpenseEntry>> fetchAllPages(TransactionsFeedQuery query) async =>
-      const [];
+      rows.map(ExpenseEntry.fromJson).toList(growable: false);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -67,6 +73,36 @@ class _Recurring extends RecurringTransactionsNotifier {
     state = state.copyWith(data: AsyncValue.data(series), hasLoadedOnce: true);
   }
 }
+
+/// A page row as the server sends it: a positive amount in cents, the type for
+/// the direction, and the counting fields.
+Map<String, dynamic> _row(
+  String id,
+  int amountCents, {
+  String type = 'expense',
+  String category = 'groceries',
+  String? merchant,
+  String analyticsClass = 'consumer_spend',
+  int spendingMultiplier = 1,
+  bool countsTowardIncome = false,
+  String? bankAccountId,
+  DateTime? date,
+}) => {
+  'id': id,
+  'user_id': 'owner',
+  'date': formatDateOnlyYmd(date ?? _today),
+  'amount_cents': amountCents,
+  'currency': 'USD',
+  'category': category,
+  'merchant': merchant,
+  'created_at': _today.toUtc().toIso8601String(),
+  'type': type,
+  'bank_account_id': bankAccountId,
+  'analytics_class': analyticsClass,
+  'analytics_is_final': true,
+  'analytics_spending_multiplier': spendingMultiplier,
+  'analytics_counts_toward_income': countsTowardIncome,
+};
 
 final _today = DateTime.now();
 final _tomorrow = DateTime(_today.year, _today.month, _today.day + 1);
@@ -130,6 +166,7 @@ void main() {
     PocketsState Function(DateTime month)? reloaded,
     List<RecurringTransaction> series = const [],
     Future<List<RecurringOccurrenceTimelineItem>> Function()? occurrences,
+    List<Map<String, dynamic>> transactions = const [],
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -145,7 +182,9 @@ void main() {
           ),
         ),
         selectedHomeCurrencyCodeProvider.overrideWithValue('USD'),
-        transactionsFeedServiceProvider.overrideWithValue(_NoTransactions()),
+        transactionsFeedServiceProvider.overrideWithValue(
+          _Transactions(transactions),
+        ),
         dashboardLocalOverlayTransactionsProvider.overrideWith(
           (ref, query) => const [],
         ),
@@ -216,6 +255,167 @@ void main() {
         status: status,
         actualTransactionId: actualId,
       );
+
+  final movedAndSpent = [
+    _row(
+      'salary',
+      300000,
+      type: 'income',
+      category: 'salary',
+      analyticsClass: 'income',
+      spendingMultiplier: 0,
+      countsTowardIncome: true,
+    ),
+    _row('food', 10000, merchant: 'Grocer'),
+    // A refund lowers its category's spending; it is not income.
+    _row(
+      'refund',
+      4000,
+      type: 'income',
+      merchant: 'Grocer',
+      analyticsClass: 'refund',
+      spendingMultiplier: -1,
+      bankAccountId: 'bank',
+    ),
+    // Both legs of a transfer between two wallets.
+    _row(
+      'transfer:move:out',
+      50000,
+      category: 'transfers',
+      analyticsClass: 'transfer_out',
+      spendingMultiplier: 0,
+    ),
+    _row(
+      'transfer:move:in',
+      50000,
+      type: 'income',
+      category: 'transfers',
+      analyticsClass: 'transfer_in',
+      spendingMultiplier: 0,
+    ),
+    // The bank reports a transfer and a card payment as plain rows.
+    _row(
+      'bank-transfer',
+      70000,
+      category: 'transfers',
+      merchant: 'Savings',
+      analyticsClass: 'transfer_out',
+      spendingMultiplier: 0,
+      bankAccountId: 'bank',
+    ),
+    _row(
+      'card-payment',
+      80000,
+      category: 'debt payments',
+      merchant: 'Card issuer',
+      analyticsClass: 'debt_payment',
+      spendingMultiplier: 0,
+      bankAccountId: 'bank',
+    ),
+  ];
+
+  test('transfers and card payments count nowhere and a refund lowers '
+      'spending', () async {
+    final snapshot = await settled(
+      app(
+        pockets: (m) => _loadedPockets(m, 50000),
+        transactions: movedAndSpent,
+      ),
+      month,
+    );
+    final report = snapshot.report;
+    expect(report.overview.income, 3000);
+    expect(report.overview.spending, 60);
+    expect(report.trendSummary.netCashFlow, 2940);
+    expect(report.budgetPlan.totalSpent, 60);
+    expect(report.budgetPlan.unbudgetedSpent, 60);
+    expect(report.merchantConcentration.map((item) => item.name), ['Grocer']);
+    expect(report.merchantConcentration.single.amount, 60);
+    expect(report.merchantConcentration.single.spendingShare, 1);
+  });
+
+  test(
+    'a planned transfer is not forecast, a planned loan payment is',
+    () async {
+      final snapshot = await settled(
+        app(
+          pockets: (m) => _loadedPockets(m, 50000),
+          transactions: [
+            _row(
+              'transfer:planned:out',
+              60000,
+              category: 'transfers',
+              analyticsClass: 'transfer_out',
+              spendingMultiplier: 0,
+              date: _tomorrow,
+            ),
+            _row(
+              'transfer:planned:in',
+              60000,
+              type: 'income',
+              category: 'transfers',
+              analyticsClass: 'transfer_in',
+              spendingMultiplier: 0,
+              date: _tomorrow,
+            ),
+            _row(
+              'loan',
+              5000,
+              category: 'debt payments',
+              analyticsClass: 'debt_payment',
+              spendingMultiplier: 0,
+              date: _tomorrow,
+            ),
+          ],
+        ),
+        month,
+      );
+      final report = snapshot.report;
+      expect(report.upcomingObligations.single.sourceTransactionId, 'loan');
+      expect(report.safeToSpend.futureIncome, 0);
+      expect(report.overview.forecastedBalance, 950);
+      expect(report.overview.spending, 0);
+    },
+  );
+
+  test('a report saved with the old totals is rebuilt, not shown', () async {
+    ProviderContainer reopen() => app(
+      pockets: (m) => _loadedPockets(m, 50000),
+      transactions: movedAndSpent,
+    );
+    String key(String version) {
+      final cycle = financialCycleForDate(_today, startDay: startDay);
+      final start = formatFinancialPeriodDate(cycle.start);
+      final end = formatFinancialPeriodDate(cycle.end);
+      return 'monthly-report:$version:owner:personal:personal:$start:'
+          'fmsd$startDay:month:$start:$end:USD:default:en';
+    }
+
+    await settled(reopen(), month);
+    final saved = await db.getJsonCache(
+      namespace: 'monthly_report',
+      cacheKey: key('v11'),
+    );
+    expect(saved, isNotNull);
+    await db.upsertJsonCache(
+      namespace: 'monthly_report',
+      cacheKey: key('v10'),
+      payload: {
+        ...saved!.payload,
+        'overview': {...saved.payload['overview'] as Map, 'income': 3540.0},
+      },
+    );
+    await db.deleteJsonCache(namespace: 'monthly_report', cacheKey: key('v11'));
+
+    final firstShown = Completer<MonthlyFinancialReportSnapshot>();
+    reopen().listen(monthlyFinancialReportProvider(month), (_, next) {
+      final snapshot = next.valueOrNull;
+      if (snapshot != null && !firstShown.isCompleted) {
+        firstShown.complete(snapshot);
+      }
+    });
+    expect((await firstShown.future).report.overview.income, 3000);
+  });
 
   test('an unpaid payment due tomorrow lowers the forecast', () async {
     final report = await settled(

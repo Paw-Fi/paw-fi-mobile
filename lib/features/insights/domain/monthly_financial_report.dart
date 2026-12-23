@@ -70,7 +70,10 @@ class MonthlyReportTransactionInput {
     this.recurringId,
     this.nativeAmount,
     this.nativeCurrencyCode,
-  });
+    int? spendingMultiplier,
+    bool? countsTowardIncome,
+  })  : _spendingMultiplier = spendingMultiplier,
+        _countsTowardIncome = countsTowardIncome;
 
   final String id;
   final DateTime date;
@@ -82,6 +85,19 @@ class MonthlyReportTransactionInput {
   final String? recurringId;
   final double? nativeAmount;
   final String? nativeCurrencyCode;
+  final int? _spendingMultiplier;
+  final bool? _countsTowardIncome;
+
+  /// What this row adds to income and to spending. The type only says whether
+  /// money came in or went out: a transfer adds to neither, and a refund
+  /// lowers spending. A row without counting fields counts by its type.
+  double get income =>
+      (_countsTowardIncome ?? type.toLowerCase() == 'income')
+          ? amount.abs()
+          : 0;
+  double get spending =>
+      amount.abs() *
+      (_spendingMultiplier ?? (type.toLowerCase() == 'income' ? 0 : 1));
 }
 
 class MonthlyReportBudgetInput {
@@ -496,12 +512,14 @@ MonthlyFinancialReport buildMonthlyFinancialReport(
           financialMonthStartDay: input.financialMonthStartDay,
         )
       : input.historicalTransactions;
-  final income = _sumByType(currentTransactions, income: true);
-  final spending = _sumByType(currentTransactions, income: false);
+  final income = _sumIncome(currentTransactions);
+  final spending = _sumSpending(currentTransactions);
   final future = input.futureTransactions
       .where((tx) => tx.date.isAfter(today) && !tx.date.isAfter(periodEnd))
       .toList(growable: false)
     ..sort((a, b) => a.date.compareTo(b.date));
+  // The forecast follows money in and out of the wallets, so its rows count by
+  // direction: a planned loan payment is not spending but lowers the balance.
   final futureIncome = _sumByType(future, income: true);
   final futureObligations = _sumByType(future, income: false);
   final forecastedBalance = _roundMoney(
@@ -890,12 +908,10 @@ MonthlyTrendSummary _buildTrendSummary({
   required List<MonthlyReportTransactionInput> currentTransactions,
   required List<MonthlyReportTransactionInput> previousComparableTransactions,
 }) {
-  final currentIncome = _sumByType(currentTransactions, income: true);
-  final previousIncome =
-      _sumByType(previousComparableTransactions, income: true);
-  final currentSpending = _sumByType(currentTransactions, income: false);
-  final previousSpending =
-      _sumByType(previousComparableTransactions, income: false);
+  final currentIncome = _sumIncome(currentTransactions);
+  final previousIncome = _sumIncome(previousComparableTransactions);
+  final currentSpending = _sumSpending(currentTransactions);
+  final previousSpending = _sumSpending(previousComparableTransactions);
   final currentSavings = currentIncome - currentSpending;
   final previousSavings = previousIncome - previousSpending;
 
@@ -921,15 +937,13 @@ MonthlyBudgetPlanSummary _buildBudgetPlan({
   required List<MonthlyReportTransactionInput> transactions,
   required double income,
 }) {
-  final expenseTransactions = transactions.where(_isExpenseTransaction);
   final totalBudgeted =
       budgets.fold<double>(0, (sum, item) => sum + item.budgetAmount);
-  final totalSpent =
-      expenseTransactions.fold<double>(0, (sum, tx) => sum + tx.amount.abs());
+  final totalSpent = _sumSpending(transactions);
   final budgetNames = budgets.map((item) => _normalizedName(item.name)).toSet();
-  final unbudgetedSpent = expenseTransactions.where((tx) {
+  final unbudgetedSpent = _sumSpending(transactions.where((tx) {
     return !budgetNames.contains(_normalizedName(tx.category));
-  }).fold<double>(0, (sum, tx) => sum + tx.amount.abs());
+  }));
   var overBudgetCount = 0;
   var atRiskCount = 0;
   for (final item in budgets) {
@@ -1035,8 +1049,7 @@ List<MonthlyMerchantSpendItem> _buildMerchantConcentration(
   List<MonthlyReportTransactionInput> transactions,
 ) {
   final expenses = transactions.where(_isExpenseTransaction).toList();
-  final totalSpending =
-      expenses.fold<double>(0, (sum, tx) => sum + tx.amount.abs());
+  final totalSpending = _sumSpending(expenses);
   if (totalSpending <= 0) return const [];
 
   final totals = <String, double>{};
@@ -1047,7 +1060,7 @@ List<MonthlyMerchantSpendItem> _buildMerchantConcentration(
     final rawName = (tx.merchant ?? '').trim();
     if (rawName.isEmpty) continue;
     final key = _normalizedName(rawName);
-    totals[key] = (totals[key] ?? 0) + tx.amount.abs();
+    totals[key] = (totals[key] ?? 0) + tx.spending;
     counts[key] = (counts[key] ?? 0) + 1;
     displayNames[key] = rawName;
     sourceIds.putIfAbsent(key, () => <String>[]).add(tx.id);
@@ -1209,7 +1222,7 @@ Map<String, double> _expenseMonthlyAveragesByCategory(
     );
     final monthTotals = totalsByMonthAndCategory.putIfAbsent(
         monthKey, () => <String, double>{});
-    monthTotals[category] = (monthTotals[category] ?? 0) + tx.amount.abs();
+    monthTotals[category] = (monthTotals[category] ?? 0) + tx.spending;
   }
   final categorySums = <String, double>{};
   final categoryMonthCounts = <String, int>{};
@@ -1227,7 +1240,7 @@ Map<String, double> _expenseMonthlyAveragesByCategory(
 }
 
 bool _isExpenseTransaction(MonthlyReportTransactionInput tx) =>
-    tx.type.toLowerCase() != 'income';
+    tx.spending != 0;
 
 double _savingsRate(double income, double spending) {
   if (income <= 0) return 0;
@@ -1375,10 +1388,10 @@ Map<String, double> _expenseTotalsByCategory(
 ) {
   final totals = <String, double>{};
   for (final tx in transactions) {
-    if (tx.type.toLowerCase() == 'income') continue;
+    if (!_isExpenseTransaction(tx)) continue;
     final category =
         _normalizedName(tx.category.isEmpty ? 'Uncategorized' : tx.category);
-    totals[category] = (totals[category] ?? 0) + tx.amount.abs();
+    totals[category] = (totals[category] ?? 0) + tx.spending;
   }
   return totals;
 }
@@ -1392,6 +1405,12 @@ double _sumByType(
     return income ? isIncome : !isIncome;
   }).fold<double>(0, (sum, tx) => sum + tx.amount.abs());
 }
+
+double _sumIncome(Iterable<MonthlyReportTransactionInput> transactions) =>
+    transactions.fold<double>(0, (sum, tx) => sum + tx.income);
+
+double _sumSpending(Iterable<MonthlyReportTransactionInput> transactions) =>
+    transactions.fold<double>(0, (sum, tx) => sum + tx.spending);
 
 double _periodProgress(DateTime today, DateTime start, DateTime end) {
   if (today.isBefore(start)) return 0;

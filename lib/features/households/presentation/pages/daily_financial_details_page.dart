@@ -199,11 +199,10 @@ class _DailyFinancialDetailsPageState
               rates: rates,
             ) /
             100.0;
-        final type = (transaction.type ?? 'expense').toLowerCase();
-        if (type == 'income') {
+        if (transaction.countsTowardIncome) {
           totalIncome += amount;
         } else {
-          totalExpense += amount;
+          totalExpense += amount * transaction.effectiveSpendingMultiplier;
         }
       }
     }
@@ -453,9 +452,8 @@ class _DailyFinancialDetailsPageState
                           currency: widget.currency,
                         ),
                         const SizedBox(height: 16),
-                        if (chartTransactions.any((t) =>
-                                (t.type ?? 'expense').toLowerCase() !=
-                                'income') ||
+                        if (chartTransactions.any(
+                                (t) => t.effectiveSpendingMultiplier != 0) ||
                             widget.isLoading) ...[
                           _DailySpendingChart(
                             transactions: chartTransactions,
@@ -1037,11 +1035,9 @@ class _DailySpendingChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    // Filter for expenses only
-    final expenses = transactions.where((t) {
-      final type = (t.type ?? 'expense').toLowerCase();
-      return type != 'income';
-    }).toList();
+    // Only rows that count as spending; a refund lowers it.
+    final expenses =
+        transactions.where((t) => t.effectiveSpendingMultiplier != 0).toList();
 
     if (expenses.isEmpty && !isLoading) return const SizedBox.shrink();
 
