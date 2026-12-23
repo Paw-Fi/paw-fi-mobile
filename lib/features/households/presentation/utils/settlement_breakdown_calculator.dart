@@ -92,7 +92,8 @@ SettlementBreakdownData computeSettlementBreakdownData({
   var missingTransactionCount = 0;
 
   for (final group in splits) {
-    if (group.currency.trim().toUpperCase() != normalizedCurrency) {
+    if (group.isIncome ||
+        group.currency.trim().toUpperCase() != normalizedCurrency) {
       continue;
     }
 

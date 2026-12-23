@@ -2903,6 +2903,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                                 ),
                                 isEditing: isEditing,
                                 currentUserId: currentUserId,
+                                isIncome: !isExpense,
                               ),
                           ],
 
@@ -3139,6 +3140,7 @@ class AddRecurringSheet extends HookConsumerWidget {
     required String currencySymbol,
     required bool isEditing,
     required String? currentUserId,
+    required bool isIncome,
   }) {
     if (households.isEmpty) {
       if (isSharedWithHousehold.value) {
@@ -3216,6 +3218,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                   customSplits.value = splits;
                 },
                 onSplitEdited: onSplitEdited,
+                isIncome: isIncome,
               );
             },
             loading: () => const Skeletonizer(

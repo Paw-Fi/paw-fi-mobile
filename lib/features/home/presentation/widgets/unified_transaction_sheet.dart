@@ -2566,6 +2566,7 @@ class _UnifiedTransactionSheetV2State
                       _customSplits = splits;
                     });
                   },
+                  isIncome: isIncomeMode,
                 );
               },
             ),
@@ -4110,6 +4111,7 @@ class _UnifiedTransactionSheetV2State
     required String? description,
     required Household? household,
     String? splitGroupId,
+    bool isIncome = false,
   }) {
     if (!canUseHouseholdSplits || householdId == null || householdId.isEmpty) {
       return null;
@@ -4135,6 +4137,7 @@ class _UnifiedTransactionSheetV2State
       description: description,
       splitGroupId: splitGroupId,
       keepSemanticallyEqualCustomSplits: true,
+      isIncome: isIncome,
     );
   }
 
@@ -4860,6 +4863,7 @@ class _UnifiedTransactionSheetV2State
             ? null
             : _resolveHouseholdById(targetHouseholdId),
         splitGroupId: existingSplitGroupId,
+        isIncome: transactionType == 'income',
       );
       if (!isSharedSpace || optimisticSplitGroup != null) {
         applyOptimisticSplitMutation(

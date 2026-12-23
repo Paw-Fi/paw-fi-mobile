@@ -95,7 +95,7 @@ void main() {
       expect(rows.single.transaction.rawText, 'Hotel');
     });
 
-    test('ignores settled, wrong-currency, and wrong-member rows', () {
+    test('ignores settled, income, wrong-currency, and wrong-member rows', () {
       final rows = computeSettlementBreakdownRows(
         currentUserId: 'me',
         memberUserId: 'alex',
@@ -141,6 +141,7 @@ void main() {
             payerUserId: 'alex',
             participantUserId: 'me',
             amountCents: 2000,
+            isIncome: true,
           ),
           _splitGroup(
             id: 'group-3',
@@ -170,13 +171,10 @@ void main() {
         paidFromCents: 0,
       );
 
-      expect(rows, hasLength(2));
+      expect(rows, hasLength(1));
       expect(rows[0].direction, SettlementBreakdownDirection.youOwe);
-      expect(rows[0].splitAmountCents, 2000);
-      expect(rows[0].transaction.rawText, 'Salary');
-      expect(rows[1].direction, SettlementBreakdownDirection.youOwe);
-      expect(rows[1].splitAmountCents, 500);
-      expect(rows[1].transaction.rawText, 'Lunch');
+      expect(rows[0].splitAmountCents, 500);
+      expect(rows[0].transaction.rawText, 'Lunch');
     });
 
     test('row totals reconcile to the remaining net after settlements', () {
@@ -290,8 +288,7 @@ void main() {
       expect(breakdown.missingTransactionCount, 1);
     });
 
-    test('includes income-linked split rows because pairwise net includes them',
-        () {
+    test('leaves out a shared income because it creates no debt', () {
       final breakdown = computeSettlementBreakdownData(
         currentUserId: 'me',
         memberUserId: 'alex',
@@ -312,16 +309,15 @@ void main() {
             payerUserId: 'alex',
             participantUserId: 'me',
             amountCents: 16618,
+            isIncome: true,
           ),
         ],
         paidToCents: 0,
         paidFromCents: 0,
       );
 
-      expect(breakdown.netCents, 16618);
-      expect(breakdown.rows, hasLength(1));
-      expect(breakdown.rows.single.splitAmountCents, 16618);
-      expect(breakdown.rows.single.transaction.rawText, 'Salary split');
+      expect(breakdown.netCents, 0);
+      expect(breakdown.rows, isEmpty);
     });
   });
 }
@@ -353,6 +349,7 @@ ExpenseSplitGroup _splitGroup({
   required int amountCents,
   String currency = 'USD',
   bool isSettled = false,
+  bool isIncome = false,
   String? description,
 }) {
   final createdAt = DateTime(2026, 1, 1);
@@ -378,5 +375,6 @@ ExpenseSplitGroup _splitGroup({
         updatedAt: createdAt,
       ),
     ],
+    isIncome: isIncome,
   );
 }

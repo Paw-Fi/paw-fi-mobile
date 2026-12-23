@@ -761,6 +761,7 @@ List<ExpenseSplitGroup> _convertSplitGroupsToCurrency(
       payerEmail: group.payerEmail,
       isRecurringTemplate: group.isRecurringTemplate,
       expenseDeleted: group.expenseDeleted,
+      isIncome: group.isIncome,
       splitLines: group.splitLines?.map((line) {
         final amountCents = line.amountCents;
         return ExpenseSplitLine(

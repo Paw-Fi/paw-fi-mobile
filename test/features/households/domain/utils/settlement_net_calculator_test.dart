@@ -14,6 +14,7 @@ ExpenseSplitGroup _expense(
   Map<String, int> allocations, {
   String currency = 'EUR',
   bool settled = false,
+  bool isIncome = false,
 }) {
   final date = DateTime.utc(2026, 10, 12);
   return ExpenseSplitGroup(
@@ -38,6 +39,7 @@ ExpenseSplitGroup _expense(
           updatedAt: date,
         ),
     ],
+    isIncome: isIncome,
   );
 }
 
@@ -326,6 +328,21 @@ void main() {
     expect(_net([added], payments, 'A', 'B'), -1500);
     expect(_net([], payments, 'A', 'B'), -4000);
     _assertConservation([edited, added], payments);
+  });
+
+  test('a shared income is no debt, and what was paid of it stays settled', () {
+    final expense = _expense('expense', 'A', {'A': 20000, 'B': 20000});
+    final income =
+        _expense('income', 'A', {'A': 150000, 'B': 150000}, isIncome: true);
+    expect(_net([income], [], 'B', 'A'), 0);
+    expect(_net([income, expense], [], 'B', 'A'), 20000);
+
+    // Paid while it still was a debt: the server sends the settled part.
+    final settledPart = _expense('settled', 'A', {'B': 50000});
+    final payments = [_payment('B', 'A', 50000)];
+    expect(_net([income, settledPart], payments, 'B', 'A'), 0);
+    expect(_net([income, settledPart, expense], payments, 'B', 'A'), 20000);
+    _assertConservation([income, settledPart, expense], payments);
   });
 
   test('one-cent, zero, large, settled and foreign-currency rows stay exact',

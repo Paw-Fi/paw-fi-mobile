@@ -5,7 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// Revision 1: earlier server reads could return rows another member of a
 /// Shared Space had restricted. Anything computed from those reads goes.
-const int transactionDerivedCacheRevision = 1;
+///
+/// Revision 2: stored split groups don't say which ones are a shared income,
+/// so balances computed from them would still count it as a debt.
+const int transactionDerivedCacheRevision = 2;
 
 const String _revisionKey = 'transaction_derived_cache_revision';
 

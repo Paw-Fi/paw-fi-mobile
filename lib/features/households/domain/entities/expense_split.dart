@@ -55,6 +55,10 @@ class ExpenseSplitGroup {
   final bool isRecurringTemplate;
   final bool expenseDeleted;
 
+  /// A shared income only shows each member's share and creates no debt. What
+  /// settlements had closed of it comes from the server as a group of its own.
+  final bool isIncome;
+
   const ExpenseSplitGroup({
     required this.id,
     required this.householdId,
@@ -70,6 +74,7 @@ class ExpenseSplitGroup {
     this.splitLines,
     this.isRecurringTemplate = false,
     this.expenseDeleted = false,
+    this.isIncome = false,
   });
 
   factory ExpenseSplitGroup.fromJson(Map<String, dynamic> json) {
@@ -90,6 +95,7 @@ class ExpenseSplitGroup {
       payerEmail: json['payer_email'] as String?,
       isRecurringTemplate: json['is_recurring_template'] as bool? ?? false,
       expenseDeleted: json['expense_deleted'] as bool? ?? false,
+      isIncome: json['is_income'] as bool? ?? false,
       splitLines: linesData != null
           ? (linesData as List)
               .map((e) => ExpenseSplitLine.fromJson(e as Map<String, dynamic>))
@@ -113,6 +119,7 @@ class ExpenseSplitGroup {
       'payer_email': payerEmail,
       'is_recurring_template': isRecurringTemplate,
       'expense_deleted': expenseDeleted,
+      'is_income': isIncome,
       'split_lines': splitLines?.map((e) => e.toJson()).toList(),
     };
   }

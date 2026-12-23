@@ -28,6 +28,7 @@ ExpenseSplitGroup? buildOptimisticHouseholdSplitGroup({
   String? splitGroupId,
   DateTime? createdAt,
   bool keepSemanticallyEqualCustomSplits = false,
+  bool isIncome = false,
 }) {
   final totalCents = (totalAmount.abs() * 100).round();
   if (householdId.trim().isEmpty ||
@@ -90,6 +91,7 @@ ExpenseSplitGroup? buildOptimisticHouseholdSplitGroup({
     createdAt: now,
     updatedAt: now,
     splitLines: lines,
+    isIncome: isIncome,
   );
 }
 

@@ -321,6 +321,56 @@ void main() {
     expect(balances.single.paidToCents, 10000);
   });
 
+  test('a pending change does not bring shared income back as a debt',
+      () async {
+    // As the backend sends them, and as the stored copy returns them.
+    final splits = [
+      _split('salary', 150000, isIncome: true),
+      _split('settled-income', 60000),
+      _split('dinner', 2500),
+      _split('deleted-expense', 10000),
+    ].map((split) => ExpenseSplitGroup.fromJson(split.toJson())).toList();
+    final container = _settlementContainer(
+      splits: splits,
+      deletedExpenseIds: const {'deleted-expense'},
+      payments: const [
+        SettlementPaymentRecord(
+          payerUserId: 'alex',
+          participantUserId: 'me',
+          amountCents: 60000,
+          currency: 'USD',
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    Future<int> net() async => (await container.read(
+          householdPairwiseSettlementBalancesV2Provider(
+            PairwiseSettlementBalancesParams(
+              householdId: _householdId,
+              currency: 'USD',
+            ),
+          ).future,
+        ))
+            .single
+            .netCents;
+
+    expect(await net(), 2500);
+
+    // An edit of the income is waiting to be sent, then saved.
+    final optimistic =
+        container.read(householdOptimisticSplitsProvider.notifier);
+    optimistic.addSplitGroup(
+      _householdId,
+      _split('salary', 170000, isIncome: true),
+    );
+    expect(await net(), 2500);
+    final saved = optimistic.rebindSplitExpenseId(
+      fromExpenseId: 'salary',
+      toExpenseId: 'saved-salary',
+    );
+    expect(saved?.isIncome, isTrue);
+  });
+
   test('optimistic split updates pairwise balance before server refresh',
       () async {
     final container = _settlementContainer(
@@ -689,7 +739,11 @@ ProviderContainer _settlementContainer({
   );
 }
 
-ExpenseSplitGroup _split(String expenseId, int amountCents) {
+ExpenseSplitGroup _split(
+  String expenseId,
+  int amountCents, {
+  bool isIncome = false,
+}) {
   final now = DateTime(2026, 7, 13);
   return ExpenseSplitGroup(
     id: 'group-$expenseId',
@@ -712,5 +766,6 @@ ExpenseSplitGroup _split(String expenseId, int amountCents) {
         updatedAt: now,
       ),
     ],
+    isIncome: isIncome,
   );
 }

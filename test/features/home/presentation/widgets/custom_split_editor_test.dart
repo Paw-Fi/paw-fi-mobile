@@ -113,6 +113,36 @@ void main() {
     expect(selectedPayer, 'u1');
   });
 
+  testWidgets('the shares of an income are not shown as owed', (tester) async {
+    final members = [_member('u1', 'Alice'), _member('u2', 'Bob')];
+    Future<void> show({required bool isIncome}) => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: GroupSplitEditorSection(
+                members: members,
+                selectedPayerUserId: 'u1',
+                onPayerChanged: (_) {},
+                totalAmount: 100,
+                currencySymbol: '\$',
+                initialSplitType: SplitType.percentage,
+                initialSplits: members
+                    .map((member) => MemberSplit(member: member, percentage: 50))
+                    .toList(),
+                onSplitChanged: (_, __) {},
+                isIncome: isIncome,
+              ),
+            ),
+          ),
+        );
+
+    await show(isIncome: true);
+    expect(find.textContaining('Owes'), findsNothing);
+    expect(find.text('\$50'), findsNWidgets(2));
+
+    await show(isIncome: false);
+    expect(find.text('Owes \$50'), findsNWidgets(2));
+  });
+
   testWidgets('hides defaults until an unsplit expense is deliberately split',
       (tester) async {
     final members = <HouseholdMember>[

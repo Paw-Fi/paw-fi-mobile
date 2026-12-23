@@ -189,6 +189,9 @@ class CustomSplitEditor extends StatefulWidget {
   final List<SplitType>? availableSplitTypes;
   final Duration notifyDebounceDuration;
 
+  /// The shares of an income are not owed to anyone.
+  final bool isIncome;
+
   const CustomSplitEditor({
     super.key,
     required this.members,
@@ -201,6 +204,7 @@ class CustomSplitEditor extends StatefulWidget {
     this.showEqualOption = false,
     this.availableSplitTypes,
     this.notifyDebounceDuration = const Duration(milliseconds: 300),
+    this.isIncome = false,
   });
 
   @override
@@ -226,6 +230,7 @@ class GroupSplitEditorSection extends StatelessWidget {
   final Key? splitEditorKey;
   final bool showSplitEditor;
   final VoidCallback? onCreateSplit;
+  final bool isIncome;
 
   const GroupSplitEditorSection({
     super.key,
@@ -244,6 +249,7 @@ class GroupSplitEditorSection extends StatelessWidget {
     this.splitEditorKey,
     this.showSplitEditor = true,
     this.onCreateSplit,
+    this.isIncome = false,
   });
 
   @override
@@ -391,6 +397,7 @@ class GroupSplitEditorSection extends StatelessWidget {
                         showEqualOption: showEqualOption,
                         onChanged: onSplitChanged,
                         onEdited: onSplitEdited,
+                        isIncome: isIncome,
                       ),
                     ],
                   )
@@ -1519,9 +1526,10 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
   }
 
   String _getOweText(int index) {
+    final label = widget.isIncome ? '' : '${context.l10n.owes} ';
     // Guard against out-of-bounds access
     if (index < 0 || index >= _memberSplits.length) {
-      return '${context.l10n.owes} ${widget.currencySymbol}0';
+      return '$label${widget.currencySymbol}0';
     }
     final split = _memberSplits[index];
     double amount = 0;
@@ -1547,6 +1555,6 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
         break;
     }
 
-    return '${context.l10n.owes} ${widget.currencySymbol}${formatAmount(amount)}';
+    return '$label${widget.currencySymbol}${formatAmount(amount)}';
   }
 }

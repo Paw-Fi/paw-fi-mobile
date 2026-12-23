@@ -111,6 +111,7 @@ List<SettlementPaymentRecord> mergeSettlementPayments({
 /// where:
 ///   splitTo   = sum of unsettled split lines where currentUser owes otherUser
 ///   splitFrom = sum of unsettled split lines where otherUser owes currentUser
+///               (neither counts the lines of a shared income)
 ///   paidTo    = sum of settlement events (payer=otherUser, participant=currentUser)
 ///   paidFrom  = sum of settlement events (payer=currentUser, participant=otherUser)
 Map<String, PairwiseNetResult> computeSettlementNets({
@@ -127,7 +128,7 @@ Map<String, PairwiseNetResult> computeSettlementNets({
       normalizedCurrency != null && normalizedCurrency.isNotEmpty;
 
   for (final g in splits) {
-    if (g.isRecurringTemplate || g.expenseDeleted) continue;
+    if (g.isRecurringTemplate || g.expenseDeleted || g.isIncome) continue;
     if (hasCurrencyFilter) {
       final groupCode = g.currency.trim().toUpperCase();
       if (groupCode != normalizedCurrency) continue;

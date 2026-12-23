@@ -561,6 +561,7 @@ ExpenseSplitGroup _copySplitGroup(
     updatedAt: group.updatedAt,
     payerEmail: group.payerEmail,
     splitLines: lines,
+    isIncome: group.isIncome,
   );
 }
 
