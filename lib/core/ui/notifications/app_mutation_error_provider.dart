@@ -51,6 +51,10 @@ const householdSettlementRefusedFeature = 'household_settlement_refused';
 /// failure: nothing that was confirmed is lost.
 const transactionEditKeptNewerFeature = 'transaction_edit_kept_newer';
 
+/// A Pocket plan was saved without its carry-over edit, which the server
+/// refused (its month has ended, or rollover is off).
+const pocketCarryNotSavedFeature = 'pocket_carry_not_saved';
+
 /// A reviewed import was saved; its [AppMutationErrorEvent.message] rows were
 /// already stored, as the import screen reports them.
 const importDuplicatesSkippedFeature = 'import_duplicates_skipped';
@@ -104,6 +108,11 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
       }
       if (next.feature == transactionEditKeptNewerFeature) {
         AppToast.warning(context, l10n.transactionEditKeptNewer);
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
+      if (next.feature == pocketCarryNotSavedFeature) {
+        AppToast.warning(context, l10n.pocketCarrySaveFailed);
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }

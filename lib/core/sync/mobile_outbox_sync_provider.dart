@@ -292,8 +292,7 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
       }
       if (mutation.operation == 'save_pockets_month') {
         final payload = _decodePayload(mutation.payloadJson);
-        if (payload['carryOverridesOnly'] == true &&
-            payload['userId'] == ref.read(authProvider).uid) {
+        if (payload['userId'] == ref.read(authProvider).uid) {
           ref.read(pocketsRefreshSignalProvider.notifier).state++;
           ref.read(widgetSyncVersionProvider.notifier).state++;
         }
@@ -1236,7 +1235,16 @@ Future<void> _dispatchMobileMutation(
       }
       return;
     case 'save_pockets_month':
-      await _savePocketsMonth(payload, mutation, database);
+      final saved = await _savePocketsMonth(payload, mutation, database);
+      if (saved.carryRefused) {
+        ref
+            .read(appMutationErrorProvider.notifier)
+            .state = AppMutationErrorEvent(
+          id: '${mutation.clientMutationId}:${payload['mutationRevision']}:carry',
+          feature: pocketCarryNotSavedFeature,
+          ownerId: payload['userId'] as String?,
+        );
+      }
       return;
     case pocketAssignmentOperation:
       // A decision for an expense whose create was cancelled can never be
@@ -3163,7 +3171,7 @@ Map<String, dynamic> _metadataFromPayload(Map<String, dynamic> payload) {
   };
 }
 
-Future<void> _savePocketsMonth(
+Future<PocketMonthWriteResult> _savePocketsMonth(
   Map<String, dynamic> payload,
   LocalMutationOutboxData mutation,
   MonekoDatabase database,
@@ -3214,6 +3222,7 @@ Future<void> _savePocketsMonth(
       completed: mutation,
       result: result,
     );
+    return result;
   } on PocketMonthWriteRejected catch (error) {
     throw NonRetryableLocalMutationException(error.toString());
   } on PocketMonthRevisionConflict catch (error) {

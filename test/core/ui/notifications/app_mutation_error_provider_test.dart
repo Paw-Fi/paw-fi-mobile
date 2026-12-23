@@ -64,6 +64,31 @@ void main() {
     await tester.pump(const Duration(seconds: 8));
   });
 
+  testWidgets('a plan saved without its carry-over edit says so', (
+    tester,
+  ) async {
+    final container = await pump(tester);
+    container
+        .read(appMutationErrorProvider.notifier)
+        .state = const AppMutationErrorEvent(
+      id: 'month:carry',
+      feature: pocketCarryNotSavedFeature,
+      ownerId: 'owner',
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.text(
+        'Could not save this carry-over. Reopen the Pocket to check the '
+        'latest amount.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.warning_rounded), findsOneWidget);
+    await tester.pump(const Duration(seconds: 8));
+  });
+
   for (final (code, message) in [
     (
       'TRANSFER_FEE_SPLIT',

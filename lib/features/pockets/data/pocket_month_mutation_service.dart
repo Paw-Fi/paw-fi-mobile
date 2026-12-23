@@ -13,11 +13,15 @@ class PocketMonthWriteResult {
     required this.budgetId,
     required this.revision,
     required this.canonicalPocketIds,
+    this.carryRefused = false,
   });
 
   final String? budgetId;
   final int revision;
   final Map<String, String> canonicalPocketIds;
+
+  /// The plan was saved without its carry-over edit.
+  final bool carryRefused;
 }
 
 class PocketMonthRevisionConflict implements Exception {
@@ -154,6 +158,10 @@ Future<PocketMonthWriteResult?> recoverPocketMonthAcknowledgement({
   }
 }
 
+/// Saves the month. The server refuses a whole save (22023) when a carry-over
+/// edit in it is not allowed (its month has ended, or rollover is off): the
+/// plan is then sent without it. The ID stays the same, as a refused save
+/// leaves no receipt and a lost answer to the second one is found this way.
 Future<PocketMonthWriteResult> savePocketMonthSnapshot({
   required String userId,
   required String scope,
@@ -193,6 +201,34 @@ Future<PocketMonthWriteResult> savePocketMonthSnapshot({
   } on PostgrestException catch (error) {
     if (error.code == 'PGRST202' || error.code == '42883') {
       throw const PocketMonthRevisionUnavailable();
+    }
+    final pockets = (snapshot['pockets'] as List?)?.cast<Map>() ?? const [];
+    if (error.code == '22023' &&
+        snapshot['carryOverridesOnly'] != true &&
+        pockets.any((pocket) => pocket.containsKey('carryOverrideCents'))) {
+      final saved = await savePocketMonthSnapshot(
+        userId: userId,
+        scope: scope,
+        householdId: householdId,
+        periodMonth: periodMonth,
+        currency: currency,
+        expectedRevision: expectedRevision,
+        mutationId: mutationId,
+        snapshot: {
+          ...snapshot,
+          'pockets': [
+            for (final pocket in pockets)
+              {...pocket}..remove('carryOverrideCents'),
+          ],
+        },
+        invokeRpc: invokeRpc,
+      );
+      return PocketMonthWriteResult(
+        budgetId: saved.budgetId,
+        revision: saved.revision,
+        canonicalPocketIds: saved.canonicalPocketIds,
+        carryRefused: true,
+      );
     }
     if (isTerminalPocketDatabaseError(error)) {
       throw PocketMonthWriteRejected(error.message);

@@ -8930,6 +8930,15 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       expectedPayloadJson: queued.payloadJson,
     );
     _claimedOwnChangeRevisions.remove(mutation.revision);
+    if (result.carryRefused &&
+        mounted &&
+        ref.read(authProvider).uid == userId) {
+      ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+        id: '${mutation.clientMutationId}:${mutation.revision}:carry',
+        feature: pocketCarryNotSavedFeature,
+        ownerId: userId,
+      );
+    }
     try {
       await _followUpPocketsWrite(
         mutation,
