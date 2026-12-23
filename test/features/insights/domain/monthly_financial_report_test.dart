@@ -23,9 +23,37 @@ void main() {
       expect(report.overview.currentBalance, -7500);
       expect(report.overview.forecastedBalance, -7100);
       expect(report.safeToSpend.dailyAmount, 0);
-      expect(report.cashFlowHealth.lowWaterBalance, -7600);
+      expect(report.cashFlowHealth?.lowWaterBalance, -7600);
       expect(report.netWorthTrend?.change, 2500);
       expect(report.netWorthTrend?.changePercent, 0.25);
+    });
+
+    test('a period without a balance has no figure built on one', () {
+      final report = buildMonthlyFinancialReport(MonthlyReportInput(
+        monthStart: DateTime(2026, 5),
+        now: DateTime(2026, 7, 10),
+        currencyCode: 'EUR',
+        currentBalance: null,
+        previousNetWorth: 900,
+        currentMonthTransactions: [
+          _tx('food', DateTime(2026, 5, 3), 200, category: 'Food'),
+        ],
+        previousMonthTransactions: const [],
+        budgetItems: const [],
+        recurringItems: const [],
+        futureTransactions: const [],
+      ));
+      expect(report.overview.currentBalance, isNull);
+      expect(report.overview.forecastedBalance, isNull);
+      expect(report.netWorthTrend, isNull);
+      expect(report.cashFlowHealth, isNull);
+      expect(report.cashFlowForecast, isEmpty);
+      expect(report.overview.spending, 200);
+      expect(
+        report.summary,
+        'This period finished needs attention, with -200 EUR in net cash flow '
+        'and a closing balance of — EUR.',
+      );
     });
 
     test('comparisons count what each row counts as', () {
@@ -80,7 +108,7 @@ void main() {
       expect(report.anomalies.single.increasePercent, 100);
       // Not spending, but it leaves the wallet.
       expect(report.overview.forecastedBalance, 950);
-      expect(report.cashFlowHealth.lowWaterBalance, 950);
+      expect(report.cashFlowHealth?.lowWaterBalance, 950);
     });
 
     test('calculates overview, safe-to-spend, and cashflow from real inputs',
@@ -557,9 +585,9 @@ void main() {
       expect(report.merchantConcentration.first.transactionCount, 2);
       expect(report.merchantConcentration.first.spendingShare,
           closeTo(0.75, 0.001));
-      expect(report.cashFlowHealth.lowWaterBalance, -100);
-      expect(report.cashFlowHealth.lowWaterDate, DateTime(2026, 5, 12));
-      expect(report.cashFlowHealth.firstNegativeDate, DateTime(2026, 5, 12));
+      expect(report.cashFlowHealth?.lowWaterBalance, -100);
+      expect(report.cashFlowHealth?.lowWaterDate, DateTime(2026, 5, 12));
+      expect(report.cashFlowHealth?.firstNegativeDate, DateTime(2026, 5, 12));
     });
 
     test('reports recurring commitment and net worth change', () {

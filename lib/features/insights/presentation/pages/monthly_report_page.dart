@@ -32,6 +32,8 @@ import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/features/utils/sub_page_top_padding.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
+import 'package:moneko/features/wallets/presentation/widgets/wallet_stack_card.dart'
+    show noBalanceLabel;
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 
@@ -535,7 +537,7 @@ class MonthlyReportPage extends HookConsumerWidget {
             ? '${context.l10n.netCashFlow}: ${_formatSignedCurrency(report.trendSummary.netCashFlow, report.currencyCode)}'
             : '${_formatSignedCurrency(netWorth.change, report.currencyCode)} ${context.l10n.fromLastSnapshot}'
         : netWorth == null
-            ? '${context.l10n.forecast} ${formatCurrency(report.overview.forecastedBalance, report.currencyCode)}'
+            ? '${context.l10n.forecast} ${_balanceText(report.overview.forecastedBalance, report.currencyCode)}'
             : '${_formatSignedCurrency(netWorth.change, report.currencyCode)} ${context.l10n.fromLastSnapshot}';
 
     return _MonthlyReportHeroCard(
@@ -544,7 +546,7 @@ class MonthlyReportPage extends HookConsumerWidget {
           ? context.l10n.closingBalance
           : context.l10n.financialHealth,
       title: _shortHealthHeadline(context, report.overview.status),
-      value: formatCurrency(
+      value: _balanceText(
         report.overview.currentBalance,
         report.currencyCode,
       ),
@@ -615,7 +617,7 @@ class MonthlyReportPage extends HookConsumerWidget {
             values: [
               report.safeToSpend.futureIncome,
               report.safeToSpend.budgetRemaining,
-              report.overview.forecastedBalance,
+              report.overview.forecastedBalance ?? 0,
               report.safeToSpend.dailyAmount * report.safeToSpend.daysRemaining,
             ],
             accent: colorScheme.success,
@@ -667,7 +669,8 @@ class MonthlyReportPage extends HookConsumerWidget {
           values: [
             report.trendSummary.netCashFlow,
             report.overview.savings,
-            report.overview.forecastedBalance,
+            if (report.overview.forecastedBalance case final forecast?)
+              forecast,
           ],
           accent: report.overview.savings >= 0
               ? colorScheme.success
@@ -1149,7 +1152,7 @@ class MonthlyReportPage extends HookConsumerWidget {
 
     final billsCoveredProgress = _billsCoveredProgress(report);
     final savingsBufferProgress = _savingsBufferProgress(report);
-    final forecastIsPositive = report.overview.forecastedBalance >= 0;
+    final forecastIsPositive = (report.overview.forecastedBalance ?? 0) >= 0;
 
     return [
       _HealthRingMetric(
@@ -1183,7 +1186,7 @@ class MonthlyReportPage extends HookConsumerWidget {
       ),
       _HealthRingMetric(
         label: context.l10n.monthEndBuffer,
-        value: formatCurrency(
+        value: _balanceText(
           report.overview.forecastedBalance,
           report.currencyCode,
         ),
@@ -1200,7 +1203,7 @@ class MonthlyReportPage extends HookConsumerWidget {
   double _safeToSpendProgress(MonthlyFinancialReport report) {
     final remaining = report.safeToSpend.budgetRemaining;
     if (remaining <= 0 || report.safeToSpend.daysRemaining <= 0) return 0;
-    final cashBacked = math.max(report.overview.forecastedBalance, 0);
+    final cashBacked = math.max(report.overview.forecastedBalance ?? 0, 0);
     return (cashBacked / remaining).clamp(0.0, 1.0);
   }
 
@@ -1228,13 +1231,13 @@ class MonthlyReportPage extends HookConsumerWidget {
     final obligations = report.safeToSpend.futureObligations;
     if (obligations <= 0) return 1;
 
-    final available = math.max(0, report.overview.currentBalance) +
+    final available = math.max(0, report.overview.currentBalance ?? 0) +
         report.safeToSpend.futureIncome;
     return (available / obligations).clamp(0.08, 2.4);
   }
 
   double _savingsBufferProgress(MonthlyFinancialReport report) {
-    final forecast = report.overview.forecastedBalance;
+    final forecast = report.overview.forecastedBalance ?? 0;
     if (forecast <= 0) return 0.08;
 
     final monthlyReference = math.max(
@@ -1561,7 +1564,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
               ? context.l10n.closingBalance
               : context.l10n.financialHealth,
           title: _detailHealthHeadline(context, report.overview.status),
-          value: formatCurrency(
+          value: _balanceText(
             report.overview.currentBalance,
             report.currencyCode,
           ),
@@ -1678,12 +1681,12 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
               _MonthlyReportStaticRow(
                 colorScheme: colorScheme,
                 title: context.l10n.currentBalance,
-                value: formatCurrency(
+                value: _balanceText(
                   report.overview.currentBalance,
                   report.currencyCode,
                 ),
                 subtitle: context.l10n.forecastAmount(
-                  formatCurrency(
+                  _balanceText(
                     report.overview.forecastedBalance,
                     report.currencyCode,
                   ),
@@ -1716,39 +1719,41 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                       ? colorScheme.success
                       : colorScheme.warning,
                 ),
-              _MonthlyReportStaticRow(
-                colorScheme: colorScheme,
-                title: context.l10n.lowWater,
-                value: formatCurrency(
-                  report.cashFlowHealth.lowWaterBalance,
-                  report.currencyCode,
+              if (report.cashFlowHealth case final cashFlowHealth?) ...[
+                _MonthlyReportStaticRow(
+                  colorScheme: colorScheme,
+                  title: context.l10n.lowWater,
+                  value: formatCurrency(
+                    cashFlowHealth.lowWaterBalance,
+                    report.currencyCode,
+                  ),
+                  subtitle: cashFlowHealth.lowWaterDate == null
+                      ? context.l10n.noProjectedLowDate
+                      : _detailShortDate(
+                          context,
+                          cashFlowHealth.lowWaterDate!,
+                        ),
+                  accent: cashFlowHealth.lowWaterBalance < 0
+                      ? colorScheme.destructive
+                      : colorScheme.success,
                 ),
-                subtitle: report.cashFlowHealth.lowWaterDate == null
-                    ? context.l10n.noProjectedLowDate
-                    : _detailShortDate(
-                        context,
-                        report.cashFlowHealth.lowWaterDate!,
-                      ),
-                accent: report.cashFlowHealth.lowWaterBalance < 0
-                    ? colorScheme.destructive
-                    : colorScheme.success,
-              ),
-              _MonthlyReportStaticRow(
-                colorScheme: colorScheme,
-                title: context.l10n.firstShortfall,
-                value: report.cashFlowHealth.firstNegativeDate == null
-                    ? context.l10n.none
-                    : _detailShortDate(
-                        context,
-                        report.cashFlowHealth.firstNegativeDate!,
-                      ),
-                subtitle: report.cashFlowHealth.firstNegativeDate == null
-                    ? context.l10n.billsAppearCovered
-                    : context.l10n.balanceMayGoNegative,
-                accent: report.cashFlowHealth.firstNegativeDate == null
-                    ? colorScheme.success
-                    : colorScheme.destructive,
-              ),
+                _MonthlyReportStaticRow(
+                  colorScheme: colorScheme,
+                  title: context.l10n.firstShortfall,
+                  value: cashFlowHealth.firstNegativeDate == null
+                      ? context.l10n.none
+                      : _detailShortDate(
+                          context,
+                          cashFlowHealth.firstNegativeDate!,
+                        ),
+                  subtitle: cashFlowHealth.firstNegativeDate == null
+                      ? context.l10n.billsAppearCovered
+                      : context.l10n.balanceMayGoNegative,
+                  accent: cashFlowHealth.firstNegativeDate == null
+                      ? colorScheme.success
+                      : colorScheme.destructive,
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 12),
@@ -1843,7 +1848,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   .scheduledCount(report.upcomingObligations.length),
               accent: report.safeToSpend.futureObligations <=
                       report.safeToSpend.futureIncome +
-                          math.max(0, report.overview.currentBalance)
+                          math.max(0, report.overview.currentBalance ?? 0)
                   ? colorScheme.success
                   : colorScheme.warning,
             ),
@@ -2232,6 +2237,9 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
     bool isCompletedPeriod,
   ) {
     final savingsRateProgress = _detailSavingsRateProgress(report);
+    final endBalance = isCompletedPeriod
+        ? report.overview.currentBalance
+        : report.overview.forecastedBalance;
     final accent = report.overview.savings >= 0
         ? colorScheme.success
         : colorScheme.destructive;
@@ -2306,23 +2314,17 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
               title: isCompletedPeriod
                   ? context.l10n.closingBalance
                   : context.l10n.monthEndBuffer,
-              value: formatCurrency(
-                isCompletedPeriod
-                    ? report.overview.currentBalance
-                    : report.overview.forecastedBalance,
-                report.currencyCode,
-              ),
+              value: _balanceText(endBalance, report.currencyCode),
               subtitle: isCompletedPeriod
                   ? _localizedStatusLabel(context, report.overview.status)
-                  : report.overview.forecastedBalance >= 0
+                  : (endBalance ?? 0) >= 0
                       ? context.l10n.positiveForecast
                       : context.l10n.negativeForecast,
-              accent: (isCompletedPeriod
-                          ? report.overview.currentBalance
-                          : report.overview.forecastedBalance) >=
-                      0
-                  ? colorScheme.success
-                  : colorScheme.destructive,
+              accent: endBalance == null
+                  ? colorScheme.mutedForeground
+                  : endBalance >= 0
+                      ? colorScheme.success
+                      : colorScheme.destructive,
             ),
             _MonthlyReportStaticRow(
               colorScheme: colorScheme,
@@ -3551,6 +3553,7 @@ class _MonthlyReportHeroCard extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   value,
+                  semanticsLabel: _balanceSemantics(context, value),
                   style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.w800,
@@ -3896,6 +3899,7 @@ class _MonthlyReportStaticRow extends StatelessWidget {
                     alignment: Alignment.topRight,
                     child: Text(
                       value,
+                      semanticsLabel: _balanceSemantics(context, value),
                       textAlign: TextAlign.right,
                       style: TextStyle(
                         fontSize: 12,
@@ -4052,6 +4056,7 @@ class _MonthlyReportDetailHeader extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     value,
+                    semanticsLabel: _balanceSemantics(context, value),
                     style: WidgetTextStyles.roundedNumber(
                       Theme.of(context),
                       baseStyle: TextStyle(
@@ -4678,6 +4683,14 @@ double _detailBudgetProgress(MonthlyFinancialReport report) {
   return (report.budgetPlan.totalSpent / budgeted).clamp(0.0, 1.4);
 }
 
+/// "—" for a period without a balance, never 0.
+String _balanceText(double? amount, String currencyCode) =>
+    amount == null ? noBalanceLabel : formatCurrency(amount, currencyCode);
+
+/// What a screen reader says for [value]; null reads it as written.
+String? _balanceSemantics(BuildContext context, String value) =>
+    value == noBalanceLabel ? context.l10n.noData : null;
+
 String _detailPercent(double value) => '${(value * 100).round()}%';
 
 String _detailNullablePercent(BuildContext context, double? value) {
@@ -4830,7 +4843,7 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
 
   final billsCoveredProgress = _detailBillsCoveredProgress(report);
   final savingsBufferProgress = _detailSavingsBufferProgress(report);
-  final forecastIsPositive = report.overview.forecastedBalance >= 0;
+  final forecastIsPositive = (report.overview.forecastedBalance ?? 0) >= 0;
 
   return [
     _HealthRingMetric(
@@ -4864,7 +4877,7 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
     ),
     _HealthRingMetric(
       label: context.l10n.monthEndBuffer,
-      value: formatCurrency(
+      value: _balanceText(
         report.overview.forecastedBalance,
         report.currencyCode,
       ),
@@ -4881,7 +4894,7 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
 double _detailSafeToSpendProgress(MonthlyFinancialReport report) {
   final remaining = report.safeToSpend.budgetRemaining;
   if (remaining <= 0 || report.safeToSpend.daysRemaining <= 0) return 0;
-  final cashBacked = math.max(report.overview.forecastedBalance, 0);
+  final cashBacked = math.max(report.overview.forecastedBalance ?? 0, 0);
   return (cashBacked / remaining).clamp(0.0, 1.0);
 }
 
@@ -4909,13 +4922,13 @@ double _detailBillsCoveredProgress(MonthlyFinancialReport report) {
   final obligations = report.safeToSpend.futureObligations;
   if (obligations <= 0) return 1;
 
-  final available = math.max(0, report.overview.currentBalance) +
+  final available = math.max(0, report.overview.currentBalance ?? 0) +
       report.safeToSpend.futureIncome;
   return (available / obligations).clamp(0.08, 2.4);
 }
 
 double _detailSavingsBufferProgress(MonthlyFinancialReport report) {
-  final forecast = report.overview.forecastedBalance;
+  final forecast = report.overview.forecastedBalance ?? 0;
   if (forecast <= 0) return 0.08;
 
   final monthlyReference = math.max(

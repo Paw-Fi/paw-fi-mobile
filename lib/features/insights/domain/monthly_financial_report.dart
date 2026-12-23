@@ -48,7 +48,7 @@ class MonthlyReportInput {
   final bool compareMonthToDate;
   final DateTime now;
   final String currencyCode;
-  final double currentBalance;
+  final double? currentBalance;
   final List<MonthlyReportTransactionInput> currentMonthTransactions;
   final List<MonthlyReportTransactionInput> previousMonthTransactions;
   final List<MonthlyReportTransactionInput> historicalTransactions;
@@ -177,7 +177,9 @@ class MonthlyFinancialReport {
   final List<MonthlyCategoryTrendItem> categoryTrends;
   final List<MonthlyMerchantSpendItem> merchantConcentration;
   final MonthlyRecurringCommitmentSummary recurringCommitment;
-  final MonthlyCashFlowHealth cashFlowHealth;
+
+  /// Null without a balance, like [MonthlyOverview.currentBalance].
+  final MonthlyCashFlowHealth? cashFlowHealth;
   final MonthlyNetWorthTrend? netWorthTrend;
   final String summary;
 }
@@ -195,8 +197,10 @@ class MonthlyOverview {
   final double income;
   final double spending;
   final double savings;
-  final double currentBalance;
-  final double forecastedBalance;
+
+  /// Null when the period ended before a bank wallet's first imported entry.
+  final double? currentBalance;
+  final double? forecastedBalance;
   final MonthlyReportStatus status;
 }
 
@@ -522,9 +526,10 @@ MonthlyFinancialReport buildMonthlyFinancialReport(
   // direction: a planned loan payment is not spending but lowers the balance.
   final futureIncome = _sumByType(future, income: true);
   final futureObligations = _sumByType(future, income: false);
-  final forecastedBalance = _roundMoney(
-    input.currentBalance + futureIncome - futureObligations,
-  );
+  final currentBalance = input.currentBalance;
+  final forecastedBalance = currentBalance == null
+      ? null
+      : _roundMoney(currentBalance + futureIncome - futureObligations);
   final isFullFinancialMonth =
       periodStart == monthStart && periodEnd == monthEnd;
   final budgetHealth = isFullFinancialMonth
@@ -564,9 +569,10 @@ MonthlyFinancialReport buildMonthlyFinancialReport(
   final double budgetRemaining = input.budgetItems.isEmpty
       ? math.max(income - spending - futureObligations, 0)
       : budgetPlan.totalRemaining;
+  final spendableForecast = forecastedBalance ?? 0;
   final cappedBalance = input.budgetItems.isEmpty
-      ? forecastedBalance
-      : math.min(forecastedBalance, budgetRemaining);
+      ? spendableForecast
+      : math.min(spendableForecast, budgetRemaining);
   final spendableAmount = math.max(0.0, cappedBalance);
   final daysRemaining = today.isAfter(periodEnd)
       ? 0
@@ -597,17 +603,21 @@ MonthlyFinancialReport buildMonthlyFinancialReport(
         ),
       )
       .toList(growable: false);
-  final cashFlowForecast = _buildCashFlowForecast(
-    currentBalance: input.currentBalance,
-    forecastedBalance: forecastedBalance,
-    futureTransactions: future,
-    l10n: localizations,
-  );
-  final cashFlowHealth = _buildCashFlowHealth(
-    currentBalance: input.currentBalance,
-    futureTransactions: future,
-    today: today,
-  );
+  final cashFlowForecast = currentBalance == null || forecastedBalance == null
+      ? const <MonthlyCashFlowPoint>[]
+      : _buildCashFlowForecast(
+          currentBalance: currentBalance,
+          forecastedBalance: forecastedBalance,
+          futureTransactions: future,
+          l10n: localizations,
+        );
+  final cashFlowHealth = currentBalance == null
+      ? null
+      : _buildCashFlowHealth(
+          currentBalance: currentBalance,
+          futureTransactions: future,
+          today: today,
+        );
   final anomalies = _buildAnomalies(
     currentTransactions: currentTransactions,
     previousTransactions: previousComparableTransactions,
@@ -624,7 +634,7 @@ MonthlyFinancialReport buildMonthlyFinancialReport(
     now: input.now,
   );
   final netWorthTrend = _buildNetWorthTrend(
-    currentNetWorth: input.currentBalance,
+    currentNetWorth: currentBalance,
     previousNetWorth: input.previousNetWorth,
   );
   final overviewStatus = _overviewStatus(
@@ -642,7 +652,8 @@ MonthlyFinancialReport buildMonthlyFinancialReport(
       income: _roundMoney(income),
       spending: _roundMoney(spending),
       savings: _roundMoney(income - spending),
-      currentBalance: _roundMoney(input.currentBalance),
+      currentBalance:
+          currentBalance == null ? null : _roundMoney(currentBalance),
       forecastedBalance: forecastedBalance,
       status: overviewStatus,
     ),
@@ -662,11 +673,11 @@ MonthlyFinancialReport buildMonthlyFinancialReport(
     netWorthTrend: netWorthTrend,
     summary: isCompletedPeriod
         ? localizations.monthlyReportCompletedSummary(
+            _formatReportAmount(currentBalance),
+            input.currencyCode,
+            _formatReportAmount(income - spending),
             monthlyReportStatusLabel(overviewStatus, l10n: localizations)
                 .toLowerCase(),
-            _formatReportAmount(income - spending),
-            _formatReportAmount(input.currentBalance),
-            input.currencyCode,
           )
         : _buildSummary(
             status: overviewStatus,
@@ -1154,10 +1165,10 @@ MonthlyCashFlowHealth _buildCashFlowHealth({
 }
 
 MonthlyNetWorthTrend? _buildNetWorthTrend({
-  required double currentNetWorth,
+  required double? currentNetWorth,
   required double? previousNetWorth,
 }) {
-  if (previousNetWorth == null) return null;
+  if (currentNetWorth == null || previousNetWorth == null) return null;
   final change = currentNetWorth - previousNetWorth;
   return MonthlyNetWorthTrend(
     currentNetWorth: _roundMoney(currentNetWorth),
@@ -1325,7 +1336,7 @@ MonthlyReportStatus _overviewStatus({
 String _buildSummary({
   required MonthlyReportStatus status,
   required double safeToSpend,
-  required double forecastedBalance,
+  required double? forecastedBalance,
   required List<MonthlyBudgetHealthItem> budgetHealth,
   required List<MonthlyInsightItem> anomalies,
   required String currencyCode,
@@ -1364,7 +1375,8 @@ String _buildSummary({
   );
 }
 
-String _formatReportAmount(double amount) {
+String _formatReportAmount(double? amount) {
+  if (amount == null) return '—';
   final rounded = (amount * 100).round() / 100;
   final normalized = rounded == 0 ? 0.0 : rounded;
   final hasFraction = normalized != normalized.truncateToDouble();

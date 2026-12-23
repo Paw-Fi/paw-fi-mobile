@@ -8,6 +8,7 @@ import 'package:moneko/features/home/presentation/state/financial_month_start_pr
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/insights/domain/monthly_financial_report.dart';
 import 'package:moneko/features/insights/presentation/pages/monthly_report_page.dart';
 import 'package:moneko/features/insights/presentation/state/monthly_report_provider.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
@@ -31,6 +32,17 @@ class _PendingMonthlyReportNotifier extends MonthlyReportNotifier {
   @override
   Future<MonthlyFinancialReportSnapshot> build(MonthlyReportQuery arg) {
     return Completer<MonthlyFinancialReportSnapshot>().future;
+  }
+}
+
+class _LoadedMonthlyReportNotifier extends MonthlyReportNotifier {
+  _LoadedMonthlyReportNotifier(this.report);
+
+  final MonthlyFinancialReport report;
+
+  @override
+  Future<MonthlyFinancialReportSnapshot> build(MonthlyReportQuery arg) async {
+    return MonthlyFinancialReportSnapshot(report: report, lastSyncedAt: null);
   }
 }
 
@@ -157,5 +169,62 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  });
+
+  testWidgets('a past month without a balance shows a dash, never 0',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        authProvider.overrideWith(_FakeAuthNotifier.new),
+        householdScopeProvider.overrideWith(
+          (ref) => const HouseholdScope(
+            viewMode: ViewMode.personal,
+            selected: SelectedHouseholdState(),
+            portfolioHouseholdIds: <String>{},
+          ),
+        ),
+        subscriptionNotifierProvider
+            .overrideWith(_TestSubscriptionNotifier.new),
+        financialMonthStartDayProvider.overrideWithValue(1),
+        monthlyFinancialReportProvider.overrideWith(
+          () => _LoadedMonthlyReportNotifier(
+            buildMonthlyFinancialReport(MonthlyReportInput(
+              monthStart: DateTime(2026, 5),
+              now: DateTime(2026, 7, 10),
+              currencyCode: 'USD',
+              currentBalance: null,
+              currentMonthTransactions: [
+                MonthlyReportTransactionInput(
+                  id: 'food',
+                  date: DateTime(2026, 5, 3),
+                  amount: 200,
+                  type: 'expense',
+                  category: 'Food',
+                  currencyCode: 'USD',
+                ),
+              ],
+              previousMonthTransactions: const [],
+              budgetItems: const [],
+              recurringItems: const [],
+              futureTransactions: const [],
+            )),
+          ),
+        ),
+      ],
+      child: buildTestApp(
+        MonthlyReportPage(
+          initialQuery: MonthlyReportQuery(monthStart: DateTime(2026, 5)),
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Closing balance'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('—')).semanticsLabel, isNotEmpty);
   });
 }

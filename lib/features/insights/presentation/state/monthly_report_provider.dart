@@ -747,7 +747,9 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
         compareMonthToDate: period.compareMonthToDate,
         now: now,
         currencyCode: currencyCode,
-        currentBalance: walletSnapshot.netWorthCents / 100.0,
+        currentBalance: walletSnapshot.hasNetWorth
+            ? walletSnapshot.netWorthCents / 100.0
+            : null,
         currentMonthTransactions: reportCurrentTransactions
             .map(_transactionInput)
             .toList(growable: false),
@@ -908,7 +910,7 @@ String _monthlyReportCacheKey({
   final month = formatFinancialPeriodDate(monthStart);
   final start = formatFinancialPeriodDate(periodStart);
   final end = formatFinancialPeriodDate(periodEnd);
-  return 'monthly-report:v11:$userId:$scope:${householdId ?? 'personal'}:$month:fmsd$financialMonthStartDay:${range.key}:$start:$end:${currencyCode.toUpperCase()}:${_currencySelectionCacheSegment(selectedCurrencies)}:$localeTag';
+  return 'monthly-report:v12:$userId:$scope:${householdId ?? 'personal'}:$month:fmsd$financialMonthStartDay:${range.key}:$start:$end:${currencyCode.toUpperCase()}:${_currencySelectionCacheSegment(selectedCurrencies)}:$localeTag';
 }
 
 String _currencySelectionCacheSegment(List<String>? currencies) {
@@ -1613,13 +1615,16 @@ Map<String, dynamic> _monthlyReportToJson(MonthlyFinancialReport report) {
       'due_soon_count': report.recurringCommitment.dueSoonCount,
       'status': report.recurringCommitment.status.name,
     },
-    'cash_flow_health': {
-      'low_water_balance': report.cashFlowHealth.lowWaterBalance,
-      'low_water_date': report.cashFlowHealth.lowWaterDate?.toIso8601String(),
-      'first_negative_date':
-          report.cashFlowHealth.firstNegativeDate?.toIso8601String(),
-      'status': report.cashFlowHealth.status.name,
-    },
+    'cash_flow_health': report.cashFlowHealth == null
+        ? null
+        : {
+            'low_water_balance': report.cashFlowHealth!.lowWaterBalance,
+            'low_water_date':
+                report.cashFlowHealth!.lowWaterDate?.toIso8601String(),
+            'first_negative_date':
+                report.cashFlowHealth!.firstNegativeDate?.toIso8601String(),
+            'status': report.cashFlowHealth!.status.name,
+          },
     'net_worth_trend': report.netWorthTrend == null
         ? null
         : {
@@ -1652,7 +1657,7 @@ MonthlyFinancialReport _monthlyReportFromJson(Map<String, dynamic> json) {
   final recurringCommitment =
       Map<String, dynamic>.from(json['recurring_commitment'] as Map);
   final cashFlowHealth =
-      Map<String, dynamic>.from(json['cash_flow_health'] as Map);
+      (json['cash_flow_health'] as Map?)?.cast<String, dynamic>();
   final netWorthTrend = json['net_worth_trend'] as Map?;
 
   return MonthlyFinancialReport(
@@ -1662,8 +1667,9 @@ MonthlyFinancialReport _monthlyReportFromJson(Map<String, dynamic> json) {
       income: _num(json: overview, key: 'income'),
       spending: _num(json: overview, key: 'spending'),
       savings: _num(json: overview, key: 'savings'),
-      currentBalance: _num(json: overview, key: 'current_balance'),
-      forecastedBalance: _num(json: overview, key: 'forecasted_balance'),
+      currentBalance: _nullableNum(json: overview, key: 'current_balance'),
+      forecastedBalance:
+          _nullableNum(json: overview, key: 'forecasted_balance'),
       status: _monthlyReportStatus(overview['status']),
     ),
     safeToSpend: MonthlySafeToSpend(
@@ -1803,12 +1809,16 @@ MonthlyFinancialReport _monthlyReportFromJson(Map<String, dynamic> json) {
       dueSoonCount: _int(json: recurringCommitment, key: 'due_soon_count'),
       status: _monthlyReportStatus(recurringCommitment['status']),
     ),
-    cashFlowHealth: MonthlyCashFlowHealth(
-      lowWaterBalance: _num(json: cashFlowHealth, key: 'low_water_balance'),
-      lowWaterDate: _nullableDate(cashFlowHealth['low_water_date']),
-      firstNegativeDate: _nullableDate(cashFlowHealth['first_negative_date']),
-      status: _monthlyReportStatus(cashFlowHealth['status']),
-    ),
+    cashFlowHealth: cashFlowHealth == null
+        ? null
+        : MonthlyCashFlowHealth(
+            lowWaterBalance:
+                _num(json: cashFlowHealth, key: 'low_water_balance'),
+            lowWaterDate: _nullableDate(cashFlowHealth['low_water_date']),
+            firstNegativeDate:
+                _nullableDate(cashFlowHealth['first_negative_date']),
+            status: _monthlyReportStatus(cashFlowHealth['status']),
+          ),
     netWorthTrend: netWorthTrend == null
         ? null
         : MonthlyNetWorthTrend(

@@ -167,6 +167,7 @@ void main() {
     List<RecurringTransaction> series = const [],
     Future<List<RecurringOccurrenceTimelineItem>> Function()? occurrences,
     List<Map<String, dynamic>> transactions = const [],
+    bool hasNetWorth = true,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -214,13 +215,19 @@ void main() {
             incomeTotalCents: 0,
             spentTotalCents: 0,
             netWorthCents: 100000,
+            hasNetWorth: hasNetWorth,
             walletBalances: const {},
           ),
         ),
         walletsHistoryProvider.overrideWith(
-          (ref, query) async => const WalletsHistorySummary(
-            availableMonths: [],
-            netWorthSeries: [],
+          (ref, query) async => WalletsHistorySummary(
+            availableMonths: const [],
+            netWorthSeries: [
+              WalletNetWorthPoint(
+                monthStart: DateTime(2020),
+                netWorthCents: 40000,
+              ),
+            ],
           ),
         ),
       ],
@@ -394,18 +401,18 @@ void main() {
     await settled(reopen(), month);
     final saved = await db.getJsonCache(
       namespace: 'monthly_report',
-      cacheKey: key('v11'),
+      cacheKey: key('v12'),
     );
     expect(saved, isNotNull);
     await db.upsertJsonCache(
       namespace: 'monthly_report',
-      cacheKey: key('v10'),
+      cacheKey: key('v11'),
       payload: {
         ...saved!.payload,
         'overview': {...saved.payload['overview'] as Map, 'income': 3540.0},
       },
     );
-    await db.deleteJsonCache(namespace: 'monthly_report', cacheKey: key('v11'));
+    await db.deleteJsonCache(namespace: 'monthly_report', cacheKey: key('v12'));
 
     final firstShown = Completer<MonthlyFinancialReportSnapshot>();
     reopen().listen(monthlyFinancialReportProvider(month), (_, next) {
@@ -415,6 +422,31 @@ void main() {
       }
     });
     expect((await firstShown.future).report.overview.income, 3000);
+  });
+
+  test('a wallet total that misses a bank wallet is no balance', () async {
+    Future<MonthlyFinancialReportSnapshot> load({required bool hasNetWorth}) =>
+        settled(
+          app(
+            pockets: (m) => _loadedPockets(m, 50000),
+            hasNetWorth: hasNetWorth,
+          ),
+          month,
+        );
+
+    final known = (await load(hasNetWorth: true)).report;
+    expect(known.overview.currentBalance, 1000);
+    expect(known.netWorthTrend?.change, 600);
+
+    final unknown = (await load(hasNetWorth: false)).report;
+    final saved = roundTripMonthlyReportForTesting(unknown);
+    for (final item in [unknown, saved]) {
+      expect(item.overview.currentBalance, isNull);
+      expect(item.overview.forecastedBalance, isNull);
+      expect(item.netWorthTrend, isNull);
+      expect(item.cashFlowHealth, isNull);
+      expect(item.cashFlowForecast, isEmpty);
+    }
   });
 
   test('an unpaid payment due tomorrow lowers the forecast', () async {
