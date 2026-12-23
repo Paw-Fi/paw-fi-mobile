@@ -50,16 +50,15 @@ const String _micPromptDeclinedKey = 'ai_text_input_mic_prompt_declined';
 
 enum _MicAccess { unknown, granted, denied }
 
-typedef AiTextInputSubmit = Future<void> Function(
-  String text,
-  AiInputTarget target,
-);
+typedef AiTextInputSubmit =
+    Future<void> Function(String text, AiInputTarget target);
 
-typedef AiAudioInputSubmit = Future<void> Function(
-  Uint8List audioBytes,
-  String contentType,
-  AiInputTarget target,
-);
+typedef AiAudioInputSubmit =
+    Future<void> Function(
+      Uint8List audioBytes,
+      String contentType,
+      AiInputTarget target,
+    );
 
 Future<void> showTextInputDrawer(
   BuildContext parentContext,
@@ -151,10 +150,13 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     super.initState();
     _textController = TextEditingController();
     _selection = AiInputSelectionController(
+      ref,
       pocketContext: widget.pocketContext,
     );
     _micScaleController = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 200));
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    );
     _micScaleAnimation = Tween<double>(begin: 1.0, end: 1.2).animate(
       CurvedAnimation(parent: _micScaleController, curve: Curves.easeInOut),
     );
@@ -179,12 +181,14 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
   }
 
   Future<void> _processExpense() async {
-    if (_isProcessing) return;
+    if (_isProcessing || ModalRoute.of(context)?.isCurrent != true) return;
 
     final text = _textController.text.trim();
     if (text.isEmpty) {
-      AppToast.info(widget.parentContext,
-          widget.parentContext.l10n.pleaseEnterExpenseDetails);
+      AppToast.info(
+        widget.parentContext,
+        widget.parentContext.l10n.pleaseEnterExpenseDetails,
+      );
       return;
     }
 
@@ -321,8 +325,10 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     final tracker = _dragVelocityTracker;
     if (tracker == null || _recordStartGlobalX == null) return false;
     final velocityX = tracker.getVelocity().pixelsPerSecond.dx;
-    final progress =
-        holdCancelProgress(_rawDragDeltaX, _recordCancelDragThreshold);
+    final progress = holdCancelProgress(
+      _rawDragDeltaX,
+      _recordCancelDragThreshold,
+    );
     return velocityX <= _cancelFlickVelocity &&
         progress >= _cancelFlickMinimumProgress;
   }
@@ -368,8 +374,9 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
 
     // Reaching the zone only arms the discard; releasing commits it, and
     // sliding back out disarms so a change of heart keeps the recording.
-    final isArmed =
-        _isCancelArmed ? progress >= _cancelDisarmProgress : progress >= 1;
+    final isArmed = _isCancelArmed
+        ? progress >= _cancelDisarmProgress
+        : progress >= 1;
     if (isArmed != _isCancelArmed) {
       // The decisive nudge lands on entering the zone; release then discards
       // silently, since the user already felt the commitment point.
@@ -447,8 +454,9 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
       _recordDragDeltaX = 0;
       _recordingStartTime = DateTime.now();
       final currentInset = MediaQuery.of(context).viewInsets.bottom;
-      _keyboardInsetOnRecordStart =
-          currentInset > 0 ? currentInset : _keyboardInsetOnRecordStart;
+      _keyboardInsetOnRecordStart = currentInset > 0
+          ? currentInset
+          : _keyboardInsetOnRecordStart;
     });
     _micScaleController.forward();
 
@@ -492,10 +500,12 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
   void _startRecordingAmplitudeProbe() {
     _recordingPeakDb = _silentRecordingPeakDb;
     _recordingAmplitudeTimer?.cancel();
-    _recordingAmplitudeTimer =
-        Timer.periodic(const Duration(milliseconds: 100), (_) {
-      unawaited(_captureRecordingAmplitude());
-    });
+    _recordingAmplitudeTimer = Timer.periodic(
+      const Duration(milliseconds: 100),
+      (_) {
+        unawaited(_captureRecordingAmplitude());
+      },
+    );
   }
 
   Future<void> _captureRecordingAmplitude() async {
@@ -559,7 +569,9 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     if (path == null) {
       if (widget.parentContext.mounted) {
         AppToast.error(
-            widget.parentContext, widget.parentContext.l10n.recordingFailed);
+          widget.parentContext,
+          widget.parentContext.l10n.recordingFailed,
+        );
       }
       return;
     }
@@ -568,7 +580,9 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     if (!hasVoiceInput) {
       if (widget.parentContext.mounted) {
         AppToast.error(
-            widget.parentContext, widget.parentContext.l10n.recordingIsEmpty);
+          widget.parentContext,
+          widget.parentContext.l10n.recordingIsEmpty,
+        );
       }
       final file = File(path);
       try {
@@ -582,8 +596,10 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     final file = File(path);
     if (!await file.exists()) {
       if (widget.parentContext.mounted) {
-        AppToast.error(widget.parentContext,
-            widget.parentContext.l10n.recordingFileMissing);
+        AppToast.error(
+          widget.parentContext,
+          widget.parentContext.l10n.recordingFileMissing,
+        );
       }
       return;
     }
@@ -593,13 +609,19 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     if (bytes.isEmpty) {
       if (widget.parentContext.mounted) {
         AppToast.error(
-            widget.parentContext, widget.parentContext.l10n.recordingIsEmpty);
+          widget.parentContext,
+          widget.parentContext.l10n.recordingIsEmpty,
+        );
       }
       return;
     }
 
     if (widget.onSubmitAudio != null) {
-      if (!mounted) return;
+      if (!mounted ||
+          _isProcessing ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
       final target = _selection.resolveTarget(context, ref);
 
       // Keep one continuous loading story: input closes, then the persistent
@@ -616,10 +638,13 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
     final isMicMuted = _micAccess == _MicAccess.denied;
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     final isRecordIndicatorVisible = _isRecording || _isCancelFeedbackVisible;
-    final cancelProgress =
-        holdCancelProgress(_recordDragDeltaX, _recordCancelDragThreshold);
+    final cancelProgress = holdCancelProgress(
+      _recordDragDeltaX,
+      _recordCancelDragThreshold,
+    );
     final snapCatchUpUntil = _snapCatchUpUntil;
-    final isSnapAnimating = _isCancelArmed ||
+    final isSnapAnimating =
+        _isCancelArmed ||
         (snapCatchUpUntil != null && DateTime.now().isBefore(snapCatchUpUntil));
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
     final rawBottomInset = MediaQuery.of(context).viewInsets.bottom;
@@ -644,15 +669,13 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
           ),
         ],
       ),
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 10,
-          bottom: effectiveBottomInset > 0
-              ? effectiveBottomInset
-              : minimumBottomPadding,
-        ),
+      padding: EdgeInsets.only(
+        bottom: effectiveBottomInset > 0
+            ? effectiveBottomInset
+            : minimumBottomPadding,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -676,6 +699,27 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
                 IconButton(
                   icon: Icon(Icons.close, color: scheme.onSurfaceVariant),
                   onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    context.l10n.aiEntryAddingTo,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  flex: 2,
+                  child: AiInputSpacePicker(
+                    controller: _selection,
+                    enabled: !_isProcessing && !_isRecording,
+                  ),
                 ),
               ],
             ),
@@ -785,7 +829,8 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
                                   valueColor: AlwaysStoppedAnimation<Color>(
-                                      scheme.onPrimary),
+                                    scheme.onPrimary,
+                                  ),
                                 ),
                               )
                             : Text(
@@ -840,10 +885,8 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
                   gestures: {
                     EagerGestureRecognizer:
                         GestureRecognizerFactoryWithHandlers<
-                            EagerGestureRecognizer>(
-                      EagerGestureRecognizer.new,
-                      (_) {},
-                    ),
+                          EagerGestureRecognizer
+                        >(EagerGestureRecognizer.new, (_) {}),
                   },
                   child: Listener(
                     onPointerDown: _onMicPointerDown,
@@ -857,10 +900,10 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
                       duration: reduceMotion
                           ? Duration.zero
                           : !_isRecording
-                              ? const Duration(milliseconds: 280)
-                              : isSnapAnimating
-                                  ? _cancelSnapDuration
-                                  : Duration.zero,
+                          ? const Duration(milliseconds: 280)
+                          : isSnapAnimating
+                          ? _cancelSnapDuration
+                          : Duration.zero,
                       curve: _isRecording
                           ? Curves.easeOutCubic
                           : Curves.easeOutBack,
@@ -924,40 +967,37 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
                 color: scheme.error.withValues(alpha: 0.4),
                 blurRadius: 12,
                 spreadRadius: 2,
-              )
+              ),
           ],
         ),
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 200),
           transitionBuilder: (child, animation) => ScaleTransition(
             scale: animation,
-            child: FadeTransition(
-              opacity: animation,
-              child: child,
-            ),
+            child: FadeTransition(opacity: animation, child: child),
           ),
           child: Icon(
             _isRecording
                 ? _isCancelArmed
-                    ? Icons.delete_rounded
-                    : Icons.stop_rounded
+                      ? Icons.delete_rounded
+                      : Icons.stop_rounded
                 : isMicMuted
-                    ? Icons.mic_off_rounded
-                    : Icons.mic_rounded,
+                ? Icons.mic_off_rounded
+                : Icons.mic_rounded,
             key: ValueKey<String>(
               _isRecording
                   ? _isCancelArmed
-                      ? 'delete'
-                      : 'stop'
+                        ? 'delete'
+                        : 'stop'
                   : isMicMuted
-                      ? 'muted'
-                      : 'mic',
+                  ? 'muted'
+                  : 'mic',
             ),
             color: _isRecording
                 ? scheme.onError
                 : isMicMuted
-                    ? scheme.onSurfaceVariant
-                    : scheme.primary,
+                ? scheme.onSurfaceVariant
+                : scheme.primary,
             size: 26,
             semanticLabel: isMicMuted ? context.l10n.microphoneOffTitle : null,
           ),
@@ -1026,8 +1066,9 @@ class _TargetPickerPill extends StatelessWidget {
                 size: 14,
                 color: isEnabled && iconColor != null
                     ? iconColor
-                    : scheme.onSurfaceVariant
-                        .withValues(alpha: isEnabled ? 0.8 : 0.4),
+                    : scheme.onSurfaceVariant.withValues(
+                        alpha: isEnabled ? 0.8 : 0.4,
+                      ),
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -1139,8 +1180,9 @@ class _RecordingVisualizerState extends State<_RecordingVisualizer> {
               // Further lower baseline when silent, still within visual bounds
               height: 12 + (_history[index] * 80),
               decoration: BoxDecoration(
-                color: widget.colorScheme.primary
-                    .withValues(alpha: 0.8 + (_history[index] * 0.2)),
+                color: widget.colorScheme.primary.withValues(
+                  alpha: 0.8 + (_history[index] * 0.2),
+                ),
                 borderRadius: BorderRadius.circular(4),
               ),
             );

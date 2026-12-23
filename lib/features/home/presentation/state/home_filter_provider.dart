@@ -26,8 +26,9 @@ class HomeFilterState {
     bool clearSelectedCurrencies = false,
   }) {
     return HomeFilterState(
-      selectedCurrency:
-          clearCurrency ? null : (selectedCurrency ?? this.selectedCurrency),
+      selectedCurrency: clearCurrency
+          ? null
+          : (selectedCurrency ?? this.selectedCurrency),
       selectedCurrencies: clearSelectedCurrencies
           ? null
           : (selectedCurrencies ?? this.selectedCurrencies),
@@ -71,18 +72,19 @@ typedef CurrencyFilterScope = ({String userId, String? spaceId});
 
 final activeCurrencyFilterSpaceProvider =
     Provider<({CurrencyFilterScope scope, String? defaultCurrency})?>((ref) {
-  if (ref.watch(previewModeProvider).isActive) return null;
-  final userId = ref.watch(authProvider.select((user) => user.uid));
-  if (userId.isEmpty) return null;
+      if (ref.watch(previewModeProvider).isActive) return null;
+      final userId = ref.watch(authProvider.select((user) => user.uid));
+      if (userId.isEmpty) return null;
 
-  final space = ref.watch(householdScopeProvider);
-  final spaceId = space.activeAccountHouseholdId;
-  return (
-    scope: (userId: userId, spaceId: spaceId),
-    defaultCurrency:
-        spaceId == null ? null : space.selected.household?.currency,
-  );
-});
+      final space = ref.watch(householdScopeProvider);
+      final spaceId = space.activeAccountHouseholdId;
+      return (
+        scope: (userId: userId, spaceId: spaceId),
+        defaultCurrency: spaceId == null
+            ? null
+            : space.selected.household?.currency,
+      );
+    });
 
 class HomeFilterNotifier extends StateNotifier<HomeFilterState> {
   HomeFilterNotifier([this._preferences]) : super(HomeFilterState());
@@ -161,16 +163,31 @@ class HomeFilterNotifier extends StateNotifier<HomeFilterState> {
     if (_sessionSelection case final selection?) return selection;
     final scope = _activeScope;
     if (scope == null) return _accountDefaults;
+    return _storedSelectionForSpace(scope, _spaceDefaultCurrency);
+  }
 
+  /// Reads a destination's preferences without changing the displayed Space.
+  HomeFilterState selectionForSpace(
+    CurrencyFilterScope scope,
+    String? defaultCurrency,
+  ) {
+    final selection = _storedSelectionForSpace(scope, defaultCurrency);
+    return _applyCurrencyLimit(selection);
+  }
+
+  HomeFilterState _storedSelectionForSpace(
+    CurrencyFilterScope scope,
+    String? defaultCurrency,
+  ) {
     final saved = _selectionFromCurrencies(
       _preferences?.getSpaceSelection(scope.userId, scope.spaceId),
     );
     if (saved != null) return saved;
     if (scope.spaceId == null) return _accountDefaults;
 
-    final defaultCurrency = _spaceDefaultCurrency;
-    final currency = defaultCurrency != null && defaultCurrency.isNotEmpty
-        ? defaultCurrency
+    final normalized = defaultCurrency?.trim().toUpperCase();
+    final currency = normalized != null && normalized.isNotEmpty
+        ? normalized
         : _accountDefaults.selectedCurrency;
     return HomeFilterState(
       selectedCurrency: currency,
@@ -178,13 +195,14 @@ class HomeFilterNotifier extends StateNotifier<HomeFilterState> {
     );
   }
 
-  void _publishSelection() {
-    final selection = _currentSelection();
+  HomeFilterState _applyCurrencyLimit(HomeFilterState selection) {
     final primary = selection.selectedCurrency;
-    state = _primaryOnly && primary != null
+    return _primaryOnly && primary != null
         ? selection.copyWith(selectedCurrencies: [primary])
         : selection;
   }
+
+  void _publishSelection() => state = _applyCurrencyLimit(_currentSelection());
 
   void _setSessionSelection(HomeFilterState selection) {
     _sessionSelection = selection;
@@ -230,15 +248,15 @@ class HomeFilterNotifier extends StateNotifier<HomeFilterState> {
 
 final homeFilterProvider =
     StateNotifierProvider<HomeFilterNotifier, HomeFilterState>((ref) {
-  final preferences = ref.watch(currencyPreferenceServiceProvider);
-  final notifier = HomeFilterNotifier(preferences);
-  if (preferences.supportsSpacePreferences) {
-    ref.listen(activeCurrencyFilterSpaceProvider, (_, space) {
-      notifier._useSpace(space?.scope, space?.defaultCurrency);
-    }, fireImmediately: true);
-  }
-  return notifier;
-});
+      final preferences = ref.watch(currencyPreferenceServiceProvider);
+      final notifier = HomeFilterNotifier(preferences);
+      if (preferences.supportsSpacePreferences) {
+        ref.listen(activeCurrencyFilterSpaceProvider, (_, space) {
+          notifier._useSpace(space?.scope, space?.defaultCurrency);
+        }, fireImmediately: true);
+      }
+      return notifier;
+    });
 
 /// The currency its user chose or saved, or the Space's own; null while the
 /// selected one is only the app's fallback.

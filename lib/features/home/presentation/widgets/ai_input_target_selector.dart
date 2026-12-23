@@ -2,7 +2,9 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
@@ -19,12 +21,12 @@ import 'package:moneko/features/households/presentation/providers/selected_house
 import 'package:moneko/features/pockets/presentation/pocket_picker_labels.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_style_constants.dart';
-import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
+import 'package:moneko/shared/widgets/moneko_avatar.dart';
 
 /// The Space a FAB input surface saves to.
 typedef AiInputSpace = ({ActiveWalletType accountType, String? householdId});
@@ -32,94 +34,74 @@ typedef AiInputSpace = ({ActiveWalletType accountType, String? householdId});
 T _get<T>(WidgetRef ref, ProviderListenable<T> provider, bool listen) =>
     listen ? ref.watch(provider) : ref.read(provider);
 
-String _spaceKey(AiInputSpace space) =>
-    '${space.accountType.name}:${space.householdId ?? ''}';
-
 AiInputSpace _spaceOf(ActiveWalletType accountType, String? householdId) => (
   accountType: accountType,
   householdId: accountType == ActiveWalletType.personal ? null : householdId,
 );
 
-/// Wallet and Pocket choices of one FAB input surface (text and voice
-/// drawer, camera). Created and disposed with the surface, so a choice is
-/// never reused by another logging session.
-///
-/// The Space is not a choice: it is the Pocket's Space when logging from a
-/// Pocket, the Space the surface was opened with, or the Home header's Space.
+AiInputSpace _homeSpace(HouseholdScope scope) =>
+    _spaceOf(scope.activeAccountType, scope.activeAccountHouseholdId);
+
+/// Choices for one FAB input session. The Home Space is sampled once, and
+/// switching destinations only changes this controller.
 class AiInputSelectionController extends ChangeNotifier {
-  AiInputSelectionController({this.pocketContext, this.initialTarget})
-    : _walletId = initialTarget?.isWalletExplicit == true
-          ? initialTarget!.accountId
-          : null,
-      _hasManuallySelectedWallet =
-          initialTarget?.isWalletExplicit == true &&
-          initialTarget!.accountId != null,
-      _pocket = initialTarget?.pocket,
-      _choiceSpaceKey = initialTarget == null
-          ? null
-          : _spaceKey(
-              _spaceOf(initialTarget.accountType, initialTarget.householdId),
-            );
+  AiInputSelectionController(
+    WidgetRef ref, {
+    this.pocketContext,
+    AiInputTarget? initialTarget,
+  }) : _space = pocketContext != null
+           ? _spaceOf(pocketContext.accountType, pocketContext.householdId)
+           : initialTarget != null
+           ? _spaceOf(initialTarget.accountType, initialTarget.householdId)
+           : _homeSpace(ref.read(householdScopeProvider)),
+       _walletId = initialTarget?.isWalletExplicit == true
+           ? initialTarget!.accountId
+           : null,
+       _pocket = initialTarget?.pocket;
 
-  /// Logging started from a Pocket: its Space and the Pocket are fixed.
   final AiInputPocketContext? pocketContext;
-
-  /// A Space (and earlier explicit choices) the surface was opened with.
-  final AiInputTarget? initialTarget;
-
+  AiInputSpace _space;
   String? _walletId;
-  bool _hasManuallySelectedWallet;
   AiInputPocket? _pocket;
-  String? _choiceSpaceKey;
+  int _spaceRevision = 0;
 
+  AiInputSpace get space => _space;
   AiInputPocket? get fixedPocket => pocketContext?.pocket;
 
-  AiInputSpace space(WidgetRef ref, {bool listen = true}) {
-    final fixed = pocketContext;
-    if (fixed != null) return _spaceOf(fixed.accountType, fixed.householdId);
-    final seeded = initialTarget;
-    if (seeded != null) return _spaceOf(seeded.accountType, seeded.householdId);
-    final scope = _get(ref, householdScopeProvider, listen);
-    return _spaceOf(scope.activeAccountType, scope.activeAccountHouseholdId);
-  }
-
-  /// Choices belong to the Space they were made in; a Space change (the
-  /// header moved, membership was revoked) drops them.
-  void _adoptSpace(AiInputSpace space) {
-    final key = _spaceKey(space);
-    if (key == _choiceSpaceKey) return;
-    _choiceSpaceKey = key;
+  void selectSpace(AiInputSpaceOption option) {
+    final next = _spaceOf(option.accountType, option.householdId);
+    if (pocketContext != null || _space == next) return;
+    _space = next;
+    _spaceRevision++;
     _walletId = null;
-    _hasManuallySelectedWallet = false;
     _pocket = null;
+    notifyListeners();
   }
 
   /// The wallet the save uses: the one picked here while it is still
   /// available, otherwise the remembered or default wallet as before.
   String? walletIdFor(
     WidgetRef ref,
-    AiInputSpace space,
     List<WalletEntity> wallets,
+    String currency,
   ) {
-    _adoptSpace(space);
     return resolveAiInputTargetWalletId(
       ref,
       accountType: space.accountType,
       householdId: space.householdId,
       wallets: wallets,
-      selectedWalletId: _hasManuallySelectedWallet ? _walletId : null,
+      selectedWalletId: _walletId,
+      preferenceCurrency: currency,
     );
   }
 
   Future<void> selectWallet(
     WidgetRef ref,
-    AiInputSpace space,
     WalletEntity wallet,
+    String currency,
   ) async {
-    _adoptSpace(space);
-    if (_hasManuallySelectedWallet && wallet.id == _walletId) return;
+    if (wallet.id == _walletId) return;
     _walletId = wallet.id;
-    _hasManuallySelectedWallet = true;
     notifyListeners();
     await ref
         .read(sharedPreferencesProvider)
@@ -127,7 +109,7 @@ class AiInputSelectionController extends ChangeNotifier {
           aiInputTargetWalletPreferenceKey(
             accountType: space.accountType,
             householdId: space.householdId,
-            currency: ref.read(selectedHomeCurrencyCodeProvider),
+            currency: currency,
           ),
           wallet.id,
         );
@@ -135,10 +117,9 @@ class AiInputSelectionController extends ChangeNotifier {
 
   /// The explicit Pocket while [options] still offers it. A null result
   /// leaves category-based tracking in effect.
-  AiInputPocket? pocketFor(AiInputSpace space, AiInputPocketOptions? options) {
+  AiInputPocket? pocketFor(AiInputPocketOptions? options) {
     final fixed = fixedPocket;
     if (fixed != null) return fixed;
-    _adoptSpace(space);
     final chosen = _pocket;
     if (chosen == null || options == null) return null;
     for (final pocket in options.pockets) {
@@ -147,9 +128,8 @@ class AiInputSelectionController extends ChangeNotifier {
     return null;
   }
 
-  void selectPocket(AiInputSpace space, AiInputPocket? pocket) {
+  void selectPocket(AiInputPocket? pocket) {
     if (fixedPocket != null) return;
-    _adoptSpace(space);
     if (_pocket?.id == pocket?.id) return;
     _pocket = pocket;
     notifyListeners();
@@ -157,27 +137,32 @@ class AiInputSelectionController extends ChangeNotifier {
 
   /// The immutable selection context for a submission, read at submit.
   AiInputTarget resolveTarget(BuildContext context, WidgetRef ref) {
-    final space = this.space(ref, listen: false);
     final userId = ref.read(authProvider).uid;
     final households = userId.isEmpty
         ? const <Household>[]
         : ref.read(userHouseholdsProvider(userId)).valueOrNull ??
               const <Household>[];
-    final wallets = aiInputWallets(ref, space, listen: false);
+    final currency = _captureCurrency(ref, space, listen: false);
+    final wallets = filterAiInputTargetWallets(
+      ref.read(_captureWalletProvider(space, currency)).valueOrNull ??
+          const <WalletEntity>[],
+      currency.filter,
+    );
     final options = fixedPocket == null
-        ? aiInputPocketOptions(ref, space, listen: false)
+        ? aiInputPocketOptions(ref, space, listen: false, currency: currency)
         : null;
-    _adoptSpace(space);
     return buildAiInputTargetFromSelection(
       ref,
       accountType: space.accountType,
       householdId: space.householdId,
-      selectedWalletId: _hasManuallySelectedWallet ? _walletId : null,
+      selectedWalletId: _walletId,
+      preferenceCurrency: currency.display,
+      defaultCurrency: currency.defaultCurrency,
       households: households,
       wallets: wallets,
       spaceLabel: aiInputSpaceLabel(context, ref, space, households),
-      hasManuallySelectedWallet: _hasManuallySelectedWallet,
-      pocket: pocketFor(space, options),
+      hasManuallySelectedWallet: _walletId != null,
+      pocket: pocketFor(options),
     );
   }
 }
@@ -204,31 +189,73 @@ String aiInputSpaceLabel(
   );
 }
 
-List<WalletEntity> aiInputWallets(
+typedef AiInputCurrency = ({
+  HomeFilterState filter,
+  String display,
+  String? defaultCurrency,
+  bool isHomeSpace,
+});
+
+ProviderListenable<AsyncValue<List<WalletEntity>>> _captureWalletProvider(
+  AiInputSpace space,
+  AiInputCurrency currency,
+) => currency.isHomeSpace
+    ? walletsByHouseholdIdProvider(space.householdId)
+    : shortcutDestinationWalletsByHouseholdIdProvider(space.householdId);
+
+AiInputCurrency _captureCurrency(
   WidgetRef ref,
   AiInputSpace space, {
   bool listen = true,
 }) {
-  return filterAiInputTargetWallets(
-    _get(
-          ref,
-          walletsByHouseholdIdProvider(space.householdId),
-          listen,
-        ).valueOrNull ??
-        const <WalletEntity>[],
-    _get(ref, homeFilterProvider, listen),
+  final scope = _get(ref, householdScopeProvider, listen);
+  final homeFilter = _get(ref, homeFilterProvider, listen);
+  if (space.householdId == scope.activeAccountHouseholdId) {
+    return (
+      filter: homeFilter,
+      display: _get(ref, selectedHomeCurrencyCodeProvider, listen),
+      defaultCurrency: homeFilter.selectedCurrency,
+      isHomeSpace: true,
+    );
+  }
+
+  final userId = _get(ref, authProvider, listen).uid;
+  final households = userId.isEmpty
+      ? const <Household>[]
+      : _get(ref, userHouseholdsProvider(userId), listen).valueOrNull ??
+            const <Household>[];
+  final household = _householdForSpace(households, space.householdId);
+  final filter = ref.read(homeFilterProvider.notifier).selectionForSpace((
+    userId: userId,
+    spaceId: space.householdId,
+  ), household?.currency);
+  final chosen =
+      filter.selectedCurrency ??
+      _get(ref, appPreferredCurrencyProvider, listen);
+  return (
+    filter: filter,
+    display: chosen ?? 'USD',
+    defaultCurrency: chosen,
+    isHomeSpace: false,
   );
 }
 
-/// The Pocket month the Home FAB offers Pockets from: the Space's current
-/// financial cycle under Home's currency settings, the same provider
-/// instance Home's period ring loads, so offering Pockets adds no request.
+Household? _householdForSpace(List<Household> households, String? id) {
+  for (final household in households) {
+    if (household.id == id) return household;
+  }
+  return null;
+}
+
+/// The destination Space's current financial cycle. On Home this reuses the
+/// period ring's provider instance.
 PocketsScopeParams aiInputPocketsScopeParams(
   WidgetRef ref,
   AiInputSpace space, {
   bool listen = true,
   // The cycle of this date instead of the current one.
   DateTime? at,
+  AiInputCurrency? currency,
 }) {
   final startDay = _get(ref, homePeriodFinancialMonthStartDayProvider, listen);
   final DateTime now = at ?? _get(ref, homePeriodNowProvider, listen);
@@ -244,12 +271,13 @@ PocketsScopeParams aiInputPocketsScopeParams(
       normalizeHomePeriodDate(now),
       startDay: startDay,
     ),
-    currency: _get(ref, selectedHomeCurrencyCodeProvider, listen),
-    selectedCurrencies: _get(
-      ref,
-      homeFilterProvider,
-      listen,
-    ).normalizedSelectedCurrencies,
+    currency:
+        currency?.display ??
+        _get(ref, selectedHomeCurrencyCodeProvider, listen),
+    selectedCurrencies:
+        (currency?.filter ??
+                _get<HomeFilterState>(ref, homeFilterProvider, listen))
+            .normalizedSelectedCurrencies,
     financialMonthStartDay: startDay,
     includeUpcomingRecurring: _get(
       ref,
@@ -277,11 +305,18 @@ AiInputPocketOptions? aiInputPocketOptions(
   AiInputSpace space, {
   bool listen = true,
   DateTime? at,
+  AiInputCurrency? currency,
 }) {
   final state = _get(
     ref,
     pocketsProvider(
-      aiInputPocketsScopeParams(ref, space, listen: listen, at: at),
+      aiInputPocketsScopeParams(
+        ref,
+        space,
+        listen: listen,
+        at: at,
+        currency: currency,
+      ),
     ),
     listen,
   );
@@ -340,6 +375,143 @@ typedef AiInputTargetChipBuilder =
 
 const Object _automaticPocketValue = Object();
 
+/// A compact version of the existing adaptive Space menu, scoped to a draft.
+class AiInputSpacePicker extends ConsumerWidget {
+  const AiInputSpacePicker({
+    super.key,
+    required this.controller,
+    this.enabled = true,
+  });
+
+  final AiInputSelectionController controller;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authProvider);
+    final profile = user.uid.isEmpty
+        ? null
+        : ref.watch(userProfileProvider(user.uid)).valueOrNull;
+    final households = user.uid.isEmpty
+        ? const <Household>[]
+        : ref.watch(userHouseholdsProvider(user.uid)).valueOrNull ??
+              const <Household>[];
+    final personalName = resolveAiPersonalSpaceLabel(
+      user,
+      profileFullName: profile?.fullName,
+    );
+    final options = buildAiInputSpaceOptions(
+      context,
+      households: households
+          .where((space) => !isOptimisticHouseholdId(space.id))
+          .toList(),
+      personalLabel: personalName.isEmpty
+          ? context.l10n.personal
+          : personalName,
+    );
+
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final space = controller.space;
+        final household = _householdForSpace(households, space.householdId);
+        final label = resolveAiSelectedSpaceLabel(
+          context,
+          accountType: space.accountType,
+          selectedHouseholdId: space.householdId,
+          households: households,
+          personalLabel: personalName,
+        );
+        final canChoose = enabled && controller.pocketContext == null;
+        final theme = Theme.of(context);
+        final scheme = theme.colorScheme;
+        final pill = Semantics(
+          label: '${context.l10n.space}, $label',
+          excludeSemantics: true,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            child: Align(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: scheme.sheetElementBackground,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: scheme.outlineVariant, width: 0.5),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      MonekoAvatar.network(
+                        size: 22,
+                        fallbackIcon: space.householdId == null
+                            ? Icons.person_rounded
+                            : Icons.home_rounded,
+                        imageUrl: space.householdId == null
+                            ? profile?.avatarUrl ?? user.photoUrl
+                            : household?.coverImageUrl,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge,
+                        ),
+                      ),
+                      if (controller.pocketContext == null) ...[
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        if (!canChoose) return pill;
+
+        final revision = controller._spaceRevision;
+        return AdaptivePopupMenuButton.widget(
+          child: pill,
+          items: buildAiInputSpaceMenuItems(options),
+          onSelected: (index, item) {
+            if (!context.mounted ||
+                controller._spaceRevision != revision ||
+                ref.read(authProvider).uid != user.uid) {
+              return;
+            }
+            final option = item.value;
+            if (option is! AiInputSpaceOption) return;
+            if (option.householdId != null &&
+                _householdForSpace(
+                      ref.read(userHouseholdsProvider(user.uid)).valueOrNull ??
+                          const <Household>[],
+                      option.householdId,
+                    ) ==
+                    null) {
+              return;
+            }
+            HapticFeedback.selectionClick();
+            controller.selectSpace(option);
+          },
+        );
+      },
+    );
+  }
+}
+
 /// Wallet and Pocket pickers shared by every FAB input surface. Each surface
 /// supplies its own chip style.
 class AiInputTargetSelector extends ConsumerStatefulWidget {
@@ -392,10 +564,12 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
       ref.watch(userProfileProvider(userId));
       ref.watch(userHouseholdsProvider(userId));
     }
-    final space = widget.controller.space(ref);
-    final walletChip = _walletChip(context, space);
-    final pocketChip = _pocketChip(context, space);
+    final space = widget.controller.space;
+    final currency = _captureCurrency(ref, space);
+    final walletChip = _walletChip(context, space, currency);
+    final pocketChip = _pocketChip(context, space, currency);
     return AnimatedSwitcher(
+      key: ValueKey(widget.controller._spaceRevision),
       duration: const Duration(milliseconds: 200),
       switchInCurve: Curves.easeOut,
       switchOutCurve: Curves.easeIn,
@@ -412,12 +586,17 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
     );
   }
 
-  Widget _walletChip(BuildContext context, AiInputSpace space) {
+  Widget _walletChip(
+    BuildContext context,
+    AiInputSpace space,
+    AiInputCurrency currency,
+  ) {
     final l10n = context.l10n;
-    final walletsAsync = ref.watch(
-      walletsByHouseholdIdProvider(space.householdId),
+    final walletsAsync = ref.watch(_captureWalletProvider(space, currency));
+    final wallets = filterAiInputTargetWallets(
+      walletsAsync.valueOrNull ?? const <WalletEntity>[],
+      currency.filter,
     );
-    final wallets = aiInputWallets(ref, space);
     if (wallets.isEmpty) {
       return widget.chipBuilder(
         context,
@@ -433,7 +612,12 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
         ),
       );
     }
-    final walletId = widget.controller.walletIdFor(ref, space, wallets);
+    final revision = widget.controller._spaceRevision;
+    final walletId = widget.controller.walletIdFor(
+      ref,
+      wallets,
+      currency.display,
+    );
     final walletName = resolveAiInputTargetWallet(wallets, walletId)?.name;
     return AdaptivePopupMenuButton.widget(
       child: widget.chipBuilder(
@@ -458,14 +642,34 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
           .toList(growable: false),
       onSelected: (index, item) async {
         final selected = item.value;
-        if (selected is! WalletEntity) return;
+        if (selected is! WalletEntity || !_isCurrentChoice(revision)) return;
+        final currentCurrency = _captureCurrency(ref, space, listen: false);
+        final currentWallets = filterAiInputTargetWallets(
+          ref
+                  .read(_captureWalletProvider(space, currentCurrency))
+                  .valueOrNull ??
+              const <WalletEntity>[],
+          currentCurrency.filter,
+        );
+        if (!currentWallets.any((wallet) => wallet.id == selected.id)) return;
         HapticFeedback.selectionClick();
-        await widget.controller.selectWallet(ref, space, selected);
+        await widget.controller.selectWallet(
+          ref,
+          selected,
+          currentCurrency.display,
+        );
       },
     );
   }
 
-  Widget? _pocketChip(BuildContext context, AiInputSpace space) {
+  bool _isCurrentChoice(int revision) =>
+      mounted && widget.controller._spaceRevision == revision;
+
+  Widget? _pocketChip(
+    BuildContext context,
+    AiInputSpace space,
+    AiInputCurrency currency,
+  ) {
     final l10n = context.l10n;
     final primary = Theme.of(context).colorScheme.primary;
     final fixed = widget.controller.fixedPocket;
@@ -484,7 +688,7 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
         ),
       );
     }
-    final options = aiInputPocketOptions(ref, space);
+    final options = aiInputPocketOptions(ref, space, currency: currency);
     if (options == null) return null;
     if (options.pockets.isEmpty) {
       return widget.chipBuilder(
@@ -497,8 +701,9 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
         ),
       );
     }
-    final selected = widget.controller.pocketFor(space, options);
-    final label = selected?.name ?? l10n.pocketTrackAutomatically;
+    final selected = widget.controller.pocketFor(options);
+    final revision = widget.controller._spaceRevision;
+    final label = selected?.name ?? l10n.aiPocketAutoTrack;
     return AdaptivePopupMenuButton.widget(
       child: Semantics(
         label: l10n.aiPocketChipSemantics(label),
@@ -516,7 +721,7 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
       ),
       items: [
         AdaptivePopupMenuItem(
-          label: l10n.pocketTrackAutomatically,
+          label: l10n.aiPocketAutoTrack,
           icon: getPocketIconData(null),
           value: _automaticPocketValue,
         ),
@@ -528,12 +733,21 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
           ),
       ].reversed.toList(growable: false),
       onSelected: (index, item) {
+        if (!_isCurrentChoice(revision)) return;
         final value = item.value;
+        if (value is AiInputPocket) {
+          final current = aiInputPocketOptions(
+            ref,
+            space,
+            listen: false,
+            currency: _captureCurrency(ref, space, listen: false),
+          );
+          if (current?.pockets.any((pocket) => pocket.id == value.id) != true) {
+            return;
+          }
+        }
         HapticFeedback.selectionClick();
-        widget.controller.selectPocket(
-          space,
-          value is AiInputPocket ? value : null,
-        );
+        widget.controller.selectPocket(value is AiInputPocket ? value : null);
       },
     );
   }

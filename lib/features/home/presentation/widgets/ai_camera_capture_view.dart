@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:camera/camera.dart';
@@ -10,10 +11,7 @@ import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target_selector.dart';
 
 class AiCameraCaptureResult {
-  const AiCameraCaptureResult({
-    required this.imagePath,
-    required this.target,
-  });
+  const AiCameraCaptureResult({required this.imagePath, required this.target});
 
   final String imagePath;
   final AiInputTarget target;
@@ -52,12 +50,14 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _selection = AiInputSelectionController(
+      ref,
       pocketContext: widget.pocketContext,
       initialTarget: widget.initialTarget,
     );
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _scheduleCamera(
-        lifecycle == null || lifecycle == AppLifecycleState.resumed);
+      lifecycle == null || lifecycle == AppLifecycleState.resumed,
+    );
   }
 
   @override
@@ -139,16 +139,18 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
     if (controller == null || !controller.value.isInitialized || _isCapturing) {
       return;
     }
+    final target = _selection.resolveTarget(context, ref);
     setState(() => _isCapturing = true);
     try {
       final image = await controller.takePicture();
-      if (!mounted || !identical(_controller, controller)) return;
-      Navigator.of(context).pop(
-        AiCameraCaptureResult(
-          imagePath: image.path,
-          target: _selection.resolveTarget(context, ref),
-        ),
-      );
+      if (!mounted ||
+          !identical(_controller, controller) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      Navigator.of(
+        context,
+      ).pop(AiCameraCaptureResult(imagePath: image.path, target: target));
     } catch (error) {
       if (mounted && identical(_controller, controller)) {
         AppToast.error(
@@ -172,9 +174,7 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
     final colorScheme = Theme.of(context).colorScheme;
     if (_isInitializing) {
       return Center(
-        child: CircularProgressIndicator(
-          color: colorScheme.primary,
-        ),
+        child: CircularProgressIndicator(color: colorScheme.primary),
       );
     }
     if (_cameraError != null || !isReady || controller == null) {
@@ -226,9 +226,14 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
       body: LayoutBuilder(
         builder: (context, constraints) {
           final viewPadding = MediaQuery.paddingOf(context);
-          final topHeight = constraints.maxHeight * 0.14;
-          final cameraHeight = constraints.maxHeight * 0.64;
-          final bottomHeight = constraints.maxHeight - topHeight - cameraHeight;
+          final topHeight = max(
+            constraints.maxHeight * 0.14,
+            viewPadding.top + 64,
+          );
+          final bottomHeight = max(
+            constraints.maxHeight * 0.22,
+            viewPadding.bottom + 12 + 54 + 8 + 82 + 14,
+          );
 
           return Column(
             children: [
@@ -244,18 +249,34 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
                     bottom: 8,
                   ),
                   child: Align(
-                    alignment: Alignment.topRight,
-                    child: _CameraGlassButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: Icons.close_rounded,
+                    alignment: Alignment.topCenter,
+                    child: Row(
+                      textDirection: TextDirection.ltr,
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: AiInputSpacePicker(
+                              controller: _selection,
+                              enabled: !_isCapturing,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _CameraGlassButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: Icons.close_rounded,
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-              SizedBox(
-                height: cameraHeight,
-                width: double.infinity,
-                child: _buildCameraStage(context, controller, isReady),
+              Expanded(
+                child: SizedBox(
+                  width: double.infinity,
+                  child: _buildCameraStage(context, controller, isReady),
+                ),
               ),
               SizedBox(
                 height: bottomHeight,
@@ -271,19 +292,23 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      AiInputTargetSelector(
-                        controller: _selection,
-                        spacing: 10,
-                        chipBuilder: (context, data) => CameraTargetChip(
-                          icon: data.icon,
-                          iconColor: data.iconColor,
-                          value: data.value,
-                          isPlaceholder: data.isPlaceholder,
-                          isEnabled: data.isEnabled,
-                          showsChevron: data.showsChevron,
+                      IgnorePointer(
+                        ignoring: _isCapturing,
+                        child: AiInputTargetSelector(
+                          controller: _selection,
+                          spacing: 10,
+                          chipBuilder: (context, data) => CameraTargetChip(
+                            icon: data.icon,
+                            iconColor: data.iconColor,
+                            value: data.value,
+                            isPlaceholder: data.isPlaceholder,
+                            isEnabled: data.isEnabled,
+                            showsChevron: data.showsChevron,
+                          ),
                         ),
                       ),
                       GestureDetector(
+                        key: const ValueKey('ai-camera-shutter'),
                         onTap: isReady && !_isCapturing ? _capture : null,
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 160),
@@ -300,8 +325,9 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color:
-                                    colorScheme.shadow.withValues(alpha: 0.26),
+                                color: colorScheme.shadow.withValues(
+                                  alpha: 0.26,
+                                ),
                                 blurRadius: 26,
                                 offset: const Offset(0, 10),
                               ),
@@ -337,10 +363,7 @@ class _AiCameraCaptureViewState extends ConsumerState<AiCameraCaptureView>
 }
 
 class _CameraGlassButton extends StatelessWidget {
-  const _CameraGlassButton({
-    required this.onPressed,
-    required this.icon,
-  });
+  const _CameraGlassButton({required this.onPressed, required this.icon});
 
   final VoidCallback onPressed;
   final IconData icon;
@@ -359,10 +382,7 @@ class _CameraGlassButton extends StatelessWidget {
             icon: Icon(icon),
             color: Colors.white,
             iconSize: 24,
-            constraints: const BoxConstraints(
-              minWidth: 46,
-              minHeight: 46,
-            ),
+            constraints: const BoxConstraints(minWidth: 46, minHeight: 46),
           ),
         ),
       ),
@@ -428,8 +448,9 @@ class CameraTargetChip extends StatelessWidget {
                     size: 21,
                     color: isEnabled && iconColor != null
                         ? iconColor
-                        : colorScheme.onSurfaceVariant
-                            .withValues(alpha: isEnabled ? 0.84 : 0.4),
+                        : colorScheme.onSurfaceVariant.withValues(
+                            alpha: isEnabled ? 0.84 : 0.4,
+                          ),
                   ),
                   const SizedBox(width: 10),
                   Flexible(
@@ -442,8 +463,9 @@ class CameraTargetChip extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                         color: isEnabled && !isPlaceholder
                             ? colorScheme.onSurface
-                            : colorScheme.onSurfaceVariant
-                                .withValues(alpha: 0.5),
+                            : colorScheme.onSurfaceVariant.withValues(
+                                alpha: 0.5,
+                              ),
                         letterSpacing: -0.2,
                       ),
                     ),
@@ -453,8 +475,9 @@ class CameraTargetChip extends StatelessWidget {
                     Icon(
                       Icons.keyboard_arrow_down_rounded,
                       size: 20,
-                      color:
-                          colorScheme.onSurfaceVariant.withValues(alpha: 0.64),
+                      color: colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.64,
+                      ),
                     ),
                   ],
                 ],

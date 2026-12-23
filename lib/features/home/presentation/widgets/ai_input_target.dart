@@ -94,6 +94,7 @@ class AiInputTarget {
     required this.accountId,
     required this.accountCurrency,
     this.spaceLabel,
+    this.defaultCurrency,
     this.isWalletExplicit = false,
     this.isSpaceLocked = false,
     this.pocket,
@@ -105,12 +106,13 @@ class AiInputTarget {
   final String? accountId;
   final String? accountCurrency;
   final String? spaceLabel;
+  final String? defaultCurrency;
 
   /// The user picked [accountId] in this logging session; a prefilled
   /// remembered or default wallet stays an omission default.
   final bool isWalletExplicit;
 
-  /// The Space is authoritative (Home header or the Pocket's Space). False
+  /// The selected Space is authoritative. False
   /// only for captures saved before this existed, which keep omission
   /// defaults.
   final bool isSpaceLocked;
@@ -138,6 +140,7 @@ class AiInputTarget {
     'accountId': accountId,
     'accountCurrency': accountCurrency,
     'spaceLabel': spaceLabel,
+    if (defaultCurrency != null) 'defaultCurrency': defaultCurrency,
     if (isSpaceLocked) 'spaceLocked': true,
     if (isWalletExplicit) 'walletExplicit': true,
     if (pocket != null) 'pocket': pocket!.toJson(),
@@ -155,6 +158,7 @@ class AiInputTarget {
         accountId: target['accountId'] as String?,
         accountCurrency: target['accountCurrency'] as String?,
         spaceLabel: target['spaceLabel'] as String?,
+        defaultCurrency: target['defaultCurrency'] as String?,
         isSpaceLocked: target['spaceLocked'] == true,
         isWalletExplicit: target['walletExplicit'] == true,
         pocket: AiInputPocket.fromJson(target['pocket']),
@@ -165,13 +169,18 @@ String? resolveAiInputTargetSavedWalletId(
   WidgetRef ref, {
   required ActiveWalletType accountType,
   required String? householdId,
+  String? preferenceCurrency,
 }) {
-  return ref.read(sharedPreferencesProvider).getString(
+  return ref
+      .read(sharedPreferencesProvider)
+      .getString(
         aiInputTargetWalletPreferenceKey(
           accountType: accountType,
-          householdId:
-              accountType == ActiveWalletType.personal ? null : householdId,
-          currency: ref.read(selectedHomeCurrencyCodeProvider),
+          householdId: accountType == ActiveWalletType.personal
+              ? null
+              : householdId,
+          currency:
+              preferenceCurrency ?? ref.read(selectedHomeCurrencyCodeProvider),
         ),
       );
 }
@@ -189,6 +198,7 @@ String? resolveAiInputTargetWalletId(
   required String? householdId,
   required Iterable<WalletEntity> wallets,
   required String? selectedWalletId,
+  String? preferenceCurrency,
 }) {
   if (selectedWalletId != null &&
       wallets.any((wallet) => wallet.id == selectedWalletId)) {
@@ -199,6 +209,7 @@ String? resolveAiInputTargetWalletId(
     ref,
     accountType: accountType,
     householdId: householdId,
+    preferenceCurrency: preferenceCurrency,
   );
   if (savedWalletId != null &&
       wallets.any((wallet) => wallet.id == savedWalletId)) {
@@ -226,20 +237,25 @@ AiInputTarget buildAiInputTargetFromSelection(
   required List<Household> households,
   required List<WalletEntity> wallets,
   String? spaceLabel,
+  String? defaultCurrency,
+  String? preferenceCurrency,
   bool hasManuallySelectedWallet = false,
   AiInputPocket? pocket,
 }) {
-  final targetHouseholdId =
-      accountType == ActiveWalletType.personal ? null : householdId;
+  final targetHouseholdId = accountType == ActiveWalletType.personal
+      ? null
+      : householdId;
   final walletId = resolveAiInputTargetWalletId(
     ref,
     accountType: accountType,
     householdId: targetHouseholdId,
     wallets: wallets,
     selectedWalletId: selectedWalletId,
+    preferenceCurrency: preferenceCurrency,
   );
   final selectedWallet = resolveAiInputTargetWallet(wallets, walletId);
-  final isPortfolio = accountType == ActiveWalletType.portfolio ||
+  final isPortfolio =
+      accountType == ActiveWalletType.portfolio ||
       households.any(
         (household) =>
             household.id == targetHouseholdId && household.isPortfolio,
@@ -252,6 +268,7 @@ AiInputTarget buildAiInputTargetFromSelection(
     accountId: walletId,
     accountCurrency: selectedWallet?.currency.trim().toUpperCase(),
     spaceLabel: spaceLabel,
+    defaultCurrency: defaultCurrency,
     isSpaceLocked: true,
     isWalletExplicit:
         hasManuallySelectedWallet &&
@@ -274,8 +291,8 @@ AiInputTarget resolveDefaultAiInputTarget(
   final targetHouseholdId = accountType == ActiveWalletType.personal
       ? null
       : pocketContext == null
-          ? scope.activeAccountHouseholdId
-          : pocketContext.householdId;
+      ? scope.activeAccountHouseholdId
+      : pocketContext.householdId;
   final wallets = filterAiInputTargetWallets(
     ref.read(walletsByHouseholdIdProvider(targetHouseholdId)).valueOrNull ??
         const <WalletEntity>[],
@@ -285,7 +302,7 @@ AiInputTarget resolveDefaultAiInputTarget(
   final households = userId.isEmpty
       ? const <Household>[]
       : ref.read(userHouseholdsProvider(userId)).valueOrNull ??
-          const <Household>[];
+            const <Household>[];
 
   return buildAiInputTargetFromSelection(
     ref,

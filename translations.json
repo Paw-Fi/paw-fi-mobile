@@ -1,4 +1,38 @@
 {
+  "aiEntryAddingTo": {
+    "en": "Adding to",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
+  "aiPocketAutoTrack": {
+    "en": "Auto-track",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "aiInputBusyWithAnotherInput": {
     "en": "Another input is being analyzed. This one will follow.",
     "de": "",

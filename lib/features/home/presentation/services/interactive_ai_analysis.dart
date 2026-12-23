@@ -154,12 +154,19 @@ Future<Map<String, dynamic>?> runInteractiveAiAnalysis({
             items.any((item) => item is! Map)) {
           throw const FormatException('Missing verified transactions');
         }
-        groupInteractiveAiItems(
-            items
-                .map((item) => Map<String, dynamic>.from(item as Map))
-                .toList(),
-            preferredTimezone:
-                data['preferredTimezone'] as String? ?? preferredTimezone);
+        final groups = groupInteractiveAiItems(
+          items.map((item) => Map<String, dynamic>.from(item as Map)).toList(),
+          preferredTimezone:
+              data['preferredTimezone'] as String? ?? preferredTimezone,
+        );
+        final policy = body['destinationPolicy'];
+        if (policy is Map &&
+            policy['spaceLocked'] == true &&
+            groups.keys.any(
+              (space) => space.householdId != body['householdId'],
+            )) {
+          throw const FormatException('Analysis changed the selected Space');
+        }
         return response;
       }
       if (answers.length >= 12) {

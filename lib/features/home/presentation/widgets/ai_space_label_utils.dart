@@ -54,6 +54,27 @@ List<AdaptivePopupMenuItem> buildAiInputSpaceMenuItems(
       .toList(growable: false);
 }
 
+List<AiInputSpaceOption> buildAiInputSpaceOptions(
+  BuildContext context, {
+  required List<Household> households,
+  required String personalLabel,
+}) => [
+  AiInputSpaceOption(
+    accountType: ActiveWalletType.personal,
+    label: personalLabel,
+  ),
+  for (final household in households)
+    AiInputSpaceOption(
+      accountType: household.isPortfolio
+          ? ActiveWalletType.portfolio
+          : ActiveWalletType.household,
+      householdId: household.id,
+      isPortfolio: household.isPortfolio,
+      label:
+          '${household.name} · ${household.isPortfolio ? context.l10n.privateSpace : context.l10n.sharedSpace}',
+    ),
+];
+
 String _emailLocalPart(String email) {
   final trimmed = email.trim();
   final atIndex = trimmed.indexOf('@');
@@ -61,10 +82,7 @@ String _emailLocalPart(String email) {
   return trimmed.substring(0, atIndex);
 }
 
-String resolveAiPersonalSpaceLabel(
-  AppUser user, {
-  String? profileFullName,
-}) {
+String resolveAiPersonalSpaceLabel(AppUser user, {String? profileFullName}) {
   final displayName = profileFullName?.trim().isNotEmpty == true
       ? profileFullName!.trim()
       : user.displayName?.trim();
@@ -81,7 +99,7 @@ String resolveAiSelectedSpaceLabel(
 }) {
   switch (accountType) {
     case ActiveWalletType.personal:
-      return personalLabel;
+      return personalLabel.isEmpty ? context.l10n.personal : personalLabel;
     case ActiveWalletType.portfolio:
       for (final household in households) {
         if (household.id == selectedHouseholdId) return household.name;

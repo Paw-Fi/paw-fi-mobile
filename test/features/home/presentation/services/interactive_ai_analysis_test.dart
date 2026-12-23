@@ -42,6 +42,43 @@ final correction = {
 };
 
 void main() {
+  test(
+    'a locked Space survives a retry and refuses a different destination',
+    () async {
+      final request = {
+        'text': '買い物５０円',
+        'householdId': 'family',
+        'accountId': null,
+        'destinationPolicy': {
+          'version': 1,
+          'spaceLocked': true,
+          'walletLocked': false,
+          'pocketLocked': false,
+        },
+      };
+      var attempts = 0;
+      final accepted = ready([item('family', null, 'JPY')]);
+      final result = await runInteractiveAiAnalysis(
+        body: request,
+        invoke: (body) async {
+          expect(body, containsPair('householdId', 'family'));
+          expect(body, containsPair('accountId', null));
+          return ++attempts == 1 ? ready([item(null, null, 'JPY')]) : accepted;
+        },
+        ask: (_) async =>
+            fail('The selected Space cannot be changed by analysis'),
+        retry: (error) async {
+          expect(error, isA<FormatException>());
+          expect(attempts, 1);
+          return true;
+        },
+        isActive: () => true,
+      );
+      expect(result, accepted);
+      expect(attempts, 2);
+    },
+  );
+
   test('structured analysis errors reach retry without losing their message',
       () async {
     final failure = <String, dynamic>{

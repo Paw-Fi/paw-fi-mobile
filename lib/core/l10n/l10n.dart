@@ -492,3 +492,42 @@ extension SpaceAccessSaveReviewL10nX on AppLocalizations {
       "Already saved in the Space before you left, so you can't see it here "
       'anymore.';
 }
+
+/// Compact labels used by the text and camera capture pickers.
+extension AiEntryDestinationL10n on AppLocalizations {
+  String get aiEntryAddingTo => switch (localeName) {
+    'de' => 'Hinzufügen zu',
+    'es' => 'Añadir a',
+    'fr' => 'Ajouter à',
+    'it' => 'Aggiungi a',
+    'ja' => '追加先',
+    'ko' => '추가 위치',
+    'nl' => 'Toevoegen aan',
+    'ru' => 'Добавить в',
+    'th' => 'เพิ่มไปยัง',
+    'uk' => 'Додати до',
+    'ur' => 'شامل کریں',
+    'vi' => 'Thêm vào',
+    'zh' => '添加到',
+    'zh_TW' => '新增至',
+    _ => 'Adding to',
+  };
+
+  String get aiPocketAutoTrack => switch (localeName) {
+    'de' => 'Auto-Zuordnung',
+    'es' => 'Autoasignar',
+    'fr' => 'Suivi auto',
+    'it' => 'Traccia auto',
+    'ja' => '自動追跡',
+    'ko' => '자동 추적',
+    'nl' => 'Auto-volgen',
+    'ru' => 'Автоучёт',
+    'th' => 'ติดตามอัตโนมัติ',
+    'uk' => 'Автооблік',
+    'ur' => 'خودکار ٹریکنگ',
+    'vi' => 'Tự theo dõi',
+    'zh' => '自动跟踪',
+    'zh_TW' => '自動追蹤',
+    _ => 'Auto-track',
+  };
+}

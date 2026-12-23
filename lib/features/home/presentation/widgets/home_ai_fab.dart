@@ -2429,7 +2429,11 @@ Future<void> _processExpense(
   );
   final defaultDateYmd = formatDateOnlyYmd(today);
   final filterState = ref.read(homeFilterProvider);
-  final selectedCurrency = filterState.selectedCurrency;
+  final selectedCurrency =
+      inputTarget.defaultCurrency ??
+      (householdId == ref.read(householdScopeProvider).activeAccountHouseholdId
+          ? filterState.selectedCurrency
+          : null);
   final effectiveCurrency =
       (selectedCurrency != null && selectedCurrency.isNotEmpty)
       ? selectedCurrency.toUpperCase()
