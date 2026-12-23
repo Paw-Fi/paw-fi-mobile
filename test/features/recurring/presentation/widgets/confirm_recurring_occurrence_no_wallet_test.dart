@@ -248,6 +248,37 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a payment recorded early can be corrected before its day', (
+    tester,
+  ) async {
+    final early = DateTime(2100, 1, 5);
+    final paid = payment.copyWith(date: early);
+    final database = await openSheet(
+      tester,
+      occurrence: RecurringOccurrenceTimelineItem(
+        occurrenceId: 'occurrence',
+        scheduledOccurrenceDate: date,
+        status: 'confirmed',
+        amountCents: 12500,
+        currency: 'USD',
+        paidDate: early,
+        actualTransaction: paid,
+      ),
+    );
+    await saveChanges(tester);
+
+    expect(
+      find.text('The paid date cannot be later than today.'),
+      findsNothing,
+    );
+    final edit = (await database.getOutboxMutations()).single;
+    final body = (jsonDecode(edit.payloadJson) as Map)['requestBody'] as Map;
+    expect(body['paidDate'], '2100-01-05');
+    expect(body['amount'], 125);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('confirming a payment still asks for a wallet', (tester) async {
     await open(tester, isEditing: false);
 

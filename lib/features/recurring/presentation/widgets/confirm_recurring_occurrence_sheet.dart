@@ -670,8 +670,13 @@ class _ConfirmRecurringOccurrenceFormState
         return;
       }
     }
+    // Like the server, only a date the user changed is checked: a payment
+    // recorded early can be corrected before its day.
+    final keepsPaidDate =
+        _isEditing && DateUtils.isSameDay(_paidDate, _initialPaidDate());
     if (!_isSettlementLocked &&
         !isNextPreconfirmation &&
+        !keepsPaidDate &&
         _paidDate.isAfter(today)) {
       setState(
         () => _error = context.l10n.recurringOccurrencePaidDateAfterToday,
