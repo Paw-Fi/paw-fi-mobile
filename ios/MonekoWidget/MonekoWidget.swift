@@ -44,6 +44,7 @@ struct MonekoEntry: TimelineEntry {
     let pockets: [PocketData]
     let currencyCode: String
     let configuration: ConfigurationAppIntent?
+    var periodEnd: Date? = nil
 }
 
 // MARK: - Providers
@@ -58,7 +59,7 @@ struct Provider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<MonekoEntry>) -> ()) {
-        completion(Timeline(entries: [loadData()], policy: .never))
+        completion(DataLoader.timeline(configuration: nil))
     }
     
     private func loadData() -> MonekoEntry {
@@ -83,8 +84,7 @@ struct AppIntentProvider: AppIntentTimelineProvider {
         if context.isPreview {
             return Timeline(entries: [MonekoEntry.pocketPlaceholder], policy: .never)
         }
-        let entry = DataLoader.load(configuration: configuration)
-        return Timeline(entries: [entry], policy: .never)
+        return DataLoader.timeline(configuration: configuration)
     }
 }
 
@@ -108,18 +108,27 @@ struct TopCategoriesAppIntentProvider: AppIntentTimelineProvider {
         if context.isPreview {
             return Timeline(entries: [MonekoEntry.categoryPlaceholder], policy: .never)
         }
-        let entry = DataLoader.load(
+        return DataLoader.timeline(
             configuration: configuration,
             pocketsKeyBase: "top_categories"
         )
-        return Timeline(entries: [entry], policy: .never)
     }
 }
 
 // MARK: - Data Loader
 
 struct DataLoader {
-    static func load(configuration: ConfigurationAppIntent?, pocketsKeyBase: String = "pockets_data") -> MonekoEntry {
+    /// The saved numbers, and "—" from the moment their month ends: iOS shows an
+    /// entry at its date by itself, also when the app is never opened again.
+    static func timeline(configuration: ConfigurationAppIntent?, pocketsKeyBase: String = "pockets_data") -> Timeline<MonekoEntry> {
+        let entry = load(configuration: configuration, pocketsKeyBase: pocketsKeyBase)
+        let ended = entry.periodEnd.map {
+            load(configuration: configuration, pocketsKeyBase: pocketsKeyBase, at: $0)
+        }
+        return Timeline(entries: [entry] + (ended.map { [$0] } ?? []), policy: .never)
+    }
+
+    static func load(configuration: ConfigurationAppIntent?, pocketsKeyBase: String = "pockets_data", at now: Date = Date()) -> MonekoEntry {
         let userDefaults = UserDefaults(suiteName: "group.moneko.mobile")
         
         let configuredScopeId = configuration?.household?.id
@@ -130,17 +139,18 @@ struct DataLoader {
         
         let values = HomeWidgetSnapshotReader.read(
             value: { userDefaults?.object(forKey: $0) }, scopeId: scopeId, currency: currency,
-            categories: pocketsKeyBase == "top_categories", allowLegacyGlobal: configuredScopeId == nil
+            categories: pocketsKeyBase == "top_categories", at: now
         )
         
         return MonekoEntry(
-            date: Date(),
+            date: now,
             totalSpent: values.totalSpent,
             remainingBudget: values.remainingBudget,
             progress: values.progress,
             pockets: values.pockets,
             currencyCode: currency,
-            configuration: configuration
+            configuration: configuration,
+            periodEnd: values.periodEnd
         )
     }
 }

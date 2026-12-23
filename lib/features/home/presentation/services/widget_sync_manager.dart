@@ -48,6 +48,7 @@ List<String> normalizeWidgetSyncSelectedCurrencies({
 HomeWidgetSnapshot? buildHomeWidgetSnapshot({
   required String userId,
   required PocketsState state,
+  DateTime? periodEnd,
   List<WidgetPocketData>? topCategories,
 }) {
   if (!state.hasDisplayData || state.hasChanges) return null;
@@ -69,6 +70,7 @@ HomeWidgetSnapshot? buildHomeWidgetSnapshot({
     userId: userId,
     currency: state.currency,
     periodMonth: state.periodMonth.toIso8601String().substring(0, 10),
+    periodEnd: periodEnd,
     totalSpent: state.totalSpent,
     totalBudget: state.savedTotalBudget,
     pockets: state.saved
@@ -293,6 +295,10 @@ class WidgetSyncManager extends HookConsumerWidget {
             isBootstrapCurrency: false,
           ),
           rangeEnd: range.end,
+          periodEnd: utcInstantFromEffectiveLocalDateTime(
+            localDateTimeWall: range.endExclusive,
+            preferredTimezone: preferredTimezone,
+          ),
           tick: now.value,
         ),
     ]);
@@ -306,11 +312,13 @@ class _WidgetScopeSync extends HookConsumerWidget {
       required this.scopeId,
       required this.params,
       required this.rangeEnd,
+      required this.periodEnd,
       required this.tick});
   final String userId;
   final String scopeId;
   final PocketsScopeParams params;
   final DateTime rangeEnd;
+  final DateTime periodEnd;
   final DateTime tick;
 
   @override
@@ -335,6 +343,7 @@ class _WidgetScopeSync extends HookConsumerWidget {
         : buildHomeWidgetSnapshot(
             userId: userId,
             state: state,
+            periodEnd: periodEnd,
             topCategories: topCategories?.take(4).map((item) {
               final color = getCategoryColor(item.category);
               final hex = '#${[

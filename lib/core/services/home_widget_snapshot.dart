@@ -7,6 +7,7 @@ class HomeWidgetSnapshot {
     required this.userId,
     required this.currency,
     required this.periodMonth,
+    this.periodEnd,
     required this.totalSpent,
     required this.totalBudget,
     required this.pockets,
@@ -16,6 +17,10 @@ class HomeWidgetSnapshot {
   final String userId;
   final String currency;
   final String periodMonth;
+
+  /// When the month ends for the user; the iPhone widget shows no numbers after
+  /// it. Without it, the widget counts one month from [periodMonth].
+  final DateTime? periodEnd;
   final double totalSpent;
   final double totalBudget;
   final List<WidgetPocketData> pockets;
@@ -31,6 +36,8 @@ class HomeWidgetSnapshot {
       'userId': userId,
       'currency': currency,
       'periodMonth': periodMonth,
+      if (periodEnd != null)
+        'periodEndsAt': periodEnd!.millisecondsSinceEpoch ~/ 1000,
       'totalSpent': format.format(totalSpent),
       'totalBudget': format.format(totalBudget),
       'remainingBudget': format.format(totalBudget - totalSpent),
