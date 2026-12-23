@@ -153,7 +153,22 @@ extension OnboardingSetupL10nX on AppLocalizations {
   String get onboardingFeedbackTitle => 'How was getting started?';
   String onboardingFeedbackStar(int count) =>
       count == 1 ? '1 star' : '$count stars';
-  String get onboardingFeedbackReason => 'What could we improve?';
+  String get onboardingFeedbackWhyLow => 'What went wrong?';
+  String get onboardingFeedbackWhyFour => 'What kept it from 5 stars?';
+  String get onboardingFeedbackPickAll => 'Choose all that apply.';
+  String get onboardingFeedbackMore => 'Anything else?';
+  String get onboardingFeedbackMoreBroken => "What didn't work?";
+  String get onboardingFeedbackMoreMissing => 'What is missing?';
+  String get onboardingFeedbackBudget => "The budget didn't fit me";
+  String get onboardingFeedbackExpense => 'Adding an expense was hard';
+  String get onboardingFeedbackImport => 'Importing was hard';
+  String get onboardingFeedbackSpace => 'Sharing was hard to set up';
+  String get onboardingFeedbackUnclear => "It was confusing";
+  String get onboardingFeedbackLong => 'It took too long';
+  String get onboardingFeedbackBroken => "Something didn't work";
+  String get onboardingFeedbackSignUp => 'Sign-up was a hassle';
+  String get onboardingFeedbackMissing => 'A feature is missing';
+  String get onboardingFeedbackTrust => "Unsure about my data";
   String get onboardingFeedbackSend => 'Send feedback';
   String get onboardingFeedbackFailed =>
       "Couldn't send your feedback. Try again or skip it.";

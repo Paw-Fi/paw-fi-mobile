@@ -264,9 +264,15 @@ void main() {
 
     test('is one object with the rating, the reason and the answers', () {
       expect(
-        buildOnboardingFeedback(rating: 4, reason: ' Too long ', draft: budget),
+        buildOnboardingFeedback(
+          rating: 4,
+          reasons: const {},
+          reason: ' Too long ',
+          draft: budget,
+        ),
         {
           'rating': 4,
+          'reasons': <String>[],
           'reason': 'Too long',
           'answers': {
             'intent': 'make_budget',
@@ -281,6 +287,7 @@ void main() {
       expect(
         buildOnboardingFeedback(
           rating: 5,
+          reasons: const {},
           reason: 'x',
           draft: budget,
         )['reason'],
@@ -289,6 +296,7 @@ void main() {
       expect(
         buildOnboardingFeedback(
           rating: 1,
+          reasons: const {},
           reason: '  ',
           draft: budget,
         )['reason'],
