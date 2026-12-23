@@ -31,7 +31,6 @@ import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
-import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
@@ -44,7 +43,6 @@ import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dar
 import 'package:moneko/features/home/presentation/widgets/remember_category_prompt.dart';
 import 'package:moneko/features/home/presentation/widgets/transaction_receipt_image.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
-import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target_selector.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
@@ -3958,31 +3956,6 @@ class _UnifiedTransactionSheetV2State
     } catch (error) {}
   }
 
-  Future<void> _refreshHouseholdUiAfterExpenseChange(String householdId) async {
-    // The SQLite mutation and optimistic household pair have already been
-    // applied before this method runs. Clearing their caches or invalidating
-    // the independent expense/split providers here recreates an avoidable
-    // transaction-only reconciliation frame. Consumers observe these signals
-    // and retain their local-first value while the normal outbox/resume sync
-    // reconciles remotely.
-    ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-    ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-    ref.read(dashboardCurrencySummariesRefreshSignalProvider.notifier).state +=
-        1;
-  }
-
-  void _refreshPersonalUiAfterExpenseChange(String userId) {
-    ref.read(analyticsProvider.notifier).refresh(userId);
-
-    ref.invalidate(pocketDetailsProvider);
-    ref.read(walletActionsProvider).refreshAccountData();
-
-    // Keep currency selector counts up-to-date.
-    ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-    ref.read(dashboardCurrencySummariesRefreshSignalProvider.notifier).state +=
-        1;
-  }
-
   Future<ExpenseEntry?> _writeOptimisticTransactionToLocalStore({
     required ProviderContainer container,
     required ExpenseEntry optimisticEntry,
@@ -4493,13 +4466,12 @@ class _UnifiedTransactionSheetV2State
       final user = ref.read(authProvider);
 
       final householdScope = ref.read(householdScopeProvider);
-      final accountTarget = _resolveAccountTarget();
       final availableAccounts = _walletChoices(
         ref
             .read(
               walletsByCurrencyProvider(
                 WalletsCurrencyQuery(
-                  householdId: accountTarget.householdId,
+                  householdId: _resolveAccountTarget().householdId,
                   currency: currency,
                 ),
               ),
@@ -4523,722 +4495,472 @@ class _UnifiedTransactionSheetV2State
         );
       }
 
-      if (isNewExpense) {
-        // NEW TRANSACTION (expense or income)
-        final expense = ref.read(pendingExpenseProvider);
+      // Build updates map from local edits
+      await _resolveSplitGroupIdForExistingExpense();
+      final Map<String, dynamic> updates = {};
+      final accountTarget = _resolveAccountTarget();
+      final originalHouseholdId = widget.existingExpense!.householdId;
+      final originalIsPortfolio =
+          originalHouseholdId != null &&
+          householdScope.isPortfolioId(originalHouseholdId);
+      final originalSplitGroupId = widget.existingExpense!.splitGroupId?.trim();
+      final shouldPreserveUnsplitHouseholdScope =
+          !_hasManuallyChangedAccountSelection &&
+          originalHouseholdId != null &&
+          originalHouseholdId.isNotEmpty &&
+          !originalIsPortfolio &&
+          (originalSplitGroupId == null || originalSplitGroupId.isEmpty);
+      final targetHouseholdId = shouldPreserveUnsplitHouseholdScope
+          ? originalHouseholdId
+          : accountTarget.householdId;
+      final targetIsPortfolio = shouldPreserveUnsplitHouseholdScope
+          ? false
+          : accountTarget.isPortfolio;
+      final isSharedSpace = targetHouseholdId != null && !targetIsPortfolio;
 
-        final effectiveHouseholdId = accountTarget.householdId;
-        final isEffectivePortfolio = accountTarget.isPortfolio;
-        final isSharedHousehold =
-            _selectedAccountType == ActiveWalletType.household &&
-            effectiveHouseholdId != null;
-        final activeHousehold = effectiveHouseholdId == null
+      if (_editedAmount != null) {
+        updates['amount_cents'] = (_editedAmount! * 100).round();
+      }
+
+      if (_editedCategory != null) {
+        updates['category'] = _editedCategory;
+        updates['category_icon_key'] = _editedCategoryIconKey;
+      }
+
+      // Sending the same currency again would let the server pick a wallet.
+      if (_editedCurrency != null &&
+          _editedCurrency!.trim().toUpperCase() !=
+              widget.existingExpense!.currency?.trim().toUpperCase()) {
+        updates['currency'] = _editedCurrency;
+      }
+
+      if (_editedDescription != null) {
+        final trimmedDescription = _editedDescription!.trim();
+        updates['raw_text'] = trimmedDescription.isEmpty
             ? null
-            : _resolveHouseholdById(effectiveHouseholdId);
-        final hasEditableSplitConfig =
-            _customSplitType != null && _customSplits?.isNotEmpty == true;
-        final canUseHouseholdSplits =
-            isSharedHousehold &&
-            !isEffectivePortfolio &&
-            (activeHousehold?.autoSplitEnabled != false ||
-                hasEditableSplitConfig);
+            : trimmedDescription;
+      }
 
-        if (isEffectivePortfolio) {
-          _selectedPayerUserId = ref.read(authProvider).uid;
-          _customSplitType = null;
-          _customSplits = null;
-        }
+      if (_hasEditedMerchant) {
+        final trimmedMerchant = _editedMerchant?.trim() ?? '';
+        updates['merchant'] = trimmedMerchant.isEmpty ? null : trimmedMerchant;
+      }
 
-        if (expense == null) {
-          throw Exception(context.l10n.noTransactionToSave);
-        }
+      if (_hasEditedMerchantIdentity) {
+        updates['merchant_id'] = _editedMerchantId;
+        updates['merchant_structured_name'] = _editedMerchantStructuredName;
+      }
 
-        if (expense.amount <= 0) {
-          closeDialog();
-          AppToast.error(
-            toastContext,
-            context.l10n.pleaseEnterAValidAmountGreaterThan0,
-          );
-          return;
-        }
+      // Handle date and time updates separately
+      final finalDate = _editedDate ?? widget.existingExpense!.date;
+      final finalLocalDate = DateTime(
+        finalDate.year,
+        finalDate.month,
+        finalDate.day,
+      );
+      final finalDateOnly = DateTime(
+        finalLocalDate.year,
+        finalLocalDate.month,
+        finalLocalDate.day,
+      );
+      final expenseDateTime = DateTime(
+        finalDateOnly.year,
+        finalDateOnly.month,
+        finalDateOnly.day,
+        _selectedTime.hour,
+        _selectedTime.minute,
+      );
 
-        // Combine extracted date (calendar day) with the selected time in local timezone.
-        final expenseLocalDate = DateTime(
-          expense.date.year,
-          expense.date.month,
-          expense.date.day,
-        );
-        final expenseDateTime = DateTime(
-          expenseLocalDate.year,
-          expenseLocalDate.month,
-          expenseLocalDate.day,
-          _selectedTime.hour,
-          _selectedTime.minute,
-        );
+      // Backend expects date in YYYY-MM-DD format (local date)
+      updates['date'] = DateFormat('yyyy-MM-dd').format(finalDateOnly);
 
-        if (expense.isIncome) {
-          // Save INCOME
-          final saved = await ref
-              .read(incomeSaveProvider.notifier)
-              .saveIncome(
-                userId: user.uid,
-                amount: expense.amount,
-                category: expense.category.isNotEmpty
-                    ? expense.category
-                    : 'income',
-                categoryIconKey: expense.categoryIconKey,
-                currency: expense.currency,
-                currencyIsFallback: expense.currencyIsFallback,
-                date: expenseDateTime,
-                description: expense.description,
-                merchant: expense.merchant,
-                merchantId: expense.merchantId,
-                merchantDomain: expense.merchantDomain,
-                merchantStructuredName: expense.merchantStructuredName,
-                merchantAutoResolutionBlocked:
-                    expense.merchantAutoResolutionBlocked,
-                merchantEvidenceDescriptor: expense.merchantEvidenceDescriptor,
-                merchantEvidenceAllowsStructuredLearning:
-                    expense.merchantEvidenceAllowsStructuredLearning,
-                householdId: effectiveHouseholdId,
-                accountId: selectedFinancialAccountId,
-                customSplitType: canUseHouseholdSplits
-                    ? _customSplitType
-                    : null,
-                customSplits: canUseHouseholdSplits ? _customSplits : null,
-                payerUserId: canUseHouseholdSplits
-                    ? _selectedPayerUserId
-                    : null,
-              );
+      // Persist created_at as the UTC instant of the selected date/time in
+      // the zone they are shown in.
+      final createdAtUtc = utcInstantFromEffectiveLocalDateTime(
+        localDateTimeWall: expenseDateTime,
+        preferredTimezone: _entryTimezone,
+      );
+      updates['created_at'] = createdAtUtc.toUtc().toIso8601String();
 
-          if (saved == null) {
-            final incomeState = ref.read(incomeSaveProvider);
-            final error = incomeState.whenOrNull(error: (e, _) => e);
-            if (!mounted || !toastContext.mounted) {
-              closeDialog();
-              return;
-            }
-            closeDialog();
-            AppToast.error(
-              toastContext,
-              context.l10n.failedToSave(
-                error?.toString() ?? context.l10n.income,
-              ),
-              duration: const Duration(seconds: 5),
-            );
-            return;
-          }
+      // For existing household expenses without a split group, we may need to
+      // create the first split group using the inline CustomSplitEditor.
+      // For expenses that already have a split group, we may instead send an
+      // update payload to adjust the existing split configuration.
+      final existingSplitGroupId = _effectiveSplitGroupId;
+      final sameSharedHousehold =
+          isSharedSpace &&
+          originalHouseholdId != null &&
+          targetHouseholdId == originalHouseholdId &&
+          !originalIsPortfolio;
+      // Existing split groups may intentionally retain a historical payer
+      // who is no longer a household member. Do not rewrite that payer just
+      // because the current-member editor was loaded; only send a payer
+      // mutation when the user explicitly changed it. New or moved splits
+      // still send the selected current payer.
+      if (shouldSendHouseholdSplitPayerMutation(
+        isSharedSpace: isSharedSpace,
+        hasExistingSplitGroup: existingSplitGroupId != null,
+        staysInSameSharedHousehold: sameSharedHousehold,
+        payerChangedByUser: _hasManuallyChangedPayer,
+      )) {
+        final payer = _selectedPayerUserId ?? ref.read(authProvider).uid;
+        updates['payer_user_id'] = payer;
+        updates['payerUserId'] = payer; // compatibility with edge fn
+      }
 
-          // Reset state after successful save
-          ref.read(pendingExpenseProvider.notifier).state = null;
-          ref.read(selectedHouseholdForSharingProvider.notifier).state = null;
-          // Upload receipt image if available
-          // Priority: 1) expense.localImagePath (from ParsedExpense), 2) widget.localImagePath (fallback)
-          final imagePathToUpload =
-              expense.localImagePath ?? widget.localImagePath;
+      final canCreateSplitGroupForTarget =
+          !sameSharedHousehold ||
+          (existingSplitGroupId == null && _hasCheckedSplitGroup);
+      final shouldCreateSplitGroupForExisting =
+          isSharedSpace &&
+          canCreateSplitGroupForTarget &&
+          _customSplitType != null &&
+          _customSplits != null &&
+          _customSplits!.isNotEmpty;
 
-          if (imagePathToUpload != null) {
-            await ref
-                .read(expenseSaveNotifierProvider.notifier)
-                .uploadReceiptImage(File(imagePathToUpload), user.uid);
-          }
+      final hasExistingSplitGroup =
+          sameSharedHousehold && existingSplitGroupId != null;
 
-          //
+      final householdChanged = originalHouseholdId != targetHouseholdId;
+      final portfolioChanged =
+          targetHouseholdId != null && targetIsPortfolio != originalIsPortfolio;
+      if (householdChanged || portfolioChanged) {
+        updates['household_id'] = targetHouseholdId;
+      }
 
-          // Refresh the household where income was saved (if shared)
-          if (effectiveHouseholdId != null) {
-            await _refreshHouseholdUiAfterExpenseChange(effectiveHouseholdId);
-          }
+      // An unresolved wallet selector is not a request to clear the wallet;
+      // only "No wallet" is (see the explicit null below). An unchanged
+      // wallet is left out: the server keeps it, but refuses the ID of one
+      // that is archived.
+      final changesWalletScope =
+          updates.containsKey('currency') ||
+          updates.containsKey('household_id');
+      if (selectedFinancialAccountId != null &&
+          (changesWalletScope ||
+              selectedFinancialAccountId != widget.existingExpense!.walletId)) {
+        updates['account_id'] = selectedFinancialAccountId;
+      }
 
-          // ALSO refresh the current view
-          final currentScope = ref.read(householdScopeProvider);
-          final currentHouseholdId = currentScope.selectedHouseholdId;
+      // "No wallet" is sent as an explicit null. A transaction that had
+      // none already only needs it when the currency changes: the server
+      // then binds the default wallet unless told otherwise.
+      if (_hasChosenNoWallet || (keepsUnassigned && changesWalletScope)) {
+        updates['account_id'] = null;
+      }
 
-          if (currentScope.isHouseholdView && currentHouseholdId != null) {
-            if (currentHouseholdId != effectiveHouseholdId) {
-              await _refreshHouseholdUiAfterExpenseChange(currentHouseholdId);
-            }
-          } else {
-            _refreshPersonalUiAfterExpenseChange(user.uid);
-          }
-
-          if (!mounted || !toastContext.mounted) {
-            closeDialog();
-            return;
-          }
-
-          closeDialog();
-          Navigator.of(context).pop(true);
-          AppToast.success(
-            toastContext,
-            isSharedHousehold
-                ? context.l10n.incomeSavedAndShared
-                : context.l10n.incomeSaved,
-            duration: const Duration(seconds: 3),
-          );
-        } else {
-          // Save EXPENSE
-          // Create updated expense with time
-          final expenseWithTime = expense.copyWith(date: expenseDateTime);
-
-          // Upload receipt image if available
-          String? receiptUrl;
-          if (widget.localImagePath != null) {
-            receiptUrl = await ref
-                .read(expenseSaveNotifierProvider.notifier)
-                .uploadReceiptImage(File(widget.localImagePath!), user.uid);
-          }
-
-          //
-          // When _isSharedWithHousehold is false, we must pass null for householdId
-          // This ensures the expense is saved as PERSONAL (household_id = null in DB)
-          // which makes it appear in the personal page, not the household page.
-          //
-          // Before fix: Always passed selectedHousehold (even when toggle OFF)
-          // After fix: Only pass selectedHousehold when _isSharedWithHousehold is true
-          //
-          // Save expense with time and custom splits (if configured)
-
-          await ref
-              .read(expenseSaveNotifierProvider.notifier)
-              .saveExpense(
-                expense: expenseWithTime,
-                householdId: effectiveHouseholdId,
-                accountId: selectedFinancialAccountId,
-                receiptImageUrl: receiptUrl,
-                customSplitType: canUseHouseholdSplits
-                    ? _customSplitType
-                    : null,
-                customSplits: canUseHouseholdSplits ? _customSplits : null,
-                payerUserId: canUseHouseholdSplits
-                    ? _selectedPayerUserId
-                    : null,
-              );
-
-          if (!mounted || !toastContext.mounted) {
-            closeDialog();
-            return;
-          }
-          closeDialog();
-          AppToast.success(
-            toastContext,
-            context.l10n.expenseSaved,
-            duration: const Duration(seconds: 5),
-          );
-
-          //
-          // The user might be viewing household mode while adding a personal expense,
-          // or vice versa. We need to refresh:
-          // 1. The household where expense was saved (if shared)
-          // 2. The current view mode (personal or household)
-          // This ensures ALL affected UIs update correctly.
-          //
-
-          // Step 1: Refresh the household where expense was saved (if shared)
-          if (effectiveHouseholdId != null) {
-            await _refreshHouseholdUiAfterExpenseChange(effectiveHouseholdId);
-          }
-
-          // Step 2: ALSO refresh the current view (household or personal)
-          // This is critical because user might be viewing a different mode
-          final currentScope = ref.read(householdScopeProvider);
-          final currentHouseholdId = currentScope.selectedHouseholdId;
-
-          if (currentScope.isHouseholdView && currentHouseholdId != null) {
-            // Currently viewing household mode - refresh it
-
-            if (currentHouseholdId != effectiveHouseholdId) {
-              // Different household than where we saved - need to refresh it too
-              await _refreshHouseholdUiAfterExpenseChange(currentHouseholdId);
-            }
-          } else {
-            // Currently viewing personal mode - refresh it
-
-            _refreshPersonalUiAfterExpenseChange(user.uid);
-          }
-
-          if (!mounted) {
-            closeDialog();
-            return;
-          }
-          closeDialog();
-          Navigator.of(context).pop(true);
-        }
-      } else {
-        // EXISTING EXPENSE: Build updates map from local edits
-        await _resolveSplitGroupIdForExistingExpense();
-        final Map<String, dynamic> updates = {};
-        final accountTarget = _resolveAccountTarget();
-        final originalHouseholdId = widget.existingExpense!.householdId;
-        final originalIsPortfolio =
-            originalHouseholdId != null &&
-            householdScope.isPortfolioId(originalHouseholdId);
-        final originalSplitGroupId = widget.existingExpense!.splitGroupId
-            ?.trim();
-        final shouldPreserveUnsplitHouseholdScope =
-            !_hasManuallyChangedAccountSelection &&
-            originalHouseholdId != null &&
-            originalHouseholdId.isNotEmpty &&
-            !originalIsPortfolio &&
-            (originalSplitGroupId == null || originalSplitGroupId.isEmpty);
-        final targetHouseholdId = shouldPreserveUnsplitHouseholdScope
-            ? originalHouseholdId
-            : accountTarget.householdId;
-        final targetIsPortfolio = shouldPreserveUnsplitHouseholdScope
-            ? false
-            : accountTarget.isPortfolio;
-        final isSharedSpace = targetHouseholdId != null && !targetIsPortfolio;
-
-        if (_editedAmount != null) {
-          updates['amount_cents'] = (_editedAmount! * 100).round();
-        }
-
-        if (_editedCategory != null) {
-          updates['category'] = _editedCategory;
-          updates['category_icon_key'] = _editedCategoryIconKey;
-        }
-
-        // Sending the same currency again would let the server pick a wallet.
-        if (_editedCurrency != null &&
-            _editedCurrency!.trim().toUpperCase() !=
-                widget.existingExpense!.currency?.trim().toUpperCase()) {
-          updates['currency'] = _editedCurrency;
-        }
-
-        if (_editedDescription != null) {
-          final trimmedDescription = _editedDescription!.trim();
-          updates['raw_text'] = trimmedDescription.isEmpty
-              ? null
-              : trimmedDescription;
-        }
-
-        if (_hasEditedMerchant) {
-          final trimmedMerchant = _editedMerchant?.trim() ?? '';
-          updates['merchant'] = trimmedMerchant.isEmpty
-              ? null
-              : trimmedMerchant;
-        }
-
-        if (_hasEditedMerchantIdentity) {
-          updates['merchant_id'] = _editedMerchantId;
-          updates['merchant_structured_name'] = _editedMerchantStructuredName;
-        }
-
-        // Handle date and time updates separately
-        final finalDate = _editedDate ?? widget.existingExpense!.date;
-        final finalLocalDate = DateTime(
-          finalDate.year,
-          finalDate.month,
-          finalDate.day,
-        );
-        final finalDateOnly = DateTime(
-          finalLocalDate.year,
-          finalLocalDate.month,
-          finalLocalDate.day,
-        );
-        final expenseDateTime = DateTime(
-          finalDateOnly.year,
-          finalDateOnly.month,
-          finalDateOnly.day,
-          _selectedTime.hour,
-          _selectedTime.minute,
+      // Handle receipt image upload for existing expenses
+      if (_localImagePath != null) {
+        final receiptUrl = await expenseSaveNotifier.uploadReceiptImage(
+          File(_localImagePath!),
+          user.uid,
         );
 
-        // Backend expects date in YYYY-MM-DD format (local date)
-        updates['date'] = DateFormat('yyyy-MM-dd').format(finalDateOnly);
-
-        // Persist created_at as the UTC instant of the selected date/time in
-        // the zone they are shown in.
-        final createdAtUtc = utcInstantFromEffectiveLocalDateTime(
-          localDateTimeWall: expenseDateTime,
-          preferredTimezone: _entryTimezone,
-        );
-        updates['created_at'] = createdAtUtc.toUtc().toIso8601String();
-
-        // For existing household expenses without a split group, we may need to
-        // create the first split group using the inline CustomSplitEditor.
-        // For expenses that already have a split group, we may instead send an
-        // update payload to adjust the existing split configuration.
-        final existingSplitGroupId = _effectiveSplitGroupId;
-        final sameSharedHousehold =
-            isSharedSpace &&
-            originalHouseholdId != null &&
-            targetHouseholdId == originalHouseholdId &&
-            !originalIsPortfolio;
-        // Existing split groups may intentionally retain a historical payer
-        // who is no longer a household member. Do not rewrite that payer just
-        // because the current-member editor was loaded; only send a payer
-        // mutation when the user explicitly changed it. New or moved splits
-        // still send the selected current payer.
-        if (shouldSendHouseholdSplitPayerMutation(
-          isSharedSpace: isSharedSpace,
-          hasExistingSplitGroup: existingSplitGroupId != null,
-          staysInSameSharedHousehold: sameSharedHousehold,
-          payerChangedByUser: _hasManuallyChangedPayer,
-        )) {
-          final payer = _selectedPayerUserId ?? ref.read(authProvider).uid;
-          updates['payer_user_id'] = payer;
-          updates['payerUserId'] = payer; // compatibility with edge fn
+        if (receiptUrl != null) {
+          updates['receipt_image_url'] = receiptUrl;
+          uploadedReplacementReceiptImageUrl = receiptUrl;
         }
+      }
 
-        final canCreateSplitGroupForTarget =
-            !sameSharedHousehold ||
-            (existingSplitGroupId == null && _hasCheckedSplitGroup);
-        final shouldCreateSplitGroupForExisting =
-            isSharedSpace &&
-            canCreateSplitGroupForTarget &&
+      // Build optional extra body for split creation or update
+      Map<String, dynamic>? extraBody;
+      if (_hasEditedMerchantIdentity &&
+          _editedMerchantId != null &&
+          _editedMerchantEvidenceDescriptor != null) {
+        extraBody = {
+          'merchantEvidenceDescriptor': _editedMerchantEvidenceDescriptor,
+          'merchantEvidenceAllowStructured':
+              _editedMerchantEvidenceAllowsStructuredLearning,
+        };
+      }
+      if (targetIsPortfolio && targetHouseholdId != null) {
+        extraBody = {...?extraBody, 'isPortfolio': true};
+      }
+      if (shouldCreateSplitGroupForExisting) {
+        extraBody = {
+          ...?extraBody,
+          'householdId': targetHouseholdId,
+          'isPortfolio': targetIsPortfolio,
+          // In the same Space the user opened the editor to create this
+          // split, so equal amounts are a choice. After a move the editor
+          // may be untouched: its equal amounts leave the Space's default
+          // split in place.
+          'customSplits':
+              sameSharedHousehold || _customSplitType != SplitType.amount
+              ? _customSplitsPayload(_customSplitType!, _customSplits!)
+              : {
+                  'splitType': SplitType.amount.name,
+                  'memberSplits': _customSplits!
+                      .map(
+                        (split) => {
+                          'userId': split.member.userId,
+                          'amount': split.amount,
+                        },
+                      )
+                      .toList(),
+                },
+          'payerUserId': _selectedPayerUserId ?? ref.read(authProvider).uid,
+        };
+      } else if (hasExistingSplitGroup) {
+        final amountCentsChanged = updates.containsKey('amount_cents');
+
+        final hasLoadedSplitConfig = _initialSplitSignature != null;
+        final hasCurrentSplitConfig =
             _customSplitType != null &&
             _customSplits != null &&
             _customSplits!.isNotEmpty;
 
-        final hasExistingSplitGroup =
-            sameSharedHousehold && existingSplitGroupId != null;
+        final currentSignature = hasCurrentSplitConfig
+            ? _buildSplitSignature(_customSplitType!, _customSplits!)
+            : null;
+        final splitChanged =
+            hasLoadedSplitConfig &&
+            currentSignature != null &&
+            currentSignature != _initialSplitSignature;
 
-        final householdChanged = originalHouseholdId != targetHouseholdId;
-        final portfolioChanged =
-            targetHouseholdId != null &&
-            targetIsPortfolio != originalIsPortfolio;
-        if (householdChanged || portfolioChanged) {
-          updates['household_id'] = targetHouseholdId;
-        }
+        final shouldSendSplitUpdate =
+            hasLoadedSplitConfig &&
+            hasCurrentSplitConfig &&
+            (amountCentsChanged || splitChanged || _hasManuallyChangedPayer);
 
-        // An unresolved wallet selector is not a request to clear the wallet;
-        // only "No wallet" is (see the explicit null below). An unchanged
-        // wallet is left out: the server keeps it, but refuses the ID of one
-        // that is archived.
-        final changesWalletScope =
-            updates.containsKey('currency') ||
-            updates.containsKey('household_id');
-        if (selectedFinancialAccountId != null &&
-            (changesWalletScope ||
-                selectedFinancialAccountId !=
-                    widget.existingExpense!.walletId)) {
-          updates['account_id'] = selectedFinancialAccountId;
-        }
-
-        // "No wallet" is sent as an explicit null. A transaction that had
-        // none already only needs it when the currency changes: the server
-        // then binds the default wallet unless told otherwise.
-        if (_hasChosenNoWallet || (keepsUnassigned && changesWalletScope)) {
-          updates['account_id'] = null;
-        }
-
-        // Handle receipt image upload for existing expenses
-        if (_localImagePath != null) {
-          final receiptUrl = await expenseSaveNotifier.uploadReceiptImage(
-            File(_localImagePath!),
-            user.uid,
-          );
-
-          if (receiptUrl != null) {
-            updates['receipt_image_url'] = receiptUrl;
-            uploadedReplacementReceiptImageUrl = receiptUrl;
-          }
-        }
-
-        // Build optional extra body for split creation or update
-        Map<String, dynamic>? extraBody;
-        if (_hasEditedMerchantIdentity &&
-            _editedMerchantId != null &&
-            _editedMerchantEvidenceDescriptor != null) {
-          extraBody = {
-            'merchantEvidenceDescriptor': _editedMerchantEvidenceDescriptor,
-            'merchantEvidenceAllowStructured':
-                _editedMerchantEvidenceAllowsStructuredLearning,
-          };
-        }
-        if (targetIsPortfolio && targetHouseholdId != null) {
-          extraBody = {...?extraBody, 'isPortfolio': true};
-        }
-        if (shouldCreateSplitGroupForExisting) {
-          extraBody = {
-            ...?extraBody,
-            'householdId': targetHouseholdId,
-            'isPortfolio': targetIsPortfolio,
-            // In the same Space the user opened the editor to create this
-            // split, so equal amounts are a choice. After a move the editor
-            // may be untouched: its equal amounts leave the Space's default
-            // split in place.
-            'customSplits':
-                sameSharedHousehold || _customSplitType != SplitType.amount
-                ? _customSplitsPayload(_customSplitType!, _customSplits!)
-                : {
-                    'splitType': SplitType.amount.name,
-                    'memberSplits': _customSplits!
-                        .map(
-                          (split) => {
-                            'userId': split.member.userId,
-                            'amount': split.amount,
-                          },
-                        )
-                        .toList(),
-                  },
-            'payerUserId': _selectedPayerUserId ?? ref.read(authProvider).uid,
-          };
-        } else if (hasExistingSplitGroup) {
-          final amountCentsChanged = updates.containsKey('amount_cents');
-
-          final hasLoadedSplitConfig = _initialSplitSignature != null;
-          final hasCurrentSplitConfig =
-              _customSplitType != null &&
-              _customSplits != null &&
-              _customSplits!.isNotEmpty;
-
-          final currentSignature = hasCurrentSplitConfig
-              ? _buildSplitSignature(_customSplitType!, _customSplits!)
-              : null;
-          final splitChanged =
-              hasLoadedSplitConfig &&
-              currentSignature != null &&
-              currentSignature != _initialSplitSignature;
-
-          final shouldSendSplitUpdate =
-              hasLoadedSplitConfig &&
-              hasCurrentSplitConfig &&
-              (amountCentsChanged || splitChanged || _hasManuallyChangedPayer);
-
-          // Amount and payer changes both require a complete line set. If the
-          // existing configuration cannot be loaded, fail closed instead of
-          // writing only half of the requested split mutation.
-          if ((amountCentsChanged || _hasManuallyChangedPayer) &&
-              !shouldSendSplitUpdate) {
-            if (!mounted || !toastContext.mounted) {
-              closeDialog();
-              return;
-            }
+        // Amount and payer changes both require a complete line set. If the
+        // existing configuration cannot be loaded, fail closed instead of
+        // writing only half of the requested split mutation.
+        if ((amountCentsChanged || _hasManuallyChangedPayer) &&
+            !shouldSendSplitUpdate) {
+          if (!mounted || !toastContext.mounted) {
             closeDialog();
-            AppToast.error(
-              toastContext,
-              context.l10n.errorLoadingSplits,
-              duration: const Duration(seconds: 5),
-            );
             return;
           }
-
-          if (shouldSendSplitUpdate) {
-            final currentType = _customSplitType!;
-            final preserveEqualSplitType =
-                _loadedSplitGroupType == 'equal' &&
-                currentType == SplitType.amount &&
-                amountCentsChanged &&
-                !splitChanged;
-
-            final splitTypeStr = preserveEqualSplitType
-                ? 'equal'
-                : currentType.toString().split('.').last;
-            extraBody = {
-              ...?extraBody,
-              // The split payload is also required for amount-only edits so
-              // the backend can rescale existing lines. Tell new servers
-              // explicitly whether the user actually changed the split;
-              // released servers safely ignore this additional field.
-              'reSplitRequested': isExplicitHouseholdReSplitRequested(
-                splitChangedByUser: splitChanged,
-                payerChangedByUser: _hasManuallyChangedPayer,
-              ),
-              'splitUpdate': {
-                'splitType': splitTypeStr,
-                'memberSplits': preserveEqualSplitType
-                    ? _customSplits!
-                          .map((split) => {'userId': split.member.userId})
-                          .toList()
-                    : _customSplits!.map((split) {
-                        final memberUserId = split.member.userId;
-                        final member = <String, dynamic>{
-                          'userId': memberUserId,
-                        };
-                        switch (currentType) {
-                          case SplitType.amount:
-                            member['amount'] = split.amount;
-                            break;
-                          case SplitType.percentage:
-                            member['percentage'] = split.percentage;
-                            break;
-                          case SplitType.shares:
-                            member['shares'] = split.shares;
-                            break;
-                          case SplitType.equal:
-                            break;
-                        }
-                        return member;
-                      }).toList(),
-              },
-            };
-          }
-        }
-
-        // Only update if there are actual changes or we need to create a split
-        final originalDate = widget.existingExpense!.date;
-        final originalLocalDate = DateTime(
-          originalDate.year,
-          originalDate.month,
-          originalDate.day,
-        );
-        final originalCreatedAtLocal = _toTransactionWallTime(
-          widget.existingExpense!.createdAt,
-        );
-        final originalTime = TimeOfDay(
-          hour: originalCreatedAtLocal.hour,
-          minute: originalCreatedAtLocal.minute,
-        );
-        final hasDateEdit =
-            _editedDate != null ||
-            originalLocalDate.year != finalDateOnly.year ||
-            originalLocalDate.month != finalDateOnly.month ||
-            originalLocalDate.day != finalDateOnly.day ||
-            originalTime.hour != _selectedTime.hour ||
-            originalTime.minute != _selectedTime.minute;
-
-        if (!hasDateEdit) {
-          updates.remove('date');
-          updates.remove('created_at');
-        }
-
-        // Nothing in the sheet changed (changes made from the sheet's own
-        // rows, such as its Pocket, are saved separately). The scope marker
-        // alone is not a change: sending it would be refused as empty.
-        if (isNoOpTransactionEdit(updates: updates, extraBody: extraBody)) {
           closeDialog();
-          if (!mounted || !toastContext.mounted) return;
-          Navigator.of(context).pop();
-          AppToast.success(
+          AppToast.error(
             toastContext,
-            toastContext.l10n.expenseUpdatedSuccessfully,
-            duration: const Duration(seconds: 4),
+            context.l10n.errorLoadingSplits,
+            duration: const Duration(seconds: 5),
           );
           return;
         }
 
-        final nextCategory = (updates['category'] as String?)
-            ?.trim()
-            .toLowerCase();
-        final transactionType =
-            widget.existingExpense?.type?.toLowerCase() == 'income'
-            ? 'income'
-            : 'expense';
+        if (shouldSendSplitUpdate) {
+          final currentType = _customSplitType!;
+          final preserveEqualSplitType =
+              _loadedSplitGroupType == 'equal' &&
+              currentType == SplitType.amount &&
+              amountCentsChanged &&
+              !splitChanged;
 
-        final updatedAmount = updates.containsKey('amount_cents')
-            ? ((updates['amount_cents'] as int) / 100.0)
-            : widget.existingExpense!.amount;
-        final updatedCurrency = updates.containsKey('currency')
-            ? updates['currency'].toString()
-            : currency;
-        final updatedDescription = updates.containsKey('raw_text')
-            ? updates['raw_text'] as String?
-            : description;
-        final optimisticSplitGroup = _buildOptimisticSplitGroupForSheet(
+          final splitTypeStr = preserveEqualSplitType
+              ? 'equal'
+              : currentType.toString().split('.').last;
+          extraBody = {
+            ...?extraBody,
+            // The split payload is also required for amount-only edits so
+            // the backend can rescale existing lines. Tell new servers
+            // explicitly whether the user actually changed the split;
+            // released servers safely ignore this additional field.
+            'reSplitRequested': isExplicitHouseholdReSplitRequested(
+              splitChangedByUser: splitChanged,
+              payerChangedByUser: _hasManuallyChangedPayer,
+            ),
+            'splitUpdate': {
+              'splitType': splitTypeStr,
+              'memberSplits': preserveEqualSplitType
+                  ? _customSplits!
+                        .map((split) => {'userId': split.member.userId})
+                        .toList()
+                  : _customSplits!.map((split) {
+                      final memberUserId = split.member.userId;
+                      final member = <String, dynamic>{'userId': memberUserId};
+                      switch (currentType) {
+                        case SplitType.amount:
+                          member['amount'] = split.amount;
+                          break;
+                        case SplitType.percentage:
+                          member['percentage'] = split.percentage;
+                          break;
+                        case SplitType.shares:
+                          member['shares'] = split.shares;
+                          break;
+                        case SplitType.equal:
+                          break;
+                      }
+                      return member;
+                    }).toList(),
+            },
+          };
+        }
+      }
+
+      // Only update if there are actual changes or we need to create a split
+      final originalDate = widget.existingExpense!.date;
+      final originalLocalDate = DateTime(
+        originalDate.year,
+        originalDate.month,
+        originalDate.day,
+      );
+      final originalCreatedAtLocal = _toTransactionWallTime(
+        widget.existingExpense!.createdAt,
+      );
+      final originalTime = TimeOfDay(
+        hour: originalCreatedAtLocal.hour,
+        minute: originalCreatedAtLocal.minute,
+      );
+      final hasDateEdit =
+          _editedDate != null ||
+          originalLocalDate.year != finalDateOnly.year ||
+          originalLocalDate.month != finalDateOnly.month ||
+          originalLocalDate.day != finalDateOnly.day ||
+          originalTime.hour != _selectedTime.hour ||
+          originalTime.minute != _selectedTime.minute;
+
+      if (!hasDateEdit) {
+        updates.remove('date');
+        updates.remove('created_at');
+      }
+
+      // Nothing in the sheet changed (changes made from the sheet's own
+      // rows, such as its Pocket, are saved separately). The scope marker
+      // alone is not a change: sending it would be refused as empty.
+      if (isNoOpTransactionEdit(updates: updates, extraBody: extraBody)) {
+        closeDialog();
+        if (!mounted || !toastContext.mounted) return;
+        Navigator.of(context).pop();
+        AppToast.success(
+          toastContext,
+          toastContext.l10n.expenseUpdatedSuccessfully,
+          duration: const Duration(seconds: 4),
+        );
+        return;
+      }
+
+      final nextCategory = (updates['category'] as String?)
+          ?.trim()
+          .toLowerCase();
+      final transactionType =
+          widget.existingExpense?.type?.toLowerCase() == 'income'
+          ? 'income'
+          : 'expense';
+
+      final updatedAmount = updates.containsKey('amount_cents')
+          ? ((updates['amount_cents'] as int) / 100.0)
+          : widget.existingExpense!.amount;
+      final updatedCurrency = updates.containsKey('currency')
+          ? updates['currency'].toString()
+          : currency;
+      final updatedDescription = updates.containsKey('raw_text')
+          ? updates['raw_text'] as String?
+          : description;
+      final optimisticSplitGroup = _buildOptimisticSplitGroupForSheet(
+        expenseId: widget.existingExpense!.id,
+        householdId: targetHouseholdId,
+        canUseHouseholdSplits: isSharedSpace,
+        totalAmount: updatedAmount,
+        currency: updatedCurrency,
+        description: updatedDescription,
+        household: targetHouseholdId == null
+            ? null
+            : _resolveHouseholdById(targetHouseholdId),
+        splitGroupId: existingSplitGroupId,
+      );
+      if (!isSharedSpace || optimisticSplitGroup != null) {
+        applyOptimisticSplitMutation(
           expenseId: widget.existingExpense!.id,
           householdId: targetHouseholdId,
-          canUseHouseholdSplits: isSharedSpace,
-          totalAmount: updatedAmount,
-          currency: updatedCurrency,
-          description: updatedDescription,
-          household: targetHouseholdId == null
-              ? null
-              : _resolveHouseholdById(targetHouseholdId),
-          splitGroupId: existingSplitGroupId,
+          group: optimisticSplitGroup,
         );
-        if (!isSharedSpace || optimisticSplitGroup != null) {
-          applyOptimisticSplitMutation(
+      }
+
+      final result = await ref
+          .read(transactionEditProvider.notifier)
+          .updateExpense(
+            widget.existingExpense!.id,
+            updates,
+            extraBody: extraBody,
+            originalExpense: widget.existingExpense,
+            optimisticMerchantDomain: _hasEditedMerchantIdentity
+                ? _editedMerchantDomain
+                : null,
+          );
+
+      if (!mounted || !toastContext.mounted) {
+        closeDialog();
+        return;
+      }
+
+      if (result != TransactionEditResult.failed) {
+        // The edit is already visible locally. Sync may still be pending.
+        closeDialog();
+
+        if (!mounted ||
+            !toastContext.mounted ||
+            ref.read(authProvider).uid != user.uid) {
+          return;
+        }
+        final editedMerchant = _hasEditedMerchant
+            ? _editedMerchant
+            : widget.existingExpense!.merchant;
+        if (nextCategory != null &&
+            shouldOfferToRememberCategory(
+              merchant: editedMerchant,
+              description: updatedDescription,
+              previousCategory: widget.existingExpense!.category,
+              category: nextCategory,
+            )) {
+          await promptToRememberCategory(
+            context: toastContext,
+            container: ProviderScope.containerOf(toastContext, listen: false),
+            userId: user.uid,
             expenseId: widget.existingExpense!.id,
             householdId: targetHouseholdId,
-            group: optimisticSplitGroup,
+            transactionType: transactionType,
+            merchant: editedMerchant,
+            description: updatedDescription,
+            category: nextCategory,
           );
         }
-
-        final result = await ref
-            .read(transactionEditProvider.notifier)
-            .updateExpense(
-              widget.existingExpense!.id,
-              updates,
-              extraBody: extraBody,
-              originalExpense: widget.existingExpense,
-              optimisticMerchantDomain: _hasEditedMerchantIdentity
-                  ? _editedMerchantDomain
-                  : null,
-            );
 
         if (!mounted || !toastContext.mounted) {
           closeDialog();
           return;
         }
+        Navigator.of(context).pop(true);
 
-        if (result != TransactionEditResult.failed) {
-          // The edit is already visible locally. Sync may still be pending.
+        // A queued edit is already durable locally and reconciles through
+        // the outbox; a later terminal rejection rolls back and raises the
+        // app-level error. So both outcomes are reported as done.
+        AppToast.success(
+          toastContext,
+          toastContext.l10n.expenseUpdatedSuccessfully,
+          duration: const Duration(seconds: 4),
+        );
+      } else {
+        rollbackOptimisticSplitMutation();
+        if (uploadedReplacementReceiptImageUrl != null) {
+          unawaited(
+            expenseSaveNotifier
+                .deleteReceiptImage(uploadedReplacementReceiptImageUrl)
+                .catchError((Object error) {}),
+          );
+        }
+        // Surface the raw error from the edit provider (which contains the
+        // backend/FunctionException message) instead of a generic exception.
+        final editState = ref.read(transactionEditProvider);
+
+        if (!toastContext.mounted) {
           closeDialog();
-
-          if (!mounted ||
-              !toastContext.mounted ||
-              ref.read(authProvider).uid != user.uid) {
-            return;
-          }
-          final editedMerchant = _hasEditedMerchant
-              ? _editedMerchant
-              : widget.existingExpense!.merchant;
-          if (nextCategory != null &&
-              shouldOfferToRememberCategory(
-                merchant: editedMerchant,
-                description: updatedDescription,
-                previousCategory: widget.existingExpense!.category,
-                category: nextCategory,
-              )) {
-            await promptToRememberCategory(
-              context: toastContext,
-              container: ProviderScope.containerOf(toastContext, listen: false),
-              userId: user.uid,
-              expenseId: widget.existingExpense!.id,
-              householdId: targetHouseholdId,
-              transactionType: transactionType,
-              merchant: editedMerchant,
-              description: updatedDescription,
-              category: nextCategory,
-            );
-          }
-
-          if (!mounted || !toastContext.mounted) {
-            closeDialog();
-            return;
-          }
-          Navigator.of(context).pop(true);
-
-          // A queued edit is already durable locally and reconciles through
-          // the outbox; a later terminal rejection rolls back and raises the
-          // app-level error. So both outcomes are reported as done.
-          AppToast.success(
-            toastContext,
-            toastContext.l10n.expenseUpdatedSuccessfully,
-            duration: const Duration(seconds: 4),
-          );
-        } else {
-          rollbackOptimisticSplitMutation();
-          if (uploadedReplacementReceiptImageUrl != null) {
-            unawaited(
-              expenseSaveNotifier
-                  .deleteReceiptImage(uploadedReplacementReceiptImageUrl)
-                  .catchError((Object error) {}),
-            );
-          }
-          // Surface the raw error from the edit provider (which contains the
-          // backend/FunctionException message) instead of a generic exception.
-          final editState = ref.read(transactionEditProvider);
-
-          if (!toastContext.mounted) {
-            closeDialog();
-            return;
-          }
-          final message = ErrorHandler.getUserFriendlyMessage(
-            editState.error ?? toastContext.l10n.failedToUpdateExpense,
-            context: BackendErrorContext.updateExpense,
-          );
-
-          closeDialog();
-          AppToast.error(
-            toastContext,
-            message,
-            duration: const Duration(seconds: 5),
-          );
           return;
         }
+        final message = ErrorHandler.getUserFriendlyMessage(
+          editState.error ?? toastContext.l10n.failedToUpdateExpense,
+          context: BackendErrorContext.updateExpense,
+        );
+
+        closeDialog();
+        AppToast.error(
+          toastContext,
+          message,
+          duration: const Duration(seconds: 5),
+        );
+        return;
       }
     } catch (error) {
       rollbackOptimisticSplitMutation();
