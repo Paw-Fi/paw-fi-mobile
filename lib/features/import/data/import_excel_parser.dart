@@ -1,13 +1,20 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:excel/excel.dart';
+import 'package:xml/xml.dart';
 
 import 'package:moneko/features/import/domain/import_models.dart';
+import 'package:moneko/features/utils/currency_codes.dart';
+
+/// A number and its cell format, which often holds its only currency.
+typedef ImportNumberCell = ({num value, String format});
 
 /// Parses all sheets from an Excel file and returns one [ImportSheetResult]
 /// per sheet that contains at least one non-empty row.
 List<ImportSheetResult> parseImportExcelSheets(Uint8List bytes) {
-  final excel = Excel.decodeBytes(bytes);
+  final excel = Excel.decodeBytes(_withReadableFormats(bytes));
   final results = <ImportSheetResult>[];
 
   for (final name in excel.tables.keys) {
@@ -37,6 +44,89 @@ ImportTable parseImportExcelTable(Uint8List bytes) {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
+/// Formats Excel numbers itself and need not define in the file, and which the
+/// excel package does not know. The currency ones show the currency of the
+/// computer that opens the file; their own sign is "$", which counts only where
+/// the import's currency is written with it.
+const _builtInFormats = {
+  5: r'"$"0',
+  6: r'"$"0',
+  7: r'"$"0',
+  8: r'"$"0',
+  41: '0',
+  42: r'"$"0',
+  43: '0',
+  44: r'"$"0',
+};
+
+/// The first number a file may give a format of its own.
+const _firstCustomFormatId = 164;
+
+/// [bytes] with cell formats the excel package reads as they are meant. It
+/// takes a built-in currency format for a plain number, refuses a file that
+/// defines one, and takes a letter in brackets ([$Rs-420], [Red]) for a date.
+Uint8List _withReadableFormats(Uint8List bytes) {
+  final Archive archive;
+  try {
+    archive = ZipDecoder().decodeBytes(bytes);
+  } catch (_) {
+    return bytes; // Not a workbook: the package says so.
+  }
+  final file = archive.files
+      .where(
+        (file) =>
+            file.name.startsWith('xl/') && file.name.endsWith('styles.xml'),
+      )
+      .firstOrNull;
+  if (file == null) return bytes;
+  final document = XmlDocument.parse(utf8.decode(file.content as List<int>));
+  final definitions = document.findAllElements('numFmts').firstOrNull;
+  final formats = {..._builtInFormats};
+  for (final format in definitions?.findElements('numFmt') ??
+      const <XmlElement>[]) {
+    final id = int.tryParse(format.getAttribute('numFmtId') ?? '');
+    final code = format.getAttribute('formatCode');
+    if (id != null && code != null) formats[id] = code;
+  }
+  final ids = formats.keys.toList();
+  final readable = XmlElement(XmlName('numFmts'), [], [
+    for (final (index, id) in ids.indexed)
+      XmlElement(XmlName('numFmt'), [
+        XmlAttribute(XmlName('numFmtId'), '${_firstCustomFormatId + index}'),
+        XmlAttribute(XmlName('formatCode'), _readableFormat(formats[id]!)),
+      ]),
+  ]);
+  if (definitions == null) {
+    document.rootElement.children.insert(0, readable);
+  } else {
+    definitions.replace(readable);
+  }
+  for (final styles in document.findAllElements('cellXfs')) {
+    for (final style in styles.findElements('xf')) {
+      final id = int.tryParse(style.getAttribute('numFmtId') ?? '') ?? 0;
+      final index = ids.indexOf(id);
+      if (index >= 0) {
+        style.setAttribute('numFmtId', '${_firstCustomFormatId + index}');
+      } else if (id >= _firstCustomFormatId) {
+        style.setAttribute('numFmtId', '0'); // Not in the file: plain.
+      }
+    }
+  }
+  final content = utf8.encode(document.toXmlString());
+  archive.addFile(ArchiveFile(file.name, content.length, content));
+  return Uint8List.fromList(ZipEncoder().encode(archive)!);
+}
+
+/// [format] of a number as only its text, in quotes; of a date in the small
+/// letters the package knows.
+String _readableFormat(String format) {
+  final texts = _formatTexts(format);
+  if (texts == null) return format.toLowerCase();
+  return [
+    for (final text in texts) '"${text.replaceAll('"', '')}"0',
+  ].join(';');
+}
+
 ImportTable _sheetToTable(Sheet sheet) {
   // Collect all non-completely-empty rows.
   final rawRows = <List<Object>>[];
@@ -50,11 +140,11 @@ ImportTable _sheetToTable(Sheet sheet) {
   return importExcelRowsToTable(rawRows);
 }
 
-/// [cells] holds text and numbers; an empty cell is ''.
+/// [cells] holds text, numbers and [ImportNumberCell]s; an empty cell is ''.
 ImportTable importExcelRowsToTable(List<List<Object>> cells) {
   if (cells.isEmpty) return const ImportTable(headers: [], rows: []);
   final rawRows = [
-    for (final row in cells) [for (final cell in row) cell.toString()],
+    for (final row in cells) [for (final cell in row) _cellText(cell)],
   ];
 
   // Detect the header row — skip leading metadata/title rows that don't look
@@ -81,6 +171,7 @@ ImportTable importExcelRowsToTable(List<List<Object>> cells) {
       padded[i] = rawRows[index][i];
       final cell = cells[index][i];
       if (cell is num) numbers[i] = cell;
+      if (cell is ImportNumberCell) numbers[i] = cell.value;
     }
     trimmedRows.add(padded);
     numericCells.add(numbers);
@@ -93,19 +184,101 @@ ImportTable importExcelRowsToTable(List<List<Object>> cells) {
   );
 }
 
-/// A cell's number, or its text ('' when empty).
+/// A cell's number with its format, or its text ('' when empty).
 Object _cellValue(Data? cell) {
   if (cell == null) return '';
   final value = cell.value;
   if (value == null) return '';
-  if (value is IntCellValue) return value.value;
-  if (value is DoubleCellValue) return value.value;
+  final format = cell.cellStyle?.numberFormat.formatCode ?? '';
+  if (value is IntCellValue) return (value: value.value, format: format);
+  if (value is DoubleCellValue) return (value: value.value, format: format);
   if (value is DateTimeCellValue) {
     // Return ISO date string for date cells so downstream parsers can handle.
     return value.asDateTimeLocal().toIso8601String();
   }
   return value.toString().trim();
 }
+
+/// The text of [cell]. A number whose format writes a sign, code or word beside
+/// it reads as if that were typed in the cell ("\$ 5"); its amount stays the
+/// number.
+String _cellText(Object cell) {
+  if (cell is! ImportNumberCell) return cell.toString();
+  final text = numberFormatText(cell.format, cell.value);
+  return text.isEmpty ? '${cell.value}' : '$text ${cell.value}';
+}
+
+/// The text a number [format] writes beside [value]. Mirrors Desktop
+/// (workbook-parser.ts) and the server (shared/import/xlsx.ts).
+String numberFormatText(String format, num value) {
+  final texts = _formatTexts(format) ?? const [];
+  final section = value < 0
+      ? 1
+      : value == 0
+      ? 2
+      : 0;
+  // A section without text, such as "(0.00)" for negatives, is still in the
+  // currency the format shows for other values.
+  if (section < texts.length && texts[section].isNotEmpty) {
+    return texts[section];
+  }
+  return texts.firstWhere((text) => text.isNotEmpty, orElse: () => '');
+}
+
+/// The text each section of a number [format] writes: [$€-407], "kr", \$ or a
+/// bare £. A locale tag ([$-409]), a colour or a condition writes none. Null
+/// for a date or time.
+List<String>? _formatTexts(String format) {
+  final sections = [StringBuffer()];
+  for (var at = 0; at < format.length; at++) {
+    final char = format[at];
+    final next = at + 1 < format.length ? format[at + 1] : '';
+    if (char == '"' || char == '[') {
+      final end = format.indexOf(char == '"' ? '"' : ']', at + 1);
+      final text = format.substring(at + 1, end < 0 ? format.length : end);
+      if (char == '"') {
+        sections.last.write(text);
+      } else if (text.startsWith(r'$')) {
+        sections.last.write(' ${text.substring(1).split('-').first} ');
+      } else if (const {'h', 'm', 's'}.contains(
+        text.isEmpty ? '' : text[0].toLowerCase(),
+      ) && text.toLowerCase().split('').toSet().length == 1) {
+        return null; // Elapsed time.
+      }
+      if (end < 0) break;
+      at = end;
+    } else if (char == r'\') {
+      sections.last.write(next);
+      at++;
+    } else if (char == '_' || char == '*') {
+      at++; // Padding as wide as, or filled with, the next character.
+    } else if (char == ';') {
+      sections.add(StringBuffer());
+    } else if (format.toLowerCase().startsWith(_generalFormat, at)) {
+      at += _generalFormat.length - 1;
+    } else if ('Ee'.contains(char) && '+-'.contains(next)) {
+      at++;
+    } else if ('ymdhs'.contains(char.toLowerCase())) {
+      return null; // A date or time.
+    } else {
+      sections.last.write('0123456789#?.,%@+-()'.contains(char) ? ' ' : char);
+    }
+  }
+  return [
+    for (final section in sections)
+      [
+        for (final word
+            in section
+                .toString()
+                .replaceAll('(', ' ')
+                .replaceAll(')', ' ')
+                .split(' '))
+          if (namesSomething(word)) word.trim(),
+      ].join(' '),
+  ];
+}
+
+const _generalFormat = 'general';
 
 /// Detect which row is actually the column-header row.
 /// Skips leading rows that look like metadata (≤2 non-empty cells, or

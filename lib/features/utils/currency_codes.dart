@@ -399,6 +399,11 @@ bool _hasBareDollarSign(String text) {
 final RegExp _letter = RegExp(r'\p{L}', unicode: true);
 bool _isLetter(String char) => char.isNotEmpty && _letter.hasMatch(char);
 
+/// Whether [text] holds a letter or a currency sign, so it can name a currency
+/// (or something else an import must not ignore).
+bool namesSomething(String text) =>
+    _letter.hasMatch(text) || isCurrencySign(text);
+
 bool _containsStandaloneAlias(String text, String token) {
   for (var at = text.indexOf(token);
       at >= 0;

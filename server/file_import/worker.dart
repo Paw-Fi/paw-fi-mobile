@@ -243,7 +243,13 @@ class ImportWorker {
           if (sheet.rows.length > best.rows.length) best = sheet;
           cells = [];
         } else {
-          cells.add((row as List).cast<Object>());
+          cells.add([
+            for (final cell in row as List)
+              if (cell case [final num value, final String format])
+                (value: value, format: format)
+              else
+                cell as Object
+          ]);
         }
       }
       return best;

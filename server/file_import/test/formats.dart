@@ -198,6 +198,18 @@ Future<void> main() async {
     check(error.message.contains('rows need review'), error.message);
   }
   unreadApi.close();
+  // The currency of a cell format counts as written: "$" is not EUR.
+  final signs = await File(
+          'test/features/import/data/currency_cell_formats.xlsx')
+      .readAsBytes();
+  final signsApi = FixtureBackend(signs);
+  try {
+    await worker.ImportWorker(signsApi, job('xlsx', signs)).plan();
+    throw StateError('a dollar amount was read as EUR');
+  } on worker.InvalidImport catch (error) {
+    check(error.message.contains('rows need review'), error.message);
+  }
+  signsApi.close();
   final document = pdf(7),
       api = FixtureBackend(document)..failFirstAnalysis = true;
   final settings = job('pdf', document);
