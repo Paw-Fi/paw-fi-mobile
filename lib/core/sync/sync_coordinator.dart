@@ -111,6 +111,7 @@ bool isDurableManualTransactionWrite(LocalMutationOutboxData mutation) =>
       'delete_transaction',
       'batch_update_transaction',
       'delete_recurring_template',
+      localUnconfirmedSaveDeleteOperation,
     }.contains(mutation.operation);
 
 /// Wallet and transfer writes (creates, edits, archive, restore, deletes):

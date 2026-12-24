@@ -26,6 +26,8 @@ void main() {
   final server = <String, Map<String, dynamic>>{};
   final rules = <String, Map<String, dynamic>>{};
   final failOnce = <String>{};
+  // Saves the server stores without its reply reaching the phone.
+  final lostReplies = <String>{};
   final requests = <String>[];
   Completer<void>? holdUpdate;
 
@@ -52,6 +54,9 @@ void main() {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           final key = body['idempotencyKey'] as String;
           requests.add('save:$key');
+          if (failOnce.remove('save:$key')) {
+            return json(request, {'message': 'unavailable'}, 503);
+          }
           final row = server.putIfAbsent('canonical-$key', () {
             return {
               'id': 'canonical-$key',
@@ -65,7 +70,29 @@ void main() {
               'idempotency_key': key,
             };
           });
+          if (lostReplies.remove('save:$key')) {
+            throw http.ClientException('Connection closed before full header');
+          }
           return json(request, {'success': true, 'data': row});
+        }
+        if (request.method == 'GET' && path.endsWith('/expenses')) {
+          // Which entry the server holds for a save key, in either of the
+          // two columns that hold it. One question, logged once.
+          final query = request.url.queryParameters;
+          final column = query.containsKey('idempotency_key')
+              ? 'idempotency_key'
+              : 'import_request_key';
+          final key = query[column]!.replaceFirst('eq.', '');
+          if (column == 'idempotency_key') requests.add('stored?:$key');
+          if (failOnce.contains('stored?:$key')) {
+            if (column != 'idempotency_key') failOnce.remove('stored?:$key');
+            return json(request, {'message': 'unavailable'}, 500);
+          }
+          return json(request, [
+            for (final row in server.values)
+              if (row[column] == key && row['user_id'] == 'owner')
+                {'id': row['id']},
+          ]);
         }
         if (path.endsWith('/update-expense')) {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -138,6 +165,7 @@ void main() {
     server.clear();
     rules.clear();
     failOnce.clear();
+    lostReplies.clear();
     requests.clear();
     holdUpdate = null;
     db = MonekoDatabase.inMemory();
@@ -583,6 +611,260 @@ void main() {
       expect(await db.getActiveTransactionTombstoneIds(userId: 'owner'), {
         storedSeries,
       });
+    });
+  });
+
+  group('a new entry deleted before its save was confirmed', () {
+    final shown = ExpenseEntry(
+      id: 'optimistic_2',
+      userId: 'owner',
+      amountCents: 900,
+      currency: 'INR',
+      category: 'food',
+      date: DateTime(2026, 11, 22),
+      createdAt: DateTime.utc(2026, 11, 22, 8),
+      type: 'expense',
+    );
+
+    Future<void> save() => db.writeOptimisticTransaction(
+      entry: shown,
+      clientMutationId: 'create-2',
+      operation: 'create',
+      payload: const {
+        'functionName': 'save-expense',
+        'requestBody': {
+          'userId': 'owner',
+          'idempotencyKey': 'create-2',
+          'clientCreatedAt': '2026-11-22T08:00:00.000Z',
+        },
+      },
+    );
+
+    /// Deleted on its screen; then the queue has sent what that left in it.
+    Future<bool> delete() async {
+      final deleted = await container
+          .read(transactionEditProvider.notifier)
+          .deleteExpensesOptimistically([shown]);
+      await container.read(mobileOutboxDrainerProvider).drain();
+      return deleted;
+    }
+
+    Future<void> signIn(String userId) =>
+        Supabase.instance.client.auth.recoverSession(
+          jsonEncode({
+            'access_token': 'fixture',
+            'refresh_token': 'fixture',
+            'token_type': 'bearer',
+            'expires_in': 3600,
+            'expires_at': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
+            'user': {
+              'id': userId,
+              'aud': 'authenticated',
+              'app_metadata': <String, dynamic>{},
+              'user_metadata': <String, dynamic>{},
+              'created_at': '2026-10-01T00:00:00Z',
+            },
+          }),
+        );
+    setUp(() => signIn('owner'));
+    tearDownAll(() => Supabase.instance.client.auth.signOut());
+
+    Future<List<ExpenseEntry>> onPhone() =>
+        db.getRecentTransactions(userId: 'owner', householdId: null);
+
+    /// The server's row of this save, with its key in [column].
+    Map<String, dynamic> storedBy(String column) => {
+      'user_id': 'owner',
+      'type': 'expense',
+      'amount_cents': 900,
+      'currency': 'INR',
+      'category': 'food',
+      'date': '2026-11-22',
+      column: 'create-2',
+    };
+
+    Future<Map<String, String>> statuses() async => {
+      for (final row in await db.getOutboxMutations())
+        row.operation: row.status,
+    };
+
+    test('stored by the server, reply lost: the stored entry is deleted too, '
+        'and the save is not sent again', () async {
+      await start();
+      await save();
+      lostReplies.add('save:create-2');
+      await coordinator.drainOutbox();
+      expect(server.keys, ['canonical-create-2']);
+      expect((await statuses())['create'], localMutationStatusFailed);
+
+      expect(await delete(), isTrue);
+
+      expect(requests, [
+        'save:create-2',
+        'stored?:create-2',
+        'delete:canonical-create-2',
+      ]);
+      expect(server, isEmpty);
+      expect(await onPhone(), isEmpty);
+      expect(await statuses(), {
+        'create': localMutationStatusCancelled,
+        localUnconfirmedSaveDeleteOperation: localMutationStatusSynced,
+      });
+    });
+
+    test('sent from its screen, reply lost before the queue ever sent it: '
+        'the stored entry is deleted too', () async {
+      await start();
+      await save();
+      // The screen that made the entry sent it; the queue has not yet.
+      server['stored-1'] = {'id': 'stored-1', ...storedBy('idempotency_key')};
+      expect((await db.getOutboxMutations()).single.attemptCount, 0);
+
+      expect(await delete(), isTrue);
+
+      expect(requests, ['stored?:create-2', 'delete:stored-1']);
+      expect(server, isEmpty);
+      expect(await onPhone(), isEmpty);
+    });
+
+    test('stored by the endpoint for several entries, which names the save '
+        'in its other key column: deleted too', () async {
+      await start();
+      await save();
+      server['stored-1'] = {
+        'id': 'stored-1',
+        ...storedBy('import_request_key'),
+      };
+
+      expect(await delete(), isTrue);
+
+      expect(requests, ['stored?:create-2', 'delete:stored-1']);
+      expect(server, isEmpty);
+    });
+
+    test('another entry of the same person is never touched', () async {
+      await start();
+      await confirmed('canon-1');
+      await save();
+      server['canon-1']!['idempotency_key'] = 'create-1';
+      server['other-person'] = {
+        'id': 'other-person',
+        ...storedBy('idempotency_key'),
+        'user_id': 'someone-else',
+      };
+
+      expect(await delete(), isTrue);
+
+      expect(requests, ['stored?:create-2']);
+      expect(server.keys, ['canon-1', 'other-person']);
+    });
+
+    test('sent, but never stored by the server: the server is asked, and '
+        'nothing else is sent', () async {
+      await start();
+      await save();
+      failOnce.add('save:create-2');
+      await coordinator.drainOutbox();
+      expect(server, isEmpty);
+
+      expect(await delete(), isTrue);
+
+      expect(requests, ['save:create-2', 'stored?:create-2']);
+      expect(server, isEmpty);
+      expect(await onPhone(), isEmpty);
+      expect(await statuses(), {
+        'create': localMutationStatusCancelled,
+        localUnconfirmedSaveDeleteOperation: localMutationStatusSynced,
+      });
+    });
+
+    test('while the server cannot be asked the delete waits, and a copy this '
+        'device fetched meanwhile leaves with it', () async {
+      await start();
+      await save();
+      lostReplies.add('save:create-2');
+      await coordinator.drainOutbox();
+      failOnce.add('stored?:create-2');
+
+      expect(await delete(), isTrue);
+      expect(
+        (await statuses())[localUnconfirmedSaveDeleteOperation],
+        localMutationStatusFailed,
+      );
+      // The next sync brings the stored entry to this device.
+      await db.upsertTransactions([shown.copyWith(id: 'canonical-create-2')]);
+      expect(await onPhone(), hasLength(1));
+
+      await afterBackoff();
+
+      expect(requests, [
+        'save:create-2',
+        'stored?:create-2',
+        'stored?:create-2',
+        'delete:canonical-create-2',
+      ]);
+      expect(server, isEmpty);
+      expect(await onPhone(), isEmpty);
+    });
+
+    test('without the session of the person who made the entry the server '
+        'is not asked, and the delete waits for it', () async {
+      await start();
+      await save();
+      lostReplies.add('save:create-2');
+      await coordinator.drainOutbox();
+      await signIn('someone-else');
+
+      expect(await delete(), isTrue);
+
+      expect(requests, ['save:create-2']);
+      expect(
+        (await statuses())[localUnconfirmedSaveDeleteOperation],
+        localMutationStatusFailed,
+      );
+
+      await signIn('owner');
+      await afterBackoff();
+
+      expect(requests, [
+        'save:create-2',
+        'stored?:create-2',
+        'delete:canonical-create-2',
+      ]);
+      expect(server, isEmpty);
+    });
+
+    test('never sent: the server is asked once, and nothing else is '
+        'sent', () async {
+      await start();
+      await save();
+
+      expect(await delete(), isTrue);
+
+      expect(requests, ['stored?:create-2']);
+      expect(await onPhone(), isEmpty);
+      expect(await statuses(), {
+        'create': localMutationStatusCancelled,
+        localUnconfirmedSaveDeleteOperation: localMutationStatusSynced,
+      });
+    });
+
+    test('refused by the server and held for review: cancelled on the phone '
+        'alone, as before', () async {
+      await start();
+      await save();
+      final create = (await db.getOutboxMutations()).single;
+      await db.markMutationNeedsReviewIfPayloadMatches(
+        clientMutationId: create.clientMutationId,
+        expectedPayloadJson: create.payloadJson,
+        error: 'UNAUTHORIZED',
+      );
+
+      expect(await delete(), isTrue);
+
+      expect(requests, isEmpty);
+      expect(await onPhone(), isEmpty);
+      expect(await statuses(), {'create': localMutationStatusCancelled});
     });
   });
 

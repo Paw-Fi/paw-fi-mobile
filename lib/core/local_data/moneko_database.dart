@@ -80,6 +80,11 @@ bool _isTransactionDeleteOperation(String operation) =>
 const int _localDatabaseSchemaVersion = 17;
 const Duration localMutationSyncLease = Duration(minutes: 10);
 
+/// Deletes what the server stored for a save that was cancelled on this
+/// device before any reply confirmed it (see
+/// [MonekoDatabase.cancelQueuedOptimisticTransactions]).
+const localUnconfirmedSaveDeleteOperation = 'delete_unconfirmed_transaction';
+
 String localScopeKey({required String userId, required String? householdId}) {
   final trimmedHouseholdId = householdId?.trim();
   if (trimmedHouseholdId != null && trimmedHouseholdId.isNotEmpty) {
@@ -4584,6 +4589,7 @@ class MonekoDatabase {
     final touched = <_SummaryKey>{};
     _runInTransaction(() {
       final mutationIdsByTransactionId = <String, String>{};
+      final unconfirmedSaves = <String, Map<String, dynamic>>{};
       for (final transactionId in normalized) {
         final transactionRows = _db.select(
           '''
@@ -4601,7 +4607,8 @@ class MonekoDatabase {
 
         final mutationRows = _db.select(
           '''
-          SELECT client_mutation_id, entity_type, entity_id, operation, status
+          SELECT client_mutation_id, entity_type, entity_id, operation, status,
+                 payload_json
           FROM local_mutation_outbox
           WHERE entity_type = ?
             AND entity_id = ?
@@ -4631,6 +4638,8 @@ class MonekoDatabase {
         final clientMutationId = mutation['client_mutation_id'] as String?;
         if (clientMutationId == null || clientMutationId.isEmpty) return;
         mutationIdsByTransactionId[transactionId] = clientMutationId;
+        final unconfirmed = _unconfirmedSaveDelete(mutation);
+        if (unconfirmed != null) unconfirmedSaves[transactionId] = unconfirmed;
       }
 
       for (final entry in mutationIdsByTransactionId.entries) {
@@ -4647,6 +4656,16 @@ class MonekoDatabase {
           error: error,
         );
         _cancelPocketMutationsOfExpense(transactionId, error);
+        final unconfirmed = unconfirmedSaves[transactionId];
+        if (unconfirmed != null) {
+          _enqueueMutationRow(
+            clientMutationId: '$clientMutationId:unconfirmed',
+            entityType: 'transaction',
+            entityId: transactionId,
+            operation: localUnconfirmedSaveDeleteOperation,
+            payload: unconfirmed,
+          );
+        }
       }
 
       for (final key in touched) {
@@ -4657,6 +4676,34 @@ class MonekoDatabase {
 
     if (cancelled) _notifyChanged();
     return cancelled;
+  }
+
+  /// What deletes the server's copy of the queued save [create], cancelled on
+  /// this device. The queue or the screen that made the entry may have sent
+  /// it without a reply reaching this device, and the server may have stored
+  /// it; cancelling it here alone would leave that copy. The save itself is
+  /// never sent again. Null when the server answered that it stored nothing
+  /// (held for review), or the save has no key to find its copy by.
+  Map<String, dynamic>? _unconfirmedSaveDelete(Map<String, Object?> create) {
+    if (create['status'] == localMutationStatusNeedsReview) return null;
+    final payload = _tryDecodeJsonObject('${create['payload_json'] ?? ''}');
+    final request = payload?['requestBody'];
+    if (payload == null ||
+        request is! Map ||
+        !const {
+          'save-expense',
+          'save-income',
+        }.contains(payload['functionName'])) {
+      return null;
+    }
+    // The key the server stores the entry under (save-expense, save-income).
+    String? text(Object? value) =>
+        value is String && value.trim().isNotEmpty ? value.trim() : null;
+    final key =
+        text(request['idempotencyKey']) ?? text(request['clientMutationId']);
+    final owner = transactionMutationOwner(payload);
+    if (key == null || owner == null) return null;
+    return {'userId': owner, 'saveKey': key};
   }
 
   Future<bool> hasPendingOptimisticTransactionCreate(
@@ -7100,7 +7147,8 @@ class MonekoDatabase {
           }.contains(payload['functionName']),
     'update_transaction' ||
     'delete_transaction' ||
-    'batch_update_transaction' => true,
+    'batch_update_transaction' ||
+    localUnconfirmedSaveDeleteOperation => true,
     _ => false,
   };
 

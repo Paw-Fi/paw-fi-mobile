@@ -1477,6 +1477,42 @@ Future<void> _dispatchMobileMutation(
       ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
       return;
+    case localUnconfirmedSaveDeleteOperation:
+      // A new entry was deleted on this device before any reply confirmed
+      // its save. The save is never sent again; what the server stored under
+      // its key, if anything, is deleted there. Both columns hold that key,
+      // as in the server's own check (shared/saved-not-accessible.ts).
+      final client = ref.read(mobileOutboxSupabaseClientProvider);
+      if (client.auth.currentSession?.user.id != payload['userId']) {
+        // Asked without the owner's own session the server shows nothing,
+        // and the copy would stay. Wait for that session, as a delete does.
+        throw StateError('Transaction owner is not signed in');
+      }
+      final stored = await Future.wait([
+        for (final column in const ['idempotency_key', 'import_request_key'])
+          client
+              .from('expenses')
+              .select('id')
+              .eq('user_id', '${payload['userId']}')
+              .eq(column, '${payload['saveKey']}'),
+      ]);
+      checkManualSession();
+      final storedIds = {
+        for (final rows in stored)
+          for (final row in rows) '${row['id']}',
+      }.toList(growable: false);
+      if (storedIds.isEmpty) return;
+      await invokeManualFunction('delete-expense', {
+        'clientMutationId': mutation.clientMutationId,
+        'userId': payload['userId'],
+        'expenseIds': storedIds.join(','),
+      });
+      checkManualSession();
+      // A copy this device fetched meanwhile leaves with it.
+      await database.deleteTransactionsByIds(storedIds);
+      ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+      ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+      return;
     case 'delete_recurring_template':
       // Queued under the series' local ID after the series was stored: put
       // back in line under the stored ID, and sent from there.

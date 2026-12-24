@@ -755,10 +755,13 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
   ) async {
     try {
       final database = await ref.read(localDatabaseProvider.future);
-      return database.cancelQueuedOptimisticTransactions(
+      final cancelled = await database.cancelQueuedOptimisticTransactions(
         transactionIds: entries.map((entry) => entry.id),
         error: 'Deleted before sync completed',
       );
+      // The queue deletes what the server may have stored of them.
+      if (cancelled) unawaited(drainMobileOutbox(ref).catchError((_) => 0));
+      return cancelled;
     } catch (error) {
       return false;
     }
