@@ -607,6 +607,11 @@ class HouseholdMembersNotifier
   Future<void> removeMember(String memberId) async {
     await _repository.removeMember(memberId);
     if (!mounted) return;
+    // The server turned the Space's reusable invite links off with the removal.
+    final invites = householdInvitesProvider(_householdId);
+    if (_ref?.exists(invites) ?? false) {
+      unawaited(_ref!.read(invites.notifier).load());
+    }
     await load();
   }
 

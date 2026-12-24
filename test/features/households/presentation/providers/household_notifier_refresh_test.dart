@@ -5,6 +5,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/entities/shared_budget.dart';
@@ -28,6 +30,21 @@ HouseholdMember _member(String id) {
     createdAt: now,
     updatedAt: now,
     userName: 'Hanna',
+  );
+}
+
+HouseholdInvite _reusableLink(InviteStatus status) {
+  final now = DateTime(2026);
+  return HouseholdInvite(
+    isReusable: true,
+    invitedRole: HouseholdRole.member,
+    id: 'link-1',
+    token: 'token-1',
+    householdId: _householdId,
+    inviterId: 'owner',
+    status: status,
+    createdAt: now,
+    updatedAt: now,
   );
 }
 
@@ -244,6 +261,62 @@ void main() {
         expect(notifier.state.valueOrNull?.single.id, 'member-1');
       });
     }
+
+    group('removing a member', () {
+      late ProviderContainer container;
+      var removed = false;
+
+      setUp(() {
+        removed = false;
+        when(() => repository.getHouseholdMembers(_householdId))
+            .thenAnswer((_) async => [if (!removed) _member('u2')]);
+        when(() => repository.removeMember('u2')).thenAnswer((_) async {
+          removed = true;
+        });
+        // The server turns the Space's reusable links off with the removal.
+        when(() => repository.getHouseholdInvites(_householdId))
+            .thenAnswer((_) async => [
+                  _reusableLink(
+                      removed ? InviteStatus.revoked : InviteStatus.pending),
+                ]);
+        container = ProviderContainer(overrides: [
+          currentUserIdProvider.overrideWithValue('owner'),
+          householdRepositoryProvider.overrideWithValue(repository),
+          networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
+        ]);
+        addTearDown(container.dispose);
+      });
+
+      test('reloads the invite links that are on screen or cached', () async {
+        final links = householdInvitesProvider(_householdId);
+        addTearDown(container.listen(links, (_, __) {}).close);
+        await pumpEventQueue();
+        expect(
+            container.read(links).value!.single.status, InviteStatus.pending);
+
+        await container
+            .read(householdMembersProvider(_householdId).notifier)
+            .removeMember('u2');
+        await pumpEventQueue();
+
+        expect(
+            container.read(links).value!.single.status, InviteStatus.revoked);
+        expect(container.read(householdMembersProvider(_householdId)).value,
+            isEmpty);
+        verify(() => repository.getHouseholdInvites(_householdId)).called(2);
+      });
+
+      test('does not read invite links nobody opened', () async {
+        await container
+            .read(householdMembersProvider(_householdId).notifier)
+            .removeMember('u2');
+        await pumpEventQueue();
+
+        expect(
+            container.exists(householdInvitesProvider(_householdId)), isFalse);
+        verifyNever(() => repository.getHouseholdInvites(any()));
+      });
+    });
 
     test('budgets refresh keeps the previous value visible while loading',
         () async {
