@@ -53,6 +53,7 @@ import 'package:moneko/shared/widgets/destructive_text_button.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
+import 'package:moneko/features/households/presentation/utils/space_default_split.dart';
 import 'package:moneko/features/households/presentation/utils/optimistic_split_group_builder.dart';
 import 'package:moneko/features/households/presentation/utils/household_split_update_intent.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -300,6 +301,20 @@ class _UnifiedTransactionSheetV2State
   bool _hasCheckedSplitGroup = false;
   bool _isResolvingExistingSplit = false;
   bool _isCreatingSplitForUnsplitExpense = false;
+
+  // Existing expenses moved into another shared Space only.
+  /// The Space's split settings, read again for the move.
+  Household? _moveTarget;
+
+  /// Who paid the split the expense had before the move.
+  String? _previousSplitPayerUserId;
+
+  /// The amount the default split was shown for when the user changed it; null
+  /// while the server's default applies.
+  double? _editedMovedSplitAmount;
+
+  /// Counts the member reads, so that one of an earlier Space is dropped.
+  int _memberReads = 0;
   String? _selectedFinancialAccountId;
   bool _hasManuallySelectedFinancialAccount = false;
 
@@ -1068,6 +1083,15 @@ class _UnifiedTransactionSheetV2State
       _hasManuallySelectedFinancialAccount = false;
       _hasChosenNoWallet = false;
       _selectedPocket = null;
+      if (isExistingExpense) {
+        // The payer and split chosen for one Space do not follow to another.
+        _hasManuallyChangedPayer = false;
+        _isCreatingSplitForUnsplitExpense = false;
+        _selectedPayerUserId =
+            _previousSplitPayerUserId ??
+            widget.existingExpense?.userId ??
+            ref.read(authProvider).uid;
+      }
       if (!isHouseholdSelection) {
         _lastNonHouseholdAccountType = option.type;
         _lastNonHouseholdHouseholdId = option.householdId;
@@ -1081,10 +1105,7 @@ class _UnifiedTransactionSheetV2State
         ref.read(selectedHouseholdForSharingProvider.notifier).state =
             option.householdId;
 
-        if (!isExistingExpense ||
-            widget.existingExpense?.householdId != option.householdId) {
-          _clearSharingData();
-        }
+        _clearSharingData();
         _loadMembers(option.householdId!);
 
         if (isExistingExpense &&
@@ -1126,6 +1147,70 @@ class _UnifiedTransactionSheetV2State
     _householdMembers = null;
     _membersError = null;
     _isLoadingMembers = false;
+    _moveTarget = null;
+    _editedMovedSplitAmount = null;
+    _memberReads += 1;
+  }
+
+  /// An existing expense is being moved into another shared Space, where the
+  /// server gives it the Space's default split unless one is chosen here.
+  bool get _isMovingToSharedSpace {
+    if (!isExistingExpense) return false;
+    final target = _resolveAccountTarget();
+    return target.householdId != null &&
+        !target.isPortfolio &&
+        target.householdId != widget.existingExpense!.householdId;
+  }
+
+  /// Who paid: the member picked here, else who the server takes for a move.
+  /// Null while the members of the Space it moves to are unknown.
+  String? get _payerUserId {
+    if (!_isMovingToSharedSpace || _hasManuallyChangedPayer) {
+      return _selectedPayerUserId;
+    }
+    final members = _householdMembers;
+    if (members == null || members.isEmpty) return null;
+    return resolveMovedEntryPayer(
+      previousPayerUserId: _previousSplitPayerUserId,
+      creatorUserId: widget.existingExpense!.userId,
+      editorUserId: ref.read(authProvider).uid,
+      memberIds: members.map((member) => member.userId),
+    );
+  }
+
+  /// The split of a move that chooses none, in the values the editor shows.
+  (SplitType, List<MemberSplit>)? _movedDefaultSplit(
+    List<HouseholdMember> members,
+    double totalAmount,
+  ) {
+    final space = _moveTarget;
+    if (space == null) return null;
+    final split = resolveSpaceDefaultSplit(
+      memberIds: members.map((member) => member.userId),
+      config: space.autoSplitConfig,
+      totalCents: (totalAmount * 100).round(),
+    );
+    if (split == null) return null;
+    final lines = {for (final line in split.lines) line.userId: line};
+    return (
+      switch (split.type) {
+        household_split.SplitType.percentage => SplitType.percentage,
+        household_split.SplitType.shares => SplitType.shares,
+        // The editor shows equal parts as amounts.
+        _ => SplitType.amount,
+      },
+      [
+        for (final member in members)
+          MemberSplit(
+            member: member,
+            amount: lines[member.userId]!.amountCents / 100,
+            percentage: lines[member.userId]!.percentage,
+            shares: lines[member.userId]!.shares,
+            includedInAmount: lines[member.userId]!.amountCents > 0,
+            includedInPercentage: (lines[member.userId]!.percentage ?? 0) > 0,
+          ),
+      ],
+    );
   }
 
   String? _resolveDefaultHouseholdId(
@@ -2445,29 +2530,7 @@ class _UnifiedTransactionSheetV2State
                   return _buildSplitLoadingSkeleton(colorScheme);
                 }
                 if (_membersError != null) {
-                  return Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colorScheme.destructive.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.error_outline,
-                          color: colorScheme.destructive,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _membersError!,
-                            style: TextStyle(color: colorScheme.destructive),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
+                  return _buildSplitError(colorScheme, _membersError!);
                 }
                 final activeHouseholdId =
                     selectedHousehold ?? widget.existingExpense?.householdId;
@@ -2502,8 +2565,10 @@ class _UnifiedTransactionSheetV2State
                 // its split-group id. Until that relationship is resolved, do
                 // not render a household default allocation as if it were the
                 // saved split for this transaction.
+                final isMoving = _isMovingToSharedSpace;
                 if (isExistingExpense &&
-                    (_isResolvingExistingSplit || !_hasCheckedSplitGroup)) {
+                    (_isResolvingExistingSplit ||
+                        (!_hasCheckedSplitGroup && !isMoving))) {
                   return _buildSplitLoadingSkeleton(colorScheme);
                 }
 
@@ -2525,25 +2590,46 @@ class _UnifiedTransactionSheetV2State
                     ? ref.read(pendingExpenseProvider)
                     : null;
                 final currentAmount = pendingExpense?.amount ?? amount;
-                final isConfirmedUnsplitExistingExpense =
-                    isExistingExpense &&
-                    _hasCheckedSplitGroup &&
-                    !_isResolvingExistingSplit &&
-                    _effectiveSplitGroupId == null;
+                // Moved, it stays unsplit only where automatic splitting is
+                // off.
+                final isConfirmedUnsplitExistingExpense = isMoving
+                    ? _moveTarget?.autoSplitEnabled == false
+                    : isExistingExpense &&
+                          _hasCheckedSplitGroup &&
+                          !_isResolvingExistingSplit &&
+                          _effectiveSplitGroupId == null;
+                final movedDefault =
+                    isMoving && !isConfirmedUnsplitExistingExpense
+                    ? _movedDefaultSplit(_householdMembers!, currentAmount)
+                    : null;
+                if (isMoving &&
+                    !isConfirmedUnsplitExistingExpense &&
+                    movedDefault == null) {
+                  return _buildSplitError(
+                    colorScheme,
+                    context.l10n.errorLoadingSplits,
+                  );
+                }
+                final showsMovedDefault =
+                    movedDefault != null && _editedMovedSplitAmount == null;
 
                 return GroupSplitEditorSection(
                   members: _householdMembers!,
-                  selectedPayerUserId: _selectedPayerUserId,
+                  selectedPayerUserId: _payerUserId,
                   onPayerChanged: (v) => setState(() {
                     _selectedPayerUserId = v;
                     _hasManuallyChangedPayer = true;
                   }),
                   totalAmount: currentAmount,
                   currencySymbol: currencySymbol,
-                  initialSplitType: _customSplitType,
-                  initialSplits: _customSplits,
+                  initialSplitType: _customSplitType ?? movedDefault?.$1,
+                  initialSplits: _customSplits ?? movedDefault?.$2,
                   splitEditorKey: ValueKey(
-                    'split_${_customSplitType}_${_initialSplitSignature ?? 'pending'}',
+                    isMoving
+                        // Shown again for another amount, until it is changed.
+                        ? 'moved_${activeHouseholdId}_'
+                              '${movedDefault == null ? 'new' : _editedMovedSplitAmount ?? currentAmount}'
+                        : 'split_${_customSplitType}_${_initialSplitSignature ?? 'pending'}',
                   ),
                   // Once the lookup completes with no group, the editor is a
                   // new allocation draft. Do not let its visual equal default
@@ -2560,7 +2646,17 @@ class _UnifiedTransactionSheetV2State
                           () => _isCreatingSplitForUnsplitExpense = true,
                         )
                       : null,
+                  onSplitEdited: showsMovedDefault
+                      ? () => setState(
+                          () => _editedMovedSplitAmount = currentAmount,
+                        )
+                      : null,
                   onSplitChanged: (splitType, splits) {
+                    // The editor also reports the default nobody changed.
+                    if (movedDefault != null &&
+                        _editedMovedSplitAmount == null) {
+                      return;
+                    }
                     setState(() {
                       _customSplitType = splitType;
                       _customSplits = splits;
@@ -3474,7 +3570,39 @@ class _UnifiedTransactionSheetV2State
     debounce?.cancel();
   }
 
+  /// The split settings of the Space an expense moves to, as they are now;
+  /// offline, as last read.
+  Future<Household?> _readMoveTarget(String householdId) async {
+    final lastRead = _resolveHouseholdById(householdId);
+    try {
+      return await ref
+              .read(householdRepositoryProvider)
+              .getHousehold(householdId) ??
+          lastRead;
+    } catch (_) {
+      return lastRead;
+    }
+  }
+
+  /// The members of the Space an expense moves to; offline, as last read.
+  Future<List<HouseholdMember>> _readMoveMembers(String householdId) async {
+    try {
+      return await ref
+          .read(householdRepositoryProvider)
+          .getHouseholdMembers(householdId);
+    } catch (_) {
+      if (!mounted) rethrow;
+      final provider = householdMembersProvider(householdId);
+      await ref.read(provider.notifier).load();
+      if (!mounted) rethrow;
+      final lastRead = ref.read(provider).valueOrNull ?? const [];
+      if (lastRead.isEmpty) rethrow;
+      return lastRead;
+    }
+  }
+
   Future<void> _loadMembers(String householdId) async {
+    final read = ++_memberReads;
     setState(() {
       _isLoadingMembers = true;
       _membersError = null;
@@ -3482,11 +3610,16 @@ class _UnifiedTransactionSheetV2State
     });
 
     try {
-      final repository = ref.read(householdRepositoryProvider);
+      final isMoving = _isMovingToSharedSpace;
+      final target = isMoving ? _readMoveTarget(householdId) : null;
+      final members = isMoving
+          ? await _readMoveMembers(householdId)
+          : await ref
+                .read(householdRepositoryProvider)
+                .getHouseholdMembers(householdId);
+      final moveTarget = await target;
 
-      final members = await repository.getHouseholdMembers(householdId);
-
-      if (mounted) {
+      if (mounted && read == _memberReads) {
         // If AI provided a payer hint (e.g. "paid by Bob"), resolve it to a
         // concrete household member userId once members are available.
         if (isNewExpense) {
@@ -3530,6 +3663,7 @@ class _UnifiedTransactionSheetV2State
 
         setState(() {
           _householdMembers = members;
+          _moveTarget = moveTarget;
           _selectedPayerUserId = validPayerId;
         });
 
@@ -3540,13 +3674,13 @@ class _UnifiedTransactionSheetV2State
         _maybeSeedAutoSplitDefaults(householdId: householdId, members: members);
       }
     } catch (error) {
-      if (mounted) {
+      if (mounted && read == _memberReads) {
         setState(() {
           _membersError = '${context.l10n.errorLoadingMembers}: $error';
         });
       }
     } finally {
-      if (mounted) {
+      if (mounted && read == _memberReads) {
         setState(() {
           _isLoadingMembers = false;
         });
@@ -3726,6 +3860,28 @@ class _UnifiedTransactionSheetV2State
     setState(() => _isResolvingExistingSplit = value);
   }
 
+  Widget _buildSplitError(ColorScheme colorScheme, String message) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.destructive.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, color: colorScheme.destructive, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(color: colorScheme.destructive),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSplitLoadingSkeleton(ColorScheme colorScheme) {
     Widget placeholder({required double width}) => Container(
       width: width,
@@ -3861,11 +4017,15 @@ class _UnifiedTransactionSheetV2State
         orElse: () => throw Exception('Split group not found'),
       );
 
+      // Meanwhile moved to another Space: only who paid matters there.
+      bool hasLeftSpace() => _resolveAccountTarget().householdId != householdId;
       if (mounted) {
         setState(() {
-          _selectedPayerUserId = splitGroup.payerUserId;
+          _previousSplitPayerUserId = splitGroup.payerUserId;
+          if (!hasLeftSpace()) _selectedPayerUserId = splitGroup.payerUserId;
         });
       }
+      if (hasLeftSpace()) return;
 
       if (splitGroup.splitLines == null || splitGroup.splitLines!.isEmpty) {
         return;
@@ -3882,7 +4042,7 @@ class _UnifiedTransactionSheetV2State
         if (!ownsRead()) return;
       }
 
-      if (_householdMembers == null) {
+      if (_householdMembers == null || hasLeftSpace()) {
         return;
       }
 
@@ -4147,7 +4307,7 @@ class _UnifiedTransactionSheetV2State
     if (!canUseHouseholdSplits || householdId == null || householdId.isEmpty) {
       return null;
     }
-    final payerUserId = _selectedPayerUserId ?? ref.read(authProvider).uid;
+    final payerUserId = _payerUserId ?? ref.read(authProvider).uid;
     final rawCustomSplits =
         _customSplitType != null &&
             _customSplits != null &&
@@ -4633,13 +4793,16 @@ class _UnifiedTransactionSheetV2State
       // because the current-member editor was loaded; only send a payer
       // mutation when the user explicitly changed it. New or moved splits
       // still send the selected current payer.
-      if (shouldSendHouseholdSplitPayerMutation(
-        isSharedSpace: isSharedSpace,
-        hasExistingSplitGroup: existingSplitGroupId != null,
-        staysInSameSharedHousehold: sameSharedHousehold,
-        payerChangedByUser: _hasManuallyChangedPayer,
-      )) {
-        final payer = _selectedPayerUserId ?? ref.read(authProvider).uid;
+      // Members unknown: nobody was shown as the payer, the server decides.
+      final knowsPayer = !_isMovingToSharedSpace || _payerUserId != null;
+      if (knowsPayer &&
+          shouldSendHouseholdSplitPayerMutation(
+            isSharedSpace: isSharedSpace,
+            hasExistingSplitGroup: existingSplitGroupId != null,
+            staysInSameSharedHousehold: sameSharedHousehold,
+            payerChangedByUser: _hasManuallyChangedPayer,
+          )) {
+        final payer = _payerUserId ?? ref.read(authProvider).uid;
         updates['payer_user_id'] = payer;
         updates['payerUserId'] = payer; // compatibility with edge fn
       }
@@ -4732,25 +4895,13 @@ class _UnifiedTransactionSheetV2State
           ...?extraBody,
           'householdId': targetHouseholdId,
           'isPortfolio': targetIsPortfolio,
-          // In the same Space the user opened the editor to create this
-          // split, so equal amounts are a choice. After a move the editor
-          // may be untouched: its equal amounts leave the Space's default
-          // split in place.
-          'customSplits':
-              sameSharedHousehold || _customSplitType != SplitType.amount
-              ? _customSplitsPayload(_customSplitType!, _customSplits!)
-              : {
-                  'splitType': SplitType.amount.name,
-                  'memberSplits': _customSplits!
-                      .map(
-                        (split) => {
-                          'userId': split.member.userId,
-                          'amount': split.amount,
-                        },
-                      )
-                      .toList(),
-                },
-          'payerUserId': _selectedPayerUserId ?? ref.read(authProvider).uid,
+          // Only set when the user opened the editor to create a split or
+          // changed the default one, so equal amounts are a choice.
+          'customSplits': _customSplitsPayload(
+            _customSplitType!,
+            _customSplits!,
+          ),
+          'payerUserId': _payerUserId ?? ref.read(authProvider).uid,
         };
       } else if (hasExistingSplitGroup) {
         final amountCentsChanged = updates.containsKey('amount_cents');
@@ -4910,11 +5061,11 @@ class _UnifiedTransactionSheetV2State
         description: updatedDescription,
         household: targetHouseholdId == null
             ? null
-            : _resolveHouseholdById(targetHouseholdId),
+            : _moveTarget ?? _resolveHouseholdById(targetHouseholdId),
         splitGroupId: existingSplitGroupId,
         isIncome: transactionType == 'income',
       );
-      if (!isSharedSpace || optimisticSplitGroup != null) {
+      if (!isSharedSpace || householdChanged || optimisticSplitGroup != null) {
         applyOptimisticSplitMutation(
           expenseId: widget.existingExpense!.id,
           householdId: targetHouseholdId,

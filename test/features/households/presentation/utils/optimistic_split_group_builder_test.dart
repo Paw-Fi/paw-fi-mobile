@@ -67,6 +67,40 @@ void main() {
         }
       }
     });
+    // The backend's household-split-parity.test.mjs and Desktop's
+    // household-split-projection.test.ts run their copies of these cases.
+    test('a default split is allocated as the server saves it', () {
+      final cases = (jsonDecode(
+          File('test/fixtures/space_default_split_cases.json')
+              .readAsStringSync()) as Map)['cases'] as List;
+      for (final fixture in cases.cast<Map<String, dynamic>>()) {
+        final group = buildOptimisticHouseholdSplitGroup(
+          householdId: 'household-1',
+          expenseId: 'moved',
+          payerUserId: 'a',
+          totalAmount: (fixture['cents'] as int) / 100,
+          currency: 'EUR',
+          members: (fixture['members'] as List)
+              .map((id) => _member(id as String))
+              .toList(),
+          autoSplitEnabled: true,
+          autoSplitConfig: fixture['config'] as Map<String, dynamic>?,
+        );
+        final reason = fixture['name'] as String;
+        expect(group?.splitType.name, fixture['type'], reason: reason);
+        if (group == null) continue;
+        final lines = {
+          for (final line in group.splitLines!) line.userId: line,
+        };
+        final expected = fixture['expected'] as Map<String, dynamic>;
+        expect(
+          {for (final id in expected.keys) id: lines[id]?.amountCents ?? 0},
+          expected,
+          reason: reason,
+        );
+      }
+    });
+
     test('weighted custom and stored splits conserve 1 through 100 cents', () {
       final members =
           ['user-a', 'user-b', 'user-c', 'user-d'].map(_member).toList();

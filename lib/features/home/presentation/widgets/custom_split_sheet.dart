@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:moneko/features/households/domain/entities/household.dart';
+import 'package:moneko/features/households/presentation/utils/space_default_split.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/utils/currency.dart';
@@ -769,6 +770,12 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
     }).toList();
   }
 
+  /// With the decimals the server saves: 33.33, but 50.0.
+  String _percentageText(double value) {
+    final text = value.toStringAsFixed(2);
+    return text.endsWith('0') ? text.substring(0, text.length - 1) : text;
+  }
+
   String _getFormattedValue(int index) {
     // Guard against out-of-bounds access
     if (index < 0 || index >= _memberSplits.length) {
@@ -779,7 +786,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
       case SplitType.amount:
         return split.amount?.toStringAsFixed(2) ?? '0.00';
       case SplitType.percentage:
-        return split.percentage?.toStringAsFixed(1) ?? '0.0';
+        return _percentageText(split.percentage ?? 0);
       case SplitType.shares:
         // `shares` must be > 0 when present (DB constraint); treat null as excluded (0).
         return split.shares?.toString() ?? '0';
@@ -920,7 +927,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
         if (otherIndicesPct.isEmpty) {
           setState(() {
             _memberSplits[editedIndex].percentage = 100;
-            _updateControllerText(editedIndex, 100.toStringAsFixed(1));
+            _updateControllerText(editedIndex, _percentageText(100));
           });
           _validate();
           _queueNotify();
@@ -931,7 +938,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
         setState(() {
           for (var i in otherIndicesPct) {
             _memberSplits[i].percentage = perOther;
-            _updateControllerText(i, perOther.toStringAsFixed(1));
+            _updateControllerText(i, _percentageText(perOther));
           }
         });
         break;
@@ -1017,7 +1024,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
         setState(() {
           for (var i = 0; i < _memberSplits.length; i++) {
             _memberSplits[i].percentage = 0;
-            _updateControllerText(i, 0.toStringAsFixed(1));
+            _updateControllerText(i, _percentageText(0));
           }
         });
         _validate();
@@ -1030,7 +1037,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
           for (var i = 0; i < _memberSplits.length; i++) {
             _memberSplits[i].percentage = i == only ? 100.0 : 0.0;
             _updateControllerText(
-                i, (_memberSplits[i].percentage ?? 0).toStringAsFixed(1));
+                i, _percentageText(_memberSplits[i].percentage ?? 0));
           }
         });
         _validate();
@@ -1054,7 +1061,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
             _memberSplits[i].percentage = 0;
           }
           _updateControllerText(
-              i, (_memberSplits[i].percentage ?? 0).toStringAsFixed(1));
+              i, _percentageText(_memberSplits[i].percentage ?? 0));
         }
       });
     }
@@ -1097,7 +1104,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
           _memberSplits[index].includedInPercentage = included;
           if (!included) {
             _memberSplits[index].percentage = 0;
-            _updateControllerText(index, 0.toStringAsFixed(1));
+            _updateControllerText(index, _percentageText(0));
           }
         });
         _redistributeAmongIncluded(SplitType.percentage);
@@ -1563,36 +1570,61 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
     );
   }
 
+  /// What each row is saved with, in cents: the server allocates in the order
+  /// of the user IDs and saves the same value for everyone as equal parts.
+  List<int> _savedCents() {
+    final values = [
+      for (final split in _memberSplits)
+        switch (_selectedType) {
+          SplitType.equal => 1.0,
+          SplitType.amount => split.amount ?? 0,
+          SplitType.percentage => split.percentage ?? 0,
+          SplitType.shares => (split.shares ?? 0).toDouble(),
+        },
+    ];
+    final totalCents = (widget.totalAmount * 100).round();
+    final isEqual = values.first > 0 &&
+        values.every((value) => (value - values.first).abs() < 0.000001);
+    final addsUp = splitValuesAddUp(
+      type: _selectedType,
+      splits: _memberSplits,
+      totalAmount: widget.totalAmount,
+    );
+    if (!addsUp || (_selectedType == SplitType.amount && !isEqual)) {
+      return [
+        for (final value in values)
+          _selectedType == SplitType.amount
+              ? (value * 100).round()
+              : (totalCents * value / 100).round(),
+      ];
+    }
+    final order = List.generate(values.length, (index) => index)
+      ..sort(
+        (a, b) => _memberSplits[a]
+            .member
+            .userId
+            .compareTo(_memberSplits[b].member.userId),
+      );
+    final cents = isEqual
+        ? equalSplitCents(totalCents, values.length)
+        : allocateCentsByWeights(
+            totalCents,
+            [for (final index in order) values[index]],
+          );
+    final saved = List.filled(values.length, 0);
+    for (final (position, index) in order.indexed) {
+      saved[index] = cents[position];
+    }
+    return saved;
+  }
+
   String _getOweText(int index) {
     final label = widget.isIncome ? '' : '${context.l10n.owes} ';
     // Guard against out-of-bounds access
     if (index < 0 || index >= _memberSplits.length) {
       return '$label${widget.currencySymbol}0';
     }
-    final split = _memberSplits[index];
-    double amount = 0;
-
-    switch (_selectedType) {
-      case SplitType.amount:
-        amount = split.amount ?? 0;
-        break;
-      case SplitType.percentage:
-        amount = widget.totalAmount * (split.percentage ?? 0) / 100;
-        break;
-      case SplitType.shares:
-        final totalShares =
-            _memberSplits.fold<int>(0, (sum, s) => sum + (s.shares ?? 0));
-        amount = totalShares > 0
-            ? widget.totalAmount * (split.shares ?? 0) / totalShares
-            : 0;
-        break;
-      case SplitType.equal:
-        amount = widget.members.isNotEmpty
-            ? widget.totalAmount / widget.members.length
-            : 0;
-        break;
-    }
-
+    final amount = _savedCents()[index] / 100;
     return '$label${widget.currencySymbol}${formatAmount(amount)}';
   }
 }

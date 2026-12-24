@@ -1,9 +1,6 @@
-import 'package:moneko/features/home/presentation/widgets/custom_split_config_codec.dart'
-    as split_config;
-import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart'
-    as split_sheet;
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
+import 'package:moneko/features/households/presentation/utils/space_default_split.dart';
 
 final _canonicalSplitGroupIdPattern = RegExp(
   r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89ab][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
@@ -47,7 +44,6 @@ ExpenseSplitGroup? buildOptimisticHouseholdSplitGroup({
   final resolved = explicit ??
       _buildLinesFromAutoSplitConfig(
         members: members,
-        totalAmount: totalAmount,
         totalCents: totalCents,
         autoSplitEnabled: autoSplitEnabled,
         autoSplitConfig: autoSplitConfig,
@@ -199,36 +195,28 @@ bool _isSemanticallyEqualCustomSplit(
 
 _ResolvedSplitLines? _buildLinesFromAutoSplitConfig({
   required List<HouseholdMember> members,
-  required double totalAmount,
   required int totalCents,
   required bool autoSplitEnabled,
   required Map<String, dynamic>? autoSplitConfig,
 }) {
-  if (!autoSplitEnabled || members.isEmpty) return null;
-  final storedSplitType = split_config.resolveStoredSplitType(
-    autoSplitConfig,
-    fallback: split_sheet.SplitType.equal,
-  );
-  final templateSplits = split_config.deserializeStoredSplitConfig(
-    members: members,
-    totalAmount: totalAmount,
+  if (!autoSplitEnabled) return null;
+  final split = resolveSpaceDefaultSplit(
+    memberIds: members.map((member) => member.userId),
     config: autoSplitConfig,
-  );
-  final splits = split_config.resolveStoredSplitsForTransaction(
-    splitType: storedSplitType,
-    splits: templateSplits,
-    config: autoSplitConfig,
-    totalAmount: totalAmount,
-  );
-  final lineInputs = _lineInputsFromMemberSplits(
-    splits,
-    splitType: storedSplitType,
     totalCents: totalCents,
   );
-  if (lineInputs.isEmpty) return null;
+  if (split == null) return null;
   return _ResolvedSplitLines(
-    splitType: _domainSplitTypeFromStored(storedSplitType),
-    lineInputs: lineInputs,
+    splitType: split.type,
+    lineInputs: [
+      for (final line in split.lines)
+        _SplitLineInput(
+          userId: line.userId,
+          amountCents: line.amountCents,
+          percentage: line.percentage,
+          shares: line.shares,
+        ),
+    ],
   );
 }
 
@@ -242,7 +230,7 @@ List<_SplitLineInput> _lineInputsFromRawMaps(
   final weighted =
       splitType == SplitType.percentage || splitType == SplitType.shares;
   final cents = weighted
-      ? _allocateCentsByWeights(totalCents, [
+      ? allocateCentsByWeights(totalCents, [
           for (final entry in rawMaps)
             splitType == SplitType.percentage
                 ? (_parseAmountValue(entry['percentage']) ?? 0)
@@ -261,72 +249,6 @@ List<_SplitLineInput> _lineInputsFromRawMaps(
   ];
 }
 
-List<_SplitLineInput> _lineInputsFromMemberSplits(
-  List<split_sheet.MemberSplit> splits, {
-  required split_sheet.SplitType splitType,
-  required int totalCents,
-}) {
-  final included = splits.where((split) {
-    switch (splitType) {
-      case split_sheet.SplitType.equal:
-        return true;
-      case split_sheet.SplitType.amount:
-        return split.includedInAmount;
-      case split_sheet.SplitType.percentage:
-        return split.includedInPercentage;
-      case split_sheet.SplitType.shares:
-        return (split.shares ?? 0) > 0;
-    }
-  }).toList(growable: false)
-    ..sort((left, right) => left.member.userId.compareTo(right.member.userId));
-  if (included.isEmpty) return const <_SplitLineInput>[];
-
-  if (splitType == split_sheet.SplitType.equal) {
-    return _equalLineInputs(
-      userIds: included.map((split) => split.member.userId).toList(),
-      totalCents: totalCents,
-    );
-  }
-
-  final weighted = splitType == split_sheet.SplitType.percentage ||
-      splitType == split_sheet.SplitType.shares;
-  final cents = weighted
-      ? _allocateCentsByWeights(totalCents, [
-          for (final split in included)
-            splitType == split_sheet.SplitType.percentage
-                ? (split.percentage ?? 0)
-                : (split.shares ?? 0).toDouble(),
-        ])
-      : included.map((split) {
-          switch (splitType) {
-            case split_sheet.SplitType.amount:
-              return (((split.amount ?? 0).abs()) * 100).round();
-            case split_sheet.SplitType.percentage:
-              return ((totalCents * (split.percentage ?? 0)) / 100).round();
-            case split_sheet.SplitType.shares:
-              final totalShares = included.fold<int>(
-                0,
-                (sum, item) => sum + (item.shares ?? 0),
-              );
-              if (totalShares <= 0) return 0;
-              return ((totalCents * (split.shares ?? 0)) / totalShares).round();
-            case split_sheet.SplitType.equal:
-              return 0;
-          }
-        }).toList(growable: true);
-  if (!weighted) _applyRemainderToLastPositive(cents, totalCents);
-
-  return [
-    for (var index = 0; index < included.length; index++)
-      _SplitLineInput(
-        userId: included[index].member.userId,
-        amountCents: cents[index],
-        percentage: included[index].percentage,
-        shares: included[index].shares,
-      ),
-  ];
-}
-
 List<_SplitLineInput> _equalLineInputs({
   required List<String> userIds,
   required int totalCents,
@@ -337,38 +259,11 @@ List<_SplitLineInput> _equalLineInputs({
       .toList(growable: false)
     ..sort();
   if (normalizedUserIds.isEmpty) return const <_SplitLineInput>[];
-  final perUser = totalCents ~/ normalizedUserIds.length;
-  final remainder = totalCents % normalizedUserIds.length;
-  return normalizedUserIds.map((userId) {
-    final extra = userId == normalizedUserIds.first ? remainder : 0;
-    return _SplitLineInput(
-      userId: userId,
-      amountCents: perUser + extra,
-    );
-  }).toList(growable: false);
-}
-
-List<int> _allocateCentsByWeights(int totalCents, List<double> weights) {
-  final normalized =
-      weights.map((weight) => weight > 0 ? weight : 0.0).toList();
-  final totalWeight = normalized.fold<double>(0, (sum, weight) => sum + weight);
-  if (totalWeight <= 0) return List.filled(weights.length, 0);
-  final raw =
-      normalized.map((weight) => totalCents * weight / totalWeight).toList();
-  final cents = raw.map((value) => value.floor()).toList();
-  final order = List.generate(weights.length, (index) => index)
-    ..sort((left, right) {
-      final byFraction =
-          (raw[right] - cents[right]).compareTo(raw[left] - cents[left]);
-      return byFraction != 0 ? byFraction : left.compareTo(right);
-    });
-  final remainder =
-      totalCents - cents.fold<int>(0, (sum, value) => sum + value);
-  // Match the backend's largest-remainder allocation and stable input-order ties.
-  for (var index = 0; index < remainder; index++) {
-    cents[order[index % order.length]] += 1;
-  }
-  return cents;
+  final cents = equalSplitCents(totalCents, normalizedUserIds.length);
+  return [
+    for (final (index, userId) in normalizedUserIds.indexed)
+      _SplitLineInput(userId: userId, amountCents: cents[index]),
+  ];
 }
 
 void _applyRemainderToLastPositive(List<int> cents, int totalCents) {
@@ -387,19 +282,6 @@ SplitType? _parseSplitType(Object? rawSplitType) {
     return SplitType.fromJson(value);
   } catch (_) {
     return null;
-  }
-}
-
-SplitType _domainSplitTypeFromStored(split_sheet.SplitType splitType) {
-  switch (splitType) {
-    case split_sheet.SplitType.equal:
-      return SplitType.equal;
-    case split_sheet.SplitType.amount:
-      return SplitType.amount;
-    case split_sheet.SplitType.percentage:
-      return SplitType.percentage;
-    case split_sheet.SplitType.shares:
-      return SplitType.shares;
   }
 }
 
