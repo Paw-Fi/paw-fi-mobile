@@ -42,13 +42,15 @@ void main() {
     reply = (_) => json({'error': 'Invalid or expired verification code'}, 400);
   });
 
-  Future<void> open(WidgetTester tester, Widget modal) => tester.pumpWidget(
-    MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: Scaffold(body: SingleChildScrollView(child: modal)),
-    ),
-  );
+  Future<void> open(WidgetTester tester, Widget modal, {Locale? locale}) =>
+      tester.pumpWidget(
+        MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: SingleChildScrollView(child: modal)),
+        ),
+      );
 
   // The JSON reply is decoded on a background isolate, which needs real time
   // between frames.
@@ -156,6 +158,24 @@ void main() {
       expect(find.text(modal.question), findsNothing);
       expect(find.text(modal.linked), findsNothing);
       expect(find.text(l10n.verify), findsOneWidget);
+    });
+
+    testWidgets('$name tells a user with too many wrong codes, in their '
+        'language', (tester) async {
+      const german = Locale('de');
+      final de = lookupAppLocalizations(german);
+      reply = (_) => json({
+        'error': 'Too many attempts. Try again shortly.',
+        'code': 'TOO_MANY_ATTEMPTS',
+        'retryAfterSeconds': 600,
+      }, 429);
+      await open(tester, modal.build(otp: '123456'), locale: german);
+
+      await tester.tap(find.text(de.verify));
+      await wait(tester, until: find.text(de.tooManyAttemptsTryAgainShortly));
+
+      expect(find.text(de.tooManyAttemptsTryAgainShortly), findsOneWidget);
+      expect(find.text('Too many attempts. Try again shortly.'), findsNothing);
     });
   }
 }

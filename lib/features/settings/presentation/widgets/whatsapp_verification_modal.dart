@@ -77,8 +77,10 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
       final data = response.data as Map<String, dynamic>?;
 
       if (response.status >= 400 || data == null) {
-        final errorMessage =
-            data?['error'] as String? ?? context.l10n.failedToVerifyCode;
+        // Too many wrong codes: the server refuses for a while.
+        final errorMessage = data?['code'] == 'TOO_MANY_ATTEMPTS'
+            ? context.l10n.tooManyAttemptsTryAgainShortly
+            : data?['error'] as String? ?? context.l10n.failedToVerifyCode;
         setState(() {
           _errorMessage = errorMessage;
           _isLoading = false;
