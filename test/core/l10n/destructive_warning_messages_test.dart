@@ -16,6 +16,10 @@ void main() {
       'deleteWalletWarning': l10n.deleteWalletWarning,
       'resetDataWarning': l10n.resetDataWarning,
       'deleteAccountWarning': l10n.deleteAccountWarning,
+      'deleteAccountStoreSubscriptionWarning':
+          l10n.deleteAccountStoreSubscriptionWarning,
+      'deleteAccountSubscriptionEndsWarning':
+          l10n.deleteAccountSubscriptionEndsWarning,
     }.entries) {
       expect(value, (translations[key] as Map)['en'], reason: key);
     }

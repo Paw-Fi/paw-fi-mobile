@@ -122,6 +122,22 @@ final _activePlusSubscription = SubscriptionDetails(
   invoices: const [],
 );
 
+final _cardPlusSubscription = SubscriptionDetails(
+  subscription: Subscription(
+    id: 'sub_card',
+    userId: 'user_1',
+    provider: 'stripe',
+    stripeSubscriptionId: 'sub_1',
+    stripeCustomerId: 'cus_1',
+    plan: 'plus',
+    status: 'active',
+    billingInterval: 'monthly',
+    currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
+    createdAt: DateTime.now(),
+  ),
+  invoices: const [],
+);
+
 ProviderScope _settingsPageTestScope(
   SharedPreferences preferences, {
   SubscriptionDetails? subscriptionDetails,
@@ -404,7 +420,15 @@ void main() {
       await tester.tap(tile);
       await tester.pumpAndSettle();
       expect(find.text(l10n.settingsDeleteAccountTitle), findsOneWidget);
-      expect(find.text(l10n.deleteAccountWarning), findsOneWidget);
+      // This account subscribes through the App Store, which keeps charging
+      // after the deletion: it reads that first, in its own language.
+      expect(
+        find.text(
+          '${l10n.deleteAccountStoreSubscriptionWarning}\n\n'
+          '${l10n.deleteAccountWarning}',
+        ),
+        findsOneWidget,
+      );
       // The field hint must show the word the copy names, not a translation.
       expect(find.text('DELETE'), findsOneWidget);
 
@@ -426,6 +450,55 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  for (final (account, details, sentence) in [
+    (
+      'an account that pays Moneko by card',
+      _cardPlusSubscription,
+      (AppLocalizations l10n) => l10n.deleteAccountSubscriptionEndsWarning,
+    ),
+    ('a free account', _freeSubscription, null),
+  ]) {
+    testWidgets('Delete Account tells $account what happens to its plan', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _settingsPageTestScope(
+          preferences,
+          subscriptionDetails: details,
+          locale: const Locale('en'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l10n = tester.element(find.byType(SettingsPage)).l10n;
+      final tile = find.text(l10n.settingsDeleteAccountButton);
+      await tester.scrollUntilVisible(
+        tile,
+        500,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          sentence == null
+              ? l10n.deleteAccountWarning
+              : '${sentence(l10n)}\n\n${l10n.deleteAccountWarning}',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(l10n.deleteAccountStoreSubscriptionWarning),
+        findsNothing,
+      );
+
+      await tester.tap(find.text(l10n.cancel));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.settingsDeleteAccountTitle), findsNothing);
+    });
+  }
 
   testWidgets('a free user can turn off an existing App Lock', (tester) async {
     await tester.pumpWidget(

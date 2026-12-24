@@ -4241,6 +4241,8 @@
   "pocketPlanUpdateExisting": "Vorhandene aktualisieren",
   "resetDataWarning": "Dadurch werden deine persönlichen Transaktionen, Budgets, Wallets und der Verlauf deiner Einblicke dauerhaft entfernt, außerdem deine Transaktionen und Topf-Pläne in Spaces, in denen sonst niemand ist. Transaktionen, die du mit jemandem geteilt hast, der den Space verlassen hat, bleiben erhalten, damit sich nichts daran ändert, was ihr einander schuldet. Spaces, die du mit anderen teilst, bleiben unverändert. Gib RESET ein, um fortzufahren.",
   "deleteAccountWarning": "Dadurch werden dein Konto und alle deine Daten dauerhaft gelöscht, auch die Einträge, die du in Spaces erfasst hast. Wenn dir ein Shared Space gehört, geht er an das Mitglied über, das am längsten dabei ist. Deine Topf-Pläne in Shared Spaces gehen an den Eigentümer des jeweiligen Space über. Diese Aktion kann nicht rückgängig gemacht werden. Gib zur Bestätigung DELETE ein.",
+  "deleteAccountStoreSubscriptionWarning": "Das Löschen deines Kontos kündigt kein Abo, das du im App Store oder bei Google Play abgeschlossen hast. Kündige es zuerst dort, sonst wird es dir weiter berechnet.",
+  "deleteAccountSubscriptionEndsWarning": "Mit dem Löschen deines Kontos endet dein Abo sofort, ohne Rückerstattung.",
   "walletTransferDateInFuture": "Eine Umbuchung kann nicht in der Zukunft liegen. Wähle heute oder ein früheres Datum.",
   "importDateOrderQuestion": "Welches Datum ist {date}?",
   "importDateOrderHint": "Aus dieser Datei geht nicht hervor, ob zuerst der Tag oder der Monat steht. Deine Antwort gilt für alle Datumsangaben darin.",

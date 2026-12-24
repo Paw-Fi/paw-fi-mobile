@@ -12299,6 +12299,12 @@ class AppLocalizationsTh extends AppLocalizations {
   String get deleteAccountWarning => 'การดำเนินการนี้จะลบบัญชีและข้อมูลทั้งหมดของคุณอย่างถาวร รวมถึงรายการที่คุณบันทึกไว้ในสเปซ หากคุณเป็นเจ้าของสเปซที่ใช้ร่วมกัน สมาชิกที่อยู่มานานที่สุดจะเป็นเจ้าของแทน แผนพ็อกเก็ตของคุณในสเปซที่ใช้ร่วมกันจะตกเป็นของเจ้าของสเปซ การดำเนินการนี้ไม่สามารถย้อนกลับได้ พิมพ์ DELETE เพื่อยืนยัน';
 
   @override
+  String get deleteAccountStoreSubscriptionWarning => 'การลบบัญชีไม่ได้ยกเลิกการสมัครสมาชิกที่ซื้อผ่าน App Store หรือ Google Play โปรดยกเลิกที่นั่นก่อน มิฉะนั้นคุณจะถูกเรียกเก็บเงินต่อไป';
+
+  @override
+  String get deleteAccountSubscriptionEndsWarning => 'เมื่อลบบัญชี การสมัครสมาชิกของคุณจะสิ้นสุดทันทีโดยไม่มีการคืนเงิน';
+
+  @override
   String get walletTransferDateInFuture => 'วันที่โอนเป็นวันในอนาคตไม่ได้ เลือกวันนี้หรือวันก่อนหน้า';
 
   @override

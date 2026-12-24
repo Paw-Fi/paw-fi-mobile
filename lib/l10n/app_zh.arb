@@ -4237,6 +4237,8 @@
   "pocketPlanUpdateExisting": "更新现有内容",
   "resetDataWarning": "此操作将永久删除您的个人交易、预算、钱包和分析历史，以及您在没有其他成员的空间中的交易和口袋预算计划。您与已离开的成员分摊的交易会保留，因此双方的欠款不会改变。您与他人共享的空间保持不变。输入 RESET 以继续。",
   "deleteAccountWarning": "此操作将永久删除您的账户及所有数据，包括您在空间中记录的内容。如果您是某个共享空间的所有者，加入时间最长的成员将成为新的所有者。您在共享空间中的口袋预算计划将转给该空间的所有者。此操作无法撤销。请输入 DELETE 以确认。",
+  "deleteAccountStoreSubscriptionWarning": "删除账户不会取消您在 App Store 或 Google Play 购买的订阅。请先在商店中取消订阅，否则仍会继续扣费。",
+  "deleteAccountSubscriptionEndsWarning": "删除账户后，您的订阅将立即终止，且不予退款。",
   "walletTransferDateInFuture": "转账日期不能是将来的日期。请选择今天或更早的日期。",
   "importDateOrderQuestion": "{date} 是哪一天？",
   "importDateOrderHint": "此文件没有说明日和月哪个在前。您的回答将应用于其中的所有日期。",

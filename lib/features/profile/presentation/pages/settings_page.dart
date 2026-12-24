@@ -47,6 +47,7 @@ import 'package:moneko/features/profile/presentation/providers/user_profile_prov
 import 'package:moneko/features/profile/data/account_deletion.dart';
 import 'package:moneko/features/profile/data/deleted_account_cleanup.dart';
 import 'package:moneko/features/profile/data/user_display_name_repository.dart';
+import 'package:moneko/features/profile/presentation/account_deletion_warning.dart';
 import 'package:moneko/features/profile/presentation/username_l10n.dart';
 import 'package:moneko/features/profile/presentation/providers/notification_repair_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/notification_repair_dialogs.dart';
@@ -588,7 +589,10 @@ class SettingsPage extends HookConsumerWidget {
       final confirmation = await MonekoAlertDialog.show(
         context: context,
         title: l10n.settingsDeleteAccountTitle,
-        description: l10n.deleteAccountWarning,
+        description: accountDeletionWarning(
+          l10n,
+          ref.read(subscriptionManagementProvider).valueOrNull,
+        ),
         confirmLabel: l10n.settingsDeleteAccountButton,
         cancelLabel: l10n.cancel,
         isDestructive: true,

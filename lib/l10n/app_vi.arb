@@ -4240,6 +4240,8 @@
   "pocketPlanUpdateExisting": "Cập nhật mục hiện có",
   "resetDataWarning": "Thao tác này sẽ xóa vĩnh viễn các giao dịch, ngân sách, ví và lịch sử phân tích cá nhân của bạn, cùng các giao dịch và kế hoạch hũ của bạn trong những không gian không còn ai khác. Các giao dịch bạn đã chia với người đã rời đi vẫn được giữ, nên số tiền hai bên nợ nhau không thay đổi. Những không gian bạn đang chia sẻ với người khác vẫn giữ nguyên. Nhập RESET để tiếp tục.",
   "deleteAccountWarning": "Thao tác này sẽ xóa vĩnh viễn tài khoản và tất cả dữ liệu của bạn, kể cả các mục bạn đã ghi trong các không gian. Nếu bạn sở hữu một không gian chia sẻ, thành viên tham gia lâu nhất sẽ trở thành chủ sở hữu. Các kế hoạch hũ của bạn trong không gian chia sẻ sẽ chuyển cho chủ sở hữu không gian. Không thể hoàn tác hành động này. Nhập DELETE để xác nhận.",
+  "deleteAccountStoreSubscriptionWarning": "Xóa tài khoản không hủy gói đăng ký đã mua trên App Store hoặc Google Play. Hãy hủy gói ở đó trước, nếu không bạn sẽ tiếp tục bị tính phí.",
+  "deleteAccountSubscriptionEndsWarning": "Khi bạn xóa tài khoản, gói đăng ký sẽ kết thúc ngay và không được hoàn tiền.",
   "walletTransferDateInFuture": "Ngày chuyển tiền không thể ở tương lai. Hãy chọn hôm nay hoặc một ngày trước đó.",
   "importDateOrderQuestion": "{date} là ngày nào?",
   "importDateOrderHint": "Tệp này không cho biết ngày hay tháng đứng trước. Câu trả lời của bạn áp dụng cho mọi ngày trong tệp.",

@@ -4188,6 +4188,8 @@
   "pocketPlanUpdateExisting": "Bestaande bijwerken",
   "resetDataWarning": "Hiermee worden je persoonlijke transacties, budgetten, wallets en de geschiedenis van je inzichten definitief verwijderd, net als je transacties en pocketplannen in ruimtes waar verder niemand in zit. Transacties die je hebt gesplitst met iemand die is vertrokken, blijven staan, zodat wat jullie elkaar schuldig zijn niet verandert. Ruimtes die je met anderen deelt, blijven zoals ze zijn. Typ RESET om door te gaan.",
   "deleteAccountWarning": "Hiermee worden je account en al je gegevens definitief verwijderd, ook de items die je in ruimtes hebt vastgelegd. Als je eigenaar bent van een gedeelde ruimte, wordt het lid dat er het langst bij is de eigenaar. Je pocketplannen in gedeelde ruimtes gaan naar de eigenaar van de ruimte. Deze actie kan niet ongedaan worden gemaakt. Typ DELETE om te bevestigen.",
+  "deleteAccountStoreSubscriptionWarning": "Als je je account verwijdert, wordt een abonnement dat je via de App Store of Google Play hebt afgesloten niet opgezegd. Zeg het daar eerst op, anders blijf je betalen.",
+  "deleteAccountSubscriptionEndsWarning": "Als je je account verwijdert, stopt je abonnement direct, zonder terugbetaling.",
   "walletTransferDateInFuture": "Een overboeking kan geen datum in de toekomst hebben. Kies vandaag of een eerdere datum.",
   "importDateOrderQuestion": "Welke datum is {date}?",
   "importDateOrderHint": "Dit bestand laat niet zien of de dag of de maand eerst komt. Je antwoord geldt voor alle datums erin.",
