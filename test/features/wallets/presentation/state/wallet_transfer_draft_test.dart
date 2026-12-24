@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/core/utils/money_parser.dart';
 import 'package:moneko/features/wallets/presentation/state/wallet_transfer_draft.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_conversion_fields.dart';
 
@@ -249,6 +253,85 @@ void main() {
         expect(convertTransferCents(10825, swapped.state.rate!), 10000);
       },
     );
+
+    // The same table runs in Desktop's wallet-transfer-draft.test.ts.
+    final sequences =
+        jsonDecode(
+              File(
+                'test/fixtures/wallet_transfer_draft_steps.json',
+              ).readAsStringSync(),
+            )
+            as List;
+    for (final sequence in sequences.cast<Map<String, dynamic>>()) {
+      test('as on Desktop: ${sequence['name']}', () {
+        final [source, target] =
+            (sequence['currencies'] as List? ?? ['USD', 'EUR']).cast<String>();
+        final saved = sequence['saved'] as Map<String, dynamic>?;
+        final controller = draft(
+          source: source,
+          target: target,
+          sourceCents: saved?['sent'] as int?,
+          targetCents: saved?['received'] as int?,
+          rate: saved?['rate'] as String?,
+          fee: saved?['fee'] as int? ?? 0,
+        );
+        for (final step
+            in (sequence['steps'] as List).cast<Map<String, dynamic>>()) {
+          final value = step['value'] as String?;
+          final cents = value == null ? null : tryParseMoneyToCents(value);
+          switch (step) {
+            case {'suggest': final String rate}:
+              controller.suggestRate(rate);
+            case {'wallets': [final String source, final String target]}:
+              controller.changeCurrencies(source, target);
+            case {'swap': true}:
+              controller.swap();
+            case {'type': 'sent'}:
+              controller.setSource(cents);
+            case {'type': 'received'}:
+              controller.setTarget(cents);
+            case {'type': 'rate'}:
+              controller.setRate(value!);
+            case {'type': 'fee'}:
+              controller.setFee(cents!);
+            default:
+              fail('Unknown step $step');
+          }
+          final state = controller.state;
+          expect(
+            {
+              'sent': state.sourceCents,
+              'received': state.targetCents,
+              'rate': state.rate,
+              'fee': state.feeCents,
+            },
+            {
+              for (final field in ['sent', 'received', 'rate', 'fee'])
+                field: step[field],
+            },
+            reason: '$step',
+          );
+          expect(
+            state.isValid,
+            step['sent'] != null && step['received'] != null,
+            reason: '$step',
+          );
+        }
+      });
+    }
+
+    test('confirming an amount without changing it changes nothing', () {
+      final controller = draft(
+        sourceCents: 1234,
+        targetCents: 1128,
+        rate: '0.9137',
+      );
+      final saved = controller.state;
+      controller
+        ..setSource(1234)
+        ..setTarget(1128);
+      expect(controller.state, saved);
+    });
 
     test('an incomplete or inconsistent draft cannot be saved', () {
       expect(draft(sourceCents: 10000).state.isValid, isFalse);

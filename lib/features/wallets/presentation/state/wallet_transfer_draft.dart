@@ -151,6 +151,9 @@ class WalletTransferDraft {
     this.rate,
     this.feeCents = 0,
     this.rateOrigin = TransferRateOrigin.saved,
+    this.sourceFollows = false,
+    this.targetFollows = false,
+    this.baseRate,
   });
 
   final String sourceCurrency;
@@ -160,6 +163,14 @@ class WalletTransferDraft {
   final String? rate;
   final int feeCents;
   final TransferRateOrigin rateOrigin;
+
+  /// The amount was calculated from the other one and follows it. An amount
+  /// the user entered, or a saved one, is held and the rate changes instead.
+  final bool sourceFollows;
+  final bool targetFollows;
+
+  /// The rate before it was fitted to the calculated amount.
+  final String? baseRate;
 
   bool get isCrossCurrency => sourceCurrency != targetCurrency;
 
@@ -189,7 +200,10 @@ class WalletTransferDraft {
       other.targetCents == targetCents &&
       other.rate == rate &&
       other.feeCents == feeCents &&
-      other.rateOrigin == rateOrigin;
+      other.rateOrigin == rateOrigin &&
+      other.sourceFollows == sourceFollows &&
+      other.targetFollows == targetFollows &&
+      other.baseRate == baseRate;
 
   @override
   int get hashCode => Object.hash(
@@ -200,6 +214,9 @@ class WalletTransferDraft {
     rate,
     feeCents,
     rateOrigin,
+    sourceFollows,
+    targetFollows,
+    baseRate,
   );
 }
 
@@ -211,19 +228,23 @@ final walletTransferDraftProvider = StateNotifierProvider.autoDispose
       WalletTransferDraft
     >((ref, seed) => WalletTransferDraftController(seed));
 
-/// Edits keep the principals consistent: changing either amount holds the
-/// other and recalculates the rate; changing the rate holds the source and
-/// recalculates the received amount. A suggested rate never replaces one the
-/// user entered or one already saved.
+/// Edits keep the principals consistent, by the rules of Desktop's
+/// `wallet-transfer-draft.ts`: a calculated amount follows the other one at the
+/// current rate; an amount the user entered, or a saved one, is held and the
+/// rate changes. Changing the rate holds the source and recalculates the
+/// received amount. A suggested rate never replaces one the user entered or
+/// one already saved.
 class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
   WalletTransferDraftController(super.state);
 
   void _amounts(
     int? source,
     int? target, {
-    String? rate,
+    required String? rate,
+    required String? baseRate,
     TransferRateOrigin? origin,
-    int? fee,
+    bool? sourceFollows,
+    bool? targetFollows,
   }) {
     state = WalletTransferDraft(
       sourceCurrency: state.sourceCurrency,
@@ -231,61 +252,95 @@ class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
       sourceCents: source,
       targetCents: target,
       rate: rate,
-      feeCents: fee ?? state.feeCents,
+      feeCents: state.feeCents,
       rateOrigin: origin ?? state.rateOrigin,
+      sourceFollows: sourceFollows ?? state.sourceFollows,
+      targetFollows: targetFollows ?? state.targetFollows,
+      baseRate: baseRate,
     );
   }
 
+  /// Confirming an amount without changing it changes nothing.
   void setSource(int? cents) {
-    if (!state.isCrossCurrency) {
-      _amounts(cents, cents, rate: '1');
-    } else if ((cents ?? 0) > 0 && (state.targetCents ?? 0) > 0) {
-      _amounts(
-        cents,
-        state.targetCents,
-        rate: deriveTransferRate(cents!, state.targetCents!),
-        origin: TransferRateOrigin.calculated,
-      );
-    } else {
-      final rate = state.rate;
-      if (cents == null || rate == null) {
-        _amounts(cents, state.targetCents, rate: rate);
-        return;
-      }
-      final target = convertTransferCents(
-        cents,
-        rate,
-        currency: state.targetCurrency,
-      );
-      _amounts(cents, target, rate: _rateForAmounts(cents, target, rate));
-    }
+    if (cents != state.sourceCents) _setAmount(cents, isSource: true);
   }
 
   void setTarget(int? cents) {
+    if (cents != state.targetCents) _setAmount(cents, isSource: false);
+  }
+
+  void _setAmount(int? cents, {required bool isSource}) {
     if (!state.isCrossCurrency) {
-      _amounts(cents, cents, rate: '1');
-    } else if ((cents ?? 0) > 0 && (state.sourceCents ?? 0) > 0) {
       _amounts(
-        state.sourceCents,
         cents,
-        rate: deriveTransferRate(state.sourceCents!, cents!),
+        cents,
+        rate: '1',
+        baseRate: state.baseRate,
+        sourceFollows: isSource ? false : null,
+        targetFollows: true,
+      );
+      return;
+    }
+    final hasEntered = (cents ?? 0) > 0;
+    final other = isSource ? state.targetCents : state.sourceCents;
+    final hasOther = (other ?? 0) > 0;
+    final follows = isSource ? state.targetFollows : state.sourceFollows;
+    if (!follows && hasEntered && hasOther) {
+      _amounts(
+        isSource ? cents : other,
+        isSource ? other : cents,
+        rate: isSource
+            ? deriveTransferRate(cents!, other!)
+            : deriveTransferRate(other!, cents!),
+        baseRate: null,
         origin: TransferRateOrigin.calculated,
+        sourceFollows: isSource ? false : null,
+        targetFollows: isSource ? null : false,
+      );
+      return;
+    }
+    final rate = state.baseRate ?? state.rate;
+    if (!follows && (hasOther || !hasEntered || rate == null)) {
+      _amounts(
+        isSource ? cents : other,
+        isSource ? other : cents,
+        rate: state.rate,
+        baseRate: state.baseRate,
+        sourceFollows: isSource ? false : null,
+        targetFollows: isSource ? null : false,
+      );
+      return;
+    }
+    // Every edit starts from the same rate, not from the fitted one.
+    final calculated = hasEntered && rate != null
+        ? convertTransferCents(
+            cents!,
+            rate,
+            inverse: !isSource,
+            currency: isSource ? state.targetCurrency : state.sourceCurrency,
+          )
+        : null;
+    if (isSource) {
+      _amounts(
+        cents,
+        calculated,
+        rate: rate == null
+            ? null
+            : _rateForAmounts(hasEntered ? cents : null, calculated, rate),
+        baseRate: rate,
+        sourceFollows: false,
+        targetFollows: true,
       );
     } else {
-      final source = state.rate == null || cents == null
-          ? null
-          : convertTransferCents(
-              cents,
-              state.rate!,
-              inverse: true,
-              currency: state.sourceCurrency,
-            );
       _amounts(
-        source,
+        calculated,
         cents,
-        rate: source == null || cents == null
-            ? state.rate
-            : deriveTransferRate(source, cents),
+        rate: hasEntered && calculated != null
+            ? deriveTransferRate(calculated, cents!)
+            : rate,
+        baseRate: rate,
+        sourceFollows: true,
+        targetFollows: false,
       );
     }
   }
@@ -305,7 +360,9 @@ class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
       rate: normalized == null
           ? null
           : _rateForAmounts(state.sourceCents, target, normalized),
+      baseRate: normalized,
       origin: TransferRateOrigin.custom,
+      targetFollows: true,
     );
   }
 
@@ -317,37 +374,46 @@ class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
         normalized == null) {
       return;
     }
-    if ((state.sourceCents ?? 0) > 0 && (state.targetCents ?? 0) > 0) return;
-    final source =
-        state.sourceCents ??
-        (state.targetCents == null
-            ? null
-            : convertTransferCents(
-                state.targetCents!,
-                normalized,
-                inverse: true,
-                currency: state.sourceCurrency,
-              ));
-    final target = state.sourceCents == null
-        ? state.targetCents
-        : convertTransferCents(
+    final hasSource = (state.sourceCents ?? 0) > 0;
+    final hasTarget = (state.targetCents ?? 0) > 0;
+    if (hasSource && hasTarget) return;
+    final source = !hasSource && hasTarget
+        ? convertTransferCents(
+            state.targetCents!,
+            normalized,
+            inverse: true,
+            currency: state.sourceCurrency,
+          )
+        : state.sourceCents;
+    final target = hasSource
+        ? convertTransferCents(
             state.sourceCents!,
             normalized,
             currency: state.targetCurrency,
-          );
+          )
+        : state.targetCents;
     _amounts(
       source,
       target,
       rate: _rateForAmounts(source, target, normalized),
+      baseRate: normalized,
       origin: TransferRateOrigin.suggested,
+      sourceFollows: !hasSource && hasTarget ? true : null,
+      targetFollows: hasSource ? true : null,
     );
   }
 
-  void setFee(int cents) => _amounts(
-    state.sourceCents,
-    state.targetCents,
+  void setFee(int cents) => state = WalletTransferDraft(
+    sourceCurrency: state.sourceCurrency,
+    targetCurrency: state.targetCurrency,
+    sourceCents: state.sourceCents,
+    targetCents: state.targetCents,
     rate: state.rate,
-    fee: cents,
+    feeCents: cents,
+    rateOrigin: state.rateOrigin,
+    sourceFollows: state.sourceFollows,
+    targetFollows: state.targetFollows,
+    baseRate: state.baseRate,
   );
 
   /// A wallet change: an amount in a currency that changed is cleared; a fee
@@ -368,12 +434,18 @@ class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
       targetCents: source == target ? sourceAmount : targetAmount,
       rate: source == target ? '1' : null,
       feeCents: sourceChanged ? 0 : state.feeCents,
+      sourceFollows: state.sourceFollows,
+      targetFollows: state.targetFollows,
     );
   }
 
   /// Swaps the wallets: the principals change sides and the fee, which
   /// belongs to the source wallet, is cleared.
   void swap() {
+    final hasBoth =
+        (state.sourceCents ?? 0) > 0 && (state.targetCents ?? 0) > 0;
+    // Only amounts the user entered both are held on their new sides.
+    final follows = !hasBoth || state.sourceFollows || state.targetFollows;
     state = WalletTransferDraft(
       sourceCurrency: state.targetCurrency,
       targetCurrency: state.sourceCurrency,
@@ -381,11 +453,12 @@ class WalletTransferDraftController extends StateNotifier<WalletTransferDraft> {
       targetCents: state.sourceCents,
       rate: !state.isCrossCurrency
           ? '1'
-          : (state.sourceCents ?? 0) > 0 && (state.targetCents ?? 0) > 0
+          : hasBoth
           ? deriveTransferRate(state.targetCents!, state.sourceCents!)
           : null,
-      feeCents: 0,
       rateOrigin: TransferRateOrigin.calculated,
+      sourceFollows: follows,
+      targetFollows: follows,
     );
   }
 }
