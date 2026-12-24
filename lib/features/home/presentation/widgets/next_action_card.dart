@@ -14,7 +14,6 @@ import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
-import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_post_auth_flow_actions.dart';
 
 enum HomeNextAction { finishBudget, firstExpense, notifications }

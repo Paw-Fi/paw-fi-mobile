@@ -27,7 +27,6 @@ import 'package:moneko/features/onboarding/data/logged_expense_sync.dart';
 import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/data/onboarding_trial.dart';
-import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_post_auth_flow_actions.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_feedback_step.dart';

@@ -11888,4 +11888,407 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get importRowsNotSavedMessage => 'บันทึกรายการที่นำเข้าบางรายการไม่ได้ คุณลองอีกครั้งหรือทิ้งรายการที่ยังไม่ได้บันทึกได้';
+
+  @override
+  String deleteSpaceDescription(Object space) {
+    return 'ลบ $space หรือไม่? สเปซนี้จะถูกลบสำหรับสมาชิกทุกคน รวมถึงกระเป๋าเงิน พ็อกเก็ต การโอน การหารบิล และประวัติเคลียร์บิล ธุรกรรมของสมาชิกแต่ละคนจะย้ายไปยังพื้นที่ส่วนตัวของคนนั้น การดำเนินการนี้ไม่สามารถย้อนกลับได้';
+  }
+
+  @override
+  String get deleteWalletWarning => 'การดำเนินการนี้จะลบกระเป๋าเงินพร้อมธุรกรรมและการโอนทั้งหมดอย่างถาวร และยกเลิกการเชื่อมต่อบัญชีธนาคารที่ผูกไว้ การโอนเหล่านั้นจะหายไปจากกระเป๋าเงินอื่นของคุณด้วย ทำให้ยอดคงเหลือเปลี่ยนไป หากต้องการเก็บไว้ ให้ใช้ \"เก็บถาวร\" แทน การดำเนินการนี้ไม่สามารถย้อนกลับได้';
+
+  @override
+  String get resetDataWarning => 'การดำเนินการนี้จะลบธุรกรรมทั้งหมดของคุณอย่างถาวร รวมถึงรายการที่คุณบันทึกไว้ในสเปซ งบประมาณและกระเป๋าเงินส่วนตัว ประวัติข้อมูลเชิงลึก และแผนพ็อกเก็ตที่คุณสร้างไว้ในสเปซ พิมพ์ RESET เพื่อดำเนินการต่อ';
+
+  @override
+  String get deleteAccountWarning => 'การดำเนินการนี้จะลบบัญชีและข้อมูลทั้งหมดของคุณอย่างถาวร รวมถึงรายการที่คุณบันทึกไว้ในสเปซ หากคุณเป็นเจ้าของสเปซกองกลาง สมาชิกที่อยู่มานานที่สุดจะเป็นเจ้าของแทน การดำเนินการนี้ไม่สามารถย้อนกลับได้ พิมพ์ DELETE เพื่อยืนยัน';
+
+  @override
+  String get onboardingIntentTitle => 'คุณอยากใช้ Moneko ทำอะไร?';
+
+  @override
+  String get onboardingIntentSubtitle => 'เลือกหนึ่งอย่างเพื่อเริ่มต้น อย่างอื่นยังใช้ได้เสมอ';
+
+  @override
+  String get onboardingIntentBudget => 'ตั้งงบประมาณ';
+
+  @override
+  String get onboardingIntentBudgetHint => 'กำหนดว่าเดือนนี้ใช้ได้เท่าไหร่';
+
+  @override
+  String get onboardingIntentTrack => 'ติดตามรายจ่าย';
+
+  @override
+  String get onboardingIntentTrackHint => 'เพิ่มรายจ่ายหรือนำเข้าธุรกรรม';
+
+  @override
+  String get onboardingIntentSplit => 'หารค่าใช้จ่ายกับคนอื่น';
+
+  @override
+  String get onboardingIntentSplitHint => 'แชร์ค่าใช้จ่ายและดูว่าใครค้างใครเท่าไหร่';
+
+  @override
+  String get onboardingIntentJoin => 'เข้าร่วมสเปซกองกลาง';
+
+  @override
+  String get onboardingIntentJoinHint => 'เปิดคำเชิญหรือสเปซที่คุณเข้าร่วมแล้ว';
+
+  @override
+  String get onboardingExploreDemo => 'ลองดูเดโม';
+
+  @override
+  String get onboardingExploreDemoHint => 'ใช้ข้อมูลตัวอย่าง ไม่ใช่ข้อมูลของคุณ';
+
+  @override
+  String get onboardingTrackTitle => 'คุณอยากเริ่มแบบไหน?';
+
+  @override
+  String get onboardingTrackSubtitle => 'อีกแบบหนึ่งจะทำเมื่อไหร่ก็ได้';
+
+  @override
+  String get onboardingTrackAddHint => 'พิมพ์ พูด หรือถ่ายรูป';
+
+  @override
+  String get onboardingTrackImport => 'นำเข้าธุรกรรม';
+
+  @override
+  String get onboardingTrackImportHint => 'ใช้ไฟล์จากธนาคารหรือแอปอื่น';
+
+  @override
+  String get onboardingJoinTitle => 'เปิดสเปซกองกลางของคุณ';
+
+  @override
+  String get onboardingJoinSubtitle => 'วางลิงก์คำเชิญที่คุณได้รับ หรือเปิดสเปซที่คุณเข้าร่วมแล้ว';
+
+  @override
+  String get onboardingJoinLinkLabel => 'ลิงก์คำเชิญ';
+
+  @override
+  String get onboardingJoinLinkInvalid => 'นี่ไม่ใช่ลิงก์คำเชิญของ Moneko คัดลอกลิงก์ทั้งหมดแล้วลองอีกครั้ง';
+
+  @override
+  String get onboardingJoinOpenLink => 'เปิดคำเชิญ';
+
+  @override
+  String get onboardingJoinAlready => 'ฉันเข้าร่วมแล้ว';
+
+  @override
+  String get spaceLinkGuestInviteTitle => 'คุณได้รับคำเชิญ';
+
+  @override
+  String get spaceLinkGuestInviteBody => 'สร้างบัญชีหรือเข้าสู่ระบบเพื่อเข้าร่วม ก่อนหน้านั้นจะไม่มีการแชร์ข้อมูลใดๆ';
+
+  @override
+  String get spaceLinkGuestSpaceTitle => 'เปิดสเปซกองกลางของคุณ';
+
+  @override
+  String get spaceLinkGuestSpaceBody => 'เข้าสู่ระบบด้วยบัญชีที่คุณใช้เข้าร่วม';
+
+  @override
+  String get spaceLinkOpening => 'กำลังเปิดสเปซของคุณ';
+
+  @override
+  String get spaceLinkPickTitle => 'คุณต้องการเปิดสเปซไหน?';
+
+  @override
+  String get spaceLinkNotMemberTitle => 'คุณไม่ได้อยู่ในสเปซนี้';
+
+  @override
+  String get spaceLinkNotMemberBody => 'บัญชีนี้ไม่ได้เป็นสมาชิก ขอคำเชิญจากคนในสเปซ หรือใช้บัญชีที่คุณเข้าร่วมไว้';
+
+  @override
+  String get spaceLinkNoneTitle => 'บัญชีนี้ไม่มีสเปซกองกลาง';
+
+  @override
+  String get spaceLinkNoneBody => 'คุณอาจเข้าร่วมด้วยบัญชีอื่น หรือจะขอลิงก์คำเชิญใหม่ก็ได้';
+
+  @override
+  String get spaceLinkFailedTitle => 'เชื่อมต่อ Moneko ไม่ได้';
+
+  @override
+  String get spaceLinkFailedBody => 'ลิงก์ของคุณบันทึกไว้แล้ว ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง';
+
+  @override
+  String get spaceLinkUseAnotherAccount => 'ใช้บัญชีอื่น';
+
+  @override
+  String get spaceLinkContinueWithout => 'ไปที่ Moneko ต่อ';
+
+  @override
+  String get accountCheckLoading => 'กำลังเตรียมบัญชีของคุณ';
+
+  @override
+  String get accountCheckFailedTitle => 'โหลดบัญชีของคุณไม่ได้';
+
+  @override
+  String get accountCheckFailedBody => 'ข้อมูลของคุณปลอดภัย ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง';
+
+  @override
+  String get onboardingBudgetSetupTitle => 'ตั้งงบรายเดือนของคุณ';
+
+  @override
+  String get onboardingBudgetSetupBody => 'เลือกสกุลเงิน แล้วใส่จำนวนเงินถ้าทราบ';
+
+  @override
+  String get onboardingBudgetAmountLabel => 'จำนวนเงินต่อเดือน';
+
+  @override
+  String get onboardingBudgetAmountUnknown => 'ไม่แน่ใจใช่ไหม? เว้นว่างไว้ แล้วเราจะแนะนำให้';
+
+  @override
+  String get onboardingBudgetSeePlan => 'ดูแผนของฉัน';
+
+  @override
+  String get onboardingBudgetPlanTitle => 'แผนเริ่มต้นของคุณ';
+
+  @override
+  String get onboardingBudgetEstimate => 'จำนวนนี้เป็นค่าประมาณ แตะเพื่อใส่จำนวนของคุณเอง';
+
+  @override
+  String get onboardingBudgetOwnAmount => 'อิงจากจำนวนเงินที่คุณใส่ แตะเพื่อเปลี่ยน';
+
+  @override
+  String get onboardingBudgetPocketsNote => 'การแบ่งเงินในแต่ละพ็อกเก็ตเป็นเพียงคำแนะนำ คุณแก้ไขภายหลังได้';
+
+  @override
+  String get onboardingBudgetImprove => 'ตอบคำถามสั้นๆ';
+
+  @override
+  String get onboardingBudgetImproveHint => 'ปรับแผนให้เข้ากับชีวิตคุณ ใช้เวลาไม่ถึงนาที';
+
+  @override
+  String get onboardingBudgetOneCategory => 'เริ่มจากหมวดหมู่เดียว';
+
+  @override
+  String get onboardingBudgetOneCategoryHint => 'วางแผนเฉพาะสิ่งที่คุณอยากคอยดู';
+
+  @override
+  String get onboardingBudgetFullPlan => 'ใช้แผนเต็ม';
+
+  @override
+  String get onboardingBudgetPickCategory => 'หมวดหมู่ไหน?';
+
+  @override
+  String get onboardingBudgetTooLow => 'ค่าใช้จ่ายที่ทราบแล้วของคุณสูงกว่าจำนวนนี้ เพิ่มจำนวนเงิน หรือติดตามรายจ่ายก่อนแล้วค่อยตั้งงบภายหลัง';
+
+  @override
+  String get onboardingBudgetChangeAmount => 'เปลี่ยนจำนวนเงิน';
+
+  @override
+  String get onboardingBudgetTrackInstead => 'ติดตามรายจ่ายแทน';
+
+  @override
+  String get onboardingBudgetBackToPlan => 'กลับไปที่แผนของฉัน';
+
+  @override
+  String get onboardingConfirmPlanTitle => 'บันทึกงบนี้ไหม?';
+
+  @override
+  String get onboardingConfirmPlanBody => 'จะยังไม่บันทึกอะไรจนกว่าคุณจะยืนยัน';
+
+  @override
+  String get onboardingConfirmPlanSave => 'บันทึกงบของฉัน';
+
+  @override
+  String get onboardingConfirmPlanEdit => 'แก้ไข';
+
+  @override
+  String get onboardingConfirmPlanLater => 'ไว้ก่อน';
+
+  @override
+  String get onboardingBudgetSavedTitle => 'บันทึกงบของคุณแล้ว';
+
+  @override
+  String get onboardingBudgetSavedBody => 'คุณเปลี่ยนพ็อกเก็ตไหนก็ได้ทุกเมื่อที่ต้องการ';
+
+  @override
+  String get onboardingBudgetKeptTitle => 'พ็อกเก็ตของคุณไม่เปลี่ยนแปลง';
+
+  @override
+  String get onboardingBudgetKeptBody => 'คุณมีพ็อกเก็ตสำหรับเดือนนี้อยู่แล้ว เราจึงเก็บไว้ตามเดิม';
+
+  @override
+  String get onboardingAccountBudgetTitle => 'เก็บงบของคุณไว้';
+
+  @override
+  String get onboardingAccountBudgetBody => 'สร้างบัญชีเพื่อบันทึกแผนที่คุณเพิ่งทำ';
+
+  @override
+  String get onboardingAccountTrackTitle => 'สร้างบัญชีของคุณ';
+
+  @override
+  String get onboardingAccountTrackBody => 'รายจ่ายของคุณเป็นส่วนตัว เห็นได้เฉพาะในบัญชีของคุณ';
+
+  @override
+  String get onboardingAccountSplitTitle => 'สร้างบัญชีของคุณ';
+
+  @override
+  String get onboardingAccountSplitBody => 'จากนั้นตั้งชื่อสเปซแล้วชวนใครสักคน';
+
+  @override
+  String get onboardingHeardAboutLink => 'บอกเราว่าคุณรู้จัก Moneko ได้อย่างไร';
+
+  @override
+  String get onboardingFirstExpenseTitle => 'เพิ่มรายจ่ายแรกของคุณ';
+
+  @override
+  String get onboardingFirstExpenseBody => 'พูดเหมือนเล่าให้เพื่อนฟัง เช่น “ข้าวเที่ยง 60 บาท”';
+
+  @override
+  String get onboardingFirstExpenseText => 'พิมพ์หรือพูด';
+
+  @override
+  String get onboardingFirstExpensePhoto => 'ถ่ายรูปใบเสร็จ';
+
+  @override
+  String get onboardingFirstExpenseDone => 'เพิ่มรายจ่ายแรกของคุณแล้ว';
+
+  @override
+  String get onboardingFirstExpenseRefused => 'รายการนี้ไม่ได้บันทึก โปรดลองอีกครั้ง';
+
+  @override
+  String get onboardingWaitingToSyncTitle => 'รอการซิงค์';
+
+  @override
+  String get onboardingWaitingToSyncBody => 'เก็บไว้ในโทรศัพท์เครื่องนี้แล้ว และจะส่งเมื่อ Moneko เชื่อมต่อเซิร์ฟเวอร์ได้';
+
+  @override
+  String onboardingExpenseLogged(Object amount, Object category) {
+    return 'บันทึก $amount ในหมวด $category แล้ว';
+  }
+
+  @override
+  String onboardingPocketLeft(Object amount) {
+    return 'พ็อกเก็ตนี้เหลือ $amount ในรอบนี้';
+  }
+
+  @override
+  String get onboardingImportTitle => 'นำเข้าธุรกรรมของคุณ';
+
+  @override
+  String get onboardingImportBody => 'เลือกไฟล์จากธนาคารหรือแอปอื่น คุณจะได้ตรวจทุกแถวก่อนบันทึก';
+
+  @override
+  String get onboardingImportStart => 'เลือกไฟล์';
+
+  @override
+  String get onboardingImportDone => 'นำเข้าธุรกรรมของคุณแล้ว';
+
+  @override
+  String get onboardingSplitTitle => 'แชร์ค่าใช้จ่ายในสเปซ';
+
+  @override
+  String get onboardingSplitBody => 'ทุกคนในสเปซกองกลางเพิ่มรายจ่ายและดูได้ว่าใครค้างใครเท่าไหร่';
+
+  @override
+  String get onboardingSplitCreate => 'สร้างสเปซกองกลาง';
+
+  @override
+  String get onboardingSplitDone => 'สเปซของคุณพร้อมแล้ว';
+
+  @override
+  String get onboardingSplitReadyBody => 'ชวนใครสักคนตอนนี้ หรือค่อยชวนภายหลังจากในสเปซ';
+
+  @override
+  String get onboardingSplitPick => 'เปิดสเปซที่คุณมีอยู่แล้ว';
+
+  @override
+  String onboardingSplitOpen(Object name) {
+    return 'เปิด $name';
+  }
+
+  @override
+  String get onboardingSplitInvite => 'ชวนคนอื่น';
+
+  @override
+  String get onboardingDoLater => 'ทำภายหลัง';
+
+  @override
+  String get onboardingFeedbackTitle => 'การเริ่มต้นใช้งานเป็นอย่างไรบ้าง?';
+
+  @override
+  String onboardingFeedbackStar(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ดาว',
+      one: '1 ดาว',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get onboardingFeedbackWhyLow => 'ติดปัญหาตรงไหน?';
+
+  @override
+  String get onboardingFeedbackWhyFour => 'ขาดอะไรไปถึงไม่ได้ 5 ดาว?';
+
+  @override
+  String get onboardingFeedbackPickAll => 'เลือกทุกข้อที่ตรง';
+
+  @override
+  String get onboardingFeedbackMore => 'มีอะไรอยากบอกอีกไหม?';
+
+  @override
+  String get onboardingFeedbackMoreBroken => 'อะไรที่ใช้งานไม่ได้?';
+
+  @override
+  String get onboardingFeedbackMoreMissing => 'ขาดอะไรไป?';
+
+  @override
+  String get onboardingFeedbackBudget => 'งบไม่เหมาะกับฉัน';
+
+  @override
+  String get onboardingFeedbackExpense => 'เพิ่มรายจ่ายยาก';
+
+  @override
+  String get onboardingFeedbackImport => 'นำเข้ายาก';
+
+  @override
+  String get onboardingFeedbackSpace => 'ตั้งค่าการแชร์ยาก';
+
+  @override
+  String get onboardingFeedbackUnclear => 'ใช้แล้วสับสน';
+
+  @override
+  String get onboardingFeedbackLong => 'ใช้เวลานานเกินไป';
+
+  @override
+  String get onboardingFeedbackBroken => 'มีบางอย่างใช้ไม่ได้';
+
+  @override
+  String get onboardingFeedbackSignUp => 'สมัครยุ่งยาก';
+
+  @override
+  String get onboardingFeedbackMissing => 'ขาดฟีเจอร์ที่ต้องการ';
+
+  @override
+  String get onboardingFeedbackTrust => 'ไม่มั่นใจเรื่องข้อมูลของฉัน';
+
+  @override
+  String get onboardingFeedbackSend => 'ส่งความคิดเห็น';
+
+  @override
+  String get onboardingFeedbackFailed => 'ส่งความคิดเห็นของคุณไม่ได้ ลองอีกครั้งหรือข้ามไปก่อน';
+
+  @override
+  String get nextActionFinishBudget => 'ตั้งงบให้เสร็จ';
+
+  @override
+  String get nextActionFinishBudgetHint => 'แผนของคุณรออยู่';
+
+  @override
+  String get nextActionFirstExpense => 'เพิ่มรายจ่าย';
+
+  @override
+  String get nextActionFirstExpenseHint => 'ดูว่าพ็อกเก็ตของคุณเหลือเท่าไหร่';
+
+  @override
+  String get nextActionNotifications => 'เปิดการแจ้งเตือน';
+
+  @override
+  String get nextActionNotificationsHint => 'รู้ทันทีเมื่อมีคนเพิ่มรายจ่ายหรือเคลียร์บิล';
+
+  @override
+  String get nextActionNotificationsReturningHint => 'รับการเตือนบิลและอัปเดตจากสเปซบนโทรศัพท์เครื่องนี้';
 }

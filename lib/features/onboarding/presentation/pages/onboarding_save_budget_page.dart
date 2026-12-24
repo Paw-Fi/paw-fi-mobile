@@ -12,7 +12,6 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/analytics/onboarding_flow_analytics_service.dart';
 import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
-import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/heard_about_sheet.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_backdrop.dart';
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
