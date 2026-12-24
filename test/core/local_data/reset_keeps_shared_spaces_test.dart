@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -243,6 +244,210 @@ void main() {
     expect(await shown(_private), isEmpty);
     expect(sharedReceipt.existsSync(), isTrue);
     expect(personalReceipt.existsSync(), isFalse);
+  });
+
+  test('after a reset, unsent work is judged by where it goes, not by the '
+      'page it was made on', () async {
+    final support = await Directory.systemTemp.createTemp('moneko-reset');
+    addTearDown(() => support.delete(recursive: true));
+    final paths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _SupportPath(support.path);
+    addTearDown(() => PathProviderPlatform.instance = paths);
+    final photo = File('${support.path}/pending_ai_inputs/photo.image');
+    await photo.create(recursive: true);
+    final db = MonekoDatabase.inMemory();
+    addTearDown(db.close);
+    db.activeTransactionOwner = _user;
+
+    final kept = <String>{};
+    final cleared = <String>{};
+    Future<void> create(
+      ExpenseEntry entry, {
+      String operation = 'create',
+      Map<String, dynamic> extra = const {},
+    }) => db.writeOptimisticTransaction(
+      entry: entry,
+      clientMutationId: '${entry.id}-create',
+      operation: operation,
+      payload: {
+        'clientMutationId': '${entry.id}-create',
+        'userId': _user,
+        'transaction': entry.toJson(),
+        'functionName': 'save-expense',
+        'requestBody': {
+          'userId': _user,
+          if (entry.householdId != null) 'householdId': entry.householdId,
+        },
+        ...extra,
+      },
+    );
+    Future<ExpenseEntry> edit(
+      ExpenseEntry entry,
+      String name,
+      Map<String, dynamic> updates, {
+      String operation = 'update_transaction',
+    }) async {
+      final updated = updates.containsKey('household_id')
+          ? _entry(entry.id, updates['household_id'] as String?)
+          : entry.copyWith(amountCents: 1500);
+      await db.writeOptimisticTransactionUpdate(
+        originalEntry: entry,
+        updatedEntry: updated,
+        clientMutationId: '${entry.id}-$name',
+        operation: operation,
+        payload: {
+          'clientMutationId': '${entry.id}-$name',
+          'userId': _user,
+          'expenseId': entry.id,
+          'updates': updates,
+        },
+      );
+      return updated;
+    }
+
+    for (final (from, to) in [(null, _shared), (_shared, null)]) {
+      final goesToShared = to != null ? kept : cleared;
+      final wasInShared = from != null ? kept : cleared;
+
+      // Not on the server yet: saved, moved, then changed once more.
+      final unsent = _entry('unsent-$from', from);
+      await create(unsent, extra: {'localReceiptImagePath': photo.path});
+      final moved = await edit(unsent, 'move', {'household_id': to});
+      await edit(moved, 'edit', {'amount_cents': 1500});
+      goesToShared.addAll([
+        for (final change in ['create', 'move', 'edit']) '${unsent.id}-$change',
+      ]);
+
+      // On the server: its move was not sent, so it is still where it was.
+      final stored = _entry('stored-$from', from);
+      await db.upsertTransactions([stored]);
+      final storedMoved = await edit(stored, 'move', {'household_id': to});
+      final storedEdited = await edit(storedMoved, 'edit', {
+        'amount_cents': 1500,
+      });
+      await db.writeOptimisticTransactionDelete(
+        entries: [storedEdited],
+        clientMutationId: '${stored.id}-delete',
+        payload: {
+          'clientMutationId': '${stored.id}-delete',
+          'userId': _user,
+          'expenseId': stored.id,
+        },
+      );
+      await db.enqueueMutation(
+        clientMutationId: '${stored.id}-pocket',
+        entityType: 'pocket_assignment',
+        entityId: stored.id,
+        operation: 'invoke_function',
+        payload: {
+          'userId': _user,
+          'householdId': to,
+          'expenseId': stored.id,
+          'functionName': 'assign-pocket',
+        },
+      );
+      wasInShared.addAll([
+        for (final change in ['move', 'edit', 'delete']) '${stored.id}-$change',
+      ]);
+      // Decided for the Space it moved to, and about an entry that is there.
+      cleared.add('${stored.id}-pocket');
+
+      // A series, unsent or on the server, moved and then paid.
+      for (final isUnsent in [true, false]) {
+        final series = _entry('series-$isUnsent-$from', from);
+        isUnsent ? await create(series) : await db.upsertTransactions([series]);
+        await edit(series, 'move', {
+          'household_id': to,
+        }, operation: 'update_recurring_expense');
+        final payment = _entry('payment-${series.id}', to);
+        await create(
+          payment,
+          operation: 'confirm_recurring_occurrence',
+          extra: {
+            'recurringId': series.id,
+            'requestBody': {'userId': _user, 'recurringId': series.id},
+          },
+        );
+        (isUnsent ? goesToShared : wasInShared).addAll([
+          if (isUnsent) '${series.id}-create',
+          '${series.id}-move',
+          '${payment.id}-create',
+        ]);
+      }
+    }
+
+    // What was read from a photo says where it goes.
+    String key(String? space) => jsonEncode([space, false, null, null]);
+    Future<void> input(
+      String name,
+      String? page,
+      List<String?>? destinations, {
+      List<String?> completed = const [],
+    }) => db.enqueueAiInput(
+      clientMutationId: name,
+      entityId: name,
+      payload: {
+        'userId': _user,
+        'householdId': ?page,
+        'target': {'householdId': page},
+        if (destinations != null) ...{
+          'readyResponse': {'items': <Object>[]},
+          'destinationKeys': destinations.map(key).toList(),
+          'completedDestinations': completed.map(key).toList(),
+        },
+      },
+    );
+    await input('unread-shared', _shared, null);
+    await input('unread-personal', null, null);
+    await input('mixed', null, [null, _shared]);
+    await input('personal-only', _shared, [null]);
+    await input('shared-saved', null, [null, _shared], completed: [_shared]);
+    kept.addAll(['unread-shared', 'mixed']);
+    cleared.addAll(['unread-personal', 'personal-only', 'shared-saved']);
+
+    await db.enqueueMutation(
+      clientMutationId: 'plan-delete',
+      entityType: 'scenario_history',
+      entityId: 'plan',
+      operation: 'delete_scenario_history',
+      payload: {'userId': _user, 'scenarioId': 'plan'},
+    );
+    kept.add('plan-delete');
+
+    final queued = {
+      for (final row in await db.getOutboxMutations()) row.clientMutationId,
+    };
+    expect(queued, {...kept, ...cleared});
+    // Repeated: a cleanup that was interrupted runs again.
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await db.eraseOwnedQueuedReceipts(_user, clearedSpaceIds: {_private});
+      await db.clearAllLocalData(
+        eraseParkedForUser: _user,
+        clearedSpaceIds: {_private},
+      );
+    }
+    db.restorePendingTransactionsAfterLogin(_user);
+    final left = {
+      for (final row in await db.getOutboxMutations())
+        row.clientMutationId: jsonDecode(row.payloadJson) as Map,
+    };
+    expect(left.keys.toSet().difference(kept), isEmpty);
+    expect(kept.difference(left.keys.toSet()), isEmpty);
+    // The Personal part of the photo counts as done, so only the other one
+    // is still saved.
+    expect(left['mixed']!['completedDestinations'], [key(null)]);
+    // The kept entry still has the photo it shares with a cleared one.
+    expect(photo.existsSync(), isTrue);
+
+    Future<Set<String>> shown(String? space) async => {
+      for (final row in await db.getRecentTransactions(
+        userId: _user,
+        householdId: space,
+      ))
+        row.id,
+    };
+    expect(await shown(_shared), contains('unsent-null'));
+    expect(await shown(null), isNot(contains('unsent-$_shared')));
   });
 
   test('a reset whose reply names no Spaces keeps all Space work', () async {

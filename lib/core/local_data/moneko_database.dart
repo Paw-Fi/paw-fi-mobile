@@ -6470,14 +6470,15 @@ class MonekoDatabase {
   /// inputs keep in the `pending_ai_inputs` folders, parked work included.
   Set<String> _ownedAiInputNames(String userId, Set<String> keptMutationIds) {
     _ensureLogoutJournal();
-    final names = <String>{};
+    final erased = <String>{};
+    // The entries of one AI input share its photo.
+    final protected = <String>{};
     void collect(Object? id, Object? type, Object? entityId, Object? raw) {
       final payload = raw is String ? _tryDecodeJsonObject(raw) : null;
-      if (payload == null ||
-          transactionMutationOwner(payload) != userId ||
-          keptMutationIds.contains(id)) {
+      if (payload == null || transactionMutationOwner(payload) != userId) {
         return;
       }
+      final names = keptMutationIds.contains(id) ? protected : erased;
       if (type == 'ai_input' && entityId is String) names.add(entityId);
       final receipt = payload['localReceiptImagePath'];
       if (receipt is String) names.add(p.basename(receipt));
@@ -6512,7 +6513,7 @@ class MonekoDatabase {
         );
       }
     }
-    return names;
+    return erased.difference(protected);
   }
 
   Future<void> _deleteAiInputs(Set<String> names) async {
@@ -6888,7 +6889,11 @@ class MonekoDatabase {
         _parkPendingTransactions(ownerless: target);
       }
       if (eraseParkedForUser != null) {
-        _eraseParked(eraseParkedForUser, except: kept);
+        _eraseParked(
+          eraseParkedForUser,
+          except: kept,
+          clearedSpaceIds: clearedSpaceIds ?? const {},
+        );
         _db.execute('DELETE FROM $_receiptNotices WHERE user_id = ?', [
           eraseParkedForUser,
         ]);
@@ -6899,7 +6904,11 @@ class MonekoDatabase {
     await _deleteAiInputs(aiInputs);
   }
 
-  void _eraseParked(String userId, {required Set<String> except}) {
+  void _eraseParked(
+    String userId, {
+    required Set<String> except,
+    required Set<String> clearedSpaceIds,
+  }) {
     final raw = _db.select(
       'SELECT snapshot FROM $_logoutJournal WHERE user_id = ?',
       [userId],
@@ -6914,6 +6923,7 @@ class MonekoDatabase {
       snapshot[table] = (snapshot[table] as List? ?? const [])
           .whereType<Map>()
           .where((row) => except.contains(row['client_mutation_id']))
+          .map((row) => _withoutClearedAiDestinations(row, clearedSpaceIds))
           .toList();
     }
     _db.execute('UPDATE $_logoutJournal SET snapshot = ? WHERE user_id = ?', [
@@ -6922,78 +6932,41 @@ class MonekoDatabase {
     ]);
   }
 
-  /// The unfinished operations of [userId] in Spaces a financial reset did not
-  /// clear: what is in a shared Space stays, sent or not. A change that does
-  /// not say where it belongs is kept when it only names something the server
-  /// has, which refuses it if the reset removed that.
+  /// The unfinished operations of [userId] that a financial reset leaves. It
+  /// cleared Personal and [clearedSpaceIds]; what is in another Space stays,
+  /// sent or not.
+  /// - An entry or series the server does not have yet belongs where it will
+  ///   be saved, together with every change queued behind it.
+  /// - Any other change belongs where the server has the entry or series,
+  ///   which is where the first queued change of it found it.
+  ///
+  /// A change that does not say where it belongs is kept when it only names
+  /// something the server has, which refuses it if the reset removed that.
   Set<String> _mutationsKeptByReset(
     String userId,
     Set<String>? clearedSpaceIds,
   ) {
-    final kept = <String>{};
-    if (clearedSpaceIds == null) return kept;
-    void judge(Map<String, Object?> mutation, List<Map> parkedRows) {
-      final payload = _tryDecodeJsonObject(mutation['payload_json'] as String);
+    if (clearedSpaceIds == null) return const {};
+    bool isKeptSpace(Object? id) =>
+        id is String &&
+        id.trim().isNotEmpty &&
+        !clearedSpaceIds.contains(id.trim());
+
+    // Oldest first: what was parked waits longer than what is queued now.
+    final changes = <_QueuedChange>[];
+    void add(Map<String, Object?> row, List<Map> parkedRows) {
+      final payload = _tryDecodeJsonObject(row['payload_json'] as String);
       if (payload == null ||
+          const {
+            localMutationStatusSynced,
+            localMutationStatusCancelled,
+          }.contains(row['status']) ||
           (transactionMutationOwner(payload) ?? userId) != userId) {
         return;
       }
-      final id = mutation['client_mutation_id'] as String;
-      final spaces = <String>{};
-      // An edit belongs where the entry was: moving a Personal one into a
-      // Space has nothing left to move.
-      final originals = [
-        payload['originalEntry'],
-        if (payload['originalEntries'] case final List entries) ...entries,
-      ].whereType<Map>().toList();
-      _collectHouseholdIds(originals.isEmpty ? payload : originals, spaces);
-      var isPlaced = originals.isNotEmpty || payload.containsKey('householdId');
-      if (originals.isEmpty) {
-        final entityId = '${mutation['entity_id']}'.split(':').first;
-        final entryId = payload['expenseId']?.toString() ?? entityId;
-        for (final row in [
-          ...parkedRows.where(
-            (row) =>
-                row['client_mutation_id'] == id ||
-                row['id'] == entityId ||
-                row['id'] == entryId,
-          ),
-          ..._db.select(
-            '''
-            SELECT household_id FROM local_transactions
-            WHERE client_mutation_id = ?1 OR id IN (?2, ?3)
-            UNION ALL
-            SELECT household_id FROM local_transaction_tombstones
-            WHERE client_mutation_id = ?1
-            ''',
-            [id, entityId, entryId],
-          ),
-        ]) {
-          isPlaced = true;
-          if (row['household_id'] case final String space
-              when space.isNotEmpty) {
-            spaces.add(space);
-          }
-        }
-      }
-      final namesOnlyItsTarget =
-          const {
-            'wallet',
-            'recurring_occurrence',
-            'pocket_assignment',
-            'pocket_category',
-          }.contains(mutation['entity_type']) &&
-          payload['functionName'] != 'save-wallet';
-      if (spaces.isEmpty
-          ? !isPlaced && namesOnlyItsTarget
-          : !clearedSpaceIds.containsAll(spaces)) {
-        kept.add(id);
-      }
+      changes.add(_QueuedChange(row, payload, parkedRows));
     }
 
-    for (final row in _db.select('SELECT * FROM local_mutation_outbox')) {
-      judge(row, const []);
-    }
     for (final row in _db.select(
       'SELECT snapshot FROM $_logoutJournal WHERE user_id = ?',
       [userId],
@@ -7006,10 +6979,171 @@ class MonekoDatabase {
         ...parked('local_transaction_tombstones'),
       ];
       for (final mutation in parked('local_mutation_outbox')) {
-        judge(mutation.cast<String, Object?>(), rows);
+        add(mutation.cast<String, Object?>(), rows);
       }
     }
+    for (final row in _db.select(
+      'SELECT * FROM local_mutation_outbox ORDER BY id',
+    )) {
+      add(row, const []);
+    }
+
+    /// Null when nothing says where the change belongs.
+    bool? isPlacedInKeptSpace(_QueuedChange change) {
+      final payload = change.payload;
+      if (change.entityType == 'ai_input') {
+        final open = _openAiDestinations(payload);
+        if (open.isNotEmpty) return open.values.any(isKeptSpace);
+        if (payload['target'] case final Map target) {
+          return isKeptSpace(target['householdId']);
+        }
+      }
+      final spaces = <String>{};
+      _collectHouseholdIds(
+        change.originals.isEmpty ? payload : change.originals,
+        spaces,
+      );
+      var isPlaced =
+          change.originals.isNotEmpty || payload.containsKey('householdId');
+      if (change.originals.isEmpty) {
+        final entityId = change.entityId.split(':').first;
+        final entryId = payload['expenseId']?.toString() ?? entityId;
+        for (final row in [
+          ...change.parkedRows.where(
+            (row) =>
+                row['client_mutation_id'] == change.id ||
+                row['id'] == entityId ||
+                row['id'] == entryId,
+          ),
+          ..._db.select(
+            '''
+            SELECT household_id FROM local_transactions
+            WHERE client_mutation_id = ?1 OR id IN (?2, ?3)
+            UNION ALL
+            SELECT household_id FROM local_transaction_tombstones
+            WHERE client_mutation_id = ?1
+            ''',
+            [change.id, entityId, entryId],
+          ),
+        ]) {
+          isPlaced = true;
+          if (row['household_id'] case final String space
+              when space.isNotEmpty) {
+            spaces.add(space);
+          }
+        }
+      }
+      if (spaces.isEmpty) return isPlaced ? false : null;
+      return !clearedSpaceIds.containsAll(spaces);
+    }
+
+    // By entry, series, wallet or transfer.
+    final keptEntries = <String, bool>{};
+    for (final create in changes) {
+      final request = create.payload['requestBody'];
+      if (create.entityType != 'transaction' ||
+          create.operation != 'create' ||
+          request is! Map) {
+        continue;
+      }
+      Object? destination = request['householdId'];
+      // It is moved right after it is saved.
+      for (final edit in changes) {
+        final updates = edit.payload['updates'];
+        if (edit.entityType == 'transaction' &&
+            edit.entityId == create.entityId &&
+            updates is Map &&
+            updates.containsKey('household_id')) {
+          destination = updates['household_id'];
+        }
+      }
+      keptEntries[create.entityId] = isKeptSpace(destination);
+    }
+    for (final change in changes) {
+      // A payment goes with its series.
+      final series =
+          change.operation ==
+              localRecurringOccurrenceConfirmationMutationOperation
+          ? keptEntries[change.entries.first]
+          : null;
+      for (final id in change.entries) {
+        final original = change.originals
+            .where((entry) => entry['id'] == id)
+            .firstOrNull;
+        final isKept =
+            series ??
+            (original == null
+                ? isPlacedInKeptSpace(change)
+                : isKeptSpace(original['household_id']));
+        if (isKept != null) keptEntries.putIfAbsent(id, () => isKept);
+      }
+    }
+
+    final kept = <String>{};
+    for (final change in changes) {
+      final entries = [for (final id in change.entries) ?keptEntries[id]];
+      final namesOnlyItsTarget =
+          const {
+                'wallet',
+                'recurring_occurrence',
+                'pocket_assignment',
+                'pocket_category',
+              }.contains(change.entityType) &&
+              change.payload['functionName'] != 'save-wallet' ||
+          change.operation == 'delete_scenario_history';
+      final isKept = change.entityType == 'pocket_assignment'
+          // The entry may be gone although it was just moved here.
+          ? keptEntries[change.payload['expenseId']] != false &&
+                (isPlacedInKeptSpace(change) ?? true)
+          : entries.isEmpty
+          ? isPlacedInKeptSpace(change) ?? namesOnlyItsTarget
+          : entries.contains(true);
+      if (isKept) kept.add(change.id);
+    }
     return kept;
+  }
+
+  /// The destinations an AI input still has to save to, by key, with their
+  /// Space (null is Personal). Empty before it was read, and when everything
+  /// goes to the Space it was made for.
+  static Map<String, String?> _openAiDestinations(
+    Map<String, dynamic> payload,
+  ) {
+    final completed = payload['completedDestinations'] as List? ?? const [];
+    return {
+      for (final key
+          in (payload['destinationKeys'] as List? ?? const [])
+              .whereType<String>())
+        if (key != 'default' && !completed.contains(key))
+          key: (jsonDecode(key) as List).first as String?,
+    };
+  }
+
+  /// A kept AI input without its entries for what the reset cleared: they
+  /// count as saved, so only the others are.
+  static Map _withoutClearedAiDestinations(
+    Map row,
+    Set<String> clearedSpaceIds,
+  ) {
+    if (row['entity_type'] != 'ai_input') return row;
+    final payload = _tryDecodeJsonObject(row['payload_json'] as String)!;
+    final cleared = [
+      for (final MapEntry(:key, value: space) in _openAiDestinations(
+        payload,
+      ).entries)
+        if (space == null || clearedSpaceIds.contains(space)) key,
+    ];
+    if (cleared.isEmpty) return row;
+    return {
+      ...row,
+      'payload_json': jsonEncode({
+        ...payload,
+        'completedDestinations': [
+          ...payload['completedDestinations'] as List? ?? const [],
+          ...cleared,
+        ],
+      }),
+    };
   }
 
   /// Parks every unfinished operation, from any feature, so an account change
@@ -10152,6 +10286,51 @@ class _SummaryRollup {
   int amountCents = 0;
   int incomeCents = 0;
   int count = 0;
+}
+
+/// An unfinished operation, as a financial reset looks at it.
+class _QueuedChange {
+  _QueuedChange(Map<String, Object?> row, this.payload, this.parkedRows)
+    : id = row['client_mutation_id'] as String,
+      entityType = row['entity_type'] as String,
+      entityId = '${row['entity_id']}',
+      operation = row['operation'] as String;
+
+  final String id;
+  final String entityType;
+  final String entityId;
+  final String operation;
+  final Map<String, dynamic> payload;
+
+  /// The local rows parked with it by a sign-out.
+  final List<Map> parkedRows;
+
+  /// The entries as they were before it.
+  late final List<Map> originals = [
+    payload['originalEntry'],
+    if (payload['originalEntries'] case final List entries) ...entries,
+  ].whereType<Map>().toList();
+
+  /// The entries, the series, the wallet or the transfer it changes. A
+  /// recurring payment comes after its series.
+  late final List<String> entries = () {
+    final request = payload['requestBody'];
+    final series =
+        payload['recurringId'] ??
+        (request is Map ? request['recurringId'] : null);
+    return switch ((entityType, operation)) {
+      ('transaction', 'create') || ('wallet', _) => [entityId],
+      ('transaction', localRecurringOccurrenceConfirmationMutationOperation) =>
+        [if (series is String) series, entityId],
+      ('transaction', 'delete_recurring_template') ||
+      ('recurring_occurrence', _) => [series is String ? series : entityId],
+      ('transaction', _) => [
+        for (final entry in originals)
+          if (entry['id'] case final String id) id,
+      ],
+      _ => const <String>[],
+    };
+  }();
 }
 
 class _SummaryKey {
