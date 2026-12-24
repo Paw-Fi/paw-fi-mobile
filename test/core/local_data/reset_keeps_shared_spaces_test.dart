@@ -413,6 +413,19 @@ void main() {
       payload: {'userId': _user, 'scenarioId': 'plan'},
     );
     kept.add('plan-delete');
+    // Everyone else left the private Space; the debt this pays stays.
+    await db.enqueueHouseholdSettlementMutation(
+      userId: _user,
+      householdId: _private,
+      memberUserId: 'user-b',
+      mode: 'to_member',
+      amountCents: 500,
+      currency: 'EUR',
+      note: null,
+      expectedSnapshotToken: 'v1:${'a' * 64}',
+      clientMutationId: 'settle-former',
+    );
+    kept.add('settle-former');
 
     final queued = {
       for (final row in await db.getOutboxMutations()) row.clientMutationId,

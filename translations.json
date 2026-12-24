@@ -952,7 +952,7 @@
     "vi": ""
   },
   "resetDataWarning": {
-    "en": "This permanently removes your Personal transactions, budgets, wallets and insights history, and your transactions and Pocket plans in Spaces nobody else is in. Spaces you share with others stay as they are. Type RESET to continue.",
+    "en": "This permanently removes your Personal transactions, budgets, wallets and insights history, and your transactions and Pocket plans in Spaces nobody else is in. Transactions you split with someone who left stay, so what you owe each other doesn't change. Spaces you share with others stay as they are. Type RESET to continue.",
     "de": "",
     "es": "",
     "fr": "",

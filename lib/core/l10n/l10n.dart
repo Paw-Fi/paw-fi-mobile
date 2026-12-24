@@ -68,8 +68,9 @@ extension DestructiveWarningL10n on AppLocalizations {
   String get resetDataWarning =>
       "This permanently removes your Personal transactions, budgets, "
       "wallets and insights history, and your transactions and Pocket plans "
-      "in Spaces nobody else is in. Spaces you share with others stay as they "
-      "are. Type RESET to continue.";
+      "in Spaces nobody else is in. Transactions you split with someone who "
+      "left stay, so what you owe each other doesn't change. Spaces you share "
+      "with others stay as they are. Type RESET to continue.";
   String get deleteAccountWarning =>
       "This will permanently delete your account and all your data, "
       "including the entries you recorded in Spaces. If you own a shared "

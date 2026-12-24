@@ -6939,6 +6939,8 @@ class MonekoDatabase {
   ///   be saved, together with every change queued behind it.
   /// - Any other change belongs where the server has the entry or series,
   ///   which is where the first queued change of it found it.
+  /// - A settlement stays, also in a cleared Space that others have left: so
+  ///   does the debt it pays.
   ///
   /// A change that does not say where it belongs is kept when it only names
   /// something the server has, which refuses it if the reset removed that.
@@ -7081,6 +7083,10 @@ class MonekoDatabase {
 
     final kept = <String>{};
     for (final change in changes) {
+      if (change.entityType == localHouseholdSettlementMutationEntityType) {
+        kept.add(change.id);
+        continue;
+      }
       final entries = [for (final id in change.entries) ?keptEntries[id]];
       final namesOnlyItsTarget =
           const {
