@@ -12,6 +12,7 @@ import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
+import 'package:moneko/features/import/presentation/widgets/persisted_transaction_editing_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -69,7 +70,9 @@ void main() {
         if (path.endsWith('/update-expense')) {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           final updates = Map<String, dynamic>.from(body['updates'] as Map);
-          final tag = 'update:${body['expenseId']}:${updates.values.single}';
+          final tag =
+              'update:${body['expenseId']}:'
+              '${updates['category'] ?? updates.values.single}';
           requests.add(tag);
           if (failOnce.remove(tag)) {
             return json(request, {'message': 'unavailable'}, 503);
@@ -580,6 +583,59 @@ void main() {
       expect(await db.getActiveTransactionTombstoneIds(userId: 'owner'), {
         storedSeries,
       });
+    });
+  });
+
+  // The bank review saves an edit of a stored entry straight to the server.
+  group('a bank review edit', () {
+    Future<ExpenseEntry> save(ExpenseEntry entry, String category) async =>
+        savePersistedExpenseFromImportRow(
+          expense: entry,
+          row: buildImportParsedRowFromExpense(
+            expense: entry,
+            index: 0,
+          ).copyWith(category: category),
+          database: db,
+          queue: container.read(transactionEditProvider.notifier),
+        );
+
+    test('of an entry whose earlier change still waits is sent after it, '
+        'not ahead of it', () async {
+      await start();
+      final entry = await confirmed('expense-1');
+      // A change made elsewhere in the app that the server could not take.
+      await edit('expense-1', 'edit-1', 'transport');
+      failOnce.add('update:expense-1:transport');
+      await coordinator.drainOutbox();
+
+      final saved = await save(entry, 'groceries');
+      expect(saved.category, 'groceries');
+      await afterBackoff();
+
+      expect(requests, [
+        'update:expense-1:transport',
+        'update:expense-1:transport',
+        'update:expense-1:groceries',
+      ]);
+      expect(server['expense-1']!['category'], 'groceries');
+      expect((await local('expense-1')).category, 'groceries');
+      expect(
+        (await db.getOutboxMutations()).map((mutation) => mutation.status),
+        everyElement(localMutationStatusSynced),
+      );
+    });
+
+    test('of an entry with nothing waiting is sent at once and answered by '
+        'the server', () async {
+      await start();
+      final entry = await confirmed('expense-1');
+
+      final saved = await save(entry, 'groceries');
+
+      expect(requests, ['update:expense-1:groceries']);
+      expect(saved.category, 'groceries');
+      expect(server['expense-1']!['category'], 'groceries');
+      expect(await db.getOutboxMutations(), isEmpty);
     });
   });
 }

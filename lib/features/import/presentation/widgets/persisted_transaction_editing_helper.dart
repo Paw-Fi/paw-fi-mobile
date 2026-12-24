@@ -1,5 +1,8 @@
 import 'package:intl/intl.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
+import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -40,6 +43,41 @@ ImportParsedRow buildImportParsedRowFromExpense({
   );
 }
 
+Map<String, dynamic> _updatesFromImportRow(
+  ExpenseEntry expense,
+  ImportParsedRow row,
+) => {
+  'amount_cents': row.amountCents,
+  'category': normalizeEditableCategory(row.category),
+  'raw_text': row.description,
+  'merchant': row.merchant,
+  'currency': row.currency ?? expense.currency,
+  if (row.date != null) 'date': DateFormat('yyyy-MM-dd').format(row.date!),
+};
+
+/// Saves an edit of a stored entry and returns the entry as edited. It is
+/// sent at once and answered by the server, unless an earlier change of the
+/// entry still waits in the outbox of [database]: sent now, this edit would
+/// arrive first and be overwritten by that one, so it joins the [queue]
+/// behind it.
+Future<ExpenseEntry> savePersistedExpenseFromImportRow({
+  required ExpenseEntry expense,
+  required ImportParsedRow row,
+  required MonekoDatabase? database,
+  required TransactionEditNotifier queue,
+}) async {
+  if (database == null ||
+      !await database.hasUnsentTransactionWrite(expense.id)) {
+    return updatePersistedExpenseFromImportRow(expense: expense, row: row);
+  }
+  final updates = _updatesFromImportRow(expense, row);
+  final result = await queue.updateExpense(expense.id, updates);
+  if (result == TransactionEditResult.failed) {
+    throw Exception('Failed to update transaction');
+  }
+  return applyTransactionUpdate(expense, updates);
+}
+
 Future<ExpenseEntry> updatePersistedExpenseFromImportRow({
   required ExpenseEntry expense,
   required ImportParsedRow row,
@@ -48,15 +86,7 @@ Future<ExpenseEntry> updatePersistedExpenseFromImportRow({
     'update-expense',
     body: {
       'expenseId': expense.id,
-      'updates': {
-        'amount_cents': row.amountCents,
-        'category': normalizeEditableCategory(row.category),
-        'raw_text': row.description,
-        'merchant': row.merchant,
-        'currency': row.currency ?? expense.currency,
-        if (row.date != null)
-          'date': DateFormat('yyyy-MM-dd').format(row.date!),
-      },
+      'updates': _updatesFromImportRow(expense, row),
     },
   );
 

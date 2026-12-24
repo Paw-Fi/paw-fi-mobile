@@ -7,6 +7,8 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/plaid/models/bank_sync_review_session.dart';
 import 'package:moneko/core/plaid/models/synced_transaction.dart';
 import 'package:moneko/core/plaid/plaid_sync_review_state.dart';
@@ -18,7 +20,9 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_sync_result_provider.dart';
+import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/presentation/widgets/import_category_apply_helper.dart';
 import 'package:moneko/features/import/presentation/widgets/import_edit_row_sheet.dart';
 import 'package:moneko/features/import/presentation/widgets/persisted_transaction_editing_helper.dart';
@@ -626,9 +630,9 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
           showTypeToggle: false,
           onSave: (updatedRow) async {
             isSaving = true;
-            final updatedExpense = await updatePersistedExpenseFromImportRow(
-              expense: transaction.expense,
-              row: updatedRow,
+            final updatedExpense = await _saveReviewEdit(
+              transaction.expense,
+              updatedRow,
             );
             if (sheetContext.mounted) {
               Navigator.of(sheetContext).pop(updatedExpense);
@@ -782,10 +786,7 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
           index: index,
         ),
         transformRow: (row) => row.copyWith(category: newCategory),
-        updateExpense: (expense, row) => updatePersistedExpenseFromImportRow(
-          expense: expense,
-          row: row,
-        ),
+        updateExpense: _saveReviewEdit,
       );
 
       await _refreshTransactionsAfterBatchUpdate(batchResult.updatedExpenses);
@@ -833,6 +834,26 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
             context.l10n.failedToUpdateSomeTransactions(error.toString()));
       }
     }
+  }
+
+  /// Sent at once, or behind an earlier change of the entry that still waits
+  /// to be sent (see [savePersistedExpenseFromImportRow]).
+  Future<ExpenseEntry> _saveReviewEdit(
+    ExpenseEntry expense,
+    ImportParsedRow row,
+  ) async {
+    MonekoDatabase? database;
+    try {
+      database = await ref.read(localDatabaseProvider.future);
+    } catch (_) {
+      // Without local storage nothing can be waiting.
+    }
+    return savePersistedExpenseFromImportRow(
+      expense: expense,
+      row: row,
+      database: database,
+      queue: ref.read(transactionEditProvider.notifier),
+    );
   }
 
   Future<void> _refreshTransactionsAfterBatchUpdate(

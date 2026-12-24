@@ -8316,6 +8316,16 @@ class MonekoDatabase {
     return false;
   }
 
+  /// True while a queued write of the stored entry [transactionId] has not
+  /// reached the server (see [_serverOrderKeys]). A change of that entry sent
+  /// past the outbox would arrive before it and be overwritten by it.
+  Future<bool> hasUnsentTransactionWrite(String transactionId) async {
+    final key = 'transaction:${transactionId.trim()}';
+    return _activeMutationsInServerOrder().any(
+      (item) => _serverOrderKeys(item.$1).contains(key),
+    );
+  }
+
   /// Active work in local order, flagged ready when the work it depends on has
   /// settled and no older pending write targets the same item. A retried older
   /// edit or category choice must never reach the server after a newer one.
