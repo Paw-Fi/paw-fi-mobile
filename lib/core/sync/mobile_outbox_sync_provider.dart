@@ -1449,6 +1449,9 @@ Future<void> _dispatchMobileMutation(
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
       return;
     case 'delete_transaction':
+      // Queued under an entry's local ID after the entry was stored: put
+      // back in line under the stored ID, and sent from there.
+      if (await database.retargetStoredTransactionDelete(mutation)) return;
       await invokeManualFunction('delete-expense', {
         ..._metadataFromPayload(payload),
         'userId': payload['userId'],

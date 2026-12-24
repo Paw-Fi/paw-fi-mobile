@@ -477,14 +477,19 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
   }
 
   Future<bool> deleteExpensesOptimistically(List<ExpenseEntry> expenses) async {
-    final targets = expenses
+    final shown = expenses
         .where((entry) => entry.id.trim().isNotEmpty)
         .toList(growable: false);
+    final targets = await _underStoredIds(shown);
     if (targets.isEmpty) return false;
     if (_refusesSpaceManagement(targets)) {
       state = state.copyWith(error: _spaceRoleRequiredMessage);
       return false;
     }
+    // What was shown under a local ID that is now stored leaves with it.
+    _removeLocalOptimisticTransactionsFromProviders(
+      shown.where((entry) => !targets.contains(entry)).toList(growable: false),
+    );
 
     final user = ref.read(authProvider);
     final serverTargets = targets
@@ -718,6 +723,31 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
 
   bool _isServerBackedExpenseId(String id) {
     return _serverExpenseIdPattern.hasMatch(id.trim());
+  }
+
+  /// A screen opened before an entry's save was stored still names it by the
+  /// ID this device gave it. Once the save is stored, the stored entry is the
+  /// one to delete, like any stored entry.
+  Future<List<ExpenseEntry>> _underStoredIds(List<ExpenseEntry> entries) async {
+    if (entries.every((entry) => _isServerBackedExpenseId(entry.id))) {
+      return entries;
+    }
+    final byId = <String, ExpenseEntry>{};
+    try {
+      final database = await ref.read(localDatabaseProvider.future);
+      for (final entry in entries) {
+        final stored = _isServerBackedExpenseId(entry.id)
+            ? null
+            : await database.getTransactionByIdOrClientRecordId(entry.id);
+        final target = stored != null && _isServerBackedExpenseId(stored.id)
+            ? stored
+            : entry;
+        byId[target.id] = target;
+      }
+    } catch (error) {
+      return entries;
+    }
+    return byId.values.toList(growable: false);
   }
 
   Future<bool> _cancelQueuedLocalCreateTransactions(

@@ -4350,6 +4350,86 @@ class MonekoDatabase {
     }
   }
 
+  /// A delete queued under the ID this device gave an entry, after the entry
+  /// was stored (one queued before that is moved with the create, see
+  /// [replaceOptimisticTransaction]). The server refuses a local ID. In one
+  /// transaction: moves the delete, and every other waiting change of the
+  /// entry, to the stored entry, which leaves this device as the delete
+  /// intended, and puts [sending] back in line to be sent under the stored
+  /// ID. False when it names no entry stored from this device.
+  Future<bool> retargetStoredTransactionDelete(
+    LocalMutationOutboxData sending,
+  ) async {
+    final payload = _tryDecodeJsonObject(sending.payloadJson);
+    if (payload == null || sending.entityType != 'transaction') return false;
+    // Only IDs the payload itself names: moving them rewrites it, and a
+    // rewritten change is sent again instead of being taken as sent.
+    final localIds = '${payload['expenseIds'] ?? sending.entityId}'
+        .split(',')
+        .map((id) => id.trim())
+        .where(
+          (id) =>
+              id.isNotEmpty &&
+              syncRecordIdChecksum(id) == null &&
+              _transactionPayloadReferencesId(payload, id),
+        )
+        .toSet();
+    if (localIds.isEmpty) return false;
+    var moved = false;
+    _runInTransaction(() {
+      final touched = <_SummaryKey>{};
+      for (final localId in localIds) {
+        final rows = _db.select(
+          'SELECT * FROM local_transactions '
+          'WHERE client_record_id = ? AND id != ? LIMIT 2',
+          [localId, localId],
+        );
+        if (rows.length != 1) continue;
+        final stored = _entryFromTransactionRow(rows.single);
+        if (syncRecordIdChecksum(stored.id) == null) continue;
+        final tombstones = _db.select(
+          'SELECT client_mutation_id, status FROM local_transaction_tombstones '
+          'WHERE transaction_id = ?',
+          [localId],
+        );
+        _retargetPendingTransactionDependencies(
+          optimisticId: localId,
+          canonicalId: stored.id,
+        );
+        _deleteTransactionTombstone(localId);
+        _upsertTransactionTombstone(
+          entry: stored,
+          clientMutationId: tombstones.isEmpty
+              ? sending.clientMutationId
+              : tombstones.first['client_mutation_id'] as String,
+          status: tombstones.isEmpty
+              ? localMutationStatusQueued
+              : tombstones.first['status'] as String,
+        );
+        touched.add(_SummaryKey.fromEntry(stored));
+        _db.execute('DELETE FROM local_transactions WHERE id = ?', [stored.id]);
+        moved = true;
+      }
+      if (!moved) return;
+      _db.execute(
+        'UPDATE local_mutation_outbox SET status = ?, retry_after = NULL '
+        'WHERE client_mutation_id = ? AND status IN (?, ?, ?)',
+        [
+          localMutationStatusQueued,
+          sending.clientMutationId,
+          localMutationStatusQueued,
+          localMutationStatusFailed,
+          localMutationStatusSyncing,
+        ],
+      );
+      for (final key in touched) {
+        _rebuildSummary(key);
+      }
+    });
+    if (moved) _notifyChanged();
+    return moved;
+  }
+
   bool _transactionPayloadReferencesId(
     Map<String, dynamic> payload,
     String id,

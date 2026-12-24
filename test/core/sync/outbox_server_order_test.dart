@@ -11,6 +11,7 @@ import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -94,7 +95,11 @@ void main() {
         }
         if (path.endsWith('/delete-expense')) {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
-          requests.add('delete:${body['expenseIds']}');
+          final tag = 'delete:${body['expenseIds']}';
+          requests.add(tag);
+          if (failOnce.remove(tag)) {
+            return json(request, {'message': 'unavailable'}, 503);
+          }
           server.remove(body['expenseIds']);
           return json(request, {'success': true});
         }
@@ -117,6 +122,7 @@ void main() {
 
   late MonekoDatabase db;
   late SyncCoordinator coordinator;
+  late ProviderContainer container;
   late DateTime now;
 
   Future<void> start({Duration? editTimeout}) async {
@@ -126,7 +132,7 @@ void main() {
     requests.clear();
     holdUpdate = null;
     db = MonekoDatabase.inMemory();
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
         localDatabaseProvider.overrideWith((_) async => db),
         authProvider.overrideWith(_Auth.new),
@@ -408,5 +414,123 @@ void main() {
       localMutationStatusSynced,
     });
     expect((await local('canon-1')).category, 'groceries');
+  });
+
+  // An entry keeps its local ID on a screen opened before its save was
+  // stored. A delete from that screen afterwards names the local ID.
+  group('a delete of an entry under its local ID, after it was stored', () {
+    const localId = 'optimistic_1';
+    const storedId = '00000000-0000-4000-8000-0000000000c1';
+    final shown = ExpenseEntry(
+      id: localId,
+      userId: 'owner',
+      amountCents: 900,
+      currency: 'INR',
+      category: 'food',
+      date: DateTime(2026, 11, 22),
+      createdAt: DateTime.utc(2026, 11, 22, 8),
+      type: 'expense',
+    );
+
+    /// Saved on this device and stored as [storedId].
+    Future<void> saveAndStore() async {
+      await db.writeOptimisticTransaction(
+        entry: shown,
+        clientMutationId: 'create-1',
+        operation: 'create',
+        payload: const {
+          'requestBody': {'userId': 'owner', 'idempotencyKey': 'create-1'},
+        },
+      );
+      final stored = shown.copyWith(id: storedId);
+      server[storedId] = {...stored.toJson(), 'id': storedId};
+      await db.replaceOptimisticTransaction(
+        optimisticId: localId,
+        savedEntry: stored,
+        clientMutationId: 'create-1',
+      );
+    }
+
+    Future<List<String>> shownIds() async => [
+      for (final row in await db.getRecentTransactions(
+        userId: 'owner',
+        householdId: null,
+      ))
+        row.id,
+    ];
+
+    Future<Map<String, String>> statuses() async => {
+      for (final row in await db.getOutboxMutations())
+        row.operation: row.status,
+    };
+
+    test('from the screen: the stored entry is deleted', () async {
+      await start();
+      await saveAndStore();
+
+      final deleted = await container
+          .read(transactionEditProvider.notifier)
+          .deleteExpensesOptimistically([shown]);
+
+      expect(deleted, isTrue);
+      expect(requests, ['delete:$storedId']);
+      expect(server, isEmpty);
+      expect(await shownIds(), isEmpty);
+      expect(await statuses(), {
+        'create': localMutationStatusSynced,
+        'delete_transaction': localMutationStatusSynced,
+      });
+    });
+
+    test('from the screen, offline: the entry leaves at once and the stored '
+        'entry is deleted when the delete is sent', () async {
+      await start();
+      await saveAndStore();
+      failOnce.add('delete:$storedId');
+
+      final deleted = await container
+          .read(transactionEditProvider.notifier)
+          .deleteExpensesOptimistically([shown]);
+
+      expect(deleted, isTrue);
+      expect(await shownIds(), isEmpty);
+      expect(server.keys, [storedId]);
+
+      await afterBackoff();
+
+      expect(requests, ['delete:$storedId', 'delete:$storedId']);
+      expect(server, isEmpty);
+      expect(await shownIds(), isEmpty);
+      expect(
+        (await statuses())['delete_transaction'],
+        localMutationStatusSynced,
+      );
+    });
+
+    test('already waiting under the local ID: it is sent under the stored ID '
+        'and the stored entry leaves this device', () async {
+      await start();
+      await saveAndStore();
+      // As an older version queued it.
+      await db.writeOptimisticTransactionDelete(
+        entries: [shown],
+        actingUserId: 'owner',
+        clientMutationId: 'delete-1',
+        payload: {'userId': 'owner', 'expenseIds': localId},
+      );
+
+      await coordinator.drainOutbox();
+
+      expect(requests, ['delete:$storedId']);
+      expect(server, isEmpty);
+      expect(await shownIds(), isEmpty);
+      expect(await statuses(), {
+        'create': localMutationStatusSynced,
+        'delete_transaction': localMutationStatusSynced,
+      });
+      expect(await db.getActiveTransactionTombstoneIds(userId: 'owner'), {
+        storedId,
+      });
+    });
   });
 }
