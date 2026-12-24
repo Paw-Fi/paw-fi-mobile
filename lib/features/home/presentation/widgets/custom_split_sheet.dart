@@ -270,6 +270,9 @@ class GroupSplitEditorSection extends StatelessWidget {
   final VoidCallback? onCreateSplit;
   final bool isIncome;
 
+  /// Shows that nobody is known to have paid, instead of the first member.
+  final bool isPayerUnknown;
+
   const GroupSplitEditorSection({
     super.key,
     required this.members,
@@ -288,6 +291,7 @@ class GroupSplitEditorSection extends StatelessWidget {
     this.showSplitEditor = true,
     this.onCreateSplit,
     this.isIncome = false,
+    this.isPayerUnknown = false,
   });
 
   @override
@@ -299,7 +303,7 @@ class GroupSplitEditorSection extends StatelessWidget {
         selectedPayerUserId != null && !selectedPayerIsCurrent;
     final effectivePayerId = selectedPayerIsCurrent || hasHistoricalPayer
         ? selectedPayerUserId
-        : (members.isNotEmpty ? members.first.userId : null);
+        : (members.isNotEmpty && !isPayerUnknown ? members.first.userId : null);
 
     return MonekoInput(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -374,6 +378,9 @@ class GroupSplitEditorSection extends StatelessWidget {
                                 child: DropdownButtonHideUnderline(
                                   child: DropdownButton<String>(
                                     value: effectivePayerId,
+                                    hint: isPayerUnknown
+                                        ? Text(context.l10n.unknownMember)
+                                        : null,
                                     isDense: true,
                                     isExpanded: true,
                                     icon: Icon(

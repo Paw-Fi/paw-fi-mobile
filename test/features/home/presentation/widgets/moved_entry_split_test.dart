@@ -126,7 +126,15 @@ class _Form {
   }
 
   /// What the form says each member gets, by name.
-  Map<String, String> get shown {
+  Map<String, String> get shown => _shown('${l10n.owes} ');
+
+  /// The same for an income, of which nobody owes a part.
+  Map<String, String> get shownIncome {
+    expect(find.textContaining(l10n.owes), findsNothing);
+    return _shown('');
+  }
+
+  Map<String, String> _shown(String label) {
     final editor = find.byType(CustomSplitEditor);
     final texts = tester
         .widgetList<Text>(
@@ -136,8 +144,8 @@ class _Form {
         .toList();
     return {
       for (final (index, text) in texts.indexed)
-        if (text.startsWith('${l10n.owes} '))
-          texts[index - 1]: text.substring(l10n.owes.length + 1),
+        if (text.startsWith('$label\$'))
+          texts[index - 1]: text.substring(label.length),
     };
   }
 
@@ -254,6 +262,8 @@ void main() {
     String type = 'expense',
     Future<Household?>? settings,
     Future<void>? storedSplit,
+    bool isStoredSplitRefused = false,
+    bool isStoredSplitMissing = false,
     bool isOffline = false,
     bool hasCachedMembers = false,
   }) async {
@@ -312,9 +322,12 @@ void main() {
           ),
       ],
     );
-    when(
-      () => repository.getHouseholdSplits(householdId: _home),
-    ).thenAnswer((_) async => [split]);
+    when(() => repository.getHouseholdSplits(householdId: _home)).thenAnswer((
+      _,
+    ) async {
+      if (isStoredSplitRefused) throw http.ClientException('offline');
+      return [if (!isStoredSplitMissing) split];
+    });
     late _Edit edit;
     final container = ProviderContainer(
       overrides: [
@@ -332,7 +345,11 @@ void main() {
         walletsByCurrencyProvider.overrideWith((ref, query) async => []),
         householdSplitsProvider.overrideWith((ref, params) async* {
           await storedSplit;
-          yield params.householdId == _home ? [split] : [];
+          yield params.householdId == _home &&
+                  !isStoredSplitRefused &&
+                  !isStoredSplitMissing
+              ? [split]
+              : [];
         }),
         transactionEditProvider.overrideWith((ref) => edit = _Edit(ref)),
       ],
@@ -343,7 +360,9 @@ void main() {
       id: _entry,
       userId: creator,
       householdId: previousPayer == null ? null : _home,
-      splitGroupId: previousPayer == null ? null : _group,
+      splitGroupId: previousPayer == null || isStoredSplitMissing
+          ? null
+          : _group,
       amountCents: 10001,
       currency: 'USD',
       category: 'coffee',
@@ -390,7 +409,10 @@ void main() {
       final form = await open(tester, trip: uneven, type: type);
       await form.chooseSpace(trip);
       expect(form.values, ['33.33', '66.67']);
-      expect(form.shown, {'partner': r'$33.33', 'editor': r'$66.68'});
+      expect(type == 'income' ? form.shownIncome : form.shown, {
+        'partner': r'$33.33',
+        'editor': r'$66.68',
+      });
       expect(form.payer, 'editor');
 
       final optimistic = await form.save();
@@ -571,6 +593,79 @@ void main() {
       );
     });
   }
+
+  testWidgets('saved while the stored split loads, the server says who paid', (
+    tester,
+  ) async {
+    final storedSplit = Completer<void>();
+    final form = await open(
+      tester,
+      trip: uneven,
+      tripMembers: ['editor', 'creator', 'partner'],
+      creator: 'creator',
+      previousPayer: 'partner',
+      storedSplit: storedSplit.future,
+    );
+    await form.chooseSpace(trip, settle: false);
+    expect(await form.save(), isNull, reason: 'no debt is made up');
+    expect(form.edit.updates?['household_id'], _trip);
+    expect(form.edit.updates?.containsKey('payer_user_id'), isFalse);
+    expect(form.edit.updates?.containsKey('payerUserId'), isFalse);
+    storedSplit.complete();
+  });
+
+  for (final change in ['nothing', 'the split', 'the payer']) {
+    testWidgets(
+      'the stored split cannot be read: nobody is shown as the payer, and '
+      '$change is changed',
+      (tester) async {
+        final form = await open(
+          tester,
+          trip: uneven,
+          tripMembers: ['editor', 'creator', 'partner'],
+          creator: 'creator',
+          previousPayer: 'partner',
+          isStoredSplitRefused: true,
+        );
+        await form.chooseSpace(trip);
+        expect(form.payer, isNull);
+        expect(find.text(form.l10n.unknownMember), findsOneWidget);
+        if (change == 'the split') await form.type(form.member(0), '45');
+        if (change == 'the payer') {
+          await form.tap(find.byType(DropdownButton<String>));
+          await tester.tap(find.text('creator').last);
+          await tester.pumpAndSettle(const Duration(milliseconds: 400));
+          expect(form.payer, 'creator');
+        }
+        final optimistic = await form.save();
+        final payer = change == 'the payer' ? 'creator' : null;
+        expect(optimistic, payer == null ? isNull : isNotNull);
+        expect(form.edit.updates?['payer_user_id'], payer);
+        expect(form.edit.extraBody?['payerUserId'], isNull);
+        expect(
+          form.edit.extraBody?.containsKey('customSplits') ?? false,
+          change == 'the split',
+        );
+      },
+    );
+  }
+
+  testWidgets('an entry of a Space without a split was paid by its creator', (
+    tester,
+  ) async {
+    final form = await open(
+      tester,
+      trip: uneven,
+      tripMembers: ['editor', 'creator', 'partner'],
+      creator: 'creator',
+      previousPayer: 'partner',
+      isStoredSplitMissing: true,
+    );
+    await form.chooseSpace(trip);
+    expect(form.payer, 'creator');
+    await form.save();
+    expect(form.edit.updates?['payer_user_id'], 'creator');
+  });
 
   testWidgets('back in its own Space the stored split is shown and kept', (
     tester,

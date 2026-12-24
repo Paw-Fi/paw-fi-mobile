@@ -309,6 +309,9 @@ class _UnifiedTransactionSheetV2State
   /// Who paid the split the expense had before the move.
   String? _previousSplitPayerUserId;
 
+  /// Its Space was read and has no split of it.
+  bool _hasNoPreviousSplit = false;
+
   /// The amount the default split was shown for when the user changed it; null
   /// while the server's default applies.
   double? _editedMovedSplitAmount;
@@ -1162,14 +1165,27 @@ class _UnifiedTransactionSheetV2State
         target.householdId != widget.existingExpense!.householdId;
   }
 
+  /// Whether it is known who paid the expense before the move, or that it had
+  /// no split. Not while its split is being read, nor after that failed.
+  bool get _knowsPreviousPayer {
+    if (_previousSplitPayerUserId != null || _hasNoPreviousSplit) return true;
+    final expense = widget.existingExpense!;
+    if (expense.splitGroupId?.trim().isNotEmpty ?? false) return false;
+    final householdId = expense.householdId;
+    return householdId == null ||
+        householdId.isEmpty ||
+        ref.read(householdScopeProvider).isPortfolioId(householdId);
+  }
+
   /// Who paid: the member picked here, else who the server takes for a move.
-  /// Null while the members of the Space it moves to are unknown.
+  /// Null while the members of the Space it moves to, or who paid before, are
+  /// unknown; the server knows both.
   String? get _payerUserId {
     if (!_isMovingToSharedSpace || _hasManuallyChangedPayer) {
       return _selectedPayerUserId;
     }
     final members = _householdMembers;
-    if (members == null || members.isEmpty) return null;
+    if (members == null || members.isEmpty || !_knowsPreviousPayer) return null;
     return resolveMovedEntryPayer(
       previousPayerUserId: _previousSplitPayerUserId,
       creatorUserId: widget.existingExpense!.userId,
@@ -2616,6 +2632,7 @@ class _UnifiedTransactionSheetV2State
                 return GroupSplitEditorSection(
                   members: _householdMembers!,
                   selectedPayerUserId: _payerUserId,
+                  isPayerUnknown: isMoving && _payerUserId == null,
                   onPayerChanged: (v) => setState(() {
                     _selectedPayerUserId = v;
                     _hasManuallyChangedPayer = true;
@@ -3841,6 +3858,7 @@ class _UnifiedTransactionSheetV2State
           }
         }
 
+        _hasNoPreviousSplit = true;
         _markSplitCheck();
         return null;
       } catch (error) {
@@ -4307,6 +4325,8 @@ class _UnifiedTransactionSheetV2State
     if (!canUseHouseholdSplits || householdId == null || householdId.isEmpty) {
       return null;
     }
+    // Nobody was shown as the payer of a move, so no debt is made up.
+    if (_isMovingToSharedSpace && _payerUserId == null) return null;
     final payerUserId = _payerUserId ?? ref.read(authProvider).uid;
     final rawCustomSplits =
         _customSplitType != null &&
@@ -4793,7 +4813,7 @@ class _UnifiedTransactionSheetV2State
       // because the current-member editor was loaded; only send a payer
       // mutation when the user explicitly changed it. New or moved splits
       // still send the selected current payer.
-      // Members unknown: nobody was shown as the payer, the server decides.
+      // Nobody was shown as the payer: the server decides.
       final knowsPayer = !_isMovingToSharedSpace || _payerUserId != null;
       if (knowsPayer &&
           shouldSendHouseholdSplitPayerMutation(
@@ -4901,7 +4921,8 @@ class _UnifiedTransactionSheetV2State
             _customSplitType!,
             _customSplits!,
           ),
-          'payerUserId': _payerUserId ?? ref.read(authProvider).uid,
+          if (knowsPayer)
+            'payerUserId': _payerUserId ?? ref.read(authProvider).uid,
         };
       } else if (hasExistingSplitGroup) {
         final amountCentsChanged = updates.containsKey('amount_cents');
