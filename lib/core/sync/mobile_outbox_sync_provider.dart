@@ -1477,6 +1477,9 @@ Future<void> _dispatchMobileMutation(
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
       return;
     case 'delete_recurring_template':
+      // Queued under the series' local ID after the series was stored: put
+      // back in line under the stored ID, and sent from there.
+      if (await database.retargetStoredTransactionDelete(mutation)) return;
       final recurringId = payload['recurringId'] ?? mutation.entityId;
       // Still a local ID once its create is settled: the create was refused,
       // so the server has nothing to delete.

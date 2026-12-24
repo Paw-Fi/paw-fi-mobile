@@ -1028,6 +1028,41 @@ void main() {
       });
     }
 
+    for (final deletedOffline in [true, false]) {
+      test('a series deleted from a screen opened before it was stored is '
+          'deleted on the server '
+          '(deleted ${deletedOffline ? 'offline' : 'online'})', () async {
+        final series = await createOffline();
+        online = true;
+        await sync();
+        expect(stored.keys, [_storedSeriesId]);
+        // The screen still names the series by its local ID.
+        online = !deletedOffline;
+        final result = await container
+            .read(recurringTransactionsProvider(null).notifier)
+            .deleteRecurring('user_1', series.id, transaction: series);
+        expect(result.success, isTrue);
+        expect(shown(), isEmpty);
+        online = true;
+        await sync();
+
+        expect(requests, [
+          'save-expense',
+          'delete-recurring-template $_storedSeriesId',
+        ]);
+        expect(stored, isEmpty);
+        expect(shown(), isEmpty);
+        expect(
+          await database.getRecurringTransactions(
+            userId: 'user_1',
+            householdId: null,
+          ),
+          isEmpty,
+        );
+        expect(container.read(appMutationErrorProvider), isNull);
+      });
+    }
+
     test('a delete waits for a save the server could not answer', () async {
       final series = await createOffline();
       await container

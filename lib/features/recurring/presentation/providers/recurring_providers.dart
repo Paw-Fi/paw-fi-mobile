@@ -2472,6 +2472,21 @@ class RecurringTransactionsNotifier
     if (_guardPreviewWrites()) {
       return const DeleteRecurringResult.failure('preview_mode_blocked');
     }
+    // A screen opened before the series was stored still names it by its
+    // local ID: the stored series is the one to delete.
+    if (transactionId.startsWith(localRecurringSeriesIdPrefix)) {
+      final database = await ref.read(localDatabaseProvider.future);
+      final stored = await database.getTransactionByIdOrClientRecordId(
+        transactionId,
+      );
+      if (stored != null && stored.id != transactionId) {
+        return deleteRecurring(
+          userId,
+          stored.id,
+          transaction: transaction?.copyWith(id: stored.id),
+        );
+      }
+    }
     MonekoDatabase? localDatabase;
     List<ExpenseEntry> deletedEntries = const <ExpenseEntry>[];
     final mutationMetadata = buildTransactionMutationMetadataForRecord(

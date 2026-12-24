@@ -4350,13 +4350,15 @@ class MonekoDatabase {
     }
   }
 
-  /// A delete queued under the ID this device gave an entry, after the entry
-  /// was stored (one queued before that is moved with the create, see
-  /// [replaceOptimisticTransaction]). The server refuses a local ID. In one
-  /// transaction: moves the delete, and every other waiting change of the
-  /// entry, to the stored entry, which leaves this device as the delete
-  /// intended, and puts [sending] back in line to be sent under the stored
-  /// ID. False when it names no entry stored from this device.
+  /// A delete queued under the ID this device gave an entry or a recurring
+  /// series, after it was stored (one queued before that is moved with the
+  /// create, see [replaceOptimisticTransaction]). A local ID never deletes
+  /// anything on the server: it refuses an entry's, and a series' is taken
+  /// as never stored. In one transaction: moves the delete, and every other
+  /// waiting change of the entry, to the stored entry, which leaves this
+  /// device as the delete intended, and puts [sending] back in line to be
+  /// sent under the stored ID. False when it names nothing stored from this
+  /// device.
   Future<bool> retargetStoredTransactionDelete(
     LocalMutationOutboxData sending,
   ) async {

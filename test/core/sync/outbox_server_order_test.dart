@@ -103,6 +103,12 @@ void main() {
           server.remove(body['expenseIds']);
           return json(request, {'success': true});
         }
+        if (path.endsWith('/delete-recurring-template')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          requests.add('delete-series:${body['recurringId']}');
+          server.remove(body['recurringId']);
+          return json(request, {'success': true});
+        }
         if (path.endsWith('/manage-user-categories')) {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           final tag = 'rule:${body['toCategory']}';
@@ -530,6 +536,49 @@ void main() {
       });
       expect(await db.getActiveTransactionTombstoneIds(userId: 'owner'), {
         storedId,
+      });
+    });
+
+    test('a recurring series already waiting under its local ID is deleted '
+        'on the server, not only on this device', () async {
+      await start();
+      const localSeries = 'optimistic-recurring-1';
+      const storedSeries = '00000000-0000-4000-8000-0000000000d1';
+      final series = shown.copyWith(id: localSeries, isRecurring: true);
+      await db.writeOptimisticTransaction(
+        entry: series,
+        clientMutationId: 'create-series',
+        operation: 'create',
+        payload: const {
+          'requestBody': {'userId': 'owner', 'idempotencyKey': 'create-series'},
+        },
+      );
+      final stored = series.copyWith(id: storedSeries);
+      server[storedSeries] = {...stored.toJson(), 'id': storedSeries};
+      await db.replaceOptimisticTransaction(
+        optimisticId: localSeries,
+        savedEntry: stored,
+        clientMutationId: 'create-series',
+      );
+      // Deleted from a screen that still held the local ID, while offline.
+      await db.writeOptimisticTransactionDelete(
+        entries: [series],
+        actingUserId: 'owner',
+        clientMutationId: 'delete-series',
+        operation: 'delete_recurring_template',
+        payload: {'userId': 'owner', 'recurringId': localSeries},
+      );
+
+      await coordinator.drainOutbox();
+
+      expect(requests, ['delete-series:$storedSeries']);
+      expect(server, isEmpty);
+      expect(
+        (await statuses())['delete_recurring_template'],
+        localMutationStatusSynced,
+      );
+      expect(await db.getActiveTransactionTombstoneIds(userId: 'owner'), {
+        storedSeries,
       });
     });
   });
