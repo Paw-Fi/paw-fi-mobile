@@ -501,7 +501,7 @@ class ImportWorker {
 }
 
 Future<void> tick(Map<String, String> env) async {
-  final api = Backend(env['SUPABASE_URL']!, env['SUPABASE_SERVICE_ROLE_KEY']!,
+  final api = Backend(env['SUPABASE_URL']!, supabaseSecretKey(env)!,
       env['INTERNAL_SERVICE_SECRET']!);
   try {
     final jobs = await api.rpc('claim_file_import') as List;
@@ -533,11 +533,13 @@ Future<void> main() async {
   final env = Platform.environment;
   for (final key in [
     'SUPABASE_URL',
-    'SUPABASE_SERVICE_ROLE_KEY',
     'INTERNAL_SERVICE_SECRET',
     'FILE_IMPORT_WORKER_SECRET'
   ]) {
     if ((env[key] ?? '').isEmpty) throw StateError('Missing $key');
+  }
+  if (supabaseSecretKey(env) == null) {
+    throw StateError('Missing SUPABASE_SECRET_KEY');
   }
   final server = await HttpServer.bind(
       InternetAddress.anyIPv4, int.parse(env['PORT'] ?? '8080'));

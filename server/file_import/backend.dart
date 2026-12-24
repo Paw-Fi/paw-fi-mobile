@@ -11,9 +11,22 @@ class RemoteFailure implements Exception {
   final int status;
 }
 
+/// The project's secret key from the worker's settings: `SUPABASE_SECRET_KEY`,
+/// or the legacy `SUPABASE_SERVICE_ROLE_KEY` while only that one is set.
+String? supabaseSecretKey(Map<String, String> env) {
+  for (final name in const [
+    'SUPABASE_SECRET_KEY',
+    'SUPABASE_SERVICE_ROLE_KEY'
+  ]) {
+    final value = (env[name] ?? '').trim();
+    if (value.isNotEmpty) return value;
+  }
+  return null;
+}
+
 class Backend {
-  Backend(this.url, this.serviceKey, this.internalKey);
-  final String url, serviceKey, internalKey;
+  Backend(this.url, this.secretKey, this.internalKey);
+  final String url, secretKey, internalKey;
   final _http = HttpClient()
     ..idleTimeout = const Duration(seconds: 2)
     ..connectionTimeout = const Duration(seconds: 12);
@@ -37,10 +50,13 @@ class Backend {
     final uri = Uri.parse('$url/$path').replace(queryParameters: query);
     final request = await _http.openUrl(method, uri);
     request.followRedirects = false;
-    request.headers.set('apikey', serviceKey);
-    request.headers.set('Authorization', 'Bearer $serviceKey');
+    request.headers.set('apikey', secretKey);
     if (path.startsWith('functions/')) {
+      // Edge Functions check the internal key themselves. A secret key is not
+      // a JWT, so it is never offered to them as a bearer token.
       request.headers.set('X-Moneko-Internal-Key', internalKey);
+    } else {
+      request.headers.set('Authorization', 'Bearer $secretKey');
     }
     if (method == 'PATCH') {
       request.headers.set('Prefer', 'return=representation');
