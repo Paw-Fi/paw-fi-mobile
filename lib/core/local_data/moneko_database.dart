@@ -44,6 +44,14 @@ const String localWalletIdPrefix = 'optimistic-wallet-';
 /// stored.
 const String localRecurringSeriesIdPrefix = 'optimistic-recurring-';
 
+/// The ID a transfer created on this device carries until
+/// `create-wallet-transfer` stores it. The server refuses it.
+const String localWalletTransferIdPrefix = 'optimistic-transfer-';
+
+/// Code of a queued transfer change refused on this device because it names
+/// a transfer created here whose stored ID cannot be found.
+const String localWalletTransferNotStoredCode = 'LOCAL_TRANSFER_NOT_STORED';
+
 /// Code of a queued write refused on this device because it names a wallet
 /// created here whose create the server refused.
 const String localWalletNotCreatedCode = 'LOCAL_WALLET_NOT_CREATED';
@@ -1735,6 +1743,10 @@ class MonekoDatabase {
         }
       }
       if (canonicalTransferId != null && optimisticTransferId != null) {
+        _rememberStoredWalletTransfer(
+          optimisticTransferId,
+          canonicalTransferId,
+        );
         _retargetPendingWalletTransferDependencies(
           optimisticTransferId: optimisticTransferId,
           canonicalTransferId: canonicalTransferId,
@@ -1864,6 +1876,189 @@ class MonekoDatabase {
         ],
       );
     }
+  }
+
+  /// The transfer created on this device as [localTransferId] is stored as
+  /// [storedTransferId]. A screen opened before that still names the local
+  /// ID when it saves a change.
+  void _rememberStoredWalletTransfer(
+    String localTransferId,
+    String storedTransferId,
+  ) {
+    if (!localTransferId.startsWith(localWalletTransferIdPrefix) ||
+        storedTransferId.startsWith(localWalletTransferIdPrefix)) {
+      return;
+    }
+    _db.execute(
+      'INSERT OR REPLACE INTO local_wallet_id_aliases VALUES (?, ?, ?)',
+      [localTransferId, storedTransferId, _instant(DateTime.now().toUtc())],
+    );
+  }
+
+  /// The stored ID of the transfer created on this device as
+  /// [localTransferId], once its create was stored here.
+  Future<String?> storedWalletTransferId(String localTransferId) async {
+    if (!localTransferId.startsWith(localWalletTransferIdPrefix)) return null;
+    final rows = _db.select(
+      'SELECT server_id FROM local_wallet_id_aliases WHERE local_id = ?',
+      [localTransferId],
+    );
+    return rows.isEmpty ? null : rows.first['server_id'] as String;
+  }
+
+  /// The client record ID the server stored with the transfer created on
+  /// this device as [localTransferId]: the one in its queued create or, for a
+  /// create queued before creates carried one, the local ID it was sent
+  /// under. `isPending` while that create is still to be sent, `userId` whose
+  /// transfer it is. Null when this device holds no create of the transfer.
+  Future<({String clientRecordId, bool isPending, String? userId})?>
+  walletTransferCreateKey(String localTransferId) async =>
+      _walletTransferCreateKey(localTransferId);
+
+  ({String clientRecordId, bool isPending, String? userId})?
+  _walletTransferCreateKey(String localTransferId) {
+    final rows = _db.select(
+      '''
+      SELECT status, payload_json FROM local_mutation_outbox
+      WHERE entity_type = 'wallet' AND entity_id = ?
+        AND json_valid(payload_json)
+        AND json_extract(payload_json, '\$.functionName')
+          = 'create-wallet-transfer'
+      ORDER BY id DESC
+      LIMIT 1
+      ''',
+      [localTransferId],
+    );
+    if (rows.isEmpty) return null;
+    final payload = _tryDecodeJsonObject(rows.first['payload_json'] as String);
+    final body = payload?['requestBody'];
+    final key = body is Map ? body['clientRecordId'] : null;
+    final userId = payload?['userId'];
+    return (
+      clientRecordId: key is String && key.trim().isNotEmpty
+          ? key.trim()
+          : localTransferId,
+      isPending: const {
+        localMutationStatusQueued,
+        localMutationStatusFailed,
+        localMutationStatusSyncing,
+      }.contains(rows.first['status']),
+      userId: userId is String && userId.isNotEmpty ? userId : null,
+    );
+  }
+
+  /// A change of the transfer created on this device as [localTransferId] was
+  /// queued under that ID after the transfer had been stored as
+  /// [storedTransferId] (see [_rememberStoredWalletTransfer]; older versions
+  /// then kept it waiting for good). In one transaction: remembers the stored
+  /// ID and moves every waiting change of the transfer, the rows it shows and
+  /// the rows it hides to it. [sending], the change being sent, is put back
+  /// in line to be sent under the stored ID. False when it still names the
+  /// local ID: it must then not be put back again and again.
+  Future<bool> retargetStoredWalletTransfer({
+    required String localTransferId,
+    required String storedTransferId,
+    required String sending,
+    String? storedFeeId,
+  }) async {
+    var moved = false;
+    final touched = <_SummaryKey>{};
+    _runInTransaction(() {
+      _rememberStoredWalletTransfer(localTransferId, storedTransferId);
+      final feeId =
+          storedFeeId ??
+          _db.select(
+                'SELECT id FROM local_transactions '
+                'WHERE transfer_fee_transfer_id = ? LIMIT 1',
+                [storedTransferId],
+              ).firstOrNull?['id']
+              as String?;
+      _retargetPendingWalletTransferDependencies(
+        optimisticTransferId: localTransferId,
+        canonicalTransferId: storedTransferId,
+        canonicalFeeId: feeId,
+      );
+      // What a queued edit shows under the local ID is the stored transfer
+      // as it will be: it takes the place of the stored rows.
+      final shown = _db.select(
+        'SELECT * FROM local_transactions '
+        'WHERE id IN (?, ?) OR transfer_fee_transfer_id = ?',
+        [
+          'transfer:$localTransferId:out',
+          'transfer:$localTransferId:in',
+          localTransferId,
+        ],
+      );
+      for (final row in shown) {
+        final entry = _entryFromTransactionRow(row);
+        final isFee = entry.transferFeeTransferId != null;
+        final storedRowId = isFee
+            ? feeId ?? _walletTransferFeeRowId(storedTransferId)
+            : _retargetWalletTransferFeedEntryId(
+                entry.id,
+                optimisticTransferId: localTransferId,
+                canonicalTransferId: storedTransferId,
+              )!;
+        touched.add(_SummaryKey.fromEntry(entry));
+        _db.execute('DELETE FROM local_transactions WHERE id = ?', [entry.id]);
+        // A queued delete, or an edit that removed the fee, hides this row.
+        if (_hasActiveTransactionTombstone(storedRowId)) continue;
+        final replaced = _summaryKeyForTransactionId(storedRowId);
+        if (replaced != null) touched.add(replaced);
+        _upsertTransaction(
+          entry.copyWith(
+            id: storedRowId,
+            transferFeeTransferId: isFee ? storedTransferId : null,
+          ),
+          syncStatus: row['sync_status'] as String,
+          preserveLocalPending: false,
+        );
+      }
+      // The stored rows such a change hides were still shown.
+      for (final id in [
+        'transfer:$storedTransferId:out',
+        'transfer:$storedTransferId:in',
+        feeId ?? _walletTransferFeeRowId(storedTransferId),
+      ]) {
+        if (!_hasActiveTransactionTombstone(id)) continue;
+        final hidden = _summaryKeyForTransactionId(id);
+        if (hidden == null) continue;
+        touched.add(hidden);
+        _db.execute('DELETE FROM local_transactions WHERE id = ?', [id]);
+      }
+      _db.execute(
+        '''
+        UPDATE local_mutation_outbox
+        SET status = ?, retry_after = NULL
+        WHERE client_mutation_id = ? AND entity_id = ? AND status IN (?, ?, ?)
+        ''',
+        [
+          localMutationStatusQueued,
+          sending,
+          storedTransferId,
+          localMutationStatusQueued,
+          localMutationStatusFailed,
+          localMutationStatusSyncing,
+        ],
+      );
+      moved = _lastStatementChangedRow();
+      for (final key in touched) {
+        _rebuildSummary(key);
+      }
+    });
+    _notifyChanged();
+    return moved;
+  }
+
+  /// A leg or the fee of a transfer under the ID this device gave it, once
+  /// its create is no longer waiting: the server holds no transfer under
+  /// that ID, so nothing is shown under it.
+  bool _isSettledLocalWalletTransferRow(ExpenseEntry entry) {
+    final transferId =
+        entry.transferFeeTransferId ?? _transferIdFromFeedEntryId(entry.id);
+    return transferId != null &&
+        transferId.startsWith(localWalletTransferIdPrefix) &&
+        _walletTransferCreateKey(transferId)?.isPending != true;
   }
 
   void _retargetWalletTransferOriginalEntries(
@@ -2220,6 +2415,14 @@ class MonekoDatabase {
         final currentKey = _summaryKeyForTransactionId(entry.id);
         if (currentKey != null) touched.add(currentKey);
         if (ownsTombstone) _deleteTransactionTombstone(entry.id);
+        if (_isSettledLocalWalletTransferRow(entry)) {
+          // There is no stored copy to put back under this ID: what the
+          // change showed leaves.
+          _db.execute('DELETE FROM local_transactions WHERE id = ?', [
+            entry.id,
+          ]);
+          continue;
+        }
         _upsertTransaction(
           entry,
           syncStatus: localSyncStatusSynced,
@@ -8975,8 +9178,8 @@ class MonekoDatabase {
       'CREATE INDEX IF NOT EXISTS idx_local_json_cache_namespace_updated '
       'ON local_json_cache(namespace, updated_at DESC);',
     );
-    // Stored IDs of wallets created on this device, for a write that still
-    // names the local ID after the create was stored.
+    // Stored IDs of wallets and transfers created on this device, for a write
+    // that still names the local ID after the create was stored.
     _db.execute('''
       CREATE TABLE IF NOT EXISTS local_wallet_id_aliases (
         local_id TEXT PRIMARY KEY,

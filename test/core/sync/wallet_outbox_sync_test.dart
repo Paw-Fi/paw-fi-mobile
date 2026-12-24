@@ -112,6 +112,10 @@ void main() {
   var walletReadsFail = false;
   // Requests rejected with 400.
   bool Function(String function, Map<String, dynamic> body)? rejectIf;
+  // Reads of a transfer's stored id by its client record ID, and whether
+  // they fail.
+  var transferLookups = 0;
+  var transferLookupsFail = false;
 
   http.Response reply(http.Request request, Object body, [int status = 200]) =>
       http.Response(
@@ -148,6 +152,22 @@ void main() {
                   'opening_balance_cents': opening,
                   'updated_at': time.toIso8601String(),
                 },
+          ]);
+        }
+        if (request.method == 'GET' && function == 'account_transfers') {
+          // As the table does: the caller's own transfer with that key.
+          transferLookups++;
+          if (transferLookupsFail) {
+            return reply(request, {'message': 'down'}, 500);
+          }
+          final query = request.url.queryParameters;
+          return reply(request, [
+            for (final row in transfers.values)
+              if (query['client_record_id'] ==
+                      'eq.${row['client_record_id']}' &&
+                  query['created_by_user_id'] ==
+                      'eq.${row['created_by_user_id']}')
+                {'id': row['id'], 'fee_expense_id': row['fee_expense_id']},
           ]);
         }
         final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -274,6 +294,9 @@ void main() {
           }
           committed = stored..addAll(changes);
         }
+        if (function == 'delete-wallet-transfer') {
+          committed = transfers.remove(body['transferId']);
+        }
         if (committed != null) {
           if (lostReplies > 0) {
             lostReplies--;
@@ -306,6 +329,8 @@ void main() {
     storedWallets.clear();
     walletReads = 0;
     walletReadsFail = false;
+    transferLookups = 0;
+    transferLookupsFail = false;
     rejectIf = null;
     offline = false;
     lostReplies = 0;
@@ -754,6 +779,474 @@ void main() {
       statuses['mobile:wallet_optimistic-transfer-1'],
       isNot(localMutationStatusCancelled),
     );
+  });
+
+  // A transfer keeps its local ID on a screen opened before its create was
+  // stored. A change saved from that screen afterwards names the local ID.
+  group('a change of a transfer under its local ID, after it was stored', () {
+    const localId = 'optimistic-transfer-1';
+    const storedId = '00000000-0000-4000-8000-0000000000aa';
+    const createId = 'mobile:wallet_optimistic-transfer-1';
+    const changeId = 'mobile:wallet_change-transfer_1';
+    const renameId = 'mobile:wallet_update-wallet_from_1';
+
+    Map<String, dynamic> transferBody(int amountCents) => {
+      'fromAccountId': 'from',
+      'toAccountId': 'to',
+      'amountCents': amountCents,
+      'currency': 'USD',
+      'date': '2026-12-01',
+      'time': null,
+    };
+
+    /// The phone as version 6.0.3 left it: the create was stored (as
+    /// [storedId] when [onServer]), the change was queued under the local ID
+    /// afterwards, and another change was made after that. Only the create
+    /// says whose it is; [changedBy] is what a newer version adds to the
+    /// change.
+    Future<void> stuck({
+      required bool isDelete,
+      String? clientRecordId = 'mobile-pending-1',
+      bool onServer = true,
+      String createdBy = 'owner',
+      String? changedBy,
+    }) async {
+      if (onServer) {
+        transfers[storedId] = {
+          ..._transferRow(2500, id: storedId),
+          'client_record_id': clientRecordId ?? localId,
+        };
+      }
+      await db.enqueueMutation(
+        clientMutationId: createId,
+        entityType: 'wallet',
+        entityId: localId,
+        operation: 'invoke_function',
+        payload: {
+          'functionName': 'create-wallet-transfer',
+          'userId': createdBy,
+          'requestBody': {
+            ...transferBody(2500),
+            if (clientRecordId != null) 'clientRecordId': clientRecordId,
+          },
+          'affectedWalletIds': ['from', 'to'],
+        },
+      );
+      await db.markMutationSynced(createId);
+      await db.upsertTransactions(_legs(_transferRow(2500, id: storedId)));
+      final shown = _legs(_transferRow(2500, id: localId));
+      if (isDelete) {
+        await db.writeOptimisticWalletTransferDelete(
+          entries: shown,
+          clientMutationId: changeId,
+          transferId: localId,
+          payload: {
+            'functionName': 'delete-wallet-transfer',
+            'userId': ?changedBy,
+            'requestBody': {'transferId': localId},
+            'affectedWalletIds': ['from', 'to'],
+          },
+        );
+      } else {
+        await db.writeOptimisticWalletTransferUpdate(
+          originalEntries: shown,
+          updatedEntries: _legs(_transferRow(3000, id: localId)),
+          clientMutationId: changeId,
+          transferId: localId,
+          payload: {
+            'functionName': 'update-wallet-transfer',
+            'userId': ?changedBy,
+            'requestBody': {'transferId': localId, ...transferBody(3000)},
+            'affectedWalletIds': ['from', 'to'],
+          },
+        );
+      }
+      await db.enqueueMutation(
+        clientMutationId: renameId,
+        entityType: 'wallet',
+        entityId: 'from',
+        operation: 'invoke_function',
+        payload: {
+          'functionName': 'update-wallet',
+          'userId': 'owner',
+          'requestBody': {'accountId': 'from', 'name': 'Travel'},
+        },
+      );
+    }
+
+    Future<Map<String, String>> statuses() async => {
+      for (final mutation in await db.getOutboxMutations())
+        mutation.clientMutationId: mutation.status,
+    };
+
+    Future<List<int>> amounts(String transferId) async => [
+      for (final row in await db.getWalletTransferEntries(transferId))
+        row.amountCents,
+    ];
+
+    List<Object?> sentTransferIds(String function) => [
+      for (final (name, body) in requests)
+        if (name == function) body['transferId'],
+    ];
+
+    test('an edit kept waiting by an older version is sent under the stored '
+        'id, and so is the change behind it', () async {
+      await start();
+      await stuck(isDelete: false);
+
+      await drain();
+
+      expect(sentTransferIds('update-wallet-transfer'), [storedId]);
+      expect(transfers[storedId]!['amount_cents'], 3000);
+      expect(await statuses(), {
+        createId: localMutationStatusSynced,
+        changeId: localMutationStatusSynced,
+        renameId: localMutationStatusSynced,
+      });
+      // One transfer on this device, as edited.
+      expect(await amounts(storedId), [3000, 3000]);
+      expect(await amounts(localId), isEmpty);
+      expect(container.read(appMutationErrorProvider), isNull);
+    });
+
+    test(
+      'a delete kept waiting by an older version deletes the stored transfer',
+      () async {
+        await start();
+        await stuck(isDelete: true);
+
+        await drain();
+
+        expect(sentTransferIds('delete-wallet-transfer'), [storedId]);
+        expect(transfers, isEmpty);
+        expect(await statuses(), {
+          createId: localMutationStatusSynced,
+          changeId: localMutationStatusSynced,
+          renameId: localMutationStatusSynced,
+        });
+        expect(await amounts(storedId), isEmpty);
+        expect(await amounts(localId), isEmpty);
+        expect(container.read(appMutationErrorProvider), isNull);
+      },
+    );
+
+    test('a transfer created before creates had a client record ID is found '
+        'by its local ID', () async {
+      await start();
+      await stuck(isDelete: false, clientRecordId: null);
+
+      await drain();
+
+      expect(sentTransferIds('update-wallet-transfer'), [storedId]);
+      expect(await amounts(storedId), [3000, 3000]);
+    });
+
+    test('a change whose stored transfer cannot be found is undone, its owner '
+        'is told, and the change behind it is sent', () async {
+      await start();
+      await stuck(isDelete: false, onServer: false);
+
+      await drain();
+
+      expect(requests.map((request) => request.$1), ['update-wallet']);
+      expect(await statuses(), {
+        createId: localMutationStatusSynced,
+        changeId: localMutationStatusCancelled,
+        renameId: localMutationStatusSynced,
+      });
+      // The transfer is shown once, as it was before the change.
+      expect(await amounts(storedId), [2500, 2500]);
+      expect(await amounts(localId), isEmpty);
+      final notice = container.read(appMutationErrorProvider);
+      expect(notice?.id, changeId);
+      expect(notice?.feature, transferChangeErrorFeature);
+      expect(notice?.ownerId, 'owner');
+    });
+
+    test('a delete whose stored transfer cannot be found is undone and its '
+        'owner is told', () async {
+      await start();
+      await stuck(isDelete: true, onServer: false);
+
+      await drain();
+
+      expect(requests.map((request) => request.$1), ['update-wallet']);
+      expect((await statuses())[changeId], localMutationStatusCancelled);
+      expect(await amounts(storedId), [2500, 2500]);
+      expect(
+        await db.getActiveTransactionTombstoneIds(userId: 'owner'),
+        isEmpty,
+      );
+      expect(
+        container.read(appMutationErrorProvider)?.feature,
+        transferChangeErrorFeature,
+      );
+    });
+
+    test('while the stored id cannot be read the change stays queued and the '
+        'change behind it is sent', () async {
+      await start();
+      await stuck(isDelete: false);
+      transferLookupsFail = true;
+
+      await drain();
+
+      expect(sentTransferIds('update-wallet-transfer'), isEmpty);
+      expect(await statuses(), {
+        createId: localMutationStatusSynced,
+        changeId: localMutationStatusFailed,
+        renameId: localMutationStatusSynced,
+      });
+      // Nothing is undone: the edit is still shown, waiting.
+      expect(await amounts(localId), [3000, 3000]);
+      expect(container.read(appMutationErrorProvider), isNull);
+
+      transferLookupsFail = false;
+      await drain();
+
+      expect(sentTransferIds('update-wallet-transfer'), [storedId]);
+      expect((await statuses())[changeId], localMutationStatusSynced);
+      expect(await amounts(storedId), [3000, 3000]);
+      expect(await amounts(localId), isEmpty);
+    });
+
+    test('a transfer with a fee is shown once under its stored ids, and two '
+        'edits of it are sent in order', () async {
+      await start();
+      const feeId = '00000000-0000-4000-8000-0000000000fe';
+      Map<String, dynamic> withFee(String id, int amountCents) => {
+        ..._transferRow(amountCents, id: id),
+        'fee_amount_cents': 150,
+        'transfer_contract_version': 2,
+      };
+      Map<String, dynamic> feeBody(int amountCents) => {
+        'transferId': localId,
+        ...transferBody(amountCents),
+        'toAmountCents': amountCents,
+        'toCurrency': 'USD',
+        'exchangeRate': '1',
+        'feeAmountCents': 150,
+        'transferContractVersion': 2,
+      };
+      transfers[storedId] = {
+        ...withFee(storedId, 2500),
+        'client_record_id': 'mobile-pending-1',
+        'fee_expense_id': feeId,
+        'fee_expense': {
+          'id': feeId,
+          'user_id': 'owner',
+          'account_id': 'from',
+          'amount_cents': 150,
+          'currency': 'USD',
+          'date': '2026-12-01',
+          'category': 'bank fees',
+          'type': 'expense',
+          'transfer_fee_transfer_id': storedId,
+          'created_at': '2026-12-01T08:00:00Z',
+        },
+      };
+      await db.enqueueMutation(
+        clientMutationId: createId,
+        entityType: 'wallet',
+        entityId: localId,
+        operation: 'invoke_function',
+        payload: {
+          'functionName': 'create-wallet-transfer',
+          'userId': 'owner',
+          'requestBody': {
+            ...feeBody(2500)..remove('transferId'),
+            'clientRecordId': 'mobile-pending-1',
+          },
+        },
+      );
+      await db.markMutationSynced(createId);
+      await db.upsertTransactions(_legs(transfers[storedId]!));
+      // Two edits from the screen that still held the local ID.
+      await db.writeOptimisticWalletTransferUpdate(
+        originalEntries: _legs(withFee(localId, 2500)),
+        updatedEntries: _legs(withFee(localId, 3000)),
+        clientMutationId: changeId,
+        transferId: localId,
+        payload: {
+          'functionName': 'update-wallet-transfer',
+          'userId': 'owner',
+          'requestBody': feeBody(3000),
+        },
+      );
+      await db.writeOptimisticWalletTransferUpdate(
+        originalEntries: _legs(withFee(localId, 3000)),
+        updatedEntries: _legs(withFee(localId, 3500)),
+        clientMutationId: '$changeId-second',
+        transferId: localId,
+        payload: {
+          'functionName': 'update-wallet-transfer',
+          'userId': 'owner',
+          'requestBody': feeBody(3500),
+        },
+      );
+
+      await drain();
+
+      expect(
+        [
+          for (final (function, body) in requests)
+            if (function == 'update-wallet-transfer')
+              '${body['transferId']}|${body['amountCents']}',
+        ],
+        ['$storedId|3000', '$storedId|3500'],
+      );
+      expect(
+        [
+          for (final row in await db.getWalletTransferEntries(storedId))
+            '${row.id}|${row.amountCents}',
+        ],
+        [
+          'transfer:$storedId:out|3500',
+          'transfer:$storedId:in|3500',
+          '$feeId|150',
+        ],
+      );
+      expect(await db.getWalletTransferEntries(localId), isEmpty);
+      expect(
+        (await statuses()).values,
+        everyElement(localMutationStatusSynced),
+      );
+    });
+
+    for (final (shape, createdBy, changedBy) in [
+      ('as version 6.0.3 queued it', 'someone-else', null),
+      ('as this version queues it', 'owner', 'someone-else'),
+    ]) {
+      test(
+        'another account\'s change is neither sent nor undone ($shape)',
+        () async {
+          await start();
+          await stuck(
+            isDelete: false,
+            createdBy: createdBy,
+            changedBy: changedBy,
+          );
+
+          await drain();
+
+          expect(transferLookups, 0);
+          expect(sentTransferIds('update-wallet-transfer'), isEmpty);
+          expect(await statuses(), {
+            createId: localMutationStatusSynced,
+            changeId: localMutationStatusQueued,
+            renameId: localMutationStatusSynced,
+          });
+          expect(await amounts(localId), [3000, 3000]);
+          expect(container.read(appMutationErrorProvider), isNull);
+        },
+      );
+    }
+
+    test('a refused edit of a transfer whose create still waits leaves the '
+        'transfer shown', () async {
+      await start();
+      final shown = _legs(_transferRow(2500, id: localId));
+      await db.writeOptimisticWalletTransfer(
+        entries: shown,
+        clientMutationId: createId,
+        entityId: localId,
+        payload: {
+          'functionName': 'create-wallet-transfer',
+          'userId': 'owner',
+          'requestBody': transferBody(2500),
+        },
+      );
+      await db.writeOptimisticWalletTransferUpdate(
+        originalEntries: shown,
+        updatedEntries: _legs(_transferRow(3000, id: localId)),
+        clientMutationId: changeId,
+        transferId: localId,
+        payload: {
+          'functionName': 'update-wallet-transfer',
+          'userId': 'owner',
+          'requestBody': {'transferId': localId, ...transferBody(3000)},
+        },
+      );
+
+      await db.rollbackOptimisticWalletTransferMutation(
+        originalEntries: shown,
+        clientMutationId: changeId,
+        isDelete: false,
+        error: 'refused',
+      );
+
+      expect(await amounts(localId), [2500, 2500]);
+    });
+
+    WalletTransfer shownBeforeStored(String id) =>
+        WalletTransfer.fromJson(_transferRow(2500, id: id));
+
+    /// Creates a transfer that the server stores at once and returns the
+    /// local ID a screen opened before that still holds.
+    Future<String> createStored() async {
+      final operation = await container
+          .read(walletActionsProvider)
+          .createTransfer(
+            fromAccountId: 'from',
+            toAccountId: 'to',
+            amountCents: 2500,
+            currency: 'USD',
+            date: DateTime(2026, 12, 1),
+          );
+      expect(await operation.completion, isA<List<ExpenseEntry>>());
+      return operation.entries.first.id.split(':')[1];
+    }
+
+    test('an edit saved from a screen opened before the transfer was stored '
+        'changes the stored transfer', () async {
+      await start();
+      final heldId = await createStored();
+      final stored = transfers.keys.single;
+
+      final result = await container
+          .read(walletActionsProvider)
+          .updateTransfer(
+            existingTransfer: shownBeforeStored(heldId),
+            fromAccountId: 'from',
+            toAccountId: 'to',
+            amountCents: 3000,
+            currency: 'USD',
+            date: DateTime(2026, 12, 1),
+            time: null,
+          );
+      await drain();
+
+      expect(result, WalletTransferUpdateResult.saved);
+      expect(sentTransferIds('update-wallet-transfer'), [stored]);
+      expect(transfers[stored]!['amount_cents'], 3000);
+      expect(await amounts(stored), [3000, 3000]);
+      expect(await amounts(heldId), isEmpty);
+      expect(
+        (await statuses()).values,
+        everyElement(localMutationStatusSynced),
+      );
+    });
+
+    test('a delete from a screen opened before the transfer was stored '
+        'deletes the stored transfer', () async {
+      await start();
+      final heldId = await createStored();
+      final stored = transfers.keys.single;
+
+      await container
+          .read(walletActionsProvider)
+          .deleteTransfer(shownBeforeStored(heldId));
+      await drain();
+
+      expect(sentTransferIds('delete-wallet-transfer'), [stored]);
+      expect(transfers, isEmpty);
+      expect(await amounts(stored), isEmpty);
+      expect(await amounts(heldId), isEmpty);
+      expect(
+        (await statuses()).values,
+        everyElement(localMutationStatusSynced),
+      );
+    });
   });
 
   test('a change sent from the screen and answered 401 stays queued, as in the '

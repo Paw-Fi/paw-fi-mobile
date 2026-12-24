@@ -1207,8 +1207,17 @@ Future<void> _dispatchMobileMutation(
       final transferId = requestBody?['transferId']?.toString();
       if ((functionName == 'update-wallet-transfer' ||
               functionName == 'delete-wallet-transfer') &&
-          transferId?.startsWith('optimistic-transfer-') == true) {
-        throw const DeferredLocalMutationException();
+          transferId?.startsWith(localWalletTransferIdPrefix) == true) {
+        // Queued under the transfer's local ID after its create was stored:
+        // put back in line under the stored ID, and sent from there.
+        await _moveToStoredTransfer(
+          ref,
+          database,
+          mutation,
+          payload,
+          transferId!,
+        );
+        return;
       }
       if (mutation.entityType == 'wallet' &&
           await _leavesOutOpeningBalance(
@@ -1565,6 +1574,66 @@ Future<void> _dispatchMobileMutation(
       throw UnsupportedError(
         'Unsupported local mutation: ${mutation.operation}',
       );
+  }
+}
+
+/// An edit or delete of a transfer is queued under the transfer's local ID
+/// when its screen was opened before the create was stored. Queued before
+/// that, it waits for the create and is moved to the stored ID with it. Queued
+/// after it (older versions then kept it, and every change behind it, waiting
+/// for good), it is moved here: to the ID this device remembers, otherwise to
+/// the one the server holds under the create's client record ID. The server
+/// refuses a local ID, so a change whose stored transfer cannot be found is
+/// undone and its owner told, like any refused change.
+Future<void> _moveToStoredTransfer(
+  Ref ref,
+  MonekoDatabase database,
+  LocalMutationOutboxData mutation,
+  Map<String, dynamic> payload,
+  String localTransferId,
+) async {
+  final actor = ref.read(authProvider).uid;
+  final create = await database.walletTransferCreateKey(localTransferId);
+  // Older versions did not record whose change it is; its create did.
+  final owner = switch (payload['userId']) {
+    final String id when id.isNotEmpty => id,
+    _ => create?.userId,
+  };
+  // Another account's change is neither sent nor undone from here.
+  if (actor.isEmpty || (owner != null && owner != actor)) {
+    throw const DeferredLocalMutationException();
+  }
+  if (create?.isPending == true) throw const DeferredLocalMutationException();
+  var storedId = await database.storedWalletTransferId(localTransferId);
+  String? storedFeeId;
+  if (storedId == null && create != null) {
+    // The creator's own transfer with that key: at most one.
+    final rows = await ref
+        .read(mobileOutboxSupabaseClientProvider)
+        .from('account_transfers')
+        .select('id, fee_expense_id')
+        .eq('created_by_user_id', actor)
+        .eq('client_record_id', create.clientRecordId)
+        .limit(2)
+        .timeout(const Duration(seconds: 30));
+    if (ref.read(authProvider).uid != actor) {
+      throw const DeferredLocalMutationException();
+    }
+    if (rows.length == 1) {
+      storedId = rows.single['id'] as String?;
+      storedFeeId = rows.single['fee_expense_id'] as String?;
+    }
+  }
+  if (storedId == null ||
+      !await database.retargetStoredWalletTransfer(
+        localTransferId: localTransferId,
+        storedTransferId: storedId,
+        storedFeeId: storedFeeId,
+        sending: mutation.clientMutationId,
+      )) {
+    throw const NonRetryableLocalMutationException(
+      localWalletTransferNotStoredCode,
+    );
   }
 }
 

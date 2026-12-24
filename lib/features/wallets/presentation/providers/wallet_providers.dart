@@ -1448,6 +1448,7 @@ class WalletActions {
   }) async {
     final authHeaders = _requireAuthHeaders();
     final localDatabase = await ref.read(localDatabaseProvider.future);
+    existingTransfer = await _underStoredId(localDatabase, existingTransfer);
     final wallets =
         transferWallets ?? _walletsForTransfer([fromAccountId, toAccountId]);
     final amounts = _transferAmounts(
@@ -1633,6 +1634,7 @@ class WalletActions {
   Future<void> deleteTransfer(WalletTransfer transfer) async {
     final authHeaders = _requireAuthHeaders();
     final localDatabase = await ref.read(localDatabaseProvider.future);
+    transfer = await _underStoredId(localDatabase, transfer);
     final mutationEntityId =
         'delete-transfer:${transfer.id}:${DateTime.now().microsecondsSinceEpoch}';
     final wallets = _walletsForTransfer([
@@ -1893,6 +1895,35 @@ class WalletActions {
 
   bool _isOptimisticTransferId(String transferId) =>
       transferId.startsWith('optimistic-transfer-');
+
+  /// A screen opened before a transfer's create was stored still holds its
+  /// local ID. Once the create is stored, [transfer] is changed or deleted
+  /// under the stored ID, like any stored transfer.
+  Future<WalletTransfer> _underStoredId(
+    MonekoDatabase database,
+    WalletTransfer transfer,
+  ) async {
+    final storedId = await database.storedWalletTransferId(transfer.id);
+    if (storedId == null) return transfer;
+    return WalletTransfer(
+      id: storedId,
+      fromAccountId: transfer.fromAccountId,
+      toAccountId: transfer.toAccountId,
+      amountCents: transfer.amountCents,
+      currency: transfer.currency,
+      toAmountCents: transfer.toAmountCents,
+      toCurrency: transfer.toCurrency,
+      exchangeRate: transfer.exchangeRate,
+      feeAmountCents: transfer.feeAmountCents,
+      feeExpenseId: transfer.feeExpenseId,
+      transferContractVersion: transfer.transferContractVersion,
+      date: transfer.date,
+      time: transfer.time,
+      note: transfer.note,
+      createdAt: transfer.createdAt,
+      updatedAt: transfer.updatedAt,
+    );
+  }
 
   Future<void> updateBalance({
     required String walletId,
