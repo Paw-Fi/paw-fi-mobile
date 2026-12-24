@@ -415,7 +415,7 @@ class PocketsGridSection extends HookConsumerWidget {
         final hasNativeBudgetId =
             nativeState.budgetId?.trim().isNotEmpty == true;
         if (nativeState.error != null && !nativeState.hasDisplayData) {
-          throw Exception(nativeState.error);
+          throw PocketsStateFailure(nativeState.error!);
         }
 
         final nativeTotalBudget = nativeState.totalBudget;
@@ -442,7 +442,7 @@ class PocketsGridSection extends HookConsumerWidget {
         if (context.mounted) {
           AppToast.error(
             context,
-            ErrorHandler.getUserFriendlyMessage(error),
+            pocketsActionErrorMessage(context.l10n, error),
           );
         }
       } finally {
@@ -483,7 +483,7 @@ class PocketsGridSection extends HookConsumerWidget {
         final loadedNativeState = ref.read(nativeProvider);
         if (loadedNativeState.error != null &&
             !loadedNativeState.hasDisplayData) {
-          throw Exception(loadedNativeState.error);
+          throw PocketsStateFailure(loadedNativeState.error!);
         }
 
         try {
@@ -495,7 +495,7 @@ class PocketsGridSection extends HookConsumerWidget {
         }
         final savedNativeState = ref.read(nativeProvider);
         if (savedNativeState.error != null) {
-          throw Exception(savedNativeState.error);
+          throw PocketsStateFailure(savedNativeState.error!);
         }
 
         await notifier.applyNativeBudgetProjection(
@@ -512,7 +512,7 @@ class PocketsGridSection extends HookConsumerWidget {
         if (context.mounted) {
           AppToast.error(
             context,
-            ErrorHandler.getUserFriendlyMessage(error),
+            pocketsActionErrorMessage(context.l10n, error),
           );
         }
       } finally {
@@ -1195,6 +1195,20 @@ class _RolloverSummaryRow extends StatelessWidget {
     );
   }
 }
+
+/// The error a Pockets month already holds, worded for the user.
+class PocketsStateFailure implements Exception {
+  const PocketsStateFailure(this.message);
+
+  final String message;
+}
+
+/// Shows an already worded error as it is. Reading it as a raw error again only
+/// works for English and would turn it into a general message.
+String pocketsActionErrorMessage(AppLocalizations l10n, Object error) =>
+    error is PocketsStateFailure
+        ? pocketsLoadErrorMessage(l10n, error.message)
+        : ErrorHandler.getUserFriendlyMessage(error);
 
 /// The message for a month that has no data to show.
 String pocketsLoadErrorMessage(AppLocalizations l10n, String error) =>

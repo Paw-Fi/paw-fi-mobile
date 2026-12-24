@@ -107,6 +107,22 @@ class _RejectedSave extends _TestPockets {
 }
 
 void main() {
+  test('an error that is already worded stays the same in every language', () {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l10n = lookupAppLocalizations(locale);
+      expect(
+        pocketsActionErrorMessage(
+            l10n, PocketsStateFailure(l10n.errorNoInternet)),
+        l10n.errorNoInternet,
+      );
+      expect(
+        pocketsActionErrorMessage(
+            l10n, const PocketsStateFailure(pocketsOfflineUnavailableError)),
+        l10n.errorLoadingBudgets,
+      );
+    }
+  });
+
   Future<ProviderContainer> pumpPockets(
     WidgetTester tester,
     PocketsScopeParams scope, {
