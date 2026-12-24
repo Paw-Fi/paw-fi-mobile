@@ -1,4 +1,6 @@
-[
+{
+"about": "Shared transfer form fixture: the same file is moneko-mobile/test/fixtures/wallet_transfer_draft_steps.json and moneko-desktop/src/features/wallets/domain/wallet-transfer-draft-steps.json. Both apps must show the same amounts, rate and fee after every step; change both copies together.",
+"cases": [
   {
     "name": "received follows sent at the suggested rate, whatever the fee",
     "steps": [
@@ -151,3 +153,4 @@
     ]
   }
 ]
+}

@@ -254,13 +254,14 @@ void main() {
       },
     );
 
-    // The same table runs in Desktop's wallet-transfer-draft.test.ts.
+    // Desktop's wallet-transfer-draft.test.ts runs its copy of this table.
     final sequences =
-        jsonDecode(
-              File(
-                'test/fixtures/wallet_transfer_draft_steps.json',
-              ).readAsStringSync(),
-            )
+        (jsonDecode(
+                  File(
+                    'test/fixtures/wallet_transfer_draft_steps.json',
+                  ).readAsStringSync(),
+                )
+                as Map)['cases']
             as List;
     for (final sequence in sequences.cast<Map<String, dynamic>>()) {
       test('as on Desktop: ${sequence['name']}', () {
