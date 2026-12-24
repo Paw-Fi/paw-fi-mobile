@@ -239,15 +239,20 @@ class SyncCoordinator {
 
   Future<int> _drain(int maxMutations, String? only) async {
     var syncedCount = 0;
+    // Changes put back to wait in this drain. Each is tried once per drain
+    // and is never in the way of the changes behind it; a later change of
+    // the same item still waits for it (see the database's server order).
+    final postponed = <String>{};
 
     for (var index = 0; index < maxMutations; index++) {
       if (_isHeld) break;
       final mutation = await database.nextRetryableMutation(
         _currentTime,
-        accepts: recurringActorId == null && only == null
+        accepts: recurringActorId == null && only == null && postponed.isEmpty
             ? null
             : (mutation) =>
                   (only == null || mutation.clientMutationId == only) &&
+                  !postponed.contains(mutation.clientMutationId) &&
                   _acceptsMutation(mutation),
       );
       if (mutation == null) break;
@@ -301,7 +306,8 @@ class SyncCoordinator {
             clientMutationId: mutation.clientMutationId,
             expectedPayloadJson: mutation.payloadJson,
           );
-          break;
+          postponed.add(mutation.clientMutationId);
+          continue;
         }
         if (error is SessionUnavailableLocalMutationException) {
           // Authentication is not a property of this write. Keep it and the

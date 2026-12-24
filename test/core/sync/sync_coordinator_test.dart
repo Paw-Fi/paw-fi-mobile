@@ -896,6 +896,62 @@ void main() {
     expect(mutation.retryAfter, isNull);
   });
 
+  test('a change that has to wait does not hold up the ones behind it, on any '
+      'drain', () async {
+    final now = DateTime.utc(2026, 4, 8, 12);
+    await database.enqueueMutation(
+      clientMutationId: 'waiting-change',
+      entityType: 'wallet',
+      entityId: 'optimistic-transfer-1',
+      operation: 'invoke_function',
+      payload: const {'functionName': 'update-wallet-transfer'},
+      createdAt: now,
+    );
+    for (final id in ['wallet-a', 'wallet-b']) {
+      await database.enqueueMutation(
+        clientMutationId: 'rename-$id',
+        entityType: 'wallet',
+        entityId: id,
+        operation: 'invoke_function',
+        payload: {
+          'functionName': 'update-wallet',
+          'requestBody': {'accountId': id, 'name': 'Travel'},
+        },
+        createdAt: now.add(const Duration(seconds: 1)),
+      );
+    }
+    final attempts = <String>[];
+    final coordinator = SyncCoordinator(
+      database: database,
+      now: () => now.add(const Duration(minutes: 1)),
+      dispatchMutation: (mutation) async {
+        attempts.add(mutation.clientMutationId);
+        if (mutation.clientMutationId == 'waiting-change') {
+          throw const DeferredLocalMutationException();
+        }
+        await database.markMutationSynced(mutation.clientMutationId);
+      },
+    );
+
+    expect(await coordinator.drainOutbox(), 0);
+    // Tried once, not again and again within one drain.
+    expect(attempts, ['waiting-change', 'rename-wallet-a', 'rename-wallet-b']);
+    final statuses = {
+      for (final mutation in await database.getOutboxMutations())
+        mutation.clientMutationId: mutation,
+    };
+    expect(statuses['rename-wallet-a']!.status, localMutationStatusSynced);
+    expect(statuses['rename-wallet-b']!.status, localMutationStatusSynced);
+    // Still queued, without a used attempt: nothing was lost.
+    expect(statuses['waiting-change']!.status, localMutationStatusQueued);
+    expect(statuses['waiting-change']!.attemptCount, 0);
+
+    // The next drain tries it again, and again only once.
+    attempts.clear();
+    expect(await coordinator.drainOutbox(), 0);
+    expect(attempts, ['waiting-change']);
+  });
+
   // A queued wallet or transfer write survives offline and unanswered
   // attempts; only the server's explicit rejection of it may end it.
   for (final (label, error, terminal) in [
@@ -1402,7 +1458,10 @@ void main() {
       maxAttempts: 1,
       dispatchMutation: (_) async {
         // Only an explicit client rejection may roll back a durable edit.
-        throw const FunctionException(status: 422, details: {'error': 'bad payload'});
+        throw const FunctionException(
+          status: 422,
+          details: {'error': 'bad payload'},
+        );
       },
       onMutationCancelled: (mutation, _) async {
         await database.markTransactionMutationExhausted(mutation: mutation);
