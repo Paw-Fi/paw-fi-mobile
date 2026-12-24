@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/queued_request_limit.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
@@ -950,6 +953,66 @@ void main() {
     attempts.clear();
     expect(await coordinator.drainOutbox(), 0);
     expect(attempts, ['waiting-change']);
+  });
+
+  test('a change whose request got no answer in time is never given up, '
+      'whatever its kind and however often', () async {
+    var clock = DateTime.utc(2026, 4, 8, 12);
+    await database.enqueueMutation(
+      clientMutationId: 'budget-1',
+      entityType: 'shared_budget',
+      entityId: 'budget-1',
+      operation: 'save_shared_budget',
+      payload: const {'householdId': 'space-1'},
+      createdAt: clock,
+    );
+    var attempts = 0;
+    var answers = false;
+    final givenUp = <String>[];
+    // The connection hangs: requests leave, no answer comes back.
+    final server = QueuedRequestLimitClient(
+      MockClient((_) => Completer<http.Response>().future),
+    );
+    final coordinator = SyncCoordinator(
+      database: database,
+      now: () => clock,
+      requestTimeLimit: const Duration(milliseconds: 10),
+      dispatchMutation: (mutation) async {
+        attempts += 1;
+        if (answers) return;
+        try {
+          await server.get(Uri.parse('http://localhost/x'));
+        } on TimeoutException catch (error) {
+          // As a table request, an Edge Function request and a request
+          // that first had to renew the session report it.
+          throw switch (attempts % 3) {
+            0 => error,
+            1 => FunctionsFetchException(details: error),
+            _ => AuthRetryableFetchException(message: error.toString()),
+          };
+        }
+      },
+      onMutationCancelled: (mutation, _) async =>
+          givenUp.add(mutation.clientMutationId),
+    );
+
+    for (var i = 0; i < transactionSyncAttentionAttempts + 3; i++) {
+      await coordinator.drainOutbox();
+      clock = clock.add(const Duration(hours: 1));
+    }
+
+    expect(attempts, transactionSyncAttentionAttempts + 3);
+    expect(givenUp, isEmpty);
+    final waiting = (await database.getOutboxMutation('budget-1'))!;
+    expect(waiting.status, localMutationStatusFailed);
+    expect(waiting.lastError, startsWith('TimeoutException'));
+
+    answers = true;
+    expect(await coordinator.drainOutbox(), 1);
+    expect(
+      (await database.getOutboxMutation('budget-1'))!.status,
+      localMutationStatusSynced,
+    );
   });
 
   // A queued wallet or transfer write survives offline and unanswered

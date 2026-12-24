@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/queued_request_limit.dart';
 import 'package:moneko/core/sync/derived_cache_purge.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
@@ -26,6 +30,12 @@ final userFinancialCacheCleanupProvider = Provider<UserFinancialCacheCleanup>(
 );
 final userFinancialCacheCleanupInProgressProvider = StateProvider<bool>(
   (ref) => false,
+);
+
+/// How long sign-out and a data reset wait for the queued change that is
+/// being sent, before its request is given up and again after that.
+final outboxIdleWaitLimitProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 10),
 );
 
 class UserFinancialCacheCleanup {
@@ -154,7 +164,7 @@ class UserFinancialCacheCleanup {
       await runCleanup(() => clearPocketsCachesForUser(ref, userId: userId));
       await runCleanup(() async {
         final database = await ref.read(localDatabaseProvider.future);
-        await database.waitForOutboxIdle();
+        await _waitForOutboxIdle(database);
         guard?.call();
         if (!parkPending) {
           await database.eraseOwnedQueuedReceipts(
@@ -195,6 +205,21 @@ class UserFinancialCacheCleanup {
 
     if (firstError != null) {
       Error.throwWithStackTrace(firstError!, firstStackTrace!);
+    }
+  }
+
+  /// Waits until no queued change is being sent. On a connection that hangs
+  /// its request may never be answered: after the limit it is given up as at
+  /// its own time limit, so the change stays queued and is kept with the
+  /// rest. Nothing is cleared under a change that is still being sent: if one
+  /// still is after that, this fails and nothing was removed.
+  Future<void> _waitForOutboxIdle(MonekoDatabase database) async {
+    final limit = ref.read(outboxIdleWaitLimitProvider);
+    try {
+      await database.waitForOutboxIdle().timeout(limit);
+    } on TimeoutException {
+      QueuedRequestLimit.stopWaiting();
+      await database.waitForOutboxIdle().timeout(limit);
     }
   }
 

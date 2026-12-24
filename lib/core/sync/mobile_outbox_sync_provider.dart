@@ -8,6 +8,7 @@ import 'package:moneko/core/config/storage_config.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/monitoring/ai_capture_diagnostics.dart';
+import 'package:moneko/core/network/queued_request_limit.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/sync/category_learning_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
@@ -2594,6 +2595,8 @@ Future<void> _deleteScenarioHistory(Map<String, dynamic> payload) async {
   await supabase.from('ai_scenario_history').delete().eq('id', scenarioId);
 }
 
+const _importBatchTimeLimit = Duration(minutes: 3);
+
 /// Sends an import batch: always the same rows in the same order with the same
 /// keys, so a repeated request saves nothing twice. What the answer means is
 /// decided by its codes alone (see [ImportChunk.read]).
@@ -2708,15 +2711,18 @@ Future<void> _dispatchImportBatch(
       auth: supabase.auth,
       ownerId: owner,
       checkSession: checkOwner,
-      invoke: (accessToken) => supabase.functions
-          .invoke(
-            'save-transactions-batch',
-            body: bodyOf(chunk),
-            headers: accessToken == null
-                ? null
-                : {'Authorization': 'Bearer $accessToken'},
+      // A batch of rows may take longer than one change: its own limit.
+      invoke: (accessToken) => QueuedRequestLimit(_importBatchTimeLimit)
+          .run(
+            () => supabase.functions.invoke(
+              'save-transactions-batch',
+              body: bodyOf(chunk),
+              headers: accessToken == null
+                  ? null
+                  : {'Authorization': 'Bearer $accessToken'},
+            ),
           )
-          .timeout(const Duration(minutes: 3)),
+          .timeout(_importBatchTimeLimit),
     );
   } on FunctionException catch (error, stackTrace) {
     final code = _mapValue(error.details)?['code'];

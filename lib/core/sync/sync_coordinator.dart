@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/queued_request_limit.dart';
 import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
@@ -183,6 +185,7 @@ class SyncCoordinator {
     this.onMutationSyncDelayed,
     DateTime Function()? now,
     this.maxAttempts = transactionSyncAttentionAttempts,
+    this.requestTimeLimit = queuedRequestTimeLimit,
   }) : _now = now;
 
   final MonekoDatabase database;
@@ -208,6 +211,10 @@ class SyncCoordinator {
   onMutationSyncDelayed;
   final DateTime Function()? _now;
   final int maxAttempts;
+
+  /// How long each request sent for a queued change may stay unanswered. The
+  /// change then stays queued and is sent again.
+  final Duration requestTimeLimit;
 
   DateTime get _currentTime => (_now ?? DateTime.now)().toUtc();
 
@@ -285,10 +292,23 @@ class SyncCoordinator {
           Error.throwWithStackTrace(error, stack);
         }
         final revision = database.transactionSessionRevision;
+        final requests = QueuedRequestLimit(requestTimeLimit);
         try {
-          await dispatchMutation(mutation);
-        } catch (_) {
+          await requests.run(() => dispatchMutation(mutation));
+        } catch (error, stackTrace) {
           if (revision != database.transactionSessionRevision) break;
+          // Whatever a library made of it, a request that got no answer in
+          // time fails this attempt as exactly that. What the dispatcher
+          // decided itself stands.
+          final unanswered = requests.unanswered;
+          if (unanswered != null &&
+              error is! TimeoutException &&
+              error is! DeferredLocalMutationException &&
+              error is! SessionUnavailableLocalMutationException &&
+              error is! ManualReviewLocalMutationException &&
+              error is! NonRetryableLocalMutationException) {
+            Error.throwWithStackTrace(unanswered, stackTrace);
+          }
           rethrow;
         }
         if (revision != database.transactionSessionRevision) break;
@@ -376,6 +396,9 @@ class SyncCoordinator {
                 mutation.operation != 'save_pockets_month' &&
                 mutation.operation != 'assign_pocket_category' &&
                 mutation.operation != 'set_pocket_assignments' &&
+                // No answer in time says nothing about the change: the
+                // server may have stored it, or never have seen it.
+                error is! TimeoutException &&
                 nextAttempt >= maxAttempts)) {
           final didCancel = await database
               .markMutationCancelledIfPayloadMatches(
