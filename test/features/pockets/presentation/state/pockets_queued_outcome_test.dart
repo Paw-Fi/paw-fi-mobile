@@ -427,6 +427,56 @@ void main() {
       expect(state.error, isNull);
     });
 
+    // The server may hold the copy: its answer was lost. A later change that
+    // replaced it in the queue was sent against the month before the copy,
+    // came back as a conflict, and a Pocket deleted in it stayed on the server.
+    test('a copy whose answer was lost is not replaced by a Pocket deleted '
+        'meanwhile: the delete is refused and said once, and the same copy is '
+        'sent again', () async {
+      write = _Net.savedButLost;
+      final (:container, :events) = await start(single);
+      expect(await copyFails(container, single), isA<PocketsChangeQueued>());
+      final copy = (await database.getOutboxMutations()).single;
+      expect(events, isEmpty);
+
+      write = _Net.ok;
+      final notifier = container.read(pocketsProvider(single).notifier);
+      final shown = container.read(pocketsProvider(single));
+      notifier.applyOptimisticPockets(
+        pockets: const [],
+        totalBudget: shown.totalBudget,
+      );
+      final error = await fails(
+        () => notifier.queueCurrentPocketsSnapshotForSync(
+          deletedPocketIds: [shown.saved.single.id],
+          rollbackState: shown,
+        ),
+      );
+
+      expect(error, isA<PocketsEarlierChangeWaiting>());
+      expect(events.single.message, contains('still syncing'));
+      final waiting = (await database.getOutboxMutations()).single;
+      expect(waiting.payloadJson, copy.payloadJson);
+
+      // The production outbox sends the same request again, which the server
+      // answers with what it stored.
+      final outbox = await container.read(
+        mobileOutboxSyncCoordinatorProvider.future,
+      );
+      await SyncCoordinator(
+        database: database,
+        now: () => DateTime.now().toUtc().add(const Duration(hours: 1)),
+        dispatchMutation: outbox.dispatchMutation,
+        onMutationNeedsReview: outbox.onMutationNeedsReview,
+      ).drainOutbox();
+      expect(sentPlans, hasLength(2));
+      expect(sentPlans.last, sentPlans.first);
+      expect(
+        (await database.getOutboxMutations()).single.status,
+        localMutationStatusSynced,
+      );
+    });
+
     group('online-only (allowQueue: false)', () {
       test('offline at the write: its own queued copy is cancelled, the '
           'screen restored, nothing reported', () async {

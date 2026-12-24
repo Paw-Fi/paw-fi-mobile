@@ -107,10 +107,20 @@ class PocketMonthWriteDeferred implements Exception {
 /// replace it while it waits to sync or is held for review.
 const pocketsCopyAcrossCurrenciesKey = 'copiedAcrossCurrencies';
 
-bool isPocketsCopyAcrossCurrencies(String payloadJson) {
+/// Marks a copy of last month's Pockets into one currency's plan that may
+/// stay queued. The server may already hold it (its answer was lost), so no
+/// later change may replace it while it waits: sent against the month before
+/// the copy, that change comes back as a conflict and a Pocket deleted in it
+/// stays.
+const pocketsCopyKey = 'copiedFromMonth';
+
+/// Whether the queued month save is a copy of last month's Pockets.
+bool isQueuedPocketsCopy(String payloadJson) {
   try {
     final payload = jsonDecode(payloadJson);
-    return payload is Map && payload[pocketsCopyAcrossCurrenciesKey] == true;
+    return payload is Map &&
+        (payload[pocketsCopyAcrossCurrenciesKey] == true ||
+            payload[pocketsCopyKey] == true);
   } on FormatException {
     return false;
   }

@@ -6459,9 +6459,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         savedEnvelopeCategories: optimisticCategories,
         clearError: true,
       );
-      queuedMutation = await queueCurrentPocketsSnapshotForSync(
+      queuedMutation = await _queuePocketsSnapshot(
         rollbackState: previousState,
         onlyIfNoWaitingChange: true,
+        // An online-only copy is never left waiting in the queue.
+        isCopy: allowQueue,
       );
 
       if (!allowQueue) await _claimOwnChangeForSend(queuedMutation);
@@ -7003,6 +7005,25 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     List<Map>? carryOverrides,
     bool onlyIfNoWaitingChange = false,
     bool resolvesReview = false,
+  }) => _queuePocketsSnapshot(
+    deletedPocketIds: deletedPocketIds,
+    rollbackState: rollbackState,
+    replaceCategories: replaceCategories,
+    carryOverrides: carryOverrides,
+    onlyIfNoWaitingChange: onlyIfNoWaitingChange,
+    resolvesReview: resolvesReview,
+  );
+
+  /// [isCopy] marks a copy of last month that may stay queued, which no
+  /// later change replaces while it waits ([pocketsCopyKey]).
+  Future<PocketsMutationHandle> _queuePocketsSnapshot({
+    List<String> deletedPocketIds = const [],
+    PocketsState? rollbackState,
+    bool replaceCategories = true,
+    List<Map>? carryOverrides,
+    bool onlyIfNoWaitingChange = false,
+    bool resolvesReview = false,
+    bool isCopy = false,
   }) async {
     final staged = _stagedEnvelopeSnapshot;
     final authUser = ref.read(authProvider);
@@ -7050,6 +7071,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       carryOverrides: carryOverrides,
       onlyIfNoWaitingChange: onlyIfNoWaitingChange,
       resolvesReview: resolvesReview,
+      isCopy: isCopy,
     );
     await _persistCurrentStateSnapshot(
       userId: authUser.uid,
@@ -8777,6 +8799,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     List<Map>? carryOverrides,
     bool onlyIfNoWaitingChange = false,
     bool resolvesReview = false,
+    bool isCopy = false,
   }) async {
     final database = await ref.read(localDatabaseProvider.future);
     if (!mounted || ref.read(authProvider).uid != userId) {
@@ -8790,9 +8813,9 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         build: (existingMutations) {
           // Checked in the same transaction as the write: a copy, template or
           // online-only step never replaces a change that has not synced, no
-          // change but its own review replaces a copy made across currencies,
-          // and a carry-over edit, which holds no plan of its own, never
-          // replaces a plan held for review.
+          // change but its own review replaces a copy of last month, and a
+          // carry-over edit, which holds no plan of its own, never replaces a
+          // plan held for review.
           for (final row in existingMutations) {
             if (row.clientMutationId == mutation.clientMutationId &&
                 isWaitingOutboxStatus(row.status) &&
@@ -8801,7 +8824,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                         row.status == localMutationStatusNeedsReview) ||
                     (!(resolvesReview &&
                             row.status == localMutationStatusNeedsReview) &&
-                        isPocketsCopyAcrossCurrencies(row.payloadJson)))) {
+                        isQueuedPocketsCopy(row.payloadJson)))) {
               throw _WaitingOutboxRow(row.status);
             }
           }
@@ -8843,6 +8866,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                     params.normalizedFinancialMonthStartDay,
                 'includeUpcomingRecurring': params.includeUpcomingRecurring,
                 'allowCurrencyFallback': params.isBootstrapCurrency,
+                if (isCopy) pocketsCopyKey: true,
               });
           final predecessor = existingMutations
               .where(

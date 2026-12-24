@@ -346,7 +346,7 @@ class SyncCoordinator {
         // the limit the user reviews it.
         final isPocketsCopy =
             mutation.operation == 'save_pockets_month' &&
-            isPocketsCopyAcrossCurrencies(mutation.payloadJson);
+            isQueuedPocketsCopy(mutation.payloadJson);
         final isUncounted = isPocketsCopy && _isUnanswered(error);
         final isCopyAtLimit =
             isPocketsCopy &&

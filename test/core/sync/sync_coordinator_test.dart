@@ -459,8 +459,15 @@ void main() {
     });
   }
 
-  for (final conflict in [false, true]) {
-    test('a Pockets copy across currencies is held for review after the limit '
+  for (final (conflict, key) in [
+    (false, pocketsCopyAcrossCurrenciesKey),
+    (true, pocketsCopyAcrossCurrenciesKey),
+    // A copy into one currency's plan blocks later changes the same way.
+    (false, pocketsCopyKey),
+  ]) {
+    test('a Pockets copy '
+        '${key == pocketsCopyKey ? "into one currency's plan" : 'across currencies'} '
+        'is held for review after the limit '
         'of server-answered failures; offline never counts'
         '${conflict ? ' (a conflict stays one)' : ''}', () async {
       var now = DateTime.now().toUtc();
@@ -469,10 +476,7 @@ void main() {
         entityType: 'pockets_month',
         entityId: 'month',
         operation: 'save_pockets_month',
-        payload: {
-          'mutationRevision': '1',
-          pocketsCopyAcrossCurrenciesKey: true,
-        },
+        payload: {'mutationRevision': '1', key: true},
         createdAt: now,
       );
       Object failure = const SocketException('Failed host lookup');
