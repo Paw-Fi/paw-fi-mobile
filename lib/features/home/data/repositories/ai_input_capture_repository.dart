@@ -39,6 +39,17 @@ class AiInputCapture {
       payload['captureVersion'] == 1 ? 'optimistic_${id}_$index' : '$id-$index';
   List<String> get completedDestinations =>
       List<String>.from(payload['completedDestinations'] ?? []);
+
+  /// The destinations its entries were written for. One that a financial
+  /// reset cleared first counts as completed, yet nothing was written for it.
+  List<String> get savedDestinations {
+    final cleared = payload[aiInputClearedDestinationsKey] as List? ?? const [];
+    return [
+      for (final key in completedDestinations)
+        if (!cleared.contains(key)) key,
+    ];
+  }
+
   DateTime get capturedAt =>
       DateTime.tryParse(payload['capturedAt']?.toString() ?? '') ??
       mutation.createdAt;

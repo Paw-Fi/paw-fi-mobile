@@ -53,7 +53,7 @@ class AiInputCancellation {
         for (final item in await repository.pending(userId)) {
           if (item.id == captureId) capture = item;
         }
-        if (capture == null || capture.completedDestinations.isNotEmpty) {
+        if (capture == null || capture.savedDestinations.isNotEmpty) {
           return;
         }
         try {

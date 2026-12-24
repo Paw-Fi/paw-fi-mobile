@@ -223,7 +223,7 @@ final expenseActivityProvider = StreamProvider.autoDispose
                 canDiscard:
                     !handedOff &&
                     resume.activeId != capture.id &&
-                    capture.completedDestinations.isEmpty,
+                    capture.savedDestinations.isEmpty,
                 title: title,
                 space: target is Map
                     ? _displayText(target['spaceLabel'])

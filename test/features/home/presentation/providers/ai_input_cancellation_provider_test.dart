@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -105,4 +106,60 @@ void main() {
       controller.finish(capture.id);
     },
   );
+
+  group('an input read for Personal and a Space', () {
+    // What was read says where each entry goes.
+    String key(String? space) => jsonEncode([space, false, null, null]);
+
+    Future<void> read({List<String?> saved = const []}) async {
+      capture = await repository.checkpoint(capture, {
+        'readyResponse': {'items': <Object>[]},
+        'destinationKeys': [key(null), key('space-a'), key('space-b')],
+        'completedDestinations': saved.map(key).toList(),
+      });
+    }
+
+    /// A financial reset of Personal: the Space parts are kept.
+    Future<void> reset() async {
+      await database.eraseOwnedQueuedReceipts('owner', clearedSpaceIds: {});
+      await database.clearAllLocalData(
+        eraseParkedForUser: 'owner',
+        clearedSpaceIds: {},
+      );
+      database.restorePendingTransactionsAfterLogin('owner');
+    }
+
+    test('whose Personal entries a reset cleared has saved nothing, so it '
+        'can still be discarded', () async {
+      await read();
+      await reset();
+      final kept = (await repository.pending('owner')).single;
+      // The cleared part counts as done, so it is not saved after the reset.
+      expect(kept.completedDestinations, [key(null)]);
+      expect(kept.savedDestinations, isEmpty);
+
+      await discard();
+
+      expect(await repository.pending('owner'), isEmpty);
+    });
+
+    test('that saved its entries of one Space before the reset is not '
+        'discarded', () async {
+      await read(saved: ['space-a']);
+      await reset();
+      final kept = (await repository.pending('owner')).single;
+      expect(kept.completedDestinations, [key('space-a'), key(null)]);
+      expect(kept.savedDestinations, [key('space-a')]);
+
+      await discard();
+
+      expect((await repository.pending('owner')).single.id, capture.id);
+    });
+
+    test('with nothing saved and no reset is discarded, as before', () async {
+      await read();
+      await discard();
+      expect(await repository.pending('owner'), isEmpty);
+    });
+  });
 }

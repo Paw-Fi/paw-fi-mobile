@@ -80,6 +80,10 @@ bool _isTransactionDeleteOperation(String operation) =>
 const int _localDatabaseSchemaVersion = 17;
 const Duration localMutationSyncLease = Duration(minutes: 10);
 
+/// In an AI input's payload: the destinations a financial reset marked as
+/// completed without anything having been written for them.
+const aiInputClearedDestinationsKey = 'clearedDestinations';
+
 /// Deletes what the server stored for a save that was cancelled on this
 /// device before any reply confirmed it (see
 /// [MonekoDatabase.cancelQueuedOptimisticTransactions]).
@@ -7459,7 +7463,8 @@ class MonekoDatabase {
   }
 
   /// A kept AI input without its entries for what the reset cleared: they
-  /// count as saved, so only the others are.
+  /// count as saved, so only the others are. They are also listed as cleared:
+  /// nothing was written for them, so the input can still be discarded.
   static Map _withoutClearedAiDestinations(
     Map row,
     Set<String> clearedSpaceIds,
@@ -7479,6 +7484,10 @@ class MonekoDatabase {
         ...payload,
         'completedDestinations': [
           ...payload['completedDestinations'] as List? ?? const [],
+          ...cleared,
+        ],
+        aiInputClearedDestinationsKey: [
+          ...payload[aiInputClearedDestinationsKey] as List? ?? const [],
           ...cleared,
         ],
       }),
