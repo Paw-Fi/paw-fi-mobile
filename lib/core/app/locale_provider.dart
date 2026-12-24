@@ -73,6 +73,12 @@ Locale resolveSupportedAppLocale(
   return supportedLocales.first;
 }
 
+Locale? _selectedAppLocale;
+
+/// Texts in the app language, for code that has no BuildContext or Ref.
+AppLocalizations currentAppLocalizations() =>
+    lookupAppLocalizations(resolveSupportedAppLocale(_selectedAppLocale));
+
 Locale currentDeviceLocale() =>
     resolveSupportedAppLocale(ui.PlatformDispatcher.instance.locale);
 
@@ -173,6 +179,7 @@ class LocaleNotifier extends StateNotifier<Locale?> {
   }
 
   void _syncIntlDefaultLocale(Locale? locale) {
+    _selectedAppLocale = locale;
     try {
       initializeAppDateFormatting(locale).catchError((_) {});
     } catch (_) {

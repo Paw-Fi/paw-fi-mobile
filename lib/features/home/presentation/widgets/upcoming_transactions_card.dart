@@ -46,9 +46,9 @@ class UpcomingTransactionsCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Upcoming Transactions',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              Text(
+                context.l10n.upcomingTransactionsTitle,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
               ...upcoming.map((item) => _UpcomingTransactionRow(

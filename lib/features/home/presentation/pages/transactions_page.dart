@@ -1002,7 +1002,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   surfaceTintColor: colorScheme.surface.withValues(alpha: 0.0),
                   title: Text(
                     _isSelectionMode
-                        ? '${_selectedIds.length} Selected'
+                        ? context.l10n
+                            .transactionsSelectedCount(_selectedIds.length)
                         : context.l10n.transactions,
                     style: TextStyle(
                         color: colorScheme.foreground,
@@ -1462,7 +1463,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
     final confirmed = dialogResult?.confirmed == true;
 
-    if (!confirmed) return;
+    if (!confirmed || !mounted) return;
 
     final selectedExpenses = _baseExpenses
         .where((expense) => _selectedIds.contains(expense.id))
@@ -1473,7 +1474,10 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       _isSelectionMode = false;
       _selectedIds.clear();
     });
-    await _deleteRows(selectedExpenses, 'Transactions deleted successfully');
+    await _deleteRows(
+      selectedExpenses,
+      context.l10n.transactionsDeletedSuccessfully,
+    );
   }
 
   /// Hides [rows] at once and deletes them; the refused ones come back with

@@ -358,7 +358,9 @@ class _PlaidSyncWalkthroughPageState
     final colorScheme = Theme.of(context).colorScheme;
     final selectedCode = ref.watch(plaidCountryCodeProvider);
     final provider = getProviderForCountry(selectedCode);
-    final providerName = getProviderDisplayName(provider);
+    final providerName = provider == BankProvider.comingSoon
+        ? context.l10n.comingSoon
+        : getProviderDisplayName(provider);
     final walkthroughSteps = _buildWalkthroughSteps();
 
     return PopScope(

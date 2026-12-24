@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/core.dart';
 
 import 'package:flutter/foundation.dart';
@@ -84,7 +85,7 @@ class AuthCallbackScreen extends HookConsumerWidget {
                 context.go('/login');
                 AppToast.error(
                   context,
-                  'Authentication session could not be established',
+                  context.l10n.authSessionFailed,
                 );
               }
             }
@@ -94,7 +95,7 @@ class AuthCallbackScreen extends HookConsumerWidget {
             context.go('/login');
             AppToast.error(
               context,
-              'An unexpected error occurred during authentication',
+              context.l10n.authUnexpectedError,
             );
           }
         }
@@ -115,7 +116,7 @@ class AuthCallbackScreen extends HookConsumerWidget {
             const CircularProgressIndicator(),
             const SizedBox(height: 16),
             Text(
-              'Completing authentication...',
+              context.l10n.authCompleting,
               style: TextStyle(
                 fontSize: 14,
                 color: theme.colorScheme.mutedForeground,

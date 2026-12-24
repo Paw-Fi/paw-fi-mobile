@@ -95,6 +95,16 @@ class TransactionListTile extends StatelessWidget {
     return DateFormat.yMMMd(localeName).format(localDate);
   }
 
+  /// A transfer without a note is stored as 'Transfer in' or 'Transfer out'.
+  String _transferText(BuildContext context, String text) =>
+      category != 'transfers'
+      ? text
+      : switch (text) {
+          'Transfer in' => context.l10n.plaidTransferIn,
+          'Transfer out' => context.l10n.plaidTransferOut,
+          _ => text,
+        };
+
   @override
   Widget build(BuildContext context) {
     final explicitCurrencyFlag = showCurrencyFlag;
@@ -154,8 +164,11 @@ class TransactionListTile extends StatelessWidget {
     final formattedAmount = useLocalizedAmount
         ? '${isIncome && nativeAmount != 0 ? '+' : ''}${formatTransactionsAmount(context, nativeAmount, currency)}'
         : '$sign$currencySymbol$localizedNumber';
-    final trimmedDescription = description?.trim() ?? '';
-    final trimmedTitle = title.trim();
+    final trimmedDescription = _transferText(
+      context,
+      description?.trim() ?? '',
+    );
+    final trimmedTitle = _transferText(context, title.trim());
     final displayTitle = trimmedDescription.isNotEmpty
         ? trimmedDescription
         : (trimmedTitle.isNotEmpty ? trimmedTitle : category);
@@ -171,7 +184,7 @@ class TransactionListTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
           ),
           child: Text(
-            'You',
+            context.l10n.you,
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,

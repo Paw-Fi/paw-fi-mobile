@@ -127,7 +127,7 @@ class MapColumnsStep extends ConsumerWidget {
         title: _labelForField(context, field, false),
         message: selectedIndex == null
             ? context.l10n.selectColumn
-            : 'Selected: ${headers[selectedIndex]}',
+            : context.l10n.selectedColumnName(headers[selectedIndex]),
         actions: actions,
         cancelAction: MonekoActionSheetAction<int>(
           label: context.l10n.cancel,

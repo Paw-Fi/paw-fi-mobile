@@ -1,4 +1,7 @@
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/core/utils/intl_locale.dart';
+import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/import_review/domain/import_review_models.dart';
 
@@ -21,11 +24,11 @@ class ImportReviewTransactionCard extends StatelessWidget {
         : '${transaction.currency ?? ''} ${amount.toStringAsFixed(2)}'.trim();
     final title = transaction.merchant ??
         transaction.description ??
-        'Transaction awaiting review';
+        context.l10n.importReviewAwaiting;
     final details = <String>[
       if (transaction.type != null) _titleCase(transaction.type!),
       if (transaction.category != null) _titleCase(transaction.category!),
-      if (transaction.date != null) _formatDate(transaction.date!),
+      if (transaction.date != null) _formatDate(context, transaction.date!),
     ];
 
     return Container(
@@ -118,12 +121,9 @@ class ImportReviewTransactionCard extends StatelessWidget {
   }
 }
 
-String _formatDate(DateTime date) {
-  const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-  return '${months[date.month - 1]} ${date.day}, ${date.year}';
-}
+String _formatDate(BuildContext context, DateTime date) =>
+    DateFormat.yMMMd(intlSafeLocaleName(Localizations.localeOf(context)))
+        .format(date);
 
 String _titleCase(String value) => value
     .split(RegExp(r'[_\s-]+'))

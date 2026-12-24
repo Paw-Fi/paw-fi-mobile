@@ -41,12 +41,13 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
     if (currency == null || currency.trim().isEmpty) {
       // Never assume a currency: the user chooses one first.
       setState(() => message =
-          'Choose your currency in Moneko first, or choose Review before importing.');
+          context.l10n.importBackgroundChooseCurrency);
       return;
     }
     final language =
         (ref.read(localeProvider) ?? Localizations.localeOf(context))
             .toLanguageTag();
+    final chooseFile = context.l10n.importBackgroundChooseFile;
     final service = ref.read(fileImportJobsProvider);
     setState(() {
       uploading = true;
@@ -67,13 +68,13 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
       final fileSize = await file.length();
       if (fileSize != null &&
           (fileSize <= 0 || fileSize > maxMB * 1024 * 1024)) {
-        throw FormatException('Choose a non-empty file up to $maxMB MB.');
+        throw FormatException(chooseFile(maxMB));
       }
       if (!mounted || uid != ref.read(authProvider).uid) return;
       final bytes = await file.readAsBytes();
       if (!mounted || uid != ref.read(authProvider).uid) return;
       if (bytes.isEmpty || bytes.length > maxMB * 1024 * 1024) {
-        throw FormatException('Choose a non-empty file up to $maxMB MB.');
+        throw FormatException(chooseFile(maxMB));
       }
       final status = await service.upload(
           userId: uid,
@@ -97,9 +98,9 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
       AppToast.success(
           context,
           switch (status) {
-            'completed' => 'This file has already been imported.',
-            'failed' => 'This file needs attention. Check its status below.',
-            _ => 'File accepted. You can close Moneko.'
+            'completed' => context.l10n.importBackgroundAlreadyImported,
+            'failed' => context.l10n.importBackgroundNeedsAttention,
+            _ => context.l10n.importBackgroundAccepted
           });
     } catch (e) {
       if (mounted && uid == ref.read(authProvider).uid) {
@@ -108,7 +109,7 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
             : e is PostgrestException &&
                     e.message.startsWith('Background import is unavailable')
                 ? e.message
-                : 'Upload could not be confirmed. Check your connection and retry with the same file.');
+                : context.l10n.importBackgroundUnconfirmed);
       }
     } finally {
       if (mounted) setState(() => uploading = false);
@@ -136,18 +137,19 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
     final destination =
         widget.personalOnly || widget.state.targetHouseholdId == null
             ? context.l10n.personal
-            : scope.selected.household?.name ?? 'selected Space';
+            : scope.selected.household?.name ?? context.l10n.importBackgroundSelectedSpace;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       FilledButton.icon(
           onPressed: uploading ? null : () => pick(),
           icon: const Icon(Icons.cloud_upload_outlined),
           label: Text(uploading
               ? (uploadPercent == null
-                  ? 'Uploading file…'
-                  : 'Uploading file · $uploadPercent%')
-              : 'Import in background')),
+                  ? context.l10n.importBackgroundUploading
+                  : context.l10n
+                      .importBackgroundUploadingPercent('$uploadPercent'))
+              : context.l10n.importBackgroundAction)),
       Text(
-          'Use detected settings in $destination. Keep Moneko open until the upload is accepted.'),
+          context.l10n.importBackgroundHint(destination)),
       if (message != null)
         Text(message!,
             style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -159,18 +161,20 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
                       title: Text(row['file_name'] as String),
                       subtitle: Text(switch (row['status']) {
                         'uploading' =>
-                          'Upload pending. Select the same file to retry.',
+                          context.l10n.importBackgroundUploadPending,
                         'queued' =>
-                          'Queued on the server. You can close Moneko.',
+                          context.l10n.importBackgroundQueued,
                         'processing' => row['total'] == null
-                            ? 'Processing file on the server…'
-                            : "Processing · ${row['processed']} of ${row['total']}",
+                            ? context.l10n.importBackgroundProcessing
+                            : context.l10n.importBackgroundProgress(
+                                '${row['processed']}', '${row['total']}'),
                         'completed' =>
-                          "Completed · ${row['imported']} imported · ${row['skipped']} skipped",
+                          context.l10n.importBackgroundResult(
+                              '${row['imported']}', '${row['skipped']}'),
                         'failed' when row['files_removed'] == true =>
-                          '${context.l10n.failed} · The stored file has expired. Choose Review before importing and select the original file.',
+                          '${context.l10n.failed} · ${context.l10n.importBackgroundFileExpired}',
                         _ =>
-                          "${context.l10n.failed} · ${row['error_message'] ?? 'Check the file and retry.'}"
+                          "${context.l10n.failed} · ${row['error_message'] ?? context.l10n.importBackgroundCheckFile}"
                       }),
                       trailing: row['status'] == 'uploading'
                           ? TextButton(
@@ -191,7 +195,7 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
                                     } catch (_) {
                                       if (context.mounted) {
                                         AppToast.error(context,
-                                            'Could not restart the job. Refresh and retry.');
+                                            context.l10n.importBackgroundRestartFailed);
                                       }
                                     }
                                   },
@@ -203,7 +207,7 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
                 TextButton(
                     onPressed: () =>
                         ref.invalidate(fileImportHistoryProvider(uid)),
-                    child: const Text('Reload import history'))
+                    child: Text(context.l10n.importBackgroundReload))
               ]),
     ]);
   }

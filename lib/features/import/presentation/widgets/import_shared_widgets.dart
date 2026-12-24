@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -35,7 +36,7 @@ String userLabel(
 }
 
 /// Human-readable label for a known import source app.
-String importSourceLabel(ImportSourceApp source) {
+String importSourceLabel(AppLocalizations l10n, ImportSourceApp source) {
   switch (source) {
     case ImportSourceApp.ynab:
       return 'YNAB';
@@ -58,35 +59,38 @@ String importSourceLabel(ImportSourceApp source) {
     case ImportSourceApp.spendee:
       return 'Spendee';
     case ImportSourceApp.other:
-      return 'Other';
+      return l10n.other;
   }
 }
 
 /// Description of what file to upload for a given source app.
-String importSourceFileRequest(ImportSourceApp source) {
+String importSourceFileRequest(
+  AppLocalizations l10n,
+  ImportSourceApp source,
+) {
   switch (source) {
     case ImportSourceApp.ynab:
-      return 'Upload YNAB export (CSV/TSV). Note: targets may not transfer.';
+      return l10n.importHintYnab;
     case ImportSourceApp.monarch:
-      return 'Upload Transactions CSV (all accounts). Optional: Balance history CSV.';
+      return l10n.importHintMonarch;
     case ImportSourceApp.copilot:
-      return 'Upload your Copilot transactions CSV export.';
+      return l10n.importHintAppCsv('Copilot');
     case ImportSourceApp.pocketGuard:
-      return 'Upload your PocketGuard transactions CSV export.';
+      return l10n.importHintAppCsv('PocketGuard');
     case ImportSourceApp.splitwise:
-      return 'Upload your Splitwise CSV export.';
+      return l10n.importHintAppCsv('Splitwise');
     case ImportSourceApp.everyDollar:
-      return 'Upload one or more monthly Transactions CSV exports.';
+      return l10n.importHintMonthlyCsv;
     case ImportSourceApp.cashew:
-      return 'Upload Cashew Data File backup (preferred).';
+      return l10n.importHintCashew;
     case ImportSourceApp.mint:
-      return 'Upload one or more Mint Transactions CSV exports (may require multiple exports).';
+      return l10n.importHintMint;
     case ImportSourceApp.goodbudget:
-      return 'Upload Transactions CSV.';
+      return l10n.importHintGoodbudget;
     case ImportSourceApp.spendee:
-      return 'Upload CSV/XLS export (All wallets; free users limited to 365 days).';
+      return l10n.importHintSpendee;
     case ImportSourceApp.other:
-      return 'Upload a CSV, XLS/XLSX, TXT, or PDF export from your tool.';
+      return l10n.importHintOther;
   }
 }
 

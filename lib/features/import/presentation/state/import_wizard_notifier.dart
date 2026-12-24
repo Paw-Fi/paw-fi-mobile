@@ -8,7 +8,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
@@ -28,7 +27,6 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/services/ai_background_execution.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/features/import/data/import_recurring_plan.dart';
-import 'package:moneko/features/import/presentation/import_l10n.dart';
 import 'package:moneko/features/import/data/import_dedupe.dart';
 import 'package:moneko/features/import/data/import_existing_rows.dart';
 import 'package:moneko/features/import/data/import_excel_parser.dart';
@@ -37,7 +35,6 @@ import 'package:moneko/features/import/data/import_mapping.dart';
 import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
-import 'package:moneko/features/import/presentation/import_l10n.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -161,16 +158,14 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
       state = state.copyWith(
         isParsing: true,
-        parsingStatusMessage: 'Preparing file...',
+        parsingStatusMessage: _l10n.importPreparingFile,
       );
 
       final extension = file.extension?.toLowerCase();
       final fileSize = extension == 'pdf' ? await file.length() : null;
       if (!mounted) return;
       if (fileSize != null && fileSize > _maxPdfImportBytes) {
-        throw Exception(
-          'PDF is too large to import. Keep it under 20MB or split into smaller files.',
-        );
+        throw _ImportBackendException(_l10n.importPdfTooLarge);
       }
       final bytes = await file.readAsBytes();
       if (!mounted) return;
@@ -180,9 +175,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
       if (extension == 'pdf') {
         if (bytes.length > _maxPdfImportBytes) {
-          throw Exception(
-            'PDF is too large to import. Keep it under 20MB or split into smaller files.',
-          );
+          throw _ImportBackendException(_l10n.importPdfTooLarge);
         }
         table = await _analyzePdfToImportTable(
           bytes: bytes,
@@ -198,7 +191,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
           state = state.copyWith(
             isParsing: false,
             clearParsingStatusMessage: true,
-            errorMessage: 'No data found in Excel file.',
+            errorMessage: _l10n.importExcelEmpty,
           );
           return;
         }
@@ -279,22 +272,22 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       if (code == 'UNAUTHORIZED' ||
           error.status == 401 ||
           error.status == 403) {
-        return 'Your session has expired. Please sign in again and retry the import.';
+        return _l10n.importSessionExpired;
       }
       if (code == 'FILE_TOO_LARGE' || error.status == 413) {
-        return 'File is too large to import. Please reduce the file size and try again.';
+        return _l10n.importFileTooLarge;
       }
       if (code == 'PDF_PAGE_LIMIT') {
-        return 'This PDF is too long for one pass. Please split it into smaller files (1-5 pages each) and import again.';
+        return _l10n.importPdfTooLong;
       }
       if (code == 'PDF_TEXT_EXTRACTION_EMPTY' ||
           code == 'PDF_PARSE_FAILED' ||
           code == 'NO_TRANSACTIONS_FOUND' ||
           code == 'VALIDATION_ERROR') {
-        return 'We could not extract transactions from this file. For PDF imports, use a digital statement or a clearer scan.';
+        return _l10n.importNothingExtracted;
       }
       if (code == 'SERVER_ERROR') {
-        return 'Import service is temporarily unavailable. Please try again shortly.';
+        return _l10n.importServiceUnavailable;
       }
       return error.message;
     }
@@ -303,30 +296,30 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     final lower = message.toLowerCase();
 
     if (lower.contains('unauthorized') || lower.contains('401')) {
-      return 'Your session has expired. Please sign in again and retry the import.';
+      return _l10n.importSessionExpired;
     }
 
     if (lower.contains('server configuration error') ||
         lower.contains('gemini_api_key')) {
-      return 'Import service is temporarily unavailable. Please try again shortly.';
+      return _l10n.importServiceUnavailable;
     }
 
     if (lower.contains('504') ||
         lower.contains('gateway timeout') ||
         lower.contains('timed out')) {
-      return 'This file is taking too long to process. Please split large PDFs into smaller parts (for example 1-5 pages each) and try again.';
+      return _l10n.importFileTooSlow;
     }
 
     if (lower.contains('payload too large') ||
         lower.contains('http 413') ||
         lower.contains('too large')) {
-      return 'File is too large to import. Please reduce the file size and try again.';
+      return _l10n.importFileTooLarge;
     }
 
     if ((lower.contains('pdf') && lower.contains('5 page')) ||
         lower.contains('maximum number of pages') ||
         lower.contains('document exceeds page limit')) {
-      return 'This PDF is too long for one pass. Please split it into smaller files (1-5 pages each) and import again.';
+      return _l10n.importPdfTooLong;
     }
 
     if (lower.contains('unsupported or unreadable attachment format') ||
@@ -335,13 +328,13 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         lower.contains('failed to analyze expense') ||
         lower.contains('could not extract valid transactions') ||
         lower.contains('no valid tool call found')) {
-      return 'We could not extract transactions from this file. For PDF imports, use a digital statement or a clearer scan.';
+      return _l10n.importNothingExtracted;
     }
 
     if (lower.contains('formatexception') ||
         lower.contains('unexpected extension byte') ||
         lower.contains('malformed')) {
-      return 'Unable to read file text encoding. Please export your CSV as UTF-8 and try again.';
+      return _l10n.importEncodingUnreadable;
     }
 
     if (message.startsWith('Exception: ')) {
@@ -454,7 +447,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       try {
         final sseUrl =
             Uri.parse('$supabaseUrl/functions/v1/analyze-expense?stream=true');
-        state = state.copyWith(parsingStatusMessage: 'Analyzing PDF...');
+        state = state.copyWith(parsingStatusMessage: _l10n.importAnalyzingPdf);
         await for (final event in SSEService.streamRequest(
           url: sseUrl,
           body: body,
@@ -469,7 +462,12 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
               event.data as Map<String, dynamic>,
             );
             state = state.copyWith(
-              parsingStatusMessage: progress.displayMessage,
+              // The server's own progress text is English.
+              parsingStatusMessage: formatStreamingProgressMessage(
+                _l10n.importAnalyzingPdf,
+                currentItem: progress.currentItem,
+                totalItems: progress.totalItems,
+              ),
             );
           }
 
@@ -480,7 +478,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
             if (event.data is Map<String, dynamic>) {
               final data = event.data as Map<String, dynamic>;
               throw _ImportBackendException(
-                data['error']?.toString() ?? 'Failed to analyze PDF',
+                data['error']?.toString() ?? _l10n.importPdfFailed,
                 code: data['code']?.toString(),
                 status: (data['status'] as num?)?.toInt(),
               );
@@ -500,7 +498,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     if (responseData == null) {
       if (!ownsAnalysis()) throw const AiExecutionInterrupted();
       state = state.copyWith(
-        parsingStatusMessage: 'Finalizing PDF analysis...',
+        parsingStatusMessage: _l10n.importFinalizingPdf,
       );
       final response = await supabase.functions.invoke(
         'analyze-expense',
@@ -519,7 +517,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     if (!ownsAnalysis()) throw const AiExecutionInterrupted();
     if (responseData['success'] != true) {
       throw _ImportBackendException(
-        responseData['error']?.toString() ?? 'Failed to analyze PDF',
+        responseData['error']?.toString() ?? _l10n.importPdfFailed,
         code: responseData['code']?.toString(),
         status: (responseData['status'] as num?)?.toInt(),
       );
@@ -919,7 +917,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     final authUser = _ref.read(authProvider);
     if (authUser.isEmpty || authUser.uid.isEmpty) {
       state = state.copyWith(
-        errorMessage: 'Please sign in again, then try importing your file.',
+        errorMessage: _l10n.importSignInAgain,
       );
       return;
     }
@@ -951,8 +949,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         step: ImportStep.preview,
         clearImportStatusMessage: true,
         errorMessage: rows.invalid > 0
-            ? 'We could not import any rows from this file. Please review and fix the highlighted rows, then try again.'
-            : 'There is nothing new to import. All selected rows are duplicates.',
+            ? _l10n.importNoRowsImported
+            : _l10n.importNothingNew,
       );
       return;
     }
@@ -968,7 +966,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
 
     state = state.copyWith(
       importStatusMessage: _buildImportProgressMessage(
-        message: 'Preparing import...',
+        message: _l10n.importPreparing,
         currentItem: 0,
         totalItems: total,
       ),
@@ -979,7 +977,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     } on SessionUnavailableLocalMutationException {
       if (!mounted) return;
       failAll(
-        'Your session expired while importing. Please sign in again and retry.',
+        _l10n.importSessionExpired,
       );
       return;
     }
@@ -1031,7 +1029,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     } catch (_) {
       _stopAwaitingBatches();
       if (mounted) {
-        failAll('We could not finish importing all rows. Please try again.');
+        failAll(_l10n.importCouldNotFinish);
       }
       return;
     }
@@ -1078,7 +1076,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
                 ? _l10n.spaceAccessSaveHeldMessage
                 : _l10n.importRowsNotSavedMessage,
           _ =>
-            'Some rows could not be imported. Please review your file and try again.',
+            _l10n.importSomeRowsFailed,
         };
       }
 
@@ -1087,7 +1085,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         importedCount: imported,
         failedCount: failed,
         importStatusMessage: _buildImportProgressMessage(
-          message: 'Saving transactions...',
+          message: _l10n.importSavingTransactions,
           currentItem: [
             for (final body in bodies.take(index + 1))
               (body['transactions'] as List).length,

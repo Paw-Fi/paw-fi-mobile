@@ -181,7 +181,7 @@ class _CreateEditWalletSheet extends HookConsumerWidget {
                 AdaptivePopupMenuButton.widget<String>(
                   items: getAvailableCurrencyOptions().keys.map((code) {
                     return AdaptivePopupMenuItem<String>(
-                      label: '$code · ${resolveCurrencyDisplayName(code)}',
+                      label: '$code · ${resolveCurrencyDisplayName(code, localeName: context.l10n.localeName)}',
                       value: code,
                     );
                   }).toList(growable: false),
@@ -193,7 +193,7 @@ class _CreateEditWalletSheet extends HookConsumerWidget {
                   child: IgnorePointer(
                     child: MonekoSelectorButton(
                       label:
-                          '${selectedCurrency.value} · ${resolveCurrencyDisplayName(selectedCurrency.value)}',
+                          '${selectedCurrency.value} · ${resolveCurrencyDisplayName(selectedCurrency.value, localeName: context.l10n.localeName)}',
                       onPressed: () {},
                     ),
                   ),
@@ -204,7 +204,7 @@ class _CreateEditWalletSheet extends HookConsumerWidget {
                     opacity: 0.72,
                     child: MonekoSelectorButton(
                       label:
-                          '${selectedCurrency.value} · ${resolveCurrencyDisplayName(selectedCurrency.value)}',
+                          '${selectedCurrency.value} · ${resolveCurrencyDisplayName(selectedCurrency.value, localeName: context.l10n.localeName)}',
                       onPressed: () {},
                     ),
                   ),

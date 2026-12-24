@@ -70,11 +70,11 @@ class WhatsAppTutorialModal extends HookConsumerWidget {
           Navigator.of(context).pop(true); // Return true to refresh status
         } else if (!launched && context.mounted) {
           AppToast.error(context,
-              'Unable to open WhatsApp link. Please install a browser or WhatsApp.');
+              context.l10n.whatsAppOpenFailed);
         }
       } catch (_) {
         if (context.mounted) {
-          AppToast.error(context, 'Could not launch WhatsApp link.');
+          AppToast.error(context, context.l10n.whatsAppOpenFailed);
         }
       }
     }

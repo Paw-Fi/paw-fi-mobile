@@ -23,10 +23,6 @@ extension PocketsV2L10nX on AppLocalizations {
       "This option isn't available for this Space yet.";
   String get pocketClientUpgradeRequiredError =>
       'Everyone in this Space needs the latest Moneko version to use this.';
-  String get pocketNameTakenError =>
-      'You already have a Pocket with this name this month. Choose another '
-      'name.';
-  String get pocketPlanUpdateExisting => 'Update existing';
   String get pocketsCopyOfflineFailed =>
       "Couldn't copy your Pockets while offline. Try again when you're back "
       'online.';
@@ -74,31 +70,31 @@ extension PocketsV2L10nX on AppLocalizations {
   String get transactionPocketsNone => 'None';
   String pocketSaveRejectedMessage(String? code) => switch (code) {
     'POCKET_FEATURE_NOT_ACTIVE' =>
-      "Not saved yet: Pockets aren't available in this Space right now.",
+      pocketSaveRejectedNotActive,
     'POCKET_CLIENT_UPGRADE_REQUIRED' =>
-      'Not saved yet: everyone in this Space needs the latest Moneko version.',
+      pocketSaveRejectedUpgrade,
     'POCKET_NOT_FOUND' =>
-      "Not saved yet: this Pocket doesn't exist for the expense's date.",
+      pocketSaveRejectedNotFound,
     'POCKET_INELIGIBLE' =>
-      "Not saved yet: this transaction can't be added to a Pocket.",
+      pocketSaveRejectedIneligible,
     importRowsNotSavedCode => importRowsNotSavedMessage,
     saveRefusedCode => importReviewItemNotSaved,
-    _ => "Not saved yet: the expense couldn't be added to the Pocket.",
+    _ => pocketSaveRejectedGeneric,
   };
   String get pocketSaveReviewTitle => 'Not saved yet';
   String pocketSaveReviewMessage(String? code) => switch (code) {
     'POCKET_FEATURE_NOT_ACTIVE' =>
-      "Adding expenses to a Pocket isn't available in this Space right now. Save it without a Pocket, or try again later.",
+      pocketSaveReviewNotActive,
     'POCKET_CLIENT_UPGRADE_REQUIRED' =>
-      'Everyone in this Space needs the latest Moneko version to add expenses to a Pocket. Save it without a Pocket, or try again later.',
+      pocketSaveReviewUpgrade,
     'POCKET_NOT_FOUND' =>
-      "This Pocket doesn't exist for the expense's date. Change the date or the Pocket, then save.",
+      pocketSaveReviewNotFound,
     'POCKET_INELIGIBLE' =>
-      "This transaction can't be added to a Pocket. Save it without a Pocket.",
+      pocketSaveReviewIneligible,
     importRowsNotSavedCode => importRowsNotSavedMessage,
     saveRefusedCode => importReviewItemNotSaved,
     _ =>
-      "The expense couldn't be added to the Pocket. Change the Pocket, or save it without one.",
+      pocketSaveReviewGeneric,
   };
   String get pocketSaveReviewFix => 'Fix';
   String get pocketSaveReviewDiscard => 'Discard';

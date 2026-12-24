@@ -140,7 +140,7 @@ class CreateHouseholdFormContent extends ConsumerWidget {
       child: MonekoTextFormField(
         controller: nameController,
         enabled: !isLoading,
-        placeholder: 'Name This Space',
+        placeholder: context.l10n.nameThisSpace,
         autovalidateMode: AutovalidateMode.onUserInteraction,
         maxLines: 1,
         textAlign: TextAlign.center,

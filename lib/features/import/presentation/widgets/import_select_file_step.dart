@@ -42,13 +42,14 @@ class SelectFileStep extends ConsumerWidget {
           InstructionCard(
             icon: Icons.sync_alt_rounded,
             title:
-                '${context.l10n.source}: ${importSourceLabel(sourceSpec.app)}',
-            description: importSourceFileRequest(sourceSpec.app),
+                context.l10n.importSourceName(
+                    importSourceLabel(context.l10n, sourceSpec.app)),
+            description: importSourceFileRequest(context.l10n, sourceSpec.app),
           ),
           if (lockPersonalTarget) ...[
             const SizedBox(height: 8),
             Text(
-              'Imports in this onboarding step always sync to your personal account.',
+              context.l10n.importOnboardingPersonalOnly,
               style: TextStyle(
                 fontSize: 12,
                 color: scheme.mutedForeground,
@@ -62,10 +63,10 @@ class SelectFileStep extends ConsumerWidget {
           children: [
             StandardTile(
               leadingIcon: Icons.description_rounded,
-              title: state.fileName ?? 'Review before importing',
+              title: state.fileName ?? context.l10n.importReviewBeforeImporting,
               subtitle: sourceSpec == null
                   ? context.l10n.csvTxtSupported
-                  : importSourceFileRequest(sourceSpec.app),
+                  : importSourceFileRequest(context.l10n, sourceSpec.app),
               trailing: state.isParsing
                   ? const SizedBox(
                       height: 18,

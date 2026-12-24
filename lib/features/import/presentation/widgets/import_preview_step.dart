@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/subscription/plan_access.dart';
 import 'package:moneko/core/theme/app_theme.dart';
@@ -17,7 +18,6 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
-import 'package:moneko/features/import/presentation/import_l10n.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
 import 'package:moneko/features/import/presentation/widgets/import_category_apply_helper.dart';
@@ -302,7 +302,7 @@ class PreviewStep extends ConsumerWidget {
             ),
             alignment: Alignment.center,
             child: Text(
-              'Personal account',
+              context.l10n.importPersonalAccount,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
@@ -1182,13 +1182,13 @@ class TransactionPreviewTile extends StatelessWidget {
                 showRecurringChip: isRecurring,
                 trailingWidget: isError
                     ? StatusBadge(
-                        label: _issueLabel(row),
+                        label: _issueLabel(context.l10n, row),
                         color: scheme.errorAccent,
                         backgroundColor: scheme.errorSurface,
                       )
                     : isDuplicate
                         ? StatusBadge(
-                            label: _duplicateLabel(row),
+                            label: _duplicateLabel(context.l10n, row),
                             color: scheme.warning,
                             backgroundColor: scheme.warningSurface,
                           )
@@ -1212,39 +1212,37 @@ class TransactionPreviewTile extends StatelessWidget {
 
   /// Returns a specific label for the first structured issue on the row,
   /// falling back to generic "Invalid" if no [RowIssue] is present.
-  // TODO: wire to l10n once ARB keys are added
-  static String _issueLabel(ImportParsedRow row) {
-    if (row.issues.isEmpty) return 'Invalid';
+  static String _issueLabel(AppLocalizations l10n, ImportParsedRow row) {
+    if (row.issues.isEmpty) return l10n.importIssueInvalid;
     switch (row.issues.first) {
       case RowIssue.invalidDate:
-        return 'Bad date';
+        return l10n.importIssueInvalidDate;
       case RowIssue.invalidAmount:
-        return 'Bad amount';
+        return l10n.importIssueInvalidAmount;
       case RowIssue.missingCurrency:
-        return 'No currency';
+        return l10n.importIssueMissingCurrency;
       case RowIssue.unknownType:
-        return 'No type';
+        return l10n.importIssueUnknownType;
       case RowIssue.invalidCategory:
-        return 'Bad category';
+        return l10n.importIssueInvalidCategory;
       case RowIssue.lowConfidenceMapping:
-        return 'Low confidence';
+        return l10n.importIssueLowConfidence;
       case RowIssue.duplicateInFile:
       case RowIssue.duplicateInDb:
-        return 'Duplicate';
+        return l10n.importRowDuplicate;
     }
   }
 
   /// Returns a specific duplicate badge label distinguishing in-file from
   /// in-database duplicates.
-  // TODO: wire to l10n once ARB keys are added
-  static String _duplicateLabel(ImportParsedRow row) {
+  static String _duplicateLabel(AppLocalizations l10n, ImportParsedRow row) {
     switch (row.duplicateReason) {
       case DuplicateReason.inFile:
-        return 'Dupe (file)';
+        return l10n.importDuplicateInFile;
       case DuplicateReason.inDb:
-        return 'Dupe (existing)';
+        return l10n.importDuplicateInDb;
       case DuplicateReason.none:
-        return 'Duplicate';
+        return l10n.importRowDuplicate;
     }
   }
 }

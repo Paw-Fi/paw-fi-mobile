@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/constants/deep_links.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -26,11 +27,11 @@ class ImportReviewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!DeepLinks.isValidImportReviewId(reviewId) ||
         !DeepLinks.isValidImportReviewSecret(token)) {
-      return const Scaffold(
+      return Scaffold(
         body: _MessageView(
           icon: Icons.error_outline_rounded,
-          title: 'Link Unavailable',
-          message: 'This review link is unavailable or has expired.',
+          title: context.l10n.importReviewUnavailableTitle,
+          message: context.l10n.importReviewUnavailable,
         ),
       );
     }
@@ -58,8 +59,8 @@ class _ImportReviewContent extends ConsumerWidget {
           loading: () => const _ReviewSkeleton(),
           error: (_, __) => _MessageView(
             icon: Icons.error_outline_rounded,
-            title: 'Link Unavailable',
-            message: 'This review link is unavailable or has expired.',
+            title: context.l10n.importReviewUnavailableTitle,
+            message: context.l10n.importReviewUnavailable,
             color: scheme.error,
           ),
           data: (value) => switch (value.status) {
@@ -72,8 +73,8 @@ class _ImportReviewContent extends ConsumerWidget {
               icon: value.status == 'declined'
                   ? Icons.cancel_outlined
                   : Icons.info_outline_rounded,
-              title: _resultTitle(value.status),
-              message: _resultText(value.status),
+              title: _resultTitle(context.l10n, value.status),
+              message: _resultText(context.l10n, value.status),
               color: scheme.foreground,
             ),
           },
@@ -132,7 +133,7 @@ class _PendingReview extends ConsumerWidget {
             SliverAppBar.large(
               automaticallyImplyLeading: false,
               title: Text(
-                'Review Import',
+                context.l10n.importReviewHeading,
                 style: TextStyle(
                   color: scheme.foreground,
                   fontWeight: FontWeight.w800,
@@ -153,7 +154,7 @@ class _PendingReview extends ConsumerWidget {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: Text(
-                      'We found some items that need your attention. Please select the correct values to proceed.',
+                      context.l10n.importReviewIntro,
                       style: TextStyle(
                         color: scheme.mutedForeground,
                         fontSize: 17,
@@ -364,7 +365,9 @@ class _ReviewItemSection extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  'ITEM ${index + 1} OF $total',
+                  context.l10n
+                      .importReviewItemPosition(index + 1, total)
+                      .toUpperCase(),
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
@@ -464,8 +467,8 @@ class _ReviewItemSection extends ConsumerWidget {
                         children: [
                           Text(
                             isDeclined
-                                ? 'Skipping transaction'
-                                : 'Skip this transaction',
+                                ? context.l10n.importReviewSkipping
+                                : context.l10n.importReviewSkip,
                             style: TextStyle(
                               color: isDeclined
                                   ? scheme.destructive
@@ -477,8 +480,8 @@ class _ReviewItemSection extends ConsumerWidget {
                           const SizedBox(height: 4),
                           Text(
                             isDeclined
-                                ? 'This will not be imported'
-                                : 'Exclude this from the import',
+                                ? context.l10n.importReviewSkippingHint
+                                : context.l10n.importReviewSkipHint,
                             style: TextStyle(
                               color: isDeclined
                                   ? scheme.destructive.withValues(alpha: 0.8)
@@ -570,7 +573,7 @@ class _IssueSection extends ConsumerWidget {
               ),
               const SizedBox(width: 12),
               Text(
-                _titleForField(issue.field).toUpperCase(),
+                _titleForField(context, issue.field).toUpperCase(),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
@@ -632,12 +635,12 @@ class _IssueSection extends ConsumerWidget {
     }
   }
 
-  String _titleForField(String field) {
+  String _titleForField(BuildContext context, String field) {
     switch (field.toLowerCase()) {
       case 'account':
-        return 'Select Account';
+        return context.l10n.importReviewSelectAccount;
       case 'category':
-        return 'Select Category';
+        return context.l10n.selectCategory;
       default:
         return field;
     }
@@ -817,7 +820,9 @@ class _BottomActionBar extends StatelessWidget {
                     ),
                   )
                 : Text(
-                    complete ? 'Submit Review' : 'Complete all items to submit',
+                    complete
+                        ? context.l10n.importReviewSubmitReview
+                        : context.l10n.importReviewCompleteAll,
                     style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
@@ -841,7 +846,7 @@ class _ReviewSkeleton extends StatelessWidget {
         SliverAppBar.large(
           automaticallyImplyLeading: false,
           title: Text(
-            'Review Import',
+            context.l10n.importReviewHeading,
             style: TextStyle(
               color: scheme.foreground,
               fontWeight: FontWeight.w800,
@@ -1024,9 +1029,9 @@ class _MessageView extends StatelessWidget {
                       borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  child: const Text(
-                    'Go Back',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                  child: Text(
+                    context.l10n.goBack,
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
@@ -1038,18 +1043,18 @@ class _MessageView extends StatelessWidget {
   }
 }
 
-String _resultTitle(String status) => switch (status) {
-  'completed' => 'Import Complete',
-  'declined' => 'Import Declined',
-  'expired' => 'Link Expired',
-  'failed' => 'Import Failed',
-  _ => 'Processing...',
+String _resultTitle(AppLocalizations l10n, String status) => switch (status) {
+  'completed' => l10n.importReviewCompleteTitle,
+  'declined' => l10n.importReviewDeclinedTitle,
+  'expired' => l10n.importReviewExpiredTitle,
+  'failed' => l10n.importReviewFailedTitle,
+  _ => l10n.paywallProcessing,
 };
 
-String _resultText(String status) => switch (status) {
-  'completed' => 'Your reviewed transaction was imported successfully.',
-  'declined' => 'This transaction was not imported.',
-  'expired' => 'This review link has expired and is no longer valid.',
-  'failed' => 'This transaction could not be imported.',
-  _ => 'This review is being processed. Please wait.',
+String _resultText(AppLocalizations l10n, String status) => switch (status) {
+  'completed' => l10n.importReviewCompletedBody,
+  'declined' => l10n.importReviewDeclinedBody,
+  'expired' => l10n.importReviewExpiredBody,
+  'failed' => l10n.importReviewFailedBody,
+  _ => l10n.importReviewProcessingBody,
 };

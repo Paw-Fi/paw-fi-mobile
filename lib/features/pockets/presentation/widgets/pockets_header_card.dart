@@ -819,7 +819,7 @@ class PocketsHeaderCard extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'Select Month',
+                    context.l10n.selectMonth,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,

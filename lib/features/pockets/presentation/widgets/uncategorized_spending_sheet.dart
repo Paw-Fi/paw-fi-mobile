@@ -508,7 +508,7 @@ void _showPocketSelectionModal(
                 child: Row(
                   children: [
                     Text(
-                      'Select Pocket',
+                      context.l10n.selectPocket,
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
@@ -543,7 +543,7 @@ void _showPocketSelectionModal(
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        'No pockets available',
+                        context.l10n.noPocketsAvailable,
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w500,

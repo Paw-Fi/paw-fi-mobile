@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/util/constants.dart';
 
 String? buildLogoDevMerchantUrl(String? merchantId, String? domain) {
@@ -100,7 +101,7 @@ class MerchantLogo extends StatelessWidget {
     if (url == null) return fallback;
 
     return Semantics(
-      label: 'Merchant logo',
+      label: context.l10n.merchantLogo,
       image: true,
       child: ClipOval(
         child: CachedNetworkImage(

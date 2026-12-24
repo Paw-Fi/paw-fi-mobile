@@ -51,7 +51,7 @@ class ImportReviewCompletedView extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 40),
                   child: Text(
-                    'Your reviewed transactions are ready\nin Moneko.',
+                    context.l10n.importReviewReady,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: scheme.mutedForeground,
@@ -148,10 +148,10 @@ class _LoggedTransactionCard extends StatelessWidget {
 
     final statusLabel = switch (item.saveStatus) {
       'saved' => context.l10n.importReviewTransactionLogged,
-      'duplicate' => 'Already logged',
-      'declined' => 'Not imported',
-      'failed' => 'Could not log',
-      _ => 'Processed',
+      'duplicate' => context.l10n.importReviewItemDuplicate,
+      'declined' => context.l10n.importReviewItemDeclined,
+      'failed' => context.l10n.importReviewItemFailed,
+      _ => context.l10n.importReviewItemProcessed,
     };
 
     final statusColor = switch (item.saveStatus) {

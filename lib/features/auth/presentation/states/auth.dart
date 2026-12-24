@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:moneko/core/core.dart';
-import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/monitoring/auth_logout_debug_telemetry.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/auth/presentation/states/auth_session_renewed_provider.dart';

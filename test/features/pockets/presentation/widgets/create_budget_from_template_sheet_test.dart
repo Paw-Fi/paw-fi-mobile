@@ -1,8 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 import 'package:moneko/features/pockets/presentation/widgets/create_budget_from_template_sheet.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 
 void main() {
+  test('the pockets of a template have different names in every language', () {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l10n = lookupAppLocalizations(locale);
+      for (final template in BudgetTemplates.all) {
+        final names = [
+          for (final pocket in template.pockets)
+            templatePocketName(l10n, pocket.name).trim().toLowerCase(),
+        ];
+        expect(names.toSet().length, names.length,
+            reason: '$locale ${template.id}: $names');
+      }
+    }
+  });
+
   test('updatePocketEntryById returns same list when id missing', () {
     final entries = [
       PocketEntry(

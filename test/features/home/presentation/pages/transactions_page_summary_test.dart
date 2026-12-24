@@ -285,7 +285,7 @@ void main() {
       await tester.longPress(row);
       await tester.pumpAndSettle();
       expect(
-          find.text('1 Selected'), canDelete ? findsOneWidget : findsNothing);
+          find.text('1 selected'), canDelete ? findsOneWidget : findsNothing);
     }
   });
 

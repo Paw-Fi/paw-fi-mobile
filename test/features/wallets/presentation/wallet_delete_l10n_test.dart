@@ -77,7 +77,7 @@ void main() {
           settled,
           context: BackendErrorContext.deleteWallet,
         ),
-        ErrorHandler.settledWalletLockedMessage,
+        l10n.settledWalletDeleteLocked,
       );
 
       for (final error in <Object?>[

@@ -13,8 +13,8 @@ Future<void> showAppStoreAccessRestoredDialog(
         ? context.l10n.paywallFamilySharing
         : context.l10n.paywallRestoreSuccess,
     description: isFamilyShared
-        ? 'Good news — your $planName plan is shared through Apple Family Sharing. We restored access for this account.'
-        : 'Good news — we restored your $planName plan from the App Store for this account.',
+        ? context.l10n.familySharingPlanRestored(planName)
+        : context.l10n.appStorePlanRestored(planName),
     confirmLabel: context.l10n.gotIt,
     showCancelButton: false,
   );

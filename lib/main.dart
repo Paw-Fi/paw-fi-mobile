@@ -195,7 +195,7 @@ void main() {
 
         final fid =
             'E-${now.millisecondsSinceEpoch.toRadixString(36)}-${shortFingerprint('$errorType|$topFrame')}';
-        const message = 'Something went wrong. Please restart the app.';
+        final l10n = currentAppLocalizations();
 
         final diagnosticInfo = kDebugMode
             ? 'ID: $fid\nEnv: $env\nRoute: ${route.isEmpty ? '-' : route}\nType: $errorType\nTop: ${topFrame.isEmpty ? '-' : topFrame}'
@@ -213,9 +213,9 @@ void main() {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     const SizedBox(height: 8),
-                    const Text(
-                      'Moneko encountered an error',
-                      style: TextStyle(
+                    Text(
+                      l10n.appErrorTitle,
+                      style: const TextStyle(
                         color: AppTheme.darkForeground,
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
@@ -223,10 +223,10 @@ void main() {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 12),
-                    const Text(
-                      message,
+                    Text(
+                      l10n.appErrorRestart,
                       textAlign: TextAlign.center,
-                      style: TextStyle(
+                      style: const TextStyle(
                         color: AppTheme.darkMutedForeground,
                         fontSize: 14,
                       ),

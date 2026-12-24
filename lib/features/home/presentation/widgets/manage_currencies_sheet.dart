@@ -64,7 +64,10 @@ class _ManageCurrenciesSheetState extends State<ManageCurrenciesSheet> {
 
     final query = _searchQuery.trim().toLowerCase();
     final filteredCodes = displayableCodes.where((code) {
-      final name = resolveCurrencyDisplayName(code).toLowerCase();
+      final name = resolveCurrencyDisplayName(
+        code,
+        localeName: context.l10n.localeName,
+      ).toLowerCase();
       final lowerCode = code.toLowerCase();
       return lowerCode.contains(query) || name.contains(query);
     }).toList();
@@ -165,7 +168,10 @@ class _ManageCurrenciesSheetState extends State<ManageCurrenciesSheet> {
                         final code = filteredCodes[index];
                         final isSelected = _selectedCodes.contains(code);
                         final flagPath = getCurrencyFlagPath(code);
-                        final name = resolveCurrencyDisplayName(code);
+                        final name = resolveCurrencyDisplayName(
+        code,
+        localeName: context.l10n.localeName,
+      );
                         final symbol = resolveCurrencySymbol(code);
 
                         return Material(
@@ -181,7 +187,7 @@ class _ManageCurrenciesSheetState extends State<ManageCurrenciesSheet> {
                                   } else {
                                     AppToast.info(
                                       context,
-                                      'At least one currency must be visible.',
+                                      context.l10n.currencyMustStayVisible,
                                       duration: const Duration(seconds: 2),
                                     );
                                   }

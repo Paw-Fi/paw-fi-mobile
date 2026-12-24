@@ -7002,7 +7002,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get creatingWalletLinksAndImportingTransactions => 'เรากำลังสร้างการเชื่อมต่อกระเป๋าและนำเข้าธุรกรรมล่าสุด';
 
   @override
-  String get emailFileImport => '';
+  String get emailFileImport => 'บันทึกรายการผ่านอีเมล';
 
   @override
   String get emailFileImportDescription => 'ส่งต่อใบเสร็จการสั่งซื้อออนไลน์ของคุณ แล้วให้ Moneko บันทึกให้อัตโนมัติ';
@@ -8238,7 +8238,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get couldNotVerifyPasscode => 'ไม่สามารถยืนยันรหัสผ่านได้';
 
   @override
-  String get passcodesDoNotMatchCreateNewPasscode => '';
+  String get passcodesDoNotMatchCreateNewPasscode => 'รหัสผ่านไม่ตรงกัน สร้างรหัสผ่านใหม่';
 
   @override
   String get biometrics => 'ข้อมูลชีวมิติ';
@@ -12285,4 +12285,749 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get nextActionNotificationsReturningHint => 'รับการเตือนบิลและอัปเดตจากสเปซบนโทรศัพท์เครื่องนี้';
+
+  @override
+  String get pocketNameTakenError => 'เดือนนี้คุณมีพ็อกเก็ตชื่อนี้อยู่แล้ว เลือกชื่ออื่น';
+
+  @override
+  String get pocketPlanUpdateExisting => 'อัปเดตรายการที่มีอยู่';
+
+  @override
+  String get resetDataWarning => 'การดำเนินการนี้จะลบธุรกรรม งบประมาณ กระเป๋าเงิน และประวัติข้อมูลเชิงลึกส่วนตัวของคุณอย่างถาวร รวมถึงธุรกรรมและแผนพ็อกเก็ตของคุณในสเปซที่ไม่มีคนอื่นอยู่ ธุรกรรมที่คุณหารกับคนที่ออกไปแล้วจะยังอยู่ ยอดที่ค้างกันจึงไม่เปลี่ยน สเปซที่คุณใช้ร่วมกับคนอื่นจะคงเดิม พิมพ์ RESET เพื่อดำเนินการต่อ';
+
+  @override
+  String get deleteAccountWarning => 'การดำเนินการนี้จะลบบัญชีและข้อมูลทั้งหมดของคุณอย่างถาวร รวมถึงรายการที่คุณบันทึกไว้ในสเปซ หากคุณเป็นเจ้าของสเปซที่ใช้ร่วมกัน สมาชิกที่อยู่มานานที่สุดจะเป็นเจ้าของแทน แผนพ็อกเก็ตของคุณในสเปซที่ใช้ร่วมกันจะตกเป็นของเจ้าของสเปซ การดำเนินการนี้ไม่สามารถย้อนกลับได้ พิมพ์ DELETE เพื่อยืนยัน';
+
+  @override
+  String get walletTransferDateInFuture => 'วันที่โอนเป็นวันในอนาคตไม่ได้ เลือกวันนี้หรือวันก่อนหน้า';
+
+  @override
+  String importDateOrderQuestion(Object date) {
+    return '$date คือวันที่เท่าไร';
+  }
+
+  @override
+  String get importDateOrderHint => 'ไฟล์นี้ไม่ได้บอกว่าวันหรือเดือนขึ้นก่อน คำตอบของคุณจะใช้กับทุกวันที่ในไฟล์';
+
+  @override
+  String get importTypeQuestion => 'รายการเหล่านี้เป็นรายจ่ายหรือรายรับ';
+
+  @override
+  String importTypeHint(Object type) {
+    return 'ไฟล์นี้ไม่ได้บอกว่า \"$type\" คืออะไร และไม่มียอดใดติดลบ คำตอบของคุณจะใช้กับทุกแถวที่ไม่ทราบประเภท';
+  }
+
+  @override
+  String get importNoTypeHint => 'ไฟล์นี้ไม่ได้บอกว่ายอดเงินเป็นรายจ่ายหรือรายรับ คำตอบของคุณจะใช้กับทุกยอด ยกเว้นยอดที่มีเครื่องหมายบวก';
+
+  @override
+  String get signInFailedTryAgain => 'เข้าสู่ระบบไม่สำเร็จ โปรดลองอีกครั้ง';
+
+  @override
+  String heldSettlementTitle(Object amount, Object date) {
+    return 'การชำระเงิน $amount, $date';
+  }
+
+  @override
+  String get heldSettlementReason => 'การชำระเงินนี้ไม่ได้ถูกบันทึก คุณกับคนนี้ไม่ได้อยู่ในสเปซเดียวกันแล้ว หรือสเปซถูกลบไปแล้ว';
+
+  @override
+  String get heldSettlementsHeading => 'การชำระเงินที่ยังไม่ได้บันทึก';
+
+  @override
+  String get heldSettlementBalanceChanged => 'ยอดคงเหลือเปลี่ยนไปก่อนที่การชำระเงินนี้จะมาถึง จึงไม่ได้ถูกบันทึก ตรวจสอบยอดคงเหลือ แล้วบันทึกอีกครั้งหากยังไม่มีรายการนี้';
+
+  @override
+  String get holdToRecordReleaseToSend => 'กดค้างเพื่อบันทึกเสียง ปล่อยเพื่อส่ง';
+
+  @override
+  String get needsReview => 'ต้องตรวจสอบ';
+
+  @override
+  String get paywallLifetimeAvailableAfterSubscriptionEnds => 'ยกเลิกการสมัครสมาชิกใน App Store ก่อน คุณซื้อ Lifetime ได้หลังจากสิทธิ์ปัจจุบันหมดอายุ';
+
+  @override
+  String get paywallLifetimeAlreadyIncludesPlus => 'Lifetime มีสิทธิ์ใช้งาน Plus รวมอยู่แล้ว ไม่ต้องสมัครสมาชิกอื่นเพิ่ม';
+
+  @override
+  String get errorUnexpected => 'เกิดข้อผิดพลาดที่ไม่คาดคิด โปรดลองอีกครั้ง';
+
+  @override
+  String get errorTookTooLong => 'ใช้เวลานานเกินไป โปรดลองอีกครั้ง';
+
+  @override
+  String get errorTookTooLongSmallerFile => 'ใช้เวลานานเกินไป ลองใช้ไฟล์ที่เล็กลง';
+
+  @override
+  String get errorScenarioTimedOut => 'การวิเคราะห์สถานการณ์หมดเวลา โปรดลองอีกครั้ง';
+
+  @override
+  String get errorRequestTimedOut => 'คำขอหมดเวลา โปรดลองอีกครั้ง';
+
+  @override
+  String get errorEmailImportSettingsUnreadable => 'อ่านการตั้งค่านำเข้าทางอีเมลไม่ได้ โปรดลองอีกครั้ง';
+
+  @override
+  String get errorTransactionSyncing => 'ธุรกรรมนี้ยังซิงค์อยู่ รอสักครู่แล้วลองอีกครั้ง';
+
+  @override
+  String get errorNoInternet => 'ไม่มีการเชื่อมต่ออินเทอร์เน็ต โปรดตรวจสอบเครือข่ายแล้วลองอีกครั้ง';
+
+  @override
+  String get errorNoPermission => 'คุณไม่มีสิทธิ์ทำสิ่งนี้';
+
+  @override
+  String get errorSomethingWentWrong => 'เกิดข้อผิดพลาดบางอย่าง โปรดลองอีกครั้ง';
+
+  @override
+  String get errorInvitationExpired => 'คำเชิญนี้หมดอายุแล้ว โปรดขอคำเชิญใหม่';
+
+  @override
+  String get errorInvitationRevoked => 'คำเชิญนี้ถูกยกเลิกแล้ว';
+
+  @override
+  String get errorAlreadyMember => 'คุณเป็นสมาชิกของสเปซนี้อยู่แล้ว';
+
+  @override
+  String get errorInvitationInvalid => 'ลิงก์คำเชิญไม่ถูกต้อง โปรดตรวจสอบลิงก์แล้วลองอีกครั้ง';
+
+  @override
+  String get errorInvalidRequest => 'คำขอไม่ถูกต้อง โปรดตรวจสอบข้อมูลแล้วลองอีกครั้ง';
+
+  @override
+  String get errorCheckInput => 'โปรดตรวจสอบข้อมูลแล้วลองอีกครั้ง';
+
+  @override
+  String get errorItemNotFound => 'ไม่พบรายการนั้น';
+
+  @override
+  String get errorConflict => 'การดำเนินการนี้ขัดแย้งกับข้อมูลที่มีอยู่';
+
+  @override
+  String get errorTooManyRequests => 'มีคำขอมากเกินไป รอสักครู่แล้วลองอีกครั้ง';
+
+  @override
+  String get errorServer => 'เซิร์ฟเวอร์ขัดข้อง โปรดลองอีกครั้งในภายหลัง';
+
+  @override
+  String get errorImageTooLarge => 'ไฟล์ใหญ่เกินไป โปรดเลือกรูปที่เล็กลง (สูงสุด 5MB)';
+
+  @override
+  String get errorInvalidApiKey => 'คีย์ API ไม่ถูกต้อง';
+
+  @override
+  String get errorScenarioNotAnalyzed => 'วิเคราะห์สถานการณ์นี้ไม่ได้ โปรดลองอีกครั้ง';
+
+  @override
+  String get errorInputNotAnalyzed => 'วิเคราะห์ข้อมูลนี้ไม่ได้ โปรดลองอีกครั้ง';
+
+  @override
+  String get errorAiUnavailable => 'บริการ AI ใช้งานไม่ได้ชั่วคราว โปรดลองอีกครั้ง';
+
+  @override
+  String get errorRecordingFailed => 'ประมวลผลเสียงที่บันทึกไม่ได้ โปรดลองอีกครั้ง';
+
+  @override
+  String get errorBankConnectionUpdate => 'อัปเดตการเชื่อมต่อธนาคารนี้ไม่ได้ในขณะนี้ รอสักครู่แล้วลองอีกครั้ง';
+
+  @override
+  String get errorBankSyncCooldown => 'เพิ่งอัปเดตการซิงค์ธนาคารไป ธุรกรรมใหม่จะแสดงโดยอัตโนมัติ';
+
+  @override
+  String get errorFeatureUnavailable => 'ฟีเจอร์นี้ใช้งานไม่ได้ชั่วคราว โปรดลองอีกครั้งในภายหลัง';
+
+  @override
+  String get errorTransactionGone => 'ธุรกรรมนี้ไม่มีอยู่แล้ว';
+
+  @override
+  String get errorAmountTooLarge => 'จำนวนเงินสูงเกินไป โปรดใส่ค่าที่น้อยลง';
+
+  @override
+  String get errorCheckRecurring => 'โปรดตรวจสอบรายละเอียดรายการประจำแล้วลองอีกครั้ง';
+
+  @override
+  String get errorCheckChanges => 'โปรดตรวจสอบการเปลี่ยนแปลงแล้วลองอีกครั้ง';
+
+  @override
+  String get errorItemChanged => 'รายการนี้เพิ่งมีการเปลี่ยนแปลง โปรดรีเฟรชแล้วลองอีกครั้ง';
+
+  @override
+  String get errorOurSide => 'เกิดข้อผิดพลาดจากฝั่งเรา โปรดลองอีกครั้ง';
+
+  @override
+  String get errorInvalidCredentials => 'ข้อมูลเข้าสู่ระบบไม่ถูกต้อง โปรดตรวจสอบข้อมูล';
+
+  @override
+  String get errorAuthFailed => 'ยืนยันตัวตนไม่สำเร็จ โปรดเข้าสู่ระบบอีกครั้ง';
+
+  @override
+  String get errorInvalidEmailOrPassword => 'รูปแบบอีเมลหรือรหัสผ่านไม่ถูกต้อง';
+
+  @override
+  String get errorAuth => 'เกิดข้อผิดพลาดในการยืนยันตัวตน โปรดลองอีกครั้ง';
+
+  @override
+  String get errorRecordExists => 'มีรายการนี้อยู่แล้ว';
+
+  @override
+  String get errorRelatedData => 'ดำเนินการไม่ได้เพราะมีข้อมูลที่เกี่ยวข้องอยู่';
+
+  @override
+  String get errorNoData => 'ไม่พบข้อมูล';
+
+  @override
+  String get errorDatabase => 'เกิดข้อผิดพลาดในฐานข้อมูล';
+
+  @override
+  String errorDatabaseDetail(Object message) {
+    return 'ข้อผิดพลาดของฐานข้อมูล: $message';
+  }
+
+  @override
+  String get errorFileNotFound => 'ไม่พบไฟล์';
+
+  @override
+  String get errorFileTooLarge => 'ไฟล์ใหญ่เกินไป (สูงสุด 5MB)';
+
+  @override
+  String get errorStorage => 'เกิดข้อผิดพลาดของพื้นที่จัดเก็บ';
+
+  @override
+  String get browseClearSearch => 'ล้างการค้นหา';
+
+  @override
+  String get browseNoToolsFound => 'ไม่มีเครื่องมือที่ตรงกับการค้นหา';
+
+  @override
+  String get browseHealthReportDescription => 'ดูสุขภาพการเงินของคุณได้ในพริบตา';
+
+  @override
+  String get browseScenarioDescription => 'ถามคำถาม \"ถ้าเกิดว่า\" ก่อนใช้จ่าย';
+
+  @override
+  String get browseMembershipDescription => 'จัดการแพ็กเกจและสิทธิ์ใช้งาน Moneko';
+
+  @override
+  String get browseAccountOverviewDescription => 'ดูแดชบอร์ดการเงินของคุณ';
+
+  @override
+  String get browseBankConnectionsDescription => 'เชื่อมต่อและจัดการบัญชีธนาคาร';
+
+  @override
+  String get browseCategoriesDescription => 'ปรับแต่งหมวดหมู่สำหรับธุรกรรมของคุณ';
+
+  @override
+  String get browseHomeScreenWidgetsDescription => 'เพิ่มวิดเจ็ต Moneko ลงในหน้าจอโฮม';
+
+  @override
+  String get browseSiriDescription => 'ดูวิธีบันทึกรายจ่ายด้วย Siri';
+
+  @override
+  String get browseImportDescription => 'นำประวัติการเงินเดิมเข้ามาใน Moneko';
+
+  @override
+  String get browseCurrencyConverterDescription => 'ดูอัตราแลกเปลี่ยนของสกุลเงินต่างๆ';
+
+  @override
+  String get browseEmailReceiptDescription => 'บันทึกใบเสร็จที่ส่งมายังอีเมล Moneko ของคุณ';
+
+  @override
+  String get browseTelegramDescription => 'บันทึกรายจ่ายผ่าน Telegram';
+
+  @override
+  String get browseWhatsAppDescription => 'บันทึกรายจ่ายผ่าน WhatsApp';
+
+  @override
+  String get browseApplePayDescription => 'บันทึกธุรกรรม Apple Pay โดยอัตโนมัติ';
+
+  @override
+  String get browseAndroidCaptureDescription => 'บันทึกธุรกรรมจากการแจ้งเตือนของ Android';
+
+  @override
+  String get browseQuickActionDescription => 'เลือกว่าปุ่มลัดหน้าโฮมจะตอบสนองต่ออะไร';
+
+  @override
+  String get browsePushNotificationsDescription => 'จัดการการแจ้งเตือนจาก Moneko';
+
+  @override
+  String get browseRateDescription => 'บอกเราว่าคุณใช้ Moneko แล้วเป็นอย่างไร';
+
+  @override
+  String get browseChangelogDescription => 'ดูว่า Moneko มีอะไรใหม่';
+
+  @override
+  String get browseReportBugDescription => 'ส่งรายงานปัญหาให้ทีมงาน';
+
+  @override
+  String get browseFeatureRequestDescription => 'แบ่งปันไอเดียเพื่อการปรับปรุงในอนาคต';
+
+  @override
+  String get importReviewHeading => 'ตรวจสอบการนำเข้า';
+
+  @override
+  String get importReviewIntro => 'มีบางรายการที่ต้องให้คุณตรวจสอบ โปรดเลือกค่าที่ถูกต้องเพื่อดำเนินการต่อ';
+
+  @override
+  String get importReviewSkipping => 'กำลังข้ามธุรกรรม';
+
+  @override
+  String get importReviewSkip => 'ข้ามธุรกรรมนี้';
+
+  @override
+  String get importReviewSkippingHint => 'รายการนี้จะไม่ถูกนำเข้า';
+
+  @override
+  String get importReviewSkipHint => 'ไม่รวมรายการนี้ในการนำเข้า';
+
+  @override
+  String get importReviewSelectAccount => 'เลือกบัญชี';
+
+  @override
+  String get importReviewSubmitReview => 'ส่งผลการตรวจสอบ';
+
+  @override
+  String get importReviewCompleteAll => 'กรอกให้ครบทุกรายการเพื่อส่ง';
+
+  @override
+  String get importReviewFailedTitle => 'นำเข้าไม่สำเร็จ';
+
+  @override
+  String get importReviewFailedBody => 'นำเข้าธุรกรรมเหล่านี้ไม่ได้';
+
+  @override
+  String get importReviewReady => 'ธุรกรรมที่คุณตรวจสอบแล้วพร้อมใช้งานใน Moneko';
+
+  @override
+  String get importReviewItemProcessed => 'ดำเนินการแล้ว';
+
+  @override
+  String importReviewReceivedOn(Object date) {
+    return 'ได้รับเมื่อ $date';
+  }
+
+  @override
+  String get importReviewFileUnreadable => 'อ่านไฟล์ไม่ได้';
+
+  @override
+  String importReviewTransactionsFound(num count) {
+    return 'พบธุรกรรม $count รายการ';
+  }
+
+  @override
+  String get importReviewAwaiting => 'ธุรกรรมรอการตรวจสอบ';
+
+  @override
+  String get importReviewConfirmFailed => 'ยืนยันการนำเข้านี้ไม่ได้ โปรดลองอีกครั้ง';
+
+  @override
+  String get importPreparingFile => 'กำลังเตรียมไฟล์...';
+
+  @override
+  String get importPdfTooLarge => 'PDF ใหญ่เกินกว่าจะนำเข้าได้ ให้มีขนาดไม่เกิน 20MB หรือแบ่งเป็นไฟล์ย่อย';
+
+  @override
+  String get importExcelEmpty => 'ไม่พบข้อมูลในไฟล์ Excel';
+
+  @override
+  String get importSessionExpired => 'เซสชันของคุณหมดอายุแล้ว โปรดเข้าสู่ระบบอีกครั้งแล้วนำเข้าใหม่';
+
+  @override
+  String get importFileTooLarge => 'ไฟล์ใหญ่เกินกว่าจะนำเข้าได้ โปรดลดขนาดไฟล์แล้วลองอีกครั้ง';
+
+  @override
+  String get importPdfTooLong => 'PDF นี้ยาวเกินกว่าจะประมวลผลในครั้งเดียว โปรดแบ่งเป็นไฟล์ย่อย (ไฟล์ละ 1-5 หน้า) แล้วนำเข้าอีกครั้ง';
+
+  @override
+  String get importNothingExtracted => 'ดึงธุรกรรมจากไฟล์นี้ไม่ได้ สำหรับ PDF ให้ใช้ใบแจ้งยอดแบบดิจิทัลหรือสแกนที่ชัดกว่านี้';
+
+  @override
+  String get importServiceUnavailable => 'บริการนำเข้าใช้งานไม่ได้ชั่วคราว โปรดลองอีกครั้งในอีกสักครู่';
+
+  @override
+  String get importFileTooSlow => 'ไฟล์นี้ใช้เวลาประมวลผลนานเกินไป โปรดแบ่ง PDF ขนาดใหญ่เป็นส่วนย่อย (เช่น ส่วนละ 1-5 หน้า) แล้วลองอีกครั้ง';
+
+  @override
+  String get importEncodingUnreadable => 'อ่านการเข้ารหัสข้อความของไฟล์ไม่ได้ โปรดส่งออก CSV เป็น UTF-8 แล้วลองอีกครั้ง';
+
+  @override
+  String get importAnalyzingPdf => 'กำลังวิเคราะห์ PDF...';
+
+  @override
+  String get importFinalizingPdf => 'กำลังสรุปการวิเคราะห์ PDF...';
+
+  @override
+  String get importPdfFailed => 'วิเคราะห์ PDF ไม่สำเร็จ';
+
+  @override
+  String get importSignInAgain => 'โปรดเข้าสู่ระบบอีกครั้ง แล้วลองนำเข้าไฟล์';
+
+  @override
+  String get importNoRowsImported => 'นำเข้าแถวจากไฟล์นี้ไม่ได้เลย โปรดตรวจสอบและแก้ไขแถวที่ไฮไลต์ แล้วลองอีกครั้ง';
+
+  @override
+  String get importNothingNew => 'ไม่มีข้อมูลใหม่ให้นำเข้า แถวที่เลือกทั้งหมดซ้ำกับที่มีอยู่';
+
+  @override
+  String get importPreparing => 'กำลังเตรียมการนำเข้า...';
+
+  @override
+  String get importCouldNotFinish => 'นำเข้าไม่ครบทุกแถว โปรดลองอีกครั้ง';
+
+  @override
+  String get importSomeRowsFailed => 'บางแถวนำเข้าไม่ได้ โปรดตรวจสอบไฟล์แล้วลองอีกครั้ง';
+
+  @override
+  String get importSavingTransactions => 'กำลังบันทึกธุรกรรม...';
+
+  @override
+  String get importBackgroundChooseCurrency => 'เลือกสกุลเงินใน Moneko ก่อน หรือเลือก \"ตรวจสอบก่อนนำเข้า\"';
+
+  @override
+  String importBackgroundChooseFile(Object megabytes) {
+    return 'เลือกไฟล์ที่ไม่ว่างเปล่า ขนาดไม่เกิน $megabytes MB';
+  }
+
+  @override
+  String get importBackgroundAlreadyImported => 'ไฟล์นี้นำเข้าไปแล้ว';
+
+  @override
+  String get importBackgroundNeedsAttention => 'ไฟล์นี้ต้องได้รับการตรวจสอบ ดูสถานะด้านล่าง';
+
+  @override
+  String get importBackgroundAccepted => 'รับไฟล์แล้ว คุณปิด Moneko ได้เลย';
+
+  @override
+  String get importBackgroundUnconfirmed => 'ยืนยันการอัปโหลดไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้งด้วยไฟล์เดิม';
+
+  @override
+  String get importBackgroundUploading => 'กำลังอัปโหลดไฟล์…';
+
+  @override
+  String importBackgroundUploadingPercent(Object percent) {
+    return 'กำลังอัปโหลดไฟล์ · $percent%';
+  }
+
+  @override
+  String get importBackgroundAction => 'นำเข้าในเบื้องหลัง';
+
+  @override
+  String importBackgroundHint(Object destination) {
+    return 'จะใช้การตั้งค่าที่ตรวจพบใน$destination เปิด Moneko ไว้จนกว่าระบบจะรับไฟล์';
+  }
+
+  @override
+  String get importBackgroundSelectedSpace => 'สเปซที่เลือก';
+
+  @override
+  String get importBackgroundUploadPending => 'รอการอัปโหลด เลือกไฟล์เดิมเพื่อลองอีกครั้ง';
+
+  @override
+  String get importBackgroundQueued => 'อยู่ในคิวบนเซิร์ฟเวอร์ คุณปิด Moneko ได้เลย';
+
+  @override
+  String get importBackgroundProcessing => 'กำลังประมวลผลไฟล์บนเซิร์ฟเวอร์…';
+
+  @override
+  String importBackgroundProgress(Object processed, Object total) {
+    return 'กำลังประมวลผล · $processed จาก $total';
+  }
+
+  @override
+  String importBackgroundResult(Object imported, Object skipped) {
+    return 'เสร็จแล้ว · นำเข้า $imported · ข้าม $skipped';
+  }
+
+  @override
+  String get importBackgroundFileExpired => 'ไฟล์ที่เก็บไว้หมดอายุแล้ว เลือก \"ตรวจสอบก่อนนำเข้า\" แล้วเลือกไฟล์ต้นฉบับ';
+
+  @override
+  String get importBackgroundCheckFile => 'ตรวจสอบไฟล์แล้วลองอีกครั้ง';
+
+  @override
+  String get importBackgroundRestartFailed => 'เริ่มงานใหม่ไม่ได้ รีเฟรชแล้วลองอีกครั้ง';
+
+  @override
+  String get importBackgroundReload => 'โหลดประวัติการนำเข้าใหม่';
+
+  @override
+  String get importHintYnab => 'อัปโหลดไฟล์ที่ส่งออกจาก YNAB (CSV/TSV) หมายเหตุ: เป้าหมายอาจไม่ถูกโอนมาด้วย';
+
+  @override
+  String get importHintMonarch => 'อัปโหลด CSV ธุรกรรม (ทุกบัญชี) ไม่บังคับ: CSV ประวัติยอดคงเหลือ';
+
+  @override
+  String importHintAppCsv(Object app) {
+    return 'อัปโหลด CSV ธุรกรรมที่ส่งออกจาก $app';
+  }
+
+  @override
+  String get importHintMonthlyCsv => 'อัปโหลด CSV ธุรกรรมรายเดือนอย่างน้อยหนึ่งไฟล์';
+
+  @override
+  String get importHintCashew => 'อัปโหลดไฟล์สำรอง (Data File) ของ Cashew (แนะนำ)';
+
+  @override
+  String get importHintMint => 'อัปโหลด CSV ธุรกรรมจาก Mint อย่างน้อยหนึ่งไฟล์ (อาจต้องส่งออกหลายครั้ง)';
+
+  @override
+  String get importHintGoodbudget => 'อัปโหลด CSV ธุรกรรม';
+
+  @override
+  String get importHintSpendee => 'อัปโหลดไฟล์ CSV/XLS ที่ส่งออก (ทุกกระเป๋าเงิน ผู้ใช้ฟรีจำกัด 365 วัน)';
+
+  @override
+  String get importHintOther => 'อัปโหลดไฟล์ CSV, XLS/XLSX, TXT หรือ PDF ที่ส่งออกจากเครื่องมือของคุณ';
+
+  @override
+  String get importOnboardingPersonalOnly => 'การนำเข้าในขั้นตอนเริ่มต้นนี้จะเข้าบัญชีส่วนตัวของคุณเสมอ';
+
+  @override
+  String get importReviewBeforeImporting => 'ตรวจสอบก่อนนำเข้า';
+
+  @override
+  String get importPersonalAccount => 'บัญชีส่วนตัว';
+
+  @override
+  String get importIssueInvalid => 'ไม่ถูกต้อง';
+
+  @override
+  String get importIssueInvalidCategory => 'หมวดหมู่ไม่ถูกต้อง';
+
+  @override
+  String get upcomingTransactionsTitle => 'ธุรกรรมที่กำลังจะมาถึง';
+
+  @override
+  String get currencyMustStayVisible => 'ต้องแสดงอย่างน้อยหนึ่งสกุลเงิน';
+
+  @override
+  String get transactionsDeletedSuccessfully => 'ลบธุรกรรมแล้ว';
+
+  @override
+  String get settlementOffsets => 'ยอดหักกลบ';
+
+  @override
+  String get settlementExpressNetting => 'หักกลบด่วน';
+
+  @override
+  String get settlementOffsetTotals => 'ยอดหักกลบรวม';
+
+  @override
+  String get selectMonth => 'เลือกเดือน';
+
+  @override
+  String get selectPocket => 'เลือกพ็อกเก็ต';
+
+  @override
+  String get noPocketsAvailable => 'ไม่มีพ็อกเก็ตที่ใช้ได้';
+
+  @override
+  String get merchantLogo => 'โลโก้ร้านค้า';
+
+  @override
+  String get authCompleting => 'กำลังยืนยันตัวตนให้เสร็จสิ้น...';
+
+  @override
+  String get authSessionFailed => 'สร้างเซสชันการยืนยันตัวตนไม่ได้';
+
+  @override
+  String get authUnexpectedError => 'เกิดข้อผิดพลาดที่ไม่คาดคิดระหว่างการยืนยันตัวตน';
+
+  @override
+  String get openSharedSpace => 'เปิดสเปซ';
+
+  @override
+  String get budgetWarning => 'คำเตือนงบประมาณ';
+
+  @override
+  String get expensesWillAppearHere => 'รายจ่ายจะแสดงที่นี่';
+
+  @override
+  String get dashboardReorderHint => 'กดค้างแล้วลากเพื่อจัดเรียงวิดเจ็ต';
+
+  @override
+  String familySharingPlanRestored(Object plan) {
+    return 'ข่าวดี: แพ็กเกจ $plan ของคุณแชร์ผ่านการแชร์กันในครอบครัวของ Apple เรากู้คืนสิทธิ์ให้บัญชีนี้แล้ว';
+  }
+
+  @override
+  String appStorePlanRestored(Object plan) {
+    return 'ข่าวดี: เรากู้คืนแพ็กเกจ $plan จาก App Store ให้บัญชีนี้แล้ว';
+  }
+
+  @override
+  String get errorPageCriticalIssue => 'เกิดปัญหาร้ายแรงขณะโหลดแอป';
+
+  @override
+  String get whatsAppOpenFailed => 'เปิดลิงก์ WhatsApp ไม่ได้ โปรดติดตั้งเบราว์เซอร์หรือ WhatsApp';
+
+  @override
+  String get telegramOpenFailed => 'เปิด Telegram ไม่ได้ โปรดติดตั้ง Telegram หรือเบราว์เซอร์';
+
+  @override
+  String get importReviewUnavailableTitle => 'ไม่สามารถตรวจสอบได้';
+
+  @override
+  String get importReviewUnavailable => 'ลิงก์ตรวจสอบนี้ใช้ไม่ได้หรือหมดอายุแล้ว';
+
+  @override
+  String importReviewItemPosition(Object current, Object total) {
+    return 'รายการที่ $current จาก $total';
+  }
+
+  @override
+  String get importReviewDeclinedTitle => 'ปฏิเสธการนำเข้าแล้ว';
+
+  @override
+  String get importReviewDeclinedBody => 'รายการเหล่านี้ไม่ได้ถูกนำเข้า';
+
+  @override
+  String get importReviewExpiredTitle => 'ลิงก์ตรวจสอบหมดอายุแล้ว';
+
+  @override
+  String get importReviewExpiredBody => 'ลิงก์ตรวจสอบที่ปลอดภัยนี้หมดอายุแล้ว ขอการตรวจสอบใหม่จากบัญชีของคุณ';
+
+  @override
+  String get importReviewCompletedBody => 'ดำเนินการกับรายการที่ยืนยันแล้วเรียบร้อย';
+
+  @override
+  String get importReviewProcessingBody => 'Moneko กำลังบันทึกรายการที่ยืนยันแล้ว คุณสามารถกลับมาตรวจสอบได้ในอีกสักครู่';
+
+  @override
+  String get importReviewItemDuplicate => 'นำเข้าแล้วก่อนหน้านี้';
+
+  @override
+  String get importReviewItemDeclined => 'ปฏิเสธแล้ว';
+
+  @override
+  String get importReviewItemFailed => 'นำเข้าไม่ได้';
+
+  @override
+  String get settledWalletDeleteLocked => 'กระเป๋าเงินนี้มีรายจ่ายที่แชร์กันซึ่งเป็นส่วนหนึ่งของการเคลียร์บิลที่บันทึกไว้แล้ว จึงลบไม่ได้ หากจำเป็นต้องยกเลิกการเคลียร์บิลนั้น โปรดติดต่อฝ่ายช่วยเหลือ';
+
+  @override
+  String get pocketTemplateActivities => 'กิจกรรม';
+
+  @override
+  String get pocketTemplateBusiness => 'ธุรกิจ';
+
+  @override
+  String get pocketTemplateCarReplacement => 'เปลี่ยนรถใหม่';
+
+  @override
+  String get pocketTemplateCar => 'รถยนต์';
+
+  @override
+  String get pocketTemplateDebtPayoff => 'ชำระหนี้';
+
+  @override
+  String get pocketTemplateEssentials => 'ของจำเป็น';
+
+  @override
+  String get pocketTemplateEverydayEssentials => 'ของจำเป็นประจำวัน';
+
+  @override
+  String get pocketTemplateFamilyNeeds => 'ค่าใช้จ่ายครอบครัว';
+
+  @override
+  String get pocketTemplateFitnessWellness => 'ฟิตเนสและสุขภาพ';
+
+  @override
+  String get pocketTemplateFoodHosting => 'อาหารและเลี้ยงแขก';
+
+  @override
+  String get pocketTemplateFunMoney => 'เงินไว้สนุก';
+
+  @override
+  String get pocketTemplateGamesTech => 'เกมและเทคโนโลยี';
+
+  @override
+  String get pocketTemplateHomeBills => 'บ้านและบิล';
+
+  @override
+  String get pocketTemplateKidsNeeds => 'ของจำเป็นสำหรับเด็ก';
+
+  @override
+  String get pocketTemplatePersonalEssentials => 'ของจำเป็นส่วนตัว';
+
+  @override
+  String get pocketTemplateRentInternet => 'ค่าเช่าและอินเทอร์เน็ต';
+
+  @override
+  String get pocketTemplateSelfCare => 'ดูแลตัวเอง';
+
+  @override
+  String get pocketTemplateSharedStuff => 'ของใช้ร่วมกัน';
+
+  @override
+  String get pocketTemplateSharedSupplies => 'ของใช้สิ้นเปลืองร่วมกัน';
+
+  @override
+  String get pocketTemplateTaxesSetAside => 'ภาษี (กันไว้)';
+
+  @override
+  String get pocketTemplateTravelFund => 'กองทุนท่องเที่ยว';
+
+  @override
+  String get pocketTemplateTravelSpending => 'ค่าใช้จ่ายท่องเที่ยว';
+
+  @override
+  String get pocketTemplateTuitionBooks => 'ค่าเล่าเรียนและหนังสือ';
+
+  @override
+  String get pocketTemplateUpgrades => 'อัปเกรด';
+
+  @override
+  String get pocketTemplateWellness => 'สุขภาพกายใจ';
+
+  @override
+  String get pocketTemplateWork => 'งาน';
+
+  @override
+  String get statCount => 'จำนวน';
+
+  @override
+  String get statAverage => 'เฉลี่ย';
+
+  @override
+  String get statTopMerchant => 'ร้านค้าอันดับต้น';
+
+  @override
+  String get settledBy => 'ชำระโดย';
+
+  @override
+  String settledByName(Object name) {
+    return 'ชำระโดย $name';
+  }
+
+  @override
+  String get settledByYou => 'ชำระโดยคุณ';
+
+  @override
+  String spaceOverviewTitle(Object name) {
+    return 'ภาพรวมของ $name';
+  }
+
+  @override
+  String selectedColumnName(Object column) {
+    return 'เลือกแล้ว: $column';
+  }
+
+  @override
+  String get supportSnapshotHint => 'ข้อมูลสำหรับฝ่ายสนับสนุน (ส่งภาพหน้าจอ)';
+
+  @override
+  String get appErrorTitle => 'Moneko พบข้อผิดพลาด';
+
+  @override
+  String get appErrorRestart => 'เกิดข้อผิดพลาด โปรดเริ่มแอปใหม่';
+
+  @override
+  String transactionsSelectedCount(Object count) {
+    return 'เลือกไว้ $count รายการ';
+  }
+
+  @override
+  String importSourceName(Object app) {
+    return 'แหล่งที่มา: $app';
+  }
 }

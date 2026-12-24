@@ -375,7 +375,7 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
                   context,
                   colorScheme,
                   member.userId,
-                  member.userName ?? member.userEmail ?? 'Member',
+                  member.userName ?? member.userEmail ?? context.l10n.member,
                   householdId!,
                 ),
                 icon: Icon(Icons.touch_app_outlined,

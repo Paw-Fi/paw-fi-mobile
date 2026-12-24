@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -67,7 +68,7 @@ void main() {
       ]) {
         expect(
           ErrorHandler.getUserFriendlyMessage(refused, context: context),
-          ErrorHandler.recurringHasHistoryMessage,
+          currentAppLocalizations().recurringHasHistoryCannotDelete,
         );
       }
       expect(ErrorHandler.backendErrorCode(refused), 'RECURRING_HAS_HISTORY');

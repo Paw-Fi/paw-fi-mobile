@@ -18,7 +18,6 @@ import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
-import 'package:moneko/features/households/presentation/held_settlement_l10n.dart';
 import 'package:moneko/features/households/presentation/pages/settlement_calculation_breakdown_page.dart';
 import 'package:moneko/features/households/presentation/utils/settlement_input_utils.dart';
 import 'package:moneko/features/households/presentation/utils/pending_settlement_payment.dart';

@@ -1,3 +1,5 @@
+import 'package:moneko/features/utils/currency_display_names_localized.dart';
+
 const Map<String, String> currencyDisplayNames = {
   'USD': 'United States Dollar',
   'EUR': 'Euro',
@@ -71,6 +73,9 @@ const Map<String, String> currencyDisplayNames = {
   'UYU': 'Uruguayan Peso',
 };
 
-String resolveCurrencyDisplayName(String code) {
-  return currencyDisplayNames[code] ?? code;
+/// [localeName] is `AppLocalizations.localeName`; without it the name is English.
+String resolveCurrencyDisplayName(String code, {String? localeName}) {
+  return localizedCurrencyDisplayNames[localeName]?[code] ??
+      currencyDisplayNames[code] ??
+      code;
 }

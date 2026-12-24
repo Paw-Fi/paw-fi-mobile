@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -187,7 +188,7 @@ void main() {
         refusal,
         context: BackendErrorContext.deleteWallet,
       );
-      expect(message, ErrorHandler.settledWalletLockedMessage);
+      expect(message, currentAppLocalizations().settledWalletDeleteLocked);
       expect(message, contains('This wallet'));
       expect(message, contains('Contact support'));
       expect(ErrorHandler.isRetryable(refusal), isFalse);

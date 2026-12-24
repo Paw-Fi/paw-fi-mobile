@@ -88,7 +88,7 @@ Future<void> showBudgetStatusSheet(
                     Navigator.of(sheetContext).pop();
                     onOpenHousehold();
                   },
-                  child: const Text('Open household'),
+                  child: Text(sheetContext.l10n.openSharedSpace),
                 ),
               ),
             ],

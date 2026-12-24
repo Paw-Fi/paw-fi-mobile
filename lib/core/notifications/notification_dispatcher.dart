@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/app/router.dart';
 import 'package:moneko/core/constants/deep_links.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
@@ -443,9 +444,9 @@ class NotificationDispatcher {
 
     if (expense == null) {
       if (intent.eventType == 'expense_deleted') {
-        AppToast.info(currentContext, 'Expense was deleted');
+        AppToast.info(currentContext, currentContext.l10n.errorTransactionGone);
       } else {
-        AppToast.info(currentContext, 'Expense not found or deleted');
+        AppToast.info(currentContext, currentContext.l10n.errorTransactionGone);
       }
       return;
     }
@@ -730,7 +731,9 @@ class NotificationDispatcher {
       context,
       title: budgetName,
       status:
-          intent.eventType == 'budget_alert' ? 'Over budget' : 'Budget warning',
+          intent.eventType == 'budget_alert'
+              ? context.l10n.overBudget
+              : context.l10n.budgetWarning,
       detail: detail,
       onViewBudget: () {
         _ref?.read(mainShellTabIndexProvider.notifier).state = 2;

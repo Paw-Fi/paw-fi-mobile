@@ -463,7 +463,10 @@ class _CurrencyRatesPageState extends ConsumerState<CurrencyRatesPage> {
     );
 
     final flagPath = getCurrencyFlagPath(code);
-    final currencyName = resolveCurrencyDisplayName(code);
+    final currencyName = resolveCurrencyDisplayName(
+      code,
+      localeName: context.l10n.localeName,
+    );
     final symbol = resolveCurrencySymbol(code);
     final colorScheme = Theme.of(context).colorScheme;
 
@@ -603,7 +606,10 @@ class _CurrencyExchangeTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final flagPath = getCurrencyFlagPath(code);
-    final currencyName = resolveCurrencyDisplayName(code);
+    final currencyName = resolveCurrencyDisplayName(
+      code,
+      localeName: context.l10n.localeName,
+    );
 
     return Material(
       color: Colors.transparent,

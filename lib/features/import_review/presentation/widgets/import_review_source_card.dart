@@ -1,4 +1,6 @@
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/import_review/domain/import_review_models.dart';
@@ -65,7 +67,9 @@ class ImportReviewSourceCard extends StatelessWidget {
             const SizedBox(height: 32),
             if (receivedAt != null) ...[
               Text(
-                'Received ${_formatDate(receivedAt)}',
+                context.l10n.importReviewReceivedOn(
+                  _formatDate(context, receivedAt),
+                ),
                 style: TextStyle(
                   color: scheme.mutedForeground,
                   fontSize: 14,
@@ -121,7 +125,11 @@ class _FileRow extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                isFailed ? 'Could not read file' : '${file.transactionCount} transactions found',
+                isFailed
+                    ? context.l10n.importReviewFileUnreadable
+                    : context.l10n.importReviewTransactionsFound(
+                        file.transactionCount,
+                      ),
                 style: TextStyle(
                   color: isFailed ? scheme.error.withValues(alpha: 0.8) : scheme.mutedForeground,
                   fontSize: 13,
@@ -136,9 +144,6 @@ class _FileRow extends StatelessWidget {
   }
 }
 
-String _formatDate(DateTime date) {
-  const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-  return '${months[date.month - 1]} ${date.day}, ${date.year}';
-}
+String _formatDate(BuildContext context, DateTime date) =>
+    DateFormat.yMMMd(intlSafeLocaleName(Localizations.localeOf(context)))
+        .format(date);

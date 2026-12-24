@@ -65,12 +65,12 @@ class TelegramTutorialModal extends HookConsumerWidget {
         } else if (!launched && context.mounted) {
           AppToast.error(
             context,
-            'Unable to open Telegram. Please install Telegram or a browser.',
+            context.l10n.telegramOpenFailed,
           );
         }
       } catch (_) {
         if (context.mounted) {
-          AppToast.error(context, 'Could not launch Telegram link.');
+          AppToast.error(context, context.l10n.telegramOpenFailed);
         }
       }
     }

@@ -1,4 +1,3 @@
-import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 

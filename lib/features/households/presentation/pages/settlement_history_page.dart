@@ -605,8 +605,9 @@ class _SettlementHistoryPageState extends ConsumerState<SettlementHistoryPage> {
     String? actorLabel;
     if (actorId != null) {
       final isYou = currentUserId != null && actorId == currentUserId;
-      final actorName = isYou ? 'you' : nameFor(actorId);
-      actorLabel = 'Settled by $actorName';
+      actorLabel = isYou
+          ? context.l10n.settledByYou
+          : context.l10n.settledByName(nameFor(actorId));
     }
     final isExpress = event.isExpressNetting == true;
 
@@ -792,7 +793,7 @@ class _SettlementHistoryPageState extends ConsumerState<SettlementHistoryPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Offsets',
+                            context.l10n.settlementOffsets,
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -838,7 +839,7 @@ class _SettlementHistoryPageState extends ConsumerState<SettlementHistoryPage> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        'Express netting',
+                        context.l10n.settlementExpressNetting,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -939,7 +940,7 @@ class _SettlementDetailsSheetState extends State<SettlementDetailsSheet> {
     String? actorDisplay;
     if (actorId != null) {
       if (currentUserId != null && actorId == currentUserId) {
-        actorDisplay = 'You';
+        actorDisplay = context.l10n.you;
       } else {
         actorDisplay = widget.nameFor(actorId);
       }
@@ -997,7 +998,7 @@ class _SettlementDetailsSheetState extends State<SettlementDetailsSheet> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
-                        'Express netting',
+                        context.l10n.settlementExpressNetting,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -1070,7 +1071,7 @@ class _SettlementDetailsSheetState extends State<SettlementDetailsSheet> {
                           ),
                           _buildDetailRow(
                             context,
-                            'Offset totals',
+                            context.l10n.settlementOffsetTotals,
                             '${widget.nameFor(widget.event.participantUserId)} → ${widget.nameFor(widget.event.payerUserId)} ${formatCurrency(reverseTotal / 100.0, widget.event.currency.toUpperCase())} • ${widget.nameFor(widget.event.payerUserId)} → ${widget.nameFor(widget.event.participantUserId)} ${formatCurrency(forwardTotal / 100.0, widget.event.currency.toUpperCase())}',
                             icon: Icons.compare_arrows_rounded,
                           ),
@@ -1082,7 +1083,7 @@ class _SettlementDetailsSheetState extends State<SettlementDetailsSheet> {
                           ),
                           _buildDetailRow(
                             context,
-                            'Settled by',
+                            context.l10n.settledBy,
                             actorDisplay,
                             icon: Icons.person_rounded,
                           ),

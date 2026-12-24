@@ -364,6 +364,13 @@ class PlanSelectionPage extends HookConsumerWidget {
       if (lower.contains('verification')) {
         return context.l10n.paywallErrorVerificationFailed;
       }
+      if (const {
+        'failed to start purchase',
+        'purchase error',
+        'unknown product purchased',
+      }.contains(lower)) {
+        return context.l10n.paywallErrorGeneric;
+      }
       return message.isNotEmpty ? message : context.l10n.paywallErrorGeneric;
     }
 

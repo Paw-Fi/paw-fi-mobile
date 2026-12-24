@@ -229,7 +229,7 @@ Widget _buildEmptyState(BuildContext context, ColorScheme colorScheme) {
           ),
           const SizedBox(height: 6),
           Text(
-            'Expenses will appear here',
+            context.l10n.expensesWillAppearHere,
             style: TextStyle(
               fontSize: 13,
               color: colorScheme.mutedForeground.withValues(alpha: 0.5),
@@ -287,7 +287,7 @@ Widget _buildMemberRow(
   final name = memberData.userName?.trim() ?? member.userName?.trim();
   final displayName = (name != null && name.isNotEmpty)
       ? name
-      : (memberData.userEmail ?? member.userEmail ?? 'Unknown');
+      : (memberData.userEmail ?? member.userEmail ?? context.l10n.unknown);
 
   final isCurrentUser = currentUserId != null && member.userId == currentUserId;
   final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);

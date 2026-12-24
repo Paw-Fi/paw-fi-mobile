@@ -52,34 +52,6 @@ extension AccountDeletionL10n on AppLocalizations {
       "We couldn't confirm whether your account was deleted, so nothing was removed from this device. Check your connection and try again.";
 }
 
-/// English fallback until the new wording of these two warnings is translated.
-extension DestructiveWarningL10n on AppLocalizations {
-  String get resetDataWarning =>
-      "This permanently removes your Personal transactions, budgets, "
-      "wallets and insights history, and your transactions and Pocket plans "
-      "in Spaces nobody else is in. Transactions you split with someone who "
-      "left stay, so what you owe each other doesn't change. Spaces you share "
-      "with others stay as they are. Type RESET to continue.";
-  String get deleteAccountWarning =>
-      "This will permanently delete your account and all your data, "
-      "including the entries you recorded in Spaces. If you own a shared "
-      "Space, its longest-standing member becomes the owner. Your Pocket "
-      "plans in shared Spaces go to the Space's owner. This action cannot be "
-      "undone. Type DELETE to confirm.";
-}
-
-/// English fallback until the future transfer refusal is exported.
-extension TransferDateRefusalL10n on AppLocalizations {
-  String get walletTransferDateInFuture =>
-      "A transfer can't be dated in the future. Choose today or an earlier "
-      "date.";
-}
-
-/// English fallback until the sign-in failure is exported.
-extension SignInFailureL10n on AppLocalizations {
-  String get signInFailedTryAgain => 'Could not sign in. Please try again.';
-}
-
 /// English fallback until the consent translation catalog is exported.
 extension AiProcessingConsentL10nX on AppLocalizations {
   String get aiConsentPrivacySettings => 'Privacy Settings';
@@ -110,7 +82,6 @@ extension HoldToRecordL10nX on AppLocalizations {
   String get slideToCancel => 'Slide to cancel';
   String get microphoneReadyHoldToRecord =>
       'Microphone is ready. Press and hold to record.';
-  String get holdToRecordReleaseToSend => 'Hold to record, release to send';
   String get microphoneOffTitle => 'Microphone is off';
   String get microphoneOffDescription =>
       'Turn on microphone access for Moneko in Settings to log by voice. You can keep typing anytime.';
@@ -267,7 +238,6 @@ extension MerchantIdentityL10nX on AppLocalizations {
   String get merchantLogoQuotaReached =>
       'Today\'s search limit was reached. Your progress is saved.';
   String get resolved => 'Resolved';
-  String get needsReview => 'Needs review';
   String get skipped => 'Skipped';
 }
 
@@ -347,13 +317,6 @@ extension MonthlyIntroInsightsL10nX on AppLocalizations {
   String get introFreshStartDescription =>
       'A new month and a clean starting point. Set up your plan and Moneko will learn from how you spend.';
   String monthsWithMoneko(int count) => '$count months with Moneko';
-}
-
-extension PaywallCommitmentL10nX on AppLocalizations {
-  String get paywallLifetimeAvailableAfterSubscriptionEnds =>
-      'Cancel your App Store subscription first. You can buy Lifetime after your current access ends.';
-  String get paywallLifetimeAlreadyIncludesPlus =>
-      'Lifetime already includes Plus access. No other subscription is needed.';
 }
 
 /// Bank-connection recovery copy is intentionally kept in the translation

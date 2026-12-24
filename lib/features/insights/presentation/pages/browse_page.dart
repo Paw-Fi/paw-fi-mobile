@@ -350,7 +350,7 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: 'Clear search',
+                          tooltip: context.l10n.browseClearSearch,
                           onPressed: () {
                             _searchController.clear();
                             setState(() => _query = '');
@@ -393,8 +393,7 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(32),
-                  child: Text(
-                    'No tools match your search.',
+                  child: Text(context.l10n.browseNoToolsFound,
                     style: TextStyle(
                       color: colorScheme.mutedForeground,
                       fontSize: 14,
@@ -633,42 +632,42 @@ List<_BrowseTool> _browseTools(
 }) => [
   _BrowseTool(
     title: context.l10n.healthReport,
-    description: 'See your financial health at a glance.',
+    description: context.l10n.browseHealthReportDescription,
     icon: Icons.health_and_safety_rounded,
     accent: (scheme) => scheme.successSurface,
     destination: _BrowseDestination.report,
   ),
   _BrowseTool(
     title: context.l10n.scenarioTab,
-    description: 'Ask what-if questions before you spend.',
+    description: context.l10n.browseScenarioDescription,
     icon: Icons.auto_awesome_rounded,
     accent: (scheme) => scheme.secondaryContainer,
     destination: _BrowseDestination.scenario,
   ),
   _BrowseTool(
     title: context.l10n.membership,
-    description: 'Manage your Moneko plan and access.',
+    description: context.l10n.browseMembershipDescription,
     icon: Icons.star_outline_rounded,
     accent: (scheme) => scheme.tertiaryContainer,
     destination: _BrowseDestination.membership,
   ),
   _BrowseTool(
     title: context.l10n.accountOverview,
-    description: 'Review your financial dashboard.',
+    description: context.l10n.browseAccountOverviewDescription,
     icon: Icons.pie_chart,
     accent: (scheme) => scheme.primaryContainer,
     destination: _BrowseDestination.accountOverview,
   ),
   _BrowseTool(
     title: context.l10n.bankConnections,
-    description: 'Connect and manage linked bank accounts.',
+    description: context.l10n.browseBankConnectionsDescription,
     icon: Icons.account_balance_outlined,
     accent: (scheme) => scheme.secondaryContainer,
     destination: _BrowseDestination.bankConnections,
   ),
   _BrowseTool(
     title: context.l10n.categories,
-    description: 'Customize categories for your transactions.',
+    description: context.l10n.browseCategoriesDescription,
     icon: Icons.category_rounded,
     accent: (scheme) => scheme.tertiaryContainer,
     destination: _BrowseDestination.categories,
@@ -676,7 +675,7 @@ List<_BrowseTool> _browseTools(
   if (Platform.isIOS)
     _BrowseTool(
       title: context.l10n.homeScreenWidgets,
-      description: 'Add Moneko widgets to your Home Screen.',
+      description: context.l10n.browseHomeScreenWidgetsDescription,
       icon: Icons.widgets_rounded,
       accent: (scheme) => scheme.primaryContainer,
       destination: _BrowseDestination.homeScreenWidgets,
@@ -684,21 +683,21 @@ List<_BrowseTool> _browseTools(
   if (Platform.isIOS)
     _BrowseTool(
       title: context.l10n.logExpenseWithSiri,
-      description: 'Learn how to log an expense with Siri.',
+      description: context.l10n.browseSiriDescription,
       icon: Icons.mic_rounded,
       accent: (scheme) => scheme.secondaryContainer,
       destination: _BrowseDestination.siri,
     ),
   _BrowseTool(
     title: context.l10n.importData,
-    description: 'Bring your existing financial history into Moneko.',
+    description: context.l10n.browseImportDescription,
     icon: Icons.upload_file_rounded,
     accent: (scheme) => scheme.primaryContainer,
     destination: _BrowseDestination.importData,
   ),
   _BrowseTool(
     title: context.l10n.currencyConverter,
-    description: 'Explore exchange rates across currencies.',
+    description: context.l10n.browseCurrencyConverterDescription,
     icon: Icons.currency_exchange_rounded,
     accent: (scheme) => scheme.secondaryContainer,
     destination: _BrowseDestination.currencyConverter,
@@ -707,7 +706,7 @@ List<_BrowseTool> _browseTools(
   ),
   _BrowseTool(
     title: context.l10n.emailFileImportEnableSwitchTitle,
-    description: 'Capture receipts sent to your Moneko email.',
+    description: context.l10n.browseEmailReceiptDescription,
     icon: Icons.forward_to_inbox_rounded,
     accent: (scheme) => scheme.tertiaryContainer,
     destination: _BrowseDestination.emailReceipt,
@@ -716,7 +715,7 @@ List<_BrowseTool> _browseTools(
   ),
   _BrowseTool(
     title: context.l10n.connectTelegram,
-    description: 'Capture expenses through Telegram.',
+    description: context.l10n.browseTelegramDescription,
     icon: Icons.send_rounded,
     customIcon: MessagingAppLogoType.telegram,
     accent: (scheme) => scheme.primaryContainer,
@@ -726,7 +725,7 @@ List<_BrowseTool> _browseTools(
   ),
   _BrowseTool(
     title: context.l10n.whatsAppConnected,
-    description: 'Capture expenses through WhatsApp.',
+    description: context.l10n.browseWhatsAppDescription,
     icon: Icons.chat_rounded,
     customIcon: MessagingAppLogoType.whatsapp,
     accent: (scheme) => scheme.successSurface,
@@ -737,7 +736,7 @@ List<_BrowseTool> _browseTools(
   if (Platform.isIOS)
     _BrowseTool(
       title: context.l10n.applePayIntegration,
-      description: 'Automatically capture Apple Pay transactions.',
+      description: context.l10n.browseApplePayDescription,
       icon: Icons.account_balance_wallet_rounded,
       accent: (scheme) => scheme.primaryContainer,
       destination: _BrowseDestination.applePay,
@@ -747,7 +746,7 @@ List<_BrowseTool> _browseTools(
   if (Platform.isAndroid)
     _BrowseTool(
       title: context.l10n.autoTransactionCapture,
-      description: 'Capture transactions from Android notifications.',
+      description: context.l10n.browseAndroidCaptureDescription,
       icon: Icons.notifications_active_rounded,
       accent: (scheme) => scheme.secondaryContainer,
       destination: _BrowseDestination.androidNotifications,
@@ -756,42 +755,42 @@ List<_BrowseTool> _browseTools(
     ),
   _BrowseTool(
     title: context.l10n.pressAndHoldQuickAction,
-    description: 'Choose what the home action responds to.',
+    description: context.l10n.browseQuickActionDescription,
     icon: Icons.touch_app_rounded,
     accent: (scheme) => scheme.tertiaryContainer,
     destination: _BrowseDestination.quickAction,
   ),
   _BrowseTool(
     title: context.l10n.pushNotifications,
-    description: 'Manage notifications from Moneko.',
+    description: context.l10n.browsePushNotificationsDescription,
     icon: Icons.notifications_active_rounded,
     accent: (scheme) => scheme.primaryContainer,
     destination: _BrowseDestination.pushNotifications,
   ),
   _BrowseTool(
     title: context.l10n.rateUs,
-    description: 'Tell us how Moneko is working for you.',
+    description: context.l10n.browseRateDescription,
     icon: Icons.star_rounded,
     accent: (scheme) => scheme.primaryContainer,
     destination: _BrowseDestination.rateApp,
   ),
   _BrowseTool(
     title: context.l10n.changelog,
-    description: 'See what is new in Moneko.',
+    description: context.l10n.browseChangelogDescription,
     icon: Icons.new_releases_rounded,
     accent: (scheme) => scheme.secondaryContainer,
     destination: _BrowseDestination.changelog,
   ),
   _BrowseTool(
     title: context.l10n.reportABug,
-    description: 'Send the team a report about a problem.',
+    description: context.l10n.browseReportBugDescription,
     icon: Icons.bug_report_rounded,
     accent: (scheme) => scheme.errorSurface,
     destination: _BrowseDestination.reportBug,
   ),
   _BrowseTool(
     title: context.l10n.submitNewFeatureRequest,
-    description: 'Share an idea for a future improvement.',
+    description: context.l10n.browseFeatureRequestDescription,
     icon: Icons.chat_bubble_rounded,
     accent: (scheme) => scheme.tertiaryContainer,
     destination: _BrowseDestination.featureRequest,

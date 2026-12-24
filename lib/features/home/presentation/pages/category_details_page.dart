@@ -737,7 +737,7 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
               children: [
                 Expanded(
                   child: _SummaryStatItem(
-                    label: 'COUNT',
+                    label: context.l10n.statCount.toUpperCase(),
                     value: '$count',
                     colorScheme: colorScheme,
                   ),
@@ -745,7 +745,7 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _SummaryStatItem(
-                    label: 'AVERAGE',
+                    label: context.l10n.statAverage.toUpperCase(),
                     value: '$symbol${formatLocalizedNumber(context, avg)}',
                     colorScheme: colorScheme,
                   ),
@@ -753,7 +753,7 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _SummaryStatItem(
-                    label: 'TOP MERCHANT',
+                    label: context.l10n.statTopMerchant.toUpperCase(),
                     value: topMerchant?.key ?? '-',
                     colorScheme: colorScheme,
                     showFullValueOnLongPress: topMerchant != null,
@@ -801,7 +801,7 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Trend',
+              context.l10n.trend,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -890,7 +890,7 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Top Merchants',
+            context.l10n.topMerchants,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(

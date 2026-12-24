@@ -22,6 +22,48 @@ class _EditActor extends Auth {
 void main() {
   tearDown(() => setCustomCategoryStyleOverrides({}));
 
+  testWidgets('a transfer without a note is named in the app language', (
+    tester,
+  ) async {
+    Widget tile(String description, {String category = 'transfers'}) =>
+        TransactionListTile(
+          category: category,
+          title: 'x',
+          description: description,
+          amount: 5,
+          currency: 'EUR',
+          isIncome: false,
+          showCurrencyFlag: false,
+        );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          locale: const Locale('de'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Column(
+              children: [
+                tile('Transfer out'),
+                tile('Transfer in'),
+                tile('Für die Miete'),
+                tile('Transfer out', category: 'shopping'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final german = lookupAppLocalizations(const Locale('de'));
+    expect(german.plaidTransferOut, isNot('Transfer out'));
+    expect(find.text(german.plaidTransferOut), findsOneWidget);
+    expect(find.text(german.plaidTransferIn), findsOneWidget);
+    expect(find.text('Für die Miete'), findsOneWidget);
+    // Only a transfer's own text is translated, never what a user wrote.
+    expect(find.text('Transfer out'), findsOneWidget);
+  });
+
   testWidgets('a queued edit stays visible without a pending sync badge', (
     tester,
   ) async {

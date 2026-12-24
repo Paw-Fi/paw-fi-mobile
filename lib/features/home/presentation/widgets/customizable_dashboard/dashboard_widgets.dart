@@ -69,7 +69,7 @@ class EditDashboardButton extends ConsumerWidget {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    "Hold and drag to reorder widgets",
+                    context.l10n.dashboardReorderHint,
                     style: TextStyle(
                       fontSize: 12,
                       color: colorScheme.mutedForeground.withValues(alpha: 0.9),

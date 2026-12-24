@@ -104,7 +104,7 @@ class ErrorPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'We hit a critical issue while loading the app.',
+                    context.l10n.errorPageCriticalIssue,
                     style: Theme.of(context).textTheme.bodyMedium,
                     textAlign: TextAlign.center,
                   ),
@@ -132,7 +132,7 @@ class ErrorPage extends ConsumerWidget {
                         ),
                         const SizedBox(height: 16),
                         Text(
-                          'Support snapshot (send screenshot)',
+                          context.l10n.supportSnapshotHint,
                           style: Theme.of(context)
                               .textTheme
                               .titleSmall

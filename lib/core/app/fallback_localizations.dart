@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:moneko/core/app/locale_provider.dart';
 
 /// Fallback localization delegate for unsupported locales
 /// Provides English-based Material and Cupertino localizations
@@ -48,54 +49,11 @@ class FallbackCupertinoLocalizationDelegate
   }
 }
 
-/// Custom localization resolution callback
-/// Returns the locale if supported, otherwise returns a fallback
+/// The same rule as every other place that needs the app language, so that
+/// Traditional Chinese is not shown as Simplified.
 Locale? _localeResolutionCallback(
-    Locale? locale, Iterable<Locale> supportedLocales) {
-  if (locale == null) {
-    locale = WidgetsBinding.instance.platformDispatcher.locale;
-  }
-
-  // 1) Exact match: language + (optional) country
-  for (final supported in supportedLocales) {
-    if (supported.languageCode == locale.languageCode &&
-        (supported.countryCode == null ||
-            supported.countryCode == locale.countryCode)) {
-      return supported;
-    }
-  }
-
-  // 2) Language-only match
-  final languageOnly = supportedLocales.firstWhere(
-    (l) => l.languageCode == locale?.languageCode,
-    orElse: () => const Locale('@@__no_match__@@'),
-  );
-  if (languageOnly.languageCode != '@@__no_match__@@') {
-    return languageOnly;
-  }
-
-  // 3) Common alias fixes (map legacy stored app language to supported set)
-  final aliasMap = <String, String>{
-    'kr': 'ko',
-  };
-  final alias = aliasMap[locale.languageCode];
-  if (alias != null) {
-    final aliasMatch = supportedLocales.firstWhere(
-      (l) => l.languageCode == alias,
-      orElse: () => const Locale('@@__no_alias__@@'),
-    );
-    if (aliasMatch.languageCode != '@@__no_alias__@@') {
-      return aliasMatch;
-    }
-  }
-
-  // 4) Default to English to ensure AppLocalizations is always present
-  final english = supportedLocales.firstWhere(
-    (l) => l.languageCode == 'en',
-    orElse: () => supportedLocales.first,
-  );
-  return english;
-}
+        Locale? locale, Iterable<Locale> supportedLocales) =>
+    resolveSupportedAppLocale(locale, supportedLocales: supportedLocales);
 
 /// Get the locale resolution callback for the app
 LocaleResolutionCallback get localeResolutionCallback =>

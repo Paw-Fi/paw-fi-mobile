@@ -1,4 +1,5 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/features/import_review/data/import_review_repository.dart';
 import 'package:moneko/features/import_review/domain/import_review_models.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -65,7 +66,7 @@ class ImportReviewNotifier extends AutoDisposeAsyncNotifier<ImportReview> {
       state = AsyncData(
         review.copyWith(
           submissionError:
-              'We could not confirm this import. Please try again.',
+              currentAppLocalizations().importReviewConfirmFailed,
         ),
       );
     }

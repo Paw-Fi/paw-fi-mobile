@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
@@ -483,7 +484,13 @@ class _FinancialCalendarWidgetState
         // Weekday Headers
         Row(
           children:
-              ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) {
+              // 5 January 2026 is a Monday.
+              List.generate(
+                7,
+                (index) => DateFormat.E(
+                  intlSafeLocaleName(Localizations.localeOf(context)),
+                ).format(DateTime(2026, 1, 5 + index)),
+              ).map((day) {
             return Expanded(
               child: Center(
                 child: Text(

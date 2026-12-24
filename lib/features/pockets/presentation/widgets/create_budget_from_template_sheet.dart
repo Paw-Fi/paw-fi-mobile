@@ -109,7 +109,7 @@ class CreateBudgetFromTemplateSheet extends HookConsumerWidget {
         return PocketEntry(
           id: DateTime.now().microsecondsSinceEpoch.toString() +
               Random().nextInt(1000).toString(), // temporary ID
-          name: t.name,
+          name: templatePocketName(l10n, t.name),
           color: pocketColor,
           categories: t.suggestedCategories,
           amount: currentTotal * t.weight,
@@ -324,7 +324,9 @@ class CreateBudgetFromTemplateSheet extends HookConsumerWidget {
                                 }
                                 final templatePocket =
                                     templatePockets.firstWhere(
-                                  (tp) => tp.name == p.name,
+                                  (tp) =>
+                                      templatePocketName(l10n, tp.name) ==
+                                      p.name,
                                   orElse: () => templatePockets.first,
                                 );
                                 return p.copyWith(
@@ -568,6 +570,54 @@ Color _fallbackPocketColor(ColorScheme scheme, String seed) {
   ];
   return palette[seed.hashCode.abs() % palette.length];
 }
+
+/// The name a template pocket is shown and saved with, in the app language.
+/// The names within one template must differ in every language.
+String templatePocketName(AppLocalizations l10n, String name) =>
+    switch (name) {
+      'Activities' => l10n.pocketTemplateActivities,
+      'Buffer' => l10n.categoryBuffer,
+      'Business' => l10n.pocketTemplateBusiness,
+      'Car Replacement' => l10n.pocketTemplateCarReplacement,
+      'Car' => l10n.pocketTemplateCar,
+      'Debt Payoff' => l10n.pocketTemplateDebtPayoff,
+      'Eating Out' => l10n.diningOut,
+      'Essentials' => l10n.pocketTemplateEssentials,
+      'Everyday Essentials' => l10n.pocketTemplateEverydayEssentials,
+      'Everyday Spending' => l10n.categoryEverydaySpending,
+      'Family Needs' => l10n.pocketTemplateFamilyNeeds,
+      'Fitness & Wellness' => l10n.pocketTemplateFitnessWellness,
+      'Food & Drinks' => l10n.categoryFoodAndDrinks,
+      'Food & Hosting' => l10n.pocketTemplateFoodHosting,
+      'Fun Money' => l10n.pocketTemplateFunMoney,
+      'Games & Tech' => l10n.pocketTemplateGamesTech,
+      'Goals' => l10n.goals,
+      'Groceries' => l10n.categoryGroceries,
+      'Healthcare' => l10n.categoryHealthcare,
+      'Home & Bills' => l10n.pocketTemplateHomeBills,
+      'Home Maintenance' => l10n.categoryDefaultHomeMaintenance,
+      'Kids Needs' => l10n.pocketTemplateKidsNeeds,
+      'Kids' => l10n.categoryKids,
+      'Lifestyle' => l10n.categoryGroupLifestyle,
+      'Personal Essentials' => l10n.pocketTemplatePersonalEssentials,
+      'Pets' => l10n.categoryPets,
+      'Rent & Internet' => l10n.pocketTemplateRentInternet,
+      'Rent' => l10n.categoryRent,
+      'Self Care' => l10n.pocketTemplateSelfCare,
+      'Shared Bills' => l10n.categorySharedBills,
+      'Shared Stuff' => l10n.pocketTemplateSharedStuff,
+      'Shared Supplies' => l10n.pocketTemplateSharedSupplies,
+      'Taxes (Set Aside)' => l10n.pocketTemplateTaxesSetAside,
+      'Transport' => l10n.categoryTransport,
+      'Travel Fund' => l10n.pocketTemplateTravelFund,
+      'Travel Spending' => l10n.pocketTemplateTravelSpending,
+      'Tuition & Books' => l10n.pocketTemplateTuitionBooks,
+      'Upgrades' => l10n.pocketTemplateUpgrades,
+      'Utilities' => l10n.categoryUtilities,
+      'Wellness' => l10n.pocketTemplateWellness,
+      'Work' => l10n.pocketTemplateWork,
+      _ => name,
+    };
 
 Map<String, String> _templateTitleMap(AppLocalizations l10n) => {
       'templateBalancedTitle': l10n.templateBalancedTitle,

@@ -646,7 +646,9 @@ class OverviewDashboardPage extends ConsumerWidget {
                               currency: stats['currency'] as String,
                               coverImageUrl: stats['coverImageUrl'] as String?,
                               onTap: () => openDetail(
-                                '${stats['name']} Overview',
+                                context.l10n.spaceOverviewTitle(
+                                  stats['name'] as String,
+                                ),
                                 _SpaceDetail(
                                   spaceId: key,
                                   spaceName: stats['name'] as String,
