@@ -772,7 +772,7 @@ class ExpenseSaveNotifier extends StateNotifier<AsyncValue<void>> {
         );
       }
 
-      final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final fileName = StorageConfig.newReceiptFileName();
 
       //This Path is fixed, SO DO NOT CHANGE IT!
       final path = 'receipts/$userId/$fileName';

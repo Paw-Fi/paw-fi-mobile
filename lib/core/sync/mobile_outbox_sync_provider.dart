@@ -3218,13 +3218,12 @@ Future<String> _uploadQueuedReceiptImage(
   if (!StorageConfig.isValidFileSize(compressedBytes.length)) {
     throw const UnusableImageException();
   }
-  final safeStorageKey = storageKey
-      ?.replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_')
-      .replaceAll(RegExp(r'_+'), '_')
-      .trim();
-  final fileName = safeStorageKey != null && safeStorageKey.isNotEmpty
-      ? '$safeStorageKey.jpg'
-      : '${DateTime.now().millisecondsSinceEpoch}.jpg';
+  // Not the mutation's id or the time, which can be guessed. A retry gets the
+  // same name and finds the file its earlier attempt uploaded.
+  final fileName = StorageConfig.queuedReceiptFileName(
+    storageKey,
+    compressedBytes,
+  );
   final path = 'receipts/$userId/$fileName';
   checkOwner();
   final bucket = supabase.storage.from('expense-receipts');

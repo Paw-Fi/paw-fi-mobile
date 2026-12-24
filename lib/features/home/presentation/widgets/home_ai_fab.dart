@@ -1638,7 +1638,7 @@ Future<String> _uploadReceiptImageForAiQueue(
       'Receipt image too large (${StorageConfig.getFileSizeString(compressedBytes.length)}). Max is ${StorageConfig.getFileSizeString(StorageConfig.maxFileSizeBytes)}.',
     );
   }
-  final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
+  final fileName = StorageConfig.newReceiptFileName();
   final path = 'receipts/$userId/$fileName';
   final response = await supabase.storage
       .from('expense-receipts')

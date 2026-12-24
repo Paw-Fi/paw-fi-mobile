@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:moneko/core/config/storage_config.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/app/user_financial_cache_cleanup.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -267,6 +268,15 @@ void main() {
         contains('/expense-receipts/receipts/owner/'),
       );
       expect(ledger, hasLength(1));
+      // Nobody can work out the public link from the mutation or the time.
+      final name = Uri.parse(
+        requests.last['receiptImageUrl'] as String,
+      ).pathSegments.last;
+      expect(name, isNot(contains(key.split(':').last)));
+      expect(
+        name,
+        StorageConfig.queuedReceiptFileName(key, [0xff, 0xd8, 0xff, 0xd9]),
+      );
     });
   }
 
