@@ -11,7 +11,9 @@ import 'package:moneko/features/households/presentation/providers/selected_house
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/pages/category_details_page.dart';
 import 'package:moneko/features/home/presentation/state/budget_companion_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
@@ -51,6 +53,13 @@ class _Recurring extends RecurringTransactionsNotifier {
       hasLoadedOnce: true,
     );
   }
+}
+
+class _Routes extends NavigatorObserver {
+  Route<dynamic>? last;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      last = route;
 }
 
 // A row as the server sends it: positive cents, the type gives the direction.
@@ -343,6 +352,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
+        final routes = _Routes();
         const spaceId = '00000000-0000-0000-0000-000000000002';
         final rows = [
           for (final row in _rows)
@@ -420,6 +430,7 @@ void main() {
               theme: AppTheme.lightTheme(),
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
+              navigatorObservers: [routes],
               home: Scaffold(
                 body: Builder(
                   builder: (context) => ListView(
@@ -484,6 +495,23 @@ void main() {
           unorderedEquals(['past', 'today']),
         );
         if (!shared) expect(find.textContaining('800'), findsOneWidget);
+
+        // A category opens the entries it counts. Reads the page without
+        // building it.
+        final row = find.descendant(
+          of: find.byType(WhereTheMoneyWentWidget),
+          matching: find.byType(GestureDetector),
+        );
+        tester.widget<GestureDetector>(row.last).onTap!();
+        final page =
+            (routes.last! as MaterialPageRoute<dynamic>).builder(
+                  tester.element(find.byType(ListView).first),
+                )
+                as CategoryDetailsPage;
+        expect(page.initialDateFilter, DateRangeFilter.custom);
+        expect(page.initialStartDate, DateTime(2026, 4, 17));
+        expect(page.initialEndDate, DateTime(2026, 4, 20));
+        await tester.pumpWidget(const SizedBox());
       },
     );
   }

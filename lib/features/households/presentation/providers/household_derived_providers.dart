@@ -7,6 +7,7 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
+import 'package:moneko/features/home/presentation/state/home_period_selection_provider.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
@@ -413,21 +414,25 @@ class _HouseholdDerivedSummaryCacheKey {
     required this.userId,
     required this.params,
     required this.includeBudgets,
+    required this.countedUntil,
   });
 
   final String userId;
   final HouseholdSummaryParams params;
   final bool includeBudgets;
+  final DateTime countedUntil;
 
   @override
   bool operator ==(Object other) =>
       other is _HouseholdDerivedSummaryCacheKey &&
       userId == other.userId &&
       params == other.params &&
-      includeBudgets == other.includeBudgets;
+      includeBudgets == other.includeBudgets &&
+      countedUntil == other.countedUntil;
 
   @override
-  int get hashCode => Object.hash(userId, params, includeBudgets);
+  int get hashCode =>
+      Object.hash(userId, params, includeBudgets, countedUntil);
 }
 
 /// Keeps the last complete, scope-specific derived summary visible while one
@@ -634,17 +639,19 @@ AsyncValue<HouseholdSummary?> _buildHouseholdDerivedSummary(
   if (currentUserId == null || currentUserId.isEmpty) {
     return const AsyncValue.data(null);
   }
+  final rangeStart = _normalizeDate(DateTime.parse(params.startDate));
+  final rangeEnd = _normalizeDate(DateTime.parse(params.endDate));
+  final today = ref.watch(homeTodayProvider);
   final summaryCacheKey = _HouseholdDerivedSummaryCacheKey(
     userId: currentUserId,
     params: params,
     includeBudgets: includeBudgets,
+    countedUntil: homeEndUntilToday(rangeEnd, today),
   );
   final summaryRefreshCache = ref.read(
     _householdDerivedSummaryRefreshCacheProvider,
   );
   final retainedSummary = summaryRefreshCache[summaryCacheKey];
-  final rangeStart = _normalizeDate(DateTime.parse(params.startDate));
-  final rangeEnd = _normalizeDate(DateTime.parse(params.endDate));
   final selectedCurrencies = ref.watch(
     homeFilterProvider.select((state) => state.normalizedSelectedCurrencies),
   );
@@ -695,7 +702,11 @@ AsyncValue<HouseholdSummary?> _buildHouseholdDerivedSummary(
   final splits = projection.splits;
   final members = membersAsync.valueOrNull!;
   final budgets = budgetsAsync.valueOrNull!;
-  final expensesWithRecurring = projection.expensesWithRecurring;
+  // Only Home's cards read this summary, and they stop at today.
+  final expensesWithRecurring = homeEntriesUntilToday(
+    projection.expensesWithRecurring,
+    today,
+  );
   final shouldConvertCurrencies =
       selectedCurrencies != null && selectedCurrencies.length > 1;
   final rates = ref.watch(currencyRateTableProvider).valueOrNull ??

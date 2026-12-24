@@ -30,6 +30,17 @@ class WidgetRefreshCalculationsTest {
         assertEquals(1085.0, result.second, 0.00001)
     }
 
+    @Test fun entriesDatedLaterCountFromTheirOwnDay() {
+        val entries = listOf(
+            LocalDate.parse("2026-04-20") to 5000.0,
+            LocalDate.parse("2026-04-21") to 2000.0,
+            LocalDate.parse("2026-05-02") to -1000.0
+        )
+        assertEquals(5000.0, WidgetRefreshCalculations.spentUntil(LocalDate.parse("2026-04-20"), 6000.0, entries), 0.0)
+        assertEquals(7000.0, WidgetRefreshCalculations.spentUntil(LocalDate.parse("2026-04-21"), 6000.0, entries), 0.0)
+        assertEquals(6000.0, WidgetRefreshCalculations.spentUntil(LocalDate.parse("2026-05-16"), 6000.0, entries), 0.0)
+    }
+
     @Test fun zeroBudgetDoesNotEraseSpend() {
         assertEquals(24.5 to 0.0, WidgetRefreshCalculations.aggregate(
             listOf(WidgetCurrencyTotals("USD", 2450.0, 0.0)), "USD", emptyMap()))

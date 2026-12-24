@@ -62,7 +62,8 @@ class MonekoWidgetRefreshWorker(context: Context, params: WorkerParameters) : Co
             val scopes = settings.getJSONObject("scopes")
             val zone = WidgetRefreshCalculations.resolveZone(
                 settings.optString("timezone"), settings.getInt("timezoneOffsetMinutes"))
-            val start = WidgetRefreshCalculations.cycleStart(LocalDate.now(zone), settings.getInt("financialMonthStartDay"))
+            val today = LocalDate.now(zone)
+            val start = WidgetRefreshCalculations.cycleStart(today, settings.getInt("financialMonthStartDay"))
             val budgetMonth = start.withDayOfMonth(1).toString()
             val scopeIds = ids.map { data.getString("config_scope_$it", null) }.filterNotNull().distinct()
             var rates = emptyMap<String, Double>()
@@ -87,7 +88,11 @@ class MonekoWidgetRefreshWorker(context: Context, params: WorkerParameters) : Co
                     require(response.getString("selected_currency") == nativeCurrency)
                     require(response.getString("period_month") == start.toString())
                     val budget = response.optJSONObject("budget")
-                    WidgetCurrencyTotals(nativeCurrency, response.getDouble("total_spend_cents"),
+                    val actual = response.getJSONArray("actual_expenses")
+                    val entries = (0 until actual.length()).map { actual.getJSONObject(it) }
+                        .map { LocalDate.parse(it.getString("date")) to it.getDouble("amount_cents") }
+                    WidgetCurrencyTotals(nativeCurrency,
+                        WidgetRefreshCalculations.spentUntil(today, response.getDouble("total_spend_cents"), entries),
                         budget?.getDouble("total_budget_cents") ?: 0.0)
                 }
                 val (spent, budget) = WidgetRefreshCalculations.aggregate(rows, currency, rates)

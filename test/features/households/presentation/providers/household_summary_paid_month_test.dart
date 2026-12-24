@@ -5,6 +5,7 @@ import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/home_period_selection_provider.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
 import 'package:moneko/features/households/presentation/providers/household_derived_providers.dart';
@@ -45,6 +46,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         currentUserIdProvider.overrideWithValue('user-1'),
+        // Home counts until today, and this payment is in January.
+        homeTodayProvider.overrideWithValue(DateTime(2027, 1, 31)),
         currencyRateTableProvider.overrideWith(
           (ref) async =>
               const CurrencyRateTable(baseCurrency: 'EUR', rates: {'EUR': 1}),

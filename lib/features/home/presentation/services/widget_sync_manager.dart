@@ -12,15 +12,22 @@ import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/services/home_widget_snapshot.dart';
 import 'package:moneko/core/services/widget_service.dart';
 import 'package:moneko/core/sync/ios_siri_transaction_defaults_provider.dart';
+import 'package:moneko/core/utils/currency_rate_provider.dart';
+import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/budget_companion_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
+import 'package:moneko/features/home/presentation/state/spending_daily_overview_provider.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
+import 'package:moneko/features/pockets/domain/pocket_detail_membership.dart';
+import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_auth_headers_provider.dart';
@@ -43,12 +50,37 @@ List<String> normalizeWidgetSyncSelectedCurrencies({
   return currencies;
 }
 
+/// A Pocket's month also counts [laterEntries], dated after today. The widget
+/// leaves them out until their day, as Home does.
+double _pocketSpentUntilToday(
+  PocketEnvelope pocket,
+  PocketsState state,
+  List<ExpenseEntry> laterEntries,
+  Map<String, double> rates,
+) {
+  if (laterEntries.isEmpty) return pocket.spent;
+  final laterCents = resolvePocketDetailMembership(
+    rows: laterEntries,
+    pocketId: pocket.rolloverGroupId,
+    pocketCurrency: pocket.currency,
+    tracksAllCurrencies: pocket.tracksAllCurrencies,
+    categories: state.envelopeCategories[pocket.id] ?? const <String>[],
+    assignments: state.assignmentIndex,
+    rates: rates,
+  ).members.fold<int>(
+      0, (sum, member) => sum + (member.contributionCents ?? 0));
+  return ((pocket.spent * 100).round() - laterCents) / 100;
+}
+
 /// Uses the same resolved month source as Home. Widget synchronization must not
 /// independently interpret RPC fields, forecast rules, or foreign budgets.
 HomeWidgetSnapshot? buildHomeWidgetSnapshot({
   required String userId,
   required PocketsState state,
   DateTime? periodEnd,
+  double? spentUntilToday,
+  List<ExpenseEntry> laterEntries = const [],
+  Map<String, double> rates = CurrencyRates.rates,
   List<WidgetPocketData>? topCategories,
 }) {
   if (!state.hasDisplayData || state.hasChanges) return null;
@@ -71,13 +103,18 @@ HomeWidgetSnapshot? buildHomeWidgetSnapshot({
     currency: state.currency,
     periodMonth: state.periodMonth.toIso8601String().substring(0, 10),
     periodEnd: periodEnd,
-    totalSpent: state.totalSpent,
+    totalSpent: spentUntilToday ?? state.totalSpent,
     totalBudget: state.savedTotalBudget,
     pockets: state.saved
         .map((pocket) => WidgetPocketData(
               id: pocket.id,
               name: pocket.name,
-              spent: pocket.spent,
+              spent: _pocketSpentUntilToday(
+                pocket,
+                state,
+                laterEntries,
+                rates,
+              ),
               budget: pocket.availableBudget,
               color: pocket.color ?? '#7458FF',
               currency: pocket.currency,
@@ -326,26 +363,64 @@ class _WidgetScopeSync extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(pocketsProvider(params));
-    final categories =
-        ref.watch(budgetCompanionPeriodSummaryProvider(DashboardScopeQuery(
+    final cycle = DashboardScopeQuery(
       userId: userId,
       householdId: params.householdId,
       selectedCurrency: params.currency,
       selectedCurrencies: params.selectedCurrencies,
       startDate: params.periodMonth,
       endDate: rangeEnd,
-    )));
+    );
+    final categories = ref.watch(homeSpendingUntilTodayProvider(cycle));
+    final today = ref.watch(homeTodayProvider);
+    final month = budgetCompanionSummaryUntilToday(
+      AsyncData(BudgetCompanionSummary(spent: state.totalSpent)),
+      ref.watch(homeSpentUntilTodayProvider(cycle)),
+    );
+    // Some Pockets count entries in currencies Home does not show.
+    final countsEveryCurrency =
+        state.saved.any((pocket) => pocket.tracksAllCurrencies) ||
+            state.assignments.any((assignment) =>
+                assignment.state == PocketAssignmentState.include);
+    final entries = rangeEnd.isAfter(today)
+        ? ref.watch(spendingScopedActualTransactionsProvider(
+            countsEveryCurrency
+                ? DashboardScopeQuery(
+                    userId: userId,
+                    householdId: params.householdId,
+                    selectedCurrency: null,
+                    startDate: params.periodMonth,
+                    endDate: rangeEnd,
+                  )
+                : cycle))
+        : const AsyncData(<ExpenseEntry>[]);
     final topCategories = categories.valueOrNull?.categorySummaries
         .where((item) => item.amount > 0)
         .toList()
       ?..sort((a, b) => b.amount.compareTo(a.amount));
+    // The month's figures could still drop, so they wait for the entries. When
+    // the entries can't be read, the month's figures are the best known ones.
+    final waitsForEntries =
+        !month.hasValue || (entries.isLoading && !entries.hasValue);
     final snapshot = state.currency != params.currency ||
-            state.periodMonth != params.periodMonth
+            state.periodMonth != params.periodMonth ||
+            waitsForEntries
         ? null
         : buildHomeWidgetSnapshot(
             userId: userId,
             state: state,
             periodEnd: periodEnd,
+            spentUntilToday: month.requireValue.spent,
+            laterEntries: [
+              for (final entry
+                  in entries.valueOrNull ?? const <ExpenseEntry>[])
+                if (normalizeHomePeriodDate(entry.date).isAfter(today) &&
+                    (params.scope != PocketsScopeType.portfolio ||
+                        entry.userId == userId))
+                  entry,
+            ],
+            rates: ref.watch(currencyRateTableProvider).valueOrNull?.rates ??
+                CurrencyRates.rates,
             topCategories: topCategories?.take(4).map((item) {
               final color = getCategoryColor(item.category);
               final hex = '#${[

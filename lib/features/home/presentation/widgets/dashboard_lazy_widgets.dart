@@ -69,9 +69,7 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
     final periodEnd = request?.query.endDate;
     final today = ref.watch(homeTodayProvider);
     // The list holds the entries the total counts.
-    final end = periodEnd != null && periodEnd.isAfter(today)
-        ? today
-        : periodEnd;
+    final end = periodEnd == null ? null : homeEndUntilToday(periodEnd, today);
     final month = request?.pocketsScope.periodMonth;
     return DashboardBudgetHeader(
       key: ValueKey((request?.query, request?.pocketsScope)),
@@ -193,7 +191,7 @@ class LazyDashboardBudgetCompanionCard extends ConsumerWidget {
           request?.currency ?? ref.watch(selectedHomeCurrencyCodeProvider),
       initialStartDate: request?.query.startDate,
       // A bar opens the entries it counts.
-      initialEndDate: end != null && end.isAfter(today) ? today : end,
+      initialEndDate: end == null ? null : homeEndUntilToday(end, today),
       useCustomCategoryStyles: request?.query.householdId == null,
       onRetry: () => _retryBudgetCompanion(ref, request, data),
     );
@@ -1025,7 +1023,6 @@ class LazyDashboardWhereTheMoneyWentCard extends ConsumerWidget {
     final scope = ref.watch(householdScopeProvider);
     final selectedCurrency = _selectedCurrency(ref);
     final selectedCurrencies = _selectedCurrencies(ref);
-    final dateRange = _effectivePreviewDateRange(ref, config.dateRange);
     final selectedPeriod = _selectedHomePeriodRange(ref);
     final range = {'from': selectedPeriod.start, 'to': selectedPeriod.end};
     final query = _buildScopedQuery(
@@ -1106,11 +1103,9 @@ class LazyDashboardWhereTheMoneyWentCard extends ConsumerWidget {
         ),
       ),
     );
+    final today = ref.watch(homeTodayProvider);
     final expenses = mergeActualExpensesWithProjectedRecurring(
-      actualExpenses: homeEntriesUntilToday(
-        transactions,
-        ref.watch(homeTodayProvider),
-      ),
+      actualExpenses: homeEntriesUntilToday(transactions, today),
       recurringTransactions: const [],
       rangeStart: range['from']!,
       rangeEnd: range['to']!,
@@ -1140,7 +1135,9 @@ class LazyDashboardWhereTheMoneyWentCard extends ConsumerWidget {
         expenses: displayExpenses,
         currency: selectedCurrency,
         onHelpTap: () => showCategoryGuide(context, colorScheme),
-        dateRange: dateRange,
+        dateRange: DateRangeFilter.custom,
+        startDate: selectedPeriod.start,
+        endDate: homeEndUntilToday(selectedPeriod.end, today),
       ),
     );
   }

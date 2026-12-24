@@ -215,6 +215,10 @@ class LazyHouseholdMemberSpendingCard extends ConsumerWidget {
     final userId = ref.watch(currentUserIdProvider);
     final financialMonthStartDay = ref.watch(financialMonthStartDayProvider);
     final range = _selectedHomePeriodRange(ref, userId ?? '');
+    final countedUntil = homeEndUntilToday(
+      range.end,
+      ref.watch(homeTodayProvider),
+    );
     final params = buildHouseholdSummaryParams(
       household: household,
       selectedCurrency: selectedCurrency,
@@ -287,7 +291,7 @@ class LazyHouseholdMemberSpendingCard extends ConsumerWidget {
         transactions: projection?.expensesWithRecurring,
         splits: projection?.splits,
         from: range.start,
-        to: range.end,
+        to: countedUntil,
         onTap: () {
           Navigator.of(context).push(
             MaterialPageRoute(
@@ -295,8 +299,8 @@ class LazyHouseholdMemberSpendingCard extends ConsumerWidget {
                 householdId: household.id,
                 enableDateFilter: true,
                 initialDateFilter: DateRangeFilter.custom,
-                initialStartDate: range['from'],
-                initialEndDate: range['to'],
+                initialStartDate: range.start,
+                initialEndDate: countedUntil,
               ),
             ),
           );
@@ -594,9 +598,10 @@ class LazyHouseholdWhereTheMoneyWentCard extends ConsumerWidget {
         key: const ValueKey('household_where_money_went_error'),
       );
     } else {
+      final today = ref.watch(homeTodayProvider);
       final expenses = homeEntriesUntilToday(
         projectionAsync.valueOrNull!.expensesWithRecurring,
-        ref.watch(homeTodayProvider),
+        today,
       );
       final displayExpenses = (selectedCurrencyFilters?.length ?? 0) > 1
           ? convertTransactionsToCurrency(
@@ -614,6 +619,8 @@ class LazyHouseholdWhereTheMoneyWentCard extends ConsumerWidget {
         onHelpTap: () =>
             showCategoryGuide(context, Theme.of(context).colorScheme),
         dateRange: DateRangeFilter.custom,
+        startDate: range.start,
+        endDate: homeEndUntilToday(range.end, today),
       );
     }
 
@@ -741,7 +748,10 @@ class LazyHouseholdBudgetOverviewCard extends ConsumerWidget {
     final range = _selectedHomePeriodRange(ref, userId);
     final fromDate =
         DateTime(range.start.year, range.start.month, range.start.day);
-    final toDate = DateTime(range.end.year, range.end.month, range.end.day);
+    final toDate = homeEndUntilToday(
+      DateTime(range.end.year, range.end.month, range.end.day),
+      ref.watch(homeTodayProvider),
+    );
     final params = buildHouseholdSummaryParams(
       household: household,
       selectedCurrency: selectedCurrency,

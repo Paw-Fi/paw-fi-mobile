@@ -15,12 +15,18 @@ class WhereTheMoneyWentWidget extends StatefulWidget {
   final VoidCallback? onHelpTap;
   final DateRangeFilter dateRange;
 
+  /// The days the amounts count, for the list behind a category.
+  final DateTime? startDate;
+  final DateTime? endDate;
+
   const WhereTheMoneyWentWidget({
     super.key,
     required this.expenses,
     this.currency,
     this.onHelpTap,
     required this.dateRange,
+    this.startDate,
+    this.endDate,
   });
 
   @override
@@ -126,6 +132,8 @@ class _WhereTheMoneyWentWidgetState extends State<WhereTheMoneyWentWidget> {
                             categoryKey: catKey,
                             currency: widget.currency,
                             initialDateFilter: widget.dateRange,
+                            initialStartDate: widget.startDate,
+                            initialEndDate: widget.endDate,
                           ),
                         ),
                       );

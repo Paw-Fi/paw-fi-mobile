@@ -113,6 +113,10 @@ List<ExpenseEntry> homeEntriesUntilToday(
     .where((entry) => !normalizeHomePeriodDate(entry.date).isAfter(today))
     .toList(growable: false);
 
+/// The last day a Home figure counts, for the list that opens from it.
+DateTime homeEndUntilToday(DateTime end, DateTime today) =>
+    end.isAfter(today) ? today : end;
+
 final homePeriodFinancialMonthStartDayProvider = Provider<int>(
   (ref) => ref.watch(financialMonthStartDayProvider),
 );

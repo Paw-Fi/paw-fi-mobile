@@ -13,6 +13,7 @@ import 'package:moneko/core/sync/ios_siri_transaction_defaults_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/services/widget_sync_manager.dart';
 import 'package:moneko/features/home/presentation/state/budget_companion_provider.dart';
+import 'package:moneko/features/home/presentation/state/spending_daily_overview_provider.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -90,8 +91,15 @@ void main() {
           // The user's own zone decides, wherever this test or phone is.
           appPreferredTimezoneProvider.overrideWithValue('UTC+09:00'),
           pocketsProvider.overrideWith((_, params) => _Month(params)),
-          budgetCompanionPeriodSummaryProvider.overrideWith(
+          homeSpendingUntilTodayProvider.overrideWith(
             (_, __) => const AsyncLoading(),
+          ),
+          // No entry is dated later this month.
+          homeSpentUntilTodayProvider.overrideWith(
+            (_, __) => const AsyncData(null),
+          ),
+          spendingScopedActualTransactionsProvider.overrideWith(
+            (_, __) => const AsyncData([]),
           ),
           localTransactionRevisionProvider.overrideWith((_) => Stream.value(0)),
         ],

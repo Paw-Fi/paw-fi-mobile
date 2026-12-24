@@ -21,6 +21,10 @@ object WidgetRefreshCalculations {
         return previous.withDayOfMonth(day.coerceAtMost(previous.lengthOfMonth()))
     }
 
+    /** The month also holds entries dated after today. Like Home, the widget counts them from their own day. */
+    fun spentUntil(today: LocalDate, monthSpentCents: Double, entries: List<Pair<LocalDate, Double>>): Double =
+        monthSpentCents - entries.filter { it.first.isAfter(today) }.sumOf { it.second }
+
     fun aggregate(rows: List<WidgetCurrencyTotals>, displayCurrency: String, rates: Map<String, Double>): Pair<Double, Double> {
         fun convert(cents: Double, source: String): Double {
             require(cents.isFinite())
