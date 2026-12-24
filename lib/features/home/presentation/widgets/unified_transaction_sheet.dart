@@ -4102,6 +4102,37 @@ class _UnifiedTransactionSheetV2State
     List<MemberSplit> splits,
   ) => buildCustomSplitsPayload(splitType: splitType, splits: splits)!;
 
+  /// Says why the server would refuse the chosen split, before it is sent.
+  bool _refusesSplit(double totalAmount) {
+    final type = _customSplitType;
+    final splits = _customSplits;
+    if (type == null ||
+        splits == null ||
+        splits.isEmpty ||
+        splitValuesAddUp(
+          type: type,
+          splits: splits,
+          totalAmount: totalAmount,
+        )) {
+      return false;
+    }
+    final symbol = resolveCurrencySymbol(currency);
+    AppToast.error(
+      context,
+      type == SplitType.percentage
+          ? context.l10n.percentagesMustTotal100
+          : context.l10n.splitAmountsMustEqual(
+              symbol,
+              formatLocalizedNumber(
+                context,
+                double.parse(formatAmount(totalAmount)),
+              ),
+              symbol,
+            ),
+    );
+    return true;
+  }
+
   household_split.ExpenseSplitGroup? _buildOptimisticSplitGroupForSheet({
     required String expenseId,
     required String? householdId,
@@ -4183,6 +4214,8 @@ class _UnifiedTransactionSheetV2State
       _handleEditAmount(expense.amount);
       return;
     }
+
+    if (canUseHouseholdSplits && _refusesSplit(expense.amount)) return;
 
     final accountsAsync = ref.read(
       walletsByCurrencyProvider(
@@ -4623,6 +4656,22 @@ class _UnifiedTransactionSheetV2State
 
       final hasExistingSplitGroup =
           sameSharedHousehold && existingSplitGroupId != null;
+
+      final sendsStoredSplit =
+          hasExistingSplitGroup &&
+          _initialSplitSignature != null &&
+          (updates.containsKey('amount_cents') ||
+              _hasManuallyChangedPayer ||
+              (_customSplitType != null &&
+                  _customSplits?.isNotEmpty == true &&
+                  _buildSplitSignature(_customSplitType!, _customSplits!) !=
+                      _initialSplitSignature));
+      if (shouldCreateSplitGroupForExisting || sendsStoredSplit) {
+        if (!mounted) return;
+        if (_refusesSplit(_editedAmount ?? widget.existingExpense!.amount)) {
+          return;
+        }
+      }
 
       final householdChanged = originalHouseholdId != targetHouseholdId;
       final portfolioChanged =

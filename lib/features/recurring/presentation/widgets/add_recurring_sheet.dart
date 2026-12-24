@@ -1147,14 +1147,18 @@ class AddRecurringSheet extends HookConsumerWidget {
 
       if (!isRecurringReminder.value &&
           isSharedWithHousehold.value &&
-          customSplitType.value == SplitType.amount &&
+          customSplitType.value != null &&
           customSplits.value != null &&
           customSplits.value!.isNotEmpty) {
-        final isValid = isAmountSplitTotalValid(
+        final isValid = splitValuesAddUp(
           type: customSplitType.value!,
           splits: customSplits.value!,
           totalAmount: amount,
         );
+        if (!isValid && customSplitType.value == SplitType.percentage) {
+          AppToast.error(context, context.l10n.percentagesMustTotal100);
+          return;
+        }
         if (!isValid) {
           final currencySymbol = resolveCurrencySymbol(selectedCurrency.value);
           AppToast.error(

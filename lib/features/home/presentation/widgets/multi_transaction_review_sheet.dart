@@ -1285,11 +1285,11 @@ class _EditTransactionSheetState
         if (includedCount == 0) {
           return context.l10n.atLeastOneMember;
         }
-        final totalSplit = splits.fold<double>(
-          0,
-          (sum, split) => sum + (split.amount ?? 0),
-        );
-        if ((totalSplit - _amountValue).abs() > 0.01) {
+        if (!splitValuesAddUp(
+          type: type,
+          splits: splits,
+          totalAmount: _amountValue,
+        )) {
           return context.l10n.splitAmountsMustEqual(
             _currencySymbol,
             _amountValue.toStringAsFixed(2),
@@ -1303,11 +1303,11 @@ class _EditTransactionSheetState
         if (includedCount == 0) {
           return context.l10n.atLeastOneMember;
         }
-        final totalPercent = splits.fold<double>(
-          0,
-          (sum, split) => sum + (split.percentage ?? 0),
-        );
-        if ((totalPercent - 100).abs() > 0.01) {
+        if (!splitValuesAddUp(
+          type: type,
+          splits: splits,
+          totalAmount: _amountValue,
+        )) {
           return context.l10n.percentagesMustTotal100;
         }
         break;

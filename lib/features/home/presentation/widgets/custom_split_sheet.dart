@@ -76,12 +76,18 @@ List<MemberSplit> rescaleAmountSplits({
   if (previousTotal <= 0) {
     final included = splits.where((s) => s.includedInAmount).toList();
     if (included.isEmpty) return splits;
-    final perMember = newTotal / included.length;
+    final amounts = _evenAmounts(
+      newTotal,
+      included.length,
+      everyone: included.length == splits.length,
+    ).iterator;
     return splits
         .map(
-          (split) => split.includedInAmount
-              ? split.copyWith(amount: perMember)
-              : split.copyWith(amount: 0),
+          (split) => split.copyWith(
+            amount: split.includedInAmount && amounts.moveNext()
+                ? amounts.current
+                : 0,
+          ),
         )
         .toList();
   }
@@ -115,17 +121,48 @@ List<MemberSplit> rescaleAmountSplits({
   }).toList();
 }
 
-bool isAmountSplitTotalValid({
+/// [total] in equal parts. Shared by [everyone] the parts stay unrounded and
+/// are saved as an equal split; otherwise they are whole cents, the first
+/// ones taking what is left, so that they add up to the total.
+List<double> _evenAmounts(double total, int count, {required bool everyone}) {
+  if (everyone) return List.filled(count, total / count);
+  final cents = (total * 100).round();
+  final each = cents ~/ count;
+  return List.generate(
+    count,
+    (index) => (each + (index < cents - each * count ? 1 : 0)) / 100,
+  );
+}
+
+/// Whether the values of a split add up, as the server counts them: amounts to
+/// the cent, percentages at most 0.01 away from 100. Compared in whole numbers:
+/// as doubles, 33.33 three times is more than 0.01 away.
+bool splitValuesAddUp({
   required SplitType type,
   required List<MemberSplit> splits,
   required double totalAmount,
 }) {
-  if (type != SplitType.amount) return true;
-  final totalSplit = splits.fold<double>(
-    0,
-    (sum, split) => sum + (split.amount ?? 0),
-  );
-  return (totalSplit - totalAmount).abs() <= 0.01;
+  switch (type) {
+    case SplitType.amount:
+      final amounts = splits.map((split) => split.amount ?? 0).toList();
+      final totalCents = (totalAmount * 100).round();
+      // Equal amounts are saved as an equal split and may be unrounded.
+      if (amounts.every((value) => (value - amounts.first).abs() < 0.000001)) {
+        return (amounts.fold<double>(0, (a, b) => a + b) * 100).round() ==
+            totalCents;
+      }
+      return amounts.fold<int>(0, (sum, value) => sum + (value * 100).round()) ==
+          totalCents;
+    case SplitType.percentage:
+      final total = splits.fold<double>(
+        0,
+        (sum, split) => sum + (split.percentage ?? 0),
+      );
+      return ((total - 100).abs() * 1000000).round() <= 10000;
+    case SplitType.shares:
+    case SplitType.equal:
+      return true;
+  }
 }
 
 /// Shows custom split configuration sheet
@@ -855,12 +892,16 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
           _queueNotify();
           return;
         }
-        final remaining = widget.totalAmount - editedAmount;
-        final perOther = remaining / otherIndices.length;
+        final amounts = _evenAmounts(
+          widget.totalAmount - editedAmount,
+          otherIndices.length,
+          everyone: false,
+        );
         setState(() {
-          for (var i in otherIndices) {
-            _memberSplits[i].amount = perOther;
-            _updateControllerText(i, perOther.toStringAsFixed(2));
+          for (var k = 0; k < otherIndices.length; k++) {
+            _memberSplits[otherIndices[k]].amount = amounts[k];
+            _updateControllerText(
+                otherIndices[k], amounts[k].toStringAsFixed(2));
           }
         });
         break;
@@ -954,17 +995,14 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
         _queueNotify();
         return;
       }
-      final per = widget.totalAmount / included.length;
-      double sumOthers = 0;
+      final amounts = _evenAmounts(
+        widget.totalAmount,
+        included.length,
+        everyone: included.length == _memberSplits.length,
+      );
       setState(() {
         for (int k = 0; k < included.length; k++) {
-          final idx = included[k];
-          if (k < included.length - 1) {
-            _memberSplits[idx].amount = per;
-            sumOthers += per;
-          } else {
-            _memberSplits[idx].amount = widget.totalAmount - sumOthers;
-          }
+          _memberSplits[included[k]].amount = amounts[k];
         }
         for (int i = 0; i < _memberSplits.length; i++) {
           if (!included.contains(i)) {
@@ -1097,11 +1135,11 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
           error = context.l10n.atLeastOneMember;
           break;
         }
-        final totalSplit = _memberSplits.fold<double>(
-          0,
-          (sum, split) => sum + (split.amount ?? 0),
-        );
-        if ((totalSplit - widget.totalAmount).abs() > 0.01) {
+        if (!splitValuesAddUp(
+          type: _selectedType,
+          splits: _memberSplits,
+          totalAmount: widget.totalAmount,
+        )) {
           error = context.l10n.splitAmountsMustEqual(
             widget.currencySymbol,
             widget.totalAmount.toStringAsFixed(2),
@@ -1117,11 +1155,11 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
           error = context.l10n.atLeastOneMember;
           break;
         }
-        final totalPercent = _memberSplits.fold<double>(
-          0,
-          (sum, split) => sum + (split.percentage ?? 0),
-        );
-        if ((totalPercent - 100).abs() > 0.01) {
+        if (!splitValuesAddUp(
+          type: _selectedType,
+          splits: _memberSplits,
+          totalAmount: widget.totalAmount,
+        )) {
           error = context.l10n.percentagesMustTotal100;
         }
         break;

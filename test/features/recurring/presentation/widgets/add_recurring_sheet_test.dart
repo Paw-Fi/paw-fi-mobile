@@ -1203,6 +1203,7 @@ void main() {
     WidgetTester tester, {
     required String storedPayer,
     String householdId = 'h1',
+    String? firstPercentage,
   }) async {
     final members = <HouseholdMember>[
       _member('user_1', 'Alice'),
@@ -1346,15 +1347,58 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
+    if (firstPercentage != null) {
+      final percent = find.text('Percent');
+      await tester.ensureVisible(percent);
+      await tester.pumpAndSettle();
+      await tester.tap(percent);
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byType(CustomSplitEditor),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(field.first);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(field.first));
+      await tester.pumpAndSettle();
+      final keypad = find.byType(CalculatorKeypad);
+      for (final digit in firstPercentage.split('')) {
+        await tester.tap(
+          find.descendant(of: keypad, matching: find.text(digit)),
+        );
+      }
+      await tester.tap(
+        find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
+      );
+      await tester.pumpAndSettle();
+    }
     await _tapUpdateRecurringButton(tester);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 5));
 
     expect(saveNotifier, isNotNull);
+    if (firstPercentage != null && !saveNotifier!.updateCalled) {
+      return const {};
+    }
     expect(saveNotifier!.updateCalled, isTrue);
     expect(saveNotifier!.lastUpdateArgs?['createSplitGroup'], isFalse);
     await tester.pump(const Duration(seconds: 5));
     return saveNotifier!.lastUpdateArgs!;
+  }
+
+  for (final (typed, isSent) in [('60', true), ('120', false)]) {
+    testWidgets('percentages are sent only when they add up: $typed', (
+      tester,
+    ) async {
+      final sent = await saveValidSplitEdit(
+        tester,
+        storedPayer: 'user_1',
+        householdId: '00000000-0000-0000-0000-000000000001',
+        firstPercentage: typed,
+      );
+      expect(sent['customSplitType'], isSent ? SplitType.percentage : isNull);
+      await tester.pump(const Duration(seconds: 8));
+    });
   }
 
   testWidgets('Edit save triggers update when splits are valid', (

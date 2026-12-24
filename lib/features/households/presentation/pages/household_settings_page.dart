@@ -74,6 +74,7 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
   bool? _autoSplitEnabled;
   Map<String, dynamic>? _initialAutoSplitConfig;
   Map<String, dynamic>? _autoSplitConfig;
+  bool _autoSplitAddsUp = true;
   bool? _initialIsSharedSpace;
   bool? _isSharedSpace;
   bool _isSavingSettings = false;
@@ -516,6 +517,11 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
                         setState(() {
                           _autoSplitEnabled = true;
                           _autoSplitConfig = nextConfig;
+                          _autoSplitAddsUp = splitValuesAddUp(
+                            type: splitType,
+                            splits: splits,
+                            totalAmount: templateTotal,
+                          );
                         });
                       },
                     ),
@@ -699,6 +705,11 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
   Future<void> _saveSettings(Household household) async {
     if (_nameController.text.trim().isEmpty) {
       AppToast.error(context, context.l10n.pleaseEnterHouseholdName);
+      return;
+    }
+
+    if (_autoSplitEnabled == true && !_autoSplitAddsUp) {
+      AppToast.error(context, context.l10n.percentagesMustTotal100);
       return;
     }
 
