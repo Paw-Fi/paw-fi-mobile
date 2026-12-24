@@ -18,7 +18,6 @@ import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.d
 import 'package:moneko/features/onboarding/domain/preauth_budget_amounts.dart';
 import 'package:moneko/features/onboarding/domain/budget_recommender.dart';
 import 'package:moneko/features/onboarding/domain/preauth_budget_profile.dart';
-import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_question_steps.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_backdrop.dart';
@@ -51,54 +50,18 @@ const _kTotalPreAuthSteps = 9;
 const _kMascotViewportHeight = 156.0;
 const _kMascotImageSize = 136.0;
 
-const _kPreAuthMascotStates = <int, _PreAuthMascotState>{
-  _kStepHousingSituation: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-box.png',
-    semanticLabel: 'Moneko at home',
-  ),
-  _kStepBillSplit: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-caring.png',
-    semanticLabel: 'Moneko caring',
-  ),
-  _kStepSubscriptions: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-idea.png',
-    semanticLabel: 'Moneko thinking of an idea',
-  ),
-  _kStepEatingOut: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-boba.png',
-    semanticLabel: 'Moneko enjoying a drink',
-  ),
-  _kStepLifestyle: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-exploring.png',
-    semanticLabel: 'Moneko exploring',
-  ),
-  _kStepGoal: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-working.png',
-    semanticLabel: 'Moneko working towards a goal',
-  ),
-  _kStepSavingsTarget: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-saving.png',
-    semanticLabel: 'Moneko saving a coin',
-  ),
-  _kStepCurrency: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-coin.png',
-    semanticLabel: 'Moneko holding a coin',
-  ),
-  _kStepStarter: _PreAuthMascotState(
-    assetPath: 'lib/assets/mascots/moneko-planning.png',
-    semanticLabel: 'Moneko planning your budget',
-  ),
+/// The picture above each step. Decorative, so screen readers skip it.
+const _kPreAuthMascots = <int, String>{
+  _kStepHousingSituation: 'lib/assets/mascots/moneko-box.png',
+  _kStepBillSplit: 'lib/assets/mascots/moneko-caring.png',
+  _kStepSubscriptions: 'lib/assets/mascots/moneko-idea.png',
+  _kStepEatingOut: 'lib/assets/mascots/moneko-boba.png',
+  _kStepLifestyle: 'lib/assets/mascots/moneko-exploring.png',
+  _kStepGoal: 'lib/assets/mascots/moneko-working.png',
+  _kStepSavingsTarget: 'lib/assets/mascots/moneko-saving.png',
+  _kStepCurrency: 'lib/assets/mascots/moneko-coin.png',
+  _kStepStarter: 'lib/assets/mascots/moneko-planning.png',
 };
-
-class _PreAuthMascotState {
-  const _PreAuthMascotState({
-    required this.assetPath,
-    required this.semanticLabel,
-  });
-
-  final String assetPath;
-  final String semanticLabel;
-}
 
 class _PreAuthMascot extends StatelessWidget {
   const _PreAuthMascot({
@@ -111,59 +74,55 @@ class _PreAuthMascot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mascot = _kPreAuthMascotStates[step] ??
-        _kPreAuthMascotStates[_kStepHousingSituation]!;
+    final mascot =
+        _kPreAuthMascots[step] ?? _kPreAuthMascots[_kStepHousingSituation]!;
     final animationsDisabled = MediaQuery.of(context).disableAnimations;
     final incomingOffset = Offset(0, direction > 0 ? 0.1 : -0.1);
     final duration =
         animationsDisabled ? Duration.zero : const Duration(milliseconds: 320);
 
-    return Semantics(
-      label: mascot.semanticLabel,
-      image: true,
+    return ExcludeSemantics(
       child: SizedBox(
         height: _kMascotViewportHeight,
-        child: ExcludeSemantics(
-          child: AnimatedSwitcher(
-            duration: duration,
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            layoutBuilder: (currentChild, previousChildren) => Stack(
-              alignment: Alignment.center,
-              children: [
-                ...previousChildren,
-                if (currentChild != null) currentChild,
-              ],
-            ),
-            transitionBuilder: (child, animation) {
-              final curvedAnimation = animation.drive(
-                CurveTween(curve: Curves.easeOutCubic),
-              );
-              final position = curvedAnimation.drive(
-                Tween<Offset>(begin: incomingOffset, end: Offset.zero),
-              );
-              final scale = curvedAnimation.drive(
-                Tween<double>(begin: 0.94, end: 1.0),
-              );
+        child: AnimatedSwitcher(
+          duration: duration,
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          layoutBuilder: (currentChild, previousChildren) => Stack(
+            alignment: Alignment.center,
+            children: [
+              ...previousChildren,
+              if (currentChild != null) currentChild,
+            ],
+          ),
+          transitionBuilder: (child, animation) {
+            final curvedAnimation = animation.drive(
+              CurveTween(curve: Curves.easeOutCubic),
+            );
+            final position = curvedAnimation.drive(
+              Tween<Offset>(begin: incomingOffset, end: Offset.zero),
+            );
+            final scale = curvedAnimation.drive(
+              Tween<double>(begin: 0.94, end: 1.0),
+            );
 
-              return FadeTransition(
-                opacity: curvedAnimation,
-                child: SlideTransition(
-                  position: position,
-                  child: ScaleTransition(
-                    scale: scale,
-                    child: child,
-                  ),
+            return FadeTransition(
+              opacity: curvedAnimation,
+              child: SlideTransition(
+                position: position,
+                child: ScaleTransition(
+                  scale: scale,
+                  child: child,
                 ),
-              );
-            },
-            child: Image.asset(
-              key: ValueKey(step),
-              mascot.assetPath,
-              width: _kMascotImageSize,
-              height: _kMascotImageSize,
-              fit: BoxFit.contain,
-            ),
+              ),
+            );
+          },
+          child: Image.asset(
+            key: ValueKey(step),
+            mascot,
+            width: _kMascotImageSize,
+            height: _kMascotImageSize,
+            fit: BoxFit.contain,
           ),
         ),
       ),

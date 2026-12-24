@@ -30,7 +30,6 @@ import 'package:moneko/features/onboarding/domain/onboarding_account_sync_policy
 import 'package:moneko/features/onboarding/domain/onboarding_budget_sync_service.dart';
 import 'package:moneko/features/onboarding/domain/budget_recommender.dart';
 import 'package:moneko/features/onboarding/domain/preauth_budget_profile.dart';
-import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_page_frame.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/starter_plan_list.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';

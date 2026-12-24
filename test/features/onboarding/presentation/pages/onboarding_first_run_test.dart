@@ -67,6 +67,7 @@ Future<SharedPreferences> _pump(
   double textScale = 1,
   Size size = const Size(390, 844),
   TextDirection? direction,
+  Locale locale = const Locale('en'),
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -112,7 +113,7 @@ Future<SharedPreferences> _pump(
         theme: ThemeData.light(useMaterial3: true),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        locale: const Locale('en'),
+        locale: locale,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -185,6 +186,50 @@ OnboardingPreauthDraft _draft(String intent, {String firstAction = ''}) =>
         );
 
 void main() {
+  // The test font draws every letter as a full square, so what fits here fits
+  // on a real phone.
+  for (final locale in AppLocalizations.supportedLocales) {
+    testWidgets('setup is translated and fits a small phone in $locale', (
+      tester,
+    ) async {
+      final l10n = lookupAppLocalizations(locale);
+      final english = lookupAppLocalizations(const Locale('en'));
+      if (locale.languageCode != 'en') {
+        expect(l10n.onboardingIntentTitle, isNot(english.onboardingIntentTitle));
+        expect(
+          l10n.onboardingFeedbackStar(5),
+          isNot(english.onboardingFeedbackStar(5)),
+        );
+      }
+      Future<void> open(String location, {OnboardingPreauthDraft? draft}) =>
+          _pump(
+            tester,
+            location: location,
+            draft: draft,
+            locale: locale,
+            size: const Size(320, 640),
+          );
+
+      await open('/onboarding');
+      expect(find.text(l10n.onboardingIntentTitle), findsOneWidget);
+
+      final budget = _draft(OnboardingIntent.makeBudget);
+      await open(onboardingBudgetLocation, draft: budget);
+      expect(find.text(l10n.onboardingBudgetSetupTitle), findsOneWidget);
+      await _tap(tester, find.text(l10n.onboardingBudgetSeePlan));
+      expect(find.text(l10n.onboardingBudgetPlanTitle), findsOneWidget);
+      expect(find.text(l10n.onboardingConfirmPlanSave), findsOneWidget);
+
+      await open(
+        onboardingPostLocation,
+        draft: budget.copyWith(planChoice: OnboardingPlanChoice.saved),
+      );
+      await _tap(tester, find.byKey(const ValueKey('onboarding-star-2')));
+      expect(find.text(l10n.onboardingFeedbackWhyLow), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});

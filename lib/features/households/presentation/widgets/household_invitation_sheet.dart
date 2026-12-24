@@ -12,7 +12,6 @@ import 'package:moneko/l10n/app_localizations.dart';
 
 import 'package:moneko/core/app/sign_out.dart';
 import 'package:moneko/features/auth/auth.dart';
-import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import '../providers/household_providers.dart';

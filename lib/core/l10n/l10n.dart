@@ -52,19 +52,8 @@ extension AccountDeletionL10n on AppLocalizations {
       "We couldn't confirm whether your account was deleted, so nothing was removed from this device. Check your connection and try again.";
 }
 
-/// English fallback until the destructive-action warnings are exported.
+/// English fallback until the new wording of these two warnings is translated.
 extension DestructiveWarningL10n on AppLocalizations {
-  String deleteSpaceDescription(String space) =>
-      "Delete $space? This deletes the Space for every member: its "
-      "wallets, Pockets, transfers, splits and settlement history. Each "
-      "member's own transactions move to their Personal space. This can't "
-      "be undone.";
-  String get deleteWalletWarning =>
-      "This permanently deletes the wallet with all its transactions and "
-      "transfers, and disconnects its linked bank account. Its transfers "
-      "also disappear from your other wallets, which changes their "
-      "balances. Want to keep them? Use Archive instead. This can't be "
-      "undone.";
   String get resetDataWarning =>
       "This permanently removes your Personal transactions, budgets, "
       "wallets and insights history, and your transactions and Pocket plans "
