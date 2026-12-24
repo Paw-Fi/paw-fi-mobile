@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/features/pockets/domain/held_pocket_plan.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pockets_plan_review_banner.dart';
 
@@ -44,7 +45,7 @@ void main() {
             body: PocketsPlanReviewBanner(
       reviews: [review],
       prepare: (_) => canonical.future,
-      resolve: (row, reapply) async {
+      resolve: (row, reapply, _) async {
         resolved.add((row.clientMutationId, reapply));
       },
     ))));
@@ -98,7 +99,7 @@ void main() {
               currency: 'EUR',
               savedTotalBudget: 1000,
             ),
-            resolve: (_, _) async {},
+            resolve: (_, _, _) async {},
           ),
         ),
       ),
@@ -147,7 +148,7 @@ void main() {
       reviews: [row],
       prepare: (_) async => PocketsState.initial()
           .copyWith(currency: 'EUR', savedTotalBudget: 1000),
-      resolve: (_, reapply) async => resolved.add(reapply),
+      resolve: (_, reapply, _) async => resolved.add(reapply),
     ))));
     for (final (open, confirm) in [
       ('Needs review EUR', 'Reapply saved changes'),
@@ -179,7 +180,7 @@ void main() {
             reads++;
             throw StateError('offline');
           },
-          resolve: (_, reapply) async {
+          resolve: (_, reapply, _) async {
             resolved.add(reapply);
           },
         ))));
@@ -201,7 +202,7 @@ void main() {
             body: PocketsPlanReviewBanner(
       reviews: [review],
       prepare: (_) async => PocketsState.initial(),
-      resolve: (_, reapply) async {
+      resolve: (_, reapply, _) async {
         resolutions++;
       },
     ))));
@@ -213,5 +214,55 @@ void main() {
     expect(resolutions, 0);
     expect((await database.getOutboxMutations()).single.status,
         localMutationStatusNeedsReview);
+  });
+
+  testWidgets('a taken name is shown and answered before the plan is applied', (
+    tester,
+  ) async {
+    final asked = <Map<String, String?>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PocketsPlanReviewBanner(
+            reviews: [review],
+            prepare: (_) async => PocketsState.initial(),
+            resolve: (_, _, nameAnswers) async {
+              asked.add({...nameAnswers});
+              final open = [
+                (id: 'new', name: '旅行', canUpdateExisting: true),
+                (id: 'renamed', name: 'Rent', canUpdateExisting: false),
+              ].where((pocket) => !nameAnswers.containsKey(pocket.id));
+              if (open.isNotEmpty) throw HeldPocketNamesTaken(open.toList());
+            },
+          ),
+        ),
+      ),
+    );
+    Future<void> tapLast(String label) async {
+      await tester.ensureVisible(find.text(label).last);
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await tapLast('Needs review USD');
+    await tapLast('Reapply saved changes');
+    expect(find.text('旅行'), findsWidgets);
+    expect(find.textContaining('Choose another name'), findsOneWidget);
+    await tapLast('Cancel');
+    expect(asked, [<String, String?>{}]);
+
+    await tapLast('Needs review USD');
+    await tapLast('Reapply saved changes');
+    await tapLast('Update existing');
+    expect(find.text('Rent'), findsWidgets);
+    expect(find.text('Update existing'), findsNothing);
+    await tester.enterText(find.byType(EditableText), ' Home ');
+    await tester.pump();
+    await tapLast('Reapply saved changes');
+
+    expect(asked.last, {'new': null, 'renamed': 'Home'});
+    expect(asked, hasLength(3));
+    expect(find.textContaining('Choose another name'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

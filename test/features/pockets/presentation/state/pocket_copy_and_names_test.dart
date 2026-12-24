@@ -357,8 +357,8 @@ void main() {
     await tester.pump(const Duration(seconds: 8));
   });
 
-  testWidgets('a queued Pocket whose name was taken meanwhile is undone, '
-      'explained and not sent again', (tester) async {
+  testWidgets('a queued Pocket whose name was taken meanwhile is held for '
+      'review, explained and not sent again', (tester) async {
     refusal = 'POCKET_NAME_TAKEN';
     final scoped = container(single, loaded(foodAndRent));
     await tester.pumpWidget(
@@ -401,7 +401,7 @@ void main() {
     expect(sent, hasLength(1));
     expect(
       (await tester.runAsync(database.getOutboxMutations))!.single.status,
-      localMutationStatusCancelled,
+      localMutationStatusNeedsReview,
     );
     await tester.pump(const Duration(seconds: 8));
   });

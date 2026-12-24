@@ -354,6 +354,7 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
       ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
         id: mutation.clientMutationId,
         feature: 'pockets',
+        originalError: error,
       );
       ref.read(pocketsRefreshSignalProvider.notifier).state++;
     },

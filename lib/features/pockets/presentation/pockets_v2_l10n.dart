@@ -26,6 +26,7 @@ extension PocketsV2L10nX on AppLocalizations {
   String get pocketNameTakenError =>
       'You already have a Pocket with this name this month. Choose another '
       'name.';
+  String get pocketPlanUpdateExisting => 'Update existing';
   String get pocketsCopyOfflineFailed =>
       "Couldn't copy your Pockets while offline. Try again when you're back "
       'online.';
@@ -141,6 +142,6 @@ String? pocketFeatureErrorMessage(AppLocalizations l10n, Object error) {
       text.contains('FEATURE_NOT_ACTIVE')) {
     return l10n.pocketFeatureNotActiveError;
   }
-  if (text.contains('POCKET_NAME_TAKEN')) return l10n.pocketNameTakenError;
+  if (text.contains(pocketNameTakenCode)) return l10n.pocketNameTakenError;
   return null;
 }

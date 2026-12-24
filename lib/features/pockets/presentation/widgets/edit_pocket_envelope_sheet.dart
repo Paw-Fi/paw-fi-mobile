@@ -725,7 +725,11 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
         if (queuedMutation != null && e is PocketMonthRevisionConflict) {
           await pocketsNotifier.handlePocketRevisionConflict(queuedMutation, e);
           if (context.mounted) {
-            AppToast.error(context, ErrorHandler.getUserFriendlyMessage(e));
+            AppToast.error(
+              context,
+              pocketFeatureErrorMessage(l10n, e) ??
+                  ErrorHandler.getUserFriendlyMessage(e),
+            );
           }
           return;
         }

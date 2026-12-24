@@ -9,6 +9,8 @@ import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
+import 'package:moneko/features/pockets/domain/held_pocket_plan.dart';
+import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
@@ -23,7 +25,12 @@ class PocketsPlanReviewBanner extends HookWidget {
 
   final List<LocalMutationOutboxData> reviews;
   final Future<PocketsState> Function(LocalMutationOutboxData) prepare;
-  final Future<void> Function(LocalMutationOutboxData, bool reapply) resolve;
+  final Future<void> Function(
+    LocalMutationOutboxData,
+    bool reapply,
+    Map<String, String?> nameAnswers,
+  )
+  resolve;
 
   @override
   Widget build(BuildContext context) {
@@ -97,11 +104,41 @@ class PocketsPlanReviewBanner extends HookWidget {
           isDestructive: discard,
         );
         if (result?.confirmed != true || !context.mounted) return;
-        await resolve(row, !discard);
+        final answers = <String, String?>{};
+        while (true) {
+          try {
+            return await resolve(row, !discard, answers);
+          } on HeldPocketNamesTaken catch (error) {
+            for (final pocket in error.pockets) {
+              if (!context.mounted) return;
+              final choice = await MonekoAlertDialog.show(
+                context: context,
+                title: pocket.name,
+                description: context.l10n.pocketNameTakenError,
+                inputConfig: MonekoAlertDialogInputConfig(
+                  initialValue: pocket.name,
+                  isRequired: true,
+                ),
+                confirmLabel: context.l10n.pocketPlanReapply,
+                secondaryLabel: pocket.canUpdateExisting
+                    ? context.l10n.pocketPlanUpdateExisting
+                    : null,
+              );
+              final isUpdate =
+                  choice?.action == MonekoAlertDialogAction.secondary;
+              if (choice?.confirmed != true && !isUpdate) return;
+              answers[pocket.id] = isUpdate ? null : choice!.text;
+            }
+          }
+        }
       } catch (error) {
         // A rejected re-apply is reported app-wide; do not repeat it.
         if (context.mounted && !isReportedPocketsFailure(error)) {
-          AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+          AppToast.error(
+            context,
+            pocketFeatureErrorMessage(context.l10n, error) ??
+                ErrorHandler.getUserFriendlyMessage(error),
+          );
         }
       } finally {
         if (context.mounted) busy.value = null;

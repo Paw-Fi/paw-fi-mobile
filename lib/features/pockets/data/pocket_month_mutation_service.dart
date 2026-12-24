@@ -40,6 +40,18 @@ class PocketMonthRevisionConflict implements Exception {
           '(expected revision $expectedRevision, current $currentRevision).';
 }
 
+const pocketNameTakenCode = 'POCKET_NAME_TAKEN';
+
+/// A new or renamed Pocket has the name of another Pocket of the month. Like a
+/// conflict, nothing was saved and the plan is held for the user.
+class PocketMonthNameTaken extends PocketMonthRevisionConflict {
+  const PocketMonthNameTaken({required super.expectedRevision})
+      : super(currentRevision: null);
+
+  @override
+  String toString() => pocketNameTakenCode;
+}
+
 class PocketMonthRevisionResponseError implements Exception {
   const PocketMonthRevisionResponseError(this.message);
 
@@ -259,6 +271,9 @@ Future<PocketMonthWriteResult> savePocketMonthSnapshot({
   } on PostgrestException catch (error) {
     if (error.code == 'PGRST202' || error.code == '42883') {
       throw const PocketMonthRevisionUnavailable();
+    }
+    if (error.message.contains(pocketNameTakenCode)) {
+      throw PocketMonthNameTaken(expectedRevision: expectedRevision);
     }
     final pockets = (snapshot['pockets'] as List?)?.cast<Map>() ?? const [];
     if (error.code == '22023' &&

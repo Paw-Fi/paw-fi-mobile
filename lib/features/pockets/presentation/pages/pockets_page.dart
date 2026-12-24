@@ -1104,8 +1104,12 @@ class _PocketsMonthView extends HookConsumerWidget {
             child: PocketsPlanReviewBanner(
               reviews: pocketsState.reviewMutations,
               prepare: pocketsNotifier.preparePocketReview,
-              resolve: (review, reapply) =>
-                  pocketsNotifier.resolvePocketReview(review, reapply: reapply),
+              resolve: (review, reapply, nameAnswers) =>
+                  pocketsNotifier.resolvePocketReview(
+                    review,
+                    reapply: reapply,
+                    nameAnswers: nameAnswers,
+                  ),
             ),
           ),
           SliverToBoxAdapter(

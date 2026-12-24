@@ -30,7 +30,9 @@ import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
+import 'package:moneko/features/pockets/domain/held_pocket_plan.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
+import 'package:moneko/features/pockets/domain/pocket_name.dart';
 import 'package:moneko/features/pockets/domain/pocket_transaction_reference.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
@@ -2373,6 +2375,14 @@ Map<String, dynamic> buildPocketsMonthMutationPayload({
   bool replaceCategories = true,
   PocketsState? rollbackState,
 }) {
+  final nameKeys = [for (final pocket in pockets) pocketNameKey(pocket.name)];
+  // Two new Pockets with one name are sent without it: the server lets only
+  // Pockets with a lineage (a copied month) share a name.
+  String? newLineage(PocketEnvelope pocket) =>
+      pocket.id.startsWith('optimistic-') &&
+          nameKeys.where((key) => key == pocketNameKey(pocket.name)).length == 1
+      ? pocket.rolloverGroupId ?? newPocketLineageId(userId, pocket.id)
+      : null;
   return {
     if (mutationRevision != null) 'mutationRevision': mutationRevision,
     if (expectedServerRevision != null)
@@ -2405,6 +2415,7 @@ Map<String, dynamic> buildPocketsMonthMutationPayload({
             'icon': pocket.icon,
             'color': pocket.color,
             'logoUrl': pocket.logoUrl,
+            'rolloverGroupId': ?newLineage(pocket),
             if (pocket.hasRolloverFields) ...{
               if (pocket.rolloverGroupId != null)
                 'rolloverGroupId': pocket.rolloverGroupId,
@@ -3759,9 +3770,12 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     LocalMutationOutboxData review,
   ) async => (await _loadPocketReviewNative(review)).state;
 
+  /// Throws [HeldPocketNamesTaken], with nothing sent and the plan still held,
+  /// until [nameAnswers] settles every name another Pocket of the month has.
   Future<void> resolvePocketReview(
     LocalMutationOutboxData review, {
     required bool reapply,
+    Map<String, String?> nameAnswers = const {},
   }) async {
     final database = await ref.read(localDatabaseProvider.future);
     final current = (await database.getOutboxMutations())
@@ -3854,6 +3868,32 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                 syncRecordIdChecksum('${raw['id']}') == null,
           )
           .toList();
+      // A Pocket deleted here before its first save was answered.
+      payload['deletedPocketIds'] = [
+        for (final id in (payload['deletedPocketIds'] as List?) ?? const [])
+          previous.saved
+                  .where(
+                    (pocket) =>
+                        pocket.rolloverGroupId ==
+                        newPocketLineageId(userId, '$id'),
+                  )
+                  .firstOrNull
+                  ?.id ??
+              '$id',
+      ];
+      final plan = settleHeldPocketNames(
+        pockets: payload['pockets'] as List,
+        deletedIds: {...(payload['deletedPocketIds'] as List).cast<String>()},
+        currency: previous.currency,
+        current: previous.saved,
+        currentCategories: previous.envelopeCategories,
+        answers: nameAnswers,
+        nameRefused:
+            review.lastError?.contains(pocketNameTakenCode) == true &&
+            payload['expectedServerRevision'] == previous.serverRevision,
+      );
+      if (plan.taken.isNotEmpty) throw HeldPocketNamesTaken(plan.taken);
+      payload['pockets'] = plan.pockets;
       final hasNothingLeft =
           payload['carryOverridesOnly'] == true &&
           (payload['pockets'] as List).isEmpty;
