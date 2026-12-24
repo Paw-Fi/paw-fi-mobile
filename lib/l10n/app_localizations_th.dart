@@ -2110,6 +2110,11 @@ class AppLocalizationsTh extends AppLocalizations {
   String get codeAutoFilledFromVerificationLink => 'กรอกรหัสอัตโนมัติจากลิงก์ยืนยันแล้ว';
 
   @override
+  String whatsappLinkConfirmNumber(Object digits) {
+    return 'การดำเนินการนี้จะเชื่อมต่อเบอร์ WhatsApp ที่ลงท้ายด้วย $digits กับบัญชี Moneko ของคุณ ผู้ที่ใช้เบอร์นี้จะดูและแก้ไขข้อมูลของคุณได้ ยืนยันเฉพาะเมื่อเป็นเบอร์ของคุณเท่านั้น';
+  }
+
+  @override
   String get verify => 'ยืนยัน';
 
   @override
@@ -5187,6 +5192,11 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get enterThe6DigitCodeFromTelegram => 'กรอกรหัส 6 หลักที่ได้รับจาก Telegram';
+
+  @override
+  String telegramLinkConfirmChat(Object name) {
+    return 'การดำเนินการนี้จะเชื่อมต่อแชต Telegram “$name” กับบัญชี Moneko ของคุณ ผู้ที่ใช้แชตนี้จะดูและแก้ไขข้อมูลของคุณได้ ยืนยันเฉพาะเมื่อเป็นแชตของคุณเท่านั้น';
+  }
 
   @override
   String get telegramVerifiedSuccessfully => 'ยืนยัน Telegram สำเร็จ';

@@ -27,20 +27,23 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
   bool _isVerified = false;
   String? _errorMessage;
 
+  // The last digits of the number this code would link, once the server has
+  // named it. Only then can the user link, with a second tap.
+  String? _phoneLastDigits;
+
   @override
   void initState() {
     super.initState();
 
-    // Pre-fill OTP if provided
+    // Pre-fill OTP if provided. A link only fills in the code: the bot gives
+    // a code to whoever writes to it, so nothing is sent until the user taps.
     if (widget.otpFromUrl != null && widget.otpFromUrl!.length == 6) {
       _code = widget.otpFromUrl!;
-      // Auto-verify if OTP is pre-filled
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _verifyCode();
-      });
     }
   }
 
+  // First tap: ask which number the code belongs to. Second tap, after the
+  // number is shown: link it.
   Future<void> _verifyCode() async {
     if (_code.trim().isEmpty || _code.length != 6) {
       setState(() {
@@ -49,6 +52,7 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
       return;
     }
 
+    final isPreview = _phoneLastDigits == null;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -59,7 +63,7 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
       try {
         response = await supabase.functions.invoke(
           'verify-whatsapp-binding',
-          body: {'code': _code},
+          body: {'code': _code, if (isPreview) 'preview': true},
         );
       } on FunctionException catch (error) {
         // functions_client throws for non-2xx replies. A refusal (4xx)
@@ -77,6 +81,19 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
             data?['error'] as String? ?? context.l10n.failedToVerifyCode;
         setState(() {
           _errorMessage = errorMessage;
+          _isLoading = false;
+          // A refused code no longer belongs to the number that was shown.
+          _phoneLastDigits = null;
+        });
+        return;
+      }
+
+      final phoneLastDigits = data['phoneLastDigits'];
+      if (data['preview'] == true &&
+          phoneLastDigits is String &&
+          phoneLastDigits.isNotEmpty) {
+        setState(() {
+          _phoneLastDigits = phoneLastDigits;
           _isLoading = false;
         });
         return;
@@ -156,8 +173,11 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.check_circle,
-                      color: colorScheme.success, size: 24),
+                  Icon(
+                    Icons.check_circle,
+                    color: colorScheme.success,
+                    size: 24,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -171,9 +191,14 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
                 ],
               ),
             )
+          else if (_phoneLastDigits != null)
+            Text(
+              context.l10n.whatsappLinkConfirmNumber(_phoneLastDigits!),
+              style: TextStyle(fontSize: 14, color: colorScheme.foreground),
+            )
           else
             Text(
-              widget.otpFromUrl != null
+              _isLoading
                   ? context.l10n.verifyingYourWhatsAppNumber
                   : context.l10n.enterThe6DigitCodeFromWhatsApp,
               style: TextStyle(
@@ -186,26 +211,23 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
 
           // OTP Input (show if not verified)
           if (!_isVerified) ...[
-            Center(
-              child: AbsorbPointer(
-                absorbing: _isLoading || widget.otpFromUrl != null,
-                child: OtpInput(
-                  length: 6,
-                  initialValue: _code,
-                  onChanged: (value) {
-                    setState(() {
-                      _code = value;
-                      _errorMessage = null;
-                    });
-                  },
-                  onCompleted: (value) {
-                    if (value.length == 6) {
-                      _verifyCode();
-                    }
-                  },
+            // The code is entered before the number is shown, not after.
+            if (_phoneLastDigits == null)
+              Center(
+                child: AbsorbPointer(
+                  absorbing: _isLoading || widget.otpFromUrl != null,
+                  child: OtpInput(
+                    length: 6,
+                    initialValue: _code,
+                    onChanged: (value) {
+                      setState(() {
+                        _code = value;
+                        _errorMessage = null;
+                      });
+                    },
+                  ),
                 ),
               ),
-            ),
             const SizedBox(height: 12),
 
             // Helper text or error
@@ -218,8 +240,11 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline,
-                        color: colorScheme.destructive, size: 20),
+                    Icon(
+                      Icons.error_outline,
+                      color: colorScheme.destructive,
+                      size: 20,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -233,6 +258,8 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
                   ],
                 ),
               )
+            else if (_phoneLastDigits != null)
+              const SizedBox.shrink()
             else if (widget.otpFromUrl != null)
               Center(
                 child: Text(
@@ -261,7 +288,11 @@ class _WhatsAppVerificationModalState extends State<WhatsAppVerificationModal> {
             if (!_isLoading)
               PrimaryAdaptiveButton(
                 onPressed: _code.length == 6 ? _verifyCode : null,
-                child: Text(context.l10n.verify),
+                child: Text(
+                  _phoneLastDigits != null
+                      ? context.l10n.confirm
+                      : context.l10n.verify,
+                ),
               )
             else
               PrimaryAdaptiveButton(
@@ -312,8 +343,9 @@ Future<void> showWhatsAppVerificationModal(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor:
-        Theme.of(context).colorScheme.surface.withValues(alpha: 0.0),
+    backgroundColor: Theme.of(
+      context,
+    ).colorScheme.surface.withValues(alpha: 0.0),
     builder: (context) {
       final colorScheme = Theme.of(context).colorScheme;
       return Container(
@@ -321,9 +353,15 @@ Future<void> showWhatsAppVerificationModal(
           color: colorScheme.card,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        child: WhatsAppVerificationModal(
-          otpFromUrl: otpFromUrl,
-          onVerificationSuccess: onVerificationSuccess,
+        // The sheet changes height between its steps.
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInOut,
+          alignment: Alignment.topCenter,
+          child: WhatsAppVerificationModal(
+            otpFromUrl: otpFromUrl,
+            onVerificationSuccess: onVerificationSuccess,
+          ),
         ),
       );
     },

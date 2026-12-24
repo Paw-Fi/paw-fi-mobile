@@ -24,23 +24,27 @@ class TelegramVerificationModal extends StatefulWidget {
 class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
   String _code = '';
   bool _isLoading = false;
-  bool _isAutoVerifying = false;
   bool _isVerified = false;
   String? _errorMessage;
+
+  // The name of the chat this code would link, once the server has named it.
+  // Only then can the user link, with a second tap.
+  String? _chatName;
 
   @override
   void initState() {
     super.initState();
 
+    // A link only fills in the code: the bot gives a code to whoever writes
+    // to it, so nothing is sent until the user taps.
     if (widget.otpFromUrl != null && widget.otpFromUrl!.length == 6) {
       _code = widget.otpFromUrl!;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _verifyCode(isAuto: true);
-      });
     }
   }
 
-  Future<void> _verifyCode({bool isAuto = false}) async {
+  // First tap: ask which chat the code belongs to. Second tap, after the
+  // chat is shown: link it.
+  Future<void> _verifyCode() async {
     if (_code.trim().isEmpty || _code.length != 6) {
       setState(() {
         _errorMessage = context.l10n.pleaseEnterThe6DigitVerificationCode;
@@ -48,9 +52,9 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
       return;
     }
 
+    final isPreview = _chatName == null;
     setState(() {
       _isLoading = true;
-      _isAutoVerifying = isAuto;
       _errorMessage = null;
     });
 
@@ -59,7 +63,7 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
       try {
         response = await supabase.functions.invoke(
           'verify-telegram-binding',
-          body: {'code': _code},
+          body: {'code': _code, if (isPreview) 'preview': true},
         );
       } on FunctionException catch (error) {
         // functions_client throws for non-2xx replies. A refusal (4xx)
@@ -78,7 +82,19 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
         setState(() {
           _errorMessage = errorMessage;
           _isLoading = false;
-          _isAutoVerifying = false;
+          // A refused code no longer belongs to the chat that was shown.
+          _chatName = null;
+        });
+        return;
+      }
+
+      final chatName = data['chatName'];
+      if (data['preview'] == true &&
+          chatName is String &&
+          chatName.isNotEmpty) {
+        setState(() {
+          _chatName = chatName;
+          _isLoading = false;
         });
         return;
       }
@@ -88,7 +104,6 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
           _isVerified = true;
           _errorMessage = null;
           _isLoading = false;
-          _isAutoVerifying = false;
         });
         widget.onVerificationSuccess?.call();
       } else {
@@ -96,7 +111,6 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
           _errorMessage =
               data['error'] as String? ?? context.l10n.invalidVerificationCode;
           _isLoading = false;
-          _isAutoVerifying = false;
         });
       }
     } catch (e) {
@@ -105,7 +119,6 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
       setState(() {
         _errorMessage = context.l10n.failedToVerifyCodePleaseTryAgain;
         _isLoading = false;
-        _isAutoVerifying = false;
       });
     }
   }
@@ -155,8 +168,11 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.check_circle,
-                      color: colorScheme.success, size: 24),
+                  Icon(
+                    Icons.check_circle,
+                    color: colorScheme.success,
+                    size: 24,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -170,9 +186,14 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
                 ],
               ),
             )
+          else if (_chatName != null)
+            Text(
+              context.l10n.telegramLinkConfirmChat(_chatName!),
+              style: TextStyle(fontSize: 14, color: colorScheme.foreground),
+            )
           else
             Text(
-              _isAutoVerifying
+              _isLoading
                   ? context.l10n.verifyingYourTelegram
                   : context.l10n.enterThe6DigitCodeFromTelegram,
               style: TextStyle(
@@ -182,26 +203,23 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
             ),
           const SizedBox(height: 24),
           if (!_isVerified) ...[
-            Center(
-              child: AbsorbPointer(
-                absorbing: _isLoading,
-                child: OtpInput(
-                  length: 6,
-                  initialValue: _code,
-                  onChanged: (value) {
-                    setState(() {
-                      _code = value;
-                      _errorMessage = null;
-                    });
-                  },
-                  onCompleted: (value) {
-                    if (value.length == 6) {
-                      _verifyCode();
-                    }
-                  },
+            // The code is entered before the chat is shown, not after.
+            if (_chatName == null)
+              Center(
+                child: AbsorbPointer(
+                  absorbing: _isLoading,
+                  child: OtpInput(
+                    length: 6,
+                    initialValue: _code,
+                    onChanged: (value) {
+                      setState(() {
+                        _code = value;
+                        _errorMessage = null;
+                      });
+                    },
+                  ),
                 ),
               ),
-            ),
             const SizedBox(height: 12),
             if (_errorMessage != null)
               Container(
@@ -212,8 +230,11 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline,
-                        color: colorScheme.destructive, size: 20),
+                    Icon(
+                      Icons.error_outline,
+                      color: colorScheme.destructive,
+                      size: 20,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -227,6 +248,8 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
                   ],
                 ),
               )
+            else if (_chatName != null)
+              const SizedBox.shrink()
             else if (widget.otpFromUrl != null)
               Center(
                 child: Text(
@@ -251,8 +274,12 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
             const SizedBox(height: 24),
             if (!_isLoading)
               PrimaryAdaptiveButton(
-                onPressed: _code.length == 6 ? () => _verifyCode() : null,
-                child: Text(context.l10n.verify),
+                onPressed: _code.length == 6 ? _verifyCode : null,
+                child: Text(
+                  _chatName != null
+                      ? context.l10n.confirm
+                      : context.l10n.verify,
+                ),
               )
             else
               PrimaryAdaptiveButton(
@@ -300,8 +327,9 @@ Future<void> showTelegramVerificationModal(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor:
-        Theme.of(context).colorScheme.surface.withValues(alpha: 0.0),
+    backgroundColor: Theme.of(
+      context,
+    ).colorScheme.surface.withValues(alpha: 0.0),
     builder: (context) {
       final colorScheme = Theme.of(context).colorScheme;
       return Container(
@@ -309,9 +337,15 @@ Future<void> showTelegramVerificationModal(
           color: colorScheme.card,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        child: TelegramVerificationModal(
-          otpFromUrl: otpFromUrl,
-          onVerificationSuccess: onVerificationSuccess,
+        // The sheet changes height between its steps.
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInOut,
+          alignment: Alignment.topCenter,
+          child: TelegramVerificationModal(
+            otpFromUrl: otpFromUrl,
+            onVerificationSuccess: onVerificationSuccess,
+          ),
         ),
       );
     },

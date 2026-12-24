@@ -50,6 +50,8 @@ void main() {
         home: Scaffold(body: SingleChildScrollView(child: modal)),
       ),
     );
+    // A link only fills in the code; the user sends it.
+    await tester.tap(find.text(l10n.verify));
     final message = find.text(expected);
     // The JSON reply is decoded on a background isolate, which needs real
     // time between frames.
