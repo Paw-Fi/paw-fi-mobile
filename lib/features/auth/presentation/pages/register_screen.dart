@@ -22,11 +22,13 @@ final registeredEmailProvider = StateProvider<String?>((ref) => null);
 class RegisterScreen extends HookConsumerWidget {
   final Widget? header;
   final Widget? footer;
+  final Color? backgroundColor;
 
   const RegisterScreen({
     super.key,
     this.header,
     this.footer,
+    this.backgroundColor,
   });
 
   @override
@@ -45,6 +47,7 @@ class RegisterScreen extends HookConsumerWidget {
         : RegistrationFormView(
             header: header,
             footer: footer,
+            backgroundColor: backgroundColor,
             onVerificationSent: (email) {
               ref.read(registeredEmailProvider.notifier).state = email;
               verificationSent.value = true;
@@ -57,12 +60,14 @@ class RegistrationFormView extends HookConsumerWidget {
   final void Function(String email) onVerificationSent;
   final Widget? header;
   final Widget? footer;
+  final Color? backgroundColor;
 
   const RegistrationFormView({
     super.key,
     required this.onVerificationSent,
     this.header,
     this.footer,
+    this.backgroundColor,
   });
 
   @override
@@ -165,7 +170,7 @@ class RegistrationFormView extends HookConsumerWidget {
     }
 
     return Scaffold(
-      backgroundColor: theme.colorScheme.appBackground,
+      backgroundColor: backgroundColor ?? theme.colorScheme.appBackground,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(

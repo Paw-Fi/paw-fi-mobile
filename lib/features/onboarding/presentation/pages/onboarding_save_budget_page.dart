@@ -14,6 +14,7 @@ import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/heard_about_sheet.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/onboarding_backdrop.dart';
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 
 class OnboardingSaveBudgetPage extends HookConsumerWidget {
@@ -244,9 +245,12 @@ class OnboardingSaveBudgetPage extends HookConsumerWidget {
       ],
     );
 
-    return RegisterScreen(
-      header: header,
-      footer: footer,
+    return OnboardingBackdrop(
+      child: RegisterScreen(
+        header: header,
+        footer: footer,
+        backgroundColor: theme.colorScheme.surface.withValues(alpha: 0),
+      ),
     );
   }
 }

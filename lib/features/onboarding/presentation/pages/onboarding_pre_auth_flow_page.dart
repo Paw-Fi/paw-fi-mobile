@@ -21,6 +21,7 @@ import 'package:moneko/features/onboarding/domain/preauth_budget_profile.dart';
 import 'package:moneko/features/onboarding/presentation/onboarding_l10n.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_question_steps.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/onboarding_backdrop.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_page_frame.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/starter_plan_list.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
@@ -367,8 +368,10 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
     if (!isLoaded.value) {
       return StatusBarOverlayRegion(
           child: AdaptiveScaffold(
-        body: Center(
-          child: CircularProgressIndicator(color: colorScheme.primary),
+        body: OnboardingBackdrop(
+          child: Center(
+            child: CircularProgressIndicator(color: colorScheme.primary),
+          ),
         ),
       ));
     }
@@ -376,9 +379,8 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
     return StatusBarOverlayRegion(
         child: AdaptiveScaffold(
       appBar: null,
-      body: SafeArea(
-        child: Material(
-          color: colorScheme.appBackground,
+      body: OnboardingBackdrop(
+        child: SafeArea(
           child: Column(
             children: [
               Padding(

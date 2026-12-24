@@ -560,7 +560,7 @@ void main() {
     ) async {
       final prefs = await _pump(tester, draft: saved, overrides: overrides);
       expect(find.byIcon(Icons.star_rounded), findsNothing);
-      expect(find.text('What could we improve?'), findsNothing);
+      expect(find.text('It took too long'), findsNothing);
       await _tap(tester, find.text('Send feedback'));
       expect(sent, isEmpty);
       await _tap(tester, find.text('Skip'));
@@ -576,19 +576,28 @@ void main() {
     ) async {
       await _pump(tester, draft: saved, overrides: overrides);
       await _tap(tester, star(2));
-      expect(find.text('What could we improve?'), findsOneWidget);
+      expect(find.text('What went wrong?'), findsOneWidget);
+      await _tap(tester, find.text("It was confusing"));
       await tester.enterText(find.byType(EditableText), '設定が長い');
       await _tap(tester, star(5));
-      expect(find.text('What could we improve?'), findsNothing);
+      expect(find.text('What went wrong?'), findsNothing);
       await _tap(tester, star(4));
+      expect(find.text('What kept it from 5 stars?'), findsOneWidget);
       expect(
         tester.widget<EditableText>(find.byType(EditableText)).controller.text,
         isEmpty,
       );
+      await _tap(tester, find.text('It took too long'));
+      await _tap(tester, find.text("The budget didn't fit me"));
+      await _tap(tester, find.text('A feature is missing'));
+      expect(find.text('What is missing?'), findsOneWidget);
+      await _tap(tester, find.text('A feature is missing'));
+      expect(find.text('Anything else?'), findsOneWidget);
       await tester.enterText(find.byType(EditableText), '設定が長い');
       await _tap(tester, find.text('Send feedback'));
       expect(sent.single.$2, {
         'rating': 4,
+        'reasons': ['budget_fit', 'too_long'],
         'reason': '設定が長い',
         'answers': {
           'intent': 'make_budget',
@@ -614,6 +623,50 @@ void main() {
       expect(sent, hasLength(2));
       expect(sent[0].$1, sent[1].$1);
       expect(_location, '/dashboard');
+    });
+
+    testWidgets('offers the reason of the path the user took', (tester) async {
+      for (final (intent, action, own) in [
+        (
+          OnboardingIntent.trackSpending,
+          OnboardingFirstAction.addExpense,
+          OnboardingFeedbackReason.addExpense,
+        ),
+        (
+          OnboardingIntent.trackSpending,
+          OnboardingFirstAction.importTransactions,
+          OnboardingFeedbackReason.importing,
+        ),
+        (
+          OnboardingIntent.splitExpenses,
+          '',
+          OnboardingFeedbackReason.sharedSpace,
+        ),
+      ]) {
+        final offered = onboardingFeedbackReasons(
+          _draft(intent, firstAction: action),
+        );
+        expect(offered.first, own);
+        expect(offered, isNot(contains(OnboardingFeedbackReason.budgetFit)));
+      }
+    });
+
+    testWidgets('the reasons fit a small phone with large type', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        draft: saved,
+        overrides: overrides,
+        size: const Size(320, 568),
+        textScale: 2,
+        direction: TextDirection.rtl,
+      );
+      await _tap(tester, star(1));
+      await _tap(tester, find.text("Unsure about my data"));
+      await _tap(tester, find.text('Send feedback'));
+      expect(tester.takeException(), isNull);
+      expect(sent.single.$2['reasons'], ['data_trust']);
     });
 
     testWidgets('each star names its rating', (tester) async {

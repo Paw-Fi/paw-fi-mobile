@@ -18,15 +18,56 @@ String onboardingFeedbackSubmissionId(SharedPreferences prefs, String uid) {
   return created;
 }
 
-/// The one JSON object that is saved. Five stars carries no reason.
+/// What can hold a rating back, by the stable id that is stored. Desktop uses
+/// the same ids; renaming one splits the results.
+abstract final class OnboardingFeedbackReason {
+  static const budgetFit = 'budget_fit';
+  static const addExpense = 'add_expense';
+  static const importing = 'import';
+  static const sharedSpace = 'shared_space';
+  static const unclear = 'unclear';
+  static const tooLong = 'too_long';
+  static const notWorking = 'not_working';
+  static const signUp = 'sign_up';
+  static const missingFeature = 'missing_feature';
+  static const dataTrust = 'data_trust';
+}
+
+/// The reasons to offer: first the step this user went through, then what can
+/// go wrong on every path.
+List<String> onboardingFeedbackReasons(OnboardingPreauthDraft draft) => [
+  switch (draft.intent) {
+    OnboardingIntent.trackSpending =>
+      draft.firstAction == OnboardingFirstAction.importTransactions
+          ? OnboardingFeedbackReason.importing
+          : OnboardingFeedbackReason.addExpense,
+    OnboardingIntent.splitExpenses ||
+    OnboardingIntent.joinSpace => OnboardingFeedbackReason.sharedSpace,
+    _ => OnboardingFeedbackReason.budgetFit,
+  },
+  OnboardingFeedbackReason.tooLong,
+  OnboardingFeedbackReason.notWorking,
+  OnboardingFeedbackReason.unclear,
+  OnboardingFeedbackReason.signUp,
+  OnboardingFeedbackReason.missingFeature,
+  OnboardingFeedbackReason.dataTrust,
+];
+
+/// The one JSON object that is saved. Five stars carries no reasons.
 Map<String, Object?> buildOnboardingFeedback({
   required int rating,
+  required Set<String> reasons,
   required String reason,
   required OnboardingPreauthDraft draft,
 }) {
   final trimmed = reason.trim();
   return {
     'rating': rating,
+    'reasons': [
+      if (rating < 5)
+        for (final id in onboardingFeedbackReasons(draft))
+          if (reasons.contains(id)) id,
+    ],
     'reason': rating == 5 || trimmed.isEmpty ? null : trimmed,
     'answers': draft.finalAnswers,
   };
