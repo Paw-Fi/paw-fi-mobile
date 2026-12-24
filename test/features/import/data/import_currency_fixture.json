@@ -729,7 +729,7 @@
       "expect": {
         "currency": "EUR",
         "amountCents": 1200,
-        "type": "income",
+        "type": "unknown",
         "currencyReview": false
       }
     },
@@ -825,7 +825,7 @@
       "expect": {
         "currency": "EUR",
         "amountCents": 1200,
-        "type": "income",
+        "type": "unknown",
         "currencyReview": false
       }
     },
@@ -1197,7 +1197,7 @@
       "expect": {
         "currency": "EUR",
         "amountCents": 50,
-        "type": "income",
+        "type": "unknown",
         "currencyReview": false
       }
     },
@@ -1540,7 +1540,7 @@
       "expect": {
         "currency": "CHF",
         "amountCents": 123450,
-        "type": "income",
+        "type": "unknown",
         "currencyReview": false
       }
     },
@@ -1552,7 +1552,7 @@
       "expect": {
         "currency": "CHF",
         "amountCents": 123450,
-        "type": "income",
+        "type": "unknown",
         "currencyReview": false
       }
     },

@@ -245,6 +245,19 @@ Future<void> main() async {
     check(error.message.contains('rows need review'), error.message);
   }
   signsApi.close();
+  // Neither a type nor a minus: only the preview can ask for the type.
+  final untyped = Uint8List.fromList(utf8.encode(
+      'Date,Amount,Description,Currency\n2025-07-01,12.34,Café,EUR'));
+  final untypedApi = FixtureBackend(untyped);
+  try {
+    await worker.ImportWorker(untypedApi, job('csv', untyped)).plan();
+    throw StateError('a file without types was read as income');
+  } on worker.InvalidImport catch (error) {
+    check(error.message.contains('rows need review'), error.message);
+    check(untypedApi.objects.isEmpty && untypedApi.requests.isEmpty,
+        'a file without types was saved');
+  }
+  untypedApi.close();
   final document = pdf(7),
       api = FixtureBackend(document)..failFirstAnalysis = true;
   final settings = job('pdf', document);

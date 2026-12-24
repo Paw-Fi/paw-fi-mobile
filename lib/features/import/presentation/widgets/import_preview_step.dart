@@ -228,7 +228,9 @@ class PreviewStep extends ConsumerWidget {
           BuildContext context, ImportWizardNotifier notifier, String type) =>
       ImportQuestionCard(
         question: context.l10n.importTypeQuestion,
-        hint: context.l10n.importTypeHint(type),
+        hint: type.isEmpty
+            ? context.l10n.importNoTypeHint
+            : context.l10n.importTypeHint(type),
         isEnabled: !state.isImporting,
         options: [
           for (final (value, label) in [

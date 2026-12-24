@@ -180,6 +180,60 @@ void main() {
     await _close(tester, container);
   });
 
+  testWidgets('a file without a type column asks once and then imports', (
+    tester,
+  ) async {
+    final container = await _openPreview(
+      tester,
+      const ImportTable(
+        headers: ['Date', 'Description', 'Amount', 'Currency'],
+        rows: [
+          ['2026-01-05', 'Synthetic shop', '12.00', 'EUR'],
+          ['2026-01-06', 'Synthetic cafe', '3.00', 'EUR'],
+        ],
+      ),
+    );
+
+    expect(find.text('Are these expenses or income?'), findsOneWidget);
+    expect(
+      find.textContaining("if its amounts are expenses or income"),
+      findsOneWidget,
+    );
+    expect(_import(tester), isNull);
+
+    // The answer is for every row, stays visible and can be changed.
+    for (final (label, type) in [
+      ('Income', 'income'),
+      ('Expenses', 'expense'),
+    ]) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ImportQuestionCard),
+          matching: find.text(label),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Import (2)'), findsOneWidget);
+      expect(_import(tester), isNotNull);
+      expect(
+        [
+          for (final row in container.read(importWizardProvider).parsedRows)
+            row.type,
+        ],
+        [type, type],
+      );
+    }
+
+    // Another file is asked about again.
+    final notifier = container.read(importWizardProvider.notifier);
+    notifier.selectSheet(0);
+    notifier.setStep(ImportStep.preview);
+    await tester.pumpAndSettle();
+    expect(container.read(importWizardProvider).needsAnswer, isTrue);
+    expect(_import(tester), isNull);
+    await _close(tester, container);
+  });
+
   testWidgets('the preview asks nothing when the file shows the order', (
     tester,
   ) async {

@@ -16,6 +16,9 @@ extension ImportL10nX on AppLocalizations {
   String importTypeHint(String type) =>
       'This file doesn\'t show what "$type" is, and no amount has a minus. '
       'Your answer applies to every row without a known type.';
+  String get importNoTypeHint =>
+      "This file doesn't show if its amounts are expenses or income. Your "
+      'answer applies to all of them, except amounts written with a plus.';
   String get importAddedToExistingSeries =>
       'Added to your existing recurring payment';
   String get importAlreadyRecorded => 'Already recorded';

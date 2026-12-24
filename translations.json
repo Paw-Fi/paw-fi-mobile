@@ -2940,6 +2940,23 @@
     "zh_TW": "",
     "vi": ""
   },
+  "importNoTypeHint": {
+    "en": "This file doesn't show if its amounts are expenses or income. Your answer applies to all of them, except amounts written with a plus.",
+    "de": "",
+    "es": "",
+    "fr": "",
+    "it": "",
+    "ja": "",
+    "ko": "",
+    "nl": "",
+    "ur": "",
+    "ru": "",
+    "th": "",
+    "uk": "",
+    "zh": "",
+    "zh_TW": "",
+    "vi": ""
+  },
   "signInFailedTryAgain": {
     "en": "Could not sign in. Please try again.",
     "de": "",

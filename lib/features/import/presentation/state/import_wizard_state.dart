@@ -27,8 +27,9 @@ class ImportWizardState {
   /// file shows the order of its dates. The user is asked for it.
   final String? ambiguousDate;
 
-  /// A type of the file that is not known while no amount has a minus, or null
-  /// when each row shows its direction. The user is asked for it.
+  /// A type of the file that is not known, or '' without a type column, while
+  /// no amount has a minus; null when each row shows its direction. The user is
+  /// asked for it.
   final String? unknownType;
 
   /// What the user answered about this file.
