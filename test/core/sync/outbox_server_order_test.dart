@@ -9,6 +9,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
@@ -103,6 +104,9 @@ void main() {
           requests.add(tag);
           if (failOnce.remove(tag)) {
             return json(request, {'message': 'unavailable'}, 503);
+          }
+          if (!server.containsKey(body['expenseId'])) {
+            return json(request, {'code': 'VALIDATION_ERROR'}, 400);
           }
           final held = holdUpdate;
           if (held != null) await held.future;
@@ -845,6 +849,29 @@ void main() {
       expect(await onPhone(), isEmpty);
       expect(await statuses(), {
         'create': localMutationStatusCancelled,
+        localUnconfirmedSaveDeleteOperation: localMutationStatusSynced,
+      });
+    });
+
+    test('changed before that: the waiting change goes with it', () async {
+      await start();
+      await save();
+      await edit('optimistic_2', 'edit-2', 'travel');
+      final notices = <Object?>[];
+      container.listen(
+        appMutationErrorProvider,
+        (_, notice) => notices.add(notice),
+      );
+
+      expect(await delete(), isTrue);
+      await afterBackoff();
+
+      expect(requests, ['stored?:create-2']);
+      expect(notices, isEmpty);
+      expect(await onPhone(), isEmpty);
+      expect(await statuses(), {
+        'create': localMutationStatusCancelled,
+        'update_transaction': localMutationStatusCancelled,
         localUnconfirmedSaveDeleteOperation: localMutationStatusSynced,
       });
     });

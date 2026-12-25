@@ -4549,7 +4549,7 @@ class MonekoDatabase {
         clientMutationId: clientMutationId,
         error: error,
       );
-      _cancelPocketMutationsOfExpense(optimisticId, error);
+      _cancelMutationsOfExpense(optimisticId, error);
 
       for (final key in touched) {
         _rebuildSummary(key);
@@ -4559,16 +4559,17 @@ class MonekoDatabase {
     _notifyChanged();
   }
 
-  /// Pocket decisions and policy changes queued for an expense that will
-  /// never reach the server: they could only wait forever.
-  void _cancelPocketMutationsOfExpense(String expenseId, Object error) {
+  /// Edits, Pocket decisions and policy changes queued for an expense that will
+  /// never reach the server: they could only wait forever, or be refused.
+  void _cancelMutationsOfExpense(String expenseId, Object error) {
     _db.execute(
       '''
       UPDATE local_mutation_outbox
       SET status = ?, last_error = ?, retry_after = NULL, updated_at = ?
-      WHERE entity_type = 'pocket_assignment'
-        AND status IN (?, ?, ?)
+      WHERE status IN (?, ?, ?)
         AND json_valid(payload_json)
+        AND (entity_type = 'pocket_assignment'
+          OR entity_type = 'transaction' AND operation = 'update_transaction')
         AND json_extract(payload_json, '\$.expenseId') = ?
       ''',
       [
@@ -4678,7 +4679,7 @@ class MonekoDatabase {
           clientMutationId: clientMutationId,
           error: error,
         );
-        _cancelPocketMutationsOfExpense(transactionId, error);
+        _cancelMutationsOfExpense(transactionId, error);
         final unconfirmed = unconfirmedSaves[transactionId];
         if (unconfirmed != null) {
           _enqueueMutationRow(
