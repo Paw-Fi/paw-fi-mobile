@@ -568,6 +568,7 @@ class WalletsPageStateNotifier
   bool _scheduledLocalDatabaseReadyRefresh = false;
   bool _isDisposed = false;
   bool _hasDisposeListener = false;
+  int _refreshes = 0;
 
   /// What the load that has just ended counted, until the event loop turns.
   _WalletsDataVersion? _justLoaded;
@@ -665,7 +666,10 @@ class WalletsPageStateNotifier
     }
   }
 
-  Future<void> refresh() async {
+  /// [hasEntries]: the caller has just pulled the changes of the entries.
+  /// Tells whether the server answered.
+  Future<bool> refresh({bool hasEntries = false}) async {
+    _refreshes++;
     final justLoaded = _justLoaded;
     final previous = state.valueOrNull;
     final basePrevious =
@@ -692,20 +696,22 @@ class WalletsPageStateNotifier
           _emptyPageState(),
         ));
       }
-      return;
+      return false;
     }
 
     try {
-      await ref
-          .read(transactionsFeedServiceProvider)
-          .refreshFromRemote(_walletLedgerQuery(_query));
+      if (!hasEntries) {
+        await ref
+            .read(transactionsFeedServiceProvider)
+            .refreshFromRemote(_walletLedgerQuery(_query));
+      }
     } catch (_) {
       // Keep the existing cached/offline-friendly refresh behavior. The
       // wallet snapshot refresh below can still resolve from local data.
     }
     // The shell waits for the first load and then asks for a refresh: without
     // a change since, that load is the answer.
-    if (justLoaded != null && justLoaded == _dataVersion) return;
+    if (justLoaded != null && justLoaded == _dataVersion) return true;
     if (previous == null) {
       final cachedState = await _readPersistedCachedPageState(
         bypassPersistedCache: bypassPersistedCache,
@@ -713,22 +719,22 @@ class WalletsPageStateNotifier
       if (cachedState != null) {
         if (await _walletCacheNeedsLocalRebuild(ref, cachedState)) {
           state = AsyncData(await _loadInitialState());
-          return;
+          return true;
         }
         state = AsyncData(
           await _overlayPendingLocalWalletPageState(cachedState),
         );
-        return refresh();
+        return refresh(hasEntries: true);
       }
       state = const AsyncLoading();
       state = await AsyncValue.guard(() => build(_query));
-      return;
+      return !state.hasError;
     }
 
     final previousBase = basePrevious ?? previous;
     if (await _walletCacheNeedsLocalRebuild(ref, previousBase)) {
       state = AsyncData(await _loadInitialState());
-      return;
+      return true;
     }
     final optimisticPrevious = await _overlayPendingLocalWalletPageState(
       previousBase,
@@ -755,7 +761,7 @@ class WalletsPageStateNotifier
         if (latest != null) {
           state = AsyncData(latest.copyWith(isRefreshing: false));
         }
-        return;
+        return false;
       }
       final history = results[0] as WalletsHistorySummary;
       final refreshedSnapshot = results[1] as WalletsMonthSnapshot;
@@ -785,8 +791,10 @@ class WalletsPageStateNotifier
           .where((month) => month != selectedMonth)
           .toList(growable: false);
       unawaited(_prefetchMonths(monthsToWarm));
+      return true;
     } catch (error) {
       state = AsyncData(optimisticPrevious.copyWith(isRefreshing: false));
+      return false;
     }
   }
 
@@ -1200,9 +1208,11 @@ class WalletsPageStateNotifier
 
   void _scheduleBackgroundRefresh() {
     if (_isOffline) return;
+    final refreshes = _refreshes;
     Future<void>(() async {
       try {
-        if (_isDisposed) return;
+        // Whoever opened the page may have asked for a refresh itself.
+        if (_isDisposed || refreshes != _refreshes) return;
         await refresh();
       } catch (_) {}
     });

@@ -60,6 +60,7 @@ import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/navigation/navigation_ready_provider.dart';
 import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
+import 'package:moneko/core/navigation/shell_questions.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
 import 'package:moneko/core/sync/derived_cache_purge.dart';
 import 'package:moneko/core/sync/mobile_sync_provider.dart';
@@ -100,7 +101,20 @@ final _foregroundReconcilerProvider = Provider<ForegroundReconciler<Object>>(
   (ref) => ForegroundReconciler<Object>(),
 );
 
+/// One round of the shell: what it asks the server for at the start and when
+/// the app comes back.
 class _MainShellAsyncGuard {
+  _MainShellAsyncGuard({this.isReturn = false});
+
+  /// The app came back from the background.
+  final bool isReturn;
+
+  /// Answers asked for since then know everything this device has sent.
+  DateTime sentAt = DateTime.now();
+
+  /// The delta of this round has arrived.
+  bool hasEntries = false;
+
   bool _isActive = true;
 
   bool get isActive => _isActive;
@@ -134,14 +148,50 @@ void _silentResyncMainShellData(
   if (userId.isEmpty || ref.read(previewModeProvider).isActive) return;
   if (ref.read(networkReachabilityProvider).valueOrNull == false) return;
 
+  final questions = ref.read(shellQuestionsProvider);
+  // Only a return can do with earlier answers. The start, another account, a
+  // saved capture and a connection that is back ask for everything.
+  if (!guard.isReturn) questions.forget();
+  questions.startRound();
   unawaited(
     PerformanceTrace.withReason(
       reason,
       () => _syncThenRefreshMainShellData(ref, userId, currentIndex, guard),
     ),
   );
-  if (reason == 'startup') unawaited(_prepareMembership(ref, guard));
 }
+
+/// Asks unless the shell knows the answer, see [ShellQuestions]. What is shown
+/// is asked for on every return.
+Future<void> _askOnce(
+  WidgetRef ref,
+  Object question,
+  Future<bool> Function() ask, {
+  bool isShown = false,
+}) => ref
+    .read(shellQuestionsProvider)
+    .askOnce(
+      question,
+      changes: _shellChanges(ref),
+      isShown: isShown,
+      ask: () async {
+        try {
+          return await ask();
+        } catch (_) {
+          return false;
+        }
+      },
+    );
+
+/// Rises with every change of an entry, a wallet or a recurring payment, made
+/// here or brought by the delta.
+Object _shellChanges(WidgetRef ref) => (
+  ref.read(transactionsFeedRefreshSignalProvider),
+  ref.read(dashboardRefreshSignalProvider),
+  ref.read(walletsRefreshSignalProvider),
+  ref.read(walletsRecurringMutationSignalProvider),
+  ref.read(recurringReadRefreshSignalProvider),
+);
 
 /// Behind the first screen: what Settings and the pages that sell Plus show.
 /// The purchase controller takes what Apple finished while the app was closed,
@@ -186,6 +236,8 @@ Future<void> _syncThenRefreshMainShellData(
     ref.read(walletsRecurringMutationSignalProvider),
     ref.read(iosWalletCaptureSyncRevisionProvider),
     ref.read(androidNotificationCaptureSyncRevisionProvider),
+    // A round never joins one from before the app went away.
+    guard,
   );
   Map<String, Object?> traceIdentity() => {
     'user': userId,
@@ -290,32 +342,53 @@ Future<void> _refreshActiveMainShellTab(
                 .invalidateHouseholdData(householdId);
           }
         } else {
-          ref.read(analyticsProvider.notifier).refresh(userId);
+          unawaited(_refreshProfile(ref, userId));
         }
         return;
       case 1:
         if (!guard.isActive) return;
-        await ref
-            .read(
-              recurringTransactionsProvider(
-                _activeMainShellHouseholdId(ref),
-              ).notifier,
-            )
-            .refresh(userId);
+        await _refreshRecurring(ref, userId, guard, isShown: true);
         return;
       case 2:
-        ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+        ref.read(pocketsRefreshSignalProvider.notifier).state++;
         return;
       case 3:
-        await _refreshWalletsMainShellData(ref, guard);
+        await _refreshWalletsMainShellData(ref, guard, isShown: true);
         return;
       case 4:
         await _refreshActiveTransactionsWindow(ref, userId, guard);
         if (!guard.isActive) return;
-        ref.read(analyticsProvider.notifier).refresh(userId);
+        unawaited(_refreshProfile(ref, userId));
         return;
     }
   } catch (_) {}
+}
+
+Future<void> _refreshProfile(WidgetRef ref, String userId) =>
+    _askOnce(ref, ('profile', userId), () async {
+      final profile = ref.read(analyticsProvider.notifier);
+      final readAt = profile.readAt;
+      await profile.loadData(userId, forceReload: true);
+      return profile.readAt != readAt;
+    });
+
+Future<void> _refreshRecurring(
+  WidgetRef ref,
+  String userId,
+  _MainShellAsyncGuard guard, {
+  bool isShown = false,
+}) {
+  final householdId = _activeMainShellHouseholdId(ref);
+  return _askOnce(ref, ('recurring', userId, householdId), () async {
+    final recurring = ref.read(
+      recurringTransactionsProvider(householdId).notifier,
+    );
+    final readAt = recurring.readAt;
+    // When the app opens, Home has just read them itself.
+    if (!guard.isReturn && readAt?.isBefore(guard.sentAt) == false) return true;
+    await recurring.refresh(userId);
+    return recurring.readAt != readAt;
+  }, isShown: isShown);
 }
 
 Future<void> _refreshActiveTransactionsWindow(
@@ -377,13 +450,7 @@ Future<void> _refreshDeferredMainShellData(
     if (currentIndex != 1) {
       await Future<void>.delayed(_foregroundDeferredResyncSpacing);
       if (!guard.isActive) return;
-      await ref
-          .read(
-            recurringTransactionsProvider(
-              _activeMainShellHouseholdId(ref),
-            ).notifier,
-          )
-          .refresh(userId);
+      await _refreshRecurring(ref, userId, guard);
     }
 
     if (currentIndex != 3) {
@@ -395,7 +462,7 @@ Future<void> _refreshDeferredMainShellData(
     if (currentIndex != 0 && currentIndex != 4) {
       await Future<void>.delayed(_foregroundDeferredResyncSpacing);
       if (!guard.isActive) return;
-      ref.read(analyticsProvider.notifier).refresh(userId);
+      await _refreshProfile(ref, userId);
     }
   } catch (_) {}
 }
@@ -415,6 +482,7 @@ Future<void> _pullMobileDelta(
     if (!guard.isActive) return;
     final result = await service.sync(userId: userId);
     if (!guard.isActive) return;
+    guard.hasEntries = result.finished;
     if (result.purged) {
       // Whatever was derived from other members' rows goes with them.
       await ref
@@ -443,36 +511,41 @@ Future<void> _pullMobileDelta(
   } catch (_) {}
 }
 
-Future<void> _syncCategoryRemaps(
+/// Categories, names and pictures: asked for next to the delta, and nobody
+/// waits for them.
+Future<void> _refreshCategoriesAndPeople(
   WidgetRef ref,
   String userId,
   _MainShellAsyncGuard guard,
 ) async {
-  try {
-    if (!guard.isActive) return;
-    await syncUserCategoryRemapsFromSupabase(ref, userId: userId);
-  } catch (_) {}
-}
-
-/// Reconciles the current Space's learned preferences. Queued edits survive.
-Future<void> _syncCategoryPreferences(
-  WidgetRef ref,
-  String userId,
-  _MainShellAsyncGuard guard,
-) async {
-  try {
-    if (!guard.isActive) return;
-    final database = await ref.read(localDatabaseProvider.future);
-    if (!guard.isActive) return;
-    await syncCategoryPreferencesFromServer(
-      client: ref.read(supabaseClientProvider),
-      database: database,
-      userId: userId,
-      householdId: ref.read(currentCategorySpaceProvider),
-    );
-    if (!guard.isActive) return;
-    ref.read(categoryLearningRefreshSignalProvider.notifier).state++;
-  } catch (_) {}
+  if (!guard.isActive) return;
+  final householdId = ref.read(currentCategorySpaceProvider);
+  await Future.wait([
+    _askOnce(ref, ('category remaps', userId), () async {
+      await syncUserCategoryRemapsFromSupabase(ref, userId: userId);
+      return true;
+    }),
+    // Reconciles the current Space's learned preferences. Queued edits survive.
+    _askOnce(ref, ('category preferences', userId, householdId), () async {
+      final database = await ref.read(localDatabaseProvider.future);
+      if (!guard.isActive) return false;
+      await syncCategoryPreferencesFromServer(
+        client: ref.read(supabaseClientProvider),
+        database: database,
+        userId: userId,
+        householdId: householdId,
+      );
+      if (guard.isActive) {
+        ref.read(categoryLearningRefreshSignalProvider.notifier).state++;
+      }
+      return true;
+    }),
+    // At the start whoever shows people asks for them.
+    _askOnce(ref, ('people', userId), () async {
+      if (guard.isReturn) ref.read(avatarUrlsProvider.notifier).askAgain();
+      return true;
+    }),
+  ]);
 }
 
 Future<void> _syncMobileTransactions(
@@ -499,6 +572,7 @@ Future<void> _syncMobileTransactions(
           ref.read(transactionsFeedRefreshSignalProvider),
           ref.read(iosWalletCaptureSyncRevisionProvider),
           ref.read(androidNotificationCaptureSyncRevisionProvider),
+          guard,
         ),
         isActive: () => guard.isActive,
         phases: [
@@ -523,11 +597,17 @@ Future<void> _syncMobileTransactions(
           },
           // Category reads and the delta touch different local tables. The
           // delta still starts only after the outbox has drained.
-          () => Future.wait([
-            _syncCategoryRemaps(ref, userId, guard),
-            _syncCategoryPreferences(ref, userId, guard),
-            _pullMobileDelta(ref, userId, guard),
-          ]),
+          () async {
+            final changes = _shellChanges(ref);
+            unawaited(_refreshCategoriesAndPeople(ref, userId, guard));
+            await _pullMobileDelta(ref, userId, guard);
+            if (!guard.isActive) return;
+            if (!guard.hasEntries) ref.read(shellQuestionsProvider).forget();
+            // With news the earlier answers no longer count either.
+            if (_shellChanges(ref) != changes) {
+              unawaited(_refreshCategoriesAndPeople(ref, userId, guard));
+            }
+          },
         ],
       );
 }
@@ -538,7 +618,10 @@ Future<void> _drainMobileOutbox(
 ) async {
   try {
     if (!guard.isActive) return;
-    await ref.read(mobileOutboxDrainerProvider).drain();
+    final sent = await ref.read(mobileOutboxDrainerProvider).drain();
+    if (sent == 0 || !guard.isActive) return;
+    guard.sentAt = DateTime.now();
+    ref.read(shellQuestionsProvider).forget();
   } catch (_) {}
 }
 
@@ -565,16 +648,26 @@ Future<void> _syncCurrencyRates(
 
 Future<void> _refreshWalletsMainShellData(
   WidgetRef ref,
-  _MainShellAsyncGuard guard,
-) async {
+  _MainShellAsyncGuard guard, {
+  bool isShown = false,
+}) async {
   if (!guard.isActive) return;
   if (ref.read(networkReachabilityProvider).valueOrNull == false) return;
-  await ref.read(scopedWalletsProvider.notifier).refreshFromNetwork();
-  if (!guard.isActive) return;
   final query = ref.read(walletsScopeQueryProvider);
-  await ref.read(walletsPageStateProvider(query).future);
-  if (!guard.isActive) return;
-  await ref.read(walletsPageStateProvider(query).notifier).refresh();
+  await _askOnce(ref, ('wallets', query), () async {
+    // Asked for in the same moment, both use the same answer.
+    final (_, isAnswered) = await (
+      ref.read(scopedWalletsProvider.notifier).refreshFromNetwork(),
+      () async {
+        await ref.read(walletsPageStateProvider(query).future);
+        return guard.isActive &&
+            await ref
+                .read(walletsPageStateProvider(query).notifier)
+                .refresh(hasEntries: guard.hasEntries);
+      }(),
+    ).wait;
+    return isAnswered;
+  }, isShown: isShown);
 }
 
 /// Main navigation shell with bottom navigation bar
@@ -715,6 +808,7 @@ class MainShell extends HookConsumerWidget {
         recurringBadge.isLoading && !recurringBadge.hasValue;
     listenForAppMutationErrors(context, ref);
     final warmedWalletsKeyRef = useRef<String?>(null);
+    final round = useRef<_MainShellAsyncGuard?>(null);
     final showNoNetworkBanner = !hasNetworkAccess;
 
     final isSyncing = useState(false);
@@ -765,13 +859,17 @@ class MainShell extends HookConsumerWidget {
         }
 
         final guard = _MainShellAsyncGuard();
+        unawaited(_prepareMembership(ref, guard));
         _silentResyncMainShellData(
           ref,
           auth.uid,
           ref.read(mainShellTabIndexProvider),
-          guard,
+          round.value = _MainShellAsyncGuard(),
         );
-        return guard.cancel;
+        return () {
+          guard.cancel();
+          round.value?.cancel();
+        };
       },
       [
         previewState.isActive,
@@ -861,18 +959,25 @@ class MainShell extends HookConsumerWidget {
           }
 
           unawaited(ref.read(deviceRegistrationServiceProvider).initialize());
-          ref.read(avatarUrlsProvider.notifier).askAgain();
 
           isSyncing.value = true;
           syncKey.value = UniqueKey();
 
+          final running = round.value;
+          if (running != null &&
+              running.isActive &&
+              ref.read(shellQuestionsProvider).hasJustStarted) {
+            return;
+          }
+          running?.cancel();
+          final resumed = round.value = _MainShellAsyncGuard(isReturn: true);
           unawaited(
             Future<void>.microtask(
               () => _silentResyncMainShellData(
                 ref,
                 userId,
                 ref.read(mainShellTabIndexProvider),
-                guard,
+                resumed,
                 reason: 'foreground-resume',
               ),
             ),

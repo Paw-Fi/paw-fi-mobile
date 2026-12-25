@@ -2078,6 +2078,9 @@ class RecurringTransactionsNotifier
   final String? householdId; // Scope: null = Personal, non-null = Household
   bool _loadInProgress = false;
 
+  /// When the last read the server has answered was sent.
+  DateTime? readAt;
+
   RecurringTransactionsNotifier(this.ref, this.householdId)
     : super(
         RecurringTransactionsState(
@@ -2338,6 +2341,7 @@ class RecurringTransactionsNotifier
         data: AsyncValue.data(mergedTransactions),
         hasLoadedOnce: true,
       );
+      readAt = requestedAt;
 
       // A delete still queued can be refused: its slot stays excluded there.
       final confirmedSlots = reopenedSlots.where((slot) => slot.isConfirmed);

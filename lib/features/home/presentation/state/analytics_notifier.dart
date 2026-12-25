@@ -25,6 +25,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
   int _loadOperationId = 0;
   String? _activeLoadUserId;
 
+  /// When the last read the server has answered was sent.
+  DateTime? readAt;
+
   /// Loads contact and budgets, and retires pending rows the device has
   /// confirmed since. Values already shown stay when the server is
   /// unreachable.
@@ -84,8 +87,10 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
       if (!mounted || _loadOperationId != currentOperationId) return;
 
       final online = ref.read(networkReachabilityProvider).valueOrNull != false;
+      final requestedAt = DateTime.now();
       final loaded = online ? await _loadProfile(userId) : null;
       if (!mounted || _loadOperationId != currentOperationId) return;
+      if (loaded != null) readAt = requestedAt;
 
       if (state.hasLoadedOnce == true &&
           !state.isLoading &&
