@@ -23,7 +23,6 @@ void main() {
         commitmentEnd: commitmentEnd,
         createdAt: DateTime.now(),
       ),
-      invoices: const [],
     );
   }
 

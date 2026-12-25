@@ -33,7 +33,6 @@ SubscriptionDetails _account({
         .toIso8601String(),
     'is_system_granted_trial': false,
   }),
-  invoices: const [],
 );
 
 void main() {
@@ -77,7 +76,7 @@ void main() {
 
   test('an account that pays nothing gets no subscription sentence', () {
     final nothingBilled = {
-      'no subscription row': SubscriptionDetails(invoices: const []),
+      'no subscription row': SubscriptionDetails(),
       'free': _account(plan: 'free'),
       'trial without payment details': _account(status: 'trialing'),
       'trial that ended unpaid': _account(

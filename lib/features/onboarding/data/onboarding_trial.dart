@@ -17,10 +17,8 @@ const _kAppStoreRestoreTimeout = Duration(seconds: 16);
 const _kTrialGrantTimeout = Duration(seconds: 20);
 
 /// Whether the account has a running plan, as `get-subscription` counts it.
-bool _hasRunningPlan(Subscription? subscription) => SubscriptionDetails(
-  subscription: subscription,
-  invoices: const [],
-).hasActiveSubscription;
+bool _hasRunningPlan(Subscription? subscription) =>
+    SubscriptionDetails(subscription: subscription).hasActiveSubscription;
 
 /// Finds an App Store purchase the server does not have as active yet, also one
 /// shared through Family Sharing. True once the server confirmed it.

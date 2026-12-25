@@ -105,7 +105,6 @@ final _freeSubscription = SubscriptionDetails(
     status: 'active',
     createdAt: DateTime.now(),
   ),
-  invoices: const [],
 );
 
 final _activePlusSubscription = SubscriptionDetails(
@@ -120,7 +119,6 @@ final _activePlusSubscription = SubscriptionDetails(
     currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
     createdAt: DateTime.now(),
   ),
-  invoices: const [],
 );
 
 final _cardPlusSubscription = SubscriptionDetails(
@@ -136,7 +134,6 @@ final _cardPlusSubscription = SubscriptionDetails(
     currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
     createdAt: DateTime.now(),
   ),
-  invoices: const [],
 );
 
 ProviderScope _settingsPageTestScope(
@@ -576,7 +573,6 @@ void main() {
           currentPeriodEnd: DateTime.now().subtract(const Duration(days: 1)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       );
 
       await tester.pumpWidget(
@@ -603,7 +599,6 @@ void main() {
           currentPeriodEnd: DateTime.now().add(const Duration(days: 1)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       );
 
       await tester.pumpWidget(

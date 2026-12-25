@@ -46,6 +46,9 @@ class SubscriptionManagementNotifier
       // Authenticated edge function - returns subscription for current user
       'get-subscription',
       method: HttpMethod.get,
+      // Without the invoices, card and prices, for which the server would ask
+      // Stripe up to three times in a row.
+      queryParameters: const {'details': 'plan'},
     );
 
     if (response.status >= 400) {

@@ -759,7 +759,6 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
         l10n: context.l10n,
         details: SubscriptionDetails(
           subscription: ref.read(subscriptionNotifierProvider).valueOrNull,
-          invoices: const [],
         ),
       );
       completionCopy.value = doneCopy;

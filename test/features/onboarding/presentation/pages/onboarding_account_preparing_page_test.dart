@@ -170,7 +170,6 @@ void main() {
           currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       ),
     );
 
@@ -194,7 +193,6 @@ void main() {
           currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       ),
     );
 
@@ -219,7 +217,6 @@ void main() {
           currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       ),
     );
 

@@ -37,7 +37,7 @@ class _TestManagement extends SubscriptionManagementNotifier {
 
   @override
   Future<SubscriptionDetails?> build() async =>
-      SubscriptionDetails(subscription: subscription, invoices: const []);
+      SubscriptionDetails(subscription: subscription);
 }
 
 class _TestProducts extends SubscriptionProductsNotifier {

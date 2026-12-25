@@ -139,7 +139,6 @@ void main() {
 
   final inactiveSubscription = SubscriptionDetails(
     subscription: null,
-    invoices: const [],
   );
 
   testWidgets('a failed subscription read does not crash plan selection',
@@ -235,7 +234,6 @@ void main() {
       currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
       createdAt: DateTime.now(),
     ),
-    invoices: const [],
   );
 
   const monthlyProduct = SubscriptionProduct(
@@ -661,7 +659,6 @@ void main() {
           currentPeriodEnd: DateTime.now().add(const Duration(days: 7)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       );
       final router = GoRouter(
         navigatorKey: rootNavigatorKey,

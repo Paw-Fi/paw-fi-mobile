@@ -15,7 +15,7 @@ class _Auth extends Auth {
 }
 
 /// `subscriptions` is the plan the app goes by; `get-subscription` (slow)
-/// brings the invoices along, for Settings and the pages that sell Plus.
+/// adds what Settings and the pages that sell Plus show about it.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -41,7 +41,7 @@ void main() {
     final preferences = await SharedPreferences.getInstance();
     backend = CountingBackend(
       (request) => request.url.path.endsWith('get-subscription')
-          ? {'subscription': plan(), 'invoices': const <Object?>[]}
+          ? {'subscription': plan()}
           : [plan()],
     );
     await Supabase.initialize(
@@ -71,19 +71,23 @@ void main() {
     expect(backend.to('get-subscription'), isEmpty);
   });
 
-  test(
-    'an unchanged plan leaves the invoices for whoever opens them',
-    () async {
-      await container.read(subscriptionManagementProvider.future);
-      await refresh();
-      await pumpEventQueue();
-      expect(backend.to('get-subscription'), hasLength(1));
+  test('an unchanged plan leaves the details for whoever opens them', () async {
+    await container.read(subscriptionManagementProvider.future);
+    await refresh();
+    await pumpEventQueue();
+    expect(backend.to('get-subscription'), hasLength(1));
 
-      // As before, they are asked again the next time somebody looks.
-      await container.read(subscriptionManagementProvider.future);
-      expect(backend.to('get-subscription'), hasLength(2));
-    },
-  );
+    // As before, they are asked again the next time somebody looks.
+    await container.read(subscriptionManagementProvider.future);
+    expect(backend.to('get-subscription'), hasLength(2));
+  });
+
+  test('the details come without what only Stripe knows', () async {
+    await container.read(subscriptionManagementProvider.future);
+    expect(backend.to('get-subscription').single.url.queryParameters, {
+      'details': 'plan',
+    });
+  });
 
   test('a changed plan is loaded for Settings before it is opened', () async {
     await container.read(subscriptionManagementProvider.future);

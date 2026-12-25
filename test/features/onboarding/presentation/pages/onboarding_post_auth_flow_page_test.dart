@@ -45,14 +45,12 @@ class _TestSubscriptionManagementNotifier
   void activate() {
     state = AsyncData(SubscriptionDetails(
       subscription: _activeSubscription,
-      invoices: const [],
     ));
   }
 
   @override
   Future<SubscriptionDetails?> build() async => SubscriptionDetails(
         subscription: _trialSubscription,
-        invoices: const [],
       );
 
   @override
@@ -60,7 +58,6 @@ class _TestSubscriptionManagementNotifier
     state = AsyncData(
       SubscriptionDetails(
         subscription: _trialSubscription,
-        invoices: const [],
       ),
     );
   }
@@ -75,7 +72,6 @@ class _DelayedSubscriptionManagementNotifier
   @override
   Future<SubscriptionDetails?> build() async => SubscriptionDetails(
         subscription: _trialSubscription,
-        invoices: const [],
       );
 
   @override
@@ -97,7 +93,6 @@ class _ActiveSubscriptionManagementNotifier
   @override
   Future<SubscriptionDetails?> build() async => SubscriptionDetails(
         subscription: _activeSubscription,
-        invoices: const [],
       );
 }
 
