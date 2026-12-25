@@ -2115,14 +2115,16 @@ bool _hasPlus(_MoneyCell cell) =>
     _normalizeImportNumberGlyphs(cell.amount).contains('+');
 
 /// A type of the file that is not known ("Direct Debit"), or '' without a type
-/// column, when the file shows the direction in no other way: no amount has a
-/// minus. The user is then asked. Null when nothing is open. Mirrors Desktop
+/// column or with an empty one, when the file shows the direction in no other
+/// way: no amount has a minus. The user is then asked. Null when nothing is open. Mirrors Desktop
 /// (import-api.ts unknownImportType).
 String? unknownImportType(ImportTable table, ImportMapping mapping) {
   final typeColumn = mapping.fieldToColumnIndex[ImportField.type];
   final amountColumn = mapping.fieldToColumnIndex[ImportField.amount];
   if (amountColumn == null || mapping.hasSplitDebitCredit) return null;
   String? unknown;
+  var statesType = false;
+  var isOpen = false;
   for (final (index, row) in table.rows.indexed) {
     if (amountColumn >= row.length) continue;
     final cell = _splitMoneyCell(row[amountColumn]);
@@ -2133,18 +2135,15 @@ String? unknownImportType(ImportTable table, ImportMapping mapping) {
         parseAmountCents(cell.amount);
     if (amount == null || amount == 0) continue;
     if (amount < 0) return null;
-    final type = typeColumn == null
-        ? ''
-        : typeColumn < row.length
+    final type = typeColumn != null && typeColumn < row.length
         ? _importText(row[typeColumn])
         : null;
-    if (type != null &&
-        !_hasPlus(cell) &&
-        resolveImportTypeValue(type) == null) {
-      unknown ??= type;
-    }
+    statesType = statesType || type != null;
+    if (_hasPlus(cell)) continue;
+    isOpen = true;
+    if (type != null && resolveImportTypeValue(type) == null) unknown ??= type;
   }
-  return unknown;
+  return unknown ?? (isOpen && !statesType ? '' : null);
 }
 
 String _resolveType(String? rawType, int? amountCents, String? unsignedType) {

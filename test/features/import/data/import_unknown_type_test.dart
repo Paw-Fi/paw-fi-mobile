@@ -90,6 +90,25 @@ void main() {
     expect(_asked(_withoutType(['', '0.00'])), isNull);
   });
 
+  test('an empty type column asks like a missing one', () {
+    final open = _table([('', '1.00'), (' ', '€2.00'), ('', '+3.00')]);
+    expect(_asked(open), '');
+    expect(_types(open), ['unknown', 'unknown', 'income']);
+    expect(_types(open, answer: 'expense'), ['expense', 'expense', 'income']);
+    // A row can end before the column.
+    const short = ImportTable(
+      headers: ['Date', 'Amount', 'Type'],
+      rows: [
+        ['2026-01-05', '1.00'],
+      ],
+    );
+    expect(_asked(short), '');
+
+    // The file shows the direction itself.
+    expect(_asked(_table([('', '1.00'), ('', '-2.00')])), isNull);
+    expect(_asked(_table([('', '+1.00')])), isNull);
+  });
+
   test('rows without a known type wait for the answer, others keep theirs', () {
     final table = _table([
       ('Expense', '1.00'),
