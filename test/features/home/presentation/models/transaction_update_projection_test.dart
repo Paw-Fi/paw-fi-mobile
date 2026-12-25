@@ -38,4 +38,33 @@ void main() {
       expect(updated.accountName, 'Travel');
     }
   });
+
+  test('a refund keeps lowering spending in another category', () {
+    final refund = ExpenseEntry(
+      id: 'refund',
+      userId: 'owner',
+      date: DateTime(2026, 12, 9),
+      amountCents: 4000,
+      currency: 'EUR',
+      createdAt: DateTime.utc(2026, 12, 9, 9),
+      type: 'income',
+      bankAccountId: 'bank-account',
+      category: 'shopping',
+      analyticsClass: 'refund_or_reversal',
+      analyticsSpendingMultiplier: -1,
+      analyticsCountsTowardIncome: false,
+    );
+
+    final updated = applyTransactionUpdate(refund, {'category': 'clothing'});
+
+    expect(updated.analyticsClass, 'refund_or_reversal');
+    expect(updated.spendingEffect, -40);
+    expect(updated.countsTowardIncome, isFalse);
+
+    // The categories that say what a bank row is still do.
+    final transfer = applyTransactionUpdate(refund, {'category': 'transfers'});
+    expect(transfer.analyticsClass, 'transfer_in');
+    expect(transfer.spendingEffect, 0);
+    expect(transfer.countsTowardIncome, isFalse);
+  });
 }

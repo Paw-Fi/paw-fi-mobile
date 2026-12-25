@@ -93,7 +93,11 @@ ExpenseEntry applyTransactionUpdate(
     analyticsClass: analyticsClass,
     analyticsIsFinal: expense.analyticsIsFinal,
     analyticsSpendingMultiplier: updatesCategory
-        ? (analyticsClass == 'consumer_spend' ? 1 : 0)
+        ? switch (analyticsClass) {
+            'consumer_spend' => 1,
+            'refund_or_reversal' => -1,
+            _ => 0,
+          }
         : expense.analyticsSpendingMultiplier,
     analyticsCountsTowardIncome: updatesCategory
         ? analyticsClass == 'income'
@@ -120,5 +124,9 @@ String _analyticsClassForCategory(ExpenseEntry expense, Object? category) {
   }
   if (normalizedCategory == 'debt payments') return 'debt_payment';
   if (normalizedCategory == 'bank fees') return 'bank_fee';
+  // A refund keeps being a refund in another category, as on the server.
+  if (expense.analyticsClass == 'refund_or_reversal') {
+    return 'refund_or_reversal';
+  }
   return isIncome ? 'income' : 'consumer_spend';
 }
