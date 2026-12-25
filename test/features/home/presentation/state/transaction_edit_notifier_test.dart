@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
@@ -1007,6 +1008,36 @@ void main() {
         expect(await deleteFuture, isTrue);
         expect(pendingRows(), isEmpty);
         expect(await storedRows(), isEmpty);
+      });
+
+      test('stays deleted, without waiting on, when its delete gets no answer',
+          () async {
+        when(
+          () => functionsClient.invoke(
+            'delete-expense',
+            body: any(named: 'body'),
+          ),
+        ).thenAnswer((_) => Completer<FunctionResponse>().future);
+
+        fakeAsync((async) {
+          bool? deleted;
+          container
+              .read(transactionEditProvider.notifier)
+              .deleteExpensesOptimistically([original]).then(
+                  (value) => deleted = value);
+          async.elapse(const Duration(seconds: 29));
+          expect(deleted, isNull);
+          async.elapse(const Duration(seconds: 2));
+          expect(deleted, isTrue);
+        });
+
+        expect(container.read(transactionEditProvider).error, isNull);
+        expect(await storedRows(), isEmpty);
+        // Sent again from the queue.
+        expect(
+          (await database.getOutboxMutations()).single.status,
+          localMutationStatusQueued,
+        );
       });
 
       test('comes back in SQLite only when its delete is rejected', () async {

@@ -30,7 +30,7 @@ final RegExp _serverExpenseIdPattern = RegExp(
   caseSensitive: false,
 );
 
-const Duration _transactionUpdateRequestTimeout = Duration(seconds: 30);
+const Duration _transactionWriteRequestTimeout = Duration(seconds: 30);
 const Duration _localCommitReconciliationTimeout = Duration(seconds: 5);
 
 enum TransactionEditResult { queued, saved, failed }
@@ -253,7 +253,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
 
       final response = await supabaseClient.functions
           .invoke('update-expense', body: requestBody)
-          .timeout(_transactionUpdateRequestTimeout);
+          .timeout(_transactionWriteRequestTimeout);
 
       // Check response
       if (response.data == null) {
@@ -299,7 +299,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
                         DateTime.now().timeZoneOffset.inMinutes,
                   },
                 )
-                .timeout(_transactionUpdateRequestTimeout);
+                .timeout(_transactionWriteRequestTimeout);
           } catch (retryError) {}
         }
       }
@@ -591,7 +591,8 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
               'userId': user.uid,
               'expenseIds': ids.join(','),
             },
-          );
+          )
+          .timeout(_transactionWriteRequestTimeout);
 
       final payload = _responseMap(response.data);
       if (payload == null || payload['success'] != true) {
