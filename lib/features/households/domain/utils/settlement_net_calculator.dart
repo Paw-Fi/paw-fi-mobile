@@ -29,12 +29,6 @@ class PairwiseNetResult {
     required this.paidToCents,
     required this.paidFromCents,
   });
-
-  /// Convenience: amount currentUser owes (clamped to >= 0).
-  int get youOweCents => netCents > 0 ? netCents : 0;
-
-  /// Convenience: amount currentUser is owed (clamped to >= 0).
-  int get youAreOwedCents => netCents < 0 ? -netCents : 0;
 }
 
 /// A settlement payment record used as input to the net calculator.

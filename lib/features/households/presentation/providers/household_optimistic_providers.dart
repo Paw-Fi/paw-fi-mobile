@@ -324,12 +324,6 @@ class OptimisticHouseholdExpensesNotifier
     }
     state = next;
   }
-
-  void clearHousehold(String householdId) {
-    if (!state.containsKey(householdId)) return;
-    final next = {...state}..remove(householdId);
-    state = next;
-  }
 }
 
 final householdOptimisticExpensesProvider = StateNotifierProvider<
@@ -528,12 +522,6 @@ class OptimisticHouseholdSplitsNotifier
     }
     state = next;
     return dropped;
-  }
-
-  void clearHousehold(String householdId) {
-    if (!state.containsKey(householdId)) return;
-    final next = {...state}..remove(householdId);
-    state = next;
   }
 }
 

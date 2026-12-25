@@ -16,7 +16,6 @@ import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/utils/settlement_breakdown_display.dart';
-import 'package:moneko/features/households/presentation/utils/settlement_privacy_l10n.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/utils/currency.dart';

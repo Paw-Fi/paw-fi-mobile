@@ -14,7 +14,6 @@ import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 
 import 'package:moneko/core/app/app_initialization_provider_v2.dart';
-import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_config.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_widgets.dart';
@@ -24,7 +23,6 @@ import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets
 import 'package:moneko/core/l10n/l10n.dart';
 
 import 'package:moneko/features/households/domain/entities/household.dart';
-import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -47,95 +45,6 @@ class _HouseholdHomeContentState extends ConsumerState<HouseholdHomeContent> {
   @override
   void initState() {
     super.initState();
-  }
-
-  /// Calculate user's personal share of household expenses
-  ///
-  /// This method is ONLY used for the "Spent by You" card to show what the current user
-  /// personally owes/spent in the household, including split portions from other members.
-  ///
-  /// ⚠️ IMPORTANT: This is NOT used for category breakdown or pie charts.
-  /// Those should show ALL household expenses, not just personal share.
-  ///
-  /// Calculation logic:
-  /// 1. If expense has NO split group (splitGroupId == null):
-  ///    - Include full amount if current user created it
-  ///    - Example: User logs $10 with no split → User's share = $10
-  ///
-  /// 2. If expense HAS split group (splitGroupId != null):
-  ///    - Look up the split group to find user's allocated share
-  ///    - Use the amountCents from the user's split line
-  ///    - Example: Other logs $100, splits $50 to user → User's share = $50
-  ///
-  /// Example calculation:
-  /// - User logs $10 expense, splits $0 to others → Returns $10
-  /// - Other logs $100 expense, splits $50 to user → Returns $50
-  /// - Total "Spent by You" = $60
-  /// - Total household = $110 (calculated separately)
-  // ignore: unused_element
-  List<ExpenseEntry> _personalShareExpenses(
-    List<ExpenseEntry> expenses,
-    List<ExpenseSplitGroup> splits,
-    String currentUserId,
-  ) {
-    if (expenses.isEmpty) return const <ExpenseEntry>[];
-
-    // If no splits data, return all expenses created by current user with full amounts
-    // This handles the case where split data hasn't loaded yet
-    if (splits.isEmpty) {
-      return expenses.where((e) => e.userId == currentUserId).toList();
-    }
-
-    // Create lookup map for quick access to split groups by ID
-    final byGroupId = {for (final g in splits) g.id: g};
-    final result = <ExpenseEntry>[];
-
-    for (final e in expenses) {
-      final gid = e.splitGroupId;
-
-      // CASE 1: Expense has NO split group (not shared)
-      // Include full amount if current user created it
-      if (gid == null) {
-        if (e.userId == currentUserId) {
-          result.add(e);
-        }
-        continue;
-      }
-
-      // CASE 2: Expense HAS split group (shared expense)
-      // Find the split group and extract user's allocated share
-      final group = byGroupId[gid];
-      if (group == null) {
-        // Split group not found in data, fallback to including full amount if user created it
-        if (e.userId == currentUserId) {
-          result.add(e);
-        }
-        continue;
-      }
-
-      // Find current user's split line within the group
-      final line = (group.splitLines ?? const <ExpenseSplitLine>[])
-          .firstWhere((l) => l.userId == currentUserId,
-              orElse: () => ExpenseSplitLine(
-                    id: '',
-                    splitGroupId: '',
-                    userId: '',
-                    isSettled: false,
-                    createdAt: DateTime.fromMillisecondsSinceEpoch(0),
-                    updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
-                  ));
-
-      // User not part of this split, skip this expense
-      if (line.userId != currentUserId) continue;
-
-      // Extract user's share amount from split line (in cents)
-      final int share = (line.amountCents ?? 0);
-      final int shareClamped = share < 0 ? 0 : share; // Clamp negatives to zero
-
-      // Create new expense entry with user's share amount
-      result.add(e.copyWith(amountCents: shareClamped));
-    }
-    return result;
   }
 
   Future<void> _warmHouseholdDashboard({
@@ -592,88 +501,6 @@ class _HouseholdHomeContentState extends ConsumerState<HouseholdHomeContent> {
           );
         }
       },
-    );
-  }
-
-  /// Skeleton placeholder for the settlement suggestions card
-  // ignore: unused_element
-  Widget _buildSettlementSkeleton(ColorScheme colorScheme) {
-    return Skeletonizer(
-      effect: ShimmerEffect(
-        baseColor: colorScheme.skeletonBase,
-        highlightColor: colorScheme.skeletonHighlight,
-      ),
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: colorScheme.cardSurface,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: colorScheme.shadow.withValues(alpha: 0.08),
-              blurRadius: 20,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-        child: const Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header row placeholder
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Settlement'),
-                SizedBox(
-                  width: 80,
-                  height: 20,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 16),
-            // Two stat cards row placeholder
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('You owe'),
-                      SizedBox(height: 4),
-                      Text('Amount placeholder'),
-                    ],
-                  ),
-                ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('You are owed'),
-                      SizedBox(height: 4),
-                      Text('Amount placeholder'),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 16),
-            // Suggested transfers header placeholder
-            Text('Suggested transfers'),
-            SizedBox(height: 12),
-            // A few suggestion rows
-            Text('Suggestion row 1'),
-            SizedBox(height: 8),
-            Text('Suggestion row 2'),
-            SizedBox(height: 8),
-            Text('Suggestion row 3'),
-          ],
-        ),
-      ),
     );
   }
 

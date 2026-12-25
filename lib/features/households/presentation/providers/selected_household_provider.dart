@@ -340,14 +340,3 @@ final selectedHouseholdIdProvider = Provider<String?>((ref) {
 final selectedHouseholdObjectProvider = Provider<Household?>((ref) {
   return ref.watch(selectedHouseholdProvider).household;
 });
-
-/// Auto-initialize provider
-/// Watches auth state and initializes selected household when user logs in
-final selectedHouseholdInitializerProvider = Provider<void>((ref) {
-  // This provider auto-runs when dependencies change
-  // You should watch this in your app root to ensure initialization
-  ref.listen(
-    selectedHouseholdProvider,
-    (previous, next) {},
-  );
-});

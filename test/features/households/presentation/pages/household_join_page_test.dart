@@ -7,7 +7,6 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/households/data/services/household_service.dart';
 import 'package:moneko/features/households/presentation/pages/household_join_page.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
-import 'package:moneko/features/households/presentation/utils/household_invite_refusal.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';

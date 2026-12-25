@@ -860,34 +860,6 @@ class DeviceRegistrationService {
         .enqueueIntent(intent, source: source);
   }
 
-  /// Check if device is registered with backend (checks cache and token existence)
-  Future<bool> isRegistered() async {
-    try {
-      final userId = _gateway.currentUserId;
-      if (userId == null) return false;
-
-      final prefs = await SharedPreferences.getInstance();
-      final cachePrefix = 'device_reg:$userId:';
-      final cachedToken = prefs.getString('${cachePrefix}token');
-
-      // Check if we have a cached token and it's recent
-      if (cachedToken != null && cachedToken.isNotEmpty) {
-        final lastAtIso = prefs.getString('${cachePrefix}registered_at');
-        if (lastAtIso != null) {
-          final lastAt = DateTime.tryParse(lastAtIso);
-          if (lastAt != null &&
-              DateTime.now().difference(lastAt) < const Duration(days: 7)) {
-            return true;
-          }
-        }
-      }
-
-      return false;
-    } catch (e) {
-      return false;
-    }
-  }
-
   /// Unregister device (call on logout)
   Future<void> unregisterDevice() {
     final userId = _gateway.currentUserId;

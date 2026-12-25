@@ -60,9 +60,6 @@ class HouseholdScope {
   bool get isPersonalAccount => activeAccountType == ActiveWalletType.personal;
   bool get isPortfolioAccount =>
       activeAccountType == ActiveWalletType.portfolio;
-  bool get isHouseholdAccount =>
-      activeAccountType == ActiveWalletType.household;
-
   String? get activeAccountHouseholdId {
     if (activeAccountType == ActiveWalletType.personal) return null;
     return selectedHouseholdId;

@@ -300,32 +300,6 @@ class HouseholdMember {
     };
   }
 
-  HouseholdMember copyWith({
-    String? id,
-    String? householdId,
-    String? userId,
-    HouseholdRole? role,
-    DateTime? joinedAt,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-    String? userEmail,
-    String? userName,
-    String? avatarUrl,
-  }) {
-    return HouseholdMember(
-      id: id ?? this.id,
-      householdId: householdId ?? this.householdId,
-      userId: userId ?? this.userId,
-      role: role ?? this.role,
-      joinedAt: joinedAt ?? this.joinedAt,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-      userEmail: userEmail ?? this.userEmail,
-      userName: userName ?? this.userName,
-      avatarUrl: avatarUrl ?? this.avatarUrl,
-    );
-  }
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

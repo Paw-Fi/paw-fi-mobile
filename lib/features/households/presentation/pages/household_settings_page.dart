@@ -24,7 +24,6 @@ import 'package:moneko/core/sync/derived_cache_purge.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 
 import '../../domain/entities/household.dart';
-import '../household_membership_l10n.dart';
 import '../providers/household_providers.dart';
 import '../providers/selected_household_provider.dart';
 import '../utils/space_failure_text.dart';

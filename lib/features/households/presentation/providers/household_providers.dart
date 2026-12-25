@@ -3,7 +3,6 @@ import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
-import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -32,7 +31,6 @@ import '../utils/space_default_split.dart';
 import '../../domain/repositories/household_repository.dart';
 import '../../data/repositories/household_repository_impl.dart';
 import '../../data/services/household_service.dart';
-import '../../data/services/shared_budget_identity.dart';
 import '../../data/services/device_registration_service.dart';
 import '../../../home/presentation/models/expense_entry.dart';
 
@@ -520,26 +518,6 @@ class UserHouseholdsNotifier
           .toList(growable: false),
     );
   }
-
-  Future<void> createHousehold({
-    required String name,
-    required String currency,
-    String? coverImageUrl,
-    String? themeColor,
-  }) async {
-    try {
-      final created = await _repository.createHousehold(
-        name: name,
-        currency: currency,
-        coverImageUrl: coverImageUrl,
-        themeColor: themeColor,
-      );
-      addOrReplaceHousehold(created);
-      unawaited(load());
-    } catch (_) {
-      rethrow;
-    }
-  }
 }
 
 /// User households provider
@@ -716,115 +694,6 @@ class HouseholdBudgetsNotifier
       state = result;
     }
   }
-
-  Future<void> createBudget({
-    required String name,
-    required String period,
-    required String currency,
-    required int amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    String? budgetType,
-    bool? countSplitPortionOnly,
-  }) async {
-    final now = DateTime.now();
-    final optimisticId =
-        'optimistic-shared-budget-${now.microsecondsSinceEpoch}';
-    final optimistic = SharedBudget(
-      id: optimisticId,
-      householdId: _householdId,
-      name: name,
-      period: BudgetPeriod.fromJson(period),
-      currency: currency,
-      amountCents: amountCents,
-      warnThreshold: warnThreshold ?? 0.8,
-      alertThreshold: alertThreshold ?? 1.0,
-      isActive: true,
-      budgetType: BudgetType.fromJson(budgetType ?? 'household'),
-      countSplitPortionOnly: countSplitPortionOnly ?? false,
-      createdAt: now,
-      updatedAt: now,
-    );
-    final previous = state;
-    state = AsyncValue.data([
-      optimistic,
-      ...(state.valueOrNull ?? const <SharedBudget>[]),
-    ]);
-    unawaited(_writeHouseholdCachedList(
-      _householdBudgetsCacheKey(_householdId),
-      state.valueOrNull ?? const <SharedBudget>[],
-      (budget) => budget.toJson(),
-    ));
-
-    final actorUserId = _ref?.read(authProvider).uid ?? '';
-    final mutationId = actorUserId.isEmpty
-        ? null
-        : sharedBudgetMutationId(
-            householdId: _householdId,
-            userId: actorUserId,
-            budgetType: budgetType,
-            currency: currency,
-            period: period,
-          );
-    String? queuedPayloadJson;
-    try {
-      final ref = _ref;
-      if (ref != null && mutationId != null) {
-        final database = await ref.read(localDatabaseProvider.future);
-        final payload = {
-          'userId': actorUserId,
-          'householdId': _householdId,
-          'name': name,
-          'period': period,
-          'currency': currency,
-          'amountCents': amountCents,
-          'warnThreshold': warnThreshold,
-          'alertThreshold': alertThreshold,
-          'budgetType': budgetType,
-          'countSplitPortionOnly': countSplitPortionOnly,
-        };
-        await database.enqueueMutation(
-          clientMutationId: mutationId,
-          entityType: 'shared_budget',
-          entityId: optimisticId,
-          operation: 'save_shared_budget',
-          payload: payload,
-        );
-        queuedPayloadJson = jsonEncode(payload);
-      }
-    } catch (_) {}
-
-    try {
-      await _repository.createBudget(
-        householdId: _householdId,
-        name: name,
-        period: period,
-        currency: currency,
-        amountCents: amountCents,
-        warnThreshold: warnThreshold,
-        alertThreshold: alertThreshold,
-        budgetType: budgetType,
-        countSplitPortionOnly: countSplitPortionOnly,
-      );
-      final ref = _ref;
-      if (ref != null && mutationId != null && queuedPayloadJson != null) {
-        final database = await ref.read(localDatabaseProvider.future);
-        await database.markMutationSyncedIfPayloadMatches(
-          clientMutationId: mutationId,
-          expectedPayloadJson: queuedPayloadJson,
-        );
-      }
-      if (!mounted) return;
-      await load();
-    } catch (error) {
-      if (_shouldKeepQueuedLocalMutation(error)) {
-        return;
-      }
-      if (!mounted) return;
-      state = previous;
-      rethrow;
-    }
-  }
 }
 
 /// Household budgets provider
@@ -907,87 +776,6 @@ final householdInvitesProvider = StateNotifierProvider.family<
 // ============================================================================
 // SHARING PREFERENCES
 // ============================================================================
-
-/// Parameter class for sharing preferences provider
-class SharingPrefsParams {
-  final String userId;
-  final String householdId;
-
-  const SharingPrefsParams({
-    required this.userId,
-    required this.householdId,
-  });
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SharingPrefsParams &&
-          runtimeType == other.runtimeType &&
-          userId == other.userId &&
-          householdId == other.householdId;
-
-  @override
-  int get hashCode => userId.hashCode ^ householdId.hashCode;
-}
-
-/// Sharing preferences state notifier
-class SharingPrefsNotifier
-    extends StateNotifier<AsyncValue<SharingPreferences?>> {
-  final HouseholdRepository _repository;
-  final String _userId;
-  final String _householdId;
-
-  SharingPrefsNotifier(this._repository, this._userId, this._householdId)
-      : super(const AsyncValue.loading()) {
-    load();
-  }
-
-  Future<void> load() async {
-    if (!mounted) return;
-    final previous = state;
-    state = previous.hasValue
-        ? const AsyncLoading<SharingPreferences?>().copyWithPrevious(previous)
-        : const AsyncValue.loading();
-    final result =
-        await AsyncValue.guard(() => _repository.getSharingPreferences(
-              userId: _userId,
-              householdId: _householdId,
-            ));
-    if (!mounted) return;
-    state = result.hasError && previous.hasValue ? previous : result;
-  }
-
-  Future<void> updatePreferences({
-    ShareScope? defaultTransactionShareScope,
-    ShareScope? defaultAccountShareScope,
-    Map<String, String>? perCategoryOverrides,
-    bool? enableNudges,
-    String? nudgeQuietHoursStart,
-    String? nudgeQuietHoursEnd,
-  }) async {
-    await _repository.updateSharingPreferences(
-      userId: _userId,
-      householdId: _householdId,
-      defaultTransactionShareScope: defaultTransactionShareScope,
-      defaultAccountShareScope: defaultAccountShareScope,
-      perCategoryOverrides: perCategoryOverrides,
-      enableNudges: enableNudges,
-      nudgeQuietHoursStart: nudgeQuietHoursStart,
-      nudgeQuietHoursEnd: nudgeQuietHoursEnd,
-    );
-    if (!mounted) return;
-    await load();
-  }
-}
-
-/// Sharing preferences provider
-final sharingPrefsProvider = StateNotifierProvider.family<SharingPrefsNotifier,
-    AsyncValue<SharingPreferences?>, SharingPrefsParams>(
-  (ref, params) {
-    final repository = ref.watch(householdRepositoryProvider);
-    return SharingPrefsNotifier(repository, params.userId, params.householdId);
-  },
-);
 
 // ============================================================================
 // HOUSEHOLD SUMMARY
@@ -2148,11 +1936,6 @@ class OptimisticSettlementPaymentsNotifier
       if (updated.isNotEmpty) householdId: updated,
     };
   }
-
-  void clearHousehold(String householdId) {
-    if (!state.containsKey(householdId)) return;
-    state = {...state}..remove(householdId);
-  }
 }
 
 final optimisticSettlementPaymentsProvider = StateNotifierProvider<
@@ -2569,7 +2352,3 @@ final householdSettlementHistoryProvider = FutureProvider.autoDispose
       params.limit > 0 ? events.take(params.limit).toList() : events;
   return limited;
 });
-
-bool _shouldKeepQueuedLocalMutation(Object error) {
-  return ErrorHandler.isRetryable(error);
-}

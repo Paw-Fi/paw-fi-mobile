@@ -786,140 +786,9 @@ class HouseholdService {
   // SETTLEMENT HELPERS
   // ============================================================================
 
-  /// Get total unsettled amount (in cents) the current user owes to a specific member
-  /// within a household, based on split lines where that member is the payer.
-  Future<int> getUnsettledAmountToMember({
-    required String householdId,
-    required String memberUserId,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) return 0;
-
-    final groups = await _supabase
-        .from('expense_split_groups')
-        .select('id')
-        .eq('household_id', householdId)
-        .eq('payer_user_id', memberUserId);
-
-    final groupIds = (groups as List)
-        .map((e) => (e as Map<String, dynamic>)['id'] as String)
-        .toList();
-
-    if (groupIds.isEmpty) return 0;
-
-    final lines = await _supabase
-        .from('expense_split_lines')
-        .select('amount_cents')
-        .inFilter('split_group_id', groupIds)
-        .eq('user_id', userId)
-        .eq('is_settled', false);
-
-    final cents = (lines as List)
-        .map((e) => (e as Map<String, dynamic>)['amount_cents'] as int? ?? 0)
-        .fold<int>(0, (s, v) => s + v.abs());
-
-    return cents;
-  }
-
   // ============================================================================
   // SETTLEMENT RECORDING (server-side RPC + notification enqueuing)
   // ============================================================================
-
-  /// Settle all current user's dues to [memberUserId] and notify involved members (excluding self).
-  /// Optional: provide [youOweCentsBefore] to include in notification payload without extra reads.
-  Future<int> settleAllDebtsToMemberAndNotify({
-    required String householdId,
-    required String memberUserId,
-    int? youOweCentsBefore,
-    String? currency,
-    String? settlementNote,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) throw Exception('User not authenticated');
-
-    // Use supplied precomputed value if provided (avoid extra reads)
-    final amountCents = youOweCentsBefore ?? 0;
-    final normalizedCurrency = currency?.toUpperCase();
-
-    final result = await _supabase.rpc(
-      'households_settle_all_debts_and_notify',
-      params: {
-        'p_household_id': householdId,
-        'p_member_user_id': memberUserId,
-        'p_mode': 'to_member',
-        'p_you_owe_cents_before': amountCents,
-        'p_you_are_owed_cents_before': 0,
-        if (normalizedCurrency != null) 'p_currency': normalizedCurrency,
-        if (settlementNote != null && settlementNote.isNotEmpty)
-          'p_settlement_note': settlementNote,
-      },
-    );
-
-    // RPC returns the number of lines updated
-    return (result as int?) ?? 0;
-  }
-
-  /// Settle all dues where [memberUserId] owes the current user and notify the member.
-  /// Optional: provide [theyOweYouCentsBefore] to include in notification payload without extra reads.
-  Future<int> settleAllDebtsFromMemberAndNotify({
-    required String householdId,
-    required String memberUserId,
-    int? theyOweYouCentsBefore,
-    String? currency,
-    String? settlementNote,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) throw Exception('User not authenticated');
-
-    final amountCents = theyOweYouCentsBefore ?? 0;
-    final normalizedCurrency = currency?.toUpperCase();
-
-    final result = await _supabase.rpc(
-      'households_settle_all_debts_and_notify',
-      params: {
-        'p_household_id': householdId,
-        'p_member_user_id': memberUserId,
-        'p_mode': 'from_member',
-        'p_you_owe_cents_before': 0,
-        'p_you_are_owed_cents_before': amountCents,
-        if (normalizedCurrency != null) 'p_currency': normalizedCurrency,
-        if (settlementNote != null && settlementNote.isNotEmpty)
-          'p_settlement_note': settlementNote,
-      },
-    );
-
-    return (result as int?) ?? 0;
-  }
-
-  Future<int> settleAmountAndNotify({
-    required String householdId,
-    required String memberUserId,
-    required String mode,
-    required int amountCents,
-    String? currency,
-    String? settlementNote,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) throw Exception('User not authenticated');
-
-    final normalizedCurrency = currency?.trim().toUpperCase();
-
-    final result = await _supabase.rpc(
-      'households_settle_amount_and_notify',
-      params: {
-        'p_household_id': householdId,
-        'p_member_user_id': memberUserId,
-        'p_mode': mode,
-        'p_amount_cents': amountCents,
-        if (normalizedCurrency != null && normalizedCurrency.isNotEmpty)
-          'p_currency': normalizedCurrency,
-        if (settlementNote != null && settlementNote.isNotEmpty)
-          'p_settlement_note': settlementNote,
-      },
-    );
-
-    return (result as int?) ?? 0;
-  }
 
   Future<Map<String, dynamic>> settleAmountAndNotifyV2({
     required String householdId,
@@ -991,26 +860,6 @@ class HouseholdService {
         const <Map<String, dynamic>>[];
   }
 
-  Future<List<Map<String, dynamic>>> getSettlementBreakdownRowsV2({
-    required String householdId,
-    required String memberUserId,
-    String? currency,
-  }) async {
-    final normalizedCurrency = currency?.trim().toUpperCase();
-    final result = await _supabase.rpc(
-      'households_get_settlement_breakdown_v2',
-      params: {
-        'p_household_id': householdId,
-        'p_other_user_id': memberUserId,
-        if (normalizedCurrency != null && normalizedCurrency.isNotEmpty)
-          'p_currency': normalizedCurrency,
-      },
-    );
-
-    return (result as List?)?.cast<Map<String, dynamic>>() ??
-        const <Map<String, dynamic>>[];
-  }
-
   Future<Map<String, dynamic>> getSettlementCalculationV3({
     required String householdId,
     required String memberUserId,
@@ -1038,43 +887,4 @@ class HouseholdService {
   // ============================================================================
   // EXPRESS NETTING SUPPORT (pair-wise)
   // ============================================================================
-
-  /// Settle ALL pair-wise dues between current user and [memberUserId] in both directions.
-  ///
-  /// This marks as settled:
-  /// - Lines where current user owes the member (payer=member, user=current)
-  /// - Lines where member owes the current user (payer=current, user=member)
-  ///
-  /// Returns total number of lines updated across both directions.
-  Future<int> settleAllDebtsBetweenUsersAndNotify({
-    required String householdId,
-    required String memberUserId,
-    int? youOweCentsBefore,
-    int? youAreOwedCentsBefore,
-    String? currency,
-    String? settlementNote,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) throw Exception('User not authenticated');
-
-    final normalizedCurrency = currency?.trim().toUpperCase();
-    final oweCents = youOweCentsBefore ?? 0;
-    final recvCents = youAreOwedCentsBefore ?? 0;
-
-    final result = await _supabase.rpc(
-      'households_settle_all_debts_and_notify',
-      params: {
-        'p_household_id': householdId,
-        'p_member_user_id': memberUserId,
-        'p_mode': 'both',
-        'p_you_owe_cents_before': oweCents,
-        'p_you_are_owed_cents_before': recvCents,
-        if (normalizedCurrency != null) 'p_currency': normalizedCurrency,
-        if (settlementNote != null && settlementNote.isNotEmpty)
-          'p_settlement_note': settlementNote,
-      },
-    );
-
-    return (result as int?) ?? 0;
-  }
 }

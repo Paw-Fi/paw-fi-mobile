@@ -5,7 +5,6 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
-import 'package:moneko/features/households/presentation/household_membership_l10n.dart';
 import 'package:moneko/features/households/presentation/pages/household_members_page.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/widgets/household_members_section.dart';
