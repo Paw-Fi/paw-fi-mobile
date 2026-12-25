@@ -950,6 +950,9 @@ private func loadWalletCaptureDestination(expectedUserId: String) -> ShortcutCap
   )
 }
 
+/// `payment` is the same for every run that reports this payment. `request` is
+/// the run's own: the server saves a key once, and two identical payments are
+/// two purchases.
 @available(iOS 16.0, watchOS 9.0, *)
 func makeWalletIdempotencyKey(
   userId: String,
@@ -957,10 +960,8 @@ func makeWalletIdempotencyKey(
   amount: Double,
   currencyCode: String?,
   transactionDate: String?,
-  destination: ShortcutCaptureDestination,
-  date: Date = Date(),
-  reuseLegacyKey: (String, Int) -> Bool
-) throws -> String {
+  destination: ShortcutCaptureDestination
+) throws -> (payment: String, request: String) {
   let normalizedMerchant = (merchantName ?? "")
     .lowercased()
     .components(separatedBy: .whitespacesAndNewlines)
@@ -974,53 +975,12 @@ func makeWalletIdempotencyKey(
   guard let amountCents = Int(exactly: (amount * 100).rounded()) else {
     throw SiriShortcutIntentError.invalidInput
   }
-  let minuteBucket = Int(date.timeIntervalSince1970 / 60)
-  let raw = "wallet|\(userId)|\(destination.scopeKey)|\(normalizedMerchant)|\(amountCents)|\(normalizedCurrency)|\(normalizedDate)|\(minuteBucket)"
-  func digest(_ value: String) -> String {
-    SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
-  }
-  let historical = digest(raw)
-  if reuseLegacyKey(historical, minuteBucket) { return historical }
-  // The same resolved destination must give the same key even if the integration
+  let raw = "wallet|\(userId)|\(destination.scopeKey)|\(normalizedMerchant)|\(amountCents)|\(normalizedCurrency)|\(normalizedDate)"
+  // The same resolved destination must give the same payment key even if the integration
   // settings change or a different shortcut supplies the identical wallet explicitly.
-  return digest(raw + "|wallet:" + (destination.accountId?.lowercased() ?? "default"))
-}
-
-// The old hash identified a Space but omitted its wallet. During the upgrade
-// minute, keep that hash for the destination the previous build could use.
-// Freeze the mapping once so interleaved captures or settings edits cannot change it.
-func matchesHistoricalWalletCapture(
-  key: String, minute: Int, userId: String, destination: ShortcutCaptureDestination,
-  configuredDestination: ShortcutCaptureDestination, defaults: UserDefaults,
-  loadPending: () -> [[String: Any]]
-) -> Bool {
-  walletPendingCaptureQueue.sync {
-    let storageKey = SiriShortcutKeys.walletKeyMigration
-    let snapshot: [String: Any]
-    if let existing = defaults.dictionary(forKey: storageKey) {
-      snapshot = existing
-    } else {
-      var pendingAccounts: [String: String] = [:]
-      for record in loadPending() {
-        guard let hash = record["idempotencyKey"] as? String,
-              let body = record["body"] as? [String: Any],
-              body["captureSource"] as? String == "ios_wallet_shortcut" else { continue }
-        pendingAccounts[hash] = body["accountId"] as? String ?? ""
-      }
-      snapshot = [
-        "minute": minute, "userId": userId, "scope": configuredDestination.scopeKey,
-        "account": configuredDestination.accountId ?? "", "pendingAccounts": pendingAccounts,
-      ]
-      defaults.set(snapshot, forKey: storageKey)
-    }
-    guard snapshot["minute"] as? Int == minute else { return false }
-    let account = destination.accountId ?? ""
-    if let pending = snapshot["pendingAccounts"] as? [String: String], let saved = pending[key] {
-      return saved == account
-    }
-    return snapshot["userId"] as? String == userId &&
-      snapshot["scope"] as? String == destination.scopeKey && snapshot["account"] as? String == account
-  }
+  let payment = SHA256.hash(data: Data((raw + "|wallet:" + (destination.accountId?.lowercased() ?? "default")).utf8))
+    .map { String(format: "%02x", $0) }.joined()
+  return (payment, payment + "-" + UUID().uuidString)
 }
 
 @available(iOS 16.0, watchOS 9.0, *)
@@ -1031,15 +991,16 @@ private func reserveWalletIdempotencySlot(idempotencyKey: String) -> Bool {
     }
 
     let now = Int(Date().timeIntervalSince1970)
-    let lastHash = defaults.string(forKey: SiriShortcutKeys.walletIdempotencyHash)
-    let lastTimestamp = defaults.integer(forKey: SiriShortcutKeys.walletIdempotencyTimestamp)
+    // Not only the last one: another capture can come between two runs for one payment.
+    var recent = (defaults.dictionary(forKey: SiriShortcutKeys.walletRecentRequests) as? [String: Int] ?? [:])
+      .filter { abs(now - $0.value) <= 15 }
 
-    if lastHash == idempotencyKey && now - lastTimestamp <= 15 {
+    if recent[idempotencyKey] != nil {
       return false
     }
 
-    defaults.set(idempotencyKey, forKey: SiriShortcutKeys.walletIdempotencyHash)
-    defaults.set(now, forKey: SiriShortcutKeys.walletIdempotencyTimestamp)
+    recent[idempotencyKey] = now
+    defaults.set(recent, forKey: SiriShortcutKeys.walletRecentRequests)
     return true
   }
 }
@@ -1050,11 +1011,9 @@ private func clearWalletIdempotencySlot(idempotencyKey: String) {
     guard let defaults = UserDefaults(suiteName: SiriShortcutKeys.appGroupId) else {
       return
     }
-    let lastHash = defaults.string(forKey: SiriShortcutKeys.walletIdempotencyHash)
-    if lastHash == idempotencyKey {
-      defaults.removeObject(forKey: SiriShortcutKeys.walletIdempotencyHash)
-      defaults.removeObject(forKey: SiriShortcutKeys.walletIdempotencyTimestamp)
-    }
+    var recent = defaults.dictionary(forKey: SiriShortcutKeys.walletRecentRequests) ?? [:]
+    recent[idempotencyKey] = nil
+    defaults.set(recent, forKey: SiriShortcutKeys.walletRecentRequests)
   }
 }
 
@@ -1703,33 +1662,27 @@ private func performWalletPaymentIntegrationCapture(
     catalog: ShortcutDestinationCatalog.load(for: context.userId)
   )
 
-  let idempotencyKey = try makeWalletIdempotencyKey(
+  let (paymentKey, idempotencyKey) = try makeWalletIdempotencyKey(
     userId: context.userId,
     merchantName: resolvedMerchantName,
     amount: amount,
     currencyCode: normalizedCurrencyCode,
     transactionDate: nil,
-    destination: destination,
-    reuseLegacyKey: { key, minute in
-      guard let defaults = UserDefaults(suiteName: SiriShortcutKeys.appGroupId) else { return false }
-      return matchesHistoricalWalletCapture(
-        key: key, minute: minute, userId: context.userId, destination: destination,
-        configuredDestination: configuredDestination, defaults: defaults,
-        loadPending: loadPendingWalletCaptureRecordsUnlocked
-      )
-    }
+    destination: destination
   )
-  if !reserveWalletIdempotencySlot(idempotencyKey: idempotencyKey) {
+  // iOS does not name the payment and can run the automation twice for one:
+  // the same content within seconds is the same payment.
+  if !reserveWalletIdempotencySlot(idempotencyKey: paymentKey) {
     SiriShortcutDiagnostics.record(
       source: "shortcut",
       action: "wallet-duplicate-request",
       message: "Wallet shortcut request matched an existing idempotency slot.",
       details: [
-        "idempotencyKey": idempotencyKey,
+        "idempotencyKey": paymentKey,
       ]
     )
     if loadPendingWalletCaptureRecords().contains(where: {
-      ($0["idempotencyKey"] as? String) == idempotencyKey && ($0["userId"] as? String) == context.userId
+      ($0["idempotencyKey"] as? String)?.hasPrefix(paymentKey) == true && ($0["userId"] as? String) == context.userId
     }) {
       return "Saved this Apple Pay transaction in Moneko. It will sync automatically the next time you open the app with internet."
     }
@@ -1739,7 +1692,7 @@ private func performWalletPaymentIntegrationCapture(
   var shouldKeepIdempotencySlot = false
   defer {
     if !shouldKeepIdempotencySlot {
-      clearWalletIdempotencySlot(idempotencyKey: idempotencyKey)
+      clearWalletIdempotencySlot(idempotencyKey: paymentKey)
     }
   }
 
@@ -2426,9 +2379,7 @@ private enum SiriShortcutKeys {
   static let walletDefaultAccountId = "wallet_default_account_id"
   static let walletDefaultAccountName = "wallet_default_account_name"
   static let walletConfigUserId = "wallet_config_user_id"
-  static let walletKeyMigration = "wallet_capture_key_migration_v1"
-  static let walletIdempotencyHash = "wallet_last_request_hash"
-  static let walletIdempotencyTimestamp = "wallet_last_request_at"
+  static let walletRecentRequests = "wallet_recent_requests"
   static let walletDebugEntries = "wallet_capture_debug_entries"
   static let walletPendingCaptures = "wallet_pending_captures"
   static let shortcutDestinationCatalog = "shortcut_destination_catalog_v1"

@@ -819,23 +819,24 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(transaction["currency"] as? String, "EUR")
   }
 
-  func testCardDuplicateKeysPreserveLegacyAndSeparateWalletOverrides() throws {
+  func testCardKeysRecognizeOnePaymentAndSeparateWalletOverridesAndPurchases() throws {
     let walletB = "44444444-4444-4444-8444-444444444444"
-    func key(_ wallet: String?, amount: Double = 12.5, legacy: Bool = false) throws -> String {
+    func keys(_ wallet: String?, amount: Double = 12.5) throws -> (payment: String, request: String) {
       try makeWalletIdempotencyKey(
         userId: "tester", merchantName: " Bakery ", amount: amount, currencyCode: "EUR",
         transactionDate: nil,
-        destination: ShortcutCaptureDestination(householdId: nil, isPortfolio: false, accountId: wallet),
-        date: Date(timeIntervalSince1970: 1_800_000_000), reuseLegacyKey: { _, _ in legacy }
+        destination: ShortcutCaptureDestination(householdId: nil, isPortfolio: false, accountId: wallet)
       )
     }
-    XCTAssertEqual(try key(siriWalletId, legacy: true), "f626c2949830fa8cf265dfc4d1aadbc03334cfada4f34c194b535078fb338d4b")
-    XCTAssertNotEqual(try key(siriWalletId), try key(siriWalletId, legacy: true))
-    let override = try key(walletB)
-    XCTAssertEqual(override, try key(walletB))
-    XCTAssertEqual(Set(try [key(nil), key(siriWalletId), key(walletB)]).count, 3)
-    XCTAssertThrowsError(try key(nil, amount: .greatestFiniteMagnitude))
-    XCTAssertThrowsError(try key(nil, amount: .infinity))
+    let override = try keys(walletB)
+    // The automation can run twice for one payment; the phone recognizes it by this key.
+    XCTAssertEqual(override.payment, try keys(walletB).payment)
+    XCTAssertEqual(Set(try [keys(nil), keys(siriWalletId), keys(walletB)].map { $0.payment }).count, 3)
+    // The server saves a key once: a second identical payment has its own.
+    XCTAssertNotEqual(override.request, try keys(walletB).request)
+    XCTAssertTrue(override.request.hasPrefix(override.payment))
+    XCTAssertThrowsError(try keys(nil, amount: .greatestFiniteMagnitude))
+    XCTAssertThrowsError(try keys(nil, amount: .infinity))
   }
 
   func testAccountDeletionErasesOnlyThatAccountsAppGroupData() throws {
@@ -868,27 +869,17 @@ class RunnerTests: XCTestCase {
     for key in settings { XCTAssertNotNil(defaults.object(forKey: key), key) }
   }
 
-  func testUpgradeMinuteKeepsLegacyKeysAcrossInterleavedWalletsAndSettingsEdits() throws {
-    let suite = "test.shortcut-key." + UUID().uuidString
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+  func testUpgradeMinuteGivesInterleavedPaymentsTheirOwnKeys() throws {
+    // Queued by 6.0.3, which gave this purchase one key for a whole minute.
+    let queued = "f626c2949830fa8cf265dfc4d1aadbc03334cfada4f34c194b535078fb338d4b"
     let a = ShortcutCaptureDestination(householdId: nil, isPortfolio: false, accountId: siriWalletId)
     let b = ShortcutCaptureDestination(householdId: nil, isPortfolio: false, accountId: nil)
-    var pending: [[String: Any]] = [
-      ["idempotencyKey": "queued", "body": ["captureSource": "ios_wallet_shortcut"]]
-    ]
-    func legacy(_ key: String, _ target: ShortcutCaptureDestination,
-                configured: ShortcutCaptureDestination, minute: Int = 1) -> Bool {
-      matchesHistoricalWalletCapture(key: key, minute: minute, userId: "actor",
-        destination: target, configuredDestination: configured, defaults: defaults, loadPending: { pending })
+    let keys = try [a, b, a, b].map {
+      try makeWalletIdempotencyKey(userId: "tester", merchantName: " Bakery ", amount: 12.5,
+        currencyCode: "EUR", transactionDate: nil, destination: $0)
     }
-    XCTAssertFalse(legacy("previous", b, configured: a))
-    pending.removeAll()
-    XCTAssertTrue(legacy("previous", a, configured: b))
-    XCTAssertFalse(legacy("another merchant", b, configured: b))
-    XCTAssertTrue(legacy("queued", b, configured: a))
-    XCTAssertFalse(legacy("queued", a, configured: a))
-    XCTAssertFalse(legacy("previous", a, configured: a, minute: 2))
+    XCTAssertEqual(Set(keys.map { $0.request } + [queued]).count, 5)
+    XCTAssertEqual(keys.map { $0.payment == keys[0].payment }, [true, false, true, false])
   }
 
   func testMalformedDestinationsCannotBecomePersonalCaptures() {
