@@ -112,6 +112,7 @@ void main() {
     accountCurrency: null,
     currency: 'eur',
     language: 'ko-KR',
+    preferredTimezone: 'Asia/Seoul',
     interrupted: interrupted,
     progress: progress,
   );
