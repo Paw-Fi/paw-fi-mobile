@@ -6407,5 +6407,39 @@
     "zh": "来源：{app}",
     "zh_TW": "來源：{app}",
     "vi": "Nguồn: {app}"
+  },
+  "mapCurrencyFromShortcutInput": {
+    "en": "Map Currency from Shortcut Input",
+    "de": "Währung aus Kurzbefehl-Eingabe zuweisen",
+    "es": "Asignar moneda desde la entrada del atajo",
+    "fr": "Associer la devise via l'entrée du raccourci",
+    "it": "Mappa la valuta dall'input del comando rapido",
+    "ja": "ショートカットの入力から通貨を割り当てる",
+    "ko": "단축어 입력에서 통화 매핑",
+    "nl": "Koppel valuta vanuit Opdrachtinvoer",
+    "ur": "Shortcut Input سے کرنسی (Currency) کو جوڑیں",
+    "ru": "Привязать валюту из входных данных команды",
+    "th": "กำหนดค่าสกุลเงินจากข้อมูลเข้าของคำสั่งลัด",
+    "uk": "Прив’язати валюту з вхідних даних команди",
+    "zh": "从快捷指令输入映射货币",
+    "zh_TW": "從捷徑輸入對應貨幣",
+    "vi": "Liên kết Tiền tệ từ Đầu vào phím tắt"
+  },
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": {
+    "en": "Tap **Currency**, choose **Select Variable**, and pick **Shortcut Input**. Tap the token again, set **Type** to **Currency Amount**, and select **Currency Code**. Payments abroad are then saved in the currency you paid in.",
+    "de": "Tippe auf **Währung**, wähle **Variable auswählen** und nimm **Kurzbefehl-Eingabe**. Tippe erneut auf das Feld, stelle **Typ** auf **Währungsbetrag** und wähle **Währungscode**. Zahlungen im Ausland werden dann in der Währung gespeichert, in der du bezahlt hast.",
+    "es": "Toca **Moneda**, elige **Seleccionar variable** y marca **Entrada del atajo**. Pulsa de nuevo el indicador, cambia **Tipo** a **Importe de la divisa** y selecciona **Código de divisa**. Así, los pagos en el extranjero se guardan en la moneda en la que pagaste.",
+    "fr": "Appuyez sur **Devise**, choisissez **Sélectionner une variable** et prenez **Entrée du raccourci**. Appuyez à nouveau sur la bulle, réglez **Type** sur **Montant en devise**, puis choisissez **Code de devise**. Les paiements à l'étranger sont alors enregistrés dans la devise dans laquelle vous avez payé.",
+    "it": "Tocca **Valuta**, scegli **Seleziona variabile** e seleziona **Input del comando rapido**. Tocca di nuovo il token, imposta **Tipo** su **Importo valuta** e seleziona **Codice valuta**. I pagamenti all'estero vengono così salvati nella valuta in cui hai pagato.",
+    "ja": "**「通貨」**をタップし、**「変数を選択」**から**「ショートカットの入力」**を選びます。再度その項目をタップし、**「種類」**を**「通貨額」**にして**「通貨コード」**を選択します。海外での支払いは、実際に支払った通貨で保存されます。",
+    "ko": "**통화**를 누르고 **변수 선택**을 선택한 뒤 **단축어 입력**을 고르세요. 해당 토큰을 다시 눌러 **유형**을 **통화 금액**으로 바꾸고 **통화 코드**를 선택하세요. 그러면 해외 결제가 실제로 결제한 통화로 저장됩니다.",
+    "nl": "Tik op **Valuta**, kies **Selecteer variabele** en kies **Opdrachtinvoer**. Tik nogmaals op de token, zet **Type** op **Valutabedrag** en selecteer **Valutacode**. Betalingen in het buitenland worden dan opgeslagen in de valuta waarin je hebt betaald.",
+    "ur": "**Currency** پر ٹیپ کریں، **Select Variable** منتخب کریں، اور **Shortcut Input** چنیں۔ ٹوکن پر دوبارہ ٹیپ کریں، **Type** کو **Currency Amount** پر سیٹ کریں اور **Currency Code** منتخب کریں۔ اس کے بعد بیرونِ ملک کی ادائیگیاں اسی کرنسی میں محفوظ ہوں گی جس میں آپ نے ادائیگی کی۔",
+    "ru": "Нажмите **«Валюта»**, выберите **«Выбрать переменную»** и укажите **«Входные данные команды»**. Нажмите на синий маркер еще раз, в поле **«Тип»** выберите **«Сумма в валюте»**, а затем **«Код валюты»**. Тогда платежи за границей сохраняются в той валюте, в которой вы заплатили.",
+    "th": "แตะ **สกุลเงิน** เลือก **เลือกตัวแปร** และเลือก **ข้อมูลเข้าของคำสั่งลัด** แตะที่โทเค็นอีกครั้ง เปลี่ยน **ประเภท** เป็น **จำนวนเงินตรา** แล้วเลือก **รหัสสกุลเงิน** จากนั้นการชำระเงินในต่างประเทศจะถูกบันทึกเป็นสกุลเงินที่คุณจ่ายจริง",
+    "uk": "Натисніть **«Валюта»**, виберіть **«Вибрати змінну»** і вкажіть **«Вхідні дані команди»**. Натисніть на маркер ще раз, у полі **«Тип»** виберіть **«Обсяг валюти»**, а потім **«Код валюти»**. Тоді платежі за кордоном зберігаються в тій валюті, якою ви заплатили.",
+    "zh": "点击**货币**，选择**选择变量**，然后挑选**快捷指令输入**。再次点击该标记，将**类型**设为**金额**，然后选择**货币符号**。这样，境外付款就会以您实际支付的货币保存。",
+    "zh_TW": "點擊**貨幣**，選擇**選取變數**，然後挑選**捷徑輸入**。再次點擊該標記，將**類型**設為**貨幣金額**，然後選取**貨幣代碼**。這樣，境外付款就會以您實際支付的貨幣儲存。",
+    "vi": "Nhấn **Tiền tệ**, chọn **Chọn biến** và chọn **Đầu vào phím tắt**. Nhấn vào biểu tượng đó một lần nữa, đổi **Loại** thành **Số tiền theo tiền tệ** rồi chọn **Mã tiền tệ**. Khi đó, các khoản thanh toán ở nước ngoài sẽ được lưu bằng loại tiền tệ bạn đã trả."
   }
 }

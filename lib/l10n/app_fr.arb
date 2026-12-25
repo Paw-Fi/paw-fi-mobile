@@ -2484,6 +2484,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "Appuyez sur **Montant**, choisissez **Sélectionner une variable** et prenez **Entrée du raccourci**. Appuyez à nouveau sur la bulle pour choisir **Montant**.",
   "mapMerchantFromShortcutInput": "Associer le marchand via l'entrée du raccourci",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "Appuyez sur **Marchand**, choisissez **Sélectionner une variable** et prenez **Entrée du raccourci**. Appuyez à nouveau sur la bulle pour choisir **Marchand**.",
+  "mapCurrencyFromShortcutInput": "Associer la devise via l'entrée du raccourci",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "Appuyez sur **Devise**, choisissez **Sélectionner une variable** et prenez **Entrée du raccourci**. Appuyez à nouveau sur la bulle, réglez **Type** sur **Montant en devise**, puis choisissez **Code de devise**. Les paiements à l'étranger sont alors enregistrés dans la devise dans laquelle vous avez payé.",
   "saveAndReopen": "Enregistrer et rouvrir",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "Appuyez sur l'**icône OK** (en haut à droite) pour enregistrer. Appuyez ensuite sur l'automatisation créée pour la modifier.",
   "enableRunImmediately": "Activer Exécuter immédiatement",

@@ -2503,6 +2503,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "Tap **Amount**, choose **Select Variable**, and pick **Shortcut Input**. Tap the token again to select **Amount**.",
   "mapMerchantFromShortcutInput": "Map Merchant from Shortcut Input",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "Tap **Merchant**, choose **Select Variable**, and pick **Shortcut Input**. Tap the token again to select **Merchant**.",
+  "mapCurrencyFromShortcutInput": "Map Currency from Shortcut Input",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "Tap **Currency**, choose **Select Variable**, and pick **Shortcut Input**. Tap the token again, set **Type** to **Currency Amount**, and select **Currency Code**. Payments abroad are then saved in the currency you paid in.",
   "saveAndReopen": "Save and Re-open",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "Tap the **Check icon** (top right) to save. Then, tap the automation you just created to edit it.",
   "enableRunImmediately": "Enable Run Immediately",

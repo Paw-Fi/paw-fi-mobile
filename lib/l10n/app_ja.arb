@@ -2484,6 +2484,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "**「金額」**をタップし、**「変数を選択」**から**「ショートカットの入力」**を選びます。再度その項目をタップして**「金額」**を選択します。",
   "mapMerchantFromShortcutInput": "ショートカットの入力から店名を割り当てる",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "**「店名」**をタップし、**「変数を選択」**から**「ショートカットの入力」**を選びます。再度その項目をタップして**「店名」**を選択します。",
+  "mapCurrencyFromShortcutInput": "ショートカットの入力から通貨を割り当てる",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "**「通貨」**をタップし、**「変数を選択」**から**「ショートカットの入力」**を選びます。再度その項目をタップし、**「種類」**を**「通貨額」**にして**「通貨コード」**を選択します。海外での支払いは、実際に支払った通貨で保存されます。",
   "saveAndReopen": "保存して再度開く",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "右上の**チェックアイコン**（または「完了」）をタップして保存します。次に、作成したオートメーションをタップして編集します。",
   "enableRunImmediately": "「すぐに実行」を有効にする",

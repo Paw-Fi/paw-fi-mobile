@@ -6505,6 +6505,12 @@ class AppLocalizationsTh extends AppLocalizations {
   String get tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant => 'แตะ **ร้านค้า** เลือก **เลือกตัวแปร** และเลือก **ข้อมูลเข้าของคำสั่งลัด** แแตะที่โทเค็นอีกครั้งเพื่อเลือก **ร้านค้า**';
 
   @override
+  String get mapCurrencyFromShortcutInput => 'กำหนดค่าสกุลเงินจากข้อมูลเข้าของคำสั่งลัด';
+
+  @override
+  String get tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode => 'แตะ **สกุลเงิน** เลือก **เลือกตัวแปร** และเลือก **ข้อมูลเข้าของคำสั่งลัด** แตะที่โทเค็นอีกครั้ง เปลี่ยน **ประเภท** เป็น **จำนวนเงินตรา** แล้วเลือก **รหัสสกุลเงิน** จากนั้นการชำระเงินในต่างประเทศจะถูกบันทึกเป็นสกุลเงินที่คุณจ่ายจริง';
+
+  @override
   String get saveAndReopen => 'บันทึกและเปิดใหม่อีกครั้ง';
 
   @override

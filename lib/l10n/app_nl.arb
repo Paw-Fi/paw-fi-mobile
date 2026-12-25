@@ -2431,6 +2431,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "Tik op **Bedrag**, kies **Selecteer variabele** en kies **Opdrachtinvoer**. Tik nogmaals op de token om **Bedrag** te selecteren.",
   "mapMerchantFromShortcutInput": "Koppel winkelier vanuit Opdrachtinvoer",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "Tik op **Winkelier**, kies **Selecteer variabele** en kies **Opdrachtinvoer**. Tik nogmaals op de token om **Winkelier** te selecteren.",
+  "mapCurrencyFromShortcutInput": "Koppel valuta vanuit Opdrachtinvoer",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "Tik op **Valuta**, kies **Selecteer variabele** en kies **Opdrachtinvoer**. Tik nogmaals op de token, zet **Type** op **Valutabedrag** en selecteer **Valutacode**. Betalingen in het buitenland worden dan opgeslagen in de valuta waarin je hebt betaald.",
   "saveAndReopen": "Opslaan en opnieuw openen",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "Tik op het **vinkje** (rechtsboven) om op te slaan. Tik vervolgens op de automatisering die je net hebt gemaakt om deze te bewerken.",
   "enableRunImmediately": "Schakel 'Voer onmiddellijk uit' in",

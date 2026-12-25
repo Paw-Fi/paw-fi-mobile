@@ -2431,6 +2431,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "Tocca **Importo**, scegli **Seleziona variabile** e seleziona **Input del comando rapido**. Tocca di nuovo il token per selezionare **Importo**.",
   "mapMerchantFromShortcutInput": "Mappa l'esercente dall'input del comando rapido",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "Tocca **Esercente**, scegli **Seleziona variabile** e seleziona **Input del comando rapido**. Tocca di nuovo il token per selezionare **Esercente**.",
+  "mapCurrencyFromShortcutInput": "Mappa la valuta dall'input del comando rapido",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "Tocca **Valuta**, scegli **Seleziona variabile** e seleziona **Input del comando rapido**. Tocca di nuovo il token, imposta **Tipo** su **Importo valuta** e seleziona **Codice valuta**. I pagamenti all'estero vengono così salvati nella valuta in cui hai pagato.",
   "saveAndReopen": "Salva e riapri",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "Tocca l'**icona di spunta** (in alto a destra) per salvare. Quindi, tocca l'automazione appena creata per modificarla.",
   "enableRunImmediately": "Abilita Esegui immediatamente",

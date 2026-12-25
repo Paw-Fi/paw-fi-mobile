@@ -124,13 +124,20 @@ class WalletSyncSetupSheet extends StatelessWidget {
                           _buildStep(
                             context: context,
                             step: 6,
+                            title: l10n.mapCurrencyFromShortcutInput,
+                            description: l10n
+                                .tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode,
+                          ),
+                          _buildStep(
+                            context: context,
+                            step: 7,
                             title: l10n.saveAndReopen,
                             description: l10n
                                 .tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt,
                           ),
                           _buildStep(
                             context: context,
-                            step: 7,
+                            step: 8,
                             title: l10n.enableRunImmediately,
                             description: l10n
                                 .selectRunImmediatelySoTransactionsLogAutomaticallyWithoutNeedingConfirmation,

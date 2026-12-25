@@ -2484,6 +2484,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "Tippe auf **Betrag**, wähle **Variable auswählen** und nimm **Kurzbefehl-Eingabe**. Tippe erneut auf das Feld, um **Betrag** zu wählen.",
   "mapMerchantFromShortcutInput": "Händler aus Kurzbefehl-Eingabe zuweisen",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "Tippe auf **Händler**, wähle **Variable auswählen** und nimm **Kurzbefehl-Eingabe**. Tippe erneut auf das Feld, um **Händler** zu wählen.",
+  "mapCurrencyFromShortcutInput": "Währung aus Kurzbefehl-Eingabe zuweisen",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "Tippe auf **Währung**, wähle **Variable auswählen** und nimm **Kurzbefehl-Eingabe**. Tippe erneut auf das Feld, stelle **Typ** auf **Währungsbetrag** und wähle **Währungscode**. Zahlungen im Ausland werden dann in der Währung gespeichert, in der du bezahlt hast.",
   "saveAndReopen": "Speichern und erneut öffnen",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "Tippe oben rechts auf das **Häkchen**, um zu speichern. Tippe dann auf die erstellte Automation, um sie zu bearbeiten.",
   "enableRunImmediately": "„Sofort ausführen“ aktivieren",

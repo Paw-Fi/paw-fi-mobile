@@ -2501,6 +2501,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "แตะ **จำนวนเงิน** เลือก **เลือกตัวแปร** และเลือก **ข้อมูลเข้าของคำสั่งลัด** แตะที่โทเค็นอีกครั้งเพื่อเลือก **จำนวนเงิน**",
   "mapMerchantFromShortcutInput": "กำหนดค่าร้านค้าจากข้อมูลเข้าของคำสั่งลัด",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "แตะ **ร้านค้า** เลือก **เลือกตัวแปร** และเลือก **ข้อมูลเข้าของคำสั่งลัด** แแตะที่โทเค็นอีกครั้งเพื่อเลือก **ร้านค้า**",
+  "mapCurrencyFromShortcutInput": "กำหนดค่าสกุลเงินจากข้อมูลเข้าของคำสั่งลัด",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "แตะ **สกุลเงิน** เลือก **เลือกตัวแปร** และเลือก **ข้อมูลเข้าของคำสั่งลัด** แตะที่โทเค็นอีกครั้ง เปลี่ยน **ประเภท** เป็น **จำนวนเงินตรา** แล้วเลือก **รหัสสกุลเงิน** จากนั้นการชำระเงินในต่างประเทศจะถูกบันทึกเป็นสกุลเงินที่คุณจ่ายจริง",
   "saveAndReopen": "บันทึกและเปิดใหม่อีกครั้ง",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "แตะที่ **ไอคอนเครื่องหมายถูก** (มุมขวาบน) เพื่อบันทึก จากนั้นแตะการทำงานอัตโนมัติที่คุณเพิ่งสร้างขึ้นเพื่อแก้ไข",
   "enableRunImmediately": "เปิดใช้งาน ทำงานทันที",

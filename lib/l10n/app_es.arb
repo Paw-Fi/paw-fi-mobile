@@ -2486,6 +2486,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "Toca **Importe**, elige **Seleccionar variable** y marca **Entrada del atajo**. Pulsa de nuevo el indicador para seleccionar **Importe**.",
   "mapMerchantFromShortcutInput": "Asignar comercio desde la entrada del atajo",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "Toca **Comercio**, elige **Seleccionar variable** y marca **Entrada del atajo**. Pulsa de nuevo el indicador para seleccionar **Comercio**.",
+  "mapCurrencyFromShortcutInput": "Asignar moneda desde la entrada del atajo",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "Toca **Moneda**, elige **Seleccionar variable** y marca **Entrada del atajo**. Pulsa de nuevo el indicador, cambia **Tipo** a **Importe de la divisa** y selecciona **Código de divisa**. Así, los pagos en el extranjero se guardan en la moneda en la que pagaste.",
   "saveAndReopen": "Guardar y volver a abrir",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "Toca el **icono del check** (arriba a la derecha) para guardar. Luego, toca la automatización que acabas de crear para editarla.",
   "enableRunImmediately": "Activar Ejecutar inmediatamente",

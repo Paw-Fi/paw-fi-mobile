@@ -2430,6 +2430,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "**Amount** پر ٹیپ کریں، **Select Variable** منتخب کریں، اور **Shortcut Input** چنیں۔ **Amount** منتخب کرنے کے لیے ٹوکن پر دوبارہ ٹیپ کریں۔",
   "mapMerchantFromShortcutInput": "Shortcut Input سے مرچنٹ کو جوڑیں",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "**Merchant** پر ٹیپ کریں، **Select Variable** منتخب کریں، اور **Shortcut Input** چنیں۔ **Merchant** منتخب کرنے کے لیے ٹوکن پر دوبارہ ٹیپ کریں۔",
+  "mapCurrencyFromShortcutInput": "Shortcut Input سے کرنسی (Currency) کو جوڑیں",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "**Currency** پر ٹیپ کریں، **Select Variable** منتخب کریں، اور **Shortcut Input** چنیں۔ ٹوکن پر دوبارہ ٹیپ کریں، **Type** کو **Currency Amount** پر سیٹ کریں اور **Currency Code** منتخب کریں۔ اس کے بعد بیرونِ ملک کی ادائیگیاں اسی کرنسی میں محفوظ ہوں گی جس میں آپ نے ادائیگی کی۔",
   "saveAndReopen": "محفوظ کریں اور دوبارہ کھولیں",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "محفوظ کرنے کے لیے اوپر دائیں جانب **Check icon** پر ٹیپ کریں۔ پھر، ترمیم کرنے کے لیے ابھی بنائے گئے آٹومیشن پر ٹیپ کریں۔",
   "enableRunImmediately": "Run Immediately کو فعال کریں",

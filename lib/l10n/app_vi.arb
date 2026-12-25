@@ -2483,6 +2483,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "Nhấn **Số tiền**, chọn **Chọn biến** và chọn **Đầu vào phím tắt**. Nhấn vào biểu tượng đó một lần nữa để chọn **Số tiền**.",
   "mapMerchantFromShortcutInput": "Liên kết Người bán từ Đầu vào phím tắt",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "Nhấn **Người bán**, chọn **Chọn biến** và chọn **Đầu vào phím tắt**. Nhấn vào biểu tượng đó một lần nữa để chọn **Người bán**.",
+  "mapCurrencyFromShortcutInput": "Liên kết Tiền tệ từ Đầu vào phím tắt",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "Nhấn **Tiền tệ**, chọn **Chọn biến** và chọn **Đầu vào phím tắt**. Nhấn vào biểu tượng đó một lần nữa, đổi **Loại** thành **Số tiền theo tiền tệ** rồi chọn **Mã tiền tệ**. Khi đó, các khoản thanh toán ở nước ngoài sẽ được lưu bằng loại tiền tệ bạn đã trả.",
   "saveAndReopen": "Lưu và mở lại",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "Nhấn vào **biểu tượng dấu tích** (góc trên bên phải) để lưu. Sau đó, nhấn vào tự động hóa bạn vừa tạo để chỉnh sửa.",
   "enableRunImmediately": "Bật 'Chạy ngay lập tức'",

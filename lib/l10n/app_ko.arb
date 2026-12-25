@@ -2297,6 +2297,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "**금액**을 누르고 **변수 선택**을 선택한 뒤 **단축어 입력**을 고르세요. 해당 토큰을 다시 눌러 **금액**을 선택하세요.",
   "mapMerchantFromShortcutInput": "단축어 입력에서 가맹점 매핑",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "**가맹점**을 누르고 **변수 선택**을 선택한 뒤 **단축어 입력**을 고르세요. 해당 토큰을 다시 눌러 **가맹점**을 선택하세요.",
+  "mapCurrencyFromShortcutInput": "단축어 입력에서 통화 매핑",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "**통화**를 누르고 **변수 선택**을 선택한 뒤 **단축어 입력**을 고르세요. 해당 토큰을 다시 눌러 **유형**을 **통화 금액**으로 바꾸고 **통화 코드**를 선택하세요. 그러면 해외 결제가 실제로 결제한 통화로 저장됩니다.",
   "saveAndReopen": "저장 및 다시 열기",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "오른쪽 상단의 **체크 아이콘**(또는 완료)을 눌러 저장하세요. 그런 다음 방금 만든 자동화를 눌러 편집하세요.",
   "enableRunImmediately": "즉시 실행 활성화",

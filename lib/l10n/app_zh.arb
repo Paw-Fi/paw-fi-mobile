@@ -2480,6 +2480,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "点击**金额**，选择**选择变量**，然后挑选**快捷指令输入**。再次点击该标记以选择**金额**。",
   "mapMerchantFromShortcutInput": "从快捷指令输入映射商家",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "点击**商家**，选择**选择变量**，然后挑选**快捷指令输入**。再次点击该标记以选择**商家**。",
+  "mapCurrencyFromShortcutInput": "从快捷指令输入映射货币",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "点击**货币**，选择**选择变量**，然后挑选**快捷指令输入**。再次点击该标记，将**类型**设为**金额**，然后选择**货币符号**。这样，境外付款就会以您实际支付的货币保存。",
   "saveAndReopen": "保存并重新打开",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "点击右上角的**对勾图标**保存。然后，点击您刚刚创建的自动化进行编辑。",
   "enableRunImmediately": "启用“立即运行”",

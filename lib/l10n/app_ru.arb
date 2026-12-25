@@ -2434,6 +2434,8 @@
   "tapAmountChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectAmount": "Нажмите **«Сумма»**, выберите **«Выбрать переменную»** и укажите **«Входные данные команды»**. Нажмите на синий маркер еще раз, чтобы выбрать **«Сумма»**.",
   "mapMerchantFromShortcutInput": "Привязать продавца из входных данных команды",
   "tapMerchantChooseSelectVariableAndPickShortcutInputTapTheTokenAgainToSelectMerchant": "Нажмите **«Продавец»**, выберите **«Выбрать переменную»** и укажите **«Входные данные команды»**. Нажмите на синий маркер еще раз, чтобы выбрать **«Продавец»**.",
+  "mapCurrencyFromShortcutInput": "Привязать валюту из входных данных команды",
+  "tapCurrencyChooseSelectVariableAndPickShortcutInputSetTypeToCurrencyAmountAndSelectCurrencyCode": "Нажмите **«Валюта»**, выберите **«Выбрать переменную»** и укажите **«Входные данные команды»**. Нажмите на синий маркер еще раз, в поле **«Тип»** выберите **«Сумма в валюте»**, а затем **«Код валюты»**. Тогда платежи за границей сохраняются в той валюте, в которой вы заплатили.",
   "saveAndReopen": "Сохранить и снова открыть",
   "tapTheCheckIconTopRightToSaveThenTapTheAutomationYouJustCreatedToEditIt": "Нажмите на **галочку** (справа вверху), чтобы сохранить. Затем нажмите на только что созданную автоматизацию, чтобы отредактировать ее.",
   "enableRunImmediately": "Включить «Запускать сразу»",
