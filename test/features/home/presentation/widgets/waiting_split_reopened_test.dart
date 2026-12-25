@@ -1,0 +1,509 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
+import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
+import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
+import 'package:moneko/features/home/presentation/widgets/unified_transaction_sheet.dart';
+import 'package:moneko/features/households/domain/entities/expense_split.dart'
+    as saved;
+import 'package:moneko/features/households/domain/entities/household.dart';
+import 'package:moneko/features/households/domain/repositories/household_repository.dart';
+import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
+import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
+import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/shared/widgets/calculator_keypad.dart';
+import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+const _home = '11111111-1111-4111-8111-111111111111';
+const _trip = '33333333-3333-4333-8333-333333333333';
+const _club = '44444444-4444-4444-8444-444444444444';
+const _entry = '22222222-2222-4222-8222-222222222222';
+const _group = '55555555-5555-4555-8555-555555555555';
+
+class _Auth extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: 'editor', email: 'e@example.com');
+}
+
+class _Repository extends Mock implements HouseholdRepository {}
+
+/// The queued changes stay where they are.
+class _PausedDrainer extends MobileOutboxDrainer {
+  _PausedDrainer() : super(() async => throw StateError('paused'));
+
+  @override
+  Future<int> drain({int maxMutations = 20}) async => 0;
+}
+
+final _date = DateTime(2026, 10, 3, 9);
+
+/// "Trip" splits by its own default, "Club" not at all.
+final _spaces = [
+  for (final (id, name) in [(_home, 'Home'), (_trip, 'Trip'), (_club, 'Club')])
+    Household(
+      id: id,
+      name: name,
+      ownerId: 'editor',
+      currency: 'USD',
+      autoSplitEnabled: id != _club,
+      autoSplitConfig: id != _trip
+          ? null
+          : {
+              'splitType': 'percentage',
+              'memberSplits': [
+                {'userId': 'editor', 'percentage': 66.67},
+                {'userId': 'partner', 'percentage': 33.33},
+              ],
+            },
+      createdAt: _date,
+      updatedAt: _date,
+    ),
+];
+
+List<HouseholdMember> _members(String spaceId) => [
+  for (final id in ['partner', 'editor'])
+    HouseholdMember(
+      id: 'member-$id',
+      householdId: spaceId,
+      userId: id,
+      userName: id,
+      role: id == 'editor' ? HouseholdRole.owner : HouseholdRole.member,
+      joinedAt: _date,
+      createdAt: _date,
+      updatedAt: _date,
+    ),
+];
+
+/// The split of 100.01 the server holds for an entry of the Space "Home".
+final _stored = saved.ExpenseSplitGroup(
+  id: _group,
+  householdId: _home,
+  expenseId: _entry,
+  payerUserId: 'partner',
+  splitType: saved.SplitType.amount,
+  currency: 'USD',
+  totalAmountCents: 10001,
+  createdAt: _date,
+  updatedAt: _date,
+  splitLines: [
+    for (final (id, cents) in [('editor', 10), ('partner', 9991)])
+      saved.ExpenseSplitLine(
+        id: 'line-$id',
+        splitGroupId: _group,
+        userId: id,
+        amountCents: cents,
+        isSettled: false,
+        createdAt: _date,
+        updatedAt: _date,
+      ),
+  ],
+);
+
+/// The app from one start to the next. Only [database] is kept.
+class _Session {
+  _Session(this.tester, this.database, this.container);
+
+  final WidgetTester tester;
+  final MonekoDatabase database;
+  final ProviderContainer container;
+
+  AppLocalizations get l10n =>
+      AppLocalizations.of(tester.element(find.text('Open')))!;
+
+  Future<void> openEntry() async {
+    final stored = await database.getTransactionByIdOrClientRecordId(_entry);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => showUnifiedTransactionSheet(
+                  context,
+                  existingExpense: stored,
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await settle();
+  }
+
+  Future<void> chooseSpace(String label) async {
+    final row = find.text(l10n.space);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label).last);
+    await settle();
+  }
+
+  /// What the form says each member owes, by name.
+  Map<String, String> get shown {
+    final texts = tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byType(CustomSplitEditor),
+            matching: find.byType(Text),
+          ),
+        )
+        .map((text) => text.data ?? '')
+        .toList();
+    final label = '${l10n.owes} \$';
+    return {
+      for (final (index, text) in texts.indexed)
+        if (text.startsWith(label))
+          texts[index - 1]: text.substring(label.length),
+    };
+  }
+
+  String? get payer => tester
+      .widget<DropdownButton<String>>(
+        find.descendant(
+          of: find.byType(GroupSplitEditorSection),
+          matching: find.byType(DropdownButton<String>),
+        ),
+      )
+      .value;
+
+  Finder part(int index) => find
+      .descendant(
+        of: find.byType(CustomSplitEditor),
+        matching: find.byType(TextField),
+      )
+      .at(index);
+
+  Future<void> type(Finder field, String value) async {
+    await tester.ensureVisible(field);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(field));
+    await tester.pumpAndSettle();
+    final keypad = find.byType(CalculatorKeypad);
+    for (final digit in value.split('')) {
+      await tester.tap(find.descendant(of: keypad, matching: find.text(digit)));
+    }
+    await tester.tap(
+      find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
+    );
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+  }
+
+  Future<void> save() async {
+    final confirm = find.descendant(
+      of: find.byType(MonekoSheetConfirmButton),
+      matching: find.byType(IconButton),
+    );
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 10));
+    await close();
+  }
+
+  /// The splits are read from the preferences and the database first.
+  Future<void> settle() async {
+    for (var i = 0; i < 4; i++) {
+      await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    }
+  }
+
+  Future<void> close() async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  }
+
+  /// The queued requests of the entry, oldest first.
+  Future<List<Map<String, dynamic>>> get queued async => [
+    for (final mutation in await database.getOutboxMutations())
+      jsonDecode(mutation.payloadJson) as Map<String, dynamic>,
+  ];
+}
+
+void main() {
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'http://localhost',
+      anonKey: 'anon',
+      authOptions: const FlutterAuthClientOptions(
+        localStorage: EmptyLocalStorage(),
+        detectSessionInUri: false,
+        autoRefreshToken: false,
+      ),
+      httpClient: MockClient(
+        (_) async => http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      ),
+    );
+  });
+
+  Future<_Session> start(
+    WidgetTester tester,
+    MonekoDatabase database, {
+    bool isStoredSplitRefused = false,
+    bool areMembersRefused = false,
+  }) async {
+    tester.view.physicalSize = const Size(800, 2200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _Repository();
+    when(
+      () => repository.getUserHouseholds('editor'),
+    ).thenAnswer((_) async => _spaces);
+    when(() => repository.getHousehold(any())).thenAnswer(
+      (call) async => _spaces.firstWhere(
+        (space) => space.id == call.positionalArguments.single,
+      ),
+    );
+    when(() => repository.getHouseholdMembers(any())).thenAnswer((call) async {
+      if (areMembersRefused) throw http.ClientException('offline');
+      return _members(call.positionalArguments.single as String);
+    });
+    when(
+      () =>
+          repository.getHouseholdSplits(householdId: any(named: 'householdId')),
+    ).thenAnswer((call) async {
+      if (isStoredSplitRefused) throw http.ClientException('offline');
+      return [if (call.namedArguments[#householdId] == _home) _stored];
+    });
+    final preferences = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_Auth.new),
+        appUserContactProvider.overrideWithValue(null),
+        localDatabaseProvider.overrideWith((ref) async => database),
+        mobileOutboxDrainerProvider.overrideWith((_) => _PausedDrainer()),
+        userCategoryListsProvider.overrideWith(
+          (ref) async => const UserCategoryLists(
+            expenseCategories: ['coffee', 'other'],
+            incomeCategories: ['income', 'other'],
+          ),
+        ),
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        householdRepositoryProvider.overrideWithValue(repository),
+        preloadedUserHouseholdsProvider(
+          'editor',
+        ).overrideWith((ref) => _spaces),
+        householdScopeProvider.overrideWithValue(
+          const HouseholdScope(
+            viewMode: ViewMode.personal,
+            selected: SelectedHouseholdState(),
+            portfolioHouseholdIds: {},
+          ),
+        ),
+        walletsByCurrencyProvider.overrideWith((ref, query) async => []),
+        networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
+      ],
+    );
+    addTearDown(container.dispose);
+    // As in the app: the shell watches the connection, and what is listed
+    // comes from the open database.
+    container.listen(networkReachabilityProvider, (_, _) {});
+    await container.read(localDatabaseProvider.future);
+    await tester.pump();
+    return _Session(tester, database, container);
+  }
+
+  Future<MonekoDatabase> databaseWith({required bool isInSpace}) async {
+    SharedPreferences.setMockInitialValues({});
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    await database.upsertTransactions([
+      ExpenseEntry(
+        id: _entry,
+        userId: 'editor',
+        householdId: isInSpace ? _home : null,
+        splitGroupId: isInSpace ? _group : null,
+        amountCents: 10001,
+        currency: 'USD',
+        category: 'coffee',
+        date: _date,
+        createdAt: _date,
+        type: 'expense',
+      ),
+    ]);
+    return database;
+  }
+
+  const trip = 'Trip · Shared Space';
+
+  for (final isRestarted in [false, true]) {
+    final when = isRestarted ? 'after a restart' : 'in the same session';
+
+    for (final (origin, isInSpace, payer) in [
+      ('Personal', false, 'editor'),
+      ('another Space', true, 'partner'),
+    ]) {
+      testWidgets(
+        'an entry whose move from $origin waits keeps its split, $when',
+        (tester) async {
+          final database = await databaseWith(isInSpace: isInSpace);
+          var app = await start(tester, database);
+          await app.openEntry();
+          await app.chooseSpace(trip);
+          await app.type(app.part(0), '45');
+          await app.save();
+
+          if (isRestarted) app = await start(tester, database);
+          await app.openEntry();
+          expect(app.shown, {'partner': '45', 'editor': '55.01'});
+          expect(app.payer, payer);
+
+          // The server has a split by the time this one arrives.
+          await app.type(app.part(0), '20');
+          await app.save();
+          final request = (await app.queued).last;
+          expect(request['updates'], isEmpty);
+          expect(request['extraBody'], {
+            'reSplitRequested': true,
+            'splitUpdate': {
+              'splitType': 'amount',
+              'memberSplits': [
+                {'userId': 'partner', 'amount': 20.0},
+                {'userId': 'editor', 'amount': 80.01},
+              ],
+            },
+          });
+        },
+      );
+    }
+
+    testWidgets('a move that waits shows the default split it gets, $when', (
+      tester,
+    ) async {
+      final database = await databaseWith(isInSpace: true);
+      var app = await start(tester, database);
+      await app.openEntry();
+      await app.chooseSpace(trip);
+      await app.save();
+      expect((await app.queued).single['extraBody'], isNull);
+
+      if (isRestarted) app = await start(tester, database);
+      await app.openEntry();
+      expect(app.shown, {'partner': '33.33', 'editor': '66.68'});
+      expect(app.payer, 'partner');
+      await app.close();
+    });
+
+    testWidgets('a move that waits stays unsplit where none is made, $when', (
+      tester,
+    ) async {
+      final database = await databaseWith(isInSpace: true);
+      var app = await start(tester, database);
+      await app.openEntry();
+      await app.chooseSpace('Club · Shared Space');
+      await app.save();
+
+      if (isRestarted) app = await start(tester, database);
+      await app.openEntry();
+      expect(find.byType(CustomSplitEditor), findsNothing);
+      expect(find.text(app.l10n.notYetSplitBanner), findsOneWidget);
+
+      await tester.tap(find.text(app.l10n.createSplit));
+      await app.settle();
+      await app.type(app.part(0), '20');
+      await app.save();
+      expect((await app.queued).last['extraBody'], {
+        'householdId': _club,
+        'isPortfolio': false,
+        'customSplits': {
+          'splitType': 'amount',
+          'memberSplits': [
+            {'userId': 'partner', 'amount': 20.0},
+            {'userId': 'editor', 'amount': 80.01},
+          ],
+        },
+        'payerUserId': 'editor',
+      });
+
+      if (isRestarted) app = await start(tester, database);
+      await app.openEntry();
+      expect(app.shown, {'partner': '20', 'editor': '80.01'});
+      await app.close();
+    });
+
+    testWidgets('a changed split that waits is the one shown, $when', (
+      tester,
+    ) async {
+      final database = await databaseWith(isInSpace: true);
+      var app = await start(tester, database);
+      await app.openEntry();
+      expect(app.shown, {'partner': '99.91', 'editor': '0.10'});
+      await app.type(app.part(0), '25');
+      await app.save();
+
+      if (isRestarted) app = await start(tester, database);
+      await app.openEntry();
+      expect(app.shown, {'partner': '25', 'editor': '75.01'});
+      expect(app.payer, 'partner');
+      await app.type(find.textContaining('100.01').first, '10');
+      await app.save();
+
+      if (isRestarted) app = await start(tester, database);
+      await app.openEntry();
+      expect(app.shown, {'partner': '2.50', 'editor': '7.50'});
+      await app.close();
+    });
+  }
+
+  testWidgets('who pays a move that waits is not made up when unknown', (
+    tester,
+  ) async {
+    final database = await databaseWith(isInSpace: false);
+    var app = await start(tester, database, areMembersRefused: true);
+    await app.openEntry();
+    await app.chooseSpace(trip);
+    await app.save();
+    expect((await app.queued).single['updates'], {'household_id': _trip});
+
+    app = await start(tester, database);
+    await app.openEntry();
+    expect(find.text(app.l10n.notYetSplitBanner), findsNothing);
+    expect(find.text(app.l10n.errorLoadingSplits), findsOneWidget);
+    await app.type(find.textContaining('100.01').first, '10');
+    await app.save();
+    expect((await app.queued).last['updates'], {'amount_cents': 1000});
+    expect((await app.queued).last['extraBody'], isNull);
+  });
+
+  testWidgets('a stored split that cannot be read is not made up', (
+    tester,
+  ) async {
+    final database = await databaseWith(isInSpace: true);
+    final app = await start(tester, database, isStoredSplitRefused: true);
+    await app.openEntry();
+    expect(find.byType(CustomSplitEditor), findsNothing);
+    expect(find.text(app.l10n.errorLoadingSplits), findsOneWidget);
+    await app.save();
+    expect(await app.queued, isEmpty);
+  });
+}

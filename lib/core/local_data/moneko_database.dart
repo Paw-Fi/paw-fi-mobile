@@ -5863,6 +5863,38 @@ class MonekoDatabase {
     return {for (final row in rows) row['entity_id'].toString()};
   }
 
+  /// The changes of the entry [entityId] that [userId] made here and that
+  /// still wait to be sent, as queued, oldest first.
+  Future<List<Map<String, dynamic>>> getWaitingTransactionRequests({
+    required String userId,
+    required String entityId,
+  }) async {
+    final rows = _db.select(
+      '''
+      SELECT payload_json
+      FROM local_mutation_outbox
+      WHERE entity_type = 'transaction'
+        AND entity_id = ?
+        AND status IN (?, ?, ?, ?)
+      ORDER BY id
+      ''',
+      [
+        entityId,
+        localMutationStatusQueued,
+        localMutationStatusSyncing,
+        localMutationStatusFailed,
+        localMutationStatusNeedsReview,
+      ],
+    );
+    return [
+      for (final row in rows)
+        if (_tryDecodeJsonObject(row['payload_json'] as String)
+            case final payload?
+            when transactionMutationOwner(payload) == userId)
+          payload,
+    ];
+  }
+
   Future<bool> hasPendingTransactionUpdatesOrDeletes() async {
     final row = _db.select(
       '''

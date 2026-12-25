@@ -299,6 +299,12 @@ class _UnifiedTransactionSheetV2State
   String? _selectedPayerUserId;
   bool _hasManuallyChangedPayer = false;
   String? _resolvedSplitGroupId;
+
+  /// What this device's changes that still wait to be sent make of the split,
+  /// read when nothing else here knows it, as after a restart. Without a split
+  /// the entry stays unsplit, whatever is stored.
+  ({household_split.ExpenseSplitGroup? split})? _waitingSplit;
+  bool _isSplitUnreadable = false;
   bool _hasCheckedSplitGroup = false;
   bool _isResolvingExistingSplit = false;
   bool _isCreatingSplitForUnsplitExpense = false;
@@ -672,6 +678,7 @@ class _UnifiedTransactionSheetV2State
       return null;
     }
 
+    if (_waitingSplit case (split: null)) return null;
     final resolved = _resolvedSplitGroupId;
     if (resolved != null && resolved.isNotEmpty) return resolved;
     final existing = widget.existingExpense?.splitGroupId;
@@ -1147,6 +1154,7 @@ class _UnifiedTransactionSheetV2State
     _initialSplitSignature = null;
     _loadedSplitGroupType = null;
     _resolvedSplitGroupId = null;
+    _isSplitUnreadable = false;
     _hasCheckedSplitGroup = false;
     _householdMembers = null;
     _membersError = null;
@@ -2563,6 +2571,12 @@ class _UnifiedTransactionSheetV2State
                         (!_hasCheckedSplitGroup && !isMoving))) {
                   return _buildSplitLoadingSkeleton(colorScheme);
                 }
+                if (_isSplitUnreadable && !isMoving) {
+                  return _buildSplitError(
+                    colorScheme,
+                    context.l10n.errorLoadingSplits,
+                  );
+                }
 
                 if (_householdMembers == null || _householdMembers!.isEmpty) {
                   return Container(
@@ -3762,6 +3776,28 @@ class _UnifiedTransactionSheetV2State
         return null;
       }
 
+      if (loadSplitConfig) _isSplitUnreadable = false;
+      final ({household_split.ExpenseSplitGroup? split})? waiting;
+      try {
+        waiting = await _readWaitingSplit(expense);
+      } catch (_) {
+        _isSplitUnreadable = true;
+        _markSplitCheck();
+        return null;
+      }
+      if (!ownsRead()) return null;
+      // A change sent while this form is open left the split it says.
+      if (waiting != null || loadSplitConfig) _waitingSplit = waiting;
+      if (waiting != null) {
+        final split = waiting.split;
+        _hasNoPreviousSplit = split == null;
+        _markSplitCheck(resolvedId: split?.id);
+        if (split != null && loadSplitConfig) {
+          await _loadExistingSplitConfiguration(split.id);
+        }
+        return split?.id;
+      }
+
       final existingId = expense.splitGroupId?.trim();
       if (existingId != null && existingId.isNotEmpty) {
         _markSplitCheck(resolvedId: existingId);
@@ -3846,6 +3882,36 @@ class _UnifiedTransactionSheetV2State
       }
     } finally {
       _setExistingSplitResolving(false);
+    }
+  }
+
+  /// What the waiting changes of [expense] make of its split. Null when none
+  /// concerns it, or when it is still shown from the save itself.
+  Future<({household_split.ExpenseSplitGroup? split})?> _readWaitingSplit(
+    ExpenseEntry expense,
+  ) async {
+    final householdId = expense.householdId;
+    if (householdId == null || householdId.isEmpty) return null;
+    final shown =
+        ref.read(householdOptimisticSplitsProvider)[householdId] ??
+        const <household_split.ExpenseSplitGroup>[];
+    if (shown.any((group) => group.expenseId == expense.id)) return null;
+    return _readListening(
+      waitingExpenseSplitProvider((
+        householdId: householdId,
+        expenseId: expense.id,
+      )).future,
+    );
+  }
+
+  /// Reads [provider] with a listener. Without one a refresh meanwhile gives
+  /// the read up for good: its future never completes.
+  Future<T> _readListening<T>(ProviderListenable<Future<T>> provider) async {
+    final subscription = ref.listenManual(provider, (_, _) {});
+    try {
+      return await subscription.read();
+    } finally {
+      subscription.close();
     }
   }
 
@@ -3969,9 +4035,10 @@ class _UnifiedTransactionSheetV2State
       final householdId = widget.existingExpense!.householdId;
       if (householdId == null) return;
 
-      final optimisticSplits =
-          ref.read(householdOptimisticSplitsProvider)[householdId] ??
-          const <household_split.ExpenseSplitGroup>[];
+      final optimisticSplits = [
+        ?_waitingSplit?.split,
+        ...?ref.read(householdOptimisticSplitsProvider)[householdId],
+      ];
 
       final params = HouseholdSplitsParams(householdId: householdId);
       final cachedSplits = await ref.read(
@@ -4025,7 +4092,7 @@ class _UnifiedTransactionSheetV2State
       if (hasLeftSpace()) return;
 
       if (splitGroup.splitLines == null || splitGroup.splitLines!.isEmpty) {
-        return;
+        throw StateError('The stored split has no parts');
       }
 
       // Wait for members to load first (with timeout to prevent infinite loop)
@@ -4061,7 +4128,10 @@ class _UnifiedTransactionSheetV2State
         _initialSplitSignature = signature;
         _loadedSplitGroupType = dbSplitType;
       });
-    } catch (error) {}
+    } catch (error) {
+      // It has one that is not known here: none is made up.
+      if (ownsRead()) setState(() => _isSplitUnreadable = true);
+    }
   }
 
   Future<ExpenseEntry?> _writeOptimisticTransactionToLocalStore({
@@ -4760,7 +4830,9 @@ class _UnifiedTransactionSheetV2State
       // mutation when the user explicitly changed it. New or moved splits
       // still send the selected current payer.
       // Nobody was shown as the payer: the server decides.
-      final knowsPayer = !_isMovingToSharedSpace || _payerUserId != null;
+      final knowsPayer = _isMovingToSharedSpace
+          ? _payerUserId != null
+          : !_isSplitUnreadable;
       if (knowsPayer &&
           shouldSendHouseholdSplitPayerMutation(
             isSharedSpace: isSharedSpace,

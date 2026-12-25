@@ -25,6 +25,7 @@ import '../../domain/entities/settlement_v2.dart';
 import '../../domain/entities/shared_budget.dart';
 import '../../domain/utils/settlement_net_calculator.dart';
 import '../utils/pending_settlement_payment.dart';
+import '../utils/queued_split.dart';
 import '../../domain/repositories/household_repository.dart';
 import '../../data/repositories/household_repository_impl.dart';
 import '../../data/services/household_service.dart';
@@ -1454,6 +1455,79 @@ final householdSplitsProvider =
     // Publish the refresh, not just its disk write. Mounted settlement totals
     // can otherwise keep using the first (cached) emission indefinitely.
     yield project(splits, local);
+  },
+);
+
+/// The split of one entry of a Space as its changes that still wait to be sent
+/// leave it: a result without a split when it stays unsplit, null when none of
+/// them concerns the split and the stored one counts.
+final waitingExpenseSplitProvider = FutureProvider.autoDispose.family<
+    ({ExpenseSplitGroup? split})?, ({String householdId, String expenseId})>(
+  (ref, entry) async {
+    final userId = ref.watch(authProvider.select((user) => user.uid));
+    // Bumped when one of them was sent.
+    ref.watch(transactionsFeedRefreshSignalProvider);
+    final database = ref.watch(localDatabaseProvider).valueOrNull;
+    if (database == null) return null;
+    final queued = QueuedSplit.read(
+      await database.getWaitingTransactionRequests(
+        userId: userId,
+        entityId: entry.expenseId,
+      ),
+    );
+    if (queued == null) return null;
+    final row = await database.getTransactionByIdOrClientRecordId(
+      entry.expenseId,
+    );
+    if (row == null || row.householdId != entry.householdId) return null;
+    // The server gives a reminder none.
+    if (row.recurrenceRuleJson?['is_reminder'] == true) return (split: null);
+
+    Household? space;
+    var members = const <HouseholdMember>[];
+    if (queued.isNew) {
+      try {
+        (space, members) = await ref.watch(
+          currentHouseholdProvider(entry.householdId).future,
+        );
+      } catch (_) {
+        // Offline, as last read.
+        final spaces = ref.read(userHouseholdsProvider(userId)).valueOrNull;
+        space = spaces
+            ?.where((candidate) => candidate.id == entry.householdId)
+            .firstOrNull;
+        final lastRead = householdMembersProvider(entry.householdId);
+        await ref.read(lastRead.notifier).load();
+        members = ref.read(lastRead).valueOrNull ?? const [];
+      }
+    }
+    if (queued.chosen == null &&
+        queued.firstChosen == null &&
+        space?.autoSplitEnabled == false) {
+      return (split: null);
+    }
+    var payerUserId = queued.payerUserId;
+    if (payerUserId == null && !queued.isNew) {
+      final stored = await ref.watch(
+        householdSplitsProvider(
+          HouseholdSplitsParams(householdId: entry.householdId),
+        ).future,
+      );
+      payerUserId = stored
+          .where((split) => split.expenseId == entry.expenseId)
+          .firstOrNull
+          ?.payerUserId;
+    }
+    final split = payerUserId == null
+        ? null
+        : queued.groupFor(
+            row,
+            payerUserId: payerUserId,
+            space: space,
+            members: members,
+          );
+    if (split == null) throw StateError('The waiting split cannot be read');
+    return (split: split);
   },
 );
 
