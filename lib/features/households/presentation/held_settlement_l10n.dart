@@ -6,8 +6,9 @@ import 'package:moneko/l10n/app_localizations.dart';
 extension HeldSettlementL10nX on AppLocalizations {
 
   /// Why the queue holds a payment, from the code stored with it.
-  String heldSettlementReasonFor(String? code) =>
-      code == householdSettlementBalanceChangedCode
-      ? heldSettlementBalanceChanged
-      : heldSettlementReason;
+  String heldSettlementReasonFor(String? code) => switch (code) {
+    householdSettlementBalanceChangedCode => heldSettlementBalanceChanged,
+    householdSettlementOwnerUnknownCode => heldSettlementOwnerUnknown,
+    _ => heldSettlementReason,
+  };
 }

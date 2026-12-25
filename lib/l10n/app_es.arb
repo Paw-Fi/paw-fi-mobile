@@ -4259,6 +4259,7 @@
   "heldSettlementReason": "Este pago no está registrado. Ya no compartes el espacio con esta persona, o el espacio se eliminó.",
   "heldSettlementsHeading": "Pagos no registrados",
   "heldSettlementBalanceChanged": "El saldo cambió antes de que llegara este pago, así que no está registrado. Revisa el saldo y vuelve a registrarlo si sigue faltando.",
+  "heldSettlementOwnerUnknown": "Un pago guardado en este dispositivo no se puede enviar porque no se sabe a qué cuenta pertenece. Revisa tus saldos y vuelve a registrarlo si falta.",
   "settlementWaitsForPayment": "Otro pago de este espacio aún no se ha sincronizado. Podrás liquidar cuando se sincronice.",
   "holdToRecordReleaseToSend": "Mantén pulsado para grabar, suelta para enviar",
   "needsReview": "Necesita revisión",

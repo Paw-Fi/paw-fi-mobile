@@ -11,6 +11,7 @@ import 'package:http/testing.dart';
 import 'package:moneko/core/app/user_financial_cache_cleanup.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
@@ -1343,6 +1344,30 @@ void main() {
           await live.drainOutbox();
           await live.drainOutbox();
           expect(requests, sent, reason: account);
+          if (twoAccounts) {
+            // Told once on this device, and listed for each account that may
+            // have recorded it, until that account dismisses it.
+            final notice = app.container.read(appMutationErrorProvider);
+            expect(
+              (notice?.feature, notice?.code, notice?.ownerId),
+              account == 'other-b'
+                  ? (
+                      householdSettlementHeldFeature,
+                      householdSettlementOwnerUnknownCode,
+                      'other-b',
+                    )
+                  : (null, null, null),
+              reason: account,
+            );
+            List<String> listed(String user) => [
+              for (final settlement in app.db.getSettlementsWithoutOwner(user))
+                settlement.clientMutationId,
+            ];
+            expect(listed(account), ['unnamed'], reason: account);
+            expect(listed('member-c'), isEmpty, reason: 'the other person');
+            app.db.dismissSettlementWithoutOwner(account, 'unnamed');
+            expect(listed(account), isEmpty, reason: account);
+          }
           if (account == _owner) break;
           app.container.dispose();
         }

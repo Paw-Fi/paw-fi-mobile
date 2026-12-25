@@ -10,12 +10,14 @@ import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/households/data/services/household_service.dart';
 import 'package:moneko/features/households/domain/entities/former_space_balance.dart';
 import 'package:moneko/features/households/presentation/providers/former_space_balances_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/widgets/former_space_balances_section.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 class _User extends Auth {
@@ -268,6 +270,64 @@ void main() {
     expect(sentByQueue, isEmpty);
   });
 
+  testWidgets('a payment of an earlier build that nobody can be proven to '
+      'have recorded is listed without its details until it is dismissed', (
+    tester,
+  ) async {
+    await database.close();
+    final raw = sqlite.sqlite3.openInMemory();
+    database = MonekoDatabase.fromExistingDatabaseForTesting(raw);
+    await database.enqueueHouseholdSettlementMutation(
+      userId: 'leaver',
+      householdId: 'space_2',
+      memberUserId: 'gone',
+      mode: 'to_member',
+      amountCents: 4000,
+      currency: 'EUR',
+      note: 'März',
+      expectedSnapshotToken: _token,
+      clientMutationId: 'unnamed',
+    );
+    // It names nobody, and the device was used by two accounts.
+    raw.execute(
+      "UPDATE local_mutation_outbox SET created_at = '2026-12-03T10:00:00Z', "
+      "payload_json = json_remove(payload_json, '\$.userId')",
+    );
+    await database.upsertTransactions([
+      for (final account in ['leaver', 'partner'])
+        ExpenseEntry(
+          id: 'entry-$account',
+          userId: account,
+          amountCents: 5000,
+          currency: 'EUR',
+          date: DateTime(2026, 11, 20),
+          createdAt: DateTime.utc(2026, 11, 20, 8),
+          type: 'expense',
+        ),
+    ]);
+    database.bindTransactionSession('leaver');
+    reads = [() async => const <FormerSpaceBalance>[]];
+    await pump(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Payments not recorded'), findsOneWidget);
+    expect(
+      find.text(
+        "A payment saved on this device can't be sent, because it isn't known "
+        'which account it belongs to. Check your balances and record it again '
+        "if it's missing.",
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Dec 3, 2026'), findsOneWidget);
+    // It may be somebody else's.
+    expect(find.textContaining('40'), findsNothing);
+    expect(find.text('März'), findsNothing);
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(find.text('Payments not recorded'), findsNothing);
+    expect(sentByQueue, isEmpty);
+  });
+
   testWidgets('while a payment to one person waits, one to another person of '
       'that Space says that it has to wait for it', (tester) async {
     await database.enqueueHouseholdSettlementMutation(
@@ -289,8 +349,15 @@ void main() {
     await confirmSettle(tester);
     await tester.pumpAndSettle();
     expect(
-      find.text("Couldn't record the settlement. Please try again."),
+      find.text(
+        "Another payment in this Space hasn't synced yet. "
+        'You can settle once it has.',
+      ),
       findsOneWidget,
+    );
+    expect(
+      find.text("Couldn't record the settlement. Please try again."),
+      findsNothing,
     );
     expect(find.text('Pending settlement'), findsNothing);
     expect(
@@ -339,10 +406,7 @@ void main() {
     await confirmSettle(tester);
     await tester.pumpAndSettle();
     expect(
-      find.text(
-        "Another payment in this Space hasn't synced yet. "
-        'You can settle once it has.',
-      ),
+      find.text("Couldn't record the settlement. Please try again."),
       findsOneWidget,
     );
     expect(find.textContaining('Ana owes you'), findsOneWidget);

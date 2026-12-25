@@ -29,6 +29,16 @@ final openSettlementsProvider =
       return database.getOpenSettlements(userId);
     });
 
+/// Payments an earlier build stored on this device, which nobody can be
+/// proven to have recorded.
+final settlementsWithoutOwnerProvider =
+    FutureProvider.autoDispose<List<SettlementWithoutOwner>>((ref) async {
+      final userId = ref.watch(authProvider.select((user) => user.uid));
+      if (userId.isEmpty) return const <SettlementWithoutOwner>[];
+      final database = await ref.watch(localDatabaseProvider.future);
+      return database.getSettlementsWithoutOwner(userId);
+    });
+
 /// Records that the whole balance was paid, bound to the confirmed snapshot.
 /// The server is the authority: a changed balance answers snapshotConflict
 /// and nothing is recorded; a replay with the same [clientMutationId]

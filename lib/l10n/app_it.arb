@@ -4204,6 +4204,7 @@
   "heldSettlementReason": "Questo pagamento non è registrato. Tu e questa persona non condividete più lo spazio, oppure è stato eliminato.",
   "heldSettlementsHeading": "Pagamenti non registrati",
   "heldSettlementBalanceChanged": "Il saldo è cambiato prima dell'arrivo di questo pagamento, quindi non è registrato. Controlla il saldo e registralo di nuovo se manca ancora.",
+  "heldSettlementOwnerUnknown": "Un pagamento salvato su questo dispositivo non può essere inviato perché non si sa a quale account appartiene. Controlla i tuoi saldi e registralo di nuovo se manca.",
   "settlementWaitsForPayment": "Un altro pagamento di questo spazio non è ancora sincronizzato. Potrai saldare quando lo sarà.",
   "holdToRecordReleaseToSend": "Tieni premuto per registrare, rilascia per inviare",
   "needsReview": "Da controllare",

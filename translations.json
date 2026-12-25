@@ -2481,6 +2481,23 @@
     "zh": "这笔付款到达之前余额已发生变化，因此未被记录。请核对余额，如果仍然缺少这笔付款，请重新记录。",
     "zh_TW": "這筆付款到達之前餘額已有變動，因此未被記錄。請核對餘額，如果仍然缺少這筆付款，請重新記錄。"
   },
+  "heldSettlementOwnerUnknown": {
+    "en": "A payment saved on this device can't be sent, because it isn't known which account it belongs to. Check your balances and record it again if it's missing.",
+    "de": "Eine auf diesem Gerät gespeicherte Zahlung kann nicht gesendet werden, weil nicht bekannt ist, zu welchem Konto sie gehört. Prüfe deine Salden und erfasse sie erneut, falls sie fehlt.",
+    "es": "Un pago guardado en este dispositivo no se puede enviar porque no se sabe a qué cuenta pertenece. Revisa tus saldos y vuelve a registrarlo si falta.",
+    "fr": "Un paiement enregistré sur cet appareil ne peut pas être envoyé, car on ne sait pas à quel compte il appartient. Vérifiez vos soldes et enregistrez-le à nouveau s'il manque.",
+    "it": "Un pagamento salvato su questo dispositivo non può essere inviato perché non si sa a quale account appartiene. Controlla i tuoi saldi e registralo di nuovo se manca.",
+    "ja": "このデバイスに保存された支払いは、どのアカウントのものか分からないため送信できません。残高を確認し、反映されていなければもう一度記録してください。",
+    "ko": "이 기기에 저장된 결제가 어느 계정의 것인지 알 수 없어 보낼 수 없어요. 잔액을 확인하고 빠져 있다면 다시 기록해 주세요.",
+    "nl": "Een betaling die op dit apparaat is opgeslagen, kan niet worden verzonden omdat niet bekend is bij welk account die hoort. Controleer je saldi en leg de betaling opnieuw vast als die ontbreekt.",
+    "ur": "اس ڈیوائس پر محفوظ ایک ادائیگی بھیجی نہیں جا سکتی، کیونکہ یہ معلوم نہیں کہ یہ کس اکاؤنٹ کی ہے۔ اپنے بیلنس چیک کریں اور اگر یہ موجود نہیں تو اسے دوبارہ درج کریں۔",
+    "ru": "Платёж, сохранённый на этом устройстве, нельзя отправить: неизвестно, какому аккаунту он принадлежит. Проверьте балансы и запишите платёж ещё раз, если его нет.",
+    "th": "ส่งการชำระเงินที่บันทึกไว้ในอุปกรณ์นี้ไม่ได้ เพราะไม่ทราบว่าเป็นของบัญชีใด ตรวจสอบยอดคงเหลือ แล้วบันทึกอีกครั้งหากยังไม่มีรายการนี้",
+    "uk": "Платіж, збережений на цьому пристрої, не можна надіслати: невідомо, якому акаунту він належить. Перевірте баланси й запишіть платіж ще раз, якщо його немає.",
+    "vi": "Không thể gửi một khoản thanh toán đã lưu trên thiết bị này vì không rõ khoản đó thuộc tài khoản nào. Hãy kiểm tra số dư và ghi lại nếu còn thiếu.",
+    "zh": "此设备上保存的一笔付款无法发送，因为不清楚它属于哪个账户。请核对余额，如果缺少这笔付款，请重新记录。",
+    "zh_TW": "此裝置上儲存的一筆付款無法傳送，因為不清楚它屬於哪個帳號。請核對餘額，如果缺少這筆付款，請重新記錄。"
+  },
   "settlementWaitsForPayment": {
     "en": "Another payment in this Space hasn't synced yet. You can settle once it has.",
     "de": "Eine andere Zahlung in diesem Space ist noch nicht synchronisiert. Du kannst abrechnen, sobald sie es ist.",

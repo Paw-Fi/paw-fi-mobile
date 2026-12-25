@@ -347,6 +347,12 @@ class SettlementWaitsForPaymentError extends StateError {
       );
 }
 
+/// See [MonekoDatabase.getSettlementsWithoutOwner].
+typedef SettlementWithoutOwner = ({
+  String clientMutationId,
+  DateTime recordedAt,
+});
+
 class LocalHouseholdSettlementMutationPayload {
   const LocalHouseholdSettlementMutationPayload._({
     required this.householdId,
@@ -6111,6 +6117,57 @@ class MonekoDatabase {
     ];
   }
 
+  /// Set when a settlement was parked for nobody, until the user was told.
+  bool hasNewSettlementWithoutOwner = false;
+  static const _settlementDismissedBy = 'dismissed_by';
+
+  /// Settlements that an earlier build stored without their owner and that
+  /// nobody on this device can be proven to have recorded: kept, never sent.
+  /// Without those [userId] cannot have recorded or has dismissed. What they
+  /// say is left out, because they may be another account's.
+  List<SettlementWithoutOwner> getSettlementsWithoutOwner(String userId) => [
+    for (final row in _settlementsParkedForNobody(_parkedForNobody()))
+      if (!(row[_settlementDismissedBy] as List? ?? const []).contains(userId))
+        if (_tryDecodeJsonObject(row['payload_json'] as String)
+            case final payload? when payload['memberUserId'] != userId)
+          (
+            clientMutationId: row['client_mutation_id'] as String,
+            recordedAt: DateTime.parse(row['created_at'] as String),
+          ),
+  ];
+
+  /// Hides one of [getSettlementsWithoutOwner] from [userId]. It stays for
+  /// the device's other accounts, because it may be theirs.
+  void dismissSettlementWithoutOwner(String userId, String clientMutationId) {
+    final parked = _parkedForNobody();
+    for (final row in _settlementsParkedForNobody(parked)) {
+      if (row['client_mutation_id'] != clientMutationId) continue;
+      row[_settlementDismissedBy] = [
+        ...row[_settlementDismissedBy] as List? ?? const [],
+        userId,
+      ];
+    }
+    _db.execute("UPDATE $_logoutJournal SET snapshot = ? WHERE user_id = ''", [
+      jsonEncode(parked),
+    ]);
+  }
+
+  Map<String, dynamic> _parkedForNobody() {
+    final raw = _db
+        .select("SELECT snapshot FROM $_logoutJournal WHERE user_id = ''")
+        .firstOrNull?['snapshot'];
+    return raw is String ? jsonDecode(raw) as Map<String, dynamic> : const {};
+  }
+
+  Iterable<Map> _settlementsParkedForNobody(Map<String, dynamic> parked) =>
+      (parked['local_mutation_outbox'] as List? ?? const [])
+          .whereType<Map>()
+          .where(
+            (row) =>
+                row['entity_type'] ==
+                localHouseholdSettlementMutationEntityType,
+          );
+
   Future<bool> hasPendingHouseholdSettlementMutations({
     required String householdId,
     String? memberUserId,
@@ -7541,6 +7598,10 @@ class MonekoDatabase {
           (ownerless.isNotEmpty
               ? ownerless
               : transactionMutationOwner(payload) ?? ownerless);
+      if (owner.isEmpty &&
+          row['entity_type'] == localHouseholdSettlementMutationEntityType) {
+        hasNewSettlementWithoutOwner = true;
+      }
       byOwner.putIfAbsent(owner, () => []).add({
         ...row,
         if (row['status'] == localMutationStatusSyncing)

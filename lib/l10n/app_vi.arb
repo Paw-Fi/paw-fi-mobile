@@ -4256,6 +4256,7 @@
   "heldSettlementReason": "Khoản thanh toán này chưa được ghi nhận. Bạn và người này không còn chung không gian, hoặc không gian đã bị xóa.",
   "heldSettlementsHeading": "Khoản thanh toán chưa được ghi nhận",
   "heldSettlementBalanceChanged": "Số dư đã thay đổi trước khi khoản thanh toán này đến nên nó chưa được ghi nhận. Hãy kiểm tra số dư và ghi lại nếu vẫn còn thiếu.",
+  "heldSettlementOwnerUnknown": "Không thể gửi một khoản thanh toán đã lưu trên thiết bị này vì không rõ khoản đó thuộc tài khoản nào. Hãy kiểm tra số dư và ghi lại nếu còn thiếu.",
   "settlementWaitsForPayment": "Một khoản thanh toán khác trong không gian này chưa được đồng bộ. Bạn có thể thanh toán sau khi đồng bộ xong.",
   "holdToRecordReleaseToSend": "Giữ để ghi âm, thả ra để gửi",
   "needsReview": "Cần xem lại",

@@ -156,6 +156,23 @@ void _announceImportBatch(Ref ref, AppMutationErrorEvent notice) {
   ref.read(appMutationErrorProvider.notifier).state = notice;
 }
 
+/// Tells the user once that a payment stored by an earlier build is not sent,
+/// because nobody can be proven to have recorded it. It stays listed until
+/// they dismiss it.
+void _announceSettlementWithoutOwner(Ref ref, MonekoDatabase database) {
+  final userId = ref.read(authProvider).uid;
+  if (userId.isEmpty || !database.hasNewSettlementWithoutOwner) return;
+  database.hasNewSettlementWithoutOwner = false;
+  final settlements = database.getSettlementsWithoutOwner(userId);
+  if (settlements.isEmpty) return;
+  ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+    id: settlements.first.clientMutationId,
+    feature: householdSettlementHeldFeature,
+    code: householdSettlementOwnerUnknownCode,
+    ownerId: userId,
+  );
+}
+
 final mobileOutboxSupabaseClientProvider = Provider<SupabaseClient>(
   (ref) => supabase,
 );
@@ -175,6 +192,7 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
     active = false;
     sessionResume?.cancel();
   });
+  _announceSettlementWithoutOwner(ref, database);
   Future<void> onCancelled(
     LocalMutationOutboxData mutation,
     Object error, [

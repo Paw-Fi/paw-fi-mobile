@@ -12357,6 +12357,9 @@ class AppLocalizationsTh extends AppLocalizations {
   String get heldSettlementBalanceChanged => 'ยอดคงเหลือเปลี่ยนไปก่อนที่การชำระเงินนี้จะมาถึง จึงไม่ได้ถูกบันทึก ตรวจสอบยอดคงเหลือ แล้วบันทึกอีกครั้งหากยังไม่มีรายการนี้';
 
   @override
+  String get heldSettlementOwnerUnknown => 'ส่งการชำระเงินที่บันทึกไว้ในอุปกรณ์นี้ไม่ได้ เพราะไม่ทราบว่าเป็นของบัญชีใด ตรวจสอบยอดคงเหลือ แล้วบันทึกอีกครั้งหากยังไม่มีรายการนี้';
+
+  @override
   String get settlementWaitsForPayment => 'การชำระเงินอีกรายการในสเปซนี้ยังไม่ได้ซิงค์ คุณเคลียร์บิลได้เมื่อซิงค์เสร็จแล้ว';
 
   @override

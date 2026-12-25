@@ -62,15 +62,18 @@ class _FormerSpaceBalancesSectionState
         settlement.mutation.status == localMutationStatusNeedsReview;
     final held = open.where(isHeld).toList(growable: false);
     final waiting = open.where((settlement) => !isHeld(settlement));
+    final withoutOwner =
+        ref.watch(settlementsWithoutOwnerProvider).valueOrNull ??
+        const <SettlementWithoutOwner>[];
     return AnimatedSize(
       duration: const Duration(milliseconds: 250),
       curve: Curves.easeInOut,
       alignment: Alignment.topCenter,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 200),
-        child: balances.isEmpty && held.isEmpty
+        child: balances.isEmpty && held.isEmpty && withoutOwner.isEmpty
             ? const SizedBox(width: double.infinity)
-            : _buildList(context, balances, waiting, held),
+            : _buildList(context, balances, waiting, held, withoutOwner),
       ),
     );
   }
@@ -80,6 +83,7 @@ class _FormerSpaceBalancesSectionState
     List<FormerSpaceBalance> balances,
     Iterable<_OpenSettlement> waiting,
     List<_OpenSettlement> held,
+    List<SettlementWithoutOwner> withoutOwner,
   ) {
     final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
@@ -123,7 +127,7 @@ class _FormerSpaceBalancesSectionState
               ),
               onSettle: () => _settle(balance),
             ),
-          if (held.isNotEmpty) ...[
+          if (held.isNotEmpty || withoutOwner.isNotEmpty) ...[
             if (balances.isNotEmpty) const SizedBox(height: 8),
             heading(l10n.heldSettlementsHeading),
           ],
@@ -137,6 +141,15 @@ class _FormerSpaceBalancesSectionState
               ),
               onDismiss: () => _dismiss(settlement.mutation),
             ),
+          for (final settlement in withoutOwner)
+            _HeldSettlementRow(
+              key: ValueKey(settlement.clientMutationId),
+              payment: null,
+              recordedAt: settlement.recordedAt,
+              reason: l10n.heldSettlementOwnerUnknown,
+              onDismiss: () =>
+                  _dismissWithoutOwner(settlement.clientMutationId),
+            ),
         ],
       ),
     );
@@ -149,6 +162,13 @@ class _FormerSpaceBalancesSectionState
       expectedPayloadJson: mutation.payloadJson,
     );
     if (mounted) ref.invalidate(openSettlementsProvider);
+  }
+
+  Future<void> _dismissWithoutOwner(String clientMutationId) async {
+    final userId = ref.read(authProvider).uid;
+    final database = await ref.read(localDatabaseProvider.future);
+    database.dismissSettlementWithoutOwner(userId, clientMutationId);
+    if (mounted) ref.invalidate(settlementsWithoutOwnerProvider);
   }
 
   Future<void> _settle(FormerSpaceBalance balance) async {
@@ -355,7 +375,8 @@ class _HeldSettlementRow extends StatelessWidget {
     required this.onDismiss,
   });
 
-  final LocalHouseholdSettlementMutationPayload payment;
+  /// Null when it may be another account's payment.
+  final LocalHouseholdSettlementMutationPayload? payment;
   final DateTime recordedAt;
   final String reason;
   final VoidCallback onDismiss;
@@ -364,11 +385,7 @@ class _HeldSettlementRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
-    final amount = formatCurrency(
-      payment.amountCents / 100,
-      payment.currency,
-      context: context,
-    );
+    final payment = this.payment;
     final date = DateFormat.yMMMd(
       Localizations.localeOf(context).toString(),
     ).format(recordedAt.toLocal());
@@ -381,14 +398,23 @@ class _HeldSettlementRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  l10n.heldSettlementTitle(amount, date),
+                  payment == null
+                      ? date
+                      : l10n.heldSettlementTitle(
+                          formatCurrency(
+                            payment.amountCents / 100,
+                            payment.currency,
+                            context: context,
+                          ),
+                          date,
+                        ),
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
                     color: colorScheme.foreground,
                   ),
                 ),
-                if (payment.note case final note?)
+                if (payment?.note case final note?)
                   Text(
                     note,
                     style: TextStyle(

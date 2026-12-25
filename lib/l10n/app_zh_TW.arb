@@ -4201,6 +4201,7 @@
   "heldSettlementReason": "這筆付款未被記錄。您和對方已不在同一個空間，或該空間已被刪除。",
   "heldSettlementsHeading": "未記錄的付款",
   "heldSettlementBalanceChanged": "這筆付款到達之前餘額已有變動，因此未被記錄。請核對餘額，如果仍然缺少這筆付款，請重新記錄。",
+  "heldSettlementOwnerUnknown": "此裝置上儲存的一筆付款無法傳送，因為不清楚它屬於哪個帳號。請核對餘額，如果缺少這筆付款，請重新記錄。",
   "settlementWaitsForPayment": "此空間中有另一筆付款尚未同步。同步完成後即可結算。",
   "holdToRecordReleaseToSend": "按住錄音，放開傳送",
   "needsReview": "需要檢查",

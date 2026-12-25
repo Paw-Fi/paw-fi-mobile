@@ -21,6 +21,11 @@ const householdSettlementUnavailableCode = 'HOUSEHOLD_SETTLEMENT_UNAVAILABLE';
 const householdSettlementBalanceChangedCode =
     'HOUSEHOLD_SETTLEMENT_BALANCE_CHANGED';
 
+/// An earlier build stored the payment without its owner, and the device
+/// cannot prove whose it is: it is kept, but never sent.
+const householdSettlementOwnerUnknownCode =
+    'HOUSEHOLD_SETTLEMENT_OWNER_UNKNOWN';
+
 /// Raised (P0001) while a split the settlement covers is between its write
 /// steps; the same request succeeds once that split is finalized.
 const _incompleteSplitGroupToken = 'settlement_data_incomplete_split_group';

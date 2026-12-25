@@ -4348,6 +4348,7 @@
   "heldSettlementReason": "This payment isn't recorded. You and this person no longer share the Space, or it was deleted.",
   "heldSettlementsHeading": "Payments not recorded",
   "heldSettlementBalanceChanged": "The balance changed before this payment arrived, so it isn't recorded. Check the balance and record it again if it's still missing.",
+  "heldSettlementOwnerUnknown": "A payment saved on this device can't be sent, because it isn't known which account it belongs to. Check your balances and record it again if it's missing.",
   "settlementWaitsForPayment": "Another payment in this Space hasn't synced yet. You can settle once it has.",
   "holdToRecordReleaseToSend": "Hold to record, release to send",
   "needsReview": "Needs review",
