@@ -53,16 +53,13 @@ Household _space(String id, {bool private = false}) => Household(
     );
 
 void main() {
-  setUpAll(() => registerFallbackValue(HouseholdRole.admin));
-
-  testWidgets('Home header restores each Space’s saved currency',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({
-      'moneko_view_mode': 'personal',
-      'selected_currency': 'USD',
-    });
-    final prefs = await SharedPreferences.getInstance();
-    final requests = <http.Request>[];
+  // The Supabase client is started and ended outside the tests' fake clock.
+  // Ended inside a widget test, its shutdown waits for work that only that
+  // test's clock would run, and the test never finishes.
+  final requests = <http.Request>[];
+  setUpAll(() async {
+    registerFallbackValue(HouseholdRole.admin);
+    SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
       url: 'https://example.test',
       anonKey: 'test-key',
@@ -73,7 +70,17 @@ void main() {
             request: request, headers: {'content-type': 'application/json'});
       }),
     );
-    addTearDown(() => Supabase.instance.dispose());
+  });
+  tearDownAll(() => Supabase.instance.dispose());
+
+  testWidgets('Home header restores each Space’s saved currency',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'moneko_view_mode': 'personal',
+      'selected_currency': 'USD',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    requests.clear();
     final preferences = CurrencyPreferenceService(preferences: prefs);
     final family = _space('family').copyWith(currency: 'EUR');
     final container = ProviderContainer(overrides: [
