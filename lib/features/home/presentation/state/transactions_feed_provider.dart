@@ -861,6 +861,10 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
       <TransactionsFeedQuery, (DateTime, TransactionsFeedSummary)>{};
   static const _reconciledSummaryLifetime = Duration(seconds: 10);
 
+  /// The whole lists being read right now. Who needs all of a part of one
+  /// waits for it instead of reading that part as well.
+  final _wholeListReads = <TransactionsFeedQuery, Future<void>>{};
+
   /// Local and server counts that a full re-read could not bring together.
   /// The same difference is not chased again in this session.
   final _unreconciledCounts = <TransactionsFeedQuery, (int, int)>{};
@@ -889,10 +893,7 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     TransactionsFeedQuery query,
   ) async {
     final localQuery = _localQuery(query);
-    if (!_isScopeComplete(query) &&
-        !await _database.isTransactionsFeedCacheComplete(localQuery)) {
-      return null;
-    }
+    if (!await _isListComplete(query)) return null;
     final page = await _database.getTransactionsFeedPage(localQuery);
     final summary = await _database.getTransactionsFeedSummary(localQuery);
     final localPage = _pageFromLocal(page, query);
@@ -914,10 +915,7 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     final localPage = await _database.getTransactionsFeedPage(
       localQuery,
     );
-    final isComplete = _isScopeComplete(query) ||
-        await _database.isTransactionsFeedCacheComplete(
-          _localQuery(query),
-        );
+    final isComplete = await _isListComplete(query);
     if (!_remoteEnabled) {
       return _pageFromLocal(localPage, query);
     }
@@ -997,9 +995,7 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
   /// analytics flags, scope, recurring flag, category and mutation id.
   @override
   Future<List<ExpenseEntry>> fetchLedger(TransactionsFeedQuery query) async {
-    final local = !_remoteEnabled ||
-        _isScopeComplete(query) ||
-        await _database.isTransactionsFeedCacheComplete(_localQuery(query));
+    final local = !_remoteEnabled || await _isListComplete(query);
     if (!local) return fetchAllPages(query);
     return PerformanceTrace.measureAsync(
       'sqlite.ledger-read',
@@ -1012,10 +1008,7 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
   Future<List<ExpenseEntry>> fetchAllPages(TransactionsFeedQuery query) async {
     final localQuery = _localQuery(query, pageSize: query.pageSize);
     final localItems = await _database.getTransactionsFeedItems(localQuery);
-    final isComplete = _isScopeComplete(query) ||
-        await _database.isTransactionsFeedCacheComplete(
-          _localQuery(query),
-        );
+    final isComplete = await _isListComplete(query);
     if (!_remoteEnabled) {
       return localItems;
     }
@@ -1023,6 +1016,14 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
       return localItems;
     }
 
+    final wholeList = _wholeListOf(query);
+    if (_wholeListReads[wholeList] case final read?) {
+      await read;
+      return fetchAllPages(query);
+    }
+    final isWholeList = query.normalizedType == 'all';
+    final reading = Completer<void>();
+    if (isWholeList) _wholeListReads[wholeList] = reading.future;
     try {
       final requestStartedAt = DateTime.now().toUtc();
       final remoteItems = postedTransactionFeedEntries(
@@ -1039,6 +1040,12 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
         _localQuery(query),
         isComplete: true,
       );
+      if (isWholeList) {
+        await _database.markTransactionsFeedCacheComplete(
+          _localQuery(wholeList),
+          isComplete: true,
+        );
+      }
 
       final updatedLocalItems = await _database.getTransactionsFeedItems(
         localQuery,
@@ -1048,8 +1055,43 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     } catch (error) {
       if (_isAuthorizationError(error)) rethrow;
       return localItems;
+    } finally {
+      if (isWholeList) unawaited(_wholeListReads.remove(wholeList));
+      reading.complete();
     }
   }
+
+  /// Whether the device holds every entry of [query]: its Space was verified,
+  /// or the list was read, on its own or as part of the whole list.
+  Future<bool> _isListComplete(TransactionsFeedQuery query) async {
+    if (_isScopeComplete(query)) return true;
+    final list = _localQuery(query);
+    if (await _database.isTransactionsFeedCacheComplete(list)) return true;
+    final wholeList = _localQuery(_wholeListOf(query));
+    if (!await _database.isTransactionsFeedCacheComplete(wholeList)) {
+      return false;
+    }
+    await _database.markTransactionsFeedCacheComplete(list, isComplete: true);
+    return true;
+  }
+
+  /// The list with every entry of the period of [query]: its expenses, its
+  /// income and its newest entries are part of that one.
+  TransactionsFeedQuery _wholeListOf(TransactionsFeedQuery query) =>
+      TransactionsFeedQuery(
+        userId: query.userId,
+        householdId: query.householdId,
+        selectedCurrency: query.selectedCurrency,
+        selectedCurrencies: query.selectedCurrencies,
+        selectedCategory: query.selectedCategory,
+        selectedAccountId: query.selectedAccountId,
+        selectedCategories: query.selectedCategories,
+        includeUnassignedAccount: query.includeUnassignedAccount,
+        selectedType: 'all',
+        searchQuery: query.searchQuery,
+        startDate: query.startDate,
+        endDate: query.endDate,
+      );
 
   List<ExpenseEntry> _mergeRemoteWithLocalItems(
     List<ExpenseEntry> remoteItems,

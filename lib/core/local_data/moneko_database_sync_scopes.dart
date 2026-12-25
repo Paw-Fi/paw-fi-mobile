@@ -354,6 +354,13 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
       _db.execute('DELETE FROM local_sync_scopes WHERE scope_key = ?', [
         scopeKey,
       ]);
+      // A list whose entries are gone is not complete, should the caller
+      // come back to the Space.
+      _db.execute(
+        "DELETE FROM local_transaction_feed_cache WHERE 'household:' || "
+        "json_extract(query_key, '\$.householdId') = ?",
+        [scopeKey],
+      );
       _rebuildScopeSummaries(scopeKey);
       _deleteDerivedJsonCaches(scopeKey);
     });

@@ -441,9 +441,19 @@ class MobileSyncService {
     String userId, {
     required bool verify,
     required Set<String> affected,
-  }) => database.announceOnce(
-    () => _pullPages(userId, verify: verify, affected: affected),
-  );
+  }) {
+    final pages = database.announceOnce(
+      () => _pullPages(userId, verify: verify, affected: affected),
+    );
+    void end() => _incomingPages = null;
+    _incomingPages = pages.then((_) => end(), onError: (_) => end());
+    return pages;
+  }
+
+  /// Ends when the pages being read are stored and announced, or when reading
+  /// them failed. Null when none are being read.
+  Future<void>? get incomingPages => _incomingPages;
+  Future<void>? _incomingPages;
 
   Future<_PullOutcome> _pullPages(
     String userId, {

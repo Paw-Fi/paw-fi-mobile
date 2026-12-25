@@ -39,6 +39,7 @@ import 'package:moneko/features/pockets/domain/pocket_transaction_reference.dart
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/mobile_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
@@ -51,6 +52,7 @@ import 'package:moneko/features/recurring/domain/models/recurring_transaction.da
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
+import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 
 final pocketWallClockProvider = Provider<DateTime Function()>((ref) {
@@ -3534,7 +3536,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           previousRevision == nextRevision) {
         return;
       }
-      _scheduleSilentReload();
+      _scheduleSilentReload(onlyEntriesStored: true);
     });
     ref.listen<int>(pocketsRefreshSignalProvider, (previous, next) {
       if (previous == null || previous == next) return;
@@ -3611,6 +3613,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   Timer? _silentReloadTimer;
   bool _isFastLocalOverlayScheduled = false;
   int _refreshRevision = 0;
+
+  /// The reload that is due was asked for by more than entries stored on this
+  /// device. It stays so until a month read after that is on show.
+  bool _isReloadUrgent = false;
 
   /// The server's month may be another one than the one on show was made of.
   bool _serverMayDiffer = true;
@@ -3999,10 +4005,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     super.dispose();
   }
 
-  void _scheduleSilentReload() {
+  void _scheduleSilentReload({bool onlyEntriesStored = false}) {
     if (!mounted || state.hasChanges) return;
     _refreshRevision++;
     _hasPendingSilentReload = true;
+    if (!onlyEntriesStored) _isReloadUrgent = true;
     _applyFastInMemoryPocketExpenseOverlay();
     if (!_isFastLocalOverlayScheduled) {
       _isFastLocalOverlayScheduled = true;
@@ -4016,8 +4023,12 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       _pocketsMonthCache.clearInFlight(cacheKey);
     }
     if (state.isLoading && _hasLoadedOnce) return;
-    // Trailing debounce: every signal of one burst restarts the wait, so the
-    // burst ends in a single reload. The local overlay above is not delayed.
+    _reloadAfterBurst();
+  }
+
+  /// Trailing debounce: every signal of one burst restarts the wait, so the
+  /// burst ends in a single reload. The local overlay is not delayed.
+  void _reloadAfterBurst() {
     _silentReloadTimer?.cancel();
     _silentReloadTimer = Timer(pocketsSilentReloadDebounce, () {
       _silentReloadTimer = null;
@@ -4069,6 +4080,20 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           _hasPendingSilentReload &&
           !state.hasChanges &&
           _silentReloadTimer == null) {
+        if (_incomingPages() case final pages?) {
+          unawaited(
+            pages
+                .timeout(
+                  // A dead connection holds a month up no longer than its own.
+                  PocketsMonthRequestGate.defaultSendTimeout,
+                  onTimeout: () => _isReloadUrgent = true,
+                )
+                .then((_) {
+                  if (mounted) _reloadAfterBurst();
+                }),
+          );
+          return;
+        }
         _hasPendingSilentReload = false;
         _noticeWhatChanged();
         await _load(bypassCache: true, isUnchanged: !_serverMayDiffer);
@@ -4077,6 +4102,16 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       _isDrainingSilentReload = false;
     }
   }
+
+  /// Set while a sync still brings pages and nothing but stored entries asks
+  /// for the reload: the server is asked once, when they are in, and not again
+  /// for every list that is stored meanwhile.
+  Future<void>? _incomingPages() =>
+      _isReloadUrgent ||
+          !state.hasDisplayData ||
+          !ref.exists(mobileSyncServiceProvider)
+      ? null
+      : ref.read(mobileSyncServiceProvider).valueOrNull?.incomingPages;
 
   /// Entries stored on this device that still wait to be sent cannot have
   /// changed the server's month; the reload counts them over the month it read
@@ -4089,6 +4124,12 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     }
     _seenTotalsStep = totals;
     _seenUnsentStep = unsent;
+  }
+
+  /// The month on show holds all that was known when it was read.
+  void _noticeShown() {
+    _serverMayDiffer = false;
+    _isReloadUrgent = false;
   }
 
   Future<void> _applyFastLocalPocketExpenseOverlay() async {
@@ -4533,7 +4574,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                           _refreshRevision != backgroundRefreshRevision) {
                         return;
                       }
-                      _serverMayDiffer = false;
+                      _noticeShown();
                       state = _withPendingCategoryAssignments(reviewed);
                     })
                     .catchError((Object error, StackTrace stackTrace) {}),
@@ -4607,7 +4648,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                         _refreshRevision != backgroundRefreshRevision) {
                       return;
                     }
-                    _serverMayDiffer = false;
+                    _noticeShown();
                     state = _withPendingCategoryAssignments(reviewed);
                   } catch (error) {}
                 });
@@ -4675,17 +4716,26 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         force: force,
         isUnchanged: isUnchanged,
       );
-      if (!mounted) return;
-      if (_refreshRevision != refreshRevision) {
-        return;
-      }
+      // Something changed since this read began, and another one follows. What
+      // is on show may hold that change already and stays. Where nothing is on
+      // show yet, this answer is shown until then.
+      bool isOutdated() => _refreshRevision != refreshRevision;
+      bool isUseless() =>
+          !mounted ||
+          authUser.uid != ref.read(authProvider).uid ||
+          (isOutdated() && (state.hasDisplayData || state.hasChanges));
+      if (isUseless()) return;
       final loadedWithReviewDraft = await _withNeedsReviewPocketDraft(
         loadedState,
         userId: authUser.uid,
       );
-      if (!mounted || _refreshRevision != refreshRevision) return;
-      _serverMayDiffer = false;
+      if (isUseless()) return;
       state = _withPendingCategoryAssignments(loadedWithReviewDraft);
+      if (isOutdated()) {
+        await _applyFastLocalOverlays();
+      } else {
+        _noticeShown();
+      }
 
       return;
     } catch (e) {
@@ -4755,8 +4805,14 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   }
 
   /// Reads of the month the user is looking at (Home period or Pockets page)
-  /// start before neighbour preloads.
+  /// start before neighbour preloads and those for the home-screen widgets of
+  /// the other Spaces.
   bool _isForegroundMonth(DateTime monthStart) {
+    if (ref.exists(householdScopeProvider) &&
+        ref.read(householdScopeProvider).activeAccountHouseholdId !=
+            params.householdId) {
+      return false;
+    }
     bool isMonth(DateTime? date) =>
         date != null &&
         financialCycleStartForDate(

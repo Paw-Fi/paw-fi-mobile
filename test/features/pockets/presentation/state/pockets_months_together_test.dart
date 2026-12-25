@@ -17,6 +17,9 @@ import 'package:moneko/features/home/presentation/state/analytics_notifier.dart'
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
+import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
+import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
+import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
 import 'package:moneko/features/pockets/data/pockets_months_reader.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -192,6 +195,7 @@ void main() {
     void Function(FakeAsync async, ProviderContainer container) body, {
     bool isOnline = true,
     bool followsFakeTime = false,
+    String? shownSpace,
     MobileSyncService Function(MonekoDatabase database)? sync,
   }) {
     fakeAsync((async) {
@@ -205,6 +209,14 @@ void main() {
           networkReachabilityProvider.overrideWith(
             (ref) => isOnline ? const Stream.empty() : Stream.value(false),
           ),
+          if (shownSpace != null)
+            householdScopeProvider.overrideWithValue(
+              HouseholdScope(
+                viewMode: ViewMode.household,
+                selected: SelectedHouseholdState(householdId: shownSpace),
+                portfolioHouseholdIds: const {},
+              ),
+            ),
           if (sync == null)
             localTransactionRevisionProvider.overrideWith(
               (ref) => const Stream.empty(),
@@ -310,6 +322,45 @@ void main() {
       ]);
       expect(server.requests.last, hasLength(7));
       expect(server.requests, hasLength(3));
+    });
+  });
+
+  test('nor do the same months of other Spaces go before the rest', () {
+    withPockets('spaces', shownSpace: 'home', (async, container) {
+      container
+        ..read(householdScopeProvider)
+        ..read(pocketsForegroundMonthProvider.notifier).state = DateTime(
+          2026,
+          12,
+        );
+      show(container, [
+        month(11, space: 'home'),
+        month(12),
+        month(12, space: 'trip'),
+        month(12, space: 'home'),
+      ]);
+      settle(async);
+      expect(server.requests, [
+        ['spaces home 2026-12 EUR'],
+        unorderedEquals([
+          'spaces home 2026-11 EUR',
+          'spaces personal 2026-12 EUR',
+          'spaces trip 2026-12 EUR',
+        ]),
+      ]);
+    });
+  });
+
+  test('the answer for the account before is not shown', () {
+    withPockets('before', (async, container) {
+      server.budgets['before personal 2026-12 EUR'] = 77700;
+      show(container, [month(12)]);
+      async.elapse(const Duration(milliseconds: 60));
+      (container.read(authProvider.notifier) as _TestAuth).become('after');
+      settle(async);
+      expect(server.sent, ['before personal 2026-12 EUR']);
+      final shown = container.read(pocketsProvider(month(12)));
+      expect(shown.hasDisplayData, isFalse);
     });
   });
 
@@ -576,6 +627,121 @@ void main() {
         async.elapse(page * 10 + const Duration(seconds: 2));
         expect(readsPerMonth(), hasLength(8));
         expect(readsPerMonth().values, everyElement(2));
+      });
+    });
+
+    /// A list some page reads from the server, stored next to the sync.
+    void storeAList(ProviderContainer container, String actor, int number) =>
+        unawaited(
+          container.read(localDatabaseProvider).requireValue.upsertTransactions(
+            [entry(actor, number)],
+          ),
+        );
+
+    test('a month that is not on show yet appears with its first answer, also '
+        'while lists are stored', () {
+      withPockets('lists', sync: pullOf('lists', 20), (async, container) {
+        show(container, afterAStart);
+        start(container, 'lists');
+        for (var number = 90; number < 94; number++) {
+          async.elapse(const Duration(milliseconds: 15));
+          storeAList(container, 'lists', number);
+        }
+        async.elapse(const Duration(milliseconds: 100));
+        for (final params in afterAStart) {
+          expect(container.read(pocketsProvider(params)).totalBudget, 1000);
+        }
+
+        // More lists: nobody asks before the sync is through, then all do.
+        for (var number = 94; number < 99; number++) {
+          storeAList(container, 'lists', number);
+          async.elapse(page);
+        }
+        expect(readsPerMonth().values, everyElement(1));
+        server.budgets['lists home 2026-12 EUR'] = 90000;
+        async.elapse(page * 20);
+        expect(readsPerMonth(), hasLength(8));
+        expect(readsPerMonth().values, everyElement(2));
+        expect(
+          container.read(pocketsProvider(month(12, space: 'home'))).totalBudget,
+          900,
+        );
+      });
+    });
+
+    /// A pull that takes 0.9 s and brings nothing; [answer] can make it fail
+    /// or hang.
+    MobileSyncService Function(MonekoDatabase) emptyPull([
+      Future<void> Function()? answer,
+    ]) =>
+        (database) => MobileSyncService(
+          database: database,
+          fetchPage:
+              ({
+                required userId,
+                required cursor,
+                required afterRevision,
+                required afterId,
+                required limit,
+                required verify,
+              }) async {
+                await Future<void>.delayed(page * 3);
+                await answer?.call();
+                return const MobileSyncPage(
+                  horizon: 100,
+                  epoch: 1,
+                  access: 'access',
+                  hasMore: false,
+                );
+              },
+          fetchIndex:
+              ({
+                required userId,
+                required kind,
+                required householdId,
+                required afterId,
+                required limit,
+              }) => throw UnimplementedError(),
+          fetchRows: ({required userId, required kind, required ids}) =>
+              throw UnimplementedError(),
+        );
+
+    for (final (outcome, pull) in [
+      ('that brings nothing', emptyPull()),
+      ('that fails', emptyPull(() => throw Exception('connection lost'))),
+    ]) {
+      test(
+        'a list stored next to a sync $outcome is followed when it ends',
+        () {
+          withPockets('quiet', sync: pull, (async, container) {
+            show(container, [month(12)]);
+            followLocalChanges(async, container, 'quiet');
+            start(container, 'quiet');
+            async.elapse(const Duration(milliseconds: 10));
+            storeAList(container, 'quiet', 50);
+            async.elapse(page * 2);
+            expect(server.requests, isEmpty);
+            async.elapse(page * 2);
+            expect(readsPerMonth(), {'quiet personal 2026-12 EUR': 1});
+          });
+        },
+      );
+    }
+
+    test('a sync on a dead connection holds nobody up for good', () {
+      withPockets('dead', sync: emptyPull(() => Completer<void>().future), (
+        async,
+        container,
+      ) {
+        show(container, [month(12)]);
+        followLocalChanges(async, container, 'dead');
+        start(container, 'dead');
+        async.elapse(const Duration(milliseconds: 10));
+        storeAList(container, 'dead', 50);
+        async.elapse(const Duration(seconds: 19));
+        expect(server.requests, isEmpty);
+        async.elapse(const Duration(seconds: 2));
+        expect(readsPerMonth(), {'dead personal 2026-12 EUR': 1});
       });
     });
 
