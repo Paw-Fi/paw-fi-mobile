@@ -7,6 +7,7 @@ import 'package:moneko/features/utils/currency_display_names.dart';
 import 'package:moneko/features/utils/currency_display_names_localized.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +35,35 @@ void main() {
       ErrorHandler.getUserFriendlyMessage(offline),
       'No internet connection. Please check your network and try again.',
     );
+  });
+
+  test('an AI outage is explained in the language chosen in the app', () async {
+    SharedPreferences.setMockInitialValues({});
+    final notifier = LocaleNotifier();
+    addTearDown(notifier.dispose);
+    const outage = FunctionException(
+      status: 503,
+      details: {
+        'success': false,
+        'code': 'AI_TEMPORARILY_UNAVAILABLE',
+        'error':
+            'AI service is temporarily experiencing high demand. '
+            'Please try again shortly.',
+        'status': 503,
+      },
+    );
+    for (final locale in AppLocalizations.supportedLocales) {
+      await notifier.setLocale(locale);
+      expect(
+        ErrorHandler.getUserFriendlyMessage(
+          outage,
+          context: BackendErrorContext.analyzeExpense,
+        ),
+        lookupAppLocalizations(locale).errorAiUnavailable,
+        reason: '$locale',
+      );
+    }
+    await notifier.setSystem();
   });
 
   testWidgets('screens and error messages use the same language', (

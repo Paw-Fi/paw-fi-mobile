@@ -287,7 +287,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
           code == 'VALIDATION_ERROR') {
         return _l10n.importNothingExtracted;
       }
-      if (code == 'SERVER_ERROR') {
+      if (code == 'SERVER_ERROR' || code == 'AI_TEMPORARILY_UNAVAILABLE') {
         return _l10n.importServiceUnavailable;
       }
       return error.message;
@@ -301,7 +301,8 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     }
 
     if (lower.contains('server configuration error') ||
-        lower.contains('gemini_api_key')) {
+        lower.contains('gemini_api_key') ||
+        lower.contains('ai_temporarily_unavailable')) {
       return _l10n.importServiceUnavailable;
     }
 

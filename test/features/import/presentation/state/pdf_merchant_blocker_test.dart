@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Locale;
 
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -21,6 +23,7 @@ import 'package:moneko/features/home/presentation/services/ai_background_executi
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -273,6 +276,59 @@ void main() {
         expect(notifier.state.failedCount, 0);
       });
     }
+  }
+
+  // The app reads the answer as a stream and, when the stream breaks, asks
+  // once more without one.
+  for (final streamed in [true, false]) {
+    test(
+        'an AI outage is explained in the language of the app (stream: $streamed)',
+        () async {
+      SharedPreferences.setMockInitialValues({localePreferenceStorageKey: 'de'});
+      final preferences = await SharedPreferences.getInstance();
+      dotenv.testLoad(
+          fileInput: streamed ? 'SUPABASE_URL=http://localhost' : '');
+      addTearDown(() => dotenv.testLoad(fileInput: ''));
+      final container = ProviderContainer(overrides: [
+        authProvider.overrideWith(_Auth.new),
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        analyticsProvider.overrideWith(_Analytics.new),
+        aiBackgroundExecutionProvider.overrideWith((ref) {
+          final owner = AiBackgroundExecution(_PdfExecutionBridge());
+          ref.onDispose(() => unawaited(owner.dispose()));
+          return owner;
+        }),
+      ]);
+      addTearDown(container.dispose);
+      final keepAlive = container.listen(importWizardProvider, (_, __) {});
+      addTearDown(keepAlive.close);
+      container.read(localeProvider);
+      await pumpEventQueue();
+      final requests = <String>[];
+      handler = (request) async {
+        requests.add('${request.url}');
+        return http.Response(
+            jsonEncode({
+              'success': false,
+              'error': 'AI service is temporarily experiencing high demand. '
+                  'Please try again shortly.',
+              'code': 'AI_TEMPORARILY_UNAVAILABLE',
+              'status': 503,
+            }),
+            503,
+            headers: {'content-type': 'application/json'});
+      };
+      final notifier = container.read(importWizardProvider.notifier);
+      await http.runWithClient(
+          () => notifier.pickFile(allowedExtensions: ['pdf']),
+          () => MockClient((request) => handler(request)));
+      expect(requests, [
+        'http://localhost/functions/v1/analyze-expense'
+            '${streamed ? '?stream=true' : ''}'
+      ]);
+      expect(notifier.state.errorMessage,
+          lookupAppLocalizations(const Locale('de')).importServiceUnavailable);
+    });
   }
 
   test(

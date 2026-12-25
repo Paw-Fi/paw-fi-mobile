@@ -305,6 +305,10 @@ class ErrorHandler {
       return _l10n.errorInvalidApiKey;
     }
 
+    if (code == 'AI_TEMPORARILY_UNAVAILABLE') {
+      return _l10n.errorAiUnavailable;
+    }
+
     if (message.contains('googlegenerativeai') ||
         message.contains('generativelanguage.googleapis.com') ||
         message.contains('aiplatform.googleapis.com') ||
