@@ -59,11 +59,24 @@ class Auth extends _$Auth {
   bool get isLoading => _isLoading;
   bool get isAuthenticated => state.uid.isNotEmpty;
 
+  /// The session could not be renewed: what was asked since has failed and has
+  /// to be asked again with the next good one.
+  bool _renewalFailed = false;
+
+  /// Supabase reports the session on every start and each time it renews the
+  /// token. The same person with the same data is no change: nobody who
+  /// depends on the account has anything to ask again. Whoever needs the token
+  /// itself reads [authAccessTokenProvider].
+  @override
+  bool updateShouldNotify(AppUser previous, AppUser next) =>
+      _renewalFailed || previous != next;
+
   initListener() {
     _authStateSubscription =
         supabase.auth.onAuthStateChange.listen((data) async {
       final previousUserId = state.uid;
       state = AppUser.fromSession(data.session);
+      if (data.session?.isExpired != true) _renewalFailed = false;
 
       final event = data.event;
       final session = data.session;
@@ -136,6 +149,7 @@ class Auth extends _$Auth {
         }
       }
     }, onError: (Object error, StackTrace stackTrace) {
+      _renewalFailed = true;
       unawaited(_recordAuthStreamError(error, stackTrace));
       appLog('Auth state change error: $error', name: 'Auth', error: error);
       if (_isRefreshTokenNotFound(error)) {
@@ -662,6 +676,7 @@ class Auth extends _$Auth {
 
 final authAccessTokenProvider = Provider<String?>((ref) {
   ref.watch(authProvider);
+  ref.watch(authSessionRenewedSignalProvider);
   return supabase.auth.currentSession?.accessToken;
 });
 

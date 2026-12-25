@@ -15,6 +15,7 @@ void main() {
     () {
       expect(renews(AuthChangeEvent.tokenRefreshed, now: 'u1'), isTrue);
       expect(renews(AuthChangeEvent.signedIn, now: 'u1'), isTrue);
+      expect(renews(AuthChangeEvent.passwordRecovery, now: 'u1'), isTrue);
     },
   );
 
