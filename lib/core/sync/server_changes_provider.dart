@@ -42,6 +42,10 @@ class ServerChanges {
   MobileSyncResult? _announced;
   Future<void> _announcement = Future.value();
 
+  /// How many pulls brought all the server had. What was new is announced.
+  int get completedPulls => _completedPulls;
+  int _completedPulls = 0;
+
   /// Pulls, unless a pass that began after the last news is running: then that
   /// one is shared. What came is announced once.
   Future<MobileSyncResult> pull() {
@@ -100,6 +104,7 @@ class ServerChanges {
       _announcement = _announce(result);
     }
     await _announcement;
+    if (result.finished) _completedPulls++;
     return result;
   }
 

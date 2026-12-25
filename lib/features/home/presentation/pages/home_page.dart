@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/sync/server_changes_provider.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -34,6 +35,7 @@ import 'package:moneko/features/home/presentation/widgets/connect_social_banner.
 import 'package:moneko/features/home/presentation/widgets/next_action_card.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
@@ -441,79 +443,89 @@ class _HomePageState extends ConsumerState<HomePage> {
               final user = ref.read(authProvider);
               if (user.uid.isEmpty) return;
               ref.invalidate(userProfileProvider(user.uid));
-
-              // Refresh based on current view mode
-              if (householdScope.isHouseholdView) {
-                final householdId = householdScope.activeAccountHouseholdId;
-
-                if (householdId != null && householdId.isNotEmpty) {
-                  ref
-                      .read(cacheInvalidatorProvider)
-                      .invalidateHouseholdData(householdId);
-                  await Future.wait([
-                    ref
-                        .read(householdMembersProvider(householdId).notifier)
-                        .load(),
-                    ref
-                        .read(householdBudgetsProvider(householdId).notifier)
-                        .load(),
-                  ]);
-                  ref.invalidate(householdHomeSplitGroupsProvider);
-                }
-              }
-
-              final filterState = ref.read(homeFilterProvider);
-              final selectedCurrency =
-                  filterState.selectedCurrency?.trim().toUpperCase();
-              final refreshQuery = dashboardTransactionsQuery(
-                DashboardScopeQuery(
-                  userId: user.uid,
-                  householdId: householdScope.activeAccountHouseholdId,
-                  selectedCurrency:
-                      selectedCurrency == null || selectedCurrency.isEmpty
-                          ? null
-                          : selectedCurrency,
-                  selectedCurrencies: filterState.normalizedSelectedCurrencies,
-                  startDate: null,
-                  endDate: null,
-                ),
-                pageSize: 120,
-              );
-              try {
-                await ref
-                    .read(transactionsFeedServiceProvider)
-                    .refreshFromRemote(refreshQuery);
-              } catch (error) {
-                // Retain cached Home data when the remote refresh is unavailable.
-              }
-
-              if (!context.mounted || ref.read(authProvider).uid != user.uid) {
-                return;
-              }
-              await ref
-                  .read(analyticsProvider.notifier)
-                  .reconcileOptimisticTransactionsFromLocalCache(user.uid);
-              if (!context.mounted || ref.read(authProvider).uid != user.uid) {
-                return;
-              }
-
-              await ref
-                  .read(
-                    recurringTransactionsProvider(
-                      householdScope.activeAccountHouseholdId,
-                    ).notifier,
-                  )
-                  .refresh(user.uid);
-
               // An explicit pull re-reads Pocket months that are backing off
               // after a failed read.
               ref.read(pocketsMonthRequestGateProvider).resetBackoff();
-              // Publish related invalidations together so Home providers see a
-              // single settled refresh generation instead of starting one
-              // request for each signal at different points in the workflow.
-              ref.read(transactionsFeedRefreshSignalProvider.notifier).state +=
-                  1;
-              ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+              final spaceId = householdScope.activeAccountHouseholdId;
+              final changes = ref.read(serverChangesProvider);
+              final pulls = changes.completedPulls;
+              final totals = serverTotalsStep(ref.read);
+              bool isActive() =>
+                  context.mounted && ref.read(authProvider).uid == user.uid;
+
+              Future<void> refreshSpace(String householdId) async {
+                ref
+                    .read(cacheInvalidatorProvider)
+                    .invalidateHouseholdData(householdId);
+                await Future.wait([
+                  ref
+                      .read(householdMembersProvider(householdId).notifier)
+                      .load(),
+                  ref
+                      .read(householdBudgetsProvider(householdId).notifier)
+                      .load(),
+                ]);
+                if (!isActive()) return;
+                ref.invalidate(householdHomeSplitGroupsProvider);
+              }
+
+              Future<void> refreshEntries() async {
+                final filterState = ref.read(homeFilterProvider);
+                final selectedCurrency =
+                    filterState.selectedCurrency?.trim().toUpperCase();
+                final refreshQuery = dashboardTransactionsQuery(
+                  DashboardScopeQuery(
+                    userId: user.uid,
+                    householdId: spaceId,
+                    selectedCurrency:
+                        selectedCurrency == null || selectedCurrency.isEmpty
+                            ? null
+                            : selectedCurrency,
+                    selectedCurrencies:
+                        filterState.normalizedSelectedCurrencies,
+                    startDate: null,
+                    endDate: null,
+                  ),
+                  pageSize: 120,
+                );
+                try {
+                  await ref
+                      .read(transactionsFeedServiceProvider)
+                      .refreshFromRemote(refreshQuery);
+                } catch (error) {
+                  // Retain cached Home data when the remote refresh is unavailable.
+                }
+                if (!isActive()) return;
+                await ref
+                    .read(analyticsProvider.notifier)
+                    .reconcileOptimisticTransactionsFromLocalCache(user.uid);
+              }
+
+              await Future.wait([
+                if (householdScope.isHouseholdView &&
+                    spaceId != null &&
+                    spaceId.isNotEmpty)
+                  refreshSpace(spaceId),
+                refreshEntries(),
+                ref
+                    .read(recurringTransactionsProvider(spaceId).notifier)
+                    .refresh(user.uid),
+              ]);
+              if (!isActive()) return;
+
+              if (changes.completedPulls == pulls) {
+                // Offline, or a copy that was not compared with the server
+                // yet: whoever shows entries looks for itself. Both signals
+                // rise together, so everyone sees one change.
+                ref
+                    .read(transactionsFeedRefreshSignalProvider.notifier)
+                    .state += 1;
+                ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+              } else if (serverTotalsStep(ref.read) == totals) {
+                // Nothing new came, so nobody was told. What the server
+                // calculates is asked for all the same.
+                announceReceivedEntries(ref.read);
+              }
             },
             child: scrollView,
           ),
