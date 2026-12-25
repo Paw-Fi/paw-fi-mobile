@@ -50,22 +50,22 @@ class _HouseholdOnboardingPageState extends State<HouseholdOnboardingPage> {
                 },
                 children: [
                   OnboardingCard(
-                    imagePath: 'lib/assets/images/household/House.png',
+                    imagePath: 'lib/assets/images/household/House.webp',
                     title: context.l10n.welcomeToHouseholds,
                     body: context.l10n.manageMoneyTogether,
                   ),
                   OnboardingCard(
-                    imagePath: 'lib/assets/images/household/Money.png',
+                    imagePath: 'lib/assets/images/household/Money.webp',
                     title: context.l10n.sharedBudgetsExpenses,
                     body: context.l10n.sharedBudgetsExpensesDesc,
                   ),
                   OnboardingCard(
-                    imagePath: 'lib/assets/images/household/Balance.png',
+                    imagePath: 'lib/assets/images/household/Balance.webp',
                     title: context.l10n.smartExpenseSplitting,
                     body: context.l10n.smartExpenseSplittingDesc,
                   ),
                   OnboardingCard(
-                    imagePath: 'lib/assets/images/household/Bell-Sync.png',
+                    imagePath: 'lib/assets/images/household/Bell-Sync.webp',
                     title: context.l10n.stayInSync,
                     body: context.l10n.stayInSyncDesc,
                   ),

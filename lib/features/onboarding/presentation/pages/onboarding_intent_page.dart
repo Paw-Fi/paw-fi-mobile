@@ -157,7 +157,7 @@ class _IntentChoices extends ConsumerWidget {
     }
 
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-cheering.png',
+      image: 'lib/assets/mascots/moneko-cheering.webp',
       title: l10n.onboardingIntentTitle,
       body: l10n.onboardingIntentSubtitle,
       trailing: isGuest
@@ -262,7 +262,7 @@ class _TrackChoices extends HookConsumerWidget {
     }
 
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-exploring.png',
+      image: 'lib/assets/mascots/moneko-exploring.webp',
       title: l10n.onboardingTrackTitle,
       body: l10n.onboardingTrackSubtitle,
       onBack: onBack,
@@ -321,7 +321,7 @@ class _JoinSpace extends HookConsumerWidget {
     }
 
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-invite.png',
+      image: 'lib/assets/mascots/moneko-invite.webp',
       title: l10n.onboardingJoinTitle,
       body: l10n.onboardingJoinSubtitle,
       onBack: onBack,

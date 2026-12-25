@@ -96,19 +96,19 @@ class OnboardingSaveBudgetPage extends HookConsumerWidget {
     final intent = ref.watch(onboardingPreauthDraftStoreProvider).load().intent;
     final (image, title, body, backLocation) = switch (intent) {
       OnboardingIntent.trackSpending => (
-          'lib/assets/mascots/moneko-analyzing.png',
+          'lib/assets/mascots/moneko-analyzing.webp',
           l10n.onboardingAccountTrackTitle,
           l10n.onboardingAccountTrackBody,
           onboardingIntentLocation,
         ),
       OnboardingIntent.splitExpenses => (
-          'lib/assets/images/household/budget-together.png',
+          'lib/assets/images/household/budget-together.webp',
           l10n.onboardingAccountSplitTitle,
           l10n.onboardingAccountSplitBody,
           onboardingIntentLocation,
         ),
       _ => (
-          'lib/assets/mascots/moneko-saving.png',
+          'lib/assets/mascots/moneko-saving.webp',
           l10n.onboardingAccountBudgetTitle,
           l10n.onboardingAccountBudgetBody,
           onboardingBudgetLocation,

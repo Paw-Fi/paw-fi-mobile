@@ -966,8 +966,8 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
   ) {
     Future<void> showScreenshotGallery() async {
       const assets = [
-        'lib/assets/images/wallet_sync/android_wallet_1.png',
-        'lib/assets/images/wallet_sync/android_wallet_2.png',
+        'lib/assets/images/wallet_sync/android_wallet_1.webp',
+        'lib/assets/images/wallet_sync/android_wallet_2.webp',
       ];
 
       await showModalBottomSheet<void>(

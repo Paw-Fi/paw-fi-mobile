@@ -417,7 +417,7 @@ class EmptyRecurringState extends StatelessWidget {
             Opacity(
               opacity: 0.8,
               child: Image.asset(
-                'lib/assets/mascots/moneko-planning.png',
+                'lib/assets/mascots/moneko-planning.webp',
                 width: 96,
                 height: 96,
                 fit: BoxFit.contain,

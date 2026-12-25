@@ -1010,7 +1010,7 @@ class _ConfirmPlan extends StatelessWidget {
       derivePreauthBudgetProfile(draft),
     );
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-planning.png',
+      image: 'lib/assets/mascots/moneko-planning.webp',
       title: l10n.onboardingConfirmPlanTitle,
       body: l10n.onboardingConfirmPlanBody,
       actions: [

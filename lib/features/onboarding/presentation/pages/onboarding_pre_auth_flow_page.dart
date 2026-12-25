@@ -49,15 +49,15 @@ const _kMascotImageSize = 136.0;
 
 /// The picture above each step. Decorative, so screen readers skip it.
 const _kPreAuthMascots = <int, String>{
-  _kStepHousingSituation: 'lib/assets/mascots/moneko-box.png',
-  _kStepBillSplit: 'lib/assets/mascots/moneko-caring.png',
-  _kStepSubscriptions: 'lib/assets/mascots/moneko-idea.png',
-  _kStepEatingOut: 'lib/assets/mascots/moneko-boba.png',
-  _kStepLifestyle: 'lib/assets/mascots/moneko-exploring.png',
-  _kStepGoal: 'lib/assets/mascots/moneko-working.png',
-  _kStepSavingsTarget: 'lib/assets/mascots/moneko-saving.png',
-  _kStepCurrency: 'lib/assets/mascots/moneko-coin.png',
-  _kStepStarter: 'lib/assets/mascots/moneko-planning.png',
+  _kStepHousingSituation: 'lib/assets/mascots/moneko-box.webp',
+  _kStepBillSplit: 'lib/assets/mascots/moneko-caring.webp',
+  _kStepSubscriptions: 'lib/assets/mascots/moneko-idea.webp',
+  _kStepEatingOut: 'lib/assets/mascots/moneko-boba.webp',
+  _kStepLifestyle: 'lib/assets/mascots/moneko-exploring.webp',
+  _kStepGoal: 'lib/assets/mascots/moneko-working.webp',
+  _kStepSavingsTarget: 'lib/assets/mascots/moneko-saving.webp',
+  _kStepCurrency: 'lib/assets/mascots/moneko-coin.webp',
+  _kStepStarter: 'lib/assets/mascots/moneko-planning.webp',
 };
 
 class _PreAuthMascot extends StatelessWidget {

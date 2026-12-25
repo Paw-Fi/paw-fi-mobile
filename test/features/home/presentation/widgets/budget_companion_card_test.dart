@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/home/presentation/constants/budget_companion_messages.dart';
@@ -342,6 +343,7 @@ void main() {
           includeUpcomingRecurringInPocketsProvider.overrideWith(
             (ref) => false,
           ),
+          appPreferredTimezoneProvider.overrideWithValue('UTC'),
         ],
       );
       addTearDown(container.dispose);
@@ -747,11 +749,11 @@ void main() {
   );
 
   for (final sample in [
-    (28.0, 'cat-pecentage-0-50.png'),
-    (60.0, 'cat-pecentage-50-75.png'),
-    (80.0, 'cat-pecentage-75-99.png'),
-    (100.0, 'cat-pecentage-overlimit.png'),
-    (108.0, 'cat-pecentage-overlimit.png'),
+    (28.0, 'cat-pecentage-0-50.webp'),
+    (60.0, 'cat-pecentage-50-75.webp'),
+    (80.0, 'cat-pecentage-75-99.webp'),
+    (100.0, 'cat-pecentage-overlimit.webp'),
+    (108.0, 'cat-pecentage-overlimit.webp'),
   ]) {
     testWidgets('mascot, message and progress at ${sample.$1}%', (
       tester,

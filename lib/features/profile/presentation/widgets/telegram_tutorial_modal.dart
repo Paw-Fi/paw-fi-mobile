@@ -22,12 +22,12 @@ class TelegramTutorialModal extends HookConsumerWidget {
       _TutorialStep(
         title: context.l10n.naturalLanguage,
         description: context.l10n.describeExpenseAutomatically,
-        imagePath: 'lib/assets/images/whatsapp/text.png',
+        imagePath: 'lib/assets/images/whatsapp/text.webp',
       ),
       _TutorialStep(
         title: context.l10n.snapReceipt,
         description: context.l10n.snapReceiptDescription,
-        imagePath: 'lib/assets/images/whatsapp/receipt.png',
+        imagePath: 'lib/assets/images/whatsapp/receipt.webp',
       ),
     ];
 

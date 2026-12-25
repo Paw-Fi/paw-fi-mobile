@@ -112,27 +112,27 @@ class TrialWelcomeDialog extends StatelessWidget {
                             ),
                             const SizedBox(height: 24),
                             _FeatureRow(
-                              iconAsset: 'paywall-wa.png',
+                              iconAsset: 'paywall-wa.webp',
                               title: l10n.trialWelcomeFeatureMessagingTitle,
                               description:
                                   l10n.trialWelcomeFeatureMessagingBody,
                             ),
                             const SizedBox(height: 12),
                             _FeatureRow(
-                              iconAsset: 'paywall-receipt.png',
+                              iconAsset: 'paywall-receipt.webp',
                               title: l10n.trialWelcomeFeatureEmailTitle,
                               description: l10n.trialWelcomeFeatureEmailBody,
                             ),
                             const SizedBox(height: 12),
                             _FeatureRow(
-                              iconAsset: 'paywall-currency.png',
+                              iconAsset: 'paywall-currency.webp',
                               title: l10n.trialWelcomeFeatureMultiCurrencyTitle,
                               description:
                                   l10n.trialWelcomeFeatureMultiCurrencyBody,
                             ),
                             const SizedBox(height: 12),
                             _FeatureRow(
-                              iconAsset: 'paywall-chart.png',
+                              iconAsset: 'paywall-chart.webp',
                               title: l10n.trialWelcomeFeatureInsightsTitle,
                               description: l10n.trialWelcomeFeatureInsightsBody,
                             ),
@@ -246,7 +246,7 @@ class _FaqSection extends StatelessWidget {
           Row(
             children: [
               Image.asset(
-                '$_plusIntroArtworkPath/paywall-support.png',
+                '$_plusIntroArtworkPath/paywall-support.webp',
                 width: 24,
                 height: 24,
                 excludeFromSemantics: true,

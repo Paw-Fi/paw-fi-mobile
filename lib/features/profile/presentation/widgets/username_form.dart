@@ -81,7 +81,7 @@ UsernameFormController useUsernameForm({
   );
 }
 
-const _kNicknameMascotAsset = 'lib/assets/mascots/moneko-selfie.png';
+const _kNicknameMascotAsset = 'lib/assets/mascots/moneko-selfie.webp';
 
 /// Mascot, title, one-line description and the nickname input.
 class UsernameFormFields extends StatelessWidget {

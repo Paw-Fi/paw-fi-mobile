@@ -24,8 +24,8 @@ import 'package:moneko/features/onboarding/presentation/widgets/onboarding_page_
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
-const _inviteImage = 'lib/assets/mascots/moneko-invite.png';
-const _problemImage = 'lib/assets/mascots/moneko-confused.png';
+const _inviteImage = 'lib/assets/mascots/moneko-invite.webp';
+const _problemImage = 'lib/assets/mascots/moneko-confused.webp';
 
 /// Continues a Space link: through sign-in for a guest, then straight into the
 /// Space. Nothing here belongs to personal setup.

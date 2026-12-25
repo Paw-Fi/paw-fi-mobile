@@ -89,7 +89,7 @@ class OnboardingFeedbackStep extends HookConsumerWidget {
     }
 
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-love.png',
+      image: 'lib/assets/mascots/moneko-love.webp',
       title: l10n.onboardingFeedbackTitle,
       actions: [
         // Next to the button that failed: the reasons can fill the screen.

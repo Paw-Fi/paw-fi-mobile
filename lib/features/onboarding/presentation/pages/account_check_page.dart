@@ -79,8 +79,8 @@ class AccountCheckPage extends HookConsumerWidget {
 
     return OnboardingPageFrame(
       image: hasFailed.value
-          ? 'lib/assets/mascots/moneko-confused.png'
-          : 'lib/assets/mascots/moneko-box.png',
+          ? 'lib/assets/mascots/moneko-confused.webp'
+          : 'lib/assets/mascots/moneko-box.webp',
       title: hasFailed.value
           ? l10n.accountCheckFailedTitle
           : l10n.accountCheckLoading,

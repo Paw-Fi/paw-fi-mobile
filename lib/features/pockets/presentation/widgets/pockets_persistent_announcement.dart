@@ -21,7 +21,7 @@ class PocketsPersistentAnnouncement extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Image.asset(
-                'lib/assets/mascots/moneko-saving.png',
+                'lib/assets/mascots/moneko-saving.webp',
                 height: 120,
                 excludeFromSemantics: true,
               ),

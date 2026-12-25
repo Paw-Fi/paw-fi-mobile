@@ -172,7 +172,7 @@ flutter:
     - lib/assets/images/chatgpt.svg.webp
     - lib/assets/images/face-id.svg
     - lib/assets/mascots/ 
-    - lib/assets/images/whatsapp/receipt.png
+    - lib/assets/images/whatsapp/receipt.webp
     - lib/assets/images/onboarding/
     - lib/assets/images/flags/
     - lib/assets/images/household/
@@ -192,7 +192,7 @@ flutter:
     - lib/assets/images/paywall/plan_selection/
     - lib/assets/images/wallet_sync/
     - lib/assets/images/navigation/
-    - lib/assets/images/whatsapp/text.png
+    - lib/assets/images/whatsapp/text.webp
     - lib/assets/gifs/loading-anim.webp
     - lib/assets/gifs/moneko-celebrate.webp
     - lib/assets/gifs/moneko-box-pop.webp

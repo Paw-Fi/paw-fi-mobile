@@ -1229,7 +1229,7 @@ class _LifetimeView extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Image.asset(
-              'lib/assets/images/paywall/lifetime-thanks.png',
+              'lib/assets/images/paywall/lifetime-thanks.webp',
               fit: BoxFit.contain,
             ),
           ),

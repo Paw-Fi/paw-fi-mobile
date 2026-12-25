@@ -1006,7 +1006,7 @@ class _HeaderAvatarButton extends StatelessWidget {
     if (isPreview) {
       return ClipOval(
         child: Image.asset(
-          'lib/assets/mascots/moneko.png',
+          'lib/assets/mascots/moneko.webp',
           width: size,
           height: size,
           fit: BoxFit.cover,

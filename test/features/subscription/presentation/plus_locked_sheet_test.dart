@@ -380,7 +380,7 @@ void main() {
                 widget.image is AssetImage &&
                 (widget.image as AssetImage)
                     .assetName
-                    .endsWith('/paywall-plane.png'));
+                    .endsWith('/paywall-plane.webp'));
             final cue =
                 find.byKey(const ValueKey('plus-intro-scroll-to-reviews'));
             final reviewsArtwork = find.byWidgetPredicate((widget) =>
@@ -388,7 +388,7 @@ void main() {
                 widget.image is AssetImage &&
                 (widget.image as AssetImage)
                     .assetName
-                    .endsWith('/plus-review-couple.png'));
+                    .endsWith('/plus-review-couple.webp'));
 
             for (final height in [932.0, 1024.0]) {
               tester.view.physicalSize = Size(430, height);

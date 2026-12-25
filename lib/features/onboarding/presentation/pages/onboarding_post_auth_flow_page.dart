@@ -1432,7 +1432,7 @@ class _SubscriptionStep extends StatelessWidget {
             ),
             alignment: Alignment.bottomCenter,
             child: Image.asset(
-              'lib/assets/images/household/budget-together.png',
+              'lib/assets/images/household/budget-together.webp',
               height: 190,
               fit: BoxFit.contain,
               semanticLabel: context.l10n.paywallBenefit0,
