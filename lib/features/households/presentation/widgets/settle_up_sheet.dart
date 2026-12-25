@@ -154,6 +154,9 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
   /// have recorded already: its rest is not offered until it resolves.
   bool _settlementWaiting = false;
 
+  /// It holds one to someone else in this Space, and takes only one at a time.
+  bool _otherSettlementWaiting = false;
+
   String _shortTraceId(String? value) {
     final normalized = value?.trim() ?? '';
     return normalized.length <= 8 ? normalized : normalized.substring(0, 8);
@@ -306,6 +309,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
 
     late final List<SettlementPairwiseBalance> balances;
     late final bool settlementWaiting;
+    late final bool otherSettlementWaiting;
     try {
       balances = await balancesFuture;
       if (!mounted) return;
@@ -315,6 +319,10 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
         memberUserId: memberId,
         currency: currencyCode,
       );
+      otherSettlementWaiting = !settlementWaiting &&
+          await database.hasPendingHouseholdSettlementMutations(
+            householdId: widget.householdId,
+          );
     } catch (error) {
       _traceSettlementConfirmation(
         'baseline-balance-error',
@@ -379,9 +387,10 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       _settlementCurrencyCode = currencyCode;
       _snapshotToken = null;
       _settlementWaiting = settlementWaiting;
+      _otherSettlementWaiting = otherSettlementWaiting;
       _balanceStatus = _SettlementBalanceStatus.data;
     });
-    if (settlementWaiting) {
+    if (settlementWaiting || otherSettlementWaiting) {
       // Once it resolves, the outbox tells the result and its refresh signal
       // recomputes this balance.
       unawaited(
@@ -580,6 +589,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
         hasSelectedMember &&
         !nothingToSettle &&
         !_settlementWaiting &&
+        !_otherSettlementWaiting &&
         _maxSettleCents > 0;
     final hasPendingSettlementAttempt = _pendingSettlementAttempt != null;
     final interactionLocked = _isProcessing || hasPendingSettlementAttempt;
@@ -822,11 +832,15 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
                     ),
                     AnimatedSize(
                       duration: const Duration(milliseconds: 200),
-                      child: hasResolvedBalance && _settlementWaiting
+                      child: hasResolvedBalance &&
+                              (_settlementWaiting ||
+                                  _otherSettlementWaiting && !nothingToSettle)
                           ? Padding(
                               padding: const EdgeInsets.only(top: 16),
                               child: Text(
-                                context.l10n.pendingSettlement,
+                                _settlementWaiting
+                                    ? context.l10n.pendingSettlement
+                                    : context.l10n.settlementWaitsForPayment,
                                 style: textTheme.bodyMedium?.copyWith(
                                   color: colorScheme.mutedForeground,
                                 ),
@@ -1371,6 +1385,10 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
                 ? context.l10n.heldSettlementReason
                 : context.l10n.formerSpaceBalanceSettleFailed,
           );
+        }
+      } else if (e is SettlementWaitsForPaymentError) {
+        if (mounted) {
+          AppToast.info(context, context.l10n.settlementWaitsForPayment);
         }
       } else if (mounted) {
         AppToast.error(context, '${context.l10n.error}: $e');

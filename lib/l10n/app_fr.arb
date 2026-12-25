@@ -4257,6 +4257,7 @@
   "heldSettlementReason": "Ce paiement n'est pas enregistré. Cette personne et vous ne partagez plus l'espace, ou il a été supprimé.",
   "heldSettlementsHeading": "Paiements non enregistrés",
   "heldSettlementBalanceChanged": "Le solde a changé avant l'arrivée de ce paiement, il n'est donc pas enregistré. Vérifiez le solde et enregistrez-le à nouveau s'il manque toujours.",
+  "settlementWaitsForPayment": "Un autre paiement de cet espace n'est pas encore synchronisé. Vous pourrez régler les comptes une fois qu'il le sera.",
   "holdToRecordReleaseToSend": "Maintenez pour enregistrer, relâchez pour envoyer",
   "needsReview": "À vérifier",
   "paywallLifetimeAvailableAfterSubscriptionEnds": "Annulez d'abord votre abonnement App Store. Vous pourrez acheter Lifetime à la fin de votre accès actuel.",

@@ -269,7 +269,7 @@ void main() {
   });
 
   testWidgets('while a payment to one person waits, one to another person of '
-      'that Space is not called pending', (tester) async {
+      'that Space says that it has to wait for it', (tester) async {
     await database.enqueueHouseholdSettlementMutation(
       userId: 'leaver',
       householdId: 'space_1',
@@ -339,7 +339,10 @@ void main() {
     await confirmSettle(tester);
     await tester.pumpAndSettle();
     expect(
-      find.text("Couldn't record the settlement. Please try again."),
+      find.text(
+        "Another payment in this Space hasn't synced yet. "
+        'You can settle once it has.',
+      ),
       findsOneWidget,
     );
     expect(find.textContaining('Ana owes you'), findsOneWidget);

@@ -2481,6 +2481,23 @@
     "zh": "这笔付款到达之前余额已发生变化，因此未被记录。请核对余额，如果仍然缺少这笔付款，请重新记录。",
     "zh_TW": "這筆付款到達之前餘額已有變動，因此未被記錄。請核對餘額，如果仍然缺少這筆付款，請重新記錄。"
   },
+  "settlementWaitsForPayment": {
+    "en": "Another payment in this Space hasn't synced yet. You can settle once it has.",
+    "de": "Eine andere Zahlung in diesem Space ist noch nicht synchronisiert. Du kannst abrechnen, sobald sie es ist.",
+    "es": "Otro pago de este espacio aún no se ha sincronizado. Podrás liquidar cuando se sincronice.",
+    "fr": "Un autre paiement de cet espace n'est pas encore synchronisé. Vous pourrez régler les comptes une fois qu'il le sera.",
+    "it": "Un altro pagamento di questo spazio non è ancora sincronizzato. Potrai saldare quando lo sarà.",
+    "ja": "このスペースには、まだ同期されていない別の支払いがあります。同期が終わると精算できます。",
+    "ko": "이 공간에 아직 동기화되지 않은 다른 결제가 있어요. 동기화가 끝나면 정산할 수 있어요.",
+    "nl": "Een andere betaling in deze ruimte is nog niet gesynchroniseerd. Zodra dat is gebeurd, kun je verrekenen.",
+    "ur": "اس جگہ کی ایک اور ادائیگی ابھی سنک نہیں ہوئی۔ اس کے سنک ہونے کے بعد آپ حساب برابر کر سکتے ہیں۔",
+    "ru": "Другой платёж в этом пространстве ещё не синхронизирован. Рассчитаться можно будет после синхронизации.",
+    "th": "การชำระเงินอีกรายการในสเปซนี้ยังไม่ได้ซิงค์ คุณเคลียร์บิลได้เมื่อซิงค์เสร็จแล้ว",
+    "uk": "Інший платіж у цьому просторі ще не синхронізовано. Розрахуватися можна буде після синхронізації.",
+    "vi": "Một khoản thanh toán khác trong không gian này chưa được đồng bộ. Bạn có thể thanh toán sau khi đồng bộ xong.",
+    "zh": "此空间中有另一笔付款尚未同步。同步完成后即可结算。",
+    "zh_TW": "此空間中有另一筆付款尚未同步。同步完成後即可結算。"
+  },
   "aiFirstLogCongratsBody": {
     "en": "Amazing! Moneko just added {count} transaction{count, plural, =1 {} other {s}} to {target} for you. Keep it up!",
     "de": "Klasse! Moneko hat gerade {count} Transaktion{count, plural, =1 {} other {en}} in {target} für dich gespeichert. Weiter so!",

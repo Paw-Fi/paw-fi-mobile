@@ -4204,6 +4204,7 @@
   "heldSettlementReason": "Deze betaling is niet vastgelegd. Jij en deze persoon delen de ruimte niet meer, of de ruimte is verwijderd.",
   "heldSettlementsHeading": "Niet-vastgelegde betalingen",
   "heldSettlementBalanceChanged": "Het saldo is veranderd voordat deze betaling binnenkwam, dus de betaling is niet vastgelegd. Controleer het saldo en leg de betaling opnieuw vast als die nog ontbreekt.",
+  "settlementWaitsForPayment": "Een andere betaling in deze ruimte is nog niet gesynchroniseerd. Zodra dat is gebeurd, kun je verrekenen.",
   "holdToRecordReleaseToSend": "Houd vast om op te nemen, laat los om te verzenden",
   "needsReview": "Controle nodig",
   "paywallLifetimeAvailableAfterSubscriptionEnds": "Zeg eerst je App Store-abonnement op. Je kunt Lifetime kopen zodra je huidige toegang afloopt.",

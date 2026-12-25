@@ -234,6 +234,10 @@ class _FormerSpaceBalancesSectionState
         if (toastContext.mounted) {
           AppToast.info(toastContext, l10n.pendingSettlement);
         }
+      } else if (error is SettlementWaitsForPaymentError) {
+        if (toastContext.mounted) {
+          AppToast.info(toastContext, l10n.settlementWaitsForPayment);
+        }
       } else if ((payment == null || isRefused) && toastContext.mounted) {
         AppToast.error(
           toastContext,

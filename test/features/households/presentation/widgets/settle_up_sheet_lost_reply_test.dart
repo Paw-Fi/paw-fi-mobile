@@ -28,6 +28,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const _household = '99999999-9999-4999-8999-999999999999';
 const _actor = '11111111-1111-4111-8111-111111111111';
 const _other = '22222222-2222-4222-8222-222222222222';
+const _third = '33333333-3333-4333-8333-333333333333';
+const _waitsForPayment =
+    "Another payment in this Space hasn't synced yet. "
+    'You can settle once it has.';
 
 class _Auth extends Auth {
   @override
@@ -55,6 +59,9 @@ class _Server {
 
   /// Holds back the outbox's request until completed.
   Completer<void>? outboxGate;
+
+  /// The outbox reaches a server that is down.
+  bool outboxFails = false;
   final payments = <int>[];
   final events = <Map<String, dynamic>>[];
   final _answers = <String, Map<String, dynamic>>{};
@@ -156,14 +163,34 @@ void main() {
       authOptions: const AuthClientOptions(autoRefreshToken: false),
       httpClient: MockClient((request) async {
         await server.outboxGate?.future;
+        if (server.outboxFails) {
+          return http.Response(
+            '{"message":"down"}',
+            503,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         final args = jsonDecode(request.body) as Map<String, dynamic>;
+        final key = args['p_client_mutation_id'] as String;
+        final amount = args['p_amount_cents'] as int;
         return http.Response(
           jsonEncode(
-            server.settle(
-              args['p_client_mutation_id'] as String,
-              args['p_amount_cents'] as int,
-              args['p_expected_snapshot_token'] as String,
-            ),
+            args['p_member_user_id'] == _third
+                // Between the user and someone else: B's balance stays.
+                ? {
+                    ...(_Server()..net = amount).settle(
+                      key,
+                      amount,
+                      _Server().token,
+                    ),
+                    'settlement_event_id': 'event-of-someone-else',
+                  }
+                : server.settle(
+                    key,
+                    amount,
+                    args['p_expected_snapshot_token'] as String,
+                  ),
           ),
           200,
           request: request,
@@ -435,6 +462,56 @@ void main() {
       },
     );
   }
+
+  Future<void> queuePaymentToSomeoneElse() =>
+      database.enqueueHouseholdSettlementMutation(
+        userId: _actor,
+        householdId: _household,
+        memberUserId: _third,
+        mode: 'both',
+        amountCents: 700,
+        currency: 'EUR',
+        note: null,
+        expectedSnapshotToken: server.token,
+        clientMutationId: 'to-someone-else',
+      );
+
+  testWidgets('while a payment to someone else in the Space waits, the sheet '
+      'says that this one has to wait for it', (tester) async {
+    await pumpCard(tester);
+    server.outboxGate = Completer<void>();
+    await queuePaymentToSomeoneElse();
+    await openSheet(tester);
+    expect(find.text(_waitsForPayment), findsOneWidget);
+    expect(find.text('Pending settlement'), findsNothing);
+    expect(settleButton(tester), isNull);
+
+    // It arrives: this one can be settled, without opening the sheet again.
+    server.outboxGate!.complete();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(await pendingSettlements(), 0);
+    expect(find.text(_waitsForPayment), findsNothing);
+    expect(settleButton(tester), isNotNull);
+    await pay(tester, '40.00');
+    expect(server.payments, [4000]);
+    await finish(tester);
+  });
+
+  testWidgets('a payment that is refused a place in the queue says why, and '
+      'is not sent', (tester) async {
+    await pumpCard(tester);
+    await openSheet(tester);
+    server.outboxFails = true;
+    await queuePaymentToSomeoneElse();
+    await pay(tester, '40.00');
+    expect(find.textContaining('Bad state'), findsNothing);
+    expect(find.text(_waitsForPayment), findsWidgets);
+    expect(server.payments, isEmpty);
+    expect(await pendingSettlements(), 1);
+    await finish(tester);
+  });
 
   testWidgets('a payment the server never took is not reported as completed', (
     tester,

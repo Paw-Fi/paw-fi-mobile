@@ -4070,6 +4070,7 @@
   "heldSettlementReason": "이 결제는 기록되지 않았어요. 이 사람과 더 이상 공간을 공유하지 않거나 공간이 삭제되었어요.",
   "heldSettlementsHeading": "기록되지 않은 결제",
   "heldSettlementBalanceChanged": "이 결제가 도착하기 전에 잔액이 바뀌어 기록되지 않았어요. 잔액을 확인하고 아직 빠져 있다면 다시 기록해 주세요.",
+  "settlementWaitsForPayment": "이 공간에 아직 동기화되지 않은 다른 결제가 있어요. 동기화가 끝나면 정산할 수 있어요.",
   "holdToRecordReleaseToSend": "길게 눌러 녹음하고, 손을 떼면 전송돼요",
   "needsReview": "검토 필요",
   "paywallLifetimeAvailableAfterSubscriptionEnds": "먼저 App Store 구독을 취소해 주세요. 현재 이용 기간이 끝나면 Lifetime을 구매할 수 있어요.",

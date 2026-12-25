@@ -4253,6 +4253,7 @@
   "heldSettlementReason": "这笔付款未被记录。您和对方已不在同一个空间，或该空间已被删除。",
   "heldSettlementsHeading": "未记录的付款",
   "heldSettlementBalanceChanged": "这笔付款到达之前余额已发生变化，因此未被记录。请核对余额，如果仍然缺少这笔付款，请重新记录。",
+  "settlementWaitsForPayment": "此空间中有另一笔付款尚未同步。同步完成后即可结算。",
   "holdToRecordReleaseToSend": "按住录音，松开发送",
   "needsReview": "需要检查",
   "paywallLifetimeAvailableAfterSubscriptionEnds": "请先取消您的 App Store 订阅。当前使用权限到期后即可购买 Lifetime。",

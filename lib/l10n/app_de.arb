@@ -4257,6 +4257,7 @@
   "heldSettlementReason": "Diese Zahlung ist nicht erfasst. Du und diese Person teilt den Space nicht mehr oder er wurde gelöscht.",
   "heldSettlementsHeading": "Nicht erfasste Zahlungen",
   "heldSettlementBalanceChanged": "Der Saldo hat sich geändert, bevor diese Zahlung ankam. Deshalb ist sie nicht erfasst. Prüfe den Saldo und erfasse sie erneut, falls sie noch fehlt.",
+  "settlementWaitsForPayment": "Eine andere Zahlung in diesem Space ist noch nicht synchronisiert. Du kannst abrechnen, sobald sie es ist.",
   "holdToRecordReleaseToSend": "Zum Aufnehmen halten, zum Senden loslassen",
   "needsReview": "Muss geprüft werden",
   "paywallLifetimeAvailableAfterSubscriptionEnds": "Kündige zuerst dein App-Store-Abo. Du kannst Lifetime kaufen, sobald dein aktueller Zugang endet.",

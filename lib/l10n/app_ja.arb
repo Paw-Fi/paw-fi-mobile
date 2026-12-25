@@ -4257,6 +4257,7 @@
   "heldSettlementReason": "この支払いは記録されていません。この相手とスペースを共有しなくなったか、スペースが削除されました。",
   "heldSettlementsHeading": "記録されていない支払い",
   "heldSettlementBalanceChanged": "この支払いが届く前に残高が変わったため、記録されていません。残高を確認し、まだ反映されていなければもう一度記録してください。",
+  "settlementWaitsForPayment": "このスペースには、まだ同期されていない別の支払いがあります。同期が終わると精算できます。",
   "holdToRecordReleaseToSend": "長押しで録音、離すと送信",
   "needsReview": "要確認",
   "paywallLifetimeAvailableAfterSubscriptionEnds": "先にApp Storeのサブスクリプションを解約してください。現在の利用期間が終わるとLifetimeを購入できます。",

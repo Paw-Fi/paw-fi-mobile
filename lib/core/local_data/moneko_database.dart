@@ -338,6 +338,15 @@ class LocalHouseholdTransactionMutationBlocker {
   final DateTime? retryAfter;
 }
 
+/// A Space queues one settlement at a time: each one changes the balances the
+/// next one is checked against.
+class SettlementWaitsForPaymentError extends StateError {
+  SettlementWaitsForPaymentError()
+    : super(
+        'Another settlement attempt is still unresolved for this household',
+      );
+}
+
 class LocalHouseholdSettlementMutationPayload {
   const LocalHouseholdSettlementMutationPayload._({
     required this.householdId,
@@ -5950,11 +5959,7 @@ class MonekoDatabase {
           localMutationStatusFailed,
         ],
       );
-      if (unresolvedRows.isNotEmpty) {
-        throw StateError(
-          'Another settlement attempt is still unresolved for this household',
-        );
-      }
+      if (unresolvedRows.isNotEmpty) throw SettlementWaitsForPaymentError();
 
       _db.execute(
         '''
