@@ -36,6 +36,7 @@ import 'package:moneko/features/households/presentation/pages/create_space_page.
 import 'package:moneko/features/households/presentation/pages/household_settings_page.dart';
 import 'package:moneko/features/profile/presentation/pages/settings_page.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
+import 'package:moneko/features/profile/presentation/user_label.dart';
 import 'package:moneko/shared/widgets/moneko_avatar.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_export_data_source.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_exporter.dart';
@@ -62,32 +63,6 @@ Household? _resolveSelectedHousehold(
     (h) => h.id == selectedId,
     orElse: () => households.first,
   );
-}
-
-String _truncateMenuLabel(String label, {int maxLength = 20}) {
-  final trimmed = label.trim();
-  if (trimmed.length <= maxLength) return trimmed;
-  return '${trimmed.substring(0, maxLength - 1)}…';
-}
-
-String _emailLocalPart(String email) {
-  final trimmed = email.trim();
-  final atIndex = trimmed.indexOf('@');
-  if (atIndex <= 0) return trimmed;
-  return trimmed.substring(0, atIndex);
-}
-
-String _userLabel(
-  AppUser user, {
-  String? profileFullName,
-  required bool shortenEmail,
-}) {
-  final displayName = profileFullName?.trim().isNotEmpty == true
-      ? profileFullName!.trim()
-      : user.displayName?.trim();
-  if (displayName != null && displayName.isNotEmpty) return displayName;
-
-  return shortenEmail ? _emailLocalPart(user.email) : user.email.trim();
 }
 
 String _exportFileNamePrefix(
@@ -241,39 +216,39 @@ class HomeHeaderSliver extends HookConsumerWidget {
 
     final previewLabel = context.l10n.sarahCollins;
 
-    final personalLabel = _truncateMenuLabel(
+    final personalLabel = truncateMenuLabel(
       preview.isActive
           ? previewLabel
-          : _userLabel(
+          : userLabel(
               user,
               profileFullName: profileFullName,
               shortenEmail: true,
             ),
     );
 
-    final profilePillLabel = _truncateMenuLabel(
+    final profilePillLabel = truncateMenuLabel(
       preview.isActive
           ? previewLabel
           : viewMode.mode == ViewMode.personal
-          ? _userLabel(
+          ? userLabel(
               user,
               profileFullName: profileFullName,
               shortenEmail: true,
             )
           : householdsAsync.when(
-              loading: () => _userLabel(
+              loading: () => userLabel(
                 user,
                 profileFullName: profileFullName,
                 shortenEmail: true,
               ),
-              error: (_, __) => _userLabel(
+              error: (_, __) => userLabel(
                 user,
                 profileFullName: profileFullName,
                 shortenEmail: true,
               ),
               data: (households) {
                 if (households.isEmpty) {
-                  return _userLabel(
+                  return userLabel(
                     user,
                     profileFullName: profileFullName,
                     shortenEmail: true,
@@ -284,7 +259,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
                   households,
                 );
                 return resolved?.name ??
-                    _userLabel(
+                    userLabel(
                       user,
                       profileFullName: profileFullName,
                       shortenEmail: true,
@@ -301,7 +276,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
       final households = householdsAsync.valueOrNull ?? const <Household>[];
       final exportPersonalLabel = preview.isActive
           ? previewLabel
-          : _userLabel(
+          : userLabel(
               user,
               profileFullName: profileFullName,
               shortenEmail: false,
@@ -467,7 +442,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
           data: (households) => households
               .map(
                 (household) => AdaptivePopupMenuItem(
-                  label: _truncateMenuLabel(household.name),
+                  label: truncateMenuLabel(household.name),
                   icon: household.isPortfolio
                       ? (PlatformInfo.isIOS26OrHigher()
                             ? 'person.crop.circle.fill'

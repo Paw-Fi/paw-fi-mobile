@@ -1,5 +1,4 @@
 import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 
 enum DashboardWidgetType {
   // Personal Home Widgets
@@ -119,17 +118,10 @@ class DashboardWidgetConfig {
     final String? typeName = json['type'] as String?;
     String migratedTypeName = typeName ?? 'spendingSummary';
 
-    FirebaseCrashlytics.instance
-        .log('🔍 DashboardConfig.fromJson: original type=$typeName');
-
     if (migratedTypeName == 'categoryBreakdown') {
       migratedTypeName = 'recentTransactions';
-      FirebaseCrashlytics.instance
-          .log('🔄 Migrated categoryBreakdown -> recentTransactions');
     } else if (migratedTypeName == 'householdCategoryBreakdown') {
       migratedTypeName = 'householdRecentTransactions';
-      FirebaseCrashlytics.instance.log(
-          '🔄 Migrated householdCategoryBreakdown -> householdRecentTransactions');
     }
 
     return DashboardWidgetConfig(

@@ -48,3 +48,19 @@ extension DateRangeFilterExtension on DateRangeFilter {
     }
   }
 }
+
+/// The periods to choose from above a list of transactions, in this order.
+const dateFilterChips = <DateRangeFilter>[
+  DateRangeFilter.last7Days,
+  DateRangeFilter.today,
+  DateRangeFilter.yesterday,
+  DateRangeFilter.thisWeek,
+  DateRangeFilter.lastWeek,
+  DateRangeFilter.thisMonth,
+  DateRangeFilter.lastMonth,
+  DateRangeFilter.last3Months,
+  DateRangeFilter.last30Days,
+  DateRangeFilter.thisYear,
+  DateRangeFilter.allTime,
+  DateRangeFilter.custom,
+];

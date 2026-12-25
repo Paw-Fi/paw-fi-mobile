@@ -262,14 +262,6 @@ class OverviewDashboardPage extends ConsumerWidget {
                 return householdId;
               }
 
-              String normalizeCategoryId(String? categoryId) {
-                final trimmed = categoryId?.trim();
-                final normalized = (trimmed == null || trimmed.isEmpty)
-                    ? 'uncategorized'
-                    : trimmed;
-                return normalizeCategory(normalized);
-              }
-
               final activeSpaces = <String>{};
               final activeCurrencies = <String>{};
               for (final tx in myAllTransactions) {
@@ -1531,12 +1523,6 @@ class _InsightDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    String normalizeCategoryId(String? categoryId) {
-      final trimmed = categoryId?.trim();
-      final normalized =
-          (trimmed == null || trimmed.isEmpty) ? 'uncategorized' : trimmed;
-      return normalizeCategory(normalized);
-    }
 
     final filtered = categoryId == null
         ? transactions

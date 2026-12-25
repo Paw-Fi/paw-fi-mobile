@@ -31,13 +31,6 @@ class DashboardTransactionsList extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final recent = transactions.take(10).toList();
 
-    String normalizeCategoryId(String? categoryId) {
-      final trimmed = categoryId?.trim();
-      final normalized =
-          (trimmed == null || trimmed.isEmpty) ? 'uncategorized' : trimmed;
-      return normalizeCategory(normalized);
-    }
-
     if (recent.isEmpty) {
       return DashboardSectionCard(
         onTap: onTap,

@@ -53,27 +53,19 @@ class _MemoryDashboardRepository extends DashboardRepository {
   int writes = 0;
 
   @override
-  Future<List<DashboardWidgetConfig>?> loadPersonalLayout(
-          String userId) async =>
-      personal;
+  Future<List<DashboardWidgetConfig>?> loadLayout(String id,
+          {required bool isHousehold}) async =>
+      isHousehold ? household : personal;
 
   @override
-  Future<List<DashboardWidgetConfig>?> loadHouseholdLayout(
-          String householdId) async =>
-      household;
-
-  @override
-  Future<void> savePersonalLayout(
-      String userId, List<DashboardWidgetConfig> configs) async {
+  Future<void> saveLayout(String id, List<DashboardWidgetConfig> configs,
+      {required bool isHousehold}) async {
     writes++;
-    personal = List.of(configs);
-  }
-
-  @override
-  Future<void> saveHouseholdLayout(
-      String householdId, List<DashboardWidgetConfig> configs) async {
-    writes++;
-    household = List.of(configs);
+    if (isHousehold) {
+      household = List.of(configs);
+    } else {
+      personal = List.of(configs);
+    }
   }
 }
 
@@ -237,8 +229,8 @@ void main() {
               .viewMode,
           DashboardWidgetViewMode.full);
       expect(repository.writes, 1);
-      expect(repository.isPersonalLayoutCustomized('user-1'), isFalse);
-      expect(repository.isHouseholdLayoutCustomized('space-1'), isFalse);
+      expect(repository.isLayoutCustomized('user-1', isHousehold: false), isFalse);
+      expect(repository.isLayoutCustomized('space-1', isHousehold: true), isFalse);
 
       if (isHousehold) {
         container
@@ -261,11 +253,11 @@ void main() {
           DashboardWidgetViewMode.wide);
       expect(
           isHousehold
-              ? repository.isHouseholdLayoutCustomized('space-1')
-              : repository.isPersonalLayoutCustomized('user-1'),
+              ? repository.isLayoutCustomized('space-1', isHousehold: true)
+              : repository.isLayoutCustomized('user-1', isHousehold: false),
           isTrue);
-      expect(repository.isPersonalLayoutCustomized('other-user'), isFalse);
-      expect(repository.isHouseholdLayoutCustomized('other-space'), isFalse);
+      expect(repository.isLayoutCustomized('other-user', isHousehold: false), isFalse);
+      expect(repository.isLayoutCustomized('other-space', isHousehold: true), isFalse);
 
       final restarted = ProviderContainer(overrides: [
         dashboardRepositoryProvider.overrideWithValue(repository),

@@ -31,13 +31,6 @@ class DashboardCategoryList extends StatelessWidget {
     final amountFormatter =
         NumberFormat.compactSimpleCurrency(name: displayCurrency);
 
-    String normalizeCategoryId(String? categoryId) {
-      final trimmed = categoryId?.trim();
-      final normalized =
-          (trimmed == null || trimmed.isEmpty) ? 'uncategorized' : trimmed;
-      return normalizeCategory(normalized);
-    }
-
     final validTx =
         transactions.where((tx) => tx.entry.effectiveSpendingMultiplier != 0);
 

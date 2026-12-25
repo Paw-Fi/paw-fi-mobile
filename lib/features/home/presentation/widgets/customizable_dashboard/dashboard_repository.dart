@@ -3,74 +3,47 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dashboard_config.dart';
 
-/// How Home is arranged, stored on this device only.
+/// Keeps on this device which cards Home shows and in which order, for
+/// Personal by user and for every Space by itself.
 class DashboardRepository {
-  static const String _kPersonalLayoutKey = 'personal_dashboard_layout';
-  static const String _kHouseholdLayoutKeyPrefix =
-      'household_dashboard_layout_';
+  DashboardRepository(this._prefs);
 
   final SharedPreferences _prefs;
 
-  DashboardRepository(this._prefs);
+  static String _key(String id, bool isHousehold) => isHousehold
+      ? 'household_dashboard_layout_$id'
+      : 'personal_dashboard_layout$id';
 
-  bool isPersonalLayoutCustomized(String userId) =>
-      _prefs.getBool('$_kPersonalLayoutKey$userId:customized') ?? false;
+  bool isLayoutCustomized(String id, {required bool isHousehold}) =>
+      _prefs.getBool('${_key(id, isHousehold)}:customized') ?? false;
 
-  bool isHouseholdLayoutCustomized(String householdId) =>
-      _prefs.getBool('$_kHouseholdLayoutKeyPrefix$householdId:customized') ??
-      false;
-
-  Future<void> markPersonalLayoutCustomized(String userId) async {
-    await _prefs.setBool('$_kPersonalLayoutKey$userId:customized', true);
+  Future<void> markLayoutCustomized(
+    String id, {
+    required bool isHousehold,
+  }) async {
+    await _prefs.setBool('${_key(id, isHousehold)}:customized', true);
   }
 
-  Future<void> markHouseholdLayoutCustomized(String householdId) async {
-    await _prefs.setBool(
-        '$_kHouseholdLayoutKeyPrefix$householdId:customized', true);
-  }
-
-  // ==========================================================================
-  // PERSONAL DASHBOARD
-  // ==========================================================================
-
-  Future<List<DashboardWidgetConfig>?> loadPersonalLayout(String userId) async {
+  Future<List<DashboardWidgetConfig>?> loadLayout(
+    String id, {
+    required bool isHousehold,
+  }) async {
     try {
-      final localJson = _prefs.getString('$_kPersonalLayoutKey$userId');
-      if (localJson != null) {
-        final List<dynamic> decoded = jsonDecode(localJson);
-        return decoded.map((e) => DashboardWidgetConfig.fromJson(e)).toList();
-      }
-    } catch (e) {}
-    return null;
+      final saved = _prefs.getString(_key(id, isHousehold));
+      if (saved == null) return null;
+      final List<dynamic> decoded = jsonDecode(saved);
+      return decoded.map((e) => DashboardWidgetConfig.fromJson(e)).toList();
+    } catch (_) {
+      return null;
+    }
   }
 
-  Future<void> savePersonalLayout(
-      String userId, List<DashboardWidgetConfig> configs) async {
+  Future<void> saveLayout(
+    String id,
+    List<DashboardWidgetConfig> configs, {
+    required bool isHousehold,
+  }) async {
     final jsonList = configs.map((e) => e.toJson()).toList();
-    await _prefs.setString('$_kPersonalLayoutKey$userId', jsonEncode(jsonList));
-  }
-
-  // ==========================================================================
-  // HOUSEHOLD DASHBOARD
-  // ==========================================================================
-
-  Future<List<DashboardWidgetConfig>?> loadHouseholdLayout(
-      String householdId) async {
-    try {
-      final localJson =
-          _prefs.getString('$_kHouseholdLayoutKeyPrefix$householdId');
-      if (localJson != null) {
-        final List<dynamic> decoded = jsonDecode(localJson);
-        return decoded.map((e) => DashboardWidgetConfig.fromJson(e)).toList();
-      }
-    } catch (e) {}
-    return null;
-  }
-
-  Future<void> saveHouseholdLayout(
-      String householdId, List<DashboardWidgetConfig> configs) async {
-    final jsonList = configs.map((e) => e.toJson()).toList();
-    await _prefs.setString(
-        '$_kHouseholdLayoutKeyPrefix$householdId', jsonEncode(jsonList));
+    await _prefs.setString(_key(id, isHousehold), jsonEncode(jsonList));
   }
 }

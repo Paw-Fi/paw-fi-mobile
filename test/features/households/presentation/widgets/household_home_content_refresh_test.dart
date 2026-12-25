@@ -131,22 +131,6 @@ class MockRecurringTransactionsNotifier extends RecurringTransactionsNotifier {
   }
 }
 
-class MockHouseholdDashboardController extends HouseholdDashboardController {
-  MockHouseholdDashboardController(super.repo, super.householdId);
-
-  Future<List<DashboardWidgetConfig>> build() async {
-    return [
-      const DashboardWidgetConfig(
-        id: 'spent-by-you',
-        type: DashboardWidgetType.householdSpentByYou,
-        dateRange: DateRangeFilter.allTime,
-        isVisible: true,
-        order: 0,
-      ),
-    ];
-  }
-}
-
 ExpenseEntry _expense({
   required String id,
   String? userId,

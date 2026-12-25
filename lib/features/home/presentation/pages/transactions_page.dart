@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:skeletonizer/skeletonizer.dart';
@@ -8,6 +9,7 @@ import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
+import 'package:moneko/features/home/presentation/utils/center_chip_in_row.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
@@ -119,7 +121,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   final ScrollController _dateFilterScrollController = ScrollController();
   final GlobalKey _dateFilterScrollViewKey = GlobalKey();
   final Map<DateRangeFilter, GlobalKey> _dateFilterChipKeys = {
-    for (final filter in _dateFilterOptions) filter: GlobalKey(),
+    for (final filter in dateFilterChips) filter: GlobalKey(),
   };
   Timer? _searchDebounce;
   bool _didScrollInitialDateFilterIntoView = false;
@@ -132,21 +134,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   TransactionsFeedQuery? _chartLoadingFeedQuery;
   bool _hasSeenInitialChartFeedLoading = false;
   bool _hasResolvedInitialChartFeedLoad = false;
-
-  static const _dateFilterOptions = [
-    DateRangeFilter.last7Days,
-    DateRangeFilter.today,
-    DateRangeFilter.yesterday,
-    DateRangeFilter.thisWeek,
-    DateRangeFilter.lastWeek,
-    DateRangeFilter.thisMonth,
-    DateRangeFilter.lastMonth,
-    DateRangeFilter.last3Months,
-    DateRangeFilter.last30Days,
-    DateRangeFilter.thisYear,
-    DateRangeFilter.allTime,
-    DateRangeFilter.custom,
-  ];
 
   String _dateFilterPrefKey(String userId) =>
       'transactions_date_filter:$userId';
@@ -238,42 +225,13 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     }
     _didScrollInitialDateFilterIntoView = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollSelectedDateFilterIntoView();
+      if (!mounted) return;
+      centerChipInRow(
+        _dateFilterScrollController,
+        row: _dateFilterScrollViewKey,
+        chip: _dateFilterChipKeys[_selectedDateFilter],
+      );
     });
-  }
-
-  void _scrollSelectedDateFilterIntoView() {
-    if (!mounted || !_dateFilterScrollController.hasClients) {
-      return;
-    }
-
-    final chipContext =
-        _dateFilterChipKeys[_selectedDateFilter]?.currentContext;
-    final scrollContext = _dateFilterScrollViewKey.currentContext;
-    if (chipContext == null || scrollContext == null) {
-      return;
-    }
-
-    final chipBox = chipContext.findRenderObject() as RenderBox?;
-    final scrollBox = scrollContext.findRenderObject() as RenderBox?;
-    if (chipBox == null || scrollBox == null) {
-      return;
-    }
-
-    final chipLeft = chipBox.localToGlobal(Offset.zero).dx;
-    final scrollLeft = scrollBox.localToGlobal(Offset.zero).dx;
-    final targetOffset = (_dateFilterScrollController.offset +
-            chipLeft -
-            scrollLeft -
-            (scrollBox.size.width - chipBox.size.width) / 2)
-        .clamp(0.0, _dateFilterScrollController.position.maxScrollExtent)
-        .toDouble();
-
-    _dateFilterScrollController.animateTo(
-      targetOffset,
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-    );
   }
 
   Future<void> _persistDateFilterPreference() async {
@@ -1542,9 +1500,9 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              for (final filter in _dateFilterOptions) ...[
+              for (final filter in dateFilterChips) ...[
                 _buildDateFilterChip(colorScheme, filter),
-                if (filter != _dateFilterOptions.last) const SizedBox(width: 8),
+                if (filter != dateFilterChips.last) const SizedBox(width: 8),
               ],
             ],
           ),
@@ -2549,7 +2507,7 @@ class _TransactionsFilterCacheKey {
         selectedCategory == other.selectedCategory &&
         selectedType == other.selectedType &&
         selectedCurrency == other.selectedCurrency &&
-        _listEquals(selectedCurrencies, other.selectedCurrencies) &&
+        listEquals(selectedCurrencies, other.selectedCurrencies) &&
         selectedDateFilter == other.selectedDateFilter &&
         customStart == other.customStart &&
         customEnd == other.customEnd &&
@@ -2578,17 +2536,6 @@ class _TransactionsFilterCacheKey {
         dayAnchor,
         financialMonthStartDay,
       );
-}
-
-bool _listEquals(List<String>? left, List<String>? right) {
-  if (identical(left, right)) return true;
-  if (left == null || right == null || left.length != right.length) {
-    return false;
-  }
-  for (var index = 0; index < left.length; index++) {
-    if (left[index] != right[index]) return false;
-  }
-  return true;
 }
 
 class _TransactionsDerivedCacheKey {

@@ -1,7 +1,6 @@
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:moneko/core/l10n/l10n.dart';
-import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 
@@ -74,21 +73,6 @@ List<AiInputSpaceOption> buildAiInputSpaceOptions(
           '${household.name} · ${household.isPortfolio ? context.l10n.privateSpace : context.l10n.sharedSpace}',
     ),
 ];
-
-String _emailLocalPart(String email) {
-  final trimmed = email.trim();
-  final atIndex = trimmed.indexOf('@');
-  if (atIndex <= 0) return trimmed;
-  return trimmed.substring(0, atIndex);
-}
-
-String resolveAiPersonalSpaceLabel(AppUser user, {String? profileFullName}) {
-  final displayName = profileFullName?.trim().isNotEmpty == true
-      ? profileFullName!.trim()
-      : user.displayName?.trim();
-  if (displayName != null && displayName.isNotEmpty) return displayName;
-  return _emailLocalPart(user.email);
-}
 
 String resolveAiSelectedSpaceLabel(
   BuildContext context, {
