@@ -250,33 +250,32 @@ String _decodeWindows1252(Uint8List bytes) {
 /// don't skew the count.
 String detectDelimiter(String text) {
   // Sample up to the first 4 non-empty lines for better confidence.
-  final lines = text
-      .split('\n')
-      .map((l) => l.trim())
-      .where((l) => l.isNotEmpty)
-      .take(4)
-      .toList();
+  final lines =
+      text.split('\n').where((l) => l.trim().isNotEmpty).take(4).toList();
 
-  final candidates = [',', ';', '\t', '|'];
+  final candidates = [',', '\t', ';', '|'];
   final scores = <String, int>{for (final c in candidates) c: 0};
+  // Every line has the delimiter, except a title without any. A tab in a text
+  // or a decimal comma is missing at least from the header line. Mirrors
+  // Desktop (import-api.ts parseDelimited).
+  final inEveryLine = candidates.toSet();
 
   for (final line in lines) {
+    final found = <String>{};
     for (final c in candidates) {
-      scores[c] = (scores[c] ?? 0) + _countOutsideQuotes(line, c);
+      final count = _countOutsideQuotes(line, c);
+      if (count > 0) found.add(c);
+      scores[c] = (scores[c] ?? 0) + count;
     }
-  }
-
-  // Tabs are unambiguous — prefer them slightly.
-  if ((scores['\t'] ?? 0) > 0) {
-    return '\t';
+    if (found.isNotEmpty) inEveryLine.retainAll(found);
   }
 
   String best = ',';
   int bestScore = -1;
-  for (final entry in scores.entries) {
-    if (entry.value > bestScore) {
-      bestScore = entry.value;
-      best = entry.key;
+  for (final c in inEveryLine.isEmpty ? candidates : inEveryLine) {
+    if (scores[c]! > bestScore) {
+      bestScore = scores[c]!;
+      best = c;
     }
   }
   return best;
