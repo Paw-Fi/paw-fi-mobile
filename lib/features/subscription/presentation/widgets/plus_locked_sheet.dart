@@ -101,8 +101,6 @@ class PlusLockedSheet extends HookConsumerWidget {
 
   final PlusFeature? highlightedFeature;
 
-  static const bool _forceUseStripeCheckout = false;
-
   static Future<void> show(
     BuildContext context, {
     PlusFeature? highlightedFeature,
@@ -159,7 +157,7 @@ class PlusLockedSheet extends HookConsumerWidget {
     final reviewsKey = useMemoized(GlobalKey.new);
 
     final useIap = shouldUseAppStoreCheckout(
-      forceStripeCheckout: _forceUseStripeCheckout,
+      forceStripeCheckout: forceUseStripeCheckout,
     );
     final plans = buildPlusPlanOptions(
       context: context,

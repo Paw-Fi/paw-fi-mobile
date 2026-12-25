@@ -14,6 +14,50 @@ import 'package:moneko/features/subscription/presentation/mobile_stripe_checkout
 import 'package:moneko/features/subscription/presentation/providers/iap_controller_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+const bool forceUseStripeCheckout = false;
+const String purchaseOwnedByAnotherAccountCode =
+    'PURCHASE_OWNED_BY_ANOTHER_ACCOUNT';
+
+/// What the user reads when a purchase or its restore failed with [raw].
+String humanizePurchaseError(BuildContext context, String raw, [String? code]) {
+  final message = raw.trim();
+  final lower = message.toLowerCase();
+  if (code == purchaseOwnedByAnotherAccountCode ||
+      lower.contains('linked to another moneko account') ||
+      lower.contains('belongs to another account')) {
+    return message.isNotEmpty
+        ? message
+        : context.l10n.paywallErrorPurchaseOwnedByAnotherAccount;
+  }
+  if (lower.contains('cancel')) {
+    return context.l10n.paywallErrorPurchaseCancelled;
+  }
+  if (lower.contains('subscription_managed_in_app') ||
+      lower.contains('managed through an in-app purchase')) {
+    return context.l10n.paywallErrorManagedInStore;
+  }
+  if (lower.contains('household') || lower.contains('family')) {
+    return context.l10n.paywallErrorSharedSubscription;
+  }
+  if (lower.contains('timed out')) {
+    return context.l10n.paywallErrorTimedOut;
+  }
+  if (lower.contains('not available') || lower.contains('store')) {
+    return context.l10n.paywallErrorStoreUnavailable;
+  }
+  if (lower.contains('verification')) {
+    return context.l10n.paywallErrorVerificationFailed;
+  }
+  if (const {
+    'failed to start purchase',
+    'purchase error',
+    'unknown product purchased',
+  }.contains(lower)) {
+    return context.l10n.paywallErrorGeneric;
+  }
+  return message.isNotEmpty ? message : context.l10n.paywallErrorGeneric;
+}
+
 class IapPurchasePendingException implements Exception {
   const IapPurchasePendingException();
 }
