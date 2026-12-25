@@ -79,19 +79,6 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
 
     await _persistVerificationSnapshot(userId, isActive: isActive);
 
-    // Track if user ever had a subscription for paywall mode determination
-    if (_hasEverSubscribed(subscription)) {
-      try {
-        final prefs = ref.read(sharedPreferencesProvider);
-        await prefs.setBool('ever_subscribed:$userId', true);
-        appLog('Set ever_subscribed flag for user: $userId',
-            name: 'SubscriptionProvider');
-      } catch (e) {
-        appLog('Failed to set ever_subscribed flag',
-            name: 'SubscriptionProvider', error: e);
-      }
-    }
-
     return subscription;
   }
 
@@ -111,22 +98,6 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
       appLog('Failed to persist verification snapshot',
           name: 'SubscriptionProvider', error: e);
     }
-  }
-
-  bool _hasEverSubscribed(Subscription subscription) {
-    final plan = (subscription.plan ?? '').toLowerCase();
-    if (plan.isNotEmpty && plan != 'free') return true;
-
-    final status = (subscription.status ?? '').toLowerCase();
-    final hasStripeSubscriptionId =
-        (subscription.stripeSubscriptionId?.isNotEmpty ?? false);
-    final isIap = subscription.isIap;
-
-    if (status == 'trialing') return true;
-    if (hasStripeSubscriptionId) return true;
-    if (isIap) return true;
-
-    return false;
   }
 
   Future<void> refresh() async {

@@ -636,7 +636,6 @@ class DeviceRegistrationService {
       final prefs = await SharedPreferences.getInstance();
       final cachePrefix = 'device_reg:$userId:';
       final previousToken = prefs.getString('${cachePrefix}token');
-      final now = DateTime.now();
       if (!_isCurrentAttempt(userId, attemptGeneration)) {
         return DeviceRegistrationResult.unauthenticated;
       }
@@ -672,14 +671,6 @@ class DeviceRegistrationService {
         }
       }
       await prefs.setString('${cachePrefix}token', pushToken);
-      if (!_isCurrentAttempt(userId, attemptGeneration)) {
-        await _clearRegistrationCacheForUser(prefs, userId);
-        return DeviceRegistrationResult.unauthenticated;
-      }
-      await prefs.setString(
-        '${cachePrefix}registered_at',
-        now.toIso8601String(),
-      );
       if (!_isCurrentAttempt(userId, attemptGeneration)) {
         await _clearRegistrationCacheForUser(prefs, userId);
         return DeviceRegistrationResult.unauthenticated;
@@ -926,7 +917,6 @@ class DeviceRegistrationService {
       try {
         if (userId == null) {
           await prefs.remove('${cachePrefix}token');
-          await prefs.remove('${cachePrefix}registered_at');
         } else {
           await _clearRegistrationCacheForUser(prefs, userId);
         }
@@ -1032,7 +1022,6 @@ class DeviceRegistrationService {
     String userId,
   ) async {
     await prefs.remove('device_reg:$userId:token');
-    await prefs.remove('device_reg:$userId:registered_at');
   }
 
   Future<void> clearAllNotifications() async {

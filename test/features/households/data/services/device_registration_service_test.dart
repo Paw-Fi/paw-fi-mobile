@@ -716,7 +716,6 @@ void main() {
     test('explicit repair bypasses prompt and fresh local cache', () async {
       SharedPreferences.setMockInitialValues({
         'device_reg:user-1:token': 'token-1',
-        'device_reg:user-1:registered_at': DateTime.now().toIso8601String(),
       });
       final service = buildService();
 

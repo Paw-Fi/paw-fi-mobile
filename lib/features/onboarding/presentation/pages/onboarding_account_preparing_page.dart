@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/foundation.dart'
@@ -751,21 +750,6 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
         }
         await store.markSyncedForUser(user.uid, preparedDraft);
         await prefs.remove(budgetSyncFailureKey);
-        await prefs.setString(
-          'onboarding_profile:${user.uid}',
-          jsonEncode(
-            {
-              'monthlyBudget': preparedDraft.monthlyBudget,
-              'wantsSharedSpace': draft.wantsSharedSpace,
-              'spaceName': draft.spaceName,
-              'spaceImageUrl': draft.spaceImageUrl,
-              'inviteEmail': draft.inviteEmail,
-              'inviteMessage': draft.inviteMessage,
-              'inviteExpiresInDays': draft.inviteExpiresInDays,
-              'wantsStarterPockets': draft.wantsStarterPockets,
-            },
-          ),
-        );
       } catch (_) {}
       if (!context.mounted) return;
 
