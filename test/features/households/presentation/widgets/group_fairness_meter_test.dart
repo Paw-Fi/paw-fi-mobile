@@ -15,32 +15,17 @@ void main() {
         home: Scaffold(
           body: GroupFairnessMeter(
             summary: HouseholdSummary(
-              householdId: 'space',
               currency: 'EUR',
-              period: const DatePeriod(
-                startDate: '2027-01-01',
-                endDate: '2027-01-31',
-              ),
-              totals: const Totals(
-                totalExpensesCents: 0,
-                totalIncomeCents: 0,
-                netCents: 0,
-                transactionCount: 0,
-                splitCount: 0,
-              ),
+              totals: const Totals(totalExpensesCents: 0, transactionCount: 0),
               memberContributions: [
                 for (final (index, cents) in spentCents.indexed)
                   MemberContribution(
                     userId: 'user-$index',
                     totalSpentCents: cents,
                     transactionCount: 1,
-                    splitCount: 1,
-                    balanceCents: 0,
                   ),
               ],
-              categoryBreakdown: const [],
               budgets: const [],
-              balances: const {},
             ),
           ),
         ),

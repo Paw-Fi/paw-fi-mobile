@@ -52,15 +52,6 @@ Widget buildHouseholdMemberSpendingCard(
   final countsByUser = memberTotals.transactionCountByUser;
 
   // Member data - prefer computed totals; otherwise fall back to backend summary
-  final balanceByUserId = <String, int>{
-    ...?summary?.balances,
-  };
-  if (summary != null) {
-    for (final c in summary.memberContributions) {
-      balanceByUserId[c.userId] = c.balanceCents;
-    }
-  }
-
   final hasComputedMemberData =
       transactions != null && from != null && to != null && members != null;
 
@@ -72,8 +63,6 @@ Widget buildHouseholdMemberSpendingCard(
             userId: member.userId,
             totalSpentCents: cents,
             transactionCount: count,
-            splitCount: 0,
-            balanceCents: balanceByUserId[member.userId] ?? 0,
             userEmail: member.userEmail,
             userName: member.userName,
           );
@@ -97,8 +86,6 @@ Widget buildHouseholdMemberSpendingCard(
               userEmail: member.userEmail,
               totalSpentCents: 0,
               transactionCount: 0,
-              splitCount: 0,
-              balanceCents: balanceByUserId[member.userId] ?? 0,
             ),
           );
         }).toList();

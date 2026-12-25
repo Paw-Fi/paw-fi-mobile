@@ -24,7 +24,6 @@ import 'package:moneko/features/households/presentation/utils/pending_settlement
 import 'package:moneko/features/households/presentation/utils/space_failure_text.dart';
 import '../providers/household_providers.dart';
 import '../providers/cached_providers.dart';
-import '../providers/household_derived_providers.dart';
 import '../providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
@@ -1499,32 +1498,8 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       HouseholdSplitsParams(householdId: widget.householdId),
     ));
     try {
-      final homeFilter = ref.read(homeFilterProvider);
-      final periodSelection = ref.read(periodFilterProvider);
-      final financialMonthStartDay = ref.read(financialMonthStartDayProvider);
-      final range = resolvePeriodDateRange(
-        periodSelection,
-        financialMonthStartDay: financialMonthStartDay,
-      );
-      ref.invalidate(householdExpensesProvider(
-        HouseholdExpensesParams(
-          householdId: widget.householdId,
-          limit: 10000,
-          startDate: range.start,
-          endDate: range.end,
-        ),
-      ));
       ref.invalidate(householdSplitsProvider(
         HouseholdSplitsParams(householdId: widget.householdId),
-      ));
-      final currency = (homeFilter.selectedCurrency ?? 'USD').toUpperCase();
-      ref.invalidate(householdDerivedSummaryProvider(
-        HouseholdSummaryParams(
-          householdId: widget.householdId,
-          currency: currency,
-          startDate: range.start.toIso8601String(),
-          endDate: range.end.toIso8601String(),
-        ),
       ));
       ref.invalidate(householdBudgetsProvider(widget.householdId));
       ref.invalidate(householdMembersProvider(widget.householdId));

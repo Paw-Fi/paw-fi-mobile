@@ -216,8 +216,6 @@ extension on GroupFairnessMeter {
               userId: entry.key,
               totalSpentCents: entry.value,
               transactionCount: totals.transactionCountByUser[entry.key] ?? 0,
-              splitCount: 0,
-              balanceCents: 0,
             ),
           )
           .toList(growable: false);
@@ -231,8 +229,6 @@ extension on GroupFairnessMeter {
             userName: member.userName,
             totalSpentCents: totals.totalSpentByUserCents[member.userId] ?? 0,
             transactionCount: totals.transactionCountByUser[member.userId] ?? 0,
-            splitCount: member.splitCount,
-            balanceCents: member.balanceCents,
           ),
         )
         .toList(growable: false);
