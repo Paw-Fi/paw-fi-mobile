@@ -169,13 +169,16 @@ class Subscription {
 
   /// Whether the server refuses an App Store purchase until this subscription
   /// is canceled. Mirrors `verify-iap-purchase`, which looks at the status and
-  /// not at the period end: Apple charges before the server can refuse.
+  /// not at the period end: Apple charges before the server can refuse. The row
+  /// of a bound account is a copy of the owner's plan, which counts while it
+  /// runs.
   bool get isActiveStripeManagedSubscription {
     return provider?.trim().toLowerCase() == 'stripe' &&
         plan?.trim().toLowerCase() != 'free' &&
         const {'active', 'trialing', 'past_due'}
             .contains(status?.trim().toLowerCase()) &&
-        !isSystemGrantedTrial;
+        !isSystemGrantedTrial &&
+        (boundToUserId == null || isSubscribed);
   }
 
   bool confirmsAppStorePurchase(String expectedStoreProductId) {

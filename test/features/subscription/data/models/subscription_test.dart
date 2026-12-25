@@ -280,6 +280,25 @@ void main() {
       expect(subscription.isActiveStripeManagedSubscription, true);
     });
 
+    test('a shared plan that has ended does not stand in the way', () {
+      // The trial of the Space's owner ended without a notice: the member's
+      // copy of it stays, still bound.
+      bool blocks(Duration untilEnd) => Subscription(
+            id: 'sub_1',
+            userId: 'user_1',
+            provider: 'stripe',
+            plan: 'plus',
+            status: 'trialing',
+            boundToUserId: 'owner_1',
+            boundToHouseholdId: 'household_1',
+            currentPeriodEnd: DateTime.now().add(untilEnd),
+            createdAt: DateTime.now(),
+          ).isActiveStripeManagedSubscription;
+
+      expect(blocks(const Duration(days: -1)), false);
+      expect(blocks(const Duration(days: 1)), true);
+    });
+
     test('blocks exactly what the server refuses after Apple charged', () {
       bool blocks(String plan, String status) => Subscription(
             id: 'sub_1',
