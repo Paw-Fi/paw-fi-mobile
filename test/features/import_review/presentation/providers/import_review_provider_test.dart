@@ -2,6 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/sync/mobile_sync_provider.dart';
+import 'package:moneko/core/sync/mobile_sync_service.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/import_review/data/import_review_repository.dart';
 import 'package:moneko/features/import_review/domain/import_review_models.dart';
 import 'package:moneko/features/import_review/presentation/providers/import_review_provider.dart';
@@ -157,6 +162,47 @@ void main() {
     },
   );
 
+  test(
+    'saved transactions reach the lists, also after the page is closed',
+    () async {
+      const completed = ImportReview(
+        status: 'completed',
+        version: 1,
+        expiresAt: null,
+        items: [],
+      );
+      final sync = _Sync();
+      final app = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_Auth.new),
+          mobileSyncServiceProvider.overrideWith((ref) async => sync),
+          importReviewRepositoryProvider.overrideWithValue(
+            _FakeImportReviewRepository(submitResult: completed),
+          ),
+        ],
+      );
+      addTearDown(app.dispose);
+      final page = ProviderContainer(
+        parent: app,
+        overrides: [importReviewLaunchProvider.overrideWithValue(launch)],
+      );
+      int signals() =>
+          app.read(transactionsFeedRefreshSignalProvider) +
+          app.read(dashboardRefreshSignalProvider);
+
+      await page.read(importReviewProvider.future);
+      await page.read(importReviewProvider.notifier).submit(const {});
+      page.dispose();
+      await pumpEventQueue();
+
+      expect(sync.userIds, ['user-1'], reason: 'only the server has the rows');
+      expect(signals(), 0, reason: 'the lists would read the old rows again');
+      sync.pull.complete(const MobileSyncResult(finished: true));
+      await pumpEventQueue();
+      expect(signals(), 2);
+    },
+  );
+
   test('initial inspection polls an already processing review', () async {
     final repository = _FakeImportReviewRepository(
       inspectResponses: const [
@@ -193,6 +239,28 @@ void main() {
     expect(repository.inspectCount, 2);
     expect(review.status, 'completed');
   });
+}
+
+class _Auth extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: 'user-1', email: 'user@test.com');
+}
+
+class _Sync implements MobileSyncService {
+  final userIds = <String>[];
+  final pull = Completer<MobileSyncResult>();
+
+  @override
+  bool get isSyncing => false;
+
+  @override
+  Future<MobileSyncResult> sync({required String userId}) {
+    userIds.add(userId);
+    return pull.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeImportReviewRepository implements ImportReviewRepository {

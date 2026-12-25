@@ -2886,6 +2886,18 @@ Future<void> _pullImportedSeries(Ref ref, String owner) async {
   }
 }
 
+/// Rows the server saved itself (an import review) come the same way, also
+/// when the page that asked for them is closed by then.
+final serverSavedRowsPullProvider = Provider<Future<void> Function()>(
+  (ref) => () async {
+    try {
+      await _pullImportedSeries(ref, ref.read(authProvider).uid);
+    } catch (_) {
+      // They are saved: a refresh that fails must not look like an error.
+    }
+  },
+);
+
 Future<Map<String, dynamic>> _invokeMutationFunction(
   String? functionName,
   Map<String, dynamic>? body, {

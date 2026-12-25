@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/locale_provider.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/import_review/data/import_review_repository.dart';
 import 'package:moneko/features/import_review/domain/import_review_models.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -27,11 +30,13 @@ class ImportReviewLaunch {
 
 class ImportReviewNotifier extends AutoDisposeAsyncNotifier<ImportReview> {
   late ImportReviewLaunch _launch;
+  late Future<void> Function() _pullSavedRows;
   var _isDisposed = false;
 
   @override
   Future<ImportReview> build() {
     _launch = ref.watch(importReviewLaunchProvider);
+    _pullSavedRows = ref.watch(serverSavedRowsPullProvider);
     ref.onDispose(() => _isDisposed = true);
     return _inspectUntilSettled();
   }
@@ -56,6 +61,7 @@ class ImportReviewNotifier extends AutoDisposeAsyncNotifier<ImportReview> {
             destinationId: destinationId,
           );
       if (result.status != 'processing') {
+        _showSavedRows(result);
         state = AsyncData(result);
         return;
       }
@@ -83,6 +89,15 @@ class ImportReviewNotifier extends AutoDisposeAsyncNotifier<ImportReview> {
           .read(importReviewRepositoryProvider)
           .inspect(reviewId: _launch.reviewId, token: _launch.token);
     }
+    _showSavedRows(inspected);
     return inspected;
+  }
+
+  /// The rows a review saved are on the server only: the lists get them now, as
+  /// on Desktop, not with the next sync.
+  void _showSavedRows(ImportReview review) {
+    if (review.status == 'completed' || review.status == 'failed') {
+      unawaited(_pullSavedRows());
+    }
   }
 }
