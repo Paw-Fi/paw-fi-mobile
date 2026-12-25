@@ -1151,6 +1151,9 @@ final dashboardRecentTransactionsProvider = FutureProvider.autoDispose
           householdId: request.query.householdId,
           changedAfter: cachedSnapshot.cachedAt,
           includeAllHouseholds: request.query.householdId == null,
+          startDate: request.query.startDate,
+          endDate: request.query.endDate,
+          ids: cachedSnapshot.value.map((entry) => entry.id),
         );
         final pendingFuture = _dashboardPendingLocalTransactions(
           database,
@@ -1335,6 +1338,9 @@ final dashboardCalendarTransactionsProvider =
           householdId: query.householdId,
           changedAfter: cachedSnapshot.cachedAt,
           includeAllHouseholds: query.householdId == null,
+          startDate: query.startDate,
+          endDate: query.endDate,
+          ids: cachedSnapshot.value.map((entry) => entry.id),
         );
         final pendingFuture = _dashboardPendingLocalTransactions(
           database,

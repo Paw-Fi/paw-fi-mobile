@@ -5528,11 +5528,17 @@ class MonekoDatabase {
         .toSet();
   }
 
+  /// Confirmed rows this device stored after [changedAfter]. With a period,
+  /// only the ones dated in it and those of [ids], wherever they are now: a
+  /// first sync stores thousands that a list of one month never shows.
   Future<List<ExpenseEntry>> getSyncedTransactionsChangedSince({
     required String userId,
     required DateTime changedAfter,
     String? householdId,
     bool includeAllHouseholds = false,
+    DateTime? startDate,
+    DateTime? endDate,
+    Iterable<String> ids = const [],
   }) async {
     final conditions = <String>[
       'sync_status = ?',
@@ -5555,6 +5561,17 @@ class MonekoDatabase {
       if (!includeAllHouseholds) {
         conditions.add("(household_id IS NULL OR TRIM(household_id) = '')");
       }
+    }
+    if (startDate != null || endDate != null) {
+      conditions.add(
+        '(COALESCE(date >= ?, 1) AND COALESCE(date <= ?, 1) '
+        'OR id IN (SELECT value FROM json_each(?)))',
+      );
+      args.addAll([
+        startDate == null ? null : _dateOnly(startDate),
+        endDate == null ? null : _dateOnly(endDate),
+        jsonEncode(ids.toList()),
+      ]);
     }
     final rows = _db.select('''
       SELECT *
