@@ -394,7 +394,7 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
 
     ref.invalidate(bankConnectionsProvider);
     ref.read(walletActionsProvider).refreshAccountData();
-    ref.invalidate(pocketsProvider);
+    ref.read(pocketsRefreshSignalProvider.notifier).state++;
     if (widget.session.targetHouseholdId != null) {
       ref.invalidate(userHouseholdsProvider(user.uid));
       ref.invalidate(householdExpensesProvider);

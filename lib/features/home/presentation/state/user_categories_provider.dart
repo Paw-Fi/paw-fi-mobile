@@ -127,7 +127,7 @@ void _refreshCategoryDependentState({
   }
 
   container.read(analyticsProvider.notifier).refresh(userId);
-  container.invalidate(pocketsProvider);
+  container.read(pocketsRefreshSignalProvider.notifier).state++;
   container.invalidate(recurringTransactionsProvider);
   container.invalidate(recurringExpensesProvider);
   container.invalidate(recurringIncomesProvider);

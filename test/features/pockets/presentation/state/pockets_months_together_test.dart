@@ -304,6 +304,30 @@ void main() {
     });
   });
 
+  test('a month made again after a change does not trust what was saved '
+      'before it', () {
+    withPockets('again', (async, container) {
+      show(container, afterAStart);
+      settle(async);
+      server
+        ..requests.clear()
+        ..budgets['again personal 2026-11 EUR'] = 70000;
+
+      signalChange(container);
+      container.invalidate(pocketsProvider);
+      settle(async);
+      expect(server.requests.expand((months) => months), hasLength(8));
+      expect(container.read(pocketsProvider(month(11))).totalBudget, 700);
+
+      // Nothing has changed since: the saved months are enough.
+      server.requests.clear();
+      container.invalidate(pocketsProvider);
+      settle(async);
+      expect(server.requests, isEmpty);
+      expect(container.read(pocketsProvider(month(11))).totalBudget, 700);
+    });
+  });
+
   test('the month on screen does not wait for the ones that are not', () {
     withPockets('screen', (async, container) {
       container.read(pocketsForegroundMonthProvider.notifier).state = DateTime(

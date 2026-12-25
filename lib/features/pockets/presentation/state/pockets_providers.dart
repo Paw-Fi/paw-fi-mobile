@@ -200,6 +200,9 @@ class _PocketsMonthCache {
 
   final _entries = <_CacheKey, _PocketsMonthCacheEntry>{};
 
+  /// When something a month depends on last may have changed, by user.
+  final _changedAt = <String, DateTime>{};
+
   void clear() => _entries.clear();
 
   void invalidate(_CacheKey key) => _entries.remove(key);
@@ -208,6 +211,16 @@ class _PocketsMonthCache {
     if (userId.trim().isEmpty) return;
     _entries.removeWhere((key, _) => key.userId == userId);
   }
+
+  void noticeChange(String userId) {
+    _changedAt[userId] = DateTime.now();
+    invalidateUser(userId);
+  }
+
+  /// Whether a month the device saved at [savedAt] may miss a change: it is
+  /// shown, but the server has to be asked.
+  bool isFromBeforeChange(String userId, DateTime savedAt) =>
+      _changedAt[userId]?.isBefore(savedAt) == false;
 
   PocketsState? getAny(_CacheKey key, DateTime now) {
     final entry = _entries[key];
@@ -664,47 +677,27 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
     }
   });
 
-  // Push-triggered refreshes (new transactions, sync, etc.).
-  ref.listen(transactionsFeedRefreshSignalProvider, (previous, next) {
-    if (previous == null) return;
-    if (previous != next) {
-      invalidateSharedReads();
-      final uid = ref.read(authProvider).uid;
-      if (uid.isNotEmpty) {
-        _invalidatePocketsCachesForUser(ref, uid);
-      } else {
-        _pocketsMonthCache.clear();
-      }
-    }
-  });
-
-  // UI-triggered refreshes (e.g., transaction saves) typically bump this.
-  ref.listen(dashboardRefreshSignalProvider, (previous, next) {
-    if (previous == null) return;
-    if (previous != next) {
-      invalidateSharedReads();
-      final uid = ref.read(authProvider).uid;
-      if (uid.isNotEmpty) {
-        _invalidatePocketsCachesForUser(ref, uid);
-      } else {
-        _pocketsMonthCache.clear();
-      }
-    }
-  });
-
-  // Budget edits do not change transactions, so they need their own signal.
-  // This keeps every mounted month provider (including Home's visible period
-  // rings) in sync with the optimistic persisted pocket snapshot.
-  ref.listen(pocketsRefreshSignalProvider, (previous, next) {
+  void noticeChange(int? previous, int next) {
     if (previous == null || previous == next) return;
     invalidateSharedReads();
     final uid = ref.read(authProvider).uid;
     if (uid.isNotEmpty) {
-      _invalidatePocketsCachesForUser(ref, uid);
+      _pocketsMonthCache.noticeChange(uid);
     } else {
       _pocketsMonthCache.clear();
     }
-  });
+  }
+
+  // Push-triggered refreshes (new transactions, sync, etc.).
+  ref.listen(transactionsFeedRefreshSignalProvider, noticeChange);
+
+  // UI-triggered refreshes (e.g., transaction saves) typically bump this.
+  ref.listen(dashboardRefreshSignalProvider, noticeChange);
+
+  // Budget edits do not change transactions, so they need their own signal.
+  // This keeps every mounted month provider (including Home's visible period
+  // rings) in sync with the optimistic persisted pocket snapshot.
+  ref.listen(pocketsRefreshSignalProvider, noticeChange);
 });
 
 @foundation.visibleForTesting
@@ -4600,10 +4593,15 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               final cachedAt = resolvePersistedPocketsCachedAt(
                 persistedPayload,
               );
-              final isFresh = !pending.any && cachedAt != null
-                  ? now.difference(cachedAt) <=
-                        _pocketsCacheTtl(cacheKey, monthStart)
-                  : false;
+              final isFresh =
+                  !pending.any &&
+                  cachedAt != null &&
+                  !_pocketsMonthCache.isFromBeforeChange(
+                    authUser.uid,
+                    cachedAt,
+                  ) &&
+                  now.difference(cachedAt) <=
+                      _pocketsCacheTtl(cacheKey, monthStart);
 
               _pocketsMonthCache.set(cacheKey, persistedState, now);
               if (!mounted) return;
