@@ -30,4 +30,16 @@ void main() {
     };
     expect(needed.difference(included), isEmpty);
   });
+
+  // The names of the months and weekdays in a file come from this library.
+  test('the worker reads dates with the same date library as the app', () {
+    String lockedIntl(String lockFile) => File(lockFile)
+        .readAsLinesSync()
+        .skipWhile((line) => line != '  intl:')
+        .firstWhere((line) => line.startsWith('    version: '));
+    expect(
+      lockedIntl('server/file_import/worker.pubspec.lock'),
+      lockedIntl('pubspec.lock'),
+    );
+  });
 }

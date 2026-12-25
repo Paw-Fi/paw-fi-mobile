@@ -7,6 +7,6 @@ dependencies:
   crypto: 3.0.7
   csv: 6.0.0
   excel: 4.0.6
-  intl: 0.20.2
+  intl: 0.20.3
   timezone: 0.10.1
   xml: 6.6.1
