@@ -109,12 +109,19 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
     final effectiveTransactions =
         liveProjection?.expensesWithRecurring ?? transactions;
     final effectiveSplits = liveProjection?.splits ?? splits;
-    // Filter transactions for this member within the selected date range.
-    final memberTransactions = _getMemberTransactions(
+    // Filter transactions for this member within the selected date range. The
+    // rows stay in their own currency; the totals are added up in the display
+    // currency.
+    final memberRows = _getMemberTransactions(
       rangeFrom,
       rangeTo,
       transactions: effectiveTransactions,
       splits: effectiveSplits,
+    );
+    final memberTransactions = _inDisplayCurrency(
+      memberRows,
+      currency,
+      currencyRates,
     );
     final rawTransactionsById = <String, ExpenseEntry>{
       for (final transaction in effectiveTransactions)
@@ -166,17 +173,17 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
     final daysInRange = rangeTo.difference(rangeFrom).inDays + 1;
     final avgDailySpendCents =
         daysInRange > 0 ? (totalSpentCentsForRange / daysInRange).round() : 0;
-    final categoryTransactions = _groupTransactionsByCategory(
-      memberTransactions,
+    final categoryTransactions = _groupTransactionsByCategory(memberRows);
+    final categorySummaries = _buildCategorySummaries(
+      _groupTransactionsByCategory(memberTransactions),
     );
-    final categorySummaries = _buildCategorySummaries(categoryTransactions);
 
     return Scaffold(
       backgroundColor: colorScheme.appBackground,
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(),
         slivers: [
-          _buildAppBar(context, ref, colorScheme, memberTransactions),
+          _buildAppBar(context, ref, colorScheme, memberRows),
           SliverToBoxAdapter(
             child: _buildHeader(
               context,
@@ -220,6 +227,9 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
             SliverGroupedTransactionsList(
               items: renderItems,
               itemIndexByKey: renderItemIndexByKey,
+              rowDisplayTransactionsById: {
+                for (final row in memberRows) row.id: row,
+              },
               preferredTimezone: ref.watch(appPreferredTimezoneProvider),
               currency: currency,
               backgroundColor: colorScheme.appBackground,
@@ -898,6 +908,7 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
         builder: (context) => HouseholdMemberCategoryDetailsPage(
           member: member,
           currency: currency,
+          currencyRates: currencyRates,
           category: category,
           transactions: transactions,
           rawTransactionsById: rawTransactionsById,
@@ -938,24 +949,13 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
           tCurrency != currency) {
         continue;
       }
-      final displayTransaction = currencyRates == null
-          ? t
-          : t.copyWith(
-              amountCents: convertAmountCentsToCurrency(
-                t.amountCents,
-                fromCurrency: tCurrency.isEmpty ? currency : tCurrency,
-                targetCurrency: currency,
-                rates: currencyRates!,
-              ),
-              currency: currency,
-            );
 
       final splitGroupId = t.splitGroupId;
 
       // CASE 1: No split - attribute full amount to creator
       if (splitGroupId == null) {
         if (t.userId == member.userId) {
-          memberTransactions.add(displayTransaction);
+          memberTransactions.add(t);
         }
         continue;
       }
@@ -964,7 +964,7 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
       final group = byGroupId[splitGroupId];
       if (group == null || group.splitLines == null) {
         if (t.userId == member.userId) {
-          memberTransactions.add(displayTransaction);
+          memberTransactions.add(t);
         }
         continue;
       }
@@ -977,20 +977,9 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
         // For the list view, showing the original transaction is cleaner,
         // but showing the split amount would be more accurate.
         // Let's create a copy with the adjusted amount for display purposes.
-        final sourceCurrency = group.currency.trim().toUpperCase();
-        final memberAmountCents = (memberLine.amountCents ?? 0).abs();
-        memberTransactions.add(displayTransaction.copyWith(
-          amountCents: currencyRates == null
-              ? memberAmountCents
-              : convertAmountCentsToCurrency(
-                  memberAmountCents,
-                  fromCurrency:
-                      sourceCurrency.isEmpty ? currency : sourceCurrency,
-                  targetCurrency: currency,
-                  rates: currencyRates!,
-                ),
-          currency:
-              currencyRates == null ? displayTransaction.currency : currency,
+        memberTransactions.add(t.copyWith(
+          amountCents: (memberLine.amountCents ?? 0).abs(),
+          currency: currencyRates == null ? t.currency : group.currency,
         ));
       }
     }
@@ -1069,6 +1058,19 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
   }
 }
 
+List<ExpenseEntry> _inDisplayCurrency(
+  List<ExpenseEntry> rows,
+  String currency,
+  CurrencyRateTable? rates,
+) =>
+    rates == null
+        ? rows
+        : convertTransactionsToCurrency(
+            rows,
+            targetCurrency: currency,
+            rates: rates,
+          );
+
 class _CategorySummary {
   final String category;
   final int amountCents;
@@ -1084,6 +1086,7 @@ class _CategorySummary {
 class HouseholdMemberCategoryDetailsPage extends StatelessWidget {
   final HouseholdMember member;
   final String currency;
+  final CurrencyRateTable? currencyRates;
   final String category;
   final List<ExpenseEntry> transactions;
   final Map<String, ExpenseEntry> rawTransactionsById;
@@ -1093,6 +1096,7 @@ class HouseholdMemberCategoryDetailsPage extends StatelessWidget {
     super.key,
     required this.member,
     required this.currency,
+    this.currencyRates,
     required this.category,
     required this.transactions,
     required this.rawTransactionsById,
@@ -1105,7 +1109,9 @@ class HouseholdMemberCategoryDetailsPage extends StatelessWidget {
     final categoryLabel = getCategoryTranslation(context, category);
     final sortedTransactions = List<ExpenseEntry>.from(transactions)
       ..sort((a, b) => b.date.compareTo(a.date));
-    final totalSpentCents = sortedTransactions.fold<int>(
+    final totalSpentCents =
+        _inDisplayCurrency(sortedTransactions, currency, currencyRates)
+            .fold<int>(
       0,
       (sum, item) =>
           sum + item.amountCents.abs() * item.effectiveSpendingMultiplier,

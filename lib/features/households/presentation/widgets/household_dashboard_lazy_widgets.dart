@@ -286,6 +286,11 @@ class LazyHouseholdMemberSpendingCard extends ConsumerWidget {
         summary,
         householdId: household.id,
         selectedCurrency: selectedCurrency,
+        // The totals above count several selected currencies in the display
+        // currency. The member's page needs the same rates to do so too.
+        currencyRates: (_selectedCurrencies(ref)?.length ?? 0) > 1
+            ? _currencyRates(ref)
+            : null,
         dateRangeFilter: DateRangeFilter.custom,
         currentUserId: userId,
         transactions: projection?.expensesWithRecurring,
