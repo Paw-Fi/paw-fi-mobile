@@ -1,0 +1,1068 @@
+// Runs on the 6.0.3 sources (commit fc17abc4) only. Writes the local database
+// a 6.0.3 phone holds after working offline: every kind of change 6.0.3 can
+// queue, written through 6.0.3's own database code, with the payloads its
+// screens and providers build (each block names where), two of them tried
+// without a connection and one being sent when the phone was closed.
+//
+// mobile_6_0_3_queue.sql was made from it like this:
+// 1. `git archive fc17abc4 lib pubspec.yaml pubspec.lock | tar -x -C <dir>`;
+//    copy `.dart_tool/package_config.json` of a checkout with the same
+//    pubspec.lock into `<dir>/.dart_tool/`.
+// 2. Save this file as `<dir>/test/queue_generator_test.dart` and run
+//    `FIXTURE_DB=<file> flutter test --no-pub --no-test-assets
+//    test/queue_generator_test.dart` in `<dir>`.
+// 3. `sqlite3 <file> .dump`, without the two `PRAGMA writable_schema` lines
+//    and the `CREATE TABLE ... sqlite_sequence` line, with
+//    `PRAGMA user_version=17;` before `COMMIT;`, and with the UTC hour it was
+//    written in as `-- written: <yyyy-mm-ddThh>` on the fourth line.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/core/sync/transaction_write_refusal.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show FunctionsFetchException;
+
+const owner = 'owner';
+const member = 'member';
+String uuid(String tail) => '00000000-0000-4000-8000-${tail.padLeft(12, '0')}';
+final space = uuid('f1');
+final walletMain = uuid('a1');
+final walletSavings = uuid('a2');
+final walletOld = uuid('a3');
+const day = '2026-12-20';
+
+ExpenseEntry entry(
+  String id, {
+  String type = 'expense',
+  int cents = 1250,
+  String category = 'groceries',
+  String? household,
+  String? wallet,
+  String? merchant = 'Corner Shop',
+  String? note,
+}) => ExpenseEntry(
+  id: id,
+  userId: owner,
+  householdId: household,
+  date: DateTime(2026, 12, 20),
+  amountCents: cents,
+  currency: 'EUR',
+  category: category,
+  createdAt: DateTime.utc(2026, 12, 20, 9),
+  updatedAt: DateTime.utc(2026, 12, 20, 9),
+  rawText: note ?? 'Note $id',
+  merchant: merchant,
+  walletId: wallet,
+  type: type,
+  analyticsSpendingMultiplier: type == 'income' ? 0 : 1,
+  analyticsCountsTowardIncome: type == 'income',
+);
+
+/// buildTransactionMutationMetadata(optimisticId).toRequestJson()
+Map<String, dynamic> createMeta(String localId) => {
+  'clientRecordId': localId,
+  'clientMutationId': 'mobile:$localId',
+  'idempotencyKey': 'mobile:$localId',
+};
+
+/// buildTransactionMutationMetadataForRecord(...).toRequestJson()
+Map<String, dynamic> recordMeta(String operation, String record, int n) {
+  final key = 'mobile:${operation}_${record}_176650000000${1000 + n}_$n';
+  return {
+    'clientRecordId': record,
+    'clientMutationId': key,
+    'idempotencyKey': key,
+  };
+}
+
+Map<String, dynamic> transferRow(
+  String id,
+  int cents, {
+  String? from,
+  String? to,
+}) => {
+  'id': id,
+  'from_account_id': from ?? walletMain,
+  'to_account_id': to ?? walletSavings,
+  'amount_cents': cents,
+  'currency': 'EUR',
+  'to_amount_cents': cents,
+  'to_currency': 'EUR',
+  'exchange_rate': '1',
+  'fee_amount_cents': 0,
+  'transfer_contract_version': 2,
+  'date': day,
+  'time': '10:00:00',
+  'note': null,
+  'created_by_user_id': owner,
+  'household_id': null,
+  'created_at': '2026-12-20T10:00:00Z',
+};
+
+List<ExpenseEntry> legs(Map<String, dynamic> row) =>
+    buildWalletTransferFeedEntries(transferJson: row, fallbackUserId: owner);
+
+/// wallet_providers.dart `_walletMutationId`.
+String walletMutationId(String entityId) =>
+    'mobile:wallet_${entityId.replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_')}';
+
+void main() {
+  test('the queue of a 6.0.3 phone', () async {
+    final file = File(Platform.environment['FIXTURE_DB']!);
+    if (file.existsSync()) file.deleteSync();
+    final db = MonekoDatabase.fromExistingDatabaseForTesting(
+      sqlite3.open(file.path),
+    )..bindTransactionSession(owner);
+
+    // What the phone had synced before it went offline.
+    final e1 = entry(uuid('e1'), wallet: walletMain);
+    final e2 = entry(uuid('e2'));
+    final e3 = entry(uuid('e3'));
+    final e4 = entry(uuid('e4'), cents: 990);
+    final storedTransfer = transferRow(uuid('b3'), 4000);
+    final seriesKept = entry(uuid('c1'), category: 'rent', cents: 80000)
+        .copyWith(
+          isRecurring: true,
+          recurrenceRuleJson: {
+            'frequency': 'monthly',
+            'interval': 1,
+            'anchor_date': '2026-11-20',
+          },
+        );
+    final seriesGone = entry(uuid('c3'), category: 'gym', cents: 3000).copyWith(
+      isRecurring: true,
+      recurrenceRuleJson: {
+        'frequency': 'monthly',
+        'interval': 1,
+        'anchor_date': '2026-11-05',
+      },
+    );
+    ExpenseEntry payment(String id, String scheduled) =>
+        entry(id, category: 'rent', cents: 80000).copyWith(
+          parentRecurringId: seriesKept.id,
+          scheduledOccurrenceDate: DateTime.parse(scheduled),
+          recurringConfirmedAt: DateTime.utc(2026, 12, 20, 9),
+          recurringConfirmationSource: 'user',
+        );
+    final paidNovember = payment(uuid('c2'), '2026-11-20');
+    final paidOctober = payment(uuid('c4'), '2026-10-20');
+    await db.upsertTransactions([
+      e1,
+      e2,
+      e3,
+      e4,
+      ...legs(storedTransfer),
+      seriesKept,
+      seriesGone,
+      paidNovember,
+      paidOctober,
+    ]);
+
+    // 1. A new expense from the transaction sheet (unified_transaction_sheet
+    //    `_queueLocalCreate`).
+    Future<String> create(
+      int n, {
+      String type = 'expense',
+      String? household,
+      String? wallet,
+      Map<String, dynamic> extra = const {},
+    }) async {
+      final id = 'optimistic_176650000000${1000 + n}_$n';
+      final meta = createMeta(id);
+      final local = entry(id, type: type, household: household, wallet: wallet)
+          .copyWith(
+            clientRecordId: id,
+            clientMutationId: meta['clientMutationId'] as String,
+            idempotencyKey: meta['idempotencyKey'] as String,
+          );
+      await db.writeOptimisticTransaction(
+        entry: local,
+        clientMutationId: meta['clientMutationId'] as String,
+        operation: 'create',
+        payload: {
+          ...meta,
+          'transaction': local.toJson(),
+          'functionName': type == 'income' ? 'save-income' : 'save-expense',
+          'requestBody': {
+            ...meta,
+            'userId': owner,
+            'amount': local.amountCents / 100,
+            'category': local.category,
+            'categoryAlreadyResolved': true,
+            'categorySource': 'user',
+            'currency': 'EUR',
+            'date': day,
+            'clientCreatedAt': local.createdAt.toUtc().toIso8601String(),
+            'description': local.rawText,
+            'merchant': local.merchant,
+            if (type != 'income') 'merchantStructuredName': null,
+            if (household != null) ...{
+              'householdId': household,
+              'isPortfolio': false,
+            },
+            'accountId': wallet,
+            ...extra,
+            'actorNotification': const {'version': 1},
+          },
+        },
+      );
+      return id;
+    }
+
+    await create(1, wallet: walletMain);
+    // 2. A new income.
+    await create(2, type: 'income');
+
+    // 3. An edit (transaction_edit_notifier `updateExpense`).
+    final editMeta = recordMeta('update_transaction', e1.id, 3);
+    await db.writeOptimisticTransactionUpdate(
+      originalEntry: e1,
+      updatedEntry: e1.copyWith(category: 'dining'),
+      displayedEntry: e1,
+      clientMutationId: editMeta['clientMutationId'] as String,
+      payload: {
+        ...editMeta,
+        'userId': owner,
+        'expenseId': e1.id,
+        'updates': {'category': 'dining'},
+      },
+    );
+
+    // 4. One change to several entries (`updateExpensesBatch`).
+    final batchMeta = recordMeta(
+      'batch_update_transaction',
+      'merchant-batch-1766500000001004',
+      4,
+    );
+    await db.writeOptimisticTransactionBatchUpdate(
+      originalEntries: [e2, e3],
+      updatedEntries: [
+        e2.copyWith(merchant: 'Bakery'),
+        e3.copyWith(merchant: 'Bakery'),
+      ],
+      clientMutationId: batchMeta['clientMutationId'] as String,
+      payload: {
+        ...batchMeta,
+        'userId': owner,
+        'transactionIds': [e2.id, e3.id],
+        'householdId': null,
+        'currencies': ['EUR'],
+        'updates': {'merchant': 'Bakery'},
+        'descriptorsById': {e2.id: 'corner shop', e3.id: 'corner shop'},
+      },
+    );
+
+    // 5. A delete (`deleteExpensesOptimistically`, stored entry).
+    final deleteMeta = recordMeta('delete_transaction', e4.id, 5);
+    await db.writeOptimisticTransactionDelete(
+      entries: [e4],
+      clientMutationId: deleteMeta['clientMutationId'] as String,
+      actingUserId: owner,
+      payload: {...deleteMeta, 'userId': owner, 'expenseIds': e4.id},
+    );
+
+    // 6. An entry saved and stored, then deleted from a screen that still
+    //    showed it under its local ID (same method, local target whose
+    //    create is no longer queued).
+    final storedLater = await create(6);
+    final shown = (await db.getTransactionByIdOrClientRecordId(storedLater))!;
+    await db.replaceOptimisticTransaction(
+      optimisticId: storedLater,
+      savedEntry: shown.copyWith(id: uuid('e6')),
+      clientMutationId: 'mobile:$storedLater',
+    );
+    await db.markMutationSynced('mobile:$storedLater');
+    final localDeleteMeta = recordMeta('delete_transaction', storedLater, 6);
+    await db.writeOptimisticTransactionDelete(
+      entries: [shown],
+      clientMutationId: localDeleteMeta['clientMutationId'] as String,
+      actingUserId: owner,
+      payload: {...localDeleteMeta, 'userId': owner, 'expenseIds': storedLater},
+    );
+
+    // 7. A Space expense with its split.
+    await create(
+      7,
+      household: space,
+      extra: {
+        'payerUserId': owner,
+        'customSplits': {
+          'splitType': 'equal',
+          'memberSplits': [
+            {'userId': owner},
+            {'userId': member},
+          ],
+        },
+      },
+    );
+
+    // 8. A Space budget (household_providers `createBudget`).
+    await db.enqueueMutation(
+      clientMutationId: 'shared-budget-1766500000001008',
+      entityType: 'shared_budget',
+      entityId: 'optimistic-shared-budget-1766500000001008',
+      operation: 'save_shared_budget',
+      payload: {
+        'userId': owner,
+        'householdId': space,
+        'name': 'Groceries',
+        'period': 'monthly',
+        'currency': 'EUR',
+        'amountCents': 40000,
+        'warnThreshold': 0.8,
+        'alertThreshold': 1.0,
+        'budgetType': 'household',
+        'countSplitPortionOnly': false,
+      },
+    );
+
+    // 9. A settlement.
+    await db.enqueueHouseholdSettlementMutation(
+      householdId: space,
+      memberUserId: member,
+      mode: 'to_member',
+      amountCents: 2500,
+      currency: 'EUR',
+      note: null,
+      expectedSnapshotToken: 'v1:${'ab' * 32}',
+      clientMutationId: uuid('5e'),
+    );
+
+    // 10-13. Wallet changes (wallet_providers `_enqueueWalletMutation`).
+    Future<void> walletChange(
+      int n,
+      String function,
+      String entityId,
+      Map<String, dynamic> body, {
+      bool openingBalanceChanged = false,
+    }) => db.enqueueMutation(
+      clientMutationId: walletMutationId(
+        '$function:$entityId:176650000000${1000 + n}',
+      ),
+      entityType: 'wallet',
+      entityId: entityId,
+      operation: 'invoke_function',
+      payload: {
+        'functionName': function,
+        'userId': owner,
+        'requestBody': body,
+        if (openingBalanceChanged) 'openingBalanceChanged': true,
+      },
+    );
+    await walletChange(
+      10,
+      'save-wallet',
+      '${localWalletIdPrefix}1766500000001010',
+      {
+        'name': 'Holiday',
+        'icon': 'wallet',
+        'color': '#6B7280',
+        'logoUrl': null,
+        'currency': 'EUR',
+        'openingBalanceCents': 5000,
+        'goalAmountCents': null,
+        'isDefault': false,
+        'excludeFromAnalytics': false,
+      },
+    );
+    await walletChange(11, 'update-wallet', walletMain, {
+      'accountId': walletMain,
+      'name': 'Everyday',
+    });
+    await walletChange(12, 'archive-wallet', walletOld, {
+      'accountId': walletOld,
+    });
+    await walletChange(13, 'update-wallet-balance', walletSavings, {
+      'accountId': walletSavings,
+      'targetBalanceCents': 123400,
+    });
+    await walletChange(513, 'restore-wallet', uuid('a4'), {
+      'accountId': uuid('a4'),
+    });
+
+    // 14. A new transfer (`createTransfer`).
+    Map<String, dynamic> transferBody(int cents) => {
+      'fromAccountId': walletMain,
+      'toAccountId': walletSavings,
+      'amountCents': cents,
+      'currency': 'EUR',
+      // `_transferAmounts` requestFields.
+      'toAmountCents': cents,
+      'toCurrency': 'EUR',
+      'exchangeRate': '1',
+      'feeAmountCents': 0,
+      'transferContractVersion': 2,
+      'date': day,
+      'time': '10:00:00',
+    };
+    Future<void> newTransfer(String localId, int cents, String record) =>
+        db.writeOptimisticWalletTransfer(
+          entries: legs(transferRow(localId, cents)),
+          clientMutationId: walletMutationId(localId),
+          entityId: localId,
+          payload: {
+            'functionName': 'create-wallet-transfer',
+            'userId': owner,
+            'requestBody': {...transferBody(cents), 'clientRecordId': record},
+            'affectedWalletIds': [walletMain, walletSavings],
+          },
+        );
+    await newTransfer(
+      'optimistic-transfer-1766500000001014',
+      1500,
+      'mobile-pending-${uuid('14')}',
+    );
+
+    // 15. A transfer saved and stored, then edited from a screen that still
+    //     showed it under its local ID (`updateTransfer`): 6.0.3 keeps this
+    //     edit, and every wallet change behind it, waiting for good.
+    const stuckLocal = 'optimistic-transfer-1766500000001015';
+    await newTransfer(stuckLocal, 2500, 'mobile-pending-${uuid('15')}');
+    await db.replaceOptimisticWalletTransfer(
+      optimisticIds: [
+        for (final leg in legs(transferRow(stuckLocal, 2500))) leg.id,
+      ],
+      savedEntries: legs(transferRow(uuid('b2'), 2500)),
+      clientMutationId: walletMutationId(stuckLocal),
+    );
+    await db.markMutationSynced(walletMutationId(stuckLocal));
+    await db.writeOptimisticWalletTransferUpdate(
+      originalEntries: legs(transferRow(stuckLocal, 2500)),
+      updatedEntries: legs(transferRow(stuckLocal, 3000)),
+      clientMutationId: walletMutationId('$stuckLocal:1766500000001016'),
+      transferId: stuckLocal,
+      payload: {
+        'functionName': 'update-wallet-transfer',
+        'requestBody': {'transferId': stuckLocal, ...transferBody(3000)},
+        'affectedWalletIds': [walletMain, walletSavings],
+      },
+    );
+
+    //     The same, with a delete, for a transfer that is no longer on the
+    //     server (deleted on another device).
+    const goneLocal = 'optimistic-transfer-1766500000001040';
+    await newTransfer(goneLocal, 700, 'mobile-pending-${uuid('40')}');
+    await db.replaceOptimisticWalletTransfer(
+      optimisticIds: [
+        for (final leg in legs(transferRow(goneLocal, 700))) leg.id,
+      ],
+      savedEntries: legs(transferRow(uuid('b4'), 700)),
+      clientMutationId: walletMutationId(goneLocal),
+    );
+    await db.markMutationSynced(walletMutationId(goneLocal));
+    await db.writeOptimisticWalletTransferDelete(
+      entries: legs(transferRow(goneLocal, 700)),
+      clientMutationId: walletMutationId('$goneLocal:1766500000001041'),
+      transferId: goneLocal,
+      payload: {
+        'functionName': 'delete-wallet-transfer',
+        'requestBody': {'transferId': goneLocal},
+        'affectedWalletIds': [walletMain, walletSavings],
+      },
+    );
+
+    // 16. A stored transfer deleted (`deleteTransfer`).
+    await db.writeOptimisticWalletTransferDelete(
+      entries: legs(storedTransfer),
+      clientMutationId: walletMutationId(
+        '${storedTransfer['id']}:1766500000001017',
+      ),
+      transferId: storedTransfer['id'] as String,
+      payload: {
+        'functionName': 'delete-wallet-transfer',
+        'requestBody': {'transferId': storedTransfer['id']},
+        'affectedWalletIds': [walletMain, walletSavings],
+      },
+    );
+
+    // 17. This month's Pockets (pockets_providers
+    //     `_enqueuePocketsSaveMutation` with `buildPocketsMonthMutationPayload`).
+    await db.enqueuePocketMonthMutation(
+      // pocketsMonthMutationId(...)
+      clientMutationId:
+          'mobile:pockets_${owner}_personal_personal_2026-12-01_EUR',
+      entityId: 'personal:personal:2026-12-01:EUR',
+      build: (_) => {
+        'mutationRevision': '1766500000001018_1',
+        'expectedServerRevision': 4,
+        'userId': owner,
+        'scope': 'personal',
+        'householdId': null,
+        'periodMonth': '2026-12-01',
+        'currency': 'EUR',
+        'budgetId': uuid('d0'),
+        'totalBudgetCents': 90000,
+        'replaceMissingPockets': false,
+        'replaceCategories': true,
+        'deletedPocketIds': <String>[],
+        'pockets': [
+          {
+            'id': uuid('d1'),
+            'name': 'Food',
+            'budgetAmountCents': 30000,
+            'currency': 'EUR',
+            'icon': 'cart',
+            'color': '#22C55E',
+            'logoUrl': null,
+            'categories': ['groceries', 'dining'],
+          },
+        ],
+        'selectedCurrencies': ['EUR'],
+        'financialMonthStartDay': 1,
+        'includeUpcomingRecurring': false,
+        'allowCurrencyFallback': false,
+      },
+    );
+
+    // 18. A category added to a Pocket (`_persistPocketCategoryAssignment`).
+    await db.enqueueMutation(
+      clientMutationId:
+          'mobile:pockets_category_${uuid('d1')}_snacks_1766500000001019_1',
+      entityType: 'pocket_category',
+      entityId: '${uuid('d1')}:snacks',
+      operation: 'assign_pocket_category',
+      payload: {'userId': owner, 'pocketId': uuid('d1'), 'category': 'snacks'},
+    );
+
+    // 19. An entry put into a Pocket (`buildPocketMembershipPayload`).
+    final slot = pocketPolicyOutboxId(userId: owner, expenseRef: e2.id);
+    await db.enqueueMutation(
+      clientMutationId: slot,
+      entityType: pocketAssignmentEntityType,
+      entityId: '${e2.id}:policy',
+      operation: pocketAssignmentOperation,
+      payload: buildPocketMembershipPayload(
+        userId: owner,
+        expenseId: e2.id,
+        changes: [
+          {'pocketId': uuid('d1'), 'state': 'include'},
+        ],
+        localRevision: 1766500000001020,
+      ),
+    );
+
+    // 20. A new recurring series (recurring_providers `_queueRecurringCreate`).
+    const seriesLocal = 'optimistic_1766500000001021_21';
+    final seriesMeta = createMeta(seriesLocal);
+    final rule = {
+      'frequency': 'monthly',
+      'interval': 1,
+      'anchor_date': day,
+      'projection_enabled': true,
+    };
+    final newSeries = entry(
+      seriesLocal,
+      category: 'internet',
+      cents: 4500,
+    ).copyWith(isRecurring: true, recurrenceRuleJson: rule);
+    await db.writeOptimisticTransaction(
+      entry: newSeries,
+      clientMutationId: seriesMeta['clientMutationId'] as String,
+      operation: 'create',
+      payload: {
+        ...seriesMeta,
+        'transaction': newSeries.toJson(),
+        'functionName': 'save-expense',
+        'requestBody': {
+          'userId': owner,
+          'amount': 45.0,
+          'category': 'internet',
+          'currency': 'EUR',
+          'date': day,
+          'clientCreatedAt': newSeries.createdAt.toUtc().toIso8601String(),
+          'description': newSeries.rawText,
+          'merchant': newSeries.merchant,
+          'ownerType': 'personal',
+          'privacyScope': 'private',
+          'isRecurring': true,
+          'recurrence_rule': rule,
+          'accountId': null,
+          ...seriesMeta,
+        },
+      },
+    );
+
+    // 21. A due date skipped (`skipRecurringOccurrence`).
+    final skipMeta = recordMeta('skip_recurring_occurrence', seriesKept.id, 22);
+    final skipUpdates = {
+      'recurrence_rule': {
+        ...seriesKept.recurrenceRuleJson!,
+        'excluded_dates': ['2027-01-20'],
+      },
+    };
+    await db.writeOptimisticTransactionUpdate(
+      originalEntry: seriesKept,
+      updatedEntry: seriesKept.copyWith(
+        recurrenceRuleJson: skipUpdates['recurrence_rule'],
+      ),
+      clientMutationId: skipMeta['clientMutationId'] as String,
+      payload: {
+        ...skipMeta,
+        'functionName': 'skip-recurring-occurrence',
+        'requestBody': {
+          'userId': owner,
+          'recurringId': seriesKept.id,
+          'scheduledOccurrenceDate': '2027-01-20',
+        },
+        'userId': owner,
+        'expenseId': seriesKept.id,
+        'updates': skipUpdates,
+      },
+      operation: 'skip_recurring_occurrence',
+    );
+
+    // 22. A due date confirmed as paid (`confirmRecurringOccurrence`).
+    const paidLocal = 'optimistic_1766500000001023_23';
+    final paidKey = 'recurring-occurrence:v1:$owner:${seriesKept.id}:$day';
+    await db.writeOptimisticTransaction(
+      entry: entry(paidLocal, category: 'rent', cents: 80000).copyWith(
+        parentRecurringId: seriesKept.id,
+        scheduledOccurrenceDate: DateTime.parse(day),
+        recurringConfirmedAt: DateTime.utc(2026, 12, 20, 9),
+        recurringConfirmationSource: 'user',
+        clientRecordId: paidLocal,
+        clientMutationId: paidKey,
+        idempotencyKey: paidKey,
+      ),
+      clientMutationId: paidKey,
+      operation: localRecurringOccurrenceConfirmationMutationOperation,
+      payload: {
+        'idempotencyKey': paidKey,
+        'clientMutationId': paidKey,
+        'requestBody': {
+          'userId': owner,
+          'recurringId': seriesKept.id,
+          'scheduledOccurrenceDate': day,
+          'paidDate': day,
+          'amount': 800.0,
+          'updateFutureAmount': false,
+          'clientMutationId': paidKey,
+          'idempotencyKey': paidKey,
+        },
+      },
+    );
+
+    // 23. A paid due date edited (`updateRecurringOccurrence`).
+    await db.writeOptimisticTransactionUpdate(
+      originalEntry: paidNovember,
+      updatedEntry: paidNovember.copyWith(amountCents: 81000),
+      clientMutationId: 'recurring-occurrence-update:1766500000001024',
+      operation: 'update_recurring_occurrence',
+      payload: {
+        'functionName': 'update-recurring-occurrence',
+        'requestBody': {
+          'userId': owner,
+          'recurringId': seriesKept.id,
+          'scheduledOccurrenceDate': '2026-11-20',
+          'merchant': 'Corner Shop',
+          'paidDate': '2026-11-20',
+          'amount': 810.0,
+          'updateFutureAmount': false,
+          'description': '',
+        },
+      },
+    );
+
+    // 24. A paid due date put back to unpaid (`unconfirmRecurringOccurrence`).
+    await db.writeOptimisticTransactionDelete(
+      entries: [paidOctober],
+      clientMutationId: 'recurring-occurrence-unconfirm:1766500000001025',
+      actingUserId: owner,
+      operation: 'unconfirm_recurring_occurrence',
+      payload: {
+        'functionName': 'unconfirm-recurring-occurrence',
+        'requestBody': {
+          'userId': owner,
+          'recurringId': seriesKept.id,
+          'scheduledOccurrenceDate': '2026-10-20',
+        },
+      },
+    );
+
+    // 25. A series deleted (`deleteRecurring`).
+    final seriesDeleteMeta = recordMeta(
+      'delete_recurring_transaction',
+      seriesGone.id,
+      26,
+    );
+    await db.writeOptimisticTransactionDelete(
+      entries: [seriesGone],
+      clientMutationId: seriesDeleteMeta['clientMutationId'] as String,
+      actingUserId: owner,
+      payload: {
+        ...seriesDeleteMeta,
+        'userId': owner,
+        'recurringId': seriesGone.id,
+      },
+      operation: 'delete_recurring_template',
+    );
+
+    // 26. A reminder marked done (`enqueueReminderCompletion`).
+    await db.enqueueReminderCompletion(
+      actorId: owner,
+      seriesId: uuid('c5'),
+      scheduledDate: day,
+      completionDate: day,
+      notes: 'Paid in cash',
+      requestId: 'reminder:${uuid('c5')}:$day:1766500000001027',
+    );
+
+    //     The same reminder edited afterwards
+    //     (confirm_recurring_occurrence_sheet), and a series stopped
+    //     (add_recurring_sheet `queueSeriesLifecycle`).
+    const reminderEdit =
+        'reminder:${'00000000-0000-4000-8000-0000000000c6'}:'
+        '2026-12-20:1766500000001028';
+    await db.enqueueMutation(
+      clientMutationId: reminderEdit,
+      entityType: 'recurring_occurrence',
+      entityId: uuid('c6'),
+      operation: 'invoke_function',
+      payload: {
+        'userId': owner,
+        'functionName': 'recurring-lifecycle',
+        'requestBody': {
+          'operation': 'editReminder',
+          'recurringId': uuid('c6'),
+          'scheduledOccurrenceDate': day,
+          'completionDate': '2026-12-21',
+          'notes': 'Paid by card',
+          'expectedUpdatedAt': '2026-12-20T09:00:00.000Z',
+          'idempotencyKey': reminderEdit,
+        },
+      },
+    );
+    await db.enqueueMutation(
+      clientMutationId: 'series:${uuid('c7')}:1766500000001029',
+      entityType: 'recurring_occurrence',
+      entityId: uuid('c7'),
+      operation: 'invoke_function',
+      payload: {
+        'userId': owner,
+        'householdId': null,
+        'functionName': 'recurring-lifecycle',
+        'requestBody': {'recurringId': uuid('c7'), 'operation': 'stop'},
+      },
+    );
+
+    // 27. A scenario saved and another removed (scenario_result_sheet).
+    await db.enqueueMutation(
+      clientMutationId: 'scenario:save:$owner:${uuid('51')}',
+      entityType: 'scenario_history',
+      entityId: uuid('51'),
+      operation: 'save_scenario_history',
+      payload: {
+        'scenarioId': uuid('51'),
+        'userId': owner,
+        'householdId': null,
+        'question': 'Can I afford a new bike?',
+        'answer': 'Yes, in March.',
+        'targetDate': '2027-03-01',
+        'currency': 'EUR',
+        'mode': 'personal',
+      },
+    );
+    await db.enqueueMutation(
+      clientMutationId: 'scenario:delete:$owner:${uuid('52')}',
+      entityType: 'scenario_history',
+      entityId: uuid('52'),
+      operation: 'delete_scenario_history',
+      payload: {'userId': owner, 'scenarioId': uuid('52')},
+    );
+
+    // 28. Category rules and remembered categories.
+    await db.saveCategoryRemapPreference(
+      userId: owner,
+      fromCategory: 'coffee',
+      toCategory: 'dining',
+      transactionType: 'expense',
+      clientMutationId: 'category-remap:save:1766500000001030',
+    );
+    await db.saveCategoryRemapPreference(
+      userId: owner,
+      fromCategory: 'taxi',
+      toCategory: 'transport',
+      transactionType: 'expense',
+      clientMutationId: 'category-remap:save:1766500000001031',
+    );
+    await db.markMutationSynced('category-remap:save:1766500000001031');
+    await db.deleteCategoryRemapPreference(
+      userId: owner,
+      fromCategory: 'taxi',
+      transactionType: 'expense',
+      clientMutationId: 'category-remap:delete:1766500000001032',
+    );
+    await db.replaceCategoryPreferencesFromRemote(
+      userId: owner,
+      householdId: null,
+      preferences: [
+        for (final (id, label) in [
+          (uuid('71'), 'Bakery'),
+          (uuid('72'), 'Kiosk'),
+        ])
+          LocalCategoryPreference(
+            userId: owner,
+            householdId: null,
+            id: id,
+            transactionType: 'expense',
+            anchorKind: 'merchant',
+            label: label,
+            category: 'groceries',
+            updatedAt: DateTime.utc(2026, 12, 1),
+          ),
+      ],
+      rememberedDescriptions: const [
+        LocalRememberedDescription(
+          userId: owner,
+          transactionType: 'expense',
+          matchKey: 'flat white',
+          category: 'dining',
+        ),
+      ],
+    );
+    expect(
+      await db.rememberCategoryPreference(
+        userId: owner,
+        householdId: null,
+        expenseId: e3.id,
+        transactionType: 'expense',
+        anchorKind: 'merchant',
+        label: 'Corner Shop',
+        category: 'groceries',
+      ),
+      isNotNull,
+    );
+    expect(
+      await db.updateCategoryPreference(
+        userId: owner,
+        householdId: null,
+        preferenceId: uuid('71'),
+        category: 'dining',
+      ),
+      isTrue,
+    );
+    expect(
+      await db.deleteCategoryPreference(
+        userId: owner,
+        householdId: null,
+        preferenceId: uuid('72'),
+      ),
+      isTrue,
+    );
+    expect(
+      await db.deleteRememberedDescription(
+        userId: owner,
+        transactionType: 'expense',
+        matchKey: 'flat white',
+      ),
+      isTrue,
+    );
+
+    // 29. An import (import wizard `queueImportBatches`).
+    await db.queueImportBatches([
+      {
+        'debugTraceId': 'import-trace-1',
+        'userId': owner,
+        'currency': 'EUR',
+        'transactions': [
+          {
+            'date': '2026-12-01',
+            'amount': 9.5,
+            'currency': 'EUR',
+            'description': 'Imported coffee',
+            'type': 'expense',
+            'category': 'dining',
+          },
+        ],
+      },
+    ]);
+
+    // 30. A capture still waiting for its analysis
+    //     (ai_input_capture_repository `capture`).
+    await db.enqueueAiInput(
+      clientMutationId: 'mobile:ai_input_00112233445566778899aabbccddeeff',
+      entityId: 'ai_input_00112233445566778899aabbccddeeff',
+      payload: {
+        'captureVersion': 1,
+        'userId': owner,
+        'capturedAt': '2026-12-20T09:30:00.000Z',
+        'preferredTimezone': 'Europe/Berlin',
+        'isOnboarding': false,
+        'target': {'householdId': null},
+        'body': {'userId': owner, 'text': 'Kaffee 3,50 € und Brötchen 2 €'},
+      },
+    );
+
+    //     A capture already analysed, its entry handed to the queue
+    //     (home_ai_fab `_persistAiTransactions`,
+    //     `materializeAiInputDestination`).
+    const captureId = 'ai_input_ffeeddccbbaa99887766554433221100';
+    final capturePayload = <String, dynamic>{
+      'captureVersion': 1,
+      'userId': owner,
+      'capturedAt': '2026-12-20T09:40:00.000Z',
+      'preferredTimezone': 'Europe/Berlin',
+      'isOnboarding': false,
+      'target': {'householdId': null},
+      'body': {'userId': owner, 'text': 'Taxi 18 €'},
+    };
+    final capture = await db.enqueueAiInput(
+      clientMutationId: 'mobile:$captureId',
+      entityId: captureId,
+      payload: capturePayload,
+    );
+    final ready = {
+      'items': [
+        {'amount': 18, 'currency': 'EUR', 'category': 'transport'},
+      ],
+    };
+    final destination = jsonEncode([null, false, null, null]);
+    expect(
+      await db.checkpointAiInput(
+        clientMutationId: capture.clientMutationId,
+        expectedPayloadJson: capture.payloadJson,
+        payload: {
+          ...capturePayload,
+          'readyResponse': ready,
+          'destinationKeys': [destination],
+          'completedDestinations': <String>[],
+        },
+      ),
+      isTrue,
+    );
+    const aiLocal = 'optimistic_1766500000001033_33';
+    final aiMeta = createMeta(aiLocal);
+    final aiEntry =
+        entry(
+          aiLocal,
+          category: 'transport',
+          cents: 1800,
+          merchant: null,
+          note: 'Taxi',
+        ).copyWith(
+          clientRecordId: aiLocal,
+          clientMutationId: aiMeta['clientMutationId'] as String,
+          idempotencyKey: aiMeta['idempotencyKey'] as String,
+        );
+    expect(
+      await db.materializeAiInputDestination(
+        clientMutationId: capture.clientMutationId,
+        userId: owner,
+        expectedReadyResponseJson: jsonEncode(ready),
+        destinationKey: destination,
+        mutations: [
+          (
+            entry: aiEntry,
+            clientMutationId: aiMeta['clientMutationId'] as String,
+            operation: 'create',
+            payload: <String, dynamic>{
+              'aiCaptureId': captureId,
+              ...aiMeta,
+              'transaction': aiEntry.toJson(),
+              'functionName': 'save-expense',
+              'requestBody': {
+                'userId': owner,
+                'amount': 18.0,
+                'category': 'transport',
+                'categoryAlreadyResolved': true,
+                'currency': 'EUR',
+                'date': day,
+                'clientCreatedAt': aiEntry.createdAt.toUtc().toIso8601String(),
+                ...aiMeta,
+                'description': 'Taxi',
+                'actorNotification': const {'version': 1},
+              },
+            },
+          ),
+        ],
+      ),
+      isTrue,
+    );
+
+    // 31. A Space save the server refused because its user is no longer in
+    //     that Space: held until its user decides (sync_coordinator `_drain`
+    //     on the dispatcher's ManualReviewLocalMutationException).
+    final held = await create(31, household: uuid('f9'));
+    final heldRow = (await db.getOutboxMutations()).singleWhere(
+      (row) => row.clientMutationId == 'mobile:$held',
+    );
+    await db.markMutationNeedsReviewIfPayloadMatches(
+      clientMutationId: heldRow.clientMutationId,
+      expectedPayloadJson: heldRow.payloadJson,
+      error: const ManualReviewLocalMutationException(spaceAccessRevokedCode),
+    );
+
+    // 32. What trying to sync without a connection leaves (sync_coordinator
+    //     `_drain`): each try claims the row, then records the failure and
+    //     when to try again. The first save was tried twice and the new
+    //     wallet once; the phone was closed while the edit was being sent.
+    Future<LocalMutationOutboxData> firstWaiting(
+      String operation,
+      String entityType,
+    ) async => (await db.getOutboxMutations()).firstWhere(
+      (row) =>
+          row.status == localMutationStatusQueued &&
+          row.operation == operation &&
+          row.entityType == entityType,
+    );
+    Future<void> claim(LocalMutationOutboxData row) async => expect(
+      await db.markMutationSyncingIfPayloadMatches(
+        clientMutationId: row.clientMutationId,
+        expectedPayloadJson: row.payloadJson,
+      ),
+      isTrue,
+    );
+    Future<void> triedOffline(
+      String operation,
+      String entityType,
+      String function, {
+      int times = 1,
+    }) async {
+      final id = (await firstWaiting(operation, entityType)).clientMutationId;
+      for (var attempt = 1; attempt <= times; attempt += 1) {
+        final row = (await db.getOutboxMutation(id))!;
+        await claim(row);
+        expect(
+          await db.markMutationFailedIfPayloadMatches(
+            clientMutationId: id,
+            expectedPayloadJson: row.payloadJson,
+            // What `functions.invoke` throws when the request cannot leave.
+            error: FunctionsFetchException(
+              details: http.ClientException(
+                "SocketException: Failed host lookup: 'project.supabase.co' "
+                '(OS Error: nodename nor servname provided, or not known, '
+                'errno = 8)',
+                Uri.parse('https://project.supabase.co/functions/v1/$function'),
+              ),
+            ),
+            retryAfter: DateTime.now().toUtc().add(
+              SyncCoordinator.retryDelayForAttempt(attempt),
+            ),
+          ),
+          isTrue,
+        );
+      }
+    }
+
+    await triedOffline('create', 'transaction', 'save-expense', times: 2);
+    await triedOffline('invoke_function', 'wallet', 'save-wallet');
+    await claim(await firstWaiting('update_transaction', 'transaction'));
+
+    stdout.writeln(
+      jsonEncode([
+        for (final row in await db.getOutboxMutations())
+          '${row.id} ${row.status} ${row.entityType} ${row.operation} '
+              '${row.clientMutationId}',
+      ]),
+    );
+    await db.close();
+  });
+}
