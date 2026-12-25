@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/pages/merchant_selection_page.dart';
@@ -194,7 +196,15 @@ class _MerchantBulkUpdatePageState
                 optimisticMerchantDomain: widget.selection.merchantDomain,
               );
       if (!success) {
-        if (mounted) setState(() => _isSaving = false);
+        if (!mounted) return;
+        setState(() => _isSaving = false);
+        AppToast.error(
+          context,
+          ErrorHandler.getUserFriendlyMessage(
+            ref.read(transactionEditProvider).error,
+            context: BackendErrorContext.updateExpense,
+          ),
+        );
         return;
       }
     }
