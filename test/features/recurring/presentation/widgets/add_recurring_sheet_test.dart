@@ -47,6 +47,7 @@ class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
   Map<String, dynamic>? lastUpdateArgs;
   final created = <(String, bool)>[];
   final createdSplitTypes = <SplitType?>[];
+  final createdWallets = <(String?, bool)>[];
 
   @override
   Future<RecurringTransaction?> saveRecurringExpense({
@@ -77,8 +78,10 @@ class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
     List<MemberSplit>? customSplits,
     String? payerUserId,
     String? accountId,
+    bool isWalletKnown = true,
   }) async {
     created.add((currency, currencyIsFallback));
+    createdWallets.add((accountId, isWalletKnown));
     createdSplitTypes.add(customSplitType);
     return null;
   }
@@ -1623,6 +1626,35 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       expect(notifier().created, [('USD', !isChosen && !isPicked)]);
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
+
+  for (final (walletsFail, saved) in [
+    (true, (null, false)),
+    (false, ('w_personal', true)),
+  ]) {
+    testWidgets('a new series leaves the wallet to the server only while the '
+        'wallet list is not loaded (not loaded: $walletsFail)', (tester) async {
+      final notifier = await pumpPersonalEditor(
+        tester,
+        null,
+        walletsFail: walletsFail,
+      );
+      await openDropdown(tester, find.text('Category'));
+      await tester.tap(find.text('Groceries').last);
+      await tester.pumpAndSettle();
+      await openDropdown(tester, find.text('0.00'));
+      final keypad = find.byType(CalculatorKeypad);
+      await tester.tap(find.descendant(of: keypad, matching: find.text('6')));
+      await tester.tap(
+        find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(MonekoSheetConfirmButton));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(notifier().createdWallets, [saved]);
       await tester.pump(const Duration(seconds: 10));
     });
   }

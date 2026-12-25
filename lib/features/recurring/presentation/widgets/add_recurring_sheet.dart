@@ -1278,6 +1278,13 @@ class AddRecurringSheet extends HookConsumerWidget {
               }
               return null;
             })();
+        // A new series saved before the wallet list has loaded leaves the
+        // wallet to the server (its primary one), unless "No wallet" was chosen.
+        final isWalletKnown =
+            isRecurringReminder.value ||
+            scopedAccountsAsync.hasValue ||
+            keepsNoWallet ||
+            selectedAccountId != null;
         // Only household-group accounts support shared splits.
         final shareWithHousehold =
             selectedAccountType.value == ActiveWalletType.household &&
@@ -1442,6 +1449,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                   accountId: isRecurringReminder.value
                       ? null
                       : selectedAccountId,
+                  isWalletKnown: isWalletKnown,
                 );
             final providerContainer = ProviderScope.containerOf(
               context,
@@ -1572,6 +1580,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                   accountId: isRecurringReminder.value
                       ? null
                       : selectedAccountId,
+                  isWalletKnown: isWalletKnown,
                 );
             final providerContainer = ProviderScope.containerOf(
               context,

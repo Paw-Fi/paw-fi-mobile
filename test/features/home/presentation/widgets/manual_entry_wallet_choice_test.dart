@@ -95,6 +95,7 @@ void main() {
     WidgetTester tester, {
     bool isIncome = false,
     bool isGuess = false,
+    bool walletsFail = false,
   }) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
@@ -128,7 +129,11 @@ void main() {
         ),
         // Only USD has wallets.
         walletsByCurrencyProvider.overrideWith(
-          (ref, query) async => query.currency == 'USD' ? wallets : const [],
+          (ref, query) async => walletsFail
+              ? throw Exception('offline')
+              : query.currency == 'USD'
+              ? wallets
+              : const [],
         ),
       ],
     );
@@ -241,6 +246,28 @@ void main() {
       expect(body['accountId'], isNull);
     }
   });
+
+  for (final isIncome in [false, true]) {
+    final function = isIncome ? 'save-income' : 'save-expense';
+    testWidgets('$function leaves the wallet to the server while the wallet '
+        'list is not loaded', (tester) async {
+      final database = await openEntry(
+        tester,
+        isIncome: isIncome,
+        walletsFail: true,
+      );
+      expect(find.text('No wallet'), findsNothing);
+
+      for (final body in await saveAndReadBodies(
+        tester,
+        database,
+        function: function,
+      )) {
+        // A missing field gets the primary wallet; null would say "No wallet".
+        expect(body.containsKey('accountId'), isFalse);
+      }
+    });
+  }
 
   testWidgets('another wallet can still be picked after "No wallet"', (
     tester,

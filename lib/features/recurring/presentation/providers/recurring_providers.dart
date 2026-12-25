@@ -3132,6 +3132,7 @@ class RecurringTransactionSaveNotifier
     List<MemberSplit>? customSplits,
     String? payerUserId,
     String? accountId,
+    bool isWalletKnown = true,
   }) async {
     if (_guardPreviewWrites()) {
       return null;
@@ -3190,7 +3191,7 @@ class RecurringTransactionSaveNotifier
         'privacyScope': privacyScope,
         'isRecurring': true,
         'recurrence_rule': recurrenceRule,
-        'accountId': accountId,
+        if (isWalletKnown) 'accountId': accountId,
       };
 
       if (householdId != null) {
@@ -3424,6 +3425,7 @@ class RecurringTransactionSaveNotifier
     List<MemberSplit>? customSplits,
     String? payerUserId,
     String? accountId,
+    bool isWalletKnown = true,
   }) async {
     if (_guardPreviewWrites()) {
       return null;
@@ -3530,7 +3532,7 @@ class RecurringTransactionSaveNotifier
               .isPortfolioId(householdId),
         'isRecurring': true,
         'recurrence_rule': recurrenceRule,
-        'accountId': accountId,
+        if (isWalletKnown) 'accountId': accountId,
       };
       if (householdId != null) {
         final isPortfolio = ref

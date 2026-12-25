@@ -171,6 +171,40 @@ void main() {
     }
   }
 
+  for (final isIncome in [false, true]) {
+    for (final isWalletKnown in [true, false]) {
+      test('an ${isIncome ? 'income' : 'expense'} series without a wallet says '
+          'so only when that is known ($isWalletKnown)', () async {
+        final database = MonekoDatabase.inMemory();
+        addTearDown(database.close);
+        requestHandler = (_) => throw const SocketException('offline');
+        final container = _container(database);
+        addTearDown(container.dispose);
+        final notifier = container.read(
+          recurringTransactionSaveProvider.notifier,
+        );
+        final save = isIncome
+            ? notifier.saveRecurringIncome
+            : notifier.saveRecurringExpense;
+        await Function.apply(save, const [], {
+          #userId: 'user_1',
+          #amount: 120.0,
+          #category: isIncome ? 'income:salary' : 'groceries',
+          #currency: 'USD',
+          #startDate: DateTime(2026, 2, 1),
+          #frequency: 'monthly',
+          #isWalletKnown: isWalletKnown,
+        });
+
+        final mutation = (await database.getOutboxMutations()).single;
+        final payload = jsonDecode(mutation.payloadJson) as Map;
+        final body = payload['requestBody'] as Map;
+        expect(body.containsKey('accountId'), isWalletKnown);
+        expect(body['accountId'], isNull);
+      });
+    }
+  }
+
   // The sheet has closed: a refused series must not be undone and lost.
   for (final isIncome in [false, true]) {
     for (final (code, status, message) in [

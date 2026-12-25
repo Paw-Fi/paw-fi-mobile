@@ -4143,6 +4143,7 @@ class _UnifiedTransactionSheetV2State
     required ParsedExpense expense,
     required String? householdId,
     required String? accountId,
+    required bool isWalletKnown,
     required bool isPortfolio,
     required bool canUseHouseholdSplits,
     required SplitType? customSplitType,
@@ -4215,7 +4216,7 @@ class _UnifiedTransactionSheetV2State
           'householdId': householdId,
           'isPortfolio': isPortfolio,
         },
-        'accountId': accountId,
+        if (isWalletKnown) 'accountId': accountId,
         if (canUseHouseholdSplits && payerUserId != null)
           'payerUserId': payerUserId,
         if (canUseHouseholdSplits &&
@@ -4423,6 +4424,13 @@ class _UnifiedTransactionSheetV2State
         availableAccounts,
       );
     }
+    // While the wallet list is not loaded the row shows no wallet, but nobody
+    // chose "No wallet". The server gives an entry without the field its
+    // primary wallet; an explicit null would keep it unassigned.
+    final isWalletKnown =
+        accountsAsync.hasValue ||
+        _hasChosenNoWallet ||
+        selectedFinancialAccountId != null;
 
     final expenseLocalDate = DateTime(
       expense.date.year,
@@ -4512,6 +4520,7 @@ class _UnifiedTransactionSheetV2State
       expense: expenseWithTime,
       householdId: effectiveHouseholdId,
       accountId: selectedFinancialAccountId,
+      isWalletKnown: isWalletKnown,
       isPortfolio: isEffectivePortfolio,
       canUseHouseholdSplits: canUseHouseholdSplits,
       customSplitType: _customSplitType,
