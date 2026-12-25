@@ -230,7 +230,6 @@ class MobileSyncService {
 
   Future<MobileSyncResult>? _running;
   DateTime? _retryVerificationAfter;
-  bool _isCatchingUp = false;
 
   /// The transactions the running pass has read, by id.
   final _readInThisPass = <String>{};
@@ -251,20 +250,6 @@ class MobileSyncService {
   /// A pass is running; it may have read before a write that just finished.
   bool get isSyncing => _running != null;
 
-  /// The running pass stores its changes in several steps, like the first sync
-  /// of a device. Whoever asks the server again after stored changes should
-  /// wait for [settled] instead of asking after every step.
-  bool get isCatchingUp => _isCatchingUp;
-
-  /// Completes when no pass is running, however the last one ended.
-  Future<void> get settled async {
-    try {
-      await _running;
-    } catch (_) {
-      // Whoever started the pass handles its failure.
-    }
-  }
-
   /// Pulls server changes and, when due, verifies every Space. Concurrent
   /// callers share one pass.
   Future<MobileSyncResult> sync({required String userId}) {
@@ -274,7 +259,6 @@ class MobileSyncService {
           () => _sync(userId),
         ).whenComplete(() {
           _running = null;
-          _isCatchingUp = false;
           _readInThisPass.clear();
         });
   }
@@ -514,11 +498,10 @@ class MobileSyncService {
       afterRevision = reply.nextRevision;
       afterId = reply.nextId;
       final done = !reply.hasMore || afterRevision == null || afterId == null;
-      if (!done) {
-        _isCatchingUp = true;
+      if (!done && page + 1 < maxPagesPerPass) {
         // The next page is on its way while this one is stored. If storing
         // fails, nobody waits for it.
-        if (page + 1 < maxPagesPerPass) next = read(page + 1)..ignore();
+        next = read(page + 1)..ignore();
       }
 
       _readInThisPass.addAll(reply.transactions.map((entry) => entry.id));
@@ -636,7 +619,6 @@ class MobileSyncService {
     final listedAt = DateTime.now().toUtc();
     final server = await _serverIndex(userId, kind, householdId);
     if (server == null || !_mayCompare(userId)) return null;
-    _isCatchingUp = true;
 
     final local = database.localSyncScopeRecords(
       scopeKey: scopeKey,
@@ -696,7 +678,6 @@ class MobileSyncService {
         ids: ids,
       );
       if (_mayCompare(userId)) {
-        _isCatchingUp = true;
         await database.upsertTransactions(_storable(rows));
       }
     } catch (_) {

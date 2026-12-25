@@ -542,6 +542,22 @@ void main() {
       );
     }
 
+    /// The app follows local changes from the second one on.
+    void followLocalChanges(
+      FakeAsync async,
+      ProviderContainer container,
+      String actor,
+    ) {
+      settle(async);
+      unawaited(
+        container.read(localDatabaseProvider).requireValue.upsertTransactions([
+          entry(actor, 99),
+        ]),
+      );
+      settle(async);
+      server.requests.clear();
+    }
+
     Map<String, int> readsPerMonth() {
       final reads = <String, int>{};
       for (final month in server.requests.expand((months) => months)) {
@@ -590,16 +606,7 @@ void main() {
         sync: pullOf('small', 1, comparisonTakes: const Duration(seconds: 30)),
         (async, container) {
           show(container, [month(12)]);
-          settle(async);
-          // The app follows local changes from the second one on.
-          unawaited(
-            container
-                .read(localDatabaseProvider)
-                .requireValue
-                .upsertTransactions([entry('small', 99)]),
-          );
-          settle(async);
-          server.requests.clear();
+          followLocalChanges(async, container, 'small');
           start(container, 'small');
           async.elapse(page + const Duration(milliseconds: 500));
           expect(readsPerMonth(), {'small personal 2026-12 EUR': 1});
@@ -613,11 +620,12 @@ void main() {
         container,
       ) {
         show(container, [month(12)]);
+        followLocalChanges(async, container, 'broken');
         start(container, 'broken');
         async.elapse(page * 5);
-        expect(readsPerMonth(), {'broken personal 2026-12 EUR': 1});
+        expect(readsPerMonth(), isEmpty);
         async.elapse(page + const Duration(seconds: 1));
-        expect(readsPerMonth(), {'broken personal 2026-12 EUR': 2});
+        expect(readsPerMonth(), {'broken personal 2026-12 EUR': 1});
       });
     });
   });

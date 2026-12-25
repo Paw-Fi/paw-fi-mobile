@@ -38,8 +38,6 @@ import 'package:moneko/features/pockets/domain/pocket_transaction_reference.dart
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
-import 'package:moneko/core/sync/mobile_sync_provider.dart';
-import 'package:moneko/core/sync/mobile_sync_service.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
@@ -3533,12 +3531,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           previousRevision == nextRevision) {
         return;
       }
-      final sync = ref.read(mobileSyncServiceProvider).valueOrNull;
-      if (sync != null && sync.isCatchingUp) {
-        _reloadAfter(sync);
-      } else {
-        _scheduleSilentReload();
-      }
+      _scheduleSilentReload();
     });
     ref.listen<int>(pocketsRefreshSignalProvider, (previous, next) {
       if (previous == null || previous == next) return;
@@ -3613,7 +3606,6 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   bool _isDrainingSilentReload = false;
   Timer? _silentReloadTimer;
   bool _isFastLocalOverlayScheduled = false;
-  bool _reloadsAfterSync = false;
   int _refreshRevision = 0;
   int _pocketsMutationSequence = 0;
   String? _latestPocketsMutationRevision;
@@ -4003,7 +3995,13 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     _refreshRevision++;
     _hasPendingSilentReload = true;
     _applyFastInMemoryPocketExpenseOverlay();
-    _scheduleFastLocalOverlays();
+    if (!_isFastLocalOverlayScheduled) {
+      _isFastLocalOverlayScheduled = true;
+      Future.microtask(() {
+        _isFastLocalOverlayScheduled = false;
+        if (mounted) unawaited(_applyFastLocalOverlays());
+      });
+    }
     final cacheKey = _lastCacheKey;
     if (cacheKey != null) {
       _pocketsMonthCache.clearInFlight(cacheKey);
@@ -4016,31 +4014,6 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       _silentReloadTimer = null;
       if (mounted) unawaited(_drainPendingSilentReload());
     });
-  }
-
-  void _scheduleFastLocalOverlays() {
-    if (_isFastLocalOverlayScheduled) return;
-    _isFastLocalOverlayScheduled = true;
-    Future.microtask(() {
-      _isFastLocalOverlayScheduled = false;
-      if (mounted) unawaited(_applyFastLocalOverlays());
-    });
-  }
-
-  /// Entries of a sync that stores its changes in several steps. What they
-  /// change here shows at once. The server, where they come from, is asked
-  /// once at the end and not after every step. A change made on this device
-  /// meanwhile raises its own signals and does not wait.
-  void _reloadAfter(MobileSyncService sync) {
-    _scheduleFastLocalOverlays();
-    if (_reloadsAfterSync) return;
-    _reloadsAfterSync = true;
-    unawaited(
-      sync.settled.then((_) {
-        _reloadsAfterSync = false;
-        _scheduleSilentReload();
-      }),
-    );
   }
 
   void _prepareFreshMutationReload() {

@@ -398,14 +398,9 @@ void main() {
           .length,
     );
     final sync = service(pageSize: 2);
-    final result = sync.sync(userId: _alice);
-    expect(sync.isCatchingUp, isFalse, reason: 'nothing is stored yet');
-    await sync.settled;
-
-    expect((await result).verified, isTrue);
+    expect((await sync.sync(userId: _alice)).verified, isTrue);
     expect(heldWhenAsked, [0, 0, 2]);
     expect(await held(), {for (var n = 1; n <= 6; n++) _id(n)});
-    expect(sync.isCatchingUp, isFalse);
   });
 
   test('the newest entries are read again with a later comparison, not right '
