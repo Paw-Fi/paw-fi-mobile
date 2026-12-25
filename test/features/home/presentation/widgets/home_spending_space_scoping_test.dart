@@ -13,12 +13,9 @@ import 'package:moneko/features/home/presentation/state/home_filter_provider.dar
 import 'package:moneko/features/home/presentation/state/home_period_selection_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/budget_companion_card.dart';
-import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_config.dart';
 import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets.dart';
-import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
-import 'package:moneko/features/households/presentation/widgets/household_dashboard_lazy_widgets.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -67,14 +64,9 @@ void main() {
     row('other-space', otherId, 'u3', 999999, 5, 'travel'),
     row('other-actor', null, 'u9', 999999, 5, 'travel'),
   ];
-  final previous = [
-    row('personal-prior', null, 'u1', 91200, 4, 'shopping'),
-    row('private-prior', privateId, 'u1', 30000, 4, 'rent'),
-    row('shared-prior', sharedId, 'u2', 45600, 4, 'food'),
-  ];
 
   testWidgets(
-      'companion and daily chart remain isolated while switching Personal Private Shared and pending scopes',
+      'the budget card remains isolated while switching Personal Private Shared and pending scopes',
       (tester) async {
     tester.view.physicalSize = const Size(430, 1200);
     tester.view.devicePixelRatio = 1;
@@ -105,13 +97,12 @@ void main() {
       dashboardCalendarTransactionsProvider.overrideWith((ref, q) {
         expect(q.userId, 'u1');
         expect(q.normalizedCurrency, 'EUR');
+        expect(q.startDate!.month, 5);
         loads.update(q, (count) => count + 1, ifAbsent: () => 1);
-        if (delayPrivate &&
-            q.householdId == privateId &&
-            q.startDate!.month == 5) {
+        if (delayPrivate && q.householdId == privateId) {
           return privateRead.future;
         }
-        return Future.value(q.startDate!.month == 5 ? current : previous);
+        return Future.value(current);
       }),
       budgetCompanionMonthlySummaryProvider.overrideWith((ref, params) {
         budgetReads.add(params);
@@ -142,39 +133,11 @@ void main() {
           builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context).copyWith(disableAnimations: true),
               child: child!),
-          home: Scaffold(body: Consumer(builder: (context, ref, _) {
-            final active = ref.watch(householdScopeProvider);
-            final shared = Household(
-                id: sharedId,
-                name: 'Shared',
-                ownerId: 'u1',
-                currency: 'EUR',
-                createdAt: DateTime(2026, 1),
-                updatedAt: DateTime(2026, 1));
-            return CustomScrollView(slivers: [
-              const SliverToBoxAdapter(child: LazyDashboardBudgetHeader()),
-              const SliverToBoxAdapter(
-                  child: LazyDashboardBudgetCompanionCard()),
-              SliverToBoxAdapter(
-                  child: active.isHouseholdView
-                      ? LazyHouseholdSpentByYouCard(
-                          household: shared,
-                          config: const DashboardWidgetConfig(
-                              id: 'daily',
-                              type: DashboardWidgetType.householdSpentByYou,
-                              order: 0),
-                          selectedCurrency: 'EUR',
-                          referenceNow: DateTime(2026, 5, 10))
-                      : LazyDashboardSpendingSummaryCard(
-                          config: const DashboardWidgetConfig(
-                              id: 'daily',
-                              type: DashboardWidgetType.spendingSummary,
-                              order: 0),
-                          colorScheme: Theme.of(context).colorScheme,
-                          contact: null,
-                          userNow: DateTime(2026, 5, 10))),
-            ]);
-          })),
+          home: const Scaffold(
+              body: CustomScrollView(slivers: [
+            SliverToBoxAdapter(child: LazyDashboardBudgetHeader()),
+            SliverToBoxAdapter(child: LazyDashboardBudgetCompanionCard()),
+          ])),
         )));
     Future<void> settleData() async {
       await tester.pump();
@@ -192,26 +155,34 @@ void main() {
       expect(tester.widget<Text>(budgetCard).data, budget);
     }
 
+    void expectOnlyBar(String category, String spent) {
+      for (final name in ['shopping', 'rent', 'food & drinks', 'travel']) {
+        expect(find.byKey(ValueKey('budget-bar-$name')),
+            name == category ? findsOneWidget : findsNothing);
+      }
+      expect(
+          find.descendant(
+              of: find.byKey(ValueKey(category)), matching: find.text(spent)),
+          findsOneWidget);
+    }
+
     await settleData();
     expectBudgetCards('€840', '€3,000');
-    expect(find.text('€84/day'), findsOneWidget);
-    expect(find.text('8% from last month'), findsOneWidget);
+    expectOnlyBar('shopping', '€840');
 
     container.read(selected.notifier).state = scope(privateId);
     await settleData();
     expectBudgetCards('€210', '€2,000');
-    expect(find.text('€21/day'), findsOneWidget);
-    expect(find.text('30% from last month'), findsOneWidget);
+    expectOnlyBar('rent', '€210');
     expect(find.text('€840'), findsNothing);
 
     container.read(selected.notifier).state = scope(sharedId);
     await settleData();
     expectBudgetCards('€420', '€1,000');
-    expect(find.text('€42/day'), findsOneWidget);
-    expect(find.text('8% from last month'), findsOneWidget);
+    expectOnlyBar('food & drinks', '€420');
     expect(find.text('€210'), findsNothing);
     expect(loads.values.every((count) => count == 1), isTrue,
-        reason: 'companion and average must share each calendar-family read');
+        reason: 'the card reads the entries of each Space once');
     expect(budgetReads.length, 3,
         reason: 'companion must not read a previous-month budget');
 
@@ -222,22 +193,20 @@ void main() {
     await settleData();
     expect(find.byType(BudgetCompanionSkeleton), findsOneWidget);
     expect(find.text('€840'), findsNothing);
-    expect(find.text('€42/day'), findsNothing);
+    expect(find.byKey(const ValueKey('budget-bar-food & drinks')), findsNothing);
     expect(budgetReads.length, 3);
 
     delayPrivate = true;
-    container.invalidate(dashboardCalendarTransactionsProvider(loads.keys
-        .firstWhere(
-            (q) => q.householdId == privateId && q.startDate!.month == 5)));
+    container.invalidate(dashboardCalendarTransactionsProvider(
+        loads.keys.firstWhere((q) => q.householdId == privateId)));
     container.read(selected.notifier).state = scope(privateId);
     await settleData();
     container.read(selected.notifier).state = scope(sharedId);
     await settleData();
     privateRead.complete(current);
     await settleData();
-    expect(find.text('€42/day'), findsOneWidget);
-    expect(find.text('€21/day'), findsNothing,
-        reason: 'late Private response cannot replace Shared metrics');
+    // The late answer for the private Space replaces nothing here.
+    expectOnlyBar('food & drinks', '€420');
     expect(tester.takeException(), isNull);
   });
 }

@@ -16,11 +16,9 @@ import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/pages/transactions_page.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/budget_companion_provider.dart';
-import 'package:moneko/features/home/presentation/state/spending_daily_overview_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 
-import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
@@ -32,7 +30,6 @@ import 'package:moneko/features/households/presentation/widgets/financial_calend
 import 'package:moneko/features/home/presentation/widgets/recent_transactions_card.dart';
 import 'package:moneko/features/home/presentation/widgets/upcoming_transactions_card.dart';
 import 'package:moneko/features/home/presentation/widgets/spending_breakdown_chart.dart';
-import 'package:moneko/features/home/presentation/widgets/spending_card.dart';
 import 'package:moneko/features/home/presentation/widgets/budget_companion_card.dart';
 import 'package:moneko/features/home/presentation/widgets/dashboard_budget_header.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
@@ -176,191 +173,6 @@ HomePeriodDateRange _selectedHomePeriodRange(WidgetRef ref) {
     return HomePeriodDateRange(start: now, end: now);
   }
   return ref.watch(homePeriodDateRangeProvider(userId));
-}
-
-class LazyDashboardSpendingSummaryCard extends ConsumerWidget {
-  const LazyDashboardSpendingSummaryCard({
-    super.key,
-    required this.config,
-    required this.colorScheme,
-    required this.contact,
-    required this.userNow,
-    this.householdId,
-  });
-
-  final DashboardWidgetConfig config;
-  final ColorScheme colorScheme;
-  final UserContact? contact;
-  final DateTime userNow;
-  final String? householdId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final scope = ref.watch(householdScopeProvider);
-    final selectedCurrency = _selectedCurrency(ref);
-    final currency = ref.watch(selectedHomeCurrencyCodeProvider);
-    final dateRange = _effectivePreviewDateRange(ref, config.dateRange);
-    if (scope.viewMode == ViewMode.household &&
-        (!scope.hasSelectedHousehold ||
-            (householdId != null &&
-                householdId != scope.activeAccountHouseholdId))) {
-      return _buildSpendingSkeleton(
-        context,
-        colorScheme,
-        dateRange,
-        currency,
-        userNow,
-      );
-    }
-    final financialMonthStartDay = ref.watch(
-      homePeriodFinancialMonthStartDayProvider,
-    );
-    final selectedPeriod = _selectedHomePeriodRange(ref);
-    final range = {'from': selectedPeriod.start, 'to': selectedPeriod.end};
-    final query = _buildScopedQuery(
-      ref: ref,
-      scope: scope,
-      selectedCurrency: selectedCurrency,
-      startDate: range['from'],
-      endDate: range['to'],
-    ).copyWith(householdId: householdId);
-    final transactionsAsync = ref.watch(previewModeProvider).isActive
-        ? ref.watch(spendingScopedActualTransactionsProvider(query))
-        : ref.watch(dashboardCalendarTransactionsProvider(query));
-    final baseTransactions =
-        transactionsAsync.valueOrNull ?? const <ExpenseEntry>[];
-    final overlayTransactions = ref.watch(
-      dashboardLocalOverlayTransactionsProvider(query),
-    );
-    final transactions = mergeDashboardTransactionsWithLocalOverlay(
-      base: baseTransactions,
-      localOverlay: overlayTransactions,
-      query: query,
-    );
-    final recurringState = ref.watch(
-      recurringTransactionsProvider(query.householdId),
-    );
-    if (!ref.watch(previewModeProvider).isActive) {
-      _ensureRecurringTransactionsLoaded(
-        ref,
-        scope,
-        recurringState,
-        householdId: query.householdId,
-      );
-    }
-
-    if (transactionsAsync.isLoading &&
-        !transactionsAsync.hasValue &&
-        transactions.isEmpty) {
-      return _buildDashboardSwitcher(
-        _buildSpendingSkeleton(
-          context,
-          colorScheme,
-          dateRange,
-          currency,
-          userNow,
-          key: const ValueKey('spending_skeleton'),
-        ),
-      );
-    }
-    if (transactionsAsync.hasError && !transactionsAsync.hasValue) {
-      return _buildDashboardSwitcher(
-        _buildDashboardErrorCard(
-          context,
-          colorScheme,
-          context.l10n.errorLoadingDashboard,
-          onRetry: () =>
-              ref.invalidate(dashboardCalendarTransactionsProvider(query)),
-          key: const ValueKey('spending_error'),
-        ),
-      );
-    }
-    final overviewAsync = ref.watch(
-      spendingDailyOverviewProvider(
-        SpendingDailyOverviewQuery(
-          query: query,
-          now: userNow,
-          financialMonthStartDay: financialMonthStartDay,
-          currency: currency,
-        ),
-      ),
-    );
-    final overview = overviewAsync.valueOrNull;
-    if (overview == null) {
-      return overviewAsync.hasError
-          ? _buildDashboardErrorCard(
-              context,
-              colorScheme,
-              context.l10n.errorLoadingDashboard,
-              onRetry: () =>
-                  ref.invalidate(dashboardCalendarTransactionsProvider(query)),
-            )
-          : _buildSpendingSkeleton(
-              context,
-              colorScheme,
-              dateRange,
-              currency,
-              userNow,
-            );
-    }
-    final includedCurrencies =
-        query.normalizedCurrencies ??
-        overview.transactions
-            .map((entry) => entry.currency?.trim().toUpperCase() ?? currency)
-            .toSet()
-            .toList();
-    final needsRates = includedCurrencies.any((code) => code != currency);
-    final rateTable = needsRates && !ref.watch(previewModeProvider).isActive
-        ? ref.watch(currencyRateTableProvider).valueOrNull ??
-              const CurrencyRateTable(
-                baseCurrency: 'USD',
-                rates: CurrencyRates.rates,
-                isStale: true,
-              )
-        : needsRates
-        ? const CurrencyRateTable(
-            baseCurrency: 'USD',
-            rates: CurrencyRates.rates,
-            isStale: true,
-          )
-        : null;
-
-    return _buildDashboardSwitcher(
-      buildSpendingCard(
-        context,
-        colorScheme,
-        overview.transactions,
-        contact,
-        DateRangeFilter.custom,
-        key: ValueKey(
-          'spending_data_${query.userId}_${query.householdId ?? 'personal'}_${config.id}_$currency',
-        ),
-        referenceNow: userNow,
-        selectedCurrency: currency,
-        selectedCurrencies: includedCurrencies,
-        currencyRates: rateTable,
-        customStartDate: selectedPeriod.start,
-        customEndDate: selectedPeriod.end,
-        financialMonthStartDay: financialMonthStartDay,
-        overview: overview,
-        animationStorageKey:
-            'spending:${query.userId}:${query.householdId ?? 'personal'}:${config.id}:$currency:${dateRange.name}:fmsd$financialMonthStartDay:${config.viewMode.name}:${config.customStartDate?.microsecondsSinceEpoch ?? ''}:${config.customEndDate?.microsecondsSinceEpoch ?? ''}',
-        onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => TransactionsPage(
-                householdId: query.householdId,
-                enableDateFilter: true,
-                initialDateFilter: DateRangeFilter.custom,
-                initialStartDate: selectedPeriod.start,
-                initialEndDate: selectedPeriod.end,
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
 }
 
 class LazyDashboardFinancialCalendarCard extends ConsumerWidget {
@@ -870,17 +682,6 @@ class LazyDashboardWhereTheMoneyWentCard extends ConsumerWidget {
   }
 }
 
-DateRangeFilter _effectivePreviewDateRange(
-  WidgetRef ref,
-  DateRangeFilter dateRange,
-) {
-  if (dateRange == DateRangeFilter.thisMonth &&
-      ref.watch(previewModeProvider).isActive) {
-    return DateRangeFilter.last30Days;
-  }
-  return dateRange;
-}
-
 void _ensureRecurringTransactionsLoaded(
   WidgetRef ref,
   HouseholdScope scope,
@@ -959,41 +760,6 @@ String? _selectedCurrency(WidgetRef ref) {
 List<String>? _selectedCurrencies(WidgetRef ref) {
   return ref.watch(
     homeFilterProvider.select((state) => state.normalizedSelectedCurrencies),
-  );
-}
-
-Widget _buildSpendingSkeleton(
-  BuildContext context,
-  ColorScheme colorScheme,
-  DateRangeFilter dateFilter,
-  String currency,
-  DateTime referenceNow, {
-  Key? key,
-}) {
-  return Skeletonizer(
-    key: key,
-    effect: ShimmerEffect(
-      baseColor: colorScheme.skeletonBase,
-      highlightColor: colorScheme.skeletonHighlight,
-    ),
-    child: buildSpendingCard(
-      context,
-      colorScheme,
-      [
-        ExpenseEntry(
-          id: 'skeleton-spending',
-          date: DateTime.now(),
-          amountCents: 0,
-          createdAt: DateTime.now(),
-          currency: currency,
-          type: 'expense',
-        ),
-      ],
-      null,
-      dateFilter,
-      referenceNow: referenceNow,
-      selectedCurrency: currency,
-    ),
   );
 }
 

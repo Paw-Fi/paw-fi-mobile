@@ -1,5 +1,4 @@
 export 'unified_transaction_sheet.dart';
-export 'spending_card.dart';
 export 'recent_transactions_card.dart';
 export 'spending_breakdown_chart.dart';
 export 'transactions_pie_chart.dart';
