@@ -21,6 +21,17 @@ Color getRoleColor(HouseholdRole role, ColorScheme scheme) {
   }
 }
 
+String householdRoleLabel(BuildContext context, HouseholdRole role) {
+  switch (role) {
+    case HouseholdRole.owner:
+      return context.l10n.owner;
+    case HouseholdRole.admin:
+      return context.l10n.admin;
+    case HouseholdRole.member:
+      return context.l10n.member;
+  }
+}
+
 /// Extracts initials from a name or email
 String getInitials(String? name, {String fallback = 'U'}) {
   if (name == null || name.isEmpty) {
@@ -56,24 +67,13 @@ class RoleBadge extends StatelessWidget {
     final color = Theme.of(context).colorScheme.mutedForeground;
 
     return Text(
-      _getLocalizedRole(context, role),
+      householdRoleLabel(context, role),
       style: TextStyle(
         fontSize: 15,
         color: color,
         fontWeight: FontWeight.w400,
       ),
     );
-  }
-
-  String _getLocalizedRole(BuildContext context, HouseholdRole role) {
-    switch (role) {
-      case HouseholdRole.owner:
-        return context.l10n.owner;
-      case HouseholdRole.admin:
-        return context.l10n.admin;
-      case HouseholdRole.member:
-        return context.l10n.member;
-    }
   }
 }
 

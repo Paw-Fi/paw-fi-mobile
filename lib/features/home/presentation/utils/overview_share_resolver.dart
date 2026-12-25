@@ -96,7 +96,7 @@ double resolveUserShareRawAmountForOverview({
           splitGroup.id != splitGroupId ||
           splitGroup.expenseId != entry.id ||
           splitGroup.totalAmountCents != entry.amountCents.abs() ||
-          !_hasCompleteSplitLines(splitGroup))) {
+          !splitGroup.hasCompleteSplitLines)) {
     return 0.0;
   }
 
@@ -126,14 +126,4 @@ double resolveUserShareRawAmountForOverview({
 
   if (entry.userId?.trim() == normalizedCurrentUserId) return fullAmount;
   return 0.0;
-}
-
-bool _hasCompleteSplitLines(ExpenseSplitGroup group) {
-  final lines = group.splitLines;
-  if (lines == null || lines.isEmpty) return false;
-  final total = lines.fold<int>(
-    0,
-    (sum, line) => sum + (line.amountCents ?? 0).abs(),
-  );
-  return total == group.totalAmountCents.abs();
 }

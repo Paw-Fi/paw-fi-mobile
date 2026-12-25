@@ -77,6 +77,17 @@ class ExpenseSplitGroup {
     this.isIncome = false,
   });
 
+  /// Whether the shares are known and add up to the whole amount.
+  bool get hasCompleteSplitLines {
+    final lines = splitLines;
+    if (lines == null || lines.isEmpty) return false;
+    final total = lines.fold<int>(
+      0,
+      (sum, line) => sum + (line.amountCents ?? 0).abs(),
+    );
+    return total == totalAmountCents.abs();
+  }
+
   factory ExpenseSplitGroup.fromJson(Map<String, dynamic> json) {
     // Handle both 'expense_split_lines' (from Supabase nested query) and 'split_lines' (from direct JSON)
     final linesData = json['expense_split_lines'] ?? json['split_lines'];

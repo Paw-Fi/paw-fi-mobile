@@ -17,7 +17,6 @@ import 'package:moneko/features/recurring/domain/models/recurring_transaction.da
 import 'package:moneko/features/recurring/presentation/widgets/recurring_transaction_card.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
 import 'package:moneko/features/utils/currency.dart';
-import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
@@ -793,17 +792,6 @@ class _DetailsPageCalendarCard extends StatelessWidget {
   }
 }
 
-String _formatLocalizedCurrency(
-  BuildContext context,
-  double amount,
-  String currency,
-) {
-  final normalized = double.parse(formatAmount(amount));
-  final symbol = resolveCurrencySymbol(currency);
-  final localized = formatLocalizedNumber(context, normalized);
-  return '$symbol$localized';
-}
-
 class _SummaryCard extends StatelessWidget {
   final double income;
   final double expense;
@@ -910,7 +898,7 @@ class _StatItem extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            _formatLocalizedCurrency(context, amount, currency),
+            formatCurrency(amount, currency, context: context),
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,

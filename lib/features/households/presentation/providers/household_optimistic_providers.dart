@@ -167,7 +167,7 @@ HouseholdSplitAwareExpenseSnapshot stabilizeHouseholdExpenseSplitSnapshot({
     if (expectedGroupId == null || expectedGroupId.isEmpty) return true;
     return group != null &&
         group.totalAmountCents == expense.amountCents.abs() &&
-        _hasCompleteSplitLines(group);
+        group.hasCompleteSplitLines;
   }
 
   ExpenseEntry? retainedMatch(ExpenseEntry current) {
@@ -500,7 +500,7 @@ class OptimisticHouseholdSplitsNotifier
     if (existing == null || existing.isEmpty || sent.isEmpty) return const [];
     final serverExpenseIds = {
       for (final group in server)
-        if (_hasCompleteSplitLines(group)) group.expenseId,
+        if (group.hasCompleteSplitLines) group.expenseId,
     };
     final dropped = [
       for (final group in existing)
@@ -540,17 +540,7 @@ bool _isExactCanonicalSplit({
   return canonical.id == optimistic.id &&
       canonical.expenseId == optimistic.expenseId &&
       canonical.totalAmountCents == optimistic.totalAmountCents &&
-      _hasCompleteSplitLines(canonical);
-}
-
-bool _hasCompleteSplitLines(ExpenseSplitGroup group) {
-  final lines = group.splitLines;
-  if (lines == null || lines.isEmpty) return false;
-  final total = lines.fold<int>(
-    0,
-    (sum, line) => sum + (line.amountCents ?? 0).abs(),
-  );
-  return total == group.totalAmountCents.abs();
+      canonical.hasCompleteSplitLines;
 }
 
 final householdOptimisticSplitsProvider = StateNotifierProvider<

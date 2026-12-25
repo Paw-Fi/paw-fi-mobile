@@ -15,7 +15,6 @@ import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/profile/presentation/providers/avatar_urls_provider.dart';
 import 'package:moneko/features/utils/currency.dart';
-import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/user_avatar.dart';
 import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -24,18 +23,8 @@ import 'package:moneko/features/auth/presentation/states/auth.dart';
 
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
-String _formatLocalizedCurrency(
-  BuildContext context,
-  double amount,
-  String currency,
-) {
-  final normalized = double.parse(formatAmount(amount));
-  final symbol = resolveCurrencySymbol(currency);
-  final localized = formatLocalizedNumber(context, normalized);
-  return '$symbol$localized';
-}
-
-List<String> _normalizeSettlementCurrencies(List<String>? currencies) {
+/// The currencies chosen on Home, as the pages about settling up compare them.
+List<String> normalizeSettlementCurrencies(List<String>? currencies) {
   final normalized = (currencies ?? const <String>[])
       .map((currency) => currency.trim().toUpperCase())
       .where((currency) => currency.isNotEmpty)
@@ -136,7 +125,7 @@ class _SettlementHistoryPageState extends ConsumerState<SettlementHistoryPage> {
     final homeFilter = ref.watch(homeFilterProvider);
     final selectedCurrency =
         (homeFilter.selectedCurrency ?? 'USD').toUpperCase();
-    final selectedCurrencyFilters = _normalizeSettlementCurrencies(
+    final selectedCurrencyFilters = normalizeSettlementCurrencies(
       homeFilter.normalizedSelectedCurrencies,
     );
     final hasMultiCurrencySelection = selectedCurrencyFilters.length > 1;
@@ -910,10 +899,10 @@ class _SettlementDetailsSheetState extends State<SettlementDetailsSheet> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final amount = _formatLocalizedCurrency(
-      context,
+    final amount = formatCurrency(
       widget.event.amountCents / 100.0,
       widget.event.currency.toUpperCase(),
+      context: context,
     );
     final lineItems = (_lines.isNotEmpty ? _lines : widget.event.lines).toList()
       ..sort((a, b) => b.settledAt.compareTo(a.settledAt));

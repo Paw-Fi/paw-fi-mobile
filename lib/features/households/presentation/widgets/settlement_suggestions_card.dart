@@ -65,8 +65,8 @@ class _SettlementSuggestionsCardState
   }
 
   bool _sameCurrencies(List<String>? left, List<String>? right) {
-    final normalizedLeft = _normalizeCurrencyFilters(left).toSet();
-    final normalizedRight = _normalizeCurrencyFilters(right).toSet();
+    final normalizedLeft = normalizeSettlementCurrencies(left).toSet();
+    final normalizedRight = normalizeSettlementCurrencies(right).toSet();
     return normalizedLeft.length == normalizedRight.length &&
         normalizedLeft.containsAll(normalizedRight);
   }
@@ -81,7 +81,7 @@ class _SettlementSuggestionsCardState
             'USD')
         .trim()
         .toUpperCase();
-    final selectedCurrencyFilters = _normalizeCurrencyFilters(
+    final selectedCurrencyFilters = normalizeSettlementCurrencies(
       widget.selectedCurrencies ??
           ref.watch(
             homeFilterProvider.select(
@@ -677,7 +677,7 @@ class _SettlementSuggestionsCardState
   }
 }
 
-List<String> _normalizeCurrencyFilters(List<String>? currencies) {
+List<String> normalizeSettlementCurrencies(List<String>? currencies) {
   final normalized = (currencies ?? const <String>[])
       .map((currency) => currency.trim().toUpperCase())
       .where((currency) => currency.isNotEmpty)

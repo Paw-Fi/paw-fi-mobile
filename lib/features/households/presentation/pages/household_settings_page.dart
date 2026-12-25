@@ -30,6 +30,7 @@ import '../utils/space_failure_text.dart';
 import '../widgets/auto_split_toggle_tile.dart';
 import '../widgets/create_household_form_content.dart';
 import '../widgets/household_members_panel.dart';
+import '../widgets/space_settings_section.dart';
 import '../widgets/space_visibility_selector_card.dart';
 
 import 'package:moneko/shared/widgets/outlined_adaptive_button.dart';
@@ -326,9 +327,7 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
     BuildContext context,
     bool canEdit,
   ) {
-    return _buildSettingsSection(
-      context,
-      title: context.l10n.privateSpace,
+    return SpaceSettingsSection(title: context.l10n.privateSpace,
       children: [
         SpaceVisibilitySelectorCard(
           isSharedSpace: _isSharedSpace ?? false,
@@ -411,13 +410,9 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
   Widget _buildDangerZone(BuildContext context, Household household) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return _buildSettingsSection(
-      context,
-      title: context.l10n.dangerZone,
+    return SpaceSettingsSection(title: context.l10n.dangerZone,
       children: [
-        _buildSettingsTile(
-          context: context,
-          title: Text(
+        SpaceSettingsTile(title: Text(
             context.l10n.deleteHousehold,
             style: TextStyle(
               color: colorScheme.destructive,
@@ -444,13 +439,9 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
   Widget _buildLeaveSection(BuildContext context, Household household) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return _buildSettingsSection(
-      context,
-      title: context.l10n.dangerZone,
+    return SpaceSettingsSection(title: context.l10n.dangerZone,
       children: [
-        _buildSettingsTile(
-          context: context,
-          title: Text(
+        SpaceSettingsTile(title: Text(
             context.l10n.spaceLeave,
             style: TextStyle(color: colorScheme.destructive),
           ),
@@ -481,9 +472,7 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
     final initialConfig = _autoSplitConfig;
     final templateTotal = members.isEmpty ? 1.0 : members.length.toDouble();
 
-    return _buildSettingsSection(
-      context,
-      title: context.l10n.autoSplit,
+    return SpaceSettingsSection(title: context.l10n.autoSplit,
       children: [
         AutoSplitToggleTile(
           value: isEnabled,
@@ -558,135 +547,6 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
           ),
       ],
     );
-  }
-
-  Widget _buildSettingsSection(
-    BuildContext context, {
-    required String title,
-    required List<Widget> children,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title.toUpperCase(),
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 1.0,
-              color: colorScheme.mutedForeground,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            decoration: BoxDecoration(
-              color: colorScheme.cardSurface,
-              borderRadius: BorderRadius.circular(28),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              children: _withSectionDividers(context, children),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSettingsTile({
-    required BuildContext context,
-    required Widget title,
-    Widget? subtitle,
-    Widget? leading,
-    Widget? trailing,
-    VoidCallback? onTap,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final hasSubtitle = subtitle != null;
-
-    return Material(
-      color: colorScheme.surface.withValues(alpha: 0.0),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: hasSubtitle ? 58 : 50),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-            child: Row(
-              crossAxisAlignment: hasSubtitle
-                  ? CrossAxisAlignment.start
-                  : CrossAxisAlignment.center,
-              children: [
-                if (leading != null) ...[
-                  leading,
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: hasSubtitle
-                        ? MainAxisAlignment.start
-                        : MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DefaultTextStyle.merge(
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: colorScheme.foreground,
-                        ),
-                        child: title,
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 4),
-                        DefaultTextStyle.merge(
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w400,
-                            color: colorScheme.mutedForeground,
-                          ),
-                          child: subtitle,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 12),
-                  trailing,
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  List<Widget> _withSectionDividers(
-    BuildContext context,
-    List<Widget> children,
-  ) {
-    if (children.isEmpty) return [];
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return List<Widget>.generate(children.length * 2 - 1, (index) {
-      if (index.isEven) {
-        return children[index ~/ 2];
-      }
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Divider(
-          height: 1,
-          thickness: 0.5,
-          color: colorScheme.border.withValues(alpha: 0.22),
-        ),
-      );
-    });
   }
 
   // --- Logic & Actions ---
@@ -834,6 +694,15 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
       return null;
     }
 
+    num? normalizeNum(dynamic value) {
+      if (value is! num) return null;
+      final asDouble = value.toDouble();
+      if (asDouble.isNaN || asDouble.isInfinite) return null;
+      return asDouble == asDouble.truncateToDouble()
+          ? asDouble.toInt()
+          : asDouble;
+    }
+
     final rawMemberSplits = config['memberSplits'];
     final normalizedSplits = <Map<String, dynamic>>[];
     if (rawMemberSplits is List) {
@@ -842,15 +711,6 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
         final map = Map<String, dynamic>.from(item);
         final userId = map['userId']?.toString().trim();
         if (userId == null || userId.isEmpty) continue;
-
-        num? normalizeNum(dynamic value) {
-          if (value is! num) return null;
-          final asDouble = value.toDouble();
-          if (asDouble.isNaN || asDouble.isInfinite) return null;
-          return asDouble == asDouble.truncateToDouble()
-              ? asDouble.toInt()
-              : asDouble;
-        }
 
         bool normalizeBool(dynamic value, {required bool fallback}) {
           if (value is bool) return value;
@@ -889,18 +749,9 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
       (a, b) => (a['userId'] as String).compareTo(b['userId'] as String),
     );
 
-    num? normalizeRootNum(dynamic value) {
-      if (value is! num) return null;
-      final asDouble = value.toDouble();
-      if (asDouble.isNaN || asDouble.isInfinite) return null;
-      return asDouble == asDouble.truncateToDouble()
-          ? asDouble.toInt()
-          : asDouble;
-    }
-
     final normalized = <String, dynamic>{
       'splitType': splitTypeRaw,
-      'templateTotalAmount': normalizeRootNum(config['templateTotalAmount']),
+      'templateTotalAmount': normalizeNum(config['templateTotalAmount']),
       'memberSplits': normalizedSplits,
     };
 
@@ -1202,10 +1053,7 @@ class _HouseholdSettingsSkeleton extends StatelessWidget {
     BuildContext context,
     ColorScheme colorScheme,
   ) {
-    return _buildSkeletonSection(
-      context,
-      colorScheme,
-      title: context.l10n.autoSplit,
+    return SpaceSettingsSection(title: context.l10n.autoSplit,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -1297,10 +1145,7 @@ class _HouseholdSettingsSkeleton extends StatelessWidget {
     ColorScheme colorScheme,
   ) {
     return Column(children: [
-      _buildSkeletonSection(
-        context,
-        colorScheme,
-        title: context.l10n.members,
+      SpaceSettingsSection(title: context.l10n.members,
         headerTrailing: const Bone(width: 32, height: 24),
         children: [
           Padding(
@@ -1385,10 +1230,7 @@ class _HouseholdSettingsSkeleton extends StatelessWidget {
           ),
         ],
       ),
-      _buildSkeletonSection(
-        context,
-        colorScheme,
-        title: context.l10n.inviteMembers,
+      SpaceSettingsSection(title: context.l10n.inviteMembers,
         children: [
           const Padding(
             padding: EdgeInsets.all(16),
@@ -1420,10 +1262,7 @@ class _HouseholdSettingsSkeleton extends StatelessWidget {
     BuildContext context,
     ColorScheme colorScheme,
   ) {
-    return _buildSkeletonSection(
-      context,
-      colorScheme,
-      title: context.l10n.dangerZone,
+    return SpaceSettingsSection(title: context.l10n.dangerZone,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -1451,69 +1290,4 @@ class _HouseholdSettingsSkeleton extends StatelessWidget {
     );
   }
 
-  Widget _buildSkeletonSection(
-    BuildContext context,
-    ColorScheme colorScheme, {
-    required String title,
-    required List<Widget> children,
-    Widget? headerTrailing,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Expanded(
-                child: Text(
-              title.toUpperCase(),
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                letterSpacing: 1.0,
-                color: colorScheme.mutedForeground,
-              ),
-            )),
-            if (headerTrailing != null) ...[
-              const SizedBox(width: 12),
-              headerTrailing,
-            ],
-          ]),
-          const SizedBox(height: 12),
-          Container(
-            decoration: BoxDecoration(
-              color: colorScheme.cardSurface,
-              borderRadius: BorderRadius.circular(28),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              children: _withSectionDividers(context, colorScheme, children),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _withSectionDividers(
-    BuildContext context,
-    ColorScheme colorScheme,
-    List<Widget> children,
-  ) {
-    if (children.isEmpty) return [];
-
-    return List<Widget>.generate(children.length * 2 - 1, (index) {
-      if (index.isEven) {
-        return children[index ~/ 2];
-      }
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Divider(
-          height: 1,
-          thickness: 0.5,
-          color: colorScheme.border.withValues(alpha: 0.22),
-        ),
-      );
-    });
-  }
 }
