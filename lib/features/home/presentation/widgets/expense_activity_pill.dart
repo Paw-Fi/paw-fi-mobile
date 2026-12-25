@@ -3,7 +3,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/home/data/repositories/expense_activity_transaction_repository.dart';
-import 'package:moneko/features/home/presentation/expense_activity_l10n.dart';
 import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';

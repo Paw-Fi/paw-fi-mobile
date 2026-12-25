@@ -31,22 +31,6 @@ String getSummaryIntervalGranularityFromFilter(DateRangeFilter filter) {
   return chartInterval == 'hourly' ? 'daily' : chartInterval;
 }
 
-/// Determines the chart interval type based on period string (for transactions page)
-String getChartIntervalTypeFromPeriod(String period) {
-  switch (period) {
-    case '1W':
-    case '1M':
-      return 'daily';
-    case '6M':
-    case '1Y':
-      return 'monthly';
-    case 'All':
-      return 'yearly';
-    default:
-      return 'daily';
-  }
-}
-
 /// Helper class for hour ranges
 class HourRange {
   final int startHour;
@@ -322,35 +306,4 @@ class BarChartPeriodData {
     required this.periodDates,
     required this.sortedPeriods,
   });
-}
-
-/// Groups expenses by interval for bar chart with proper labels and sorting
-/// Uses same bucketing as line chart to ensure consistency
-BarChartPeriodData groupExpensesForBarChart(
-  List<ExpenseEntry> expenses,
-  String intervalType,
-) {
-  // Use the same grouping function as line chart
-  final periodTotalsMap = groupExpensesByInterval(expenses, intervalType);
-
-  // Convert to bar chart format with string labels
-  final Map<String, double> periodTotals = {};
-  final Map<String, DateTime> periodDates = {};
-
-  for (final entry in periodTotalsMap.entries) {
-    final date = entry.key;
-    final label = formatDateForInterval(date, intervalType);
-    periodTotals[label] = entry.value;
-    periodDates[label] = date;
-  }
-
-  // Sort by date
-  final sortedPeriods = periodTotals.keys.toList()
-    ..sort((a, b) => periodDates[a]!.compareTo(periodDates[b]!));
-
-  return BarChartPeriodData(
-    periodTotals: periodTotals,
-    periodDates: periodDates,
-    sortedPeriods: sortedPeriods,
-  );
 }

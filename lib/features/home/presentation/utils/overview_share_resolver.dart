@@ -11,10 +11,6 @@ String normalizeTransactionType(String? type) {
   return normalized;
 }
 
-bool isIncomeTransactionType(String? type) {
-  return normalizeTransactionType(type) == 'income';
-}
-
 double resolveOverviewIncomeEffect({
   required ExpenseEntry entry,
   required double rawShareAmount,

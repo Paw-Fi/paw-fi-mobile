@@ -10,7 +10,6 @@ import 'package:moneko/features/app_lock/domain/app_lock_passcode_hasher.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/data/repositories/expense_activity_transaction_repository.dart';
-import 'package:moneko/features/home/presentation/expense_activity_l10n.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/providers/expense_activity_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/expense_activity_pill.dart';
