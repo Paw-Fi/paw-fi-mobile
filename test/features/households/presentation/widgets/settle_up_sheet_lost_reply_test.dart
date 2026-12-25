@@ -521,6 +521,9 @@ void main() {
     server.dropRequest = true;
     await pay(tester, '40.00');
     server.dropRequest = false;
+    // Without a reply it is waiting, not failed, and no raw error is shown.
+    expect(find.text('Pending settlement'), findsOneWidget);
+    expect(find.textContaining('Closure'), findsNothing);
     await tester.pump(const Duration(seconds: 10));
     await tapAndWait(tester, 'Cancel');
     await tester.pumpAndSettle();

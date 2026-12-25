@@ -15,6 +15,7 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/households/presentation/utils/invite_link_utils.dart';
 import 'package:moneko/features/households/presentation/utils/household_ui_utils.dart';
 import 'package:moneko/features/households/presentation/utils/household_member_permissions.dart';
+import 'package:moneko/features/households/presentation/utils/space_failure_text.dart';
 import 'household_invite_composer.dart';
 import 'household_invite_qr_sheet.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
@@ -662,14 +663,14 @@ class _HouseholdMembersSectionState
           // ignore: use_build_context_synchronously
           AppToast.success(context, context.l10n.memberRemoved);
         }
-      } catch (e) {
+      } catch (error, stackTrace) {
         if (mounted) {
+          final l10n = context.l10n;
           AppToast.error(
-            // ignore: use_build_context_synchronously
             context,
-            e is HouseholdMemberNotRemovedException
-                ? context.l10n.failedToRemoveMember
-                : '${context.l10n.failedToRemoveMember}: $e',
+            spaceFailureText(l10n, error, l10n.failedToRemoveMember),
+            originalError: error,
+            stackTrace: stackTrace,
           );
         }
       }
@@ -721,11 +722,15 @@ class _HouseholdMembersSectionState
                   // ignore: use_build_context_synchronously
                   AppToast.success(context, context.l10n.invitationRevoked);
                 }
-              } catch (e) {
+              } catch (error, stackTrace) {
                 if (mounted) {
-                  // ignore: use_build_context_synchronously
+                  final l10n = context.l10n;
                   AppToast.error(
-                      context, '${context.l10n.errorRevokingInvite}: $e');
+                    context,
+                    spaceFailureText(l10n, error, l10n.errorRevokingInvite),
+                    originalError: error,
+                    stackTrace: stackTrace,
+                  );
                 }
               }
             },

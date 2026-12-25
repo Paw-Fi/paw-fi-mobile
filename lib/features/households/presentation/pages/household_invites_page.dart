@@ -15,6 +15,7 @@ import '../widgets/household_invite_composer.dart';
 import '../widgets/household_invite_qr_sheet.dart';
 import '../utils/invite_link_utils.dart';
 import '../utils/household_member_permissions.dart';
+import '../utils/space_failure_text.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 
@@ -56,11 +57,16 @@ class _HouseholdInvitesPageState extends ConsumerState<HouseholdInvitesPage> {
         _invitesActorId = userId;
         _isLoading = false;
       });
-    } catch (e) {
+    } catch (error, stackTrace) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
-      if (mounted) {
-        AppToast.error(context, '${context.l10n.errorLoadingInvites}: $e');
-      }
+      final l10n = context.l10n;
+      AppToast.error(
+        context,
+        spaceFailureText(l10n, error, l10n.errorLoadingInvites),
+        originalError: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
@@ -256,9 +262,15 @@ class _HouseholdInvitesPageState extends ConsumerState<HouseholdInvitesPage> {
         if (mounted) {
           AppToast.success(context, context.l10n.invitationRevoked);
         }
-      } catch (e) {
+      } catch (error, stackTrace) {
         if (mounted) {
-          AppToast.error(context, '${context.l10n.errorRevokingInvite}: $e');
+          final l10n = context.l10n;
+          AppToast.error(
+            context,
+            spaceFailureText(l10n, error, l10n.errorRevokingInvite),
+            originalError: error,
+            stackTrace: stackTrace,
+          );
         }
       }
     }

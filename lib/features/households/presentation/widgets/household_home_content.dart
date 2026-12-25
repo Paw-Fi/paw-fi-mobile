@@ -29,6 +29,7 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/households/presentation/widgets/household_dashboard_lazy_widgets.dart';
+import 'package:moneko/features/households/presentation/utils/space_failure_text.dart';
 
 /// Household home content that handles loading, empty, and data states
 /// Returns Sliver widgets for use in CustomScrollView
@@ -349,7 +350,11 @@ class _HouseholdHomeContentState extends ConsumerState<HouseholdHomeContent> {
         child: _buildErrorState(
           colorScheme,
           context.l10n.errorLoadingHouseholds,
-          error.toString(),
+          spaceFailureText(
+            context.l10n,
+            error,
+            context.l10n.errorSomethingWentWrong,
+          ),
         ),
       ),
       data: (households) {
@@ -429,7 +434,11 @@ class _HouseholdHomeContentState extends ConsumerState<HouseholdHomeContent> {
               child: _buildErrorState(
                 colorScheme,
                 context.l10n.errorLoadingHouseholds,
-                e.toString(),
+                spaceFailureText(
+                  context.l10n,
+                  e,
+                  context.l10n.errorSomethingWentWrong,
+                ),
               ),
             ),
             data: (configs) {

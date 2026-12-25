@@ -9,6 +9,7 @@ import '../household_membership_l10n.dart';
 import '../providers/household_providers.dart';
 import '../utils/household_ui_utils.dart';
 import '../utils/household_member_permissions.dart';
+import '../utils/space_failure_text.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/theme/app_theme.dart';
@@ -159,13 +160,14 @@ class HouseholdMembersPage extends ConsumerWidget {
         await ref
             .read(householdMembersProvider(householdId).notifier)
             .removeMember(member.id);
-      } catch (e) {
+      } catch (error, stackTrace) {
         if (context.mounted) {
+          final l10n = context.l10n;
           AppToast.error(
             context,
-            e is HouseholdMemberNotRemovedException
-                ? context.l10n.failedToRemoveMember
-                : '${context.l10n.failedToRemoveMember}: $e',
+            spaceFailureText(l10n, error, l10n.failedToRemoveMember),
+            originalError: error,
+            stackTrace: stackTrace,
           );
         }
       }

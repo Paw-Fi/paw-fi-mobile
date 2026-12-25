@@ -105,7 +105,7 @@ class HouseholdImagePicker {
                       );
                       return Center(
                         child: Text(
-                          '${context.l10n.failedToLoadImages}: $error',
+                          context.l10n.failedToLoadImages,
                           style: TextStyle(color: colorScheme.destructive),
                         ),
                       );

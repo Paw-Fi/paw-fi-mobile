@@ -27,11 +27,13 @@ import '../../domain/entities/household.dart';
 import '../household_membership_l10n.dart';
 import '../providers/household_providers.dart';
 import '../providers/selected_household_provider.dart';
+import '../utils/space_failure_text.dart';
 import '../widgets/auto_split_toggle_tile.dart';
 import '../widgets/create_household_form_content.dart';
 import '../widgets/household_members_panel.dart';
 import '../widgets/space_visibility_selector_card.dart';
 
+import 'package:moneko/shared/widgets/outlined_adaptive_button.dart';
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
 bool canEditHouseholdSettings({
@@ -287,7 +289,33 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
               );
             },
             loading: () => const _HouseholdSettingsSkeleton(),
-            error: (e, s) => Center(child: Text('${context.l10n.error}: $e')),
+            error: (error, _) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      spaceFailureText(
+                        context.l10n,
+                        error,
+                        context.l10n.errorLoadingHousehold,
+                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: colorScheme.mutedForeground),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedAdaptiveButton(
+                      onPressed: householdAsync.isLoading
+                          ? null
+                          : () => ref.invalidate(
+                              householdProvider(widget.householdId)),
+                      child: Text(context.l10n.tryAgain),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -761,10 +789,15 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
         // ignore: use_build_context_synchronously
         AppToast.success(context, context.l10n.householdUpdatedSuccessfully);
       }
-    } catch (e) {
+    } catch (error, stackTrace) {
       if (mounted) {
-        // ignore: use_build_context_synchronously
-        AppToast.error(context, '${context.l10n.failedToUpdateHousehold}: $e');
+        final l10n = context.l10n;
+        AppToast.error(
+          context,
+          spaceFailureText(l10n, error, l10n.failedToUpdateHousehold),
+          originalError: error,
+          stackTrace: stackTrace,
+        );
       }
     } finally {
       if (mounted) setState(() => _isSavingSettings = false);
@@ -889,8 +922,10 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
       config: ImageCompressConfig.householdCover,
     );
     if (!StorageConfig.isValidFileSize(compressedBytes.length)) {
-      throw Exception(
+      // The storage's own answer to such a file.
+      throw StorageException(
         'File too large (${StorageConfig.getFileSizeString(compressedBytes.length)}). Max is ${StorageConfig.getFileSizeString(StorageConfig.maxFileSizeBytes)}.',
+        statusCode: '413',
       );
     }
 
@@ -934,10 +969,15 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
           AppToast.success(context, context.l10n.spaceDeletedSuccessfully);
           Navigator.of(context).pop();
         }
-      } catch (e) {
+      } catch (error, stackTrace) {
         if (mounted) {
-          // ignore: use_build_context_synchronously
-          AppToast.error(context, '${context.l10n.failedToDelete}: $e');
+          final l10n = context.l10n;
+          AppToast.error(
+            context,
+            spaceFailureText(l10n, error, l10n.failedToDelete),
+            originalError: error,
+            stackTrace: stackTrace,
+          );
           setState(() => _isDeletingHousehold = false);
         }
       }

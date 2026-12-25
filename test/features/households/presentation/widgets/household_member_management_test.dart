@@ -116,6 +116,22 @@ void main() {
       await _drainToasts(tester);
     });
 
+    testWidgets('$name reports a failed removal in plain copy', (
+      tester,
+    ) async {
+      await _pump(tester, surface);
+
+      await _openMemberActions(tester, surface);
+      await tester.tap(find.text(_english.remove));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_english.remove).last);
+      await tester.pumpAndSettle();
+
+      expect(find.text(_english.failedToRemoveMember), findsOneWidget);
+      expect(find.textContaining('No element'), findsNothing);
+      await _drainToasts(tester);
+    });
+
     testWidgets('$name asks to remove a member in one full sentence', (
       tester,
     ) async {
@@ -167,6 +183,10 @@ class _MembersRepository implements HouseholdRepository {
   @override
   Future<List<HouseholdInvite>> getHouseholdInvites(String householdId) async =>
       [];
+
+  @override
+  Future<void> removeMember(String memberId) async =>
+      throw StateError('No element');
 
   @override
   Future<void> updateMemberRole(String memberId, HouseholdRole role) async {

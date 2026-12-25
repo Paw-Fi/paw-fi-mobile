@@ -21,6 +21,7 @@ import 'package:moneko/features/households/data/services/device_registration_ser
 import 'package:moneko/features/households/presentation/pages/settlement_calculation_breakdown_page.dart';
 import 'package:moneko/features/households/presentation/utils/settlement_input_utils.dart';
 import 'package:moneko/features/households/presentation/utils/pending_settlement_payment.dart';
+import 'package:moneko/features/households/presentation/utils/space_failure_text.dart';
 import '../providers/household_providers.dart';
 import '../providers/cached_providers.dart';
 import '../providers/household_derived_providers.dart';
@@ -1368,7 +1369,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
           if (mounted) AppToast.info(context, context.l10n.nothingToSettle);
           break;
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
       if (!attemptPersisted) {
         _pendingSettlementAttempt = null;
       }
@@ -1390,8 +1391,17 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
         if (mounted) {
           AppToast.info(context, context.l10n.settlementWaitsForPayment);
         }
+      } else if (mounted && attemptPersisted) {
+        // It may be recorded already; the queue finds out with the same key.
+        AppToast.info(context, context.l10n.pendingSettlement);
       } else if (mounted) {
-        AppToast.error(context, '${context.l10n.error}: $e');
+        final l10n = context.l10n;
+        AppToast.error(
+          context,
+          spaceFailureText(l10n, e, l10n.formerSpaceBalanceSettleFailed),
+          originalError: e,
+          stackTrace: stackTrace,
+        );
       }
     } finally {
       _confirmedSettlementContext = null;
