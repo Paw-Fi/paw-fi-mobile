@@ -124,17 +124,33 @@ List<String> _columns(String path) {
   }
 }
 
-/// Every row of every table, without the schema 17 column and without the
-/// feed cache completeness flag (the upgrade deliberately resets it).
-Map<String, List<String>> _contents(String path) {
+/// Sums per category and per wallet that every app up to 6.0.5 wrote and none
+/// ever read. Opening the database drops them.
+const _droppedTables = {
+  'category_monthly_summaries',
+  'wallet_balance_snapshots',
+};
+
+Set<String> _tables(String path) {
   final raw = sqlite3.open(path);
   try {
-    final tables = [
+    return {
       for (final row in raw.select(
         "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
       ))
         row['name'] as String,
-    ];
+    };
+  } finally {
+    raw.dispose();
+  }
+}
+
+/// Every row of every other table, without the schema 17 column and without the
+/// feed cache completeness flag (the upgrade deliberately resets it).
+Map<String, List<String>> _contents(String path) {
+  final tables = _tables(path).difference(_droppedTables);
+  final raw = sqlite3.open(path);
+  try {
     return {
       for (final table in tables)
         table: [
@@ -373,6 +389,27 @@ Future<String> _v16Fixture(Directory folder, String name) async {
   raw.execute(
     'ALTER TABLE local_transactions DROP COLUMN transfer_fee_transfer_id',
   );
+  raw.execute(
+    'CREATE TABLE category_monthly_summaries (scope_key TEXT NOT NULL, '
+    'month TEXT NOT NULL, currency TEXT NOT NULL, category TEXT NOT NULL, '
+    'type TEXT NOT NULL, amount_cents INTEGER NOT NULL DEFAULT 0, '
+    'transaction_count INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, '
+    'PRIMARY KEY (scope_key, month, currency, category, type))',
+  );
+  raw.execute(
+    "INSERT INTO category_monthly_summaries VALUES ('$_owner:personal', "
+    "'2026-11-01', 'EUR', 'food', 'expense', 1000, 1, '2026-11-10T10:00:00Z')",
+  );
+  raw.execute(
+    'CREATE TABLE wallet_balance_snapshots (scope_key TEXT NOT NULL, '
+    'wallet_id TEXT NOT NULL, currency TEXT NOT NULL, '
+    'balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, '
+    'PRIMARY KEY (scope_key, wallet_id, currency))',
+  );
+  raw.execute(
+    "INSERT INTO wallet_balance_snapshots VALUES ('$_owner:personal', "
+    "'wallet-eur', 'EUR', -1000, '2026-11-10T10:00:00Z')",
+  );
   raw.execute('PRAGMA user_version = 16');
   raw.dispose();
   expect(_columns(path), isNot(contains('transfer_fee_transfer_id')));
@@ -437,9 +474,7 @@ void main() {
       expect(before['local_transaction_tombstones'], isNotEmpty);
       expect(before['local_json_cache']!.length, greaterThanOrEqualTo(4));
       expect(before['monthly_summaries'], isNotEmpty);
-      // Two tables of sums that no app ever read are dropped after 6.0.5.
-      expect(before.remove('category_monthly_summaries'), isNotEmpty);
-      expect(before.remove('wallet_balance_snapshots'), isNotEmpty);
+      expect(_tables(path), containsAll(_droppedTables));
       expect(before['local_transaction_feed_cache'], hasLength(1));
 
       final db = _open(path);
@@ -451,6 +486,7 @@ void main() {
         before,
         reason: 'no other row, table or field lost or changed',
       );
+      expect(_tables(path).intersection(_droppedTables), isEmpty);
 
       // Read back through the app's own reads.
       for (final id in [
