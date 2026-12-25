@@ -132,7 +132,7 @@ class PlanSelectionPage extends HookConsumerWidget {
     final processingDialogOpen = useState(false);
     final processingDialogKind = useState<_ProcessingDialogKind?>(null);
 
-    final currentSub = subscriptionAsync.valueOrNull;
+    final currentSub = subscriptionAsync.knownDetails;
     final currentPlanId = currentSub?.subscription?.plan ?? 'free';
     final preferredPlanFamily = switch (preferredPlanId) {
       'plus' => _PlanFamily.plus,
@@ -252,7 +252,7 @@ class PlanSelectionPage extends HookConsumerWidget {
 
       if (isFamilyAutoRestore) {
         final restoredDetails =
-            ref.read(subscriptionManagementProvider).valueOrNull;
+            ref.read(subscriptionManagementProvider).knownDetails;
         await showAppStoreAccessRestoredDialog(
           context,
           planName: restoredDetails?.planDisplayName(context.l10n) ??
@@ -290,7 +290,7 @@ class PlanSelectionPage extends HookConsumerWidget {
         if (!context.mounted) return;
 
         final subscriptionAsync = ref.read(subscriptionManagementProvider);
-        final subscriptionData = subscriptionAsync.valueOrNull?.subscription;
+        final subscriptionData = subscriptionAsync.knownDetails?.subscription;
         final isActive = subscriptionData?.isSubscribed ?? false;
         final expectedOption = checkoutPlanOption.value;
         // The IAP controller emits its completion marker only after the
@@ -573,7 +573,7 @@ class PlanSelectionPage extends HookConsumerWidget {
         hasActiveSubscription: () {
           final restoredSubscription = ref
               .read(subscriptionManagementProvider)
-              .valueOrNull
+              .knownDetails
               ?.subscription;
           return restoredSubscription?.isSubscribed ?? false;
         },
@@ -695,6 +695,46 @@ class PlanSelectionPage extends HookConsumerWidget {
 
     if (currentPlanId == 'lifetime') {
       return const _LifetimeView();
+    }
+
+    // Until the server has answered, the page offers nothing to buy: an
+    // unknown subscription is never treated as Free.
+    if (subscriptionAsync.isSubscriptionUnknown) {
+      return StatusBarOverlayRegion(
+          child: AdaptiveScaffold(
+        appBar: const AdaptiveAppBar(title: ''),
+        body: Material(
+          color: colorScheme.appBackground,
+          child: Center(
+            child: subscriptionAsync.isLoading
+                ? const CircularProgressIndicator()
+                : Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          context.l10n.failedToLoadMembership,
+                          style: TextStyle(
+                            color: colorScheme.onSurface,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        PrimaryAdaptiveButton(
+                          onPressed: () => ref
+                              .read(subscriptionManagementProvider.notifier)
+                              .refresh(),
+                          child: Text(context.l10n.retry),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+      ));
     }
 
     if (useIap && productsAsync.isLoading) {
@@ -859,7 +899,7 @@ class PlanSelectionPage extends HookConsumerWidget {
           hasActiveSubscription: () {
             final subscriptionData = ref
                 .read(subscriptionManagementProvider)
-                .valueOrNull
+                .knownDetails
                 ?.subscription;
             return subscriptionMatchesPlanOption(subscriptionData, option);
           });
@@ -1001,6 +1041,11 @@ class PlanSelectionPage extends HookConsumerWidget {
 
           if (isCanceled) {
             AppToast.info(context, context.l10n.paymentCanceled);
+            return;
+          }
+
+          if (e is SubscriptionUnknownException) {
+            AppToast.error(context, context.l10n.failedToLoadMembership);
             return;
           }
 

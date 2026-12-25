@@ -176,6 +176,51 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets(
+      'an unknown subscription offers nothing to buy until a check works',
+      (tester) async {
+    final management = _FakeSubscriptionManagementNotifier(
+      initialValue: null,
+      refreshedValue: inactiveSubscription,
+      refreshValues: [inactiveSubscription],
+      initialError: StateError('Subscription unavailable'),
+    );
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        subscriptionManagementProvider.overrideWith(() => management),
+        subscriptionProductsProvider.overrideWith(
+          () => _FakeSubscriptionProductsNotifier(const []),
+        ),
+        iapControllerProvider.overrideWith(() => _FakeIapController(
+              const IapState(
+                storeAvailable: false,
+                productDetailsById: {},
+                lastError: null,
+                lastErrorCode: null,
+              ),
+            )),
+      ],
+      child: const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: PlanSelectionPage(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Failed to load membership'), findsOneWidget);
+    expect(find.byType(PaywallCheckoutActionButton), findsNothing);
+    expect(find.text('Monthly'), findsNothing);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Failed to load membership'), findsNothing);
+    expect(management.refreshCallCount, 1);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   final activeSubscription = SubscriptionDetails(
     subscription: Subscription(
       id: 'sub_1',

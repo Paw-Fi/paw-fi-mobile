@@ -167,9 +167,10 @@ class SettingsPage extends HookConsumerWidget {
     final analyticsState = ref.watch(analyticsProvider);
     final contact = analyticsState.contact;
     final subscriptionAsync = ref.watch(subscriptionManagementProvider);
-    final subscription = subscriptionAsync.valueOrNull?.subscription;
+    final subscription = subscriptionAsync.knownDetails?.subscription;
     final canUsePlusFeatures =
-        !subscriptionAsync.hasValue || hasPremiumFeatureAccess(subscription);
+        subscriptionAsync.isSubscriptionUnknown ||
+        hasPremiumFeatureAccess(subscription);
     final appLockState = ref.watch(appLockControllerProvider);
     final appLockConfigured = appLockState.isConfigured;
     final biometricAvailability = appLockState.biometricAvailability;
@@ -591,7 +592,7 @@ class SettingsPage extends HookConsumerWidget {
         title: l10n.settingsDeleteAccountTitle,
         description: accountDeletionWarning(
           l10n,
-          ref.read(subscriptionManagementProvider).valueOrNull,
+          ref.read(subscriptionManagementProvider).knownDetails,
         ),
         confirmLabel: l10n.settingsDeleteAccountButton,
         cancelLabel: l10n.cancel,

@@ -87,7 +87,7 @@ class PaywallScreen extends HookConsumerWidget {
     final processingDialogOpen = useState(false);
     final processingDialogKind = useState<_ProcessingDialogKind?>(null);
 
-    final currentSub = subscriptionAsync.value;
+    final currentSub = subscriptionAsync.knownDetails;
     final directSubscription = routerSubscriptionAsync.valueOrNull;
     final effectiveSubscription =
         currentSub?.subscription ?? directSubscription;
@@ -156,7 +156,7 @@ class PaywallScreen extends HookConsumerWidget {
       if (context.mounted) {
         if (isFamilyAutoRestore) {
           final restoredDetails =
-              ref.read(subscriptionManagementProvider).valueOrNull;
+              ref.read(subscriptionManagementProvider).knownDetails;
           await showAppStoreAccessRestoredDialog(
             context,
             planName: restoredDetails?.planDisplayName(context.l10n) ??
@@ -248,7 +248,7 @@ class PaywallScreen extends HookConsumerWidget {
         if (!context.mounted) return;
 
         final subscriptionAsync = ref.read(subscriptionManagementProvider);
-        final subscriptionDetails = subscriptionAsync.valueOrNull;
+        final subscriptionDetails = subscriptionAsync.knownDetails;
         final subscriptionData = subscriptionDetails?.subscription;
         final directSubscription =
             ref.read(subscriptionNotifierProvider).valueOrNull;
@@ -512,7 +512,7 @@ class PaywallScreen extends HookConsumerWidget {
         hasActiveSubscription: () {
           final restoredSubscription = ref
               .read(subscriptionManagementProvider)
-              .valueOrNull
+              .knownDetails
               ?.subscription;
           return restoredSubscription?.isSubscribed ?? false;
         },
@@ -728,7 +728,7 @@ class PaywallScreen extends HookConsumerWidget {
         hasActiveSubscription: () {
           final subscriptionData = ref
               .read(subscriptionManagementProvider)
-              .valueOrNull
+              .knownDetails
               ?.subscription;
           return _subscriptionMatchesPlan(subscriptionData, option);
         },
@@ -862,6 +862,11 @@ class PaywallScreen extends HookConsumerWidget {
             return;
           }
 
+          if (e is SubscriptionUnknownException) {
+            AppToast.error(context, context.l10n.failedToLoadMembership);
+            return;
+          }
+
           AppToast.error(context, humanizePurchaseError(raw));
         }
       }
@@ -900,7 +905,7 @@ class PaywallScreen extends HookConsumerWidget {
         await refreshSubscriptionState();
 
         var refreshedSubscription =
-            ref.read(subscriptionManagementProvider).valueOrNull?.subscription;
+            ref.read(subscriptionManagementProvider).knownDetails?.subscription;
         var refreshedIapState = ref.read(iapControllerProvider).valueOrNull;
         var restoreError = refreshedIapState?.lastError ?? '';
         var restoreErrorCode = refreshedIapState?.lastErrorCode;
@@ -912,7 +917,7 @@ class PaywallScreen extends HookConsumerWidget {
             await refreshSubscriptionState();
             refreshedSubscription = ref
                 .read(subscriptionManagementProvider)
-                .valueOrNull
+                .knownDetails
                 ?.subscription;
             refreshedIapState = ref.read(iapControllerProvider).valueOrNull;
             restoreError = refreshedIapState?.lastError ?? '';

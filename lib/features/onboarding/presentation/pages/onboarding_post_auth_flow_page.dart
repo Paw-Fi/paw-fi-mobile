@@ -51,7 +51,7 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final subscriptionAsync = ref.watch(subscriptionManagementProvider);
     final showSubscriptionStep =
-        subscriptionAsync.valueOrNull?.subscription?.status?.toLowerCase() ==
+        subscriptionAsync.knownDetails?.subscription?.status?.toLowerCase() ==
         'trialing';
     final totalSteps = _kBaseTotalSteps + (showSubscriptionStep ? 1 : 0);
     final notificationFlowStarted = useState(false);
@@ -145,7 +145,7 @@ class OnboardingPostAuthFlowPage extends HookConsumerWidget {
 
       final subscription = ref
           .read(subscriptionManagementProvider)
-          .valueOrNull
+          .knownDetails
           ?.subscription;
       if ((subscription?.isSubscribed ?? false) &&
           subscription?.status?.toLowerCase() == 'active') {

@@ -60,7 +60,7 @@ class TrialReminderBannerGate extends HookConsumerWidget {
     final subscriptionManagementAsync =
         ref.watch(subscriptionManagementProvider);
     final managedSubscription =
-        subscriptionManagementAsync.valueOrNull?.subscription;
+        subscriptionManagementAsync.knownDetails?.subscription;
 
     final hasPaidAccessFromPrimary = (subscription?.isSubscribed ?? false) &&
         subscription?.status?.toLowerCase() != 'trialing';
@@ -166,7 +166,7 @@ class TrialReminderBannerGate extends HookConsumerWidget {
                   ref.read(subscriptionNotifierProvider).valueOrNull;
               final managed = ref
                   .read(subscriptionManagementProvider)
-                  .valueOrNull
+                  .knownDetails
                   ?.subscription;
               final hasPaidAccessFromPrimary =
                   (primary?.isSubscribed ?? false) &&
@@ -218,7 +218,7 @@ class ExpiredSubscriptionBannerGate extends HookConsumerWidget {
     final subscriptionManagementAsync =
         ref.watch(subscriptionManagementProvider);
     final managedSubscription =
-        subscriptionManagementAsync.valueOrNull?.subscription;
+        subscriptionManagementAsync.knownDetails?.subscription;
     final productsAsync = ref.watch(subscriptionProductsProvider);
     final iapStateAsync = ref.watch(iapControllerProvider);
 

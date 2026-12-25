@@ -480,7 +480,7 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
       if (!context.mounted) return false;
 
       final subscriptionDetails =
-          ref.read(subscriptionManagementProvider).valueOrNull;
+          ref.read(subscriptionManagementProvider).knownDetails;
       final hasActiveSubscription =
           subscriptionDetails?.hasActiveSubscription ?? false;
       if (hasActiveSubscription) {
@@ -940,7 +940,7 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
 
       final doneCopy = onboardingCompletionCopyForSubscription(
         l10n: context.l10n,
-        details: ref.read(subscriptionManagementProvider).valueOrNull,
+        details: ref.read(subscriptionManagementProvider).knownDetails,
       );
       completionCopy.value = doneCopy;
 
@@ -971,7 +971,7 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
     // Only a saved budget and a restored subscription are worth a stop.
     useEffect(() {
       final subscription =
-          ref.read(subscriptionManagementProvider).valueOrNull?.subscription;
+          ref.read(subscriptionManagementProvider).knownDetails?.subscription;
       final hasNews = isPlanConfirmed.value ||
           ((subscription?.isSubscribed ?? false) &&
               (subscription?.provider == 'app_store' ||

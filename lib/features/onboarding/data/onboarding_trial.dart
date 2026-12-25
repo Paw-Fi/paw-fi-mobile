@@ -66,7 +66,7 @@ Future<bool> restoreAppStoreSubscriptionIfAvailable(
           isSameAccount() &&
           (container
                   .read(subscriptionManagementProvider)
-                  .valueOrNull
+                  .knownDetails
                   ?.hasActiveSubscription ??
               false),
       restoreError: () => isSameAccount()
@@ -101,7 +101,7 @@ Future<bool> ensurePostAuthTrial(
 
     final subscriptionDetails = container
         .read(subscriptionManagementProvider)
-        .valueOrNull;
+        .knownDetails;
     if (subscriptionDetails?.hasActiveSubscription ?? false) {
       return true;
     }

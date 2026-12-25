@@ -5,7 +5,10 @@ import 'package:in_app_purchase_platform_interface/in_app_purchase_platform_inte
 import 'package:moneko/features/auth/domain/app_user.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 import 'package:moneko/features/subscription/data/models/subscription_product.dart';
+import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/presentation/providers/iap_controller_provider.dart';
+import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
+import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_products_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show FunctionResponse;
 
@@ -60,6 +63,42 @@ class _TestIapController extends IapController {
   }
 }
 
+/// Answers each subscription check from a script: a map is the server's
+/// answer, anything else is thrown, as a lost connection would.
+class _ScriptedManagement extends SubscriptionManagementNotifier {
+  _ScriptedManagement(this.answers);
+
+  final List<Object> answers;
+  var checks = 0;
+
+  @override
+  Future<Map<String, dynamic>?> requestSubscriptionDetails() async {
+    final answer = answers[checks++];
+    if (answer is Map<String, dynamic>) return answer;
+    throw answer;
+  }
+}
+
+class _NoRouterSubscription extends SubscriptionNotifier {
+  @override
+  Future<Subscription?> build() async => null;
+}
+
+const _yearlyProduct = SubscriptionProduct(
+  id: 'plus_yearly',
+  platform: 'ios',
+  plan: 'plus',
+  billingInterval: 'yearly',
+  storeProductId: 'yearly',
+  displayName: 'Yearly',
+  tagline: '',
+  badgeText: null,
+  isPopular: false,
+  displayPriceUsd: 35,
+  originalPriceUsd: null,
+  sortOrder: 0,
+);
+
 PurchaseDetails _purchase(String productId, PurchaseStatus status) {
   return PurchaseDetails(
     productID: productId,
@@ -79,6 +118,71 @@ void main() {
 
   setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
   tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+  Future<({ProviderContainer container, _ScriptedManagement management})>
+      containerWithFailedFirstCheck(List<Object> laterAnswers) async {
+    late _ScriptedManagement management;
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(_TestAuth.new),
+      subscriptionProductsProvider.overrideWith(_TestProducts.new),
+      iapControllerProvider.overrideWith(_TestIapController.new),
+      subscriptionNotifierProvider.overrideWith(_NoRouterSubscription.new),
+      subscriptionManagementProvider.overrideWith(
+        () => management = _ScriptedManagement(
+          [Exception('Failed host lookup'), ...laterAnswers],
+        ),
+      ),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(subscriptionManagementProvider, (_, __) {});
+    await container.read(iapControllerProvider.future);
+    try {
+      await container.read(subscriptionManagementProvider.future);
+    } catch (_) {}
+    return (container: container, management: management);
+  }
+
+  test('no purchase starts while the current subscription is unknown',
+      () async {
+    final setup = await containerWithFailedFirstCheck(
+      [Exception('Failed host lookup')],
+    );
+
+    await expectLater(
+      setup.container.read(iapControllerProvider.notifier).buy(_yearlyProduct),
+      throwsA(isA<SubscriptionUnknownException>()),
+    );
+    expect(setup.management.checks, 2);
+  });
+
+  test('a purchase checks an unknown subscription again and finds Stripe',
+      () async {
+    final setup = await containerWithFailedFirstCheck([
+      {
+        'subscription': {
+          'id': 'sub_1',
+          'user_id': 'user-1',
+          'provider': 'stripe',
+          'stripe_subscription_id': 'sub_stripe_1',
+          'plan': 'plus',
+          'status': 'active',
+        },
+        'invoices': <dynamic>[],
+      },
+    ]);
+
+    await expectLater(
+      setup.container.read(iapControllerProvider.notifier).buy(_yearlyProduct),
+      throwsA(
+        isA<Exception>().having(
+          (error) => error.toString(),
+          'message',
+          contains('managed through Stripe'),
+        ),
+      ),
+    );
+    expect(setup.management.checks, 2);
+  });
 
   test('background verification failure preserves a different active purchase',
       () async {

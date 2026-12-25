@@ -146,7 +146,7 @@ class PlusLockedSheet extends HookConsumerWidget {
     final productsAsync = ref.watch(subscriptionProductsProvider);
     final iapStateAsync = ref.watch(iapControllerProvider);
     final currentSubscription =
-        subscriptionDetailsAsync.valueOrNull?.subscription;
+        subscriptionDetailsAsync.knownDetails?.subscription;
     final currentStatus = currentSubscription?.status?.toLowerCase();
     final isCheckoutProcessing = useState(false);
     final reviewsKey = useMemoized(GlobalKey.new);
@@ -230,7 +230,7 @@ class PlusLockedSheet extends HookConsumerWidget {
             hasActiveSubscription: () {
               final latestSubscription = ref
                   .read(subscriptionManagementProvider)
-                  .valueOrNull
+                  .knownDetails
                   ?.subscription;
               return subscriptionMatchesPlanOption(
                   latestSubscription, selectedOption);
@@ -253,6 +253,10 @@ class PlusLockedSheet extends HookConsumerWidget {
         }
         if (isCanceled) {
           AppToast.info(context, context.l10n.paymentCanceled);
+          return;
+        }
+        if (error is SubscriptionUnknownException) {
+          AppToast.error(context, context.l10n.failedToLoadMembership);
           return;
         }
         AppToast.error(context, raw);

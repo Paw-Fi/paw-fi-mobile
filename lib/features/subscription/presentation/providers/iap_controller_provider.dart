@@ -319,8 +319,17 @@ class IapController extends AsyncNotifier<IapState> {
         throw Exception('User not logged in');
       }
 
+      // An account that already pays through Stripe must not be charged
+      // again by Apple, so the purchase waits for a known subscription.
+      if (ref.read(subscriptionManagementProvider).isSubscriptionUnknown) {
+        await ref.read(subscriptionManagementProvider.notifier).refresh();
+        if (ref.read(subscriptionManagementProvider).isSubscriptionUnknown) {
+          throw const SubscriptionUnknownException();
+        }
+      }
+
       final managedSubscription =
-          ref.read(subscriptionManagementProvider).valueOrNull?.subscription;
+          ref.read(subscriptionManagementProvider).knownDetails?.subscription;
       final hasActiveStripeSubscription =
           managedSubscription?.isActiveStripeManagedSubscription ?? false;
 
@@ -411,7 +420,7 @@ class IapController extends AsyncNotifier<IapState> {
 
         await ref.read(subscriptionManagementProvider.notifier).refresh();
         final refreshedSubscription =
-            ref.read(subscriptionManagementProvider).valueOrNull?.subscription;
+            ref.read(subscriptionManagementProvider).knownDetails?.subscription;
         if (refreshedSubscription?.confirmsAppStorePurchase(
               product.storeProductId,
             ) !=
@@ -660,7 +669,7 @@ class IapController extends AsyncNotifier<IapState> {
             // Note: subscriptionNotifierProvider is cross-invalidated automatically
             final refreshedSubscription = ref
                 .read(subscriptionManagementProvider)
-                .valueOrNull
+                .knownDetails
                 ?.subscription;
 
             if (refreshedSubscription?.confirmsAppStorePurchase(
