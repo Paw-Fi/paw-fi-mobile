@@ -556,7 +556,7 @@ class AppServer {
     'user_id': id,
     'role': role,
     'joined_at': '2026-01-01T00:00:00Z',
-    'created_at': '2026-01-01T00:00:00Z',
+    ..._stamps,
     'users': {
       'id': id,
       'email': '$name@example.com',
