@@ -3852,7 +3852,9 @@ class _UnifiedTransactionSheetV2State
                 const <household_split.ExpenseSplitGroup>[];
             splits = mergeHouseholdSplits(remoteSplits, optimisticSplits);
           } else {
-            splits = await ref.read(householdSplitsProvider(params).future);
+            splits = await _readListening(
+              householdSplitsProvider(params).future,
+            );
           }
           if (!ownsRead()) return null;
 
@@ -4041,7 +4043,7 @@ class _UnifiedTransactionSheetV2State
       ];
 
       final params = HouseholdSplitsParams(householdId: householdId);
-      final cachedSplits = await ref.read(
+      final cachedSplits = await _readListening(
         householdSplitsProvider(params).future,
       );
       if (!ownsRead()) return;
@@ -4069,7 +4071,9 @@ class _UnifiedTransactionSheetV2State
           splitsAsync = mergeHouseholdSplits(remoteSplits, optimisticSplits);
         } catch (_) {
           if (!ownsRead()) return;
-          splitsAsync = await ref.read(householdSplitsProvider(params).future);
+          splitsAsync = await _readListening(
+            householdSplitsProvider(params).future,
+          );
         }
       }
       if (!ownsRead()) return;

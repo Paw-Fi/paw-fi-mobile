@@ -13,6 +13,7 @@ import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
@@ -128,6 +129,12 @@ class _Session {
       AppLocalizations.of(tester.element(find.text('Open')))!;
 
   Future<void> openEntry() async {
+    await pumpForm();
+    await tester.tap(find.text('Open'));
+    await settle();
+  }
+
+  Future<void> pumpForm() async {
     final stored = await database.getTransactionByIdOrClientRecordId(_entry);
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -149,8 +156,6 @@ class _Session {
         ),
       ),
     );
-    await tester.tap(find.text('Open'));
-    await settle();
   }
 
   Future<void> chooseSpace(String label) async {
@@ -270,6 +275,7 @@ void main() {
     MonekoDatabase database, {
     bool isStoredSplitRefused = false,
     bool areMembersRefused = false,
+    Duration splitDelay = Duration.zero,
   }) async {
     tester.view.physicalSize = const Size(800, 2200);
     tester.view.devicePixelRatio = 1;
@@ -293,6 +299,7 @@ void main() {
           repository.getHouseholdSplits(householdId: any(named: 'householdId')),
     ).thenAnswer((call) async {
       if (isStoredSplitRefused) throw http.ClientException('offline');
+      if (splitDelay > Duration.zero) await Future<void>.delayed(splitDelay);
       return [if (call.namedArguments[#householdId] == _home) _stored];
     });
     final preferences = await SharedPreferences.getInstance();
@@ -505,5 +512,25 @@ void main() {
     expect(find.text(app.l10n.errorLoadingSplits), findsOneWidget);
     await app.save();
     expect(await app.queued, isEmpty);
+  });
+
+  testWidgets('a sync while an entry opens does not leave its split loading', (
+    tester,
+  ) async {
+    final database = await databaseWith(isInSpace: true);
+    final app = await start(
+      tester,
+      database,
+      splitDelay: const Duration(milliseconds: 600),
+    );
+    await app.pumpForm();
+    await tester.tap(find.text('Open'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.bySemanticsLabel(app.l10n.loadingSavedSplit), findsOneWidget);
+    app.container.read(transactionsFeedRefreshSignalProvider.notifier).state++;
+    await tester.pump(const Duration(seconds: 1));
+    await app.settle();
+    expect(app.shown, {'partner': '99.91', 'editor': '0.10'});
+    await app.close();
   });
 }
