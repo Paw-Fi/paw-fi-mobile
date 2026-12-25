@@ -659,7 +659,6 @@ class SettingsPage extends HookConsumerWidget {
         if (authState.uid.isNotEmpty) {
           container.invalidate(userProfileProvider(authState.uid));
         }
-        container.invalidate(incomeSummaryProvider);
         container.invalidate(incomeListProvider);
         container.invalidate(subscriptionManagementProvider);
 
@@ -1806,7 +1805,6 @@ class SettingsPage extends HookConsumerWidget {
                                         .signOut,
                                   );
 
-                              ref.invalidate(incomeSummaryProvider);
                               ref.invalidate(incomeListProvider);
                               ref.invalidate(subscriptionManagementProvider);
                               ref.invalidate(userProfileProvider);

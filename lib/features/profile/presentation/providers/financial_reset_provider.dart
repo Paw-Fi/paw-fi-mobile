@@ -45,7 +45,6 @@ final resetCleanupProvider =
               );
           guard();
           initialization.reset();
-          ref.invalidate(incomeSummaryProvider);
           ref.invalidate(incomeListProvider);
           ref.invalidate(subscriptionManagementProvider);
         });
