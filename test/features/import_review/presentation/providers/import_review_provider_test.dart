@@ -260,6 +260,13 @@ class _Sync implements MobileSyncService {
   }
 
   @override
+  int begunPasses = 0;
+
+  @override
+  Future<MobileSyncResult> syncAfter(int begun, {required String userId}) =>
+      sync(userId: userId);
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

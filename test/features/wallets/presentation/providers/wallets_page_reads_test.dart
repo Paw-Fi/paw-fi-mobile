@@ -16,6 +16,7 @@ import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
@@ -45,12 +46,21 @@ class _SignedIn extends Auth {
 /// The delta: what other devices and members changed.
 class _Sync implements MobileSyncService {
   _Sync(this.pull);
-  final Future<void> Function() pull;
+
+  /// Whether the device's copy changed.
+  final Future<bool> Function() pull;
+
+  @override
+  int begunPasses = 0;
+
+  @override
+  Future<MobileSyncResult> syncAfter(int begun, {required String userId}) =>
+      sync(userId: userId);
 
   @override
   Future<MobileSyncResult> sync({required String userId}) async {
-    await pull();
-    return const MobileSyncResult(finished: true);
+    begunPasses++;
+    return MobileSyncResult(finished: true, changedLocally: await pull());
   }
 
   @override
@@ -237,7 +247,10 @@ void main() {
         mobileSyncServiceProvider.overrideWith(
           (ref) async => _Sync(() async {
             pulls++;
-            if (pulled.isNotEmpty) await database.upsertTransactions(pulled);
+            final rows = pulled;
+            pulled = [];
+            await database.upsertTransactions(rows);
+            return rows.isNotEmpty;
           }),
         ),
         walletScopeHouseholdIdProvider.overrideWithValue(null),
@@ -290,7 +303,8 @@ void main() {
     container.listen(page, (_, _) {});
     await shellRefresh(container);
     expect(walletReads, [_spaces, null]);
-    expect(recurringReads, 1);
+    // A verified copy knows which occurrence each of its rows paid.
+    expect(recurringReads, 0);
     expect(spending(container), [100, 200, 300]);
     expect(
       container.read(page).requireValue.displayedSnapshot!.walletBalances,
@@ -316,6 +330,34 @@ void main() {
     await shellRefresh(container);
     expect(spending(container), [5100, 200, 300]);
     expect(pulls, 1);
+  });
+
+  test('after a save every month is counted again, older ones still open, and '
+      'the page stays at the month on show', () async {
+    final container = await app();
+    container.listen(page, (_, _) {});
+    await shellRefresh(container);
+    final notifier = container.read(page.notifier);
+    await notifier.selectMonth(month(1));
+
+    await database.upsertTransactions([
+      spent('saved', 0, 4000),
+      spent('saved-earlier', 2, 6000),
+    ]);
+    announceSavedEverydayEntries(container.read);
+    await settled();
+    expect(spending(container).take(3), [4100, 200, 6300]);
+    expect(container.read(page).requireValue.selectedMonthStart, month(1));
+
+    await database.upsertTransactions([spent('old', 5, 700)]);
+    announceSavedEverydayEntries(container.read);
+    await settled();
+    await notifier.selectMonth(month(2));
+    await notifier.selectMonth(month(5));
+    await settled();
+    final state = container.read(page).requireValue;
+    expect(state.isSelectedMonthLoading, isFalse);
+    expect(state.selectedSnapshot?.spentTotalCents, 700);
   });
 
   test('an entry saved while the page loads is counted in the months loaded '

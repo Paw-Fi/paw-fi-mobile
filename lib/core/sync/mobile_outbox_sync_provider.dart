@@ -29,6 +29,7 @@ import 'package:moneko/features/home/presentation/providers/ai_input_cancellatio
 import 'package:moneko/features/home/presentation/state/ai_receipt_confirmation_provider.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
     show widgetSyncVersionProvider;
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -340,11 +341,12 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
           mutation.entityType == 'transaction' &&
               mutation.operation == 'create') {
         final code = error.toString();
-        // The draft stays local and queued for review; it no longer counts
-        // as a pending Pocket inclusion.
+        // The draft stays local and queued for review; no page counts it any
+        // more.
         ref.read(transactionsFeedRefreshSignalProvider.notifier).state++;
         ref.read(dashboardRefreshSignalProvider.notifier).state++;
         ref.read(pocketsRefreshSignalProvider.notifier).state++;
+        ref.read(walletsRecurringMutationSignalProvider.notifier).state++;
         _announceImportBatch(
           ref,
           AppMutationErrorEvent(
@@ -1174,12 +1176,13 @@ Future<void> _dispatchMobileMutation(
         ref
             .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)
             .state++;
-        ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-        ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
         ref
             .read(recurringSeriesOptimisticProvider.notifier)
             .rebind(mutation.entityId, savedEntry.id);
-        _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
+        _publishStoredEntry(ref, mutation.clientMutationId, [
+          savedEntry,
+          ?queuedEntry,
+        ]);
       }
       await deleteQueuedReceiptIfUnused(database, mutation, payload);
       if (aiCaptureId is String) {
@@ -1385,15 +1388,24 @@ Future<void> _dispatchMobileMutation(
       // A field someone changed since this edit was made kept its newer
       // value on the server; the returned row is what is stored.
       final keptColumns = responseBody['conflicts'];
+      final savedEntry = ExpenseEntry.fromJson(savedPayload);
       await database.markOptimisticTransactionUpdateSynced(
-        entry: ExpenseEntry.fromJson(savedPayload),
+        entry: savedEntry,
         clientMutationId: mutation.clientMutationId,
         keptColumns: keptColumns is List
             ? keptColumns.map((column) => '$column')
             : const <String>[],
         applied: responseBody['applied'] != false,
       );
-      _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
+      final original = _mapValue(payload['originalEntry']);
+      if (original == null) {
+        _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
+      } else {
+        _publishStoredEntry(ref, mutation.clientMutationId, [
+          savedEntry,
+          ExpenseEntry.fromJson(original),
+        ]);
+      }
       if (_hasEntries(responseBody['conflicts'])) {
         _noticeKeptNewerValues(ref, mutation, payload);
       }
@@ -1482,8 +1494,19 @@ Future<void> _dispatchMobileMutation(
       ref.invalidate(householdPendingDeletedExpenseIdsProvider);
       ref.invalidate(householdPairwiseSettlementBalancesV2Provider);
       ref.invalidate(householdSettlementCalculationV3Provider);
-      ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-      ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+      final deleted = payload['originalEntries'];
+      if (deleted is List &&
+          !concernsRecurring(
+            deleted.whereType<Map>().map(
+              (entry) =>
+                  ExpenseEntry.fromJson(Map<String, dynamic>.from(entry)),
+            ),
+          )) {
+        announceSavedEverydayEntries(ref.read);
+      } else {
+        ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+        ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+      }
       return;
     case localUnconfirmedSaveDeleteOperation:
       // A new entry was deleted on this device before any reply confirmed
@@ -1729,6 +1752,27 @@ Map<String, dynamic>? _withWalletMutationId(
     return requestBody;
   }
   return {...requestBody, 'clientMutationId': mutation.clientMutationId};
+}
+
+/// The server stored a new or changed entry; [states] are what it was and is.
+/// Series and their payments are read again only when it is or was one.
+void _publishStoredEntry(
+  Ref ref,
+  String mutationId,
+  List<ExpenseEntry> states,
+) {
+  final isRecurring =
+      concernsRecurring(states) ||
+      ref.read(recurringSeriesOptimisticProvider.notifier).shows(mutationId) ||
+      ref
+          .read(recurringOccurrenceOptimisticProvider.notifier)
+          .shows(mutationId);
+  if (isRecurring) {
+    _commitRecurringOptimisticMutation(ref, mutationId);
+    return;
+  }
+  announceSavedEverydayEntries(ref.read);
+  ref.read(widgetSyncVersionProvider.notifier).state += 1;
 }
 
 void _commitRecurringOptimisticMutation(Ref ref, String mutationId) {

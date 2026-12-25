@@ -4,13 +4,14 @@ import 'package:flutter/foundation.dart' as foundation;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
-import 'package:moneko/core/sync/mobile_sync_provider.dart';
+import 'package:moneko/core/sync/server_changes_provider.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/monitoring/performance_trace.dart';
 import 'package:moneko/core/utils/in_flight_requests.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/utils/chart_interval_utils.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_grouping.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_search.dart';
@@ -1393,10 +1394,9 @@ final transactionsFeedServiceProvider =
   );
 });
 
-Future<void> _pullServerChanges(Ref ref, String userId) async {
-  final sync = await ref.read(mobileSyncServiceProvider.future);
-  await sync.sync(userId: userId);
-}
+/// Shares the pull of every other view and tells them what it brought.
+Future<void> _pullServerChanges(Ref ref, String userId) =>
+    ref.read(serverChangesProvider).pull();
 
 final transactionsFeedRefreshSignalProvider = StateProvider<int>((ref) => 0);
 
@@ -1465,11 +1465,17 @@ final transactionsFeedProvider = StateNotifierProvider.autoDispose.family<
         notifier.updateService(next);
       },
     );
+    var entriesStep = serverEntriesStep(ref.read);
     ref.listen<int>(transactionsFeedRefreshSignalProvider, (previous, next) {
       if (previous == null || previous == next) {
         return;
       }
-      unawaited(notifier.refresh(reason: 'mutation-refresh'));
+      final step = serverEntriesStep(ref.read);
+      final asksServer = step > entriesStep;
+      if (asksServer) entriesStep = step;
+      unawaited(
+        notifier.refresh(reason: 'mutation-refresh', asksServer: asksServer),
+      );
     });
     final householdId = query.householdId;
     if (householdId != null && householdId.isNotEmpty) {
@@ -1494,6 +1500,11 @@ final transactionsFeedProvider = StateNotifierProvider.autoDispose.family<
   },
 );
 
+/// Service generation, database revision and edit generation of one refresh,
+/// and whether it asks the server: one that does not cannot stand in for one
+/// that does.
+typedef _RefreshKey = (int, int, int, {bool asksServer});
+
 class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
   TransactionsFeedNotifier({
     required TransactionsFeedService service,
@@ -1504,8 +1515,8 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
 
   TransactionsFeedService _service;
   final TransactionsFeedQuery _query;
-  final _refreshRequests = InFlightRequests<(int, int, int), void>();
-  (int, int, int)? _latestRefreshKey;
+  final _refreshRequests = InFlightRequests<_RefreshKey, void>();
+  _RefreshKey? _latestRefreshKey;
   int _localEditGeneration = 0;
   Future<void>? _initialLoadOperation;
   int _serviceGeneration = 0;
@@ -1793,8 +1804,12 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
     }
   }
 
+  /// [asksServer] is false when the server cannot have entries this device
+  /// has not heard of: a verified copy is then only read again.
   Future<void> refresh(
-      {String reason = 'explicit-refresh', bool background = false}) async {
+      {String reason = 'explicit-refresh',
+      bool background = false,
+      bool asksServer = true}) async {
     if (_service is OpeningDatabaseTransactionsFeedService) {
       await loadInitial();
       return;
@@ -1807,7 +1822,13 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
     final service = _service;
     final generation = _serviceGeneration;
     final editGeneration = _localEditGeneration;
-    final key = (generation, service.reconciliationRevision, editGeneration);
+    final key = (
+      generation,
+      service.reconciliationRevision,
+      editGeneration,
+      asksServer: service.supportsBackgroundRefresh &&
+          (asksServer || service.needsReconciliation(_query)),
+    );
     PerformanceTrace.withReason(reason, () {
       PerformanceTrace.event(
           'feed.notifier-request',
@@ -1910,15 +1931,15 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
     }
   }
 
-  bool _isCurrentRefresh((int, int, int) key) =>
+  bool _isCurrentRefresh(_RefreshKey key) =>
       mounted &&
       key == _latestRefreshKey &&
       key.$1 == _serviceGeneration &&
       key.$3 == _localEditGeneration;
 
   Future<void> _reconcileAndReload(
-      TransactionsFeedService service, (int, int, int) key) async {
-    if (service.supportsBackgroundRefresh) {
+      TransactionsFeedService service, _RefreshKey key) async {
+    if (key.asksServer) {
       await service.refreshFromRemote(_query);
       if (!_isCurrentRefresh(key)) return;
     }

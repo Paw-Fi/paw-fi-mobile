@@ -246,12 +246,12 @@ void main() {
   void signalChange(ProviderContainer container) =>
       container.read(dashboardRefreshSignalProvider.notifier).state++;
 
-  test('eight months on show after a start come with three requests', () {
+  test('eight months on show after a start come with one request', () {
     withPockets('start', (async, container) {
       show(container, afterAStart);
       settle(async);
 
-      expect(server.requests.map((months) => months.length), [1, 1, 6]);
+      expect(server.requests.map((months) => months.length), [8]);
       expect(server.sent, hasLength(8));
       expect(server.single, isEmpty);
       expect(server.pictures, isEmpty, reason: 'they come with the month');
@@ -276,8 +276,7 @@ void main() {
       signalChange(container);
       settle(async);
 
-      expect(server.requests.length, lessThanOrEqualTo(3));
-      expect(server.requests.expand((months) => months).toSet(), hasLength(8));
+      expect(server.requests.map((months) => months.length), [8]);
       expect(server.sent, ['change trip 2026-12 EUR']);
       double budget(PocketsScopeParams params) =>
           container.read(pocketsProvider(params)).totalBudget;
@@ -305,15 +304,12 @@ void main() {
         month(12, currency: 'USD'),
       ]);
       settle(async);
-      final together = server.requests.singleWhere(
-        (months) => months.contains('screen personal 2026-12 EUR'),
-      );
-      expect(together, [
-        'screen personal 2026-12 EUR',
-        'screen personal 2026-12 USD',
+      expect(server.requests.take(2), [
+        ['screen personal 2026-12 EUR'],
+        ['screen personal 2026-12 USD'],
       ]);
-      expect(server.requests.indexOf(together), 2, reason: 'the next one');
-      expect(server.requests, hasLength(4));
+      expect(server.requests.last, hasLength(7));
+      expect(server.requests, hasLength(3));
     });
   });
 

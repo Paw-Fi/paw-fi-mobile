@@ -121,6 +121,18 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
     loadData(userId, forceReload: true);
   }
 
+  /// The server stored a change of entries: retires the pending rows the
+  /// device has confirmed since. The profile is what it was, except that a
+  /// first save sets a currency where there was none.
+  Future<void> reconcileEntries(String userId) async {
+    if (state.contact?.preferredCurrency?.trim().isNotEmpty != true) {
+      await loadData(userId, forceReload: true);
+      return;
+    }
+    await reconcileOptimisticTransactionsFromLocalCache(userId);
+    if (mounted) await _retireSyncedPendingRows();
+  }
+
   /// Contact and budgets in one round-trip. Null when the server cannot be
   /// reached, which leaves the values already shown untouched.
   Future<({UserContact? contact, List<DailyBudgetEntry> budgets})?>

@@ -14,6 +14,7 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:crypto/crypto.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
@@ -1117,8 +1118,7 @@ Future<void> _persistAiTransactions(
     }
     queuedLocally = true;
 
-    container.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-    container.read(dashboardRefreshSignalProvider.notifier).state += 1;
+    announceUnsentEntries(container.read);
   } catch (error, stackTrace) {
     logAiCaptureStage(
       'transaction_handoff_failed',

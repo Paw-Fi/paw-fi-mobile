@@ -7,6 +7,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
+import 'package:moneko/core/sync/server_changes_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -951,6 +952,50 @@ Future<List<ExpenseEntry>> _loadDashboardCalendarTransactions(
   return entries;
 }
 
+/// Whether the device's copy of the Space of [query] was compared with the
+/// server and matched. The sync keeps it so.
+bool _isVerifiedCopy(
+  Ref ref,
+  MonekoDatabase database,
+  DashboardScopeQuery query,
+) =>
+    !ref.read(previewModeProvider).isActive &&
+    database.isSyncScopeComplete(
+      userId: query.userId,
+      householdId: query.householdId,
+      includeTransfers: true,
+    );
+
+/// Shows a verified copy as it is, without a snapshot of it. Where the server
+/// was read for news, the sync brings them; they show as soon as it has
+/// written them, also what was deleted elsewhere.
+Future<List<ExpenseEntry>> _showVerifiedCopy(
+  Ref ref, {
+  required String cacheKey,
+  required DashboardScopeQuery query,
+  required MonekoDatabase database,
+  required Future<_DashboardTransactionLoad> Function() load,
+  required bool Function() isActive,
+  bool keepsCurrent = true,
+}) async {
+  if (keepsCurrent) {
+    ref.read(serverChangesProvider).keepCurrent(
+          cacheKey,
+          householdId: query.householdId,
+          isOnline: ref.watch(networkReachabilityProvider).valueOrNull ?? true,
+        );
+  }
+  // Left from before the copy was verified, it would come back out of date
+  // should the copy lose its mark.
+  await database.deleteJsonCache(
+    namespace: dashboardSqliteCacheNamespace,
+    cacheKey: cacheKey,
+  );
+  if (!isActive()) return const <ExpenseEntry>[];
+  final loaded = await load();
+  return isActive() ? loaded.visible : const <ExpenseEntry>[];
+}
+
 Future<_DashboardFetchResult<T>> _loadCurrentDashboardGeneration<T>({
   required _DashboardRequestCoordinator coordinator,
   required _DashboardRequestGeneration generation,
@@ -1138,11 +1183,13 @@ final dashboardRecentTransactionsProvider = FutureProvider.autoDispose
     MonekoDatabase? database;
     DashboardSqliteCache? cache;
     DashboardCachedValue<List<ExpenseEntry>>? cached;
+    var isVerified = false;
     try {
       final resolvedDatabase = await ref.watch(localDatabaseProvider.future);
       database = resolvedDatabase;
       cache = DashboardSqliteCache(resolvedDatabase);
-      cached = await cache.readRecent(request);
+      isVerified = _isVerifiedCopy(ref, resolvedDatabase, request.query);
+      cached = isVerified ? null : await cache.readRecent(request);
       final cachedSnapshot = cached;
       if (cachedSnapshot != null) {
         final reconciledFuture =
@@ -1193,6 +1240,58 @@ final dashboardRecentTransactionsProvider = FutureProvider.autoDispose
       return const <ExpenseEntry>[];
     }
 
+    Future<_DashboardTransactionLoad> load() async {
+      final pending = await _dashboardPendingLocalTransactions(
+        database,
+        request.query,
+        pageSize: request.limit,
+        allPages: false,
+      );
+      final deletedIds = await _dashboardLocalTombstoneIds(
+        database,
+        request.query,
+      );
+      final pendingUpdateIds = await _dashboardPendingUpdateIds(database);
+      final expandedRequest = DashboardRecentTransactionsRequest(
+        query: request.query,
+        limit: request.limit + pending.length + pendingUpdateIds.length,
+      );
+      final base = await _loadDashboardRecentTransactions(
+        ref,
+        expandedRequest,
+        remoteOnly: cached != null,
+      );
+      return _DashboardTransactionLoad(
+        visible: mergeDashboardTransactionsWithLocalOverlay(
+          base: base,
+          localOverlay: pending,
+          query: request.query,
+          limit: request.limit,
+          deletedIds: deletedIds,
+          hiddenBaseIds: pendingUpdateIds,
+        ),
+        confirmedBase: base,
+        invalidIdsAtLoad: <String>{
+          ...pending.map((entry) => entry.id),
+          ...deletedIds,
+          ...pendingUpdateIds,
+        },
+      );
+    }
+
+    if (isVerified) {
+      return _showVerifiedCopy(
+        ref,
+        cacheKey: cacheKey,
+        query: request.query,
+        database: database!,
+        load: load,
+        isActive: () =>
+            !disposed &&
+            _dashboardRequestUserIsCurrent(ref, request.query.userId),
+      );
+    }
+
     Future<_DashboardFetchResult<_DashboardTransactionLoad>> loadFresh() {
       return _loadCurrentDashboardGeneration(
         coordinator: coordinator,
@@ -1200,44 +1299,7 @@ final dashboardRecentTransactionsProvider = FutureProvider.autoDispose
         isActive: () =>
             !disposed &&
             _dashboardRequestUserIsCurrent(ref, request.query.userId),
-        load: () async {
-          final pending = await _dashboardPendingLocalTransactions(
-            database,
-            request.query,
-            pageSize: request.limit,
-            allPages: false,
-          );
-          final deletedIds = await _dashboardLocalTombstoneIds(
-            database,
-            request.query,
-          );
-          final pendingUpdateIds = await _dashboardPendingUpdateIds(database);
-          final expandedRequest = DashboardRecentTransactionsRequest(
-            query: request.query,
-            limit: request.limit + pending.length + pendingUpdateIds.length,
-          );
-          final base = await _loadDashboardRecentTransactions(
-            ref,
-            expandedRequest,
-            remoteOnly: cached != null,
-          );
-          return _DashboardTransactionLoad(
-            visible: mergeDashboardTransactionsWithLocalOverlay(
-              base: base,
-              localOverlay: pending,
-              query: request.query,
-              limit: request.limit,
-              deletedIds: deletedIds,
-              hiddenBaseIds: pendingUpdateIds,
-            ),
-            confirmedBase: base,
-            invalidIdsAtLoad: <String>{
-              ...pending.map((entry) => entry.id),
-              ...deletedIds,
-              ...pendingUpdateIds,
-            },
-          );
-        },
+        load: load,
         persist: (value) async {
           final localCache = cache;
           if (localCache == null) return;
@@ -1325,11 +1387,13 @@ final dashboardCalendarTransactionsProvider =
     MonekoDatabase? database;
     DashboardSqliteCache? cache;
     DashboardCachedValue<List<ExpenseEntry>>? cached;
+    var isVerified = false;
     try {
       final resolvedDatabase = await ref.watch(localDatabaseProvider.future);
       database = resolvedDatabase;
       cache = DashboardSqliteCache(resolvedDatabase);
-      cached = await cache.readCalendar(query);
+      isVerified = _isVerifiedCopy(ref, resolvedDatabase, query);
+      cached = isVerified ? null : await cache.readCalendar(query);
       final cachedSnapshot = cached;
       if (cachedSnapshot != null) {
         final reconciledFuture =
@@ -1375,42 +1439,59 @@ final dashboardCalendarTransactionsProvider =
       return const <ExpenseEntry>[];
     }
 
+    Future<_DashboardTransactionLoad> load() async {
+      final base = await _loadDashboardCalendarTransactions(
+        ref,
+        query,
+        remoteOnly: cached != null,
+      );
+      final pending = await _dashboardPendingLocalTransactions(
+        database,
+        query,
+        pageSize: 500,
+        allPages: true,
+      );
+      final deletedIds = await _dashboardLocalTombstoneIds(database, query);
+      final pendingUpdateIds = await _dashboardPendingUpdateIds(database);
+      return _DashboardTransactionLoad(
+        visible: mergeDashboardTransactionsWithLocalOverlay(
+          base: base,
+          localOverlay: pending,
+          query: query,
+          deletedIds: deletedIds,
+          hiddenBaseIds: pendingUpdateIds,
+        ),
+        confirmedBase: base,
+        invalidIdsAtLoad: <String>{
+          ...pending.map((entry) => entry.id),
+          ...deletedIds,
+          ...pendingUpdateIds,
+        },
+      );
+    }
+
+    final isHouseholdQuery = query.householdId?.trim().isNotEmpty == true;
+    if (isVerified) {
+      return _showVerifiedCopy(
+        ref,
+        cacheKey: cacheKey,
+        query: query,
+        database: database!,
+        load: load,
+        isActive: () =>
+            !disposed && _dashboardRequestUserIsCurrent(ref, query.userId),
+        // Personal waits for the pulls of the app, as its snapshot below.
+        keepsCurrent: isHouseholdQuery,
+      );
+    }
+
     Future<_DashboardFetchResult<_DashboardTransactionLoad>> loadFresh() {
       return _loadCurrentDashboardGeneration(
         coordinator: coordinator,
         generation: generation,
         isActive: () =>
             !disposed && _dashboardRequestUserIsCurrent(ref, query.userId),
-        load: () async {
-          final base = await _loadDashboardCalendarTransactions(
-            ref,
-            query,
-            remoteOnly: cached != null,
-          );
-          final pending = await _dashboardPendingLocalTransactions(
-            database,
-            query,
-            pageSize: 500,
-            allPages: true,
-          );
-          final deletedIds = await _dashboardLocalTombstoneIds(database, query);
-          final pendingUpdateIds = await _dashboardPendingUpdateIds(database);
-          return _DashboardTransactionLoad(
-            visible: mergeDashboardTransactionsWithLocalOverlay(
-              base: base,
-              localOverlay: pending,
-              query: query,
-              deletedIds: deletedIds,
-              hiddenBaseIds: pendingUpdateIds,
-            ),
-            confirmedBase: base,
-            invalidIdsAtLoad: <String>{
-              ...pending.map((entry) => entry.id),
-              ...deletedIds,
-              ...pendingUpdateIds,
-            },
-          );
-        },
+        load: load,
         persist: (value) async {
           final localCache = cache;
           if (localCache == null) return;
@@ -1442,7 +1523,6 @@ final dashboardCalendarTransactionsProvider =
       // guaranteed to reach that device, so retaining the snapshot forever
       // leaves every split-aware aggregate stale even though the recent feed
       // and settlement RPC already show the shared expense.
-      final isHouseholdQuery = query.householdId?.trim().isNotEmpty == true;
       if (isHouseholdQuery && !coordinator.isFresh(generation)) {
         unawaited(() async {
           try {

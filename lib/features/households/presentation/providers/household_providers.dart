@@ -34,6 +34,7 @@ import '../../data/services/device_registration_service.dart';
 import '../../../home/presentation/models/expense_entry.dart';
 
 import '../../../home/presentation/state/dashboard_lazy_providers.dart';
+import '../../../home/presentation/state/entry_refresh.dart';
 import '../../../profile/presentation/providers/avatar_urls_provider.dart';
 import 'cached_providers.dart';
 import 'household_optimistic_providers.dart';
@@ -911,9 +912,12 @@ final householdHomeSplitGroupsProvider = FutureProvider.autoDispose
     if (!isBackendHouseholdId(params.householdId)) {
       return const <ExpenseSplitGroup>[];
     }
-    final dashboardGeneration = ref.watch(dashboardRefreshSignalProvider);
-    final transactionGeneration =
-        ref.watch(transactionsFeedRefreshSignalProvider);
+    final dashboardGeneration = ref.watch(
+      serverTotalsSignalProvider(dashboardRefreshSignalProvider),
+    );
+    final transactionGeneration = ref.watch(
+      serverTotalsSignalProvider(transactionsFeedRefreshSignalProvider),
+    );
     final generation = '$dashboardGeneration:$transactionGeneration';
     var disposed = false;
     ref.onDispose(() => disposed = true);
@@ -1996,7 +2000,9 @@ final householdPairwiseSettlementBalancesV2Provider = FutureProvider.autoDispose
     .family<List<SettlementPairwiseBalance>, PairwiseSettlementBalancesParams>(
   (ref, params) async {
     ref.watch(householdRemoteMutationRefreshSignalProvider(params.householdId));
-    ref.watch(transactionsFeedRefreshSignalProvider);
+    ref.watch(
+      serverTotalsSignalProvider(transactionsFeedRefreshSignalProvider),
+    );
     if (!isBackendHouseholdId(params.householdId)) {
       return const <SettlementPairwiseBalance>[];
     }
@@ -2073,7 +2079,9 @@ final householdSettlementCalculationV3Provider = FutureProvider.autoDispose
     .family<SettlementCalculationV3, SettlementBreakdownV2Params>(
   (ref, params) async {
     ref.watch(householdRemoteMutationRefreshSignalProvider(params.householdId));
-    ref.watch(transactionsFeedRefreshSignalProvider);
+    ref.watch(
+      serverTotalsSignalProvider(transactionsFeedRefreshSignalProvider),
+    );
     if (!isBackendHouseholdId(params.householdId)) {
       return SettlementCalculationV3(
         netCents: 0,

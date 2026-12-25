@@ -19,6 +19,7 @@ import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/state/state.dart'
     show widgetSyncVersionProvider;
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
@@ -745,7 +746,9 @@ final recurringOccurrenceLedgerPageProvider =
       Map<String, dynamic>?,
       ({String userId, String recurringId})
     >((ref, series) async {
-      ref.watch(transactionsFeedRefreshSignalProvider);
+      ref.watch(
+        serverRecurringSignalProvider(transactionsFeedRefreshSignalProvider),
+      );
       return ref
           .watch(recurringOccurrenceLedgerLoaderProvider)
           .load(userId: series.userId, recurringId: series.recurringId);

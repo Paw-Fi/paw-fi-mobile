@@ -27,7 +27,8 @@ typedef PocketsMonthReply = ({Map<String, dynamic>? month, Object? error});
 ///
 /// The server calculates every month anew each time. It only leaves out the
 /// months that are exactly what this reader got last, so a kept answer is
-/// never used unless the server has just confirmed it.
+/// never used unless the server has just confirmed it, or the caller knows
+/// that nothing changed there ([kept]).
 class PocketsMonthsReader {
   PocketsMonthsReader(this._request);
 
@@ -52,6 +53,9 @@ class PocketsMonthsReader {
 
   /// Drops every kept answer, also those of requests still running.
   void forget() => _kept = {};
+
+  /// The latest answer for the month of this key, if there is one.
+  Map<String, dynamic>? kept(String key) => _kept[key]?.month;
 
   /// One reply per month of [months] (its key and what to ask), all of the
   /// same account.

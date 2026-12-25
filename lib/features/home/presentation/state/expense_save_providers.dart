@@ -15,6 +15,7 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart'
     as split_entities;
@@ -272,8 +273,7 @@ class ExpenseSaveNotifier extends StateNotifier<AsyncValue<void>> {
           );
           database = localDatabase;
           localMutationQueued = true;
-          ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-          ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+          announceUnsentEntries(ref.read);
         } catch (error) {}
       }
 
@@ -694,43 +694,46 @@ class ExpenseSaveNotifier extends StateNotifier<AsyncValue<void>> {
         householdId.isNotEmpty &&
         ref.read(householdScopeProvider).isPortfolioId(householdId);
 
-    // Refresh analytics for personal + portfolio saves.
-    // Portfolio dashboards read from analytics state, so they need an immediate
-    // refresh after save to reflect backend category remaps and server truth.
+    // The pending rows of personal + portfolio saves are replaced by what the
+    // server stored.
     if (refreshAnalytics &&
         (householdId == null || householdId.isEmpty || isPortfolioSave)) {
-      ref.read(analyticsProvider.notifier).refresh(userId);
-    }
-
-    if (refreshTransactionFeed) {
-      unawaited(() async {
-        try {
-          await ref.read(transactionsFeedServiceProvider).refreshFromRemote(
-                TransactionsFeedQuery(
-                  userId: userId,
-                  householdId: householdId,
-                  selectedCurrency: null,
-                  selectedCategory: null,
-                  selectedType: 'all',
-                  searchQuery: '',
-                  startDate: null,
-                  endDate: null,
-                  pageSize: 120,
-                ),
-              );
-          ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-        } catch (_) {}
-      }());
+      unawaited(ref.read(analyticsProvider.notifier).reconcileEntries(userId));
     }
 
     if (emitDashboardRefresh) {
-      ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+      announceSavedEverydayEntries(ref.read);
       ref
           .read(dashboardCurrencySummariesRefreshSignalProvider.notifier)
           .state += 1;
     }
+
+    if (refreshTransactionFeed) {
+      final feed = ref.read(transactionsFeedServiceProvider);
+      final query = TransactionsFeedQuery(
+        userId: userId,
+        householdId: householdId,
+        selectedCurrency: null,
+        selectedCategory: null,
+        selectedType: 'all',
+        searchQuery: '',
+        startDate: null,
+        endDate: null,
+        pageSize: 120,
+      );
+      // A verified copy is brought up to date by a pull, which tells every
+      // view itself what it brought. A page read from the server does not.
+      final readsPage = feed.needsReconciliation(query);
+      unawaited(() async {
+        try {
+          await feed.refreshFromRemote(query);
+          if (!readsPage) return;
+          ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+        } catch (_) {}
+      }());
+    }
     if (refreshWallets) {
-      ref.read(walletActionsProvider).refreshAccountData();
+      ref.read(walletActionsProvider).refreshBalances();
     }
 
     // Pockets providers listen to transaction/dashboard refresh signals and

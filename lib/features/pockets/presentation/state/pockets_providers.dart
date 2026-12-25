@@ -29,6 +29,7 @@ import 'package:moneko/features/auth/presentation/states/auth_session_renewed_pr
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/held_pocket_plan.dart';
@@ -3508,6 +3509,8 @@ const String pocketsOfflineUnavailableError = 'pockets_offline_unavailable';
 
 class PocketsNotifier extends StateNotifier<PocketsState> {
   PocketsNotifier(this.ref, this.params) : super(PocketsState.initial()) {
+    _seenTotalsStep = serverTotalsStep(ref.read);
+    _seenUnsentStep = unsentEntriesStep(ref.read);
     // Auto-load once when the notifier is created.
     // This ensures that:
     // - The first time a pockets provider is watched, data starts loading immediately.
@@ -3535,6 +3538,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     });
     ref.listen<int>(pocketsRefreshSignalProvider, (previous, next) {
       if (previous == null || previous == next) return;
+      _serverMayDiffer = true;
       _scheduleSilentReload();
     });
     // A month that could not be read offline loads once the device is back
@@ -3607,6 +3611,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   Timer? _silentReloadTimer;
   bool _isFastLocalOverlayScheduled = false;
   int _refreshRevision = 0;
+
+  /// The server's month may be another one than the one on show was made of.
+  bool _serverMayDiffer = true;
+  int _seenTotalsStep = 0;
+  int _seenUnsentStep = 0;
   int _pocketsMutationSequence = 0;
   String? _latestPocketsMutationRevision;
   Object? _stagedEnvelopeSnapshot;
@@ -4061,11 +4070,25 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           !state.hasChanges &&
           _silentReloadTimer == null) {
         _hasPendingSilentReload = false;
-        await _load(bypassCache: true);
+        _noticeWhatChanged();
+        await _load(bypassCache: true, isUnchanged: !_serverMayDiffer);
       }
     } finally {
       _isDrainingSilentReload = false;
     }
+  }
+
+  /// Entries stored on this device that still wait to be sent cannot have
+  /// changed the server's month; the reload counts them over the month it read
+  /// last. Whatever else ended in this burst may have.
+  void _noticeWhatChanged() {
+    final totals = serverTotalsStep(ref.read);
+    final unsent = unsentEntriesStep(ref.read);
+    if (totals != _seenTotalsStep || unsent == _seenUnsentStep) {
+      _serverMayDiffer = true;
+    }
+    _seenTotalsStep = totals;
+    _seenUnsentStep = unsent;
   }
 
   Future<void> _applyFastLocalPocketExpenseOverlay() async {
@@ -4318,7 +4341,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     await load(bypassCache: true, force: true);
   }
 
-  Future<void> _load({bool bypassCache = false, bool force = false}) async {
+  Future<void> _load({
+    bool bypassCache = false,
+    bool force = false,
+    bool isUnchanged = false,
+  }) async {
     final refreshRevision = _refreshRevision;
 
     if (!mounted || _stagedEnvelopeSnapshot != null) return;
@@ -4506,6 +4533,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                           _refreshRevision != backgroundRefreshRevision) {
                         return;
                       }
+                      _serverMayDiffer = false;
                       state = _withPendingCategoryAssignments(reviewed);
                     })
                     .catchError((Object error, StackTrace stackTrace) {}),
@@ -4579,6 +4607,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                         _refreshRevision != backgroundRefreshRevision) {
                       return;
                     }
+                    _serverMayDiffer = false;
                     state = _withPendingCategoryAssignments(reviewed);
                   } catch (error) {}
                 });
@@ -4644,6 +4673,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         allowCurrencyFallback: allowCurrencyFallback,
         showLoadingIndicator: true,
         force: force,
+        isUnchanged: isUnchanged,
       );
       if (!mounted) return;
       if (_refreshRevision != refreshRevision) {
@@ -4654,6 +4684,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         userId: authUser.uid,
       );
       if (!mounted || _refreshRevision != refreshRevision) return;
+      _serverMayDiffer = false;
       state = _withPendingCategoryAssignments(loadedWithReviewDraft);
 
       return;
@@ -4751,6 +4782,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required bool allowCurrencyFallback,
     required bool highPriority,
     required bool force,
+    required bool isUnchanged,
   }) {
     // Identical overlapping reads from any provider instance share one call.
     return ref
@@ -4788,6 +4820,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                 ),
           highPriority: highPriority,
           force: force,
+          isUnchanged: isUnchanged,
         );
   }
 
@@ -4879,6 +4912,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required bool allowCurrencyFallback,
     required bool showLoadingIndicator,
     bool force = false,
+    bool isUnchanged = false,
   }) async {
     final refreshRevision = _refreshRevision;
     final existingInFlight = _pocketsMonthCache.getInFlight(cacheKey);
@@ -4910,6 +4944,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                   allowCurrencyFallback: false,
                   highPriority: highPriority,
                   force: force,
+                  isUnchanged: isUnchanged,
                 ),
               ),
             )
@@ -4924,6 +4959,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                 allowCurrencyFallback: allowCurrencyFallback,
                 highPriority: highPriority,
                 force: force,
+                isUnchanged: isUnchanged,
               ),
             ];
       final payload = payloads.firstWhere(

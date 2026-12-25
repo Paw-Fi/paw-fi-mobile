@@ -824,6 +824,26 @@ class WalletActions {
     _invalidateAll();
   }
 
+  /// The server stored a change of entries: the balances it counts them in.
+  /// Banks, recurring series and the profile are what they were.
+  void refreshBalances() {
+    ref.invalidate(walletsByHouseholdIdProvider);
+    ref.invalidate(shortcutDestinationWalletsByHouseholdIdProvider);
+    ref.invalidate(walletsByCurrencyProvider);
+    ref.invalidate(scopedWalletsProvider);
+    ref.invalidate(archivedScopedAccountsProvider);
+    ref.invalidate(walletsHistoryProvider);
+    ref.invalidate(walletsMonthSnapshotProvider);
+    ref.invalidate(walletsPageStateProvider);
+    ref.read(walletsRefreshSignalProvider.notifier).state += 1;
+    if (ref.read(authProvider).uid.isNotEmpty) {
+      ref.read(walletsListSessionCacheProvider.notifier).state = const {};
+      ref.read(walletsPageStateSessionCacheProvider.notifier).state = const {};
+      ref.read(walletsPersistedCacheBypassCountProvider.notifier).state = 1;
+      ref.read(walletsPageStatePersistedCacheBypassProvider.notifier).state = 1;
+    }
+  }
+
   /// True once the server stored the wallet; false while it stays queued
   /// on this device to be sent later.
   Future<bool> createAccount({
@@ -2092,27 +2112,13 @@ class WalletActions {
   }
 
   void _invalidateAll() {
-    ref.invalidate(walletsByHouseholdIdProvider);
-    ref.invalidate(shortcutDestinationWalletsByHouseholdIdProvider);
-    ref.invalidate(walletsByCurrencyProvider);
-    ref.invalidate(scopedWalletsProvider);
-    ref.invalidate(archivedScopedAccountsProvider);
-    ref.invalidate(walletsHistoryProvider);
-    ref.invalidate(walletsMonthSnapshotProvider);
+    refreshBalances();
     ref.invalidate(walletsScopeQueryProvider);
-    ref.invalidate(walletsPageStateProvider);
     ref.invalidate(bankAccountsProvider);
     ref.invalidate(bankConnectionsProvider);
-    ref.read(walletsRefreshSignalProvider.notifier).state += 1;
     ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
     ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
     final userId = ref.read(authProvider).uid;
-    if (userId.isNotEmpty) {
-      ref.read(walletsListSessionCacheProvider.notifier).state = const {};
-      ref.read(walletsPageStateSessionCacheProvider.notifier).state = const {};
-      ref.read(walletsPersistedCacheBypassCountProvider.notifier).state = 1;
-      ref.read(walletsPageStatePersistedCacheBypassProvider.notifier).state = 1;
-    }
     if (userId.isNotEmpty) {
       unawaited(
         ref.read(analyticsProvider.notifier).loadData(

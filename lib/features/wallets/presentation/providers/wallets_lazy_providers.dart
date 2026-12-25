@@ -567,7 +567,6 @@ class WalletsPageStateNotifier
   late WalletsScopeQuery _query;
   bool _scheduledLocalDatabaseReadyRefresh = false;
   bool _isDisposed = false;
-  bool _hasDisposeListener = false;
   int _refreshes = 0;
 
   /// What the load that has just ended counted, until the event loop turns.
@@ -671,6 +670,7 @@ class WalletsPageStateNotifier
   Future<bool> refresh({bool hasEntries = false}) async {
     _refreshes++;
     final justLoaded = _justLoaded;
+    final generation = _readWalletsPageStateCacheGeneration(ref);
     final previous = state.valueOrNull;
     final basePrevious =
         previous == null ? null : (_readSessionCachedPageState() ?? previous);
@@ -708,6 +708,13 @@ class WalletsPageStateNotifier
     } catch (_) {
       // Keep the existing cached/offline-friendly refresh behavior. The
       // wallet snapshot refresh below can still resolve from local data.
+    }
+    // What the pull brought has the page loaded again; that is the refresh.
+    // Reading `state` first starts that load, and `ref` follows it.
+    if (state.isLoading &&
+        _readWalletsPageStateCacheGeneration(ref) != generation) {
+      await AsyncValue.guard(() => future);
+      return !state.hasError;
     }
     // The shell waits for the first load and then asks for a refresh: without
     // a change since, that load is the answer.
@@ -863,15 +870,19 @@ class WalletsPageStateNotifier
   Future<WalletsPageState> _loadInitialState() async {
     final refreshGeneration = ref.read(walletsRefreshSignalProvider);
     final version = _dataVersion;
-    final selectedMonth = normalizeWalletMonthStart(
-      _query.currentMonthStart,
-      financialMonthStartDay: _query.financialMonthStartDay,
-    );
-    final visibleMonths = buildWalletMonthWindow(
-      anchorMonth: _query.currentMonthStart,
-      count: _initialVisibleMonthCount,
-      financialMonthStartDay: _query.financialMonthStartDay,
-    );
+    // A page that is loaded again stays at the month it shows.
+    final shown = state.valueOrNull;
+    final selectedMonth = shown?.selectedMonthStart ??
+        normalizeWalletMonthStart(
+          _query.currentMonthStart,
+          financialMonthStartDay: _query.financialMonthStartDay,
+        );
+    final visibleMonths = shown?.visibleMonths ??
+        buildWalletMonthWindow(
+          anchorMonth: _query.currentMonthStart,
+          count: _initialVisibleMonthCount,
+          financialMonthStartDay: _query.financialMonthStartDay,
+        );
     final otherMonths = visibleMonths
         .where((month) => month != selectedMonth)
         .toList(growable: false);
@@ -954,7 +965,6 @@ class WalletsPageStateNotifier
           ),
         )
         .toList(growable: false);
-    final refreshGeneration = ref.read(walletsRefreshSignalProvider);
     final loaded = state.valueOrNull;
     if (loaded == null) return;
     final together = started != null && started.version == _dataVersion
@@ -982,20 +992,8 @@ class WalletsPageStateNotifier
       ));
 
       try {
-        final snapshot = await (together.version == _dataVersion &&
-                together.snapshots.containsKey(normalizedMonth)
-            ? together.snapshots[normalizedMonth]!
-            // Something changed since: the month is counted anew.
-            : _service.fetchMonthSnapshot(
-                WalletsMonthQuery(scope: _query, monthStart: normalizedMonth),
-              ));
-        if (_isDisposed) {
-          return;
-        }
-        if (refreshGeneration != ref.read(walletsRefreshSignalProvider)) {
-          _clearLoadingMonth(normalizedMonth);
-          return;
-        }
+        final snapshot = await _fetchMonth(normalizedMonth, started: together);
+        if (snapshot == null) return;
         final latest = state.valueOrNull;
         if (latest == null) {
           return;
@@ -1045,6 +1043,32 @@ class WalletsPageStateNotifier
     }
   }
 
+  /// The month as it stands now: one that something changed while it was on
+  /// its way is counted anew. Null when the page is gone or loaded again,
+  /// which brings the month as well.
+  Future<WalletsMonthSnapshot?> _fetchMonth(
+    DateTime month, {
+    _StartedWalletMonths? started,
+  }) async {
+    final generation = _readWalletsPageStateCacheGeneration(ref);
+    while (true) {
+      final version = _dataVersion;
+      final onItsWay =
+          started?.version == version ? started!.snapshots[month] : null;
+      final snapshot = await (onItsWay ??
+          _service.fetchMonthSnapshot(
+            WalletsMonthQuery(scope: _query, monthStart: month),
+          ));
+      // Reading `state` first takes in a change, and `ref` follows it.
+      if (!state.hasValue || _isDisposed) return null;
+      if (generation != _readWalletsPageStateCacheGeneration(ref)) {
+        _clearLoadingMonth(month);
+        return null;
+      }
+      if (version == _dataVersion) return snapshot;
+    }
+  }
+
   Future<void> _resolveSelectedMonth(DateTime monthStart) async {
     if (_isDisposed) {
       return;
@@ -1053,19 +1077,10 @@ class WalletsPageStateNotifier
       _clearLoadingMonth(monthStart);
       return;
     }
-    final refreshGeneration = ref.read(walletsRefreshSignalProvider);
 
     try {
-      final snapshot = await _service.fetchMonthSnapshot(
-        WalletsMonthQuery(scope: _query, monthStart: monthStart),
-      );
-      if (_isDisposed) {
-        return;
-      }
-      if (refreshGeneration != ref.read(walletsRefreshSignalProvider)) {
-        _clearLoadingMonth(monthStart);
-        return;
-      }
+      final snapshot = await _fetchMonth(monthStart);
+      if (snapshot == null) return;
       final current = state.valueOrNull;
       if (current == null) {
         return;
@@ -1243,8 +1258,8 @@ class WalletsPageStateNotifier
   }
 
   void _ensureLifecycleTracking() {
-    if (_hasDisposeListener) return;
-    _hasDisposeListener = true;
+    // Runs for every rebuild too, so each build starts over.
+    _isDisposed = false;
     ref.onDispose(() => _isDisposed = true);
   }
 
@@ -1410,12 +1425,38 @@ Future<_WalletRecurringAwareData> _loadWalletRecurringAwareData(
   );
 
   final isOffline = ref.read(networkReachabilityProvider).valueOrNull == false;
-  if (wallets.isEmpty || isOffline) {
-    return _WalletRecurringAwareData(
-      wallets: wallets,
-      transactions: actualTransactions,
+  // A verified copy knows of every posted row which occurrence it paid.
+  if (wallets.isNotEmpty &&
+      !isOffline &&
+      ref
+          .read(transactionsFeedServiceProvider)
+          .needsReconciliation(_walletLedgerQuery(query))) {
+    unawaited(
+      _storeOccurrenceIdentities(
+        ref,
+        query,
+        actualTransactions: actualTransactions,
+        endInclusive: endInclusive,
+      ).then<void>((_) {}, onError: (Object _) {}),
     );
   }
+
+  return _WalletRecurringAwareData(
+    wallets: wallets,
+    // Wallet balances, net worth, and period totals use only materialized
+    // transactions. Upcoming projections have their own read path.
+    transactions: actualTransactions,
+  );
+}
+
+/// Reads the occurrence ledger for what that stores on the device: which
+/// occurrence a posted row paid. No balance waits for it.
+Future<void> _storeOccurrenceIdentities(
+  Ref ref,
+  WalletsScopeQuery query, {
+  required List<ExpenseEntry> actualTransactions,
+  required DateTime endInclusive,
+}) async {
   final recurringTransactions = await _fetchScopedRecurringTransactions(
     ref,
     query,
@@ -1430,29 +1471,17 @@ Future<_WalletRecurringAwareData> _loadWalletRecurringAwareData(
     ),
     financialMonthStartDay: query.financialMonthStartDay,
   );
-  // The balances below use posted transactions only. The occurrence ledger
-  // is still read for what it stores on the device (a confirmed occurrence's
-  // identity on its posted row); nothing here waits for it.
-  unawaited(
-    loadRecurringOccurrenceProjectionResolution(
-      query: RecurringOccurrenceProjectionResolutionQuery(
-        userId: query.userId,
-        householdId: query.householdId,
-        startDate: projectionRangeStart,
-        endDate: endInclusive,
-      ),
-      recurringTransactions: recurringTransactions,
-      loadOccurrences: (occurrenceQuery) => ref.read(
-        recurringOccurrenceTimelineProvider(occurrenceQuery).future,
-      ),
-    ).then<void>((_) {}, onError: (Object _) {}),
-  );
-
-  return _WalletRecurringAwareData(
-    wallets: wallets,
-    // Wallet balances, net worth, and period totals use only materialized
-    // transactions. Upcoming projections have their own read path.
-    transactions: actualTransactions,
+  await loadRecurringOccurrenceProjectionResolution(
+    query: RecurringOccurrenceProjectionResolutionQuery(
+      userId: query.userId,
+      householdId: query.householdId,
+      startDate: projectionRangeStart,
+      endDate: endInclusive,
+    ),
+    recurringTransactions: recurringTransactions,
+    loadOccurrences: (occurrenceQuery) => ref.read(
+      recurringOccurrenceTimelineProvider(occurrenceQuery).future,
+    ),
   );
 }
 

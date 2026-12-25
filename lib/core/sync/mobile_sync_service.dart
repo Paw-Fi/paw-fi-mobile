@@ -250,10 +250,17 @@ class MobileSyncService {
   /// A pass is running; it may have read before a write that just finished.
   bool get isSyncing => _running != null;
 
+  /// How many passes have begun, the running one included.
+  int get begunPasses => _begunPasses;
+  int _begunPasses = 0;
+
   /// Pulls server changes and, when due, verifies every Space. Concurrent
   /// callers share one pass.
   Future<MobileSyncResult> sync({required String userId}) {
-    return _running ??=
+    final running = _running;
+    if (running != null) return running;
+    _begunPasses++;
+    return _running =
         PerformanceTrace.measureAsync(
           'sync.pass',
           () => _sync(userId),
@@ -261,6 +268,24 @@ class MobileSyncService {
           _running = null;
           _readInThisPass.clear();
         });
+  }
+
+  /// A pass that began after [begun] of them had. A change the caller heard
+  /// of at that moment is on the server by then; a pass that was already
+  /// running may have read before it.
+  Future<MobileSyncResult> syncAfter(
+    int begun, {
+    required String userId,
+  }) async {
+    final running = _running;
+    if (running != null && _begunPasses <= begun) {
+      try {
+        await running;
+      } catch (_) {
+        // Whoever began it hears of it. The pass asked for here is still due.
+      }
+    }
+    return sync(userId: userId);
   }
 
   Future<MobileSyncResult> _sync(String userId) async {

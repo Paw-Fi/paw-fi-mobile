@@ -59,9 +59,10 @@ String pocketsMonthRequestKey({
 ///   change never receives a response computed before it.
 /// - At most [maxConcurrent] reads are on the network; queued foreground
 ///   reads start before queued background reads.
-/// - Months that are waiting go out together in one request. A month whose
-///   last read failed goes alone, so one the server cannot answer in time
-///   never keeps the others from loading.
+/// - Months that are waiting go out together in one request. A change reloads
+///   every month on show at the same moment, so a background read waits
+///   [gatherFor] for the others. A month whose last read failed goes alone, so
+///   one the server cannot answer in time never keeps the others from loading.
 /// - After a retryable failure, automatic reads of that key are refused until
 ///   a capped exponential backoff expires. A non-retryable failure refuses
 ///   automatic reads until an explicit (forced) read or [resetBackoff].
@@ -70,6 +71,7 @@ class PocketsMonthRequestGate {
     this.maxConcurrent = defaultMaxConcurrent,
     this.backoffSteps = defaultBackoffSteps,
     this.sendTimeout = defaultSendTimeout,
+    this.gatherFor = defaultGatherFor,
     this.monthsReader,
     DateTime Function()? clock,
     bool Function(Object error)? isRetryable,
@@ -99,9 +101,14 @@ class PocketsMonthRequestGate {
   /// backs off like any other transient failure.
   static const defaultSendTimeout = Duration(seconds: 20);
 
+  /// Personal follows the Spaces by up to 20 ms: it also waits for its pending
+  /// rows to be replaced.
+  static const defaultGatherFor = Duration(milliseconds: 40);
+
   final int maxConcurrent;
   final List<Duration> backoffSteps;
   final Duration sendTimeout;
+  final Duration gatherFor;
 
   /// Reads months that say what they [run] for; null reads each by itself.
   final PocketsMonthsReader? monthsReader;
@@ -111,6 +118,7 @@ class PocketsMonthRequestGate {
   final _shared = <String, _GateRequest>{};
   final _queue = ListQueue<_GateRequest>();
   final _failures = <String, _GateFailure>{};
+  Timer? _gathering;
   int _running = 0;
   int _epoch = 0;
 
@@ -137,17 +145,25 @@ class PocketsMonthRequestGate {
     return failure.error;
   }
 
+  /// [isUnchanged]: the server's month is the one read last, so that answer
+  /// does while it is kept.
   Future<PocketsMonthPayload> run(
     String key,
     Future<PocketsMonthPayload> Function() send, {
     PocketsMonthAsk? ask,
     bool highPriority = false,
     bool force = false,
+    bool isUnchanged = false,
   }) {
+    final kept = isUnchanged ? monthsReader?.kept(key) : null;
+    if (kept != null) return Future.value(kept);
     final existing = _shared[key];
     if (existing != null &&
         (!existing.isStarted || (!force && existing.epoch == _epoch))) {
-      if (highPriority) existing.highPriority = true;
+      if (highPriority && !existing.highPriority) {
+        existing.highPriority = true;
+        _startQueued();
+      }
       return existing.completer.future;
     }
     if (!force) {
@@ -157,13 +173,23 @@ class PocketsMonthRequestGate {
     final request = _GateRequest(key, send, ask, _epoch, highPriority);
     _shared[key] = request;
     _queue.add(request);
+    if (_gathers(request)) {
+      _gathering ??= Timer(gatherFor, () {
+        _gathering = null;
+        _startQueued();
+      });
+    }
     _startQueued();
     return request.completer.future;
   }
 
+  bool _gathers(_GateRequest request) =>
+      _isReadByReader(request) && !request.highPriority;
+
   void _startQueued() {
-    while (_running < maxConcurrent && _queue.isNotEmpty) {
+    while (_running < maxConcurrent) {
       final batch = _nextBatch();
+      if (batch.isEmpty) return;
       for (final request in batch) {
         _queue.remove(request);
         request.isStarted = true;
@@ -179,9 +205,13 @@ class PocketsMonthRequestGate {
   /// The next read, foreground first, with the waiting ones it can take along.
   /// A month on screen doesn't wait for the ones that are not.
   List<_GateRequest> _nextBatch() {
-    final first = _queue.firstWhere(
+    final ready = _gathering == null
+        ? _queue
+        : _queue.where((request) => !_gathers(request));
+    if (ready.isEmpty) return const [];
+    final first = ready.firstWhere(
       (request) => request.highPriority,
-      orElse: () => _queue.first,
+      orElse: () => ready.first,
     );
     bool travels(_GateRequest request) =>
         _isReadByReader(request) &&
@@ -189,7 +219,7 @@ class PocketsMonthRequestGate {
         request.highPriority == first.highPriority &&
         !_failures.containsKey(request.key);
     if (!travels(first)) return [first];
-    return _queue
+    return ready
         .where(travels)
         .take(PocketsMonthsReader.maxMonths)
         .toList(growable: false);

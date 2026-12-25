@@ -30,6 +30,7 @@ import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
@@ -4294,8 +4295,7 @@ class _UnifiedTransactionSheetV2State
           .read(householdOptimisticSplitsProvider.notifier)
           .addSplitGroup(effectiveHouseholdId, optimisticSplitGroup);
     }
-    ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-    ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+    announceUnsentEntries(ref.read);
     ref.read(dashboardCurrencySummariesRefreshSignalProvider.notifier).state +=
         1;
 
