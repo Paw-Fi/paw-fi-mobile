@@ -335,7 +335,7 @@ class _MonthlyReportMerchantLegendItem extends StatelessWidget {
         Flexible(
           child: Text(
             context.l10n.percentOfSpending(
-              _detailPercent(merchant.spendingShare),
+              _formatPercent(merchant.spendingShare),
               formatCurrency(merchant.amount, currencyCode),
             ),
             style: TextStyle(

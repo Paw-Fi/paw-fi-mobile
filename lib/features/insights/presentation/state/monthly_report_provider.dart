@@ -271,7 +271,7 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
     final now = effectiveNow(preferredTimezone: preferredTimezone);
     final monthStart = _query.monthStart;
     final period = resolveMonthlyReportPeriod(_query, now: now);
-    final householdId = _reportHouseholdId(householdScope);
+    final householdId = monthlyReportHouseholdId(householdScope);
     // Rebuild for transaction changes that can reach this report: its own
     // Space, dated up to the end of its period. A later transaction cannot
     // change a closed period; an earlier one can, through carried-over
@@ -475,7 +475,7 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
     final now = effectiveNow(preferredTimezone: preferredTimezone);
     final monthStart = _query.monthStart;
     final period = resolveMonthlyReportPeriod(_query, now: now);
-    final householdId = _reportHouseholdId(householdScope);
+    final householdId = monthlyReportHouseholdId(householdScope);
     final pocketsScope = _pocketsScopeType(householdScope.activeAccountType);
     return _MonthlyReportContext(
       userId: userId,
@@ -1345,7 +1345,7 @@ bool _matchesRecurringScope(
   HouseholdScope scope,
 ) {
   final transactionHouseholdId = transaction.householdId?.trim();
-  final targetHouseholdId = _reportHouseholdId(scope);
+  final targetHouseholdId = monthlyReportHouseholdId(scope);
   switch (scope.activeAccountType) {
     case ActiveWalletType.personal:
       return transactionHouseholdId == null || transactionHouseholdId.isEmpty;
@@ -1398,7 +1398,7 @@ List<ExpenseEntry> _filterEntriesInRange(
 
 bool _matchesPreviewScope(ExpenseEntry entry, HouseholdScope scope) {
   final entryHouseholdId = entry.householdId?.trim();
-  final targetHouseholdId = _reportHouseholdId(scope);
+  final targetHouseholdId = monthlyReportHouseholdId(scope);
   switch (scope.activeAccountType) {
     case ActiveWalletType.personal:
       return entryHouseholdId == null || entryHouseholdId.isEmpty;
@@ -1423,10 +1423,10 @@ List<MonthlyReportBudgetInput> _previewBudgetInputs(
   Iterable<PocketEnvelope> scoped = switch (scope.activeAccountType) {
     ActiveWalletType.personal => pockets,
     ActiveWalletType.portfolio => pockets.where(
-        (pocket) => pocket.householdId == _reportHouseholdId(scope),
+        (pocket) => pocket.householdId == monthlyReportHouseholdId(scope),
       ),
     ActiveWalletType.household => pockets.where(
-        (pocket) => pocket.householdId == _reportHouseholdId(scope),
+        (pocket) => pocket.householdId == monthlyReportHouseholdId(scope),
       ),
   };
   final resolved = scoped.isEmpty ? pockets : scoped;
@@ -1443,7 +1443,7 @@ List<MonthlyReportBudgetInput> _previewBudgetInputs(
 
 double _previewCurrentBalance({required HouseholdScope householdScope}) {
   final wallets = PreviewMockData.wallets;
-  final targetHouseholdId = _reportHouseholdId(householdScope);
+  final targetHouseholdId = monthlyReportHouseholdId(householdScope);
   final scoped = switch (householdScope.activeAccountType) {
     ActiveWalletType.personal => wallets.where(
         (wallet) => wallet.householdId == null || wallet.householdId!.isEmpty,
@@ -1921,7 +1921,7 @@ MonthlySubscriptionStatus _monthlySubscriptionStatus(Object? value) {
   );
 }
 
-String? _reportHouseholdId(HouseholdScope scope) {
+String? monthlyReportHouseholdId(HouseholdScope scope) {
   switch (scope.activeAccountType) {
     case ActiveWalletType.personal:
       return null;

@@ -1037,20 +1037,6 @@ class MonthlyReportPage extends HookConsumerWidget {
     return (report.budgetPlan.totalSpent / totalBudgeted).clamp(0.0, 1.4);
   }
 
-  Color _statusColor(MonthlyReportStatus status, ColorScheme colorScheme) {
-    switch (status) {
-      case MonthlyReportStatus.onTrack:
-      case MonthlyReportStatus.safeToSpend:
-        return colorScheme.success;
-      case MonthlyReportStatus.needsAttention:
-      case MonthlyReportStatus.spendingFast:
-        return colorScheme.warning;
-      case MonthlyReportStatus.overBudget:
-      case MonthlyReportStatus.unusualSpending:
-        return colorScheme.destructive;
-    }
-  }
-
   Color _subscriptionColor(
     MonthlySubscriptionStatus status,
     ColorScheme colorScheme,
@@ -1064,20 +1050,6 @@ class MonthlyReportPage extends HookConsumerWidget {
       case MonthlySubscriptionStatus.duplicatePossible:
         return colorScheme.destructive;
     }
-  }
-
-  String _formatShortDate(BuildContext? context, DateTime date) {
-    if (context == null) return '${date.day}/${date.month}';
-    final localizations = MaterialLocalizations.of(context);
-    return localizations.formatMediumDate(date).split(',').first;
-  }
-
-  String _formatPercent(double value) => '${(value * 100).round()}%';
-
-  String _formatSignedCurrency(double value, String currencyCode) {
-    if (value == 0) return formatCurrency(0, currencyCode);
-    final sign = value > 0 ? '+' : '';
-    return '$sign${formatCurrency(value, currencyCode)}';
   }
 
   String _paceStatus(BuildContext context, MonthlyFinancialReport report) {
@@ -1198,73 +1170,6 @@ class MonthlyReportPage extends HookConsumerWidget {
         icon: Icons.savings_rounded,
       ),
     ];
-  }
-
-  double _safeToSpendProgress(MonthlyFinancialReport report) {
-    final remaining = report.safeToSpend.budgetRemaining;
-    if (remaining <= 0 || report.safeToSpend.daysRemaining <= 0) return 0;
-    final cashBacked = math.max(report.overview.forecastedBalance ?? 0, 0);
-    return (cashBacked / remaining).clamp(0.0, 1.0);
-  }
-
-  double _budgetPaceProgress(MonthlyFinancialReport report) {
-    if (report.spendingPace.isEmpty) return 1;
-
-    final totalOverspend = report.spendingPace.fold<double>(
-      0,
-      (sum, item) {
-        final spentProgress = item.spentProgress.clamp(0.0, 1.4);
-        final timeProgress = item.timeProgress.clamp(0.0, 1.0);
-        return sum + math.max(0, spentProgress - timeProgress);
-      },
-    );
-    final averageOverspend = totalOverspend / report.spendingPace.length;
-    final baseScore = (1 - averageOverspend * 1.85).clamp(0.08, 1.0);
-
-    final hasOverBudget = report.spendingPace.any(
-      (item) => item.status == MonthlyReportStatus.overBudget,
-    );
-    return hasOverBudget ? math.min(baseScore, 0.52) : baseScore;
-  }
-
-  double _billsCoveredProgress(MonthlyFinancialReport report) {
-    final obligations = report.safeToSpend.futureObligations;
-    if (obligations <= 0) return 1;
-
-    final available = math.max(0, report.overview.currentBalance ?? 0) +
-        report.safeToSpend.futureIncome;
-    return (available / obligations).clamp(0.08, 2.4);
-  }
-
-  double _savingsBufferProgress(MonthlyFinancialReport report) {
-    final forecast = report.overview.forecastedBalance ?? 0;
-    if (forecast <= 0) return 0.08;
-
-    final monthlyReference = math.max(
-      report.safeToSpend.futureObligations,
-      math.max(report.overview.spending * 0.35, 1),
-    );
-    return (forecast / monthlyReference).clamp(0.12, 2.6);
-  }
-
-  List<Color> _vibrantRingPalette(ColorScheme colorScheme) {
-    return [
-      _vibrantColor(colorScheme.success),
-      _vibrantColor(colorScheme.warning, hueShift: 6),
-      _vibrantColor(colorScheme.info, hueShift: -18),
-      _vibrantColor(colorScheme.primary, hueShift: 26),
-    ];
-  }
-
-  Color _vibrantColor(Color color, {double hueShift = 0}) {
-    final hsl = HSLColor.fromColor(color);
-    final shiftedHue = (hsl.hue + hueShift + 360) % 360;
-
-    return hsl
-        .withHue(shiftedHue)
-        .withSaturation((hsl.saturation + 0.2).clamp(0.48, 1.0))
-        .withLightness((hsl.lightness - 0.02).clamp(0.34, 0.62))
-        .toColor();
   }
 
   Widget _buildLoadingState(
@@ -1551,7 +1456,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
       report,
       isCompletedPeriod: isCompletedPeriod,
     );
-    final statusColor = _detailStatusColor(report.overview.status, colorScheme);
+    final statusColor = _statusColor(report.overview.status, colorScheme);
     final watchFirst = [...rings]
       ..sort((a, b) => a.progress.compareTo(b.progress));
 
@@ -1603,7 +1508,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
             _MonthlyReportStaticRow(
               colorScheme: colorScheme,
               title: context.l10n.incomeChange,
-              value: _detailSignedCurrency(
+              value: _formatSignedCurrency(
                 report.trendSummary.incomeChange,
                 report.currencyCode,
               ),
@@ -1614,7 +1519,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
             _MonthlyReportStaticRow(
               colorScheme: colorScheme,
               title: context.l10n.spendingChange,
-              value: _detailSignedCurrency(
+              value: _formatSignedCurrency(
                 report.trendSummary.spendingChange,
                 report.currencyCode,
               ),
@@ -1625,7 +1530,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
             _MonthlyReportStaticRow(
               colorScheme: colorScheme,
               title: context.l10n.savingsRate,
-              value: _detailPercent(report.trendSummary.savingsRate),
+              value: _formatPercent(report.trendSummary.savingsRate),
               accent: report.trendSummary.savingsRate >= 0
                   ? colorScheme.success
                   : colorScheme.destructive,
@@ -1633,7 +1538,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
             _MonthlyReportStaticRow(
               colorScheme: colorScheme,
               title: context.l10n.netCashFlow,
-              value: _detailSignedCurrency(
+              value: _formatSignedCurrency(
                 report.trendSummary.netCashFlow,
                 report.currencyCode,
               ),
@@ -1710,7 +1615,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                     report.currencyCode,
                   ),
                   subtitle: context.l10n.amountFromLastSnapshot(
-                    _detailSignedCurrency(
+                    _formatSignedCurrency(
                       report.netWorthTrend!.change,
                       report.currencyCode,
                     ),
@@ -1729,7 +1634,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   ),
                   subtitle: cashFlowHealth.lowWaterDate == null
                       ? context.l10n.noProjectedLowDate
-                      : _detailShortDate(
+                      : _formatShortDate(
                           context,
                           cashFlowHealth.lowWaterDate!,
                         ),
@@ -1742,7 +1647,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   title: context.l10n.firstShortfall,
                   value: cashFlowHealth.firstNegativeDate == null
                       ? context.l10n.none
-                      : _detailShortDate(
+                      : _formatShortDate(
                           context,
                           cashFlowHealth.firstNegativeDate!,
                         ),
@@ -1775,7 +1680,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
     MonthlyFinancialReport report,
     MonthlyReportQuery query,
   ) {
-    final progress = _detailSafeToSpendProgress(report);
+    final progress = _safeToSpendProgress(report);
     final accent = report.safeToSpend.dailyAmount > 0
         ? colorScheme.success
         : colorScheme.warning;
@@ -1882,7 +1787,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
     MonthlyFinancialReport report,
     MonthlyReportQuery query,
   ) {
-    final statusColor = _detailStatusColor(report.overview.status, colorScheme);
+    final statusColor = _statusColor(report.overview.status, colorScheme);
     final fastCategories = report.spendingPace
         .where(
           (item) =>
@@ -1917,7 +1822,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
           status: context.l10n.spending,
           title: context.l10n.spending,
           value: formatCurrency(report.overview.spending, report.currencyCode),
-          caption: context.l10n.vsLastMonth(_detailSignedCurrency(
+          caption: context.l10n.vsLastMonth(_formatSignedCurrency(
               report.trendSummary.spendingChange, report.currencyCode)),
           accent: statusColor,
           visual: _MonthlyReportMiniBarChart(
@@ -1946,7 +1851,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   title: getCategoryTranslation(context, item.label),
                   value: '${(item.spentProgress * 100).round()}%',
                   subtitle: _localizedStatusLabel(context, item.status),
-                  accent: _detailStatusColor(item.status, colorScheme),
+                  accent: _statusColor(item.status, colorScheme),
                   icon: Icons.speed_rounded,
                   onTap: () => context.push(_monthlyReportDrillDownRouteFor(
                     query: query,
@@ -1956,7 +1861,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   )),
                   visual: _MonthlyReportPaceComparisonBar(
                     colorScheme: colorScheme,
-                    accent: _detailStatusColor(item.status, colorScheme),
+                    accent: _statusColor(item.status, colorScheme),
                     spentProgress: item.spentProgress.clamp(0.0, 1.0),
                     timeProgress: item.timeProgress.clamp(0.0, 1.0),
                   ),
@@ -1977,7 +1882,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
               label: context.l10n.patternCheck,
               title: _localizedAnomalyTitle(context, item),
               body: _localizedAnomalyDescription(context, item),
-              accent: _detailStatusColor(item.status, colorScheme),
+              accent: _statusColor(item.status, colorScheme),
               icon: Icons.manage_search_rounded,
               onTap: item.sourceTransactionIds.isEmpty
                   ? null
@@ -2006,7 +1911,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   title: getCategoryTranslation(context, item.label),
                   value: '${(item.spentProgress * 100).round()}%',
                   subtitle: _localizedStatusLabel(context, item.status),
-                  accent: _detailStatusColor(item.status, colorScheme),
+                  accent: _statusColor(item.status, colorScheme),
                   icon: Icons.speed_rounded,
                   onTap: () => context.push(_monthlyReportDrillDownRouteFor(
                     query: query,
@@ -2016,7 +1921,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   )),
                   visual: _MonthlyReportPaceComparisonBar(
                     colorScheme: colorScheme,
-                    accent: _detailStatusColor(item.status, colorScheme),
+                    accent: _statusColor(item.status, colorScheme),
                     spentProgress: item.spentProgress.clamp(0.0, 1.0),
                     timeProgress: item.timeProgress.clamp(0.0, 1.0),
                   ),
@@ -2182,7 +2087,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                 title: getCategoryTranslation(context, item.name),
                 value: formatCurrency(item.remaining, report.currencyCode),
                 subtitle: _detailBudgetSubtitle(context, report, item),
-                accent: _detailStatusColor(item.status, colorScheme),
+                accent: _statusColor(item.status, colorScheme),
                 icon: Icons.track_changes_rounded,
                 onTap: () => context.push(_monthlyReportDrillDownRouteFor(
                   query: query,
@@ -2206,7 +2111,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
             label: _localizedStatusLabel(context, item.status),
             title: getCategoryTranslation(context, item.label),
             body: _localizedPaceInsight(context, item),
-            accent: _detailStatusColor(item.status, colorScheme),
+            accent: _statusColor(item.status, colorScheme),
             icon: Icons.speed_rounded,
             onTap: item.sourceTransactionIds.isEmpty
                 ? null
@@ -2253,7 +2158,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
           title: context.l10n.savings,
           value: formatCurrency(report.overview.savings, report.currencyCode),
           caption: context.l10n.savingsRatePercent(
-              _detailPercent(report.trendSummary.savingsRate)),
+              _formatPercent(report.trendSummary.savingsRate)),
           accent: accent,
           visual: _MonthlyReportProgressRing(
             colorScheme: colorScheme,
@@ -2300,7 +2205,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
             _MonthlyReportStaticRow(
               colorScheme: colorScheme,
               title: context.l10n.netCashFlow,
-              value: _detailSignedCurrency(
+              value: _formatSignedCurrency(
                 report.trendSummary.netCashFlow,
                 report.currencyCode,
               ),
@@ -2389,7 +2294,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
               : _detailCategoryCopy(context, first),
           accent: first == null
               ? colorScheme.info
-              : _detailStatusColor(first.status, colorScheme),
+              : _statusColor(first.status, colorScheme),
           visual: _MonthlyReportMiniBarChart(
             colorScheme: colorScheme,
             values: first == null
@@ -2401,7 +2306,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   ],
             accent: first == null
                 ? colorScheme.info
-                : _detailStatusColor(first.status, colorScheme),
+                : _statusColor(first.status, colorScheme),
             height: 78,
           ),
         ),
@@ -2419,7 +2324,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
               title: getCategoryTranslation(context, item.name),
               body:
                   '${_localizedCategoryTrendInsight(context, item)} ${context.l10n.currentSpendIs} ${formatCurrency(item.currentSpent, report.currencyCode)}.',
-              accent: _detailStatusColor(item.status, colorScheme),
+              accent: _statusColor(item.status, colorScheme),
               categoryImage: buildCategoryIcon(item.name, size: 17),
               onTap: item.sourceTransactionIds.isEmpty
                   ? null
@@ -2436,7 +2341,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   item.baselineAverageSpent,
                   item.currentSpent,
                 ],
-                accent: _detailStatusColor(item.status, colorScheme),
+                accent: _statusColor(item.status, colorScheme),
                 height: 58,
               ),
             ),
@@ -2466,7 +2371,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   title: getCategoryTranslation(context, item.name),
                   value: formatCurrency(item.currentSpent, report.currencyCode),
                   subtitle: _detailCategoryCopy(context, item),
-                  accent: _detailStatusColor(item.status, colorScheme),
+                  accent: _statusColor(item.status, colorScheme),
                   image: buildCategoryIcon(item.name, size: 20),
                   onTap: () => context.push(_monthlyReportDrillDownRouteFor(
                     query: query,
@@ -2477,7 +2382,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   visual: _MonthlyReportMiniBarChart(
                     colorScheme: colorScheme,
                     values: [item.previousSpent, item.currentSpent],
-                    accent: _detailStatusColor(item.status, colorScheme),
+                    accent: _statusColor(item.status, colorScheme),
                     height: 34,
                   ),
                 ),
@@ -2502,7 +2407,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
     MonthlyReportQuery query,
   ) {
     final commitment = report.recurringCommitment;
-    final accent = _detailStatusColor(commitment.status, colorScheme);
+    final accent = _statusColor(commitment.status, colorScheme);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2600,7 +2505,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                         title: item.name,
                         value: formatCurrency(item.amount, item.currencyCode),
                         subtitle:
-                            '${_detailShortDate(context, item.nextDate)} · ${item.note}',
+                            '${_formatShortDate(context, item.nextDate)} · ${item.note}',
                         accent: _detailSubscriptionColor(
                           item.status,
                           colorScheme,
@@ -2611,7 +2516,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                         title: item.name,
                         value: formatCurrency(item.amount, item.currencyCode),
                         subtitle:
-                            '${_detailShortDate(context, item.nextDate)} · ${item.note}',
+                            '${_formatShortDate(context, item.nextDate)} · ${item.note}',
                         accent: _detailSubscriptionColor(
                           item.status,
                           colorScheme,
@@ -2622,7 +2527,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                             query: query,
                             title: item.name,
                             subtitle:
-                                '${_detailShortDate(context, item.nextDate)} · ${item.note}',
+                                '${_formatShortDate(context, item.nextDate)} · ${item.note}',
                             sourceTransactionIds: const <String>[],
                             recurringId: item.recurringId,
                           ),
@@ -2655,7 +2560,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   value: item.type == 'income'
                       ? '+${formatCurrency(item.amount, item.currencyCode)}'
                       : formatCurrency(-item.amount, item.currencyCode),
-                  subtitle: _detailShortDate(context, item.date),
+                  subtitle: _formatShortDate(context, item.date),
                   accent: item.type == 'income'
                       ? colorScheme.success
                       : colorScheme.warning,
@@ -2665,7 +2570,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   onTap: () => context.push(_monthlyReportDrillDownRouteFor(
                     query: query,
                     title: item.name,
-                    subtitle: _detailShortDate(context, item.date),
+                    subtitle: _formatShortDate(context, item.date),
                     sourceTransactionIds: [
                       if (item.sourceTransactionId != null)
                         item.sourceTransactionId!,
@@ -2845,7 +2750,7 @@ class MonthlyReportDrillDownPage extends HookConsumerWidget {
     );
     final List<RecurringTransaction> recurringTransactions = ref
             .watch(recurringTransactionsProvider(
-                _monthlyReportHouseholdId(householdScope)))
+                monthlyReportHouseholdId(householdScope)))
             .data
             .valueOrNull ??
         const <RecurringTransaction>[];
@@ -2857,7 +2762,7 @@ class MonthlyReportDrillDownPage extends HookConsumerWidget {
       recurringOccurrenceProjectionResolutionProvider(
         RecurringOccurrenceProjectionResolutionQuery(
           userId: currentUserId,
-          householdId: _monthlyReportHouseholdId(householdScope),
+          householdId: monthlyReportHouseholdId(householdScope),
           startDate: reportPeriod.start,
           endDate: reportPeriod.end,
         ),
@@ -2933,7 +2838,7 @@ class MonthlyReportDrillDownPage extends HookConsumerWidget {
                                         context,
                                         selectedRecurring.category,
                                       ),
-                            subtitle: _detailShortDate(
+                            subtitle: _formatShortDate(
                               context,
                               selectedRecurring.date,
                             ),
@@ -2998,7 +2903,7 @@ class MonthlyReportDrillDownPage extends HookConsumerWidget {
                                           context,
                                           transaction.category ?? '',
                                         ),
-                              subtitle: _detailShortDate(
+                              subtitle: _formatShortDate(
                                 context,
                                 transaction.date,
                               ),
@@ -3085,17 +2990,6 @@ List<String> _decodeSourceTransactionIds(String? value) {
     currency:
         currency == null || currency.isEmpty ? fallbackCurrency : currency,
   );
-}
-
-String? _monthlyReportHouseholdId(HouseholdScope scope) {
-  switch (scope.activeAccountType) {
-    case ActiveWalletType.personal:
-      return null;
-    case ActiveWalletType.portfolio:
-      return scope.activeAccountHouseholdId;
-    case ActiveWalletType.household:
-      return scope.selectedHouseholdId ?? scope.activeAccountHouseholdId;
-  }
 }
 
 class MonthlyReportPeriodNavigator extends StatelessWidget {
@@ -4630,7 +4524,7 @@ String _detailTitle(BuildContext context, MonthlyReportDetailKind kind) {
   }
 }
 
-Color _detailStatusColor(MonthlyReportStatus status, ColorScheme colorScheme) {
+Color _statusColor(MonthlyReportStatus status, ColorScheme colorScheme) {
   switch (status) {
     case MonthlyReportStatus.onTrack:
     case MonthlyReportStatus.safeToSpend:
@@ -4683,20 +4577,20 @@ String _balanceText(double? amount, String currencyCode) =>
 String? _balanceSemantics(BuildContext context, String value) =>
     value == noBalanceLabel ? context.l10n.noData : null;
 
-String _detailPercent(double value) => '${(value * 100).round()}%';
+String _formatPercent(double value) => '${(value * 100).round()}%';
 
 String _detailNullablePercent(BuildContext context, double? value) {
   if (value == null) return context.l10n.noBaseline;
-  return _detailPercent(value);
+  return _formatPercent(value);
 }
 
-String _detailSignedCurrency(double value, String currencyCode) {
+String _formatSignedCurrency(double value, String currencyCode) {
   if (value == 0) return formatCurrency(0, currencyCode);
   final sign = value > 0 ? '+' : '';
   return '$sign${formatCurrency(value, currencyCode)}';
 }
 
-String _detailShortDate(BuildContext context, DateTime date) {
+String _formatShortDate(BuildContext context, DateTime date) {
   return MaterialLocalizations.of(context)
       .formatMediumDate(date)
       .split(',')
@@ -4709,7 +4603,7 @@ String _detailCategoryCopy(
   if (change == null) return _localizedCategoryTrendInsight(context, item);
   final direction = change >= 0 ? context.l10n.higher : context.l10n.lower;
   return context.l10n
-      .percentDirectionThanComparison(_detailPercent(change.abs()), direction);
+      .percentDirectionThanComparison(_formatPercent(change.abs()), direction);
 }
 
 String _detailHealthHeadline(BuildContext context, MonthlyReportStatus status) {
@@ -4747,7 +4641,7 @@ Widget _detailBudgetPaceVisual(
   MonthlyFinancialReport report,
   MonthlyBudgetHealthItem item,
 ) {
-  final accent = _detailStatusColor(item.status, colorScheme);
+  final accent = _statusColor(item.status, colorScheme);
   final paceItem = _detailFindPaceItem(report, item.name);
   if (paceItem == null) {
     return _MonthlyReportProgressBar(
@@ -4784,8 +4678,8 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
   MonthlyFinancialReport report, {
   required bool isCompletedPeriod,
 }) {
-  final budgetPaceProgress = _detailBudgetPaceProgress(report);
-  final vibrantPalette = _detailVibrantRingPalette(colorScheme);
+  final budgetPaceProgress = _budgetPaceProgress(report);
+  final vibrantPalette = _vibrantRingPalette(colorScheme);
 
   if (isCompletedPeriod) {
     final previousIncome = report.trendSummary.previousIncome;
@@ -4798,7 +4692,7 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
       _HealthRingMetric(
         label: context.l10n.income,
         value: formatCurrency(report.overview.income, report.currencyCode),
-        status: context.l10n.vsLastMonth(_detailSignedCurrency(
+        status: context.l10n.vsLastMonth(_formatSignedCurrency(
           report.trendSummary.incomeChange,
           report.currencyCode,
         )),
@@ -4808,7 +4702,7 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
       ),
       _HealthRingMetric(
         label: context.l10n.budget,
-        value: _detailPercent(_detailBudgetProgress(report)),
+        value: _formatPercent(_detailBudgetProgress(report)),
         status: _detailPaceStatus(context, report),
         progress: budgetPaceProgress,
         color: vibrantPalette[1],
@@ -4816,7 +4710,7 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
       ),
       _HealthRingMetric(
         label: context.l10n.savingsRate,
-        value: _detailPercent(savingsRate),
+        value: _formatPercent(savingsRate),
         status: formatCurrency(report.overview.savings, report.currencyCode),
         progress: savingsRate.clamp(0.0, 1.0),
         color: savingsRate >= 0 ? vibrantPalette[2] : colorScheme.destructive,
@@ -4824,7 +4718,7 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
       ),
       _HealthRingMetric(
         label: context.l10n.netCashFlow,
-        value: _detailSignedCurrency(netCashFlow, report.currencyCode),
+        value: _formatSignedCurrency(netCashFlow, report.currencyCode),
         status: _localizedStatusLabel(context, report.overview.status),
         progress: netCashFlow > 0 ? 1 : 0.08,
         color: netCashFlow >= 0 ? vibrantPalette[3] : colorScheme.destructive,
@@ -4833,8 +4727,8 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
     ];
   }
 
-  final billsCoveredProgress = _detailBillsCoveredProgress(report);
-  final savingsBufferProgress = _detailSavingsBufferProgress(report);
+  final billsCoveredProgress = _billsCoveredProgress(report);
+  final savingsBufferProgress = _savingsBufferProgress(report);
   final forecastIsPositive = (report.overview.forecastedBalance ?? 0) >= 0;
 
   return [
@@ -4845,7 +4739,7 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
       status: report.safeToSpend.dailyAmount > 0
           ? context.l10n.availableToday
           : context.l10n.holdSpending,
-      progress: _detailSafeToSpendProgress(report),
+      progress: _safeToSpendProgress(report),
       color: vibrantPalette[1],
       icon: Icons.wallet_rounded,
     ),
@@ -4883,14 +4777,14 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
   ];
 }
 
-double _detailSafeToSpendProgress(MonthlyFinancialReport report) {
+double _safeToSpendProgress(MonthlyFinancialReport report) {
   final remaining = report.safeToSpend.budgetRemaining;
   if (remaining <= 0 || report.safeToSpend.daysRemaining <= 0) return 0;
   final cashBacked = math.max(report.overview.forecastedBalance ?? 0, 0);
   return (cashBacked / remaining).clamp(0.0, 1.0);
 }
 
-double _detailBudgetPaceProgress(MonthlyFinancialReport report) {
+double _budgetPaceProgress(MonthlyFinancialReport report) {
   if (report.spendingPace.isEmpty) return 1;
 
   final totalOverspend = report.spendingPace.fold<double>(
@@ -4910,7 +4804,7 @@ double _detailBudgetPaceProgress(MonthlyFinancialReport report) {
   return hasOverBudget ? math.min(baseScore, 0.52) : baseScore;
 }
 
-double _detailBillsCoveredProgress(MonthlyFinancialReport report) {
+double _billsCoveredProgress(MonthlyFinancialReport report) {
   final obligations = report.safeToSpend.futureObligations;
   if (obligations <= 0) return 1;
 
@@ -4919,7 +4813,7 @@ double _detailBillsCoveredProgress(MonthlyFinancialReport report) {
   return (available / obligations).clamp(0.08, 2.4);
 }
 
-double _detailSavingsBufferProgress(MonthlyFinancialReport report) {
+double _savingsBufferProgress(MonthlyFinancialReport report) {
   final forecast = report.overview.forecastedBalance ?? 0;
   if (forecast <= 0) return 0.08;
 
@@ -4936,16 +4830,16 @@ double _detailSavingsRateProgress(MonthlyFinancialReport report) {
   return (rate / 0.25).clamp(0.08, 1.0);
 }
 
-List<Color> _detailVibrantRingPalette(ColorScheme colorScheme) {
+List<Color> _vibrantRingPalette(ColorScheme colorScheme) {
   return [
-    _detailVibrantColor(colorScheme.success),
-    _detailVibrantColor(colorScheme.warning, hueShift: 6),
-    _detailVibrantColor(colorScheme.info, hueShift: -18),
-    _detailVibrantColor(colorScheme.primary, hueShift: 26),
+    _vibrantColor(colorScheme.success),
+    _vibrantColor(colorScheme.warning, hueShift: 6),
+    _vibrantColor(colorScheme.info, hueShift: -18),
+    _vibrantColor(colorScheme.primary, hueShift: 26),
   ];
 }
 
-Color _detailVibrantColor(Color color, {double hueShift = 0}) {
+Color _vibrantColor(Color color, {double hueShift = 0}) {
   final hsl = HSLColor.fromColor(color);
   final shiftedHue = (hsl.hue + hueShift + 360) % 360;
 
