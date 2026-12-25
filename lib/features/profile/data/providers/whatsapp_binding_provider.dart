@@ -1,4 +1,5 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:moneko/core/app/app_initialization_provider_v2.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/features/auth/auth.dart';
 
@@ -10,8 +11,13 @@ part 'whatsapp_binding_provider.g.dart';
 class WhatsAppBinding extends _$WhatsAppBinding {
   @override
   Future<bool> build() async {
-    return await checkBinding();
+    final userId = ref.watch(authProvider.select((user) => user.uid));
+    final start = await runningStartOf(ref, userId);
+    return start == null ? checkBinding() : _isBound(start.contactRow);
   }
+
+  bool _isBound(Map<String, dynamic>? contact) =>
+      (contact?['phone_e164'] as String?)?.isNotEmpty ?? false;
 
   /// Check if user has bound WhatsApp by querying user_contacts table
   Future<bool> checkBinding() async {
@@ -26,10 +32,7 @@ class WhatsAppBinding extends _$WhatsAppBinding {
           .order('id', ascending: false)
           .limit(1);
 
-      if (response.isEmpty) return false;
-      final row = response.first as Map<String, dynamic>;
-      final phone = row['phone_e164'] as String?;
-      return phone != null && phone.isNotEmpty;
+      return _isBound(response.firstOrNull as Map<String, dynamic>?);
     } catch (error) {
       return false;
     }

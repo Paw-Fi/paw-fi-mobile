@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:moneko/core/app/app_initialization_provider_v2.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -33,6 +34,10 @@ final walletCaptureEnabledProvider =
     FutureProvider.autoDispose<bool>((ref) async {
   final user = ref.watch(authProvider);
   if (user.isEmpty) return false;
+  final start = await runningStartOf(ref, user.uid);
+  if (start != null) {
+    return start.contactRow?['wallet_capture_enabled'] == true;
+  }
 
   try {
     final response = await Supabase.instance.client
@@ -53,6 +58,10 @@ final emailImportEnabledProvider =
     FutureProvider.autoDispose<bool>((ref) async {
   final user = ref.watch(authProvider);
   if (user.isEmpty) return false;
+  final start = await runningStartOf(ref, user.uid);
+  if (start != null) {
+    return start.contactRow?['email_import_enabled'] == true;
+  }
 
   try {
     final settings = await EmailImportSettingsService().getSettings();

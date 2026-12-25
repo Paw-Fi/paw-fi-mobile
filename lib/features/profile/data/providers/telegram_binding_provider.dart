@@ -1,4 +1,5 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_initialization_provider_v2.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/features/auth/auth.dart';
 
@@ -9,7 +10,14 @@ final telegramBindingProvider =
 
 class TelegramBinding extends AsyncNotifier<bool> {
   @override
-  Future<bool> build() async => checkBinding();
+  Future<bool> build() async {
+    final userId = ref.watch(authProvider.select((user) => user.uid));
+    final start = await runningStartOf(ref, userId);
+    return start == null ? checkBinding() : _isBound(start.contactRow);
+  }
+
+  bool _isBound(Map<String, dynamic>? contact) =>
+      (contact?['telegram_chat_id'] as String?)?.isNotEmpty ?? false;
 
   /// Check if user has bound Telegram by querying user_contacts table
   Future<bool> checkBinding() async {
@@ -24,10 +32,7 @@ class TelegramBinding extends AsyncNotifier<bool> {
           .order('id', ascending: false)
           .limit(1);
 
-      if (response.isEmpty) return false;
-      final row = response.first as Map<String, dynamic>;
-      final chatId = row['telegram_chat_id'] as String?;
-      return chatId != null && chatId.isNotEmpty;
+      return _isBound(response.firstOrNull as Map<String, dynamic>?);
     } catch (error) {
       return false;
     }

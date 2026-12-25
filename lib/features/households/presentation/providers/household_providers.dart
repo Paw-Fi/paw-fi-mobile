@@ -1,3 +1,4 @@
+import 'package:moneko/core/app/app_initialization_provider_v2.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
@@ -343,6 +344,7 @@ class UserHouseholdsNotifier
   final Ref _ref;
   Future<void>? _inFlightLoad;
   int _revision = 0;
+  bool _hasCurrentList = false;
 
   int get revision => _revision;
 
@@ -394,7 +396,10 @@ class UserHouseholdsNotifier
     }
 
     await Future.delayed(const Duration(milliseconds: 700));
-    if (!mounted || _inFlightLoad != null) {
+    if (!mounted) return;
+    // The start of the app brings the server's list along.
+    await runningStartOf(_ref, _userId);
+    if (!mounted || _inFlightLoad != null || _hasCurrentList) {
       return;
     }
     await load();
@@ -455,11 +460,14 @@ class UserHouseholdsNotifier
     }
   }
 
-  bool hydrate(List<Household> households, {int? expectedRevision}) {
+  /// [isCurrent]: the server sent [households] just now.
+  bool hydrate(List<Household> households,
+      {int? expectedRevision, bool isCurrent = true}) {
     if (!mounted ||
         (expectedRevision != null && expectedRevision != _revision)) {
       return false;
     }
+    _hasCurrentList = isCurrent;
     _publishCatalog(_withoutOptimisticHouseholds(households));
     return true;
   }

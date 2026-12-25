@@ -1,5 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart' show Ref;
+import 'package:moneko/core/app/app_initialization_provider_v2.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -34,7 +35,10 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
     final user = ref.watch(authProvider);
     if (user.isEmpty) return null;
 
-    return _fetchSubscription(user.uid);
+    final start = await runningStartOf(ref, user.uid);
+    return start == null
+        ? _fetchSubscription(user.uid)
+        : _remember(user.uid, start.subscription);
   }
 
   Future<Subscription?> _fetchSubscription(String userId) async {
@@ -49,12 +53,7 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
         .order('updated_at', ascending: false)
         .limit(1);
 
-    if (response.isEmpty) {
-      appLog('No subscription found - returning null',
-          name: 'SubscriptionProvider');
-      await _persistVerificationSnapshot(userId, isActive: false);
-      return null;
-    }
+    if (response.isEmpty) return _remember(userId, null);
 
     final subData =
         Map<String, dynamic>.from(response.first as Map<String, dynamic>);
@@ -63,7 +62,19 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
       name: 'SubscriptionProvider',
     );
 
-    final subscription = Subscription.fromJson(subData);
+    return _remember(userId, Subscription.fromJson(subData));
+  }
+
+  /// Notes on the device what the server just answered.
+  Future<Subscription?> _remember(
+      String userId, Subscription? subscription) async {
+    if (subscription == null) {
+      appLog('No subscription found - returning null',
+          name: 'SubscriptionProvider');
+      await _persistVerificationSnapshot(userId, isActive: false);
+      return null;
+    }
+
     final isActive = subscription.isSubscribed;
     appLog(
       'Created Subscription object, isSubscribed=$isActive',
