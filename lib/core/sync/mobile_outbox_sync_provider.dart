@@ -1791,7 +1791,6 @@ void _publishRecurringMutationSurfaces(Ref ref) {
   ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
   ref.read(walletsRecurringMutationSignalProvider.notifier).state += 1;
   ref.read(widgetSyncVersionProvider.notifier).state += 1;
-  ref.invalidate(pocketsProvider);
   ref.invalidate(pocketDetailsProvider);
 }
 

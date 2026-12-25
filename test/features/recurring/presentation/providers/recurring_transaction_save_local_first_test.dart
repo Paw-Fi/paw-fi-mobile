@@ -17,7 +17,7 @@ import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
-import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
@@ -683,12 +683,6 @@ void main() {
         recurringTransactionsProvider('household_1').notifier,
       );
       notifier.addRecurring(recurring);
-      final initialFeedRefresh = container.read(
-        transactionsFeedRefreshSignalProvider,
-      );
-      final initialDashboardRefresh = container.read(
-        dashboardRefreshSignalProvider,
-      );
 
       final result = await notifier.deleteRecurring(
         'user_1',
@@ -705,16 +699,141 @@ void main() {
         ),
         isEmpty,
       );
-      expect(
-        container.read(transactionsFeedRefreshSignalProvider),
-        initialFeedRefresh + 1,
-      );
-      expect(
-        container.read(dashboardRefreshSignalProvider),
-        initialDashboardRefresh + 1,
-      );
     },
   );
+
+  group('pages show a recurring change at once and ask the server when it is '
+      'stored:', () {
+    final original = _recurring(householdId: 'household_1');
+    final originalIncome = _recurring(
+      householdId: 'household_1',
+      type: 'income',
+      category: 'income:salary',
+    );
+    Future<Object?> save(ProviderContainer container, {required bool income}) {
+      final notifier = container.read(
+        recurringTransactionSaveProvider.notifier,
+      );
+      return (income
+          ? notifier.saveRecurringIncome
+          : notifier.saveRecurringExpense)(
+        userId: 'user_1',
+        amount: 120,
+        category: income ? 'income:salary' : 'housing',
+        currency: 'USD',
+        startDate: DateTime(2026, 2, 1),
+        frequency: 'monthly',
+        householdId: 'household_1',
+      );
+    }
+
+    Future<Object?> edit(ProviderContainer container, {required bool income}) {
+      final notifier = container.read(
+        recurringTransactionSaveProvider.notifier,
+      );
+      return (income
+          ? notifier.updateRecurringIncome
+          : notifier.updateRecurringExpense)(
+        userId: 'user_1',
+        expenseId: original.id,
+        originalTransaction: income ? originalIncome : original,
+        amount: 150,
+        category: income ? 'income:salary' : 'housing',
+        currency: 'USD',
+        startDate: DateTime(2026, 2, 1),
+        frequency: 'monthly',
+        householdId: 'household_1',
+        previousHouseholdId: 'household_1',
+      );
+    }
+
+    for (final (name, change)
+        in <(String, Future<Object?> Function(ProviderContainer))>[
+          ('a new expense', (container) => save(container, income: false)),
+          ('a new income', (container) => save(container, income: true)),
+          ('an edited expense', (container) => edit(container, income: false)),
+          ('an edited income', (container) => edit(container, income: true)),
+          (
+            'a deleted series',
+            (container) => container
+                .read(recurringTransactionsProvider('household_1').notifier)
+                .deleteRecurring('user_1', original.id, transaction: original),
+          ),
+          (
+            'a confirmed payment',
+            (container) async {
+              final now = DateTime.now();
+              final today = DateTime(now.year, now.month, now.day);
+              await container
+                  .read(recurringOccurrenceConfirmationProvider)
+                  .confirm(
+                    RecurringOccurrenceConfirmationCommand(
+                      userId: 'user_1',
+                      recurringTransaction: _recurring(
+                        householdId: 'household_1',
+                        date: today,
+                      ),
+                      scheduledOccurrenceDate: today,
+                      paidDate: today,
+                      amountCents: 10000,
+                      accountId: 'wallet_usd',
+                    ),
+                  );
+              return container.read(mobileOutboxDrainerProvider).drain();
+            },
+          ),
+        ]) {
+      test(name, () async {
+        final database = MonekoDatabase.inMemory();
+        addTearDown(database.close);
+        final container = _container(database);
+        addTearDown(container.dispose);
+        int feed() => container.read(transactionsFeedRefreshSignalProvider);
+        int totals() => serverTotalsStep(container.read);
+        final feedBefore = feed(), totalsBefore = totals();
+        int? feedWhenSent, totalsWhenSent;
+        Map<String, dynamic>? stored;
+        requestHandler = (request) async {
+          feedWhenSent = feed();
+          totalsWhenSent = totals();
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          if (body['updates'] == null && body['amount'] == null) {
+            return http.Response(
+              jsonEncode({'success': true}),
+              200,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }
+          final response = _successResponse(request, body);
+          stored = (jsonDecode(response.body) as Map)['data'];
+          if (body['recurringId'] == null) return response;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {'transaction': stored},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        };
+
+        await change(container);
+
+        expect(feedWhenSent, feedBefore + 1);
+        expect(totalsWhenSent, totalsBefore);
+        // Once for the feed and once for the dashboard signal.
+        expect(totals(), totalsBefore + 2);
+
+        // The pull that follows brings the same row: nothing new.
+        if (stored == null) return;
+        final revision = database.transactionRevision;
+        await database.upsertTransactions([ExpenseEntry.fromJson(stored!)]);
+        expect(database.transactionRevision, revision);
+      });
+    }
+  });
 
   test(
     'terminal recurring deletion restores materialized occurrences locally',
@@ -3078,8 +3197,12 @@ http.Response _successResponse(
         'date': updates?['date'] ?? body['date'],
         'category': category,
         'description': updates?['raw_text'] ?? body['description'],
+        'raw_text': updates?['raw_text'] ?? body['description'],
         'merchant': updates?['merchant'] ?? body['merchant'],
         'amount': amount,
+        'amount_cents': (amount * 100).round(),
+        'is_recurring': true,
+        'sync_revision': 7,
         'currency': updates?['currency'] ?? body['currency'],
         'owner_type': body['ownerType'] ?? 'me',
         'privacy_scope': body['privacyScope'] ?? 'full',

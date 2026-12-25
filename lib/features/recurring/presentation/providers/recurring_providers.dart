@@ -37,7 +37,6 @@ import 'package:moneko/features/households/presentation/providers/household_opti
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/utils/optimistic_split_group_builder.dart';
-import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show FunctionException, FunctionResponse;
@@ -48,13 +47,25 @@ import 'package:moneko/core/preview/preview_data.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/app/router.dart';
 
+/// A recurring change is stored on the server, or was undone: whoever shows
+/// entries, series or what is counted from them looks again.
 void _publishRecurringMutation(Ref ref) {
-  ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
   ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
   ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+  _refreshRecurringViews(ref);
+}
+
+/// A recurring change is stored on this device and still waits to be sent. The
+/// server is asked for totals once it has the change.
+void _publishUnsentRecurringMutation(Ref ref) {
+  announceUnsentEntries(ref.read);
+  _refreshRecurringViews(ref);
+}
+
+void _refreshRecurringViews(Ref ref) {
+  ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
   ref.read(walletsRecurringMutationSignalProvider.notifier).state += 1;
   ref.read(widgetSyncVersionProvider.notifier).state += 1;
-  ref.invalidate(pocketsProvider);
 }
 
 String _buildAnchorDateYmd(DateTime startDate) {
@@ -1292,15 +1303,10 @@ class RecurringOccurrenceUpdateController {
         entry: updated,
         replacingIds: {original.id},
       );
-      _ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
-      _ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-      _ref.read(walletsRecurringMutationSignalProvider.notifier).state += 1;
-      _ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-      _ref.read(widgetSyncVersionProvider.notifier).state += 1;
+      _publishUnsentRecurringMutation(_ref);
       _ref.invalidate(
         recurringTransactionsProvider(command.recurringTransaction.householdId),
       );
-      _ref.invalidate(pocketsProvider);
       unawaited(drainMobileOutbox(_ref));
       return RecurringOccurrenceConfirmationResult.queued(
         optimisticId: command.recurringTransaction.id,
@@ -1410,16 +1416,11 @@ class RecurringOccurrenceUnconfirmController {
           command.userId,
         ),
       );
-      _ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
-      _ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-      _ref.read(walletsRecurringMutationSignalProvider.notifier).state += 1;
-      _ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-      _ref.read(widgetSyncVersionProvider.notifier).state += 1;
+      _publishUnsentRecurringMutation(_ref);
       _ref.invalidate(recurringOccurrenceTimelineProvider);
       _ref.invalidate(
         recurringTransactionsProvider(command.recurringTransaction.householdId),
       );
-      _ref.invalidate(pocketsProvider);
       unawaited(drainMobileOutbox(_ref));
       return RecurringOccurrenceConfirmationResult.queued(
         optimisticId: command.recurringTransaction.id,
@@ -1768,15 +1769,10 @@ class RecurringOccurrenceConfirmationController {
             .read(householdOptimisticSplitsProvider.notifier)
             .addSplitGroup(householdId, optimisticSplit);
       }
-      _ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
-      _ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-      _ref.read(walletsRecurringMutationSignalProvider.notifier).state += 1;
-      _ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-      _ref.read(widgetSyncVersionProvider.notifier).state += 1;
+      _publishUnsentRecurringMutation(_ref);
       _ref.invalidate(
         recurringTransactionsProvider(command.recurringTransaction.householdId),
       );
-      _ref.invalidate(pocketsProvider);
       unawaited(drainMobileOutbox(_ref));
       return RecurringOccurrenceConfirmationResult.queued(
         optimisticId: command.optimisticId,
@@ -2593,7 +2589,7 @@ class RecurringTransactionsNotifier
           },
           operation: 'delete_recurring_template',
         );
-        _publishRecurringMutation(ref);
+        _publishUnsentRecurringMutation(ref);
       }
 
       // An earlier edit of the series, or its create, is still in the outbox,
@@ -2603,7 +2599,6 @@ class RecurringTransactionsNotifier
           ) ==
           true) {
         unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
-        ref.invalidate(pocketsProvider);
         return const DeleteRecurringResult.success();
       }
 
@@ -2631,13 +2626,10 @@ class RecurringTransactionsNotifier
               .read(recurringSeriesOptimisticProvider.notifier)
               .commit(lazyHandle);
         }
-        ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
         await localDatabase?.markOptimisticTransactionDeleteSynced(
           clientMutationId: mutationMetadata.clientMutationId,
         );
-        // Keep other tabs (pockets) in sync with the
-        // underlying `expenses` table mutation.
-        ref.invalidate(pocketsProvider);
+        _publishRecurringMutation(ref);
 
         return const DeleteRecurringResult.success();
       }
@@ -2675,7 +2667,6 @@ class RecurringTransactionsNotifier
       return DeleteRecurringResult.failure(errorMessage, errorCode);
     } catch (e) {
       if (localDatabase != null && _shouldKeepQueuedLocalMutation(e)) {
-        ref.invalidate(pocketsProvider);
         return const DeleteRecurringResult.success();
       }
       final errorCode = ErrorHandler.backendErrorCode(e);
@@ -2817,7 +2808,7 @@ class RecurringTransactionsNotifier
         },
         operation: 'skip_recurring_occurrence',
       );
-      _publishRecurringMutation(ref);
+      _publishUnsentRecurringMutation(ref);
       unawaited(drainMobileOutbox(ref));
       return const DeleteRecurringResult.success();
     } catch (e) {
@@ -3328,7 +3319,7 @@ class RecurringTransactionSaveNotifier
         requestBody: requestBody,
         fallbackUserId: userId,
       );
-      _publishRecurringMutation(ref);
+      _publishUnsentRecurringMutation(ref);
 
       final response = await supabase.functions.invoke(
         'save-expense',
@@ -3336,9 +3327,8 @@ class RecurringTransactionSaveNotifier
       );
 
       if (response.data['success'] == true) {
-        final expense = RecurringTransaction.fromJson(
-          response.data['data'] as Map<String, dynamic>,
-        );
+        final row = response.data['data'] as Map<String, dynamic>;
+        final expense = RecurringTransaction.fromJson(row);
         committedTransaction = expense;
         backendCommitted = true;
         ref
@@ -3348,10 +3338,9 @@ class RecurringTransactionSaveNotifier
         ref
             .read(recurringSeriesOptimisticProvider.notifier)
             .commit(lazyHandle, canonicalTransaction: expense);
-        ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
         final kept = await localDatabase?.replaceOptimisticTransaction(
           optimisticId: optimisticTransaction.id,
-          savedEntry: _expenseEntryFromRecurringTransaction(expense, userId),
+          savedEntry: ExpenseEntry.fromJson(row),
           clientMutationId: mutationMetadata.clientMutationId,
         );
         if (localDatabase != null && kept == null) {
@@ -3362,7 +3351,7 @@ class RecurringTransactionSaveNotifier
         }
         state = AsyncValue.data(expense);
 
-        ref.invalidate(pocketsProvider);
+        _publishRecurringMutation(ref);
 
         return expense;
       } else {
@@ -3395,7 +3384,7 @@ class RecurringTransactionSaveNotifier
                 optimisticTransaction?.id ?? committedTransaction.id,
                 committedTransaction,
               );
-          ref.invalidate(pocketsProvider);
+          _publishRecurringMutation(ref);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -3411,7 +3400,6 @@ class RecurringTransactionSaveNotifier
             unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
           }
           state = AsyncValue.data(optimistic);
-          ref.invalidate(pocketsProvider);
           return optimistic;
         }
         if (optimistic != null) {
@@ -3620,7 +3608,7 @@ class RecurringTransactionSaveNotifier
         requestBody: requestBody,
         fallbackUserId: userId,
       );
-      _publishRecurringMutation(ref);
+      _publishUnsentRecurringMutation(ref);
 
       final response = await supabase.functions.invoke(
         'save-income',
@@ -3628,9 +3616,8 @@ class RecurringTransactionSaveNotifier
       );
 
       if (response.data['success'] == true) {
-        final income = RecurringTransaction.fromJson(
-          response.data['data'] as Map<String, dynamic>,
-        );
+        final row = response.data['data'] as Map<String, dynamic>;
+        final income = RecurringTransaction.fromJson(row);
         committedTransaction = income;
         backendCommitted = true;
         ref
@@ -3640,10 +3627,9 @@ class RecurringTransactionSaveNotifier
         ref
             .read(recurringSeriesOptimisticProvider.notifier)
             .commit(lazyHandle, canonicalTransaction: income);
-        ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
         final kept = await localDatabase?.replaceOptimisticTransaction(
           optimisticId: optimisticTransaction.id,
-          savedEntry: _expenseEntryFromRecurringTransaction(income, userId),
+          savedEntry: ExpenseEntry.fromJson(row),
           clientMutationId: mutationMetadata.clientMutationId,
         );
         if (localDatabase != null && kept == null) {
@@ -3654,7 +3640,7 @@ class RecurringTransactionSaveNotifier
         }
         state = AsyncValue.data(income);
 
-        ref.invalidate(pocketsProvider);
+        _publishRecurringMutation(ref);
 
         return income;
       } else {
@@ -3686,7 +3672,7 @@ class RecurringTransactionSaveNotifier
                 optimisticTransaction?.id ?? committedTransaction.id,
                 committedTransaction,
               );
-          ref.invalidate(pocketsProvider);
+          _publishRecurringMutation(ref);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -3702,7 +3688,6 @@ class RecurringTransactionSaveNotifier
             unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
           }
           state = AsyncValue.data(optimistic);
-          ref.invalidate(pocketsProvider);
           return optimistic;
         }
         if (optimistic != null) {
@@ -4201,7 +4186,7 @@ class RecurringTransactionSaveNotifier
               },
             },
           );
-          _publishRecurringMutation(ref);
+          _publishUnsentRecurringMutation(ref);
         }
       } catch (_) {}
 
@@ -4213,7 +4198,6 @@ class RecurringTransactionSaveNotifier
           true) {
         unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
         state = AsyncValue.data(optimisticExpense);
-        ref.invalidate(pocketsProvider);
         return optimisticExpense;
       }
 
@@ -4223,18 +4207,16 @@ class RecurringTransactionSaveNotifier
       );
 
       if (response.data['success'] == true) {
-        final updatedExpense = RecurringTransaction.fromJson(
-          response.data['data'] as Map<String, dynamic>,
-        );
+        final row = response.data['data'] as Map<String, dynamic>;
+        final updatedExpense = RecurringTransaction.fromJson(row);
         committedTransaction = updatedExpense;
         backendCommitted = true;
         final lazyHandle = lazyOptimisticHandle;
         ref
             .read(recurringSeriesOptimisticProvider.notifier)
             .commit(lazyHandle, canonicalTransaction: updatedExpense);
-        ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
         await localDatabase?.markOptimisticTransactionUpdateSynced(
-          entry: _expenseEntryFromRecurringTransaction(updatedExpense, userId),
+          entry: ExpenseEntry.fromJson(row),
           clientMutationId: mutationMetadata.clientMutationId,
         );
         state = AsyncValue.data(updatedExpense);
@@ -4249,6 +4231,7 @@ class RecurringTransactionSaveNotifier
               .read(recurringTransactionsProvider(scopeKey).notifier)
               .updateRecurring(updatedExpense);
         } catch (e) {}
+        _publishRecurringMutation(ref);
 
         // Force refresh the list provider to show the updated transaction
         // Don't use optimistic update as we'll invalidate in the sheet
@@ -4289,7 +4272,7 @@ class RecurringTransactionSaveNotifier
                 ).notifier,
               )
               .updateRecurring(committedTransaction);
-          ref.invalidate(pocketsProvider);
+          _publishRecurringMutation(ref);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -4303,7 +4286,6 @@ class RecurringTransactionSaveNotifier
             .firstOrNull;
         if (queued != null) {
           state = AsyncValue.data(queued);
-          ref.invalidate(pocketsProvider);
           return queued;
         }
       }
@@ -4626,7 +4608,7 @@ class RecurringTransactionSaveNotifier
               },
             },
           );
-          _publishRecurringMutation(ref);
+          _publishUnsentRecurringMutation(ref);
         }
       } catch (_) {}
 
@@ -4638,7 +4620,6 @@ class RecurringTransactionSaveNotifier
           true) {
         unawaited(drainMobileOutbox(ref).catchError((Object _) => 0));
         state = AsyncValue.data(optimisticIncome);
-        ref.invalidate(pocketsProvider);
         return optimisticIncome;
       }
 
@@ -4648,18 +4629,16 @@ class RecurringTransactionSaveNotifier
       );
 
       if (response.data['success'] == true) {
-        final updatedIncome = RecurringTransaction.fromJson(
-          response.data['data'] as Map<String, dynamic>,
-        );
+        final row = response.data['data'] as Map<String, dynamic>;
+        final updatedIncome = RecurringTransaction.fromJson(row);
         committedTransaction = updatedIncome;
         backendCommitted = true;
         final lazyHandle = lazyOptimisticHandle;
         ref
             .read(recurringSeriesOptimisticProvider.notifier)
             .commit(lazyHandle, canonicalTransaction: updatedIncome);
-        ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
         await localDatabase?.markOptimisticTransactionUpdateSynced(
-          entry: _expenseEntryFromRecurringTransaction(updatedIncome, userId),
+          entry: ExpenseEntry.fromJson(row),
           clientMutationId: mutationMetadata.clientMutationId,
         );
         state = AsyncValue.data(updatedIncome);
@@ -4668,6 +4647,7 @@ class RecurringTransactionSaveNotifier
               recurringTransactionsProvider(updatedIncome.householdId).notifier,
             )
             .updateRecurring(updatedIncome);
+        _publishRecurringMutation(ref);
 
         // Force refresh the list provider to show the updated transaction
         // Don't use optimistic update as we'll invalidate in the sheet
@@ -4704,7 +4684,7 @@ class RecurringTransactionSaveNotifier
           ref
               .read(recurringTransactionsProvider(householdId).notifier)
               .updateRecurring(committedTransaction);
-          ref.invalidate(pocketsProvider);
+          _publishRecurringMutation(ref);
         } catch (refreshError) {}
         state = AsyncValue.data(committedTransaction);
         return committedTransaction;
@@ -4718,7 +4698,6 @@ class RecurringTransactionSaveNotifier
             .firstOrNull;
         if (queued != null) {
           state = AsyncValue.data(queued);
-          ref.invalidate(pocketsProvider);
           return queued;
         }
       }

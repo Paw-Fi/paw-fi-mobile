@@ -48,7 +48,6 @@ import 'package:moneko/features/households/domain/entities/expense_split.dart'
 import 'package:moneko/features/home/presentation/widgets/custom_split_config_codec.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
-import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/shared/widgets/moneko_input.dart';
 import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
@@ -1575,16 +1574,12 @@ class AddRecurringSheet extends HookConsumerWidget {
                   recurringTransactionsProvider(currentHouseholdId).notifier,
                 )
                 .refresh(userId);
-
-            ref.invalidate(pocketsProvider);
           } else {
             // Force refresh (not invalidate) to reload data while keeping state
 
             await ref
                 .read(recurringTransactionsProvider(null).notifier)
                 .refresh(userId);
-
-            ref.invalidate(pocketsProvider);
           }
 
           // ALSO refresh the scope where the transaction is actually stored (if different from current view)
@@ -1602,8 +1597,6 @@ class AddRecurringSheet extends HookConsumerWidget {
             await ref
                 .read(recurringTransactionsProvider(activeHouseholdId).notifier)
                 .refresh(userId);
-
-            ref.invalidate(pocketsProvider);
           } else if (activeHouseholdId == null &&
               currentScope.activeAccountType != ActiveWalletType.personal) {
             // Transaction is personal but we're in household view - also refresh personal scope
@@ -1611,8 +1604,6 @@ class AddRecurringSheet extends HookConsumerWidget {
             await ref
                 .read(recurringTransactionsProvider(null).notifier)
                 .refresh(userId);
-
-            ref.invalidate(pocketsProvider);
           }
 
           final previousHouseholdId = existingTransaction?.householdId;
@@ -1630,14 +1621,12 @@ class AddRecurringSheet extends HookConsumerWidget {
                     recurringTransactionsProvider(previousHouseholdId).notifier,
                   )
                   .refresh(userId);
-              ref.invalidate(pocketsProvider);
             } else if (previousHouseholdId == null &&
                 currentScope.activeAccountType != ActiveWalletType.personal &&
                 activeHouseholdId != null) {
               await ref
                   .read(recurringTransactionsProvider(null).notifier)
                   .refresh(userId);
-              ref.invalidate(pocketsProvider);
             }
           }
 
