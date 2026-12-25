@@ -1068,6 +1068,7 @@ void main() {
   // would absorb transactions made since, so its retries stay bounded.
   for (final (label, error) in [
     ('offline', const SocketException('Network is unreachable')),
+    ('timed out', TimeoutException('network timeout')),
     ('HTTP 503', const FunctionException(status: 503)),
   ]) {
     test(

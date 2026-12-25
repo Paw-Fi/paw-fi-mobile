@@ -398,8 +398,11 @@ class SyncCoordinator {
                 mutation.operation != 'assign_pocket_category' &&
                 mutation.operation != 'set_pocket_assignments' &&
                 // No answer in time says nothing about the change: the
-                // server may have stored it, or never have seen it.
-                error is! TimeoutException &&
+                // server may have stored it, or never have seen it. Of the
+                // wallet writes only a balance change gets here, and it
+                // keeps its limit (see isDurableWalletWrite).
+                (error is! TimeoutException ||
+                    mutation.entityType == 'wallet') &&
                 nextAttempt >= maxAttempts)) {
           final didCancel = await database
               .markMutationCancelledIfPayloadMatches(
