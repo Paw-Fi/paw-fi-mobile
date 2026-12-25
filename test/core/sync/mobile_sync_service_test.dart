@@ -383,6 +383,57 @@ void main() {
     },
   );
 
+  test('the next page is asked for while the last one is stored', () async {
+    for (var n = 1; n <= 6; n++) {
+      server.put(n);
+    }
+    final heldWhenAsked = <int>[];
+    server.beforeReply = () => heldWhenAsked.add(
+      database
+          .localSyncScopeRecords(
+            scopeKey: localScopeKey(userId: _alice, householdId: null),
+            kind: LocalSyncScopeKind.transactions,
+          )
+          .length,
+    );
+    final sync = service(pageSize: 2);
+    final result = sync.sync(userId: _alice);
+    expect(sync.isCatchingUp, isFalse, reason: 'nothing is stored yet');
+    await sync.settled;
+
+    expect((await result).verified, isTrue);
+    expect(heldWhenAsked, [0, 0, 2]);
+    expect(await held(), {for (var n = 1; n <= 6; n++) _id(n)});
+    expect(sync.isCatchingUp, isFalse);
+  });
+
+  test('the newest entries are read again with a later comparison, not right '
+      'after they arrived', () async {
+    server
+      ..put(1)
+      ..put(2);
+    final sync = MobileSyncService(
+      database: database,
+      fetchPage: server.pull,
+      fetchIndex: server.index,
+      fetchRows: server.fetchRows,
+      now: () => now,
+    );
+    expect((await sync.sync(userId: _alice)).verified, isTrue);
+    expect(server.rowRequests, isEmpty);
+
+    // A merchant's picture changes without a change of the entry.
+    now = now.add(const Duration(hours: 13));
+    server
+      ..put(3)
+      ..rows[_id(1)]!['merchant_logo_url'] = 'https://example.test/logo.png';
+    final later = await sync.sync(userId: _alice);
+    expect(later.verified, isTrue);
+    expect(server.rowRequests.single, unorderedEquals([_id(1), _id(2)]));
+    final entry = await database.getTransactionByIdOrClientRecordId(_id(1));
+    expect(entry?.merchantLogoUrl, 'https://example.test/logo.png');
+  });
+
   test(
     'a write still in flight during a pull is delivered by the next one',
     () async {

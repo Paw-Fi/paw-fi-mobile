@@ -9,10 +9,14 @@ import 'package:http/testing.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/core/sync/mobile_sync_provider.dart';
+import 'package:moneko/core/sync/mobile_sync_service.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
 import 'package:moneko/features/pockets/data/pockets_months_reader.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -188,6 +192,7 @@ void main() {
     void Function(FakeAsync async, ProviderContainer container) body, {
     bool isOnline = true,
     bool followsFakeTime = false,
+    MobileSyncService Function(MonekoDatabase database)? sync,
   }) {
     fakeAsync((async) {
       server = _Server();
@@ -200,9 +205,14 @@ void main() {
           networkReachabilityProvider.overrideWith(
             (ref) => isOnline ? const Stream.empty() : Stream.value(false),
           ),
-          localTransactionRevisionProvider.overrideWith(
-            (ref) => const Stream.empty(),
-          ),
+          if (sync == null)
+            localTransactionRevisionProvider.overrideWith(
+              (ref) => const Stream.empty(),
+            )
+          else
+            mobileSyncServiceProvider.overrideWith(
+              (ref) async => sync(database),
+            ),
           analyticsProvider.overrideWith(_IdleAnalytics.new),
           if (followsFakeTime)
             pocketsMonthRequestGateProvider.overrideWithValue(
@@ -437,6 +447,178 @@ void main() {
         container.read(pocketsProvider(month(12))).error,
         pocketsOfflineUnavailableError,
       );
+    });
+  });
+
+  group('while a sync stores its changes', () {
+    const page = Duration(milliseconds: 300);
+
+    ExpenseEntry entry(String actor, int number) => ExpenseEntry.fromJson({
+      'id': '${number.toRadixString(16).padLeft(8, '0')}-0000-4000-8000-0000',
+      'user_id': actor,
+      'date': '2026-12-0${number % 9 + 1}',
+      'amount_cents': 100,
+      'currency': 'EUR',
+      'category': 'food',
+      'type': 'expense',
+      'created_at': '2026-12-01T00:00:00Z',
+      'updated_at': '2026-12-01T00:00:00Z',
+      'sync_revision': number,
+    });
+
+    /// A pull of [pages] pages with one entry each. With [comparisonTakes] the
+    /// device compares its copy with the server afterwards.
+    MobileSyncService Function(MonekoDatabase) pullOf(
+      String actor,
+      int pages, {
+      int? failsAtPage,
+      Duration? comparisonTakes,
+    }) => (database) {
+      return MobileSyncService(
+        database: database,
+        fetchPage:
+            ({
+              required userId,
+              required cursor,
+              required afterRevision,
+              required afterId,
+              required limit,
+              required verify,
+            }) async {
+              await Future<void>.delayed(page);
+              final number = (afterRevision ?? 0) + 1;
+              if (number == failsAtPage) throw Exception('connection lost');
+              return MobileSyncPage(
+                horizon: 100,
+                epoch: 1,
+                access: 'access',
+                transactions: [entry(actor, number)],
+                hasMore: number < pages,
+                nextRevision: number,
+                nextId: entry(actor, number).id,
+                manifest: comparisonTakes == null || number < pages
+                    ? null
+                    : MobileSyncManifest(
+                        transactions: {
+                          null: LocalSyncScopeDigest(
+                            count: 1,
+                            idChecksum: number,
+                            revisionChecksum: number,
+                          ),
+                        },
+                      ),
+              );
+            },
+        fetchIndex:
+            ({
+              required userId,
+              required kind,
+              required householdId,
+              required afterId,
+              required limit,
+            }) async {
+              await Future<void>.delayed(comparisonTakes ?? Duration.zero);
+              return const MobileSyncIndexPage(revisions: {}, hasMore: false);
+            },
+        fetchRows: ({required userId, required kind, required ids}) async =>
+            const [],
+      );
+    };
+
+    /// Runs the pull and tells the app about it, as the main screen does.
+    void start(ProviderContainer container, String actor) {
+      unawaited(
+        container
+            .read(mobileSyncServiceProvider.future)
+            .then((service) => service.sync(userId: actor))
+            .then((result) {
+              if (!result.changedLocally) return;
+              container
+                  .read(transactionsFeedRefreshSignalProvider.notifier)
+                  .state++;
+              container.read(dashboardRefreshSignalProvider.notifier).state++;
+            })
+            .catchError((Object _) {}),
+      );
+    }
+
+    Map<String, int> readsPerMonth() {
+      final reads = <String, int>{};
+      for (final month in server.requests.expand((months) => months)) {
+        reads[month] = (reads[month] ?? 0) + 1;
+      }
+      return reads;
+    }
+
+    test('the first sync of a device asks for every month at its start and at '
+        'its end, not after every page', () {
+      withPockets('new', sync: pullOf('new', 20), (async, container) {
+        show(container, afterAStart);
+        start(container, 'new');
+        async.elapse(page * 10);
+        expect(readsPerMonth().values, everyElement(1));
+        for (final params in afterAStart) {
+          expect(container.read(pocketsProvider(params)).totalBudget, 1000);
+        }
+
+        async.elapse(page * 10 + const Duration(seconds: 2));
+        expect(readsPerMonth(), hasLength(8));
+        expect(readsPerMonth().values, everyElement(2));
+      });
+    });
+
+    test('a change of this device does not wait for its end', () {
+      withPockets('busy', sync: pullOf('busy', 20), (async, container) {
+        show(container, afterAStart);
+        start(container, 'busy');
+        async.elapse(page * 5);
+        server.requests.clear();
+        server.budgets['busy personal 2026-12 EUR'] = 250000;
+        signalChange(container);
+        async.elapse(const Duration(seconds: 1));
+
+        expect(readsPerMonth().values, everyElement(1));
+        expect(readsPerMonth(), hasLength(8));
+        expect(container.read(pocketsProvider(month(12))).totalBudget, 2500);
+      });
+    });
+
+    test('a single page is followed at once, also when a comparison comes '
+        'after it', () {
+      withPockets(
+        'small',
+        sync: pullOf('small', 1, comparisonTakes: const Duration(seconds: 30)),
+        (async, container) {
+          show(container, [month(12)]);
+          settle(async);
+          // The app follows local changes from the second one on.
+          unawaited(
+            container
+                .read(localDatabaseProvider)
+                .requireValue
+                .upsertTransactions([entry('small', 99)]),
+          );
+          settle(async);
+          server.requests.clear();
+          start(container, 'small');
+          async.elapse(page + const Duration(milliseconds: 500));
+          expect(readsPerMonth(), {'small personal 2026-12 EUR': 1});
+        },
+      );
+    });
+
+    test('the months are asked for also when it breaks off', () {
+      withPockets('broken', sync: pullOf('broken', 20, failsAtPage: 6), (
+        async,
+        container,
+      ) {
+        show(container, [month(12)]);
+        start(container, 'broken');
+        async.elapse(page * 5);
+        expect(readsPerMonth(), {'broken personal 2026-12 EUR': 1});
+        async.elapse(page + const Duration(seconds: 1));
+        expect(readsPerMonth(), {'broken personal 2026-12 EUR': 2});
+      });
     });
   });
 }

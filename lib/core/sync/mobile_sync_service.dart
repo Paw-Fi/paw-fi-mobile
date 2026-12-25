@@ -195,7 +195,7 @@ class MobileSyncService {
     required this.fetchPage,
     required this.fetchIndex,
     required this.fetchRows,
-    this.pageSize = 500,
+    this.pageSize = 1000,
     this.maxPagesPerPass = 400,
     this.maxRepairBatches = 40,
     this.recentRefreshCount = 200,
@@ -207,6 +207,8 @@ class MobileSyncService {
   final MobileSyncPullFetcher fetchPage;
   final MobileSyncIndexFetcher fetchIndex;
   final MobileSyncRowsFetcher fetchRows;
+
+  /// The server returns at most 1000.
   final int pageSize;
 
   /// A pass that runs out of pages stores where it stopped; the next one
@@ -228,6 +230,10 @@ class MobileSyncService {
 
   Future<MobileSyncResult>? _running;
   DateTime? _retryVerificationAfter;
+  bool _isCatchingUp = false;
+
+  /// The transactions the running pass has read, by id.
+  final _readInThisPass = <String>{};
 
   /// Whether the next pass compares every Space with the server. Complete
   /// copies are compared again occasionally; an incomplete one on every pass,
@@ -245,13 +251,32 @@ class MobileSyncService {
   /// A pass is running; it may have read before a write that just finished.
   bool get isSyncing => _running != null;
 
+  /// The running pass stores its changes in several steps, like the first sync
+  /// of a device. Whoever asks the server again after stored changes should
+  /// wait for [settled] instead of asking after every step.
+  bool get isCatchingUp => _isCatchingUp;
+
+  /// Completes when no pass is running, however the last one ended.
+  Future<void> get settled async {
+    try {
+      await _running;
+    } catch (_) {
+      // Whoever started the pass handles its failure.
+    }
+  }
+
   /// Pulls server changes and, when due, verifies every Space. Concurrent
   /// callers share one pass.
   Future<MobileSyncResult> sync({required String userId}) {
-    return _running ??= PerformanceTrace.measureAsync(
-      'sync.pass',
-      () => _sync(userId),
-    ).whenComplete(() => _running = null);
+    return _running ??=
+        PerformanceTrace.measureAsync(
+          'sync.pass',
+          () => _sync(userId),
+        ).whenComplete(() {
+          _running = null;
+          _isCatchingUp = false;
+          _readInThisPass.clear();
+        });
   }
 
   Future<MobileSyncResult> _sync(String userId) async {
@@ -414,24 +439,26 @@ class MobileSyncService {
     int? horizon = resume?.horizon;
     var accessChanged = false;
     var households = state.households;
+    Future<MobileSyncPage> read(int page) => PerformanceTrace.measureAsync(
+      'sync.pull-page',
+      () => fetchPage(
+        userId: userId,
+        cursor: state.cursor,
+        afterRevision: afterRevision,
+        afterId: afterId,
+        limit: pageSize,
+        verify: verify,
+      ),
+      identity: () => {
+        'page': page,
+        'verify': verify,
+        'resumed': afterRevision != null,
+      },
+    );
 
+    Future<MobileSyncPage>? next;
     for (var page = 0; page < maxPagesPerPass; page++) {
-      final reply = await PerformanceTrace.measureAsync(
-        'sync.pull-page',
-        () => fetchPage(
-          userId: userId,
-          cursor: state.cursor,
-          afterRevision: afterRevision,
-          afterId: afterId,
-          limit: pageSize,
-          verify: verify,
-        ),
-        identity: () => {
-          'page': page,
-          'verify': verify,
-          'resumed': afterRevision != null,
-        },
-      );
+      final reply = await (next ?? read(page));
       PerformanceTrace.event(
         'sync.pull-page-rows',
         () => {
@@ -473,6 +500,18 @@ class MobileSyncService {
       }
       households = reply.households;
 
+      horizon ??= reply.horizon;
+      afterRevision = reply.nextRevision;
+      afterId = reply.nextId;
+      final done = !reply.hasMore || afterRevision == null || afterId == null;
+      if (!done) {
+        _isCatchingUp = true;
+        // The next page is on its way while this one is stored. If storing
+        // fails, nobody waits for it.
+        if (page + 1 < maxPagesPerPass) next = read(page + 1)..ignore();
+      }
+
+      _readInThisPass.addAll(reply.transactions.map((entry) => entry.id));
       await database.upsertTransactions(_storable(reply.transactions));
       // Another member's row that disappears was deleted or restricted;
       // what was derived from it has to go too.
@@ -491,10 +530,6 @@ class MobileSyncService {
         ],
       ]);
 
-      horizon ??= reply.horizon;
-      final nextRevision = reply.nextRevision;
-      final nextId = reply.nextId;
-      final done = !reply.hasMore || nextRevision == null || nextId == null;
       state = MobileSyncState(
         cursor: done ? _later(horizon, state.cursor) : state.cursor,
         epoch: state.epoch,
@@ -505,8 +540,8 @@ class MobileSyncService {
             ? null
             : MobileSyncResume(
                 horizon: horizon,
-                revision: nextRevision,
-                id: nextId,
+                revision: afterRevision,
+                id: afterId,
               ),
       );
       await database.setMobileSyncState(userId, state);
@@ -518,8 +553,6 @@ class MobileSyncService {
           manifest: reply.manifest,
         );
       }
-      afterRevision = nextRevision;
-      afterId = nextId;
     }
     return _PullOutcome(accessChanged: accessChanged, households: households);
   }
@@ -591,6 +624,7 @@ class MobileSyncService {
     final listedAt = DateTime.now().toUtc();
     final server = await _serverIndex(userId, kind, householdId);
     if (server == null || !_mayCompare(userId)) return null;
+    _isCatchingUp = true;
 
     final local = database.localSyncScopeRecords(
       scopeKey: scopeKey,
@@ -631,14 +665,18 @@ class MobileSyncService {
   /// A few fields a row shows come from other records: a merchant's logo, or
   /// whether a bank marked the payment as recurring. They can change without
   /// the transaction changing, so no pull mentions them and no digest sees
-  /// them. This keeps the rows people look at current.
+  /// them. This keeps the rows people look at current. Rows this pass has just
+  /// read are.
   Future<void> _refreshRecent(String userId, String scopeKey) async {
     if (recentRefreshCount <= 0) return;
     try {
-      final ids = database.newestSyncedTransactionIds(
-        scopeKey: scopeKey,
-        limit: recentRefreshCount,
-      );
+      final ids = [
+        for (final id in database.newestSyncedTransactionIds(
+          scopeKey: scopeKey,
+          limit: recentRefreshCount,
+        ))
+          if (!_readInThisPass.contains(id)) id,
+      ];
       if (ids.isEmpty) return;
       final rows = await fetchRows(
         userId: userId,
@@ -646,6 +684,7 @@ class MobileSyncService {
         ids: ids,
       );
       if (_mayCompare(userId)) {
+        _isCatchingUp = true;
         await database.upsertTransactions(_storable(rows));
       }
     } catch (_) {
