@@ -3868,6 +3868,12 @@ class AppLocalizationsTh extends AppLocalizations {
   String get notYetSplitBanner => 'รายจ่ายนี้ยังไม่ได้หาร ตั้งค่าการหารบิลด้านล่างเลย';
 
   @override
+  String get incomeNotYetSplitBanner => 'รายรับนี้ยังไม่ได้หาร ตั้งค่าการหารด้านล่างเลย';
+
+  @override
+  String get whoReceived => 'ใครเป็นคนรับ?';
+
+  @override
   String get chooseSourceForAnalysis => 'เลือกช่องทางรับข้อมูล';
 
   @override

@@ -74,7 +74,7 @@ void main() {
         updatedAt: date,
       ),
   ];
-  final income = ExpenseEntry(
+  ExpenseEntry incomeWith({String? splitGroupId}) => ExpenseEntry(
     id: '22222222-2222-4222-8222-222222222222',
     userId: 'owner',
     householdId: household.id,
@@ -84,8 +84,9 @@ void main() {
     date: date,
     createdAt: date,
     type: 'income',
-    splitGroupId: 'group',
+    splitGroupId: splitGroupId,
   );
+  final income = incomeWith(splitGroupId: 'group');
 
   final split = ExpenseSplitGroup(
     id: 'group',
@@ -133,8 +134,10 @@ void main() {
     );
   });
 
-  testWidgets('editing a shared income shows and queues no debt', (
-    tester,
+  Future<ProviderContainer> open(
+    WidgetTester tester,
+    ExpenseEntry income,
+    List<ExpenseSplitGroup> splits,
   ) async {
     SharedPreferences.setMockInitialValues({
       'selected_household_id:owner': household.id,
@@ -149,7 +152,7 @@ void main() {
     ).thenAnswer((_) async => members);
     when(
       () => repository.getHouseholdSplits(householdId: household.id),
-    ).thenAnswer((_) async => [split]);
+    ).thenAnswer((_) async => splits);
     final container = ProviderContainer(
       overrides: [
         authProvider.overrideWith(_Auth.new),
@@ -169,7 +172,7 @@ void main() {
           ),
         ),
         walletsByCurrencyProvider.overrideWith((ref, query) async => []),
-        householdSplitsProvider.overrideWith((ref, _) => Stream.value([split])),
+        householdSplitsProvider.overrideWith((ref, _) => Stream.value(splits)),
         transactionEditProvider.overrideWith(_Edit.new),
       ],
     );
@@ -201,9 +204,33 @@ void main() {
       const Offset(0, -400),
     );
     await tester.pumpAndSettle();
+    return container;
+  }
+
+  testWidgets('an income that is not split is called an income', (
+    tester,
+  ) async {
+    await open(tester, incomeWith(), []);
+
+    expect(
+      find.text(
+        'This income is not yet split. Configure how to split it below.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('This expense'), findsNothing);
+  });
+
+  testWidgets('editing a shared income shows and queues no debt', (
+    tester,
+  ) async {
+    final container = await open(tester, income, [split]);
 
     expect(find.textContaining('30.00'), findsOneWidget);
     expect(find.textContaining('Owes'), findsNothing);
+    // Nobody paid: it was received.
+    expect(find.text('Who received it?'), findsOneWidget);
+    expect(find.text('Who paid?'), findsNothing);
 
     final option = find.text('Percent');
     await tester.ensureVisible(option);

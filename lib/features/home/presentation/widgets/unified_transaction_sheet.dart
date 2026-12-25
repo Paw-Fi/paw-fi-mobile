@@ -2654,7 +2654,9 @@ class _UnifiedTransactionSheetV2State
                   // be mistaken for a saved split on this transaction.
                   showNotYetSplitBanner: isConfirmedUnsplitExistingExpense,
                   notYetSplitMessage: isConfirmedUnsplitExistingExpense
-                      ? context.l10n.notYetSplitBanner
+                      ? isIncomeMode
+                            ? context.l10n.incomeNotYetSplitBanner
+                            : context.l10n.notYetSplitBanner
                       : null,
                   showSplitEditor:
                       !isConfirmedUnsplitExistingExpense ||

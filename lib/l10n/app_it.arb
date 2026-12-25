@@ -1570,6 +1570,8 @@
   "from": "Da",
   "to": "A",
   "notYetSplitBanner": "Questa spesa non è ancora divisa. Configura come dividerla qui sotto.",
+  "incomeNotYetSplitBanner": "Questa entrata non è ancora divisa. Configura qui sotto come dividerla.",
+  "whoReceived": "Chi l'ha ricevuto?",
   "chooseSourceForAnalysis": "Scegli la fonte per l'analisi",
   "files": "File",
   "gallery": "Galleria",

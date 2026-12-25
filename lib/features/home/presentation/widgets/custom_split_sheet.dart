@@ -357,7 +357,9 @@ class GroupSplitEditorSection extends StatelessWidget {
                           children: [
                             Expanded(
                               child: Text(
-                                context.l10n.whoPaid,
+                                isIncome
+                                    ? context.l10n.whoReceived
+                                    : context.l10n.whoPaid,
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w500,

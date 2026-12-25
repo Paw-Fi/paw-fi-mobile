@@ -1436,6 +1436,8 @@
   "from": "보낸 사람",
   "to": "받는 사람",
   "notYetSplitBanner": "이 비용은 아직 분할되지 않았습니다. 아래에서 분할 방법을 설정하세요.",
+  "incomeNotYetSplitBanner": "이 수입은 아직 분할되지 않았습니다. 아래에서 분할 방법을 설정하세요.",
+  "whoReceived": "누가 받았나요?",
   "chooseSourceForAnalysis": "분석할 소스 선택",
   "files": "파일",
   "gallery": "갤러리",

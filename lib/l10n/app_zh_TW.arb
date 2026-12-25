@@ -1567,6 +1567,8 @@
   "from": "從",
   "to": "到",
   "notYetSplitBanner": "此費用尚未分攤。請在下方配置分攤方式。",
+  "incomeNotYetSplitBanner": "此收入尚未分攤。請在下方設定分攤方式。",
+  "whoReceived": "誰收款？",
   "chooseSourceForAnalysis": "選擇分析來源",
   "files": "檔案",
   "gallery": "圖庫",

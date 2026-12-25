@@ -1630,6 +1630,8 @@
   "from": "จาก",
   "to": "ถึง",
   "notYetSplitBanner": "รายจ่ายนี้ยังไม่ได้หาร ตั้งค่าการหารบิลด้านล่างเลย",
+  "incomeNotYetSplitBanner": "รายรับนี้ยังไม่ได้หาร ตั้งค่าการหารด้านล่างเลย",
+  "whoReceived": "ใครเป็นคนรับ?",
   "chooseSourceForAnalysis": "เลือกช่องทางรับข้อมูล",
   "files": "ไฟล์",
   "gallery": "คลังภาพ",

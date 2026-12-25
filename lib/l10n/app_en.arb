@@ -1632,6 +1632,8 @@
   "from": "From",
   "to": "To",
   "notYetSplitBanner": "This expense is not yet split. Configure how to split it below.",
+  "incomeNotYetSplitBanner": "This income is not yet split. Configure how to split it below.",
+  "whoReceived": "Who received it?",
   "chooseSourceForAnalysis": "Choose source for analysis",
   "files": "Files",
   "gallery": "Gallery",

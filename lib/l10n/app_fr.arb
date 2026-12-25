@@ -1623,6 +1623,8 @@
   "from": "De",
   "to": "À",
   "notYetSplitBanner": "Cette dépense n'est pas encore partagée. Configurez le partage ci-dessous.",
+  "incomeNotYetSplitBanner": "Ce revenu n'est pas encore partagé. Configurez le partage ci-dessous.",
+  "whoReceived": "Qui l'a reçu ?",
   "chooseSourceForAnalysis": "Choisir la source d'analyse",
   "files": "Fichiers",
   "gallery": "Galerie",

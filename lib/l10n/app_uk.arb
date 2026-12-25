@@ -1615,6 +1615,8 @@
   "from": "Від",
   "to": "Кому",
   "notYetSplitBanner": "Ця витрата ще не розділена. Налаштуйте розподіл нижче.",
+  "incomeNotYetSplitBanner": "Цей дохід ще не розділено. Налаштуйте розподіл нижче.",
+  "whoReceived": "Хто отримав?",
   "chooseSourceForAnalysis": "Оберіть джерело аналізу",
   "files": "Файли",
   "gallery": "Галерея",

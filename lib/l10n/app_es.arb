@@ -1625,6 +1625,8 @@
   "from": "De",
   "to": "A",
   "notYetSplitBanner": "Este gasto aún no está dividido. Configure cómo dividirlo a continuación.",
+  "incomeNotYetSplitBanner": "Este ingreso aún no está dividido. Configura abajo cómo dividirlo.",
+  "whoReceived": "¿Quién lo recibió?",
   "chooseSourceForAnalysis": "Elige la fuente para el análisis",
   "files": "Archivos",
   "gallery": "Galería",

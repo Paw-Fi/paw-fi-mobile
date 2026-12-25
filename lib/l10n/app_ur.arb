@@ -1569,6 +1569,8 @@
   "from": "سے",
   "to": "کو",
   "notYetSplitBanner": "یہ خرچہ ابھی تقسیم نہیں ہوا۔ نیچے تقسیم کی ترتیب دیں۔",
+  "incomeNotYetSplitBanner": "یہ آمدنی ابھی تقسیم نہیں ہوئی۔ نیچے تقسیم کی ترتیب دیں۔",
+  "whoReceived": "کس نے وصول کی؟",
   "chooseSourceForAnalysis": "تجزیہ کے لیے ذریعہ منتخب کریں",
   "files": "فائلیں",
   "gallery": "گیلری",

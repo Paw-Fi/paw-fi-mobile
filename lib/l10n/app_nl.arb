@@ -1570,6 +1570,8 @@
   "from": "Van",
   "to": "Aan",
   "notYetSplitBanner": "Deze uitgave is nog niet gesplitst. Configureer hieronder hoe te splitsen.",
+  "incomeNotYetSplitBanner": "Dit inkomen is nog niet gesplitst. Stel hieronder in hoe je het wilt splitsen.",
+  "whoReceived": "Wie heeft het ontvangen?",
   "chooseSourceForAnalysis": "Kies een bron voor analyse",
   "files": "Bestanden",
   "gallery": "Galerij",
