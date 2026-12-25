@@ -707,7 +707,8 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
           rates: rates,
           aggregateSpentByEnvelopeId:
               loadedPocketsState.aggregateSpentByEnvelopeId,
-          transactions: reportCurrentTransactions,
+          // Native rows: a Pocket may count its own currency only.
+          transactions: currentTransactions,
           envelopeCategories: loadedPocketsState.envelopeCategories,
           assignments: loadedPocketsState.assignmentIndex,
         );
@@ -728,7 +729,7 @@ class MonthlyReportNotifier extends FamilyAsyncNotifier<
         currencyCode: currencyCode,
         selectedCurrencies: selectedCurrencies,
         rates: rates,
-        transactions: reportCurrentTransactions,
+        transactions: currentTransactions,
       );
     }
 
@@ -2368,8 +2369,8 @@ List<MonthlyReportBudgetInput> _rangeBudgetInputs(
               budgetAmount: previous.budgetAmount + input.budgetAmount,
               spent: previous.spent + input.spent,
               sourceTransactionIds: {
-                ...previous.sourceTransactionIds,
-                ...input.sourceTransactionIds,
+                ...?previous.sourceTransactionIds,
+                ...?input.sourceTransactionIds,
               }.toList(growable: false),
             );
     }
@@ -2573,22 +2574,30 @@ String _recurringName(RecurringTransaction item) {
   return item.category;
 }
 
+/// The last earlier payment of this series. Rows of no series count when they
+/// carry its name; another purchase says nothing about its price.
 double? _previousAmountForRecurring(
   RecurringTransaction item,
   List<ExpenseEntry> previousTransactions,
 ) {
-  final recurringName = _normalizeRecurringMatch(_recurringName(item));
-  final category = _normalizeRecurringMatch(item.category);
-  final matches = previousTransactions.where((tx) {
-    if ((tx.type ?? 'expense').toLowerCase() != item.type.toLowerCase()) {
-      return false;
-    }
-    final merchant = _normalizeRecurringMatch(tx.merchant ?? tx.rawText ?? '');
-    final txCategory = _normalizeRecurringMatch(tx.category ?? '');
-    return merchant == recurringName || txCategory == category;
-  }).toList(growable: false)
-    ..sort((a, b) => b.date.compareTo(a.date));
+  final currency = item.currency.trim().toUpperCase();
+  final comparable = previousTransactions.where((tx) =>
+      (tx.type ?? 'expense').toLowerCase() == item.type.toLowerCase() &&
+      (tx.currency ?? '').trim().toUpperCase() == currency);
+  var matches = comparable
+      .where((tx) => tx.parentRecurringId == item.id)
+      .toList(growable: false);
+  if (matches.isEmpty) {
+    final recurringName = _normalizeRecurringMatch(_recurringName(item));
+    matches = comparable
+        .where((tx) =>
+            tx.parentRecurringId == null &&
+            _normalizeRecurringMatch(tx.merchant ?? tx.rawText ?? '') ==
+                recurringName)
+        .toList(growable: false);
+  }
   if (matches.isEmpty) return null;
+  matches.sort((a, b) => b.date.compareTo(a.date));
   return matches.first.amount.abs();
 }
 

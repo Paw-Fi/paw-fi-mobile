@@ -106,13 +106,15 @@ class MonthlyReportBudgetInput {
     required this.name,
     required this.budgetAmount,
     required this.spent,
-    this.sourceTransactionIds = const <String>[],
+    this.sourceTransactionIds,
   });
 
   final String name;
   final double budgetAmount;
   final double spent;
-  final List<String> sourceTransactionIds;
+
+  /// The rows the Pocket counts; null when only its name is known.
+  final List<String>? sourceTransactionIds;
 }
 
 class MonthlyReportRecurringInput {
@@ -950,10 +952,17 @@ MonthlyBudgetPlanSummary _buildBudgetPlan({
   final totalBudgeted =
       budgets.fold<double>(0, (sum, item) => sum + item.budgetAmount);
   final totalSpent = _sumSpending(transactions);
-  final budgetNames = budgets.map((item) => _normalizedName(item.name)).toSet();
-  final unbudgetedSpent = _sumSpending(transactions.where((tx) {
-    return !budgetNames.contains(_normalizedName(tx.category));
-  }));
+  final budgetedIds = {
+    for (final item in budgets)
+      ..._transactionIdsForCategory(
+        transactions,
+        item.name,
+        explicitIds: item.sourceTransactionIds,
+      ),
+  };
+  final unbudgetedSpent = _sumSpending(
+    transactions.where((tx) => !budgetedIds.contains(tx.id)),
+  );
   var overBudgetCount = 0;
   var atRiskCount = 0;
   for (final item in budgets) {
@@ -1508,8 +1517,8 @@ String _cashFlowName(MonthlyReportTransactionInput tx) {
 
 List<String> _transactionIdsForCategory(
     List<MonthlyReportTransactionInput> transactions, String category,
-    {List<String> explicitIds = const <String>[]}) {
-  if (explicitIds.isNotEmpty) return explicitIds;
+    {List<String>? explicitIds}) {
+  if (explicitIds != null) return explicitIds;
   final normalizedCategory = _normalizedName(category);
   return transactions
       .where(_isExpenseTransaction)

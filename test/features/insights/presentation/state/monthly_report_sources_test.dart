@@ -14,6 +14,7 @@ import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/insights/domain/monthly_financial_report.dart';
 import 'package:moneko/features/insights/presentation/state/monthly_report_provider.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -87,17 +88,20 @@ Map<String, dynamic> _row(
   bool countsTowardIncome = false,
   String? bankAccountId,
   DateTime? date,
+  String currency = 'USD',
+  String? recurringId,
 }) => {
   'id': id,
   'user_id': 'owner',
   'date': formatDateOnlyYmd(date ?? _today),
   'amount_cents': amountCents,
-  'currency': 'USD',
+  'currency': currency,
   'category': category,
   'merchant': merchant,
   'created_at': _today.toUtc().toIso8601String(),
   'type': type,
   'bank_account_id': bankAccountId,
+  'parent_recurring_id': recurringId,
   'analytics_class': analyticsClass,
   'analytics_is_final': true,
   'analytics_spending_multiplier': spendingMultiplier,
@@ -190,8 +194,10 @@ void main() {
           (ref, query) => const [],
         ),
         currencyRateTableProvider.overrideWith(
-          (ref) async =>
-              const CurrencyRateTable(baseCurrency: 'USD', rates: {'USD': 1}),
+          (ref) async => const CurrencyRateTable(
+            baseCurrency: 'USD',
+            rates: {'USD': 1, 'EUR': 1},
+          ),
         ),
         pocketsProvider.overrideWith((ref, params) {
           final month = params.periodMonth!;
@@ -339,6 +345,124 @@ void main() {
     expect(report.merchantConcentration.map((item) => item.name), ['Grocer']);
     expect(report.merchantConcentration.single.amount, 60);
     expect(report.merchantConcentration.single.spendingShare, 1);
+  });
+
+  test('what a Pocket counts is not unbudgeted, whatever its name', () async {
+    final container = app(
+      pockets: (m) {
+        PocketEnvelope pocket(String name, String currency) => PocketEnvelope(
+          id: name,
+          name: name,
+          currency: currency,
+          budgetAmountCents: 50000,
+          spent: 0,
+          lastUpdated: m,
+          calculationMode: 'v2',
+        );
+        return _loadedPockets(m, 0).copyWith(
+          editing: [pocket('Food', 'USD'), pocket('Abroad', 'EUR')],
+          envelopeCategories: {
+            'Food': ['groceries', 'restaurants'],
+            'Abroad': ['travel'],
+          },
+        );
+      },
+      transactions: [
+        _row('food', 10000),
+        _row('dinner', 2000, category: 'restaurants'),
+        _row('hotel', 4000, category: 'travel', currency: 'EUR'),
+        // The euro Pocket counts euros only.
+        _row('train', 700, category: 'travel'),
+        _row('bus', 500, category: 'transport'),
+        // Same name as a Pocket, but no Pocket counts it.
+        _row('snack', 300, category: 'food'),
+      ],
+    );
+    container.read(homeFilterProvider.notifier).setSelectedCurrencies([
+      'USD',
+      'EUR',
+    ]);
+    final report = (await settled(container, month)).report;
+    expect(report.budgetPlan.totalSpent, 175);
+    expect(report.budgetPlan.unbudgetedSpent, 15);
+  });
+
+  group('price increase', () {
+    final before = DateTime(_today.year, _today.month, _today.day - 5);
+    RecurringTransaction gym() => RecurringTransaction(
+      id: 'gym',
+      date: _tomorrow,
+      category: 'health',
+      merchant: 'Gym',
+      amount: 30,
+      currency: 'USD',
+      ownerType: 'me',
+      privacyScope: 'full',
+      recurrenceRule: RecurrenceRule(
+        frequency: 'monthly',
+        anchorDate: _tomorrow,
+      ),
+      type: 'expense',
+      attachments: const [],
+      createdAt: DateTime(2026, 1, 1),
+    );
+    Future<MonthlySubscriptionStatus> status(
+      List<Map<String, dynamic>> transactions,
+    ) async {
+      final snapshot = await settled(
+        app(
+          pockets: (m) => _loadedPockets(m, 50000),
+          series: [gym()],
+          transactions: transactions,
+        ),
+        month,
+      );
+      return snapshot.report.subscriptions.items.single.status;
+    }
+
+    test('is not taken from another purchase', () async {
+      expect(
+        await status([
+          _row('pharmacy', 800, category: 'health', date: before),
+          _row('drink', 300, merchant: 'Gym', currency: 'EUR', date: before),
+        ]),
+        MonthlySubscriptionStatus.upcoming,
+      );
+      expect(
+        await status([
+          _row(
+            'paid',
+            3000,
+            category: 'health',
+            merchant: 'Gym',
+            recurringId: 'gym',
+            date: DateTime(before.year, before.month, before.day - 1),
+          ),
+          _row('drink', 300, merchant: 'Gym', date: before),
+        ]),
+        MonthlySubscriptionStatus.upcoming,
+      );
+    });
+
+    test('is seen against the last payment', () async {
+      expect(
+        await status([
+          _row(
+            'paid',
+            2500,
+            category: 'health',
+            date: before,
+            recurringId: 'gym',
+          ),
+        ]),
+        MonthlySubscriptionStatus.priceIncrease,
+      );
+      // Paid before the series was set up.
+      expect(
+        await status([_row('paid', 2500, merchant: 'Gym', date: before)]),
+        MonthlySubscriptionStatus.priceIncrease,
+      );
+    });
   });
 
   test(
