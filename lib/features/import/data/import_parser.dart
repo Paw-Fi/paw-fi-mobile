@@ -1381,7 +1381,8 @@ _NumericDate? _numericDate(String written) {
   return null;
 }
 
-/// The names of the weekdays in every language the date library knows.
+/// The names of the weekdays in every language the date library knows and as
+/// files write them. Desktop reads the same ones (import-date-names.json).
 final Set<String> _weekdayNames = {
   for (final symbols in dateTimeSymbolMap().values.cast<DateSymbols>())
     for (final name in [
@@ -1393,6 +1394,13 @@ final Set<String> _weekdayNames = {
       normalizeImportHeaderToken(name),
   // "ngày 5 tháng 1 năm 2026"
   'ngày',
+  // Other short forms: Thai, Vietnamese, Nynorsk and Punjabi.
+  for (final name in [
+    'อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', //
+    'th 2', 'th 3', 'th 4', 'th 5', 'th 6', 'th 7',
+    'tys', 'tysdag', 'laurdag', 'ਸ਼ਨਿੱਚਰ', 'ਸ਼ਨਿੱਚਰਵਾਰ',
+  ])
+    normalizeImportHeaderToken(name),
 };
 
 DateTime? _readNumericDate(_NumericDate date, ImportDateOrderHint order) {

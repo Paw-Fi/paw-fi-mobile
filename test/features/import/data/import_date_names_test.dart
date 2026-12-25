@@ -57,4 +57,26 @@ void main() {
       'srp',
     });
   });
+
+  test('Desktop knows the weekdays this app knows', () {
+    final weekdays = (names['weekdays'] as String).split(' ').toSet();
+    for (final name in weekdays) {
+      expect(
+        parseDateValue('$name 25/01/2026'),
+        DateTime(2026, 1, 25),
+        reason: name,
+      );
+    }
+    final library = {
+      for (final language in symbols)
+        for (final list in [
+          language.WEEKDAYS,
+          language.STANDALONEWEEKDAYS,
+          language.SHORTWEEKDAYS,
+          language.STANDALONESHORTWEEKDAYS,
+        ])
+          for (final name in list) written(name),
+    };
+    expect(library.difference(weekdays), isEmpty);
+  });
 }
