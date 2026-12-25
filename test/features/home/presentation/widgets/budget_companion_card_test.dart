@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/home/presentation/constants/budget_companion_messages.dart';
@@ -343,7 +342,6 @@ void main() {
           includeUpcomingRecurringInPocketsProvider.overrideWith(
             (ref) => false,
           ),
-          appPreferredTimezoneProvider.overrideWithValue('UTC'),
         ],
       );
       addTearDown(container.dispose);

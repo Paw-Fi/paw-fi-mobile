@@ -246,8 +246,10 @@ class AppInitializationV2 extends _$AppInitializationV2 {
   String? _appVersion;
   int _operationId = 0;
 
-  /// The account the running start asks for, and its answer.
-  (String, Completer<InitData?>)? _running;
+  bool _isStarting = false;
+
+  /// The account of those who wait for the running start, and its answer.
+  (String, Completer<InitData?>)? _waiting;
 
   int? _lastRpcAttemptsUsed;
   int? _lastRpcAttemptMs;
@@ -264,7 +266,7 @@ class AppInitializationV2 extends _$AppInitializationV2 {
 
   @override
   AppInitializationState build() {
-    _beginStart();
+    _isStarting = true;
     _initialize();
     return const AppInitializationState(
       state: AppInitState.initializing,
@@ -272,19 +274,17 @@ class AppInitializationV2 extends _$AppInitializationV2 {
   }
 
   Future<InitData?> _runningStart(String userId) async {
-    final running = _running;
-    return running?.$1 == userId ? running!.$2.future : null;
-  }
-
-  void _beginStart() {
-    final userId = ref.read(authProvider).uid;
+    if (!_isStarting || ref.read(authProvider).uid != userId) return null;
     // Readers of another account start over with the new one.
-    if (_running?.$1 != userId) _running = (userId, Completer());
+    if (_waiting?.$1 != userId) _waiting = (userId, Completer());
+    return _waiting!.$2.future;
   }
 
-  void _endStart([InitData? answer]) {
-    _running?.$2.complete(answer);
-    _running = null;
+  void _endStart([String? userId, InitData? answer]) {
+    final waiting = _waiting;
+    _isStarting = false;
+    _waiting = null;
+    waiting?.$2.complete(waiting.$1 == userId ? answer : null);
   }
 
   Future<void> _initializeSelectedCurrency(
@@ -486,7 +486,7 @@ class AppInitializationV2 extends _$AppInitializationV2 {
         lastInitDuration: stopwatch.elapsed,
         clearError: true,
       );
-      _endStart(initData);
+      _endStart(userId, initData);
 
       // Save to cache for next startup
       if (_cacheManager != null && _appVersion != null) {
@@ -753,7 +753,8 @@ class AppInitializationV2 extends _$AppInitializationV2 {
   /// Reset and re-initialize (e.g., after login/logout)
   void reset() {
     _operationId++;
-    _beginStart();
+    _isStarting = true;
+    if (_waiting?.$1 != ref.read(authProvider).uid) _waiting = null;
     state = const AppInitializationState(state: AppInitState.initializing);
     _initialize();
   }
@@ -763,7 +764,8 @@ class AppInitializationV2 extends _$AppInitializationV2 {
     await _cacheManager?.clear();
     guard?.call();
     _operationId++;
-    _running = null;
+    _isStarting = false;
+    _waiting = null;
     state = const AppInitializationState(state: AppInitState.uninitialized);
   }
 
