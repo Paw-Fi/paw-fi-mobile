@@ -7,7 +7,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
 import 'package:moneko/features/auth/domain/app_user.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
@@ -54,6 +57,48 @@ class _PendingRepository implements HouseholdRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Answers every read with what the server holds at that moment.
+class _ServerRepository implements HouseholdRepository {
+  _ServerRepository(this.server);
+  List<ExpenseSplitGroup> server;
+
+  @override
+  Future<List<ExpenseSplitGroup>> getHouseholdSplits(
+          {required String householdId,
+          String? startDate,
+          String? endDate}) async =>
+      server;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The split of one shared expense between this user and a partner.
+ExpenseSplitGroup _sharedSplit(int mine, int partner) {
+  final now = DateTime(2026, 12, 1);
+  ExpenseSplitLine line(String userId, int cents) => ExpenseSplitLine(
+        id: 'line-$userId',
+        splitGroupId: 'group',
+        userId: userId,
+        amountCents: cents,
+        isSettled: false,
+        createdAt: now,
+        updatedAt: now,
+      );
+  return ExpenseSplitGroup(
+    id: 'group',
+    householdId: _householdId,
+    expenseId: 'expense',
+    payerUserId: 'user',
+    splitType: SplitType.amount,
+    currency: 'USD',
+    totalAmountCents: mine + partner,
+    createdAt: now,
+    updatedAt: now,
+    splitLines: [line('user', mine), line('partner', partner)],
+  );
+}
+
 ExpenseEntry _expense(String id) {
   final now = DateTime(2024, 1, 1);
   return ExpenseEntry(
@@ -95,6 +140,154 @@ ExpenseSplitGroup _splitGroup(String id,
 }
 
 void main() {
+  group('a local split and a later change by a partner', () {
+    const params = HouseholdSplitsParams(householdId: _householdId);
+    late MonekoDatabase database;
+    late _ServerRepository repository;
+    late ProviderContainer container;
+
+    List<int?> shownCents() => [
+          for (final line in container
+              .read(householdSplitsProvider(params))
+              .requireValue
+              .single
+              .splitLines!)
+            line.amountCents,
+        ];
+
+    /// Another member's change reaches the server, and this device reads.
+    Future<void> partnerChangesTo(int mine, int partner) async {
+      repository.server = [_sharedSplit(mine, partner)];
+      container
+          .read(householdRemoteMutationRefreshSignalProvider(_householdId)
+              .notifier)
+          .state++;
+      await pumpEventQueue();
+    }
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      await cacheHouseholdSplitsSnapshot(
+          userId: 'user', params: params, splits: [_sharedSplit(50, 50)]);
+      database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      // The server already holds this user's change to 60 / 40.
+      repository = _ServerRepository([_sharedSplit(60, 40)]);
+      container = ProviderContainer(overrides: [
+        authProvider.overrideWith(() => _TestAuth('user')),
+        householdRepositoryProvider.overrideWithValue(repository),
+        networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
+        householdDeletedExpenseIdsProvider.overrideWith((ref, id) async => {}),
+        localDatabaseProvider.overrideWith((ref) async => database),
+      ]);
+      addTearDown(container.dispose);
+      // As in the app, where the shell listens to it: read anew on every
+      // run of the split list it would report "unknown" first, every time.
+      container.listen(networkReachabilityProvider, (_, __) {});
+      await container.read(networkReachabilityProvider.future);
+      await container.read(localDatabaseProvider.future);
+      container
+          .read(householdOptimisticSplitsProvider.notifier)
+          .addSplitGroup(_householdId, _sharedSplit(60, 40));
+    });
+
+    test('is shown once the own change was sent', () async {
+      final subscription =
+          container.listen(householdSplitsProvider(params), (_, __) {});
+      addTearDown(subscription.close);
+      await pumpEventQueue();
+      expect(shownCents(), [60, 40]);
+
+      await partnerChangesTo(70, 30);
+
+      expect(shownCents(), [70, 30]);
+      expect(container.read(householdOptimisticSplitsProvider), isEmpty);
+    });
+
+    test('stays behind the own change while that waits to be sent', () async {
+      await database.enqueueMutation(
+        clientMutationId: 'edit-1',
+        entityType: 'transaction',
+        entityId: 'expense',
+        operation: 'update_transaction',
+        payload: const <String, dynamic>{},
+      );
+      // The server does not have the change yet.
+      repository.server = [_sharedSplit(50, 50)];
+      final subscription =
+          container.listen(householdSplitsProvider(params), (_, __) {});
+      addTearDown(subscription.close);
+      await pumpEventQueue();
+      expect(shownCents(), [60, 40]);
+
+      await partnerChangesTo(70, 30);
+      expect(shownCents(), [60, 40]);
+
+      // The own change is sent, and the partner changes the split again:
+      // the next read shows it at once.
+      await database.markMutationSynced('edit-1');
+      await partnerChangesTo(80, 20);
+      expect(shownCents(), [80, 20]);
+      expect(container.read(householdOptimisticSplitsProvider), isEmpty);
+    });
+
+    test('stays behind a save that has not reached the outbox yet', () async {
+      final notifier =
+          container.read(householdOptimisticSplitsProvider.notifier);
+      notifier.hold('expense');
+      repository.server = [_sharedSplit(50, 50)];
+      final subscription =
+          container.listen(householdSplitsProvider(params), (_, __) {});
+      addTearDown(subscription.close);
+      await pumpEventQueue();
+      expect(shownCents(), [60, 40]);
+      expect(container.read(householdOptimisticSplitsProvider), isNotEmpty);
+
+      notifier.release('expense');
+      await partnerChangesTo(70, 30);
+      expect(shownCents(), [70, 30]);
+    });
+
+    test('is not given up for a list read before the change was sent',
+        () async {
+      await database.enqueueMutation(
+        clientMutationId: 'edit-1',
+        entityType: 'transaction',
+        entityId: 'expense',
+        operation: 'update_transaction',
+        payload: const <String, dynamic>{},
+      );
+      final slow = _PendingRepository();
+      final slowContainer = ProviderContainer(overrides: [
+        authProvider.overrideWith(() => _TestAuth('user')),
+        householdRepositoryProvider.overrideWithValue(slow),
+        networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
+        householdDeletedExpenseIdsProvider.overrideWith((ref, id) async => {}),
+        localDatabaseProvider.overrideWith((ref) async => database),
+      ]);
+      addTearDown(slowContainer.dispose);
+      await slowContainer.read(networkReachabilityProvider.future);
+      await slowContainer.read(localDatabaseProvider.future);
+      slowContainer
+          .read(householdOptimisticSplitsProvider.notifier)
+          .addSplitGroup(_householdId, _sharedSplit(60, 40));
+      final subscription =
+          slowContainer.listen(householdSplitsProvider(params), (_, __) {});
+      addTearDown(subscription.close);
+      await slow.dispatched.future;
+
+      // The change is sent while the read from before it is on its way.
+      await database.markMutationSynced('edit-1');
+      slow.pending.complete([_sharedSplit(50, 50)]);
+      await pumpEventQueue();
+
+      expect(
+        slowContainer.read(householdOptimisticSplitsProvider)[_householdId],
+        hasLength(1),
+      );
+    });
+  });
+
   test('an actor retains its own offline split snapshot', () async {
     SharedPreferences.setMockInitialValues({});
     const params = HouseholdSplitsParams(householdId: _householdId);

@@ -484,6 +484,52 @@ class OptimisticHouseholdSplitsNotifier
     state = next;
   }
 
+  /// Expenses whose split was changed by a save that has not reached the
+  /// outbox yet: nothing says so far that their copy still waits to be sent.
+  final Set<String> _heldExpenseIds = <String>{};
+
+  void hold(String expenseId) => _heldExpenseIds.add(expenseId);
+
+  void release(String expenseId) => _heldExpenseIds.remove(expenseId);
+
+  bool isHeld(String expenseId) => _heldExpenseIds.contains(expenseId);
+
+  /// Gives up the copies in [sent] (the very ones, not a later change of the
+  /// same expense) that the [server] list holds a complete group for, and
+  /// returns them.
+  List<ExpenseSplitGroup> dropSent(
+    String householdId,
+    List<ExpenseSplitGroup> sent,
+    List<ExpenseSplitGroup> server,
+  ) {
+    final existing = state[householdId];
+    if (existing == null || existing.isEmpty || sent.isEmpty) return const [];
+    final serverExpenseIds = {
+      for (final group in server)
+        if (_hasCompleteSplitLines(group)) group.expenseId,
+    };
+    final dropped = [
+      for (final group in existing)
+        if (serverExpenseIds.contains(group.expenseId) &&
+            !isHeld(group.expenseId) &&
+            sent.any((candidate) => identical(candidate, group)))
+          group,
+    ];
+    if (dropped.isEmpty) return const [];
+    final kept = [
+      for (final group in existing)
+        if (!dropped.contains(group)) group,
+    ];
+    final next = {...state};
+    if (kept.isEmpty) {
+      next.remove(householdId);
+    } else {
+      next[householdId] = kept;
+    }
+    state = next;
+    return dropped;
+  }
+
   void clearHousehold(String householdId) {
     if (!state.containsKey(householdId)) return;
     final next = {...state}..remove(householdId);

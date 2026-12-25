@@ -4643,6 +4643,12 @@ class _UnifiedTransactionSheetV2State
     String? optimisticSplitRollbackHouseholdId;
     household_split.ExpenseSplitGroup? optimisticSplitRollbackGroup;
     var didApplyOptimisticSplitMutation = false;
+    // The split shown from here on belongs to an edit that is not in the
+    // outbox yet: it is held until the edit is queued, sent or undone.
+    final splitsNotifier = ref.read(
+      householdOptimisticSplitsProvider.notifier,
+    );
+    String? heldSplitExpenseId;
 
     void rollbackOptimisticSplitMutation() {
       if (!didApplyOptimisticSplitMutation) return;
@@ -4680,6 +4686,8 @@ class _UnifiedTransactionSheetV2State
       }
 
       final notifier = ref.read(householdOptimisticSplitsProvider.notifier);
+      notifier.hold(expenseId);
+      heldSplitExpenseId = expenseId;
       notifier.removeSplitByExpenseIdAcrossHouseholds(expenseId);
       if (group != null && householdId != null && householdId.isNotEmpty) {
         notifier.addSplitGroup(householdId, group);
@@ -5230,6 +5238,8 @@ class _UnifiedTransactionSheetV2State
         duration: const Duration(seconds: 5),
       );
     } finally {
+      final heldExpenseId = heldSplitExpenseId;
+      if (heldExpenseId != null) splitsNotifier.release(heldExpenseId);
       closeDialog();
       if (mounted) {
         setState(() => _isSaving = false);

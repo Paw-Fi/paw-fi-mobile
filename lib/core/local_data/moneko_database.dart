@@ -5823,6 +5823,31 @@ class MonekoDatabase {
         .toSet();
   }
 
+  /// Which of [entityIds] still have a change that waits to be sent, is being
+  /// sent, failed, or is held for the user's review.
+  Future<Set<String>> entityIdsWithWaitingMutations(
+    Iterable<String> entityIds,
+  ) async {
+    final ids = entityIds.toSet().toList(growable: false);
+    if (ids.isEmpty) return const <String>{};
+    final rows = _db.select(
+      '''
+      SELECT DISTINCT entity_id
+      FROM local_mutation_outbox
+      WHERE status IN (?, ?, ?, ?)
+        AND entity_id IN (${List.filled(ids.length, '?').join(', ')})
+      ''',
+      [
+        localMutationStatusQueued,
+        localMutationStatusSyncing,
+        localMutationStatusFailed,
+        localMutationStatusNeedsReview,
+        ...ids,
+      ],
+    );
+    return {for (final row in rows) row['entity_id'].toString()};
+  }
+
   Future<bool> hasPendingTransactionUpdatesOrDeletes() async {
     final row = _db.select(
       '''

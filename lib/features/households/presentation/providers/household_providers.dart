@@ -1320,6 +1320,33 @@ final householdHomeSplitGroupsProvider = FutureProvider.autoDispose
   },
 );
 
+/// The local split copies none of whose changes still waits: nothing of their
+/// expense is queued, being sent, failed or held for review, and no save is
+/// about to queue one. Without the outbox nothing says so, and all keep
+/// winning.
+Future<List<ExpenseSplitGroup>> _sentLocalSplits(
+  Ref ref,
+  List<ExpenseSplitGroup> local,
+) async {
+  if (local.isEmpty) return const <ExpenseSplitGroup>[];
+  final database = ref.read(localDatabaseProvider).valueOrNull;
+  if (database == null) return const <ExpenseSplitGroup>[];
+  try {
+    final waiting = await database.entityIdsWithWaitingMutations(
+      local.map((group) => group.expenseId),
+    );
+    final notifier = ref.read(householdOptimisticSplitsProvider.notifier);
+    return [
+      for (final group in local)
+        if (!waiting.contains(group.expenseId) &&
+            !notifier.isHeld(group.expenseId))
+          group,
+    ];
+  } catch (_) {
+    return const <ExpenseSplitGroup>[];
+  }
+}
+
 /// Household splits provider
 final householdSplitsProvider =
     StreamProvider.family<List<ExpenseSplitGroup>, HouseholdSplitsParams>(
@@ -1353,11 +1380,13 @@ final householdSplitsProvider =
       ExpenseSplitGroup.fromJson,
     );
     if (!ownsRead()) return;
-    List<ExpenseSplitGroup> project(List<ExpenseSplitGroup> splits) =>
-        mergeHouseholdSplits(splits, optimistic)
+    List<ExpenseSplitGroup> project(
+      List<ExpenseSplitGroup> splits, [
+      List<ExpenseSplitGroup>? local,
+    ]) =>
+        mergeHouseholdSplits(splits, local ?? optimistic)
             .where((split) => !deletedIds.contains(split.expenseId))
             .toList(growable: false);
-
     if (cached != null) {
       yield project(cached.items);
       if (isOffline ||
@@ -1373,6 +1402,11 @@ final householdSplitsProvider =
     }
 
     if (!ownsRead()) return;
+    // A local copy wins while its change waits to be sent. The copies whose
+    // change the server already has before this read starts are given up for
+    // what it returns: a later change by another member is not hidden.
+    final sentLocalSplits = await _sentLocalSplits(ref, optimistic);
+    if (!ownsRead()) return;
     late final List<ExpenseSplitGroup> splits;
     try {
       splits = await repository.getHouseholdSplits(
@@ -1383,22 +1417,43 @@ final householdSplitsProvider =
       rethrow;
     }
     if (!ownsRead()) return;
-    unawaited(_writeHouseholdCachedList(
+    final cacheWrite = _writeHouseholdCachedList(
       cacheKey,
       splits,
       (split) => split.toJson(),
       shouldWrite: ownsRead,
-    ));
+    );
 
-    if (cached == null && optimistic.isNotEmpty) {
-      ref
+    var local = optimistic;
+    if (sentLocalSplits.isEmpty) {
+      unawaited(cacheWrite);
+    } else {
+      // Giving up a copy runs this provider again: by then the cache has to
+      // hold this list, not the one from before the change.
+      try {
+        await cacheWrite;
+      } catch (_) {}
+      if (!ownsRead()) return;
+      // Read before a copy is given up: that change of what this provider
+      // watches ends the use of `ref` for this run.
+      final dashboardRefresh =
+          ref.read(dashboardRefreshSignalProvider.notifier);
+      final dropped = ref
           .read(householdOptimisticSplitsProvider.notifier)
-          .pruneIfInServer(params.householdId, splits);
+          .dropSent(params.householdId, sentLocalSplits, splits);
+      if (dropped.isNotEmpty) {
+        local = [
+          for (final group in optimistic)
+            if (!dropped.contains(group)) group,
+        ];
+        // Home keeps its own list of split groups: it has to be read again.
+        dashboardRefresh.state++;
+      }
     }
 
     // Publish the refresh, not just its disk write. Mounted settlement totals
     // can otherwise keep using the first (cached) emission indefinitely.
-    yield project(splits);
+    yield project(splits, local);
   },
 );
 
