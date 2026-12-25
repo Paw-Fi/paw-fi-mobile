@@ -97,6 +97,7 @@ class _CaptureFixture {
     'scopeName': 'Personal',
   };
   List<WalletEntity> wallets = [];
+  bool failWallets = false;
   int saveStatus = 200;
   String saveBody = '{"contactId":"contact"}';
   int settingsLaunches = 0;
@@ -229,8 +230,8 @@ class _CaptureFixture {
         // The list behind the currency filter, with only EUR selected.
         walletsByHouseholdIdProvider.overrideWith((ref, _) async =>
             wallets.where((wallet) => wallet.currency == 'EUR').toList()),
-        shortcutDestinationWalletsByHouseholdIdProvider
-            .overrideWith((ref, _) async => wallets),
+        shortcutDestinationWalletsByHouseholdIdProvider.overrideWith(
+            (ref, _) async => failWallets ? throw Exception('offline') : wallets),
       ],
       child: plusRoute
           ? MaterialApp.router(
@@ -497,6 +498,21 @@ void main() {
       ..contactReads = 0
       ..destination = {'scopeId': 'personal', 'scopeName': 'Personal'};
     await fixture.mount(tester);
+    expect(find.text('Everyday (EUR)'), findsOneWidget);
+  });
+
+  testWidgets('the chosen wallet stays named when its list cannot be read again',
+      (tester) async {
+    fixture
+      ..wallets = [_wallet('primary', 'Everyday', isDefault: true)]
+      ..destination = {...fixture.destination, 'accountId': 'primary'};
+    await fixture.mount(tester);
+
+    fixture.failWallets = true;
+    ProviderScope.containerOf(
+      tester.element(find.byType(AndroidNotificationCapturePage)),
+    ).invalidate(shortcutDestinationWalletsByHouseholdIdProvider(null));
+    await tester.pumpAndSettle();
     expect(find.text('Everyday (EUR)'), findsOneWidget);
   });
 
