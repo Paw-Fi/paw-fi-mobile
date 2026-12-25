@@ -6,6 +6,8 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
 
+import 'calendar_date.dart';
+
 String currentDeviceTimezoneOffsetLabel() {
   final offset = DateTime.now().timeZoneOffset;
   if (offset.inMinutes == 0) return 'UTC';
@@ -36,37 +38,6 @@ Future<String> resolveCanonicalDeviceTimezone() async {
   }
 
   return currentDeviceTimezoneOffsetLabel();
-}
-
-/// Minutes east of UTC of a fixed offset, in every form the server reads
-/// (`resolve_user_time_zone_v1`, 20261217140000): "UTC±H", "UTC±HH",
-/// "UTC±H:MM", "UTC±HH:MM", "UTC±HHMM", the same with "GMT" or no prefix, at
-/// most 14:00. Null for anything else, including an out-of-range offset.
-int? tryParseTimezoneOffsetMinutes(String timezone) {
-  final value = timezone.trim().toUpperCase();
-  if (value == 'UTC' || value == 'GMT' || value == 'Z') return 0;
-
-  final body = value.startsWith('UTC') || value.startsWith('GMT')
-      ? value.substring(3)
-      : value;
-  if (!body.startsWith('+') && !body.startsWith('-')) return null;
-
-  final digits = body.substring(1);
-  final (hours, minutes) = switch (digits.split(':')) {
-    [final hours, final minutes] => (hours, minutes),
-    _ when digits.length <= 2 => (digits, '00'),
-    _ => (
-        digits.substring(0, digits.length - 2),
-        digits.substring(digits.length - 2),
-      ),
-  };
-  if (hours.isEmpty || hours.length > 2 || minutes.length != 2) return null;
-  if (!'$hours$minutes'.codeUnits.every((unit) => unit >= 48 && unit <= 57)) {
-    return null;
-  }
-  final total = int.parse(hours) * 60 + int.parse(minutes);
-  if (int.parse(minutes) > 59 || total > 14 * 60) return null;
-  return body.startsWith('-') ? -total : total;
 }
 
 Map<String, timezone.Location>? _locationsByLowerName;

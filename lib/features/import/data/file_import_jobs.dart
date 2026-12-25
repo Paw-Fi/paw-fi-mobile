@@ -67,6 +67,7 @@ class FileImportJobs {
       required String? accountCurrency,
       required String currency,
       required String language,
+      required String? preferredTimezone,
       void Function(int sent, int total)? progress,
       FileImportJob? interrupted}) async {
     void checkOwner() {
@@ -86,7 +87,9 @@ class FileImportJobs {
       id = interrupted['id'] as String;
     } else {
       final now = DateTime.now();
-      final timezone = await resolveDeviceTimezoneIdentifier();
+      // The zone the review before importing dates the file in.
+      final timezone =
+          preferredTimezone ?? await resolveDeviceTimezoneIdentifier();
       checkOwner();
       final result = await client.rpc('begin_file_import', params: {
         'p_hash': hash,
@@ -101,7 +104,8 @@ class FileImportJobs {
         'p_language': language,
         'p_date': formatDateOnlyYmd(now),
         'p_timezone': timezone,
-        'p_offset': now.timeZoneOffset.inMinutes,
+        'p_offset': effectiveOffsetMinutes(
+            preferredTimezone: preferredTimezone, at: now),
         'p_skip': true,
       });
       final row = (result as List).single;

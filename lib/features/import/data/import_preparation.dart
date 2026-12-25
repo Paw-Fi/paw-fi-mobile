@@ -254,12 +254,13 @@ ImportParsedRow retargetCurrencyMarkerRow(ImportParsedRow row,
 /// [answers] fill what the file does not show. Until the user has answered, a
 /// date that reads two ways ([ambiguousImportDate]) and the type of a row
 /// without a known one ([unknownImportType]) are not read, so the row cannot
-/// be imported.
+/// be imported. [userTime] dates times that state their UTC offset.
 List<ImportParsedRow> parseImportTableRows(
     ImportTable table, ImportMapping mapping,
     {required String defaultCurrency,
     String? accountCurrency,
     ImportAnswers answers = noImportAnswers,
+    ImportUserTime? userTime,
     Set<int> deletedRowIndices = const {}}) {
   final chosenCurrency = importChosenCurrency(
       accountCurrency: accountCurrency, importCurrency: defaultCurrency);
@@ -283,6 +284,7 @@ List<ImportParsedRow> parseImportTableRows(
         defaultCurrency: defaultCurrency,
         chosenCurrency: chosenCurrency,
         numericCells: table.numericCells?[i],
+        userTime: userTime,
       ).copyWith(
         merchantAutoResolutionBlocked:
             table.merchantAutoResolutionBlockedRowIndices.contains(i),

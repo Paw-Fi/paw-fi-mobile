@@ -9,7 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
-import 'package:moneko/core/utils/calendar_date.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
 export 'package:moneko/features/import/data/import_preparation.dart'
     show resolveImportAccountIdForCurrency;
@@ -20,6 +20,7 @@ import 'package:moneko/core/sync/outbox_session_recovery.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/util/constants.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
@@ -1293,6 +1294,9 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         accountCurrency:
             state.targetAccountId == null ? null : state.targetAccountCurrency,
         answers: answers,
+        userTime: (instant) => toEffectiveWallTime(
+            utcOrLocalInstant: instant,
+            preferredTimezone: _ref.read(appPreferredTimezoneProvider)),
         deletedRowIndices: deletedRowIndices ?? state.deletedRowIndices);
   }
 

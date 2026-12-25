@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/import/data/import_mapping.dart';
 import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
@@ -19,13 +20,21 @@ ImportTable _table(List<String> dates) => ImportTable(
 
 String? _day(DateTime? date) => date?.toIso8601String().substring(0, 10);
 
-String? _read(List<String> dates, {ImportDateOrderHint? dateOrder}) => _day(
+String? _read(
+  List<String> dates, {
+  ImportDateOrderHint? dateOrder,
+  String zone = 'UTC',
+}) => _day(
   // A row of only "TOTAL" is left out as a footer.
   parseImportTableRows(
     _table(dates),
     autoMapFields(const ['Date', 'Amount']),
     defaultCurrency: 'EUR',
     answers: (dateOrder: dateOrder, type: null),
+    userTime: (instant) => toEffectiveWallTime(
+      utcOrLocalInstant: instant,
+      preferredTimezone: zone,
+    ),
   ).firstOrNull?.date,
 );
 
@@ -99,6 +108,22 @@ void main() {
               _read([text], dateOrder: _monthFirst),
             ],
             [null, date, date, date],
+            reason: text,
+          );
+        }
+      });
+    }
+
+    final instants = fixture['instants'] as Map<String, dynamic>;
+    for (final group in instants['groups'] as List) {
+      test("the user's time zone decides the day: ${group['note']}", () {
+        for (final text in (group['texts'] as List).cast<String>()) {
+          expect(
+            [
+              for (final zone in (instants['zones'] as List).cast<String>())
+                _read([text], zone: zone),
+            ],
+            group['days'],
             reason: text,
           );
         }

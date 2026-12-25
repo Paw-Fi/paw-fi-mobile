@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:excel/excel.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:moneko/features/import/data/worker_localizations.dart';
-import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/data/latest_all.dart' as tzdata;
 import '../backend.dart';
 import '../worker.dart' as worker;
 
@@ -277,6 +277,28 @@ Future<void> main() async {
     check(cyrillicApi.objects.isEmpty, 'an unreadable file was saved');
   }
   cyrillicApi.close();
+  // A time that states its UTC offset happened on the user's day, in every kind
+  // of zone the app sends: a name, an alias (summer time on that day, although
+  // the file was sent in winter) and a fixed offset.
+  for (final (zone, offset, time, day) in const [
+    ('Asia/Tokyo', 540, '2026-10-31T23:30:00Z', '2026-11-01'),
+    ('US/Pacific', -480, '2026-10-31T07:30:00Z', '2026-10-31'),
+    ('UTC+05:30', 330, '2026-10-31T23:30:00Z', '2026-11-01'),
+  ]) {
+    final instant = Uint8List.fromList(
+        utf8.encode('Date,Description,Amount\n$time,Tea,-1.00'));
+    final instantApi = FixtureBackend(instant);
+    final instantRow = (await worker.ImportWorker(
+                instantApi,
+                job('csv', instant)
+                  ..['timezone'] = zone
+                  ..['offset_minutes'] = offset)
+            .plan())
+        .rows
+        .single;
+    check(instantRow['date'] == day, 'day in $zone: $instantRow');
+    instantApi.close();
+  }
   // Neither a type nor a minus: only the preview can ask for the type.
   final untyped = Uint8List.fromList(utf8.encode(
       'Date,Amount,Description,Currency\n2025-07-01,12.34,Café,EUR'));

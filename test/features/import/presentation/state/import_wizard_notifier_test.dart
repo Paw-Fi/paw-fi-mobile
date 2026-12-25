@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/auth/domain/app_user.dart';
@@ -733,6 +734,38 @@ void main() {
     final row = container.read(importWizardProvider).parsedRows.single;
     expect(row.currency, 'PKR');
     expect(row.issues, isNot(contains(RowIssue.missingCurrency)));
+  });
+
+  test("a time with its UTC offset is dated in the profile's time zone",
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        analyticsProvider.overrideWith((ref) => FakeAnalyticsNotifier(ref)),
+        appPreferredTimezoneProvider.overrideWithValue('Pacific/Kiritimati'),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final notifier = container.read(importWizardProvider.notifier);
+    notifier.state = notifier.state.copyWith(
+      table: const ImportTable(
+        headers: ['date', 'amount'],
+        rows: [
+          ['2026-10-31T23:30:00Z', '-12.00'],
+        ],
+      ),
+      mapping: const ImportMapping(
+        fieldToColumnIndex: {ImportField.date: 0, ImportField.amount: 1},
+      ),
+    );
+    notifier.updateMapping(ImportField.date, 0);
+
+    expect(container.read(importWizardProvider).parsedRows.single.date,
+        DateTime(2026, 11, 1));
   });
 
   test('summary footer rows are excluded from parsed import rows', () async {

@@ -9,7 +9,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
-import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:moneko/features/import/data/import_excel_parser.dart';
 import 'package:moneko/features/import/data/import_mapping.dart';
@@ -351,14 +351,18 @@ class ImportWorker {
           'The columns need review. Choose Review before importing to confirm the sheet and mapping.');
     }
     await checkSpaceAccess();
-    final rows = parseImportTableRows(table, mapping.mapping,
-        defaultCurrency: job['currency'],
-        accountCurrency:
-            job['account_id'] == null ? null : job['account_currency']);
     tz.Location? location;
     try {
       location = tz.getLocation(job['timezone']);
-    } on tz.LocationNotFoundException {/* Fixed-offset device timezone. */}
+    } on tz.LocationNotFoundException {/* Fixed-offset timezone. */}
+    final offset = Duration(minutes: job['offset_minutes']);
+    final rows = parseImportTableRows(table, mapping.mapping,
+        defaultCurrency: job['currency'],
+        accountCurrency:
+            job['account_id'] == null ? null : job['account_currency'],
+        userTime: (instant) => location == null
+            ? instant.add(offset)
+            : tz.TZDateTime.from(instant, location));
     final prepared = prepareImportTransactions(rows,
         defaultCurrency: job['currency'],
         // Every row is sent; the server skips stored rows per occurrence.
@@ -366,8 +370,7 @@ class ImportWorker {
         selectedAccountId: job['account_id'],
         selectedAccountCurrency: job['account_currency'],
         timestampForDate: (d) => location == null
-            ? DateTime.utc(d.year, d.month, d.day, 12)
-                .subtract(Duration(minutes: job['offset_minutes']))
+            ? DateTime.utc(d.year, d.month, d.day, 12).subtract(offset)
             : tz.TZDateTime(location, d.year, d.month, d.day, 12).toUtc());
     if (prepared.invalid > 0 || rows.isEmpty) {
       throw const InvalidImport(

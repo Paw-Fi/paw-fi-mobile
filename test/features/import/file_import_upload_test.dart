@@ -16,6 +16,7 @@ void main() {
   var simulateLostAck = false;
   var uploads = 0;
   final rpcCalls = <String>[];
+  Map<String, dynamic>? begun;
   setUp(() async {
     committed = false;
     simulateLostAck = false;
@@ -47,8 +48,8 @@ void main() {
         final rpc = req.url.pathSegments.last;
         rpcCalls.add(rpc);
         if (rpc == 'begin_file_import') {
-          expect(
-              jsonDecode(req.body)['p_hash'], sha256.convert(bytes).toString());
+          begun = jsonDecode(req.body) as Map<String, dynamic>;
+          expect(begun!['p_hash'], sha256.convert(bytes).toString());
           return ok([
             {'job_id': 'job', 'job_status': committed ? 'queued' : 'uploading'}
           ]);
@@ -69,7 +70,7 @@ void main() {
         .signInWithPassword(email: 'fixture@example.com', password: 'fixture');
   });
   tearDown(() => client.dispose());
-  Future<String> upload({FileImportJob? interrupted}) =>
+  Future<String> upload({FileImportJob? interrupted, String? timezone}) =>
       FileImportJobs(client).upload(
           userId: 'owner',
           name: 'sample.csv',
@@ -81,6 +82,7 @@ void main() {
           accountCurrency: null,
           currency: 'USD',
           language: 'en',
+          preferredTimezone: timezone,
           interrupted: interrupted);
 
   test(
@@ -91,6 +93,10 @@ void main() {
     expect(await upload(), 'queued');
     expect(uploads, 1);
     expect(rpcCalls.where((s) => s == 'begin_file_import'), hasLength(2));
+  });
+  test("the worker dates the file in the user's time zone", () async {
+    await upload(timezone: 'UTC+05:30');
+    expect([begun!['p_timezone'], begun!['p_offset']], ['UTC+05:30', 330]);
   });
   test('retry uses the original job and verifies the selected file', () async {
     await expectLater(

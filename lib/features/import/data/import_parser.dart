@@ -7,6 +7,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/date_symbols.dart';
 import 'package:intl/intl.dart';
 
+import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/core/utils/text_sanitizer.dart';
 import 'package:moneko/features/home/presentation/constants/category_names.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
@@ -626,11 +627,15 @@ typedef ImportAnswers = ({ImportDateOrderHint? dateOrder, String? type});
 
 const ImportAnswers noImportAnswers = (dateOrder: null, type: null);
 
+/// An instant as the time it was in the user's time zone.
+typedef ImportUserTime = DateTime Function(DateTime instant);
+
 /// [defaultCurrency] is the import's currency for rows without their own; it
 /// only decides how such a row's amount text is read. The row's currency stays
 /// unresolved here and is defaulted later (see `applyImportDefaults`).
 /// [unsignedType] is the type of a row that states none and whose amount has
-/// no sign; without it the sign decides alone.
+/// no sign; without it the sign decides alone. [userTime] dates a time that
+/// states its UTC offset (see [parseDateValue]).
 ImportParsedRow parseRow(
   List<String> row,
   ImportMapping mapping, {
@@ -640,6 +645,7 @@ ImportParsedRow parseRow(
   String? defaultCurrency,
   String? chosenCurrency,
   List<num?>? numericCells,
+  ImportUserTime? userTime,
 }) {
   final errors = <String>[];
 
@@ -666,6 +672,7 @@ ImportParsedRow parseRow(
   final parsedDate = parseDateValue(
     dateValue,
     orderHint: dateOrderHint,
+    userTime: userTime,
   );
   if (parsedDate == null) {
     errors.add('invalid_date');
@@ -1117,9 +1124,13 @@ const List<String> _kDateFormats = [
   'd MMMM yyyy HH:mm:ss',
 ];
 
+/// The date in [value], as written. A time that states its UTC offset is an
+/// instant: its day is the one in the user's time zone, told by [userTime]
+/// (owner decision 2026-12-24), or in UTC without it.
 DateTime? parseDateValue(
   String? value, {
   ImportDateOrderHint orderHint = ImportDateOrderHint.auto,
+  ImportUserTime? userTime,
 }) {
   if (value == null) return null;
   final written = _dateText(value);
@@ -1128,15 +1139,10 @@ DateTime? parseDateValue(
   final numeric = _numericDate(written);
   if (numeric != null) {
     final date = _readNumericDate(numeric, orderHint);
-    if (date == null || !numeric.isYearFirst) return date;
-    // A time that states its UTC offset is an instant, dated in UTC.
-    final time = _normalizeImportNumberGlyphs(written.substring(numeric.end));
-    final instant = DateTime.tryParse(
-      '${date.toIso8601String().substring(0, 10)}$time',
-    );
-    return instant == null
-        ? date
-        : DateTime(instant.year, instant.month, instant.day);
+    final rest = _normalizeImportNumberGlyphs(written.substring(numeric.end));
+    final time =
+        rest.startsWith('T') || rest.startsWith(',') ? rest.substring(1) : rest;
+    return _onUserDay(date, time, userTime);
   }
 
   final text = _normalizeImportNumberGlyphs(written);
@@ -1145,14 +1151,83 @@ DateTime? parseDateValue(
   final asInt = int.tryParse(text);
   if (asInt != null && asInt > 315532800) {
     // After 1980-01-01
-    final dt = DateTime.fromMillisecondsSinceEpoch(asInt * 1000, isUtc: true);
-    return DateTime(dt.year, dt.month, dt.day);
+    return _userDay(
+        DateTime.fromMillisecondsSinceEpoch(asInt * 1000, isUtc: true),
+        userTime);
   }
 
   final named = _readMonthNameDate(text);
-  if (named != null) return named;
+  if (named != null) return _onUserDay(named, text, userTime);
   final withoutWeekday = _withoutWeekday(text);
-  return withoutWeekday == null ? null : _readMonthNameDate(withoutWeekday);
+  return withoutWeekday == null
+      ? null
+      : _onUserDay(_readMonthNameDate(withoutWeekday), text, userTime);
+}
+
+DateTime _userDay(DateTime instant, ImportUserTime? userTime) {
+  final day = userTime?.call(instant) ?? instant;
+  return DateTime(day.year, day.month, day.day);
+}
+
+/// The written [date], or the user's day when the time beside it in [text]
+/// states its UTC offset.
+DateTime? _onUserDay(DateTime? date, String text, ImportUserTime? userTime) {
+  final instant = date == null ? null : _statedInstant(date, text);
+  return instant == null ? date : _userDay(instant, userTime);
+}
+
+// The zone names of the internet date format (RFC 5322 4.3) that
+// tryParseTimezoneOffsetMinutes does not read, in hours. Mirrors Desktop
+// (import-api.ts internetDateZones).
+const _internetDateZones = {
+  'UT': 0,
+  'EST': -5,
+  'EDT': -4,
+  'CST': -6,
+  'CDT': -5,
+  'MST': -7,
+  'MDT': -6,
+  'PST': -8,
+  'PDT': -7,
+};
+
+/// The instant the time of day in [text] names on [date] when it states its UTC
+/// offset ("23:30Z", "11:30 PM +01:00", "16:30 PDT"), else null: any other time
+/// is the one where the payment was made. Mirrors Desktop (import-api.ts
+/// statesUtcOffset).
+DateTime? _statedInstant(DateTime date, String text) {
+  final words = [
+    for (final word in text.split('(').first.toUpperCase().split(' '))
+      if (word.isNotEmpty) word,
+  ];
+  final at = words
+      .indexWhere((word) => word.contains(':') && _isAsciiDigits(word[0]));
+  if (at < 0) return null;
+  // The offset can be attached to the time ("22:30-05:00").
+  final time = words[at];
+  final attached = time.split('').indexWhere('Z+-'.contains);
+  final clock = (attached < 0 ? time : time.substring(0, attached)).split(':');
+  var hour = int.tryParse(clock[0]) ?? 99;
+  final minute = int.tryParse(clock.elementAtOrNull(1) ?? '') ?? 99;
+  int? offset;
+  for (final word in [
+    if (attached >= 0) time.substring(attached),
+    ...words.skip(at + 1),
+  ]) {
+    if (word == 'AM' || word == 'PM') {
+      if (hour > 12) return null;
+      hour = hour % 12 + (word == 'PM' ? 12 : 0);
+      continue;
+    }
+    final hours = _internetDateZones[word];
+    offset = hours == null ? tryParseTimezoneOffsetMinutes(word) : hours * 60;
+    if (offset == null) return null;
+  }
+  if (offset == null || minute > 59 || hour * 60 + minute > 24 * 60) {
+    return null;
+  }
+  return DateTime.utc(
+      date.year, date.month, date.day, hour, minute - offset);
 }
 
 DateTime? _readMonthNameDate(String text) {

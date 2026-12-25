@@ -2,6 +2,7 @@ import 'package:file_picker_platform_interface/file_picker_platform_interface.da
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
@@ -87,6 +88,7 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
           accountCurrency: settings.targetAccountCurrency,
           currency: currency,
           language: language,
+          preferredTimezone: ref.read(appPreferredTimezoneProvider),
           interrupted: interrupted,
           progress: (sent, total) {
             if (mounted && uid == ref.read(authProvider).uid) {
