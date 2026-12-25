@@ -65,13 +65,14 @@ class _AppState extends ConsumerState<App> {
           );
           unawaited(_syncPendingIosWalletCapturesOnResume());
           unawaited(_syncPendingAndroidNotificationCapturesOnResume());
-        } else if (state == AppLifecycleState.hidden ||
-            state == AppLifecycleState.paused ||
-            state == AppLifecycleState.detached) {
+        } else {
+          // Already when the app only loses focus: once it is hidden, no frame
+          // is drawn any more and the app switcher keeps the last one.
           if (!skipAppLockForImagePicker && _shouldUseLifecyclePrivacyCover()) {
             _setLifecycleObscured(true);
           }
-          if (!skipAppLockForImagePicker) {
+          if (!skipAppLockForImagePicker &&
+              state != AppLifecycleState.inactive) {
             ref.read(appLockControllerProvider.notifier).markBackgrounded();
           }
         }
@@ -228,11 +229,12 @@ class _AppState extends ConsumerState<App> {
     final appLockState = ref.watch(appLockControllerProvider);
     final shouldShowAppLockOverlay =
         !kIsWeb && !auth.isEmpty && appLockState.shouldBlockApp;
-    final shouldShowLifecyclePrivacyCover = !shouldShowAppLockOverlay &&
-        _shouldObscureForLifecycle &&
-        !kIsWeb &&
-        !auth.isEmpty &&
-        appLockState.isConfigured;
+    // Also under the lock screen, which takes a moment to slide in.
+    final shouldShowLifecyclePrivacyCover = shouldShowAppLockOverlay ||
+        (_shouldObscureForLifecycle &&
+            !kIsWeb &&
+            !auth.isEmpty &&
+            appLockState.isConfigured);
     final localizationsDelegates = <LocalizationsDelegate<dynamic>>[
       ...AppLocalizations.localizationsDelegates,
       GlobalMaterialLocalizations.delegate,
