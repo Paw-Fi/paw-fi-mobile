@@ -4278,6 +4278,10 @@ class MonekoDatabase {
                 id: savedEntryWithMutationMetadata.id,
                 clientRecordId: savedEntryWithMutationMetadata.clientRecordId,
                 idempotencyKey: savedEntryWithMutationMetadata.idempotencyKey,
+                // Stored with it, unless the entry moved since.
+                splitGroupId: localEntry.householdId == savedEntry.householdId
+                    ? savedEntry.splitGroupId
+                    : null,
               )
             : savedOccurrenceEntry;
         _upsertTransaction(

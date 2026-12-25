@@ -125,8 +125,8 @@ class _Session {
   AppLocalizations get l10n =>
       AppLocalizations.of(tester.element(find.byType(AddRecurringSheet)))!;
 
-  Future<void> openSeries() async {
-    final row = await database.getTransactionByIdOrClientRecordId(_series);
+  Future<void> openSeries([String id = _series]) async {
+    final row = await database.getTransactionByIdOrClientRecordId(id);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -218,9 +218,8 @@ class _Session {
     await close();
   }
 
-  /// Confirms a payment of 50.00 of the series [id]: the parts of the members
-  /// as sent, and who paid.
-  Future<Map<String, Object?>> pay([String id = _series]) async {
+  /// Confirms a payment of 50.00 of the series [id].
+  Future<RecurringOccurrenceConfirmationResult> confirm(String id) async {
     final row = await database.getTransactionByIdOrClientRecordId(id);
     final confirmed = container
         .read(recurringOccurrenceConfirmationProvider)
@@ -235,7 +234,12 @@ class _Session {
           ),
         );
     await _letRequestsRun();
-    final result = await confirmed;
+    return confirmed;
+  }
+
+  /// Confirms a payment: the parts of the members as sent, and who paid.
+  Future<Map<String, Object?>> pay([String id = _series]) async {
+    final result = await confirm(id);
     expect(result.isQueued, isTrue, reason: result.error);
     final sent = (await queued).last['requestBody'] as Map;
     final splits = sent['customSplits'] as Map?;
@@ -267,6 +271,40 @@ class _Session {
         );
     await _letRequestsRun();
     return (await saved)!.id;
+  }
+
+  /// Changes the series as the form does: [parts] and [payer] as named.
+  Future<void> change({
+    required String spaceId,
+    bool? isReminder,
+    Map<String, double>? parts,
+    String? payer,
+  }) async {
+    final row = await database.getTransactionByIdOrClientRecordId(_series);
+    final saved = container
+        .read(recurringTransactionSaveProvider.notifier)
+        .updateRecurringExpense(
+          originalTransaction: recurringTransactionFromExpenseEntry(row!),
+          isRecurringReminder: isReminder,
+          userId: 'editor',
+          expenseId: _series,
+          amount: 50,
+          category: 'rent',
+          currency: 'USD',
+          startDate: _date,
+          frequency: 'monthly',
+          householdId: spaceId,
+          previousHouseholdId: spaceId,
+          customSplitType: parts == null ? null : SplitType.amount,
+          customSplits: [
+            for (final MapEntry(:key, :value) in (parts ?? {}).entries)
+              MemberSplit(member: _member(spaceId, key), amount: value),
+          ],
+          payerUserId: payer,
+          createSplitGroup: true,
+        );
+    await _letRequestsRun();
+    await saved;
   }
 
   /// Requests are encoded outside of the test's clock.
@@ -306,7 +344,11 @@ void main() {
     );
   });
 
-  Future<_Session> start(WidgetTester tester, MonekoDatabase database) async {
+  Future<_Session> start(
+    WidgetTester tester,
+    MonekoDatabase database, {
+    List<saved.ExpenseSplitGroup>? stored,
+  }) async {
     tester.view.physicalSize = const Size(1000, 2600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -330,7 +372,10 @@ void main() {
       () =>
           repository.getHouseholdSplits(householdId: any(named: 'householdId')),
     ).thenAnswer(
-      (call) async => [if (call.namedArguments[#householdId] == _home) _stored],
+      (call) async => [
+        for (final split in stored ?? [_stored])
+          if (split.householdId == call.namedArguments[#householdId]) split,
+      ],
     );
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(
@@ -373,8 +418,13 @@ void main() {
     return _Session(tester, database, container);
   }
 
-  /// A device that holds a series of 50.00, in Personal or split in "Home".
-  Future<MonekoDatabase> databaseWith({required bool isInSpace}) async {
+  /// A device that holds a series of 50.00, in Personal, split in "Home", or
+  /// not split in [unsplitIn].
+  Future<MonekoDatabase> databaseWith({
+    required bool isInSpace,
+    String? unsplitIn,
+    bool isReminder = false,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
@@ -382,19 +432,20 @@ void main() {
       ExpenseEntry(
         id: _series,
         userId: 'editor',
-        householdId: isInSpace ? _home : null,
+        householdId: unsplitIn ?? (isInSpace ? _home : null),
         splitGroupId: isInSpace ? _group : null,
-        amountCents: 5000,
+        amountCents: isReminder ? 0 : 5000,
         currency: 'USD',
         category: 'rent',
         date: _date,
         createdAt: _date,
         type: 'expense',
         isRecurring: true,
-        recurrenceRuleJson: const {
+        recurrenceRuleJson: {
           'frequency': 'monthly',
           'anchor_date': '2026-10-03',
-          'projection_enabled': true,
+          'projection_enabled': !isReminder,
+          if (isReminder) 'is_reminder': true,
         },
       ),
     ]);
@@ -523,6 +574,55 @@ void main() {
       });
     }
 
+    // The server splits it with that edit.
+    testWidgets('a payment is split while the first edit of an unsplit series '
+        'waits, $when', (tester) async {
+      final database = await databaseWith(isInSpace: false, unsplitIn: _trip);
+      var app = await start(tester, database);
+      await app.openSeries();
+      expect(app.offersReminder, isTrue);
+      await app.save();
+      expect((await app.queued).single['extraBody'], {
+        'householdId': _trip,
+        'payerUserId': 'editor',
+      });
+      if (isRestarted) app = await start(tester, database);
+      expect(await app.pay(), {'partner': 15, 'editor': 35, 'payer': 'editor'});
+      await app.openSeries();
+      expect(app.parts, ['30.0', '70.0']);
+      expect(app.offersReminder, isFalse);
+      await app.close();
+    });
+
+    testWidgets('a payment is split as chosen when a reminder became an '
+        'expense, $when', (tester) async {
+      final database = await databaseWith(
+        isInSpace: false,
+        unsplitIn: _trip,
+        isReminder: true,
+      );
+      var app = await start(tester, database);
+      await app.change(spaceId: _trip);
+      await app.change(
+        spaceId: _trip,
+        isReminder: false,
+        parts: {'partner': 45, 'editor': 5},
+        payer: 'partner',
+      );
+      if (isRestarted) app = await start(tester, database);
+      expect(await app.pay(), {'partner': 45, 'editor': 5, 'payer': 'partner'});
+    });
+
+    testWidgets('a payment is paid by who a waiting change names, $when', (
+      tester,
+    ) async {
+      final database = await databaseWith(isInSpace: true);
+      var app = await start(tester, database);
+      await app.change(spaceId: _home, payer: 'editor');
+      if (isRestarted) app = await start(tester, database);
+      expect(await app.pay(), {'partner': 20, 'editor': 30, 'payer': 'editor'});
+    });
+
     testWidgets('a payment is split like its series that waits, $when', (
       tester,
     ) async {
@@ -537,4 +637,52 @@ void main() {
       });
     });
   }
+
+  testWidgets('a payment of a series just sent is not split by default', (
+    tester,
+  ) async {
+    final database = await databaseWith(isInSpace: false);
+    var app = await start(tester, database);
+    final id = await app.create();
+    await app.openSeries(id);
+    await app.save();
+
+    // The connection ends between the new series and its edit.
+    const sent = '66666666-6666-4666-8666-666666666666';
+    const group = '77777777-7777-4777-8777-777777777777';
+    final row = await database.getTransactionByIdOrClientRecordId(id);
+    await database.replaceOptimisticTransaction(
+      optimisticId: id,
+      savedEntry: row!.copyWith(id: sent, splitGroupId: group),
+      clientMutationId:
+          (await database.getOutboxMutations()).first.clientMutationId,
+    );
+    app = await start(tester, database);
+    expect((await app.confirm(sent)).isQueued, isFalse);
+
+    app = await start(
+      tester,
+      database,
+      stored: [
+        saved.ExpenseSplitGroup.fromJson({
+          ..._stored.toJson(),
+          'id': group,
+          'household_id': _trip,
+          'expense_id': sent,
+          'split_lines': [
+            for (final (line, cents) in [
+              (_stored.splitLines!.first, 500),
+              (_stored.splitLines!.last, 4500),
+            ])
+              {...line.toJson(), 'amount_cents': cents},
+          ],
+        }),
+      ],
+    );
+    expect(await app.pay(sent), {
+      'partner': 45,
+      'editor': 5,
+      'payer': 'partner',
+    });
+  });
 }

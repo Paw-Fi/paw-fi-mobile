@@ -12,30 +12,42 @@ class QueuedSplit {
     required this.isNew,
     required this.chosen,
     required this.firstChosen,
+    required this.getsDefault,
     required this.payerUserId,
+    required this.storedGroupId,
   });
 
   /// One of them brings the entry into its Space: a split stored before that
   /// does not count.
   final bool isNew;
 
-  /// The split that replaces any other. Null for a new entry whose split
-  /// nobody chose: the server gives it the Space's default.
+  /// The split that replaces any other.
   final Map<String, dynamic>? chosen;
 
-  /// A split for an entry without one: the server ignores it if there is one.
+  /// The first split chosen for an entry without one. The server ignores it
+  /// if there is one by then.
   final Map<String, dynamic>? firstChosen;
+
+  /// Before that, one of them makes the server give an entry without a split
+  /// the default of its Space, if it has one.
+  final bool getsDefault;
 
   /// Who was named last as the payer.
   final String? payerUserId;
 
-  /// Reads the [requests] of one entry, oldest first. Null when none of them
-  /// concerns its split.
+  /// The split the entry had before them, as far as they know.
+  final String? storedGroupId;
+
+  /// Reads the [requests] of one entry, oldest first, as the server will.
+  /// Null when none of them concerns its split.
   static QueuedSplit? read(Iterable<Map<String, dynamic>> requests) {
     var isNew = false;
     Map<String, dynamic>? chosen;
+    var isChosen = false;
     Map<String, dynamic>? firstChosen;
+    var getsDefault = false;
     String? payerUserId;
+    String? storedGroupId;
     for (final request in requests) {
       final body = _map(request['requestBody']);
       final sent = body ?? _map(request['extraBody']) ?? const {};
@@ -48,40 +60,83 @@ class QueuedSplit {
       final isMoved =
           updates.containsKey('household_id') &&
           updates['household_id'] != original?['household_id'];
-      final customSplits = _chosenSplits(sent['customSplits']);
       if (isCreated || isMoved) {
         isNew = true;
-        chosen = customSplits;
-        firstChosen = null;
-      } else if (body != null) {
-        chosen = customSplits ?? chosen;
+        chosen = firstChosen = null;
+        isChosen = getsDefault = false;
       } else {
-        chosen = _map(sent['splitUpdate']) ?? chosen;
-        firstChosen = customSplits ?? firstChosen;
+        storedGroupId = _id(original?['split_group_id']) ?? storedGroupId;
+      }
+
+      if (body != null && !isCreated) {
+        // A payment is split as it says, never by default.
+        chosen = _map(sent['customSplits']) ?? chosen;
+        isChosen = chosen != null;
+      } else {
+        // The server splits an entry with any request that names its Space,
+        // but no reminder.
+        final namesSpace =
+            isCreated ||
+            updates.containsKey('household_id') ||
+            _id(sent['householdId']) != null;
+        final isReminder =
+            _isReminder(updates) ?? _isReminder(sent) ?? _isReminder(original);
+        if (namesSpace && isReminder != true && firstChosen == null) {
+          firstChosen = _chosenSplits(sent['customSplits']);
+          getsDefault = getsDefault || firstChosen == null;
+        }
+        // One that only follows a new amount is ignored by the server, which
+        // keeps the parts it has: those shown here, unless changed before.
+        final isReSplit =
+            sent['reSplitRequested'] as bool? ??
+            !updates.containsKey('amount_cents');
+        if (_map(sent['splitUpdate']) case final splits?
+            when isReSplit || !isNew && !isChosen) {
+          chosen = splits;
+          isChosen = isReSplit;
+        }
       }
       payerUserId =
           _id(sent['payerUserId']) ??
           _id(updates['payer_user_id']) ??
           (isCreated ? _id(sent['userId']) : payerUserId);
     }
-    if (!isNew && chosen == null && firstChosen == null) return null;
+    if (!isNew &&
+        !getsDefault &&
+        chosen == null &&
+        firstChosen == null &&
+        payerUserId == null) {
+      return null;
+    }
     return QueuedSplit._(
       isNew: isNew,
       chosen: chosen,
       firstChosen: firstChosen,
+      getsDefault: getsDefault,
       payerUserId: payerUserId,
+      storedGroupId: isNew ? null : storedGroupId,
     );
   }
 
   /// The split [entry] has once they are sent, null when it stays unsplit.
-  /// A new entry needs its [space] and the [members] for the default split.
+  /// Without a [stored] one it can be the default of the [space], for its
+  /// [members].
   ExpenseSplitGroup? groupFor(
     ExpenseEntry entry, {
     required String payerUserId,
+    ExpenseSplitGroup? stored,
     Household? space,
     List<HouseholdMember> members = const [],
   }) {
-    final isSplitByDefault = isNew && (space?.autoSplitEnabled ?? false);
+    if (stored != null && chosen == null) {
+      return stored.payerUserId == payerUserId
+          ? stored
+          : ExpenseSplitGroup.fromJson({
+              ...stored.toJson(),
+              'payer_user_id': payerUserId,
+            });
+    }
+    final isSplitByDefault = getsDefault && (space?.autoSplitEnabled ?? false);
     final splits = chosen ?? (isSplitByDefault ? null : firstChosen);
     return buildOptimisticHouseholdSplitGroup(
       householdId: entry.householdId ?? '',
@@ -97,6 +152,12 @@ class QueuedSplit {
       isIncome: entry.type?.toLowerCase() == 'income',
     );
   }
+}
+
+/// Whether [fields] make or call the entry a reminder, null if they do not say.
+bool? _isReminder(Map<String, dynamic>? fields) {
+  final isReminder = _map(fields?['recurrence_rule'])?['is_reminder'];
+  return isReminder is bool ? isReminder : null;
 }
 
 /// A new split as the server reads it: equal amounts are what older versions

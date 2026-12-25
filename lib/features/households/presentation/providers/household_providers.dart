@@ -25,7 +25,9 @@ import '../../domain/entities/settlement_v2.dart';
 import '../../domain/entities/shared_budget.dart';
 import '../../domain/utils/settlement_net_calculator.dart';
 import '../utils/pending_settlement_payment.dart';
+import '../utils/optimistic_split_group_builder.dart';
 import '../utils/queued_split.dart';
+import '../utils/space_default_split.dart';
 import '../../domain/repositories/household_repository.dart';
 import '../../data/repositories/household_repository_impl.dart';
 import '../../data/services/household_service.dart';
@@ -1483,9 +1485,25 @@ final waitingExpenseSplitProvider = FutureProvider.autoDispose.family<
     // The server gives a reminder none.
     if (row.recurrenceRuleJson?['is_reminder'] == true) return (split: null);
 
+    // Only looked up when it counts: offline it may be unknown.
+    final stored = queued.isNew ||
+            queued.chosen != null && queued.payerUserId != null
+        ? null
+        : await _readStoredSplit(
+            ref,
+            householdId: entry.householdId,
+            expenseId: entry.expenseId,
+            isStored: [row.splitGroupId, queued.storedGroupId]
+                .any(isCanonicalHouseholdSplitGroupId),
+          );
+    final isFirstSplit = stored == null && queued.chosen == null;
+    if (isFirstSplit && queued.firstChosen == null && !queued.getsDefault) {
+      return (split: null);
+    }
+
     Household? space;
     var members = const <HouseholdMember>[];
-    if (queued.isNew) {
+    if (queued.isNew || isFirstSplit) {
       try {
         (space, members) = await ref.watch(
           currentHouseholdProvider(entry.householdId).future,
@@ -1501,28 +1519,29 @@ final waitingExpenseSplitProvider = FutureProvider.autoDispose.family<
         members = ref.read(lastRead).valueOrNull ?? const [];
       }
     }
-    if (queued.chosen == null &&
+    if (isFirstSplit &&
         queued.firstChosen == null &&
         space?.autoSplitEnabled == false) {
       return (split: null);
     }
-    var payerUserId = queued.payerUserId;
-    if (payerUserId == null && !queued.isNew) {
-      final stored = await ref.watch(
-        householdSplitsProvider(
-          HouseholdSplitsParams(householdId: entry.householdId),
-        ).future,
+    var payerUserId = queued.payerUserId ?? stored?.payerUserId;
+    if (payerUserId == null &&
+        isFirstSplit &&
+        !queued.isNew &&
+        members.isNotEmpty) {
+      payerUserId = resolveMovedEntryPayer(
+        previousPayerUserId: null,
+        creatorUserId: row.userId,
+        editorUserId: userId,
+        memberIds: members.map((member) => member.userId),
       );
-      payerUserId = stored
-          .where((split) => split.expenseId == entry.expenseId)
-          .firstOrNull
-          ?.payerUserId;
     }
     final split = payerUserId == null
         ? null
         : queued.groupFor(
             row,
             payerUserId: payerUserId,
+            stored: stored,
             space: space,
             members: members,
           );
@@ -1532,49 +1551,65 @@ final waitingExpenseSplitProvider = FutureProvider.autoDispose.family<
 );
 
 /// The split of one entry of a Space, null when it has none: as this device's
-/// waiting changes leave it, else the stored one. One this device does not
-/// have yet is asked from the server.
+/// waiting changes leave it, else the stored one.
 final storedExpenseSplitProvider = FutureProvider.autoDispose.family<
     ExpenseSplitGroup?,
     ({String householdId, String expenseId, String? splitGroupId})>(
   (ref, entry) async {
-    final repository = ref.watch(householdRepositoryProvider);
     final waiting = await ref.watch(
       waitingExpenseSplitProvider(
         (householdId: entry.householdId, expenseId: entry.expenseId),
       ).future,
     );
     if (waiting != null) return waiting.split;
-    ExpenseSplitGroup? newest(List<ExpenseSplitGroup> splits) {
-      ExpenseSplitGroup? found;
-      for (final split in splits) {
-        if (split.expenseId != entry.expenseId) continue;
-        if (found == null || split.createdAt.isAfter(found.createdAt)) {
-          found = split;
-        }
-      }
-      return found;
-    }
-
-    bool hasLines(ExpenseSplitGroup? split) =>
-        split?.splitLines?.isNotEmpty ?? false;
-
-    final known = newest(
-      await ref.watch(
-        householdSplitsProvider(
-          HouseholdSplitsParams(householdId: entry.householdId),
-        ).future,
-      ),
+    return _readStoredSplit(
+      ref,
+      householdId: entry.householdId,
+      expenseId: entry.expenseId,
+      isStored: entry.splitGroupId != null,
     );
-    if (known == null && entry.splitGroupId == null) return null;
-    if (hasLines(known)) return known;
-    final stored = newest(
-      await repository.getHouseholdSplits(householdId: entry.householdId),
-    );
-    if (hasLines(stored)) return stored;
-    throw StateError('The stored split cannot be read');
   },
 );
+
+/// The split stored for one entry of a Space, null when it has none. One this
+/// device does not have yet although there is one ([isStored]) is asked from
+/// the server.
+Future<ExpenseSplitGroup?> _readStoredSplit(
+  Ref ref, {
+  required String householdId,
+  required String expenseId,
+  required bool isStored,
+}) async {
+  final repository = ref.watch(householdRepositoryProvider);
+  ExpenseSplitGroup? newest(List<ExpenseSplitGroup> splits) {
+    ExpenseSplitGroup? found;
+    for (final split in splits) {
+      if (split.expenseId != expenseId) continue;
+      if (found == null || split.createdAt.isAfter(found.createdAt)) {
+        found = split;
+      }
+    }
+    return found;
+  }
+
+  bool hasLines(ExpenseSplitGroup? split) =>
+      split?.splitLines?.isNotEmpty ?? false;
+
+  final known = newest(
+    await ref.watch(
+      householdSplitsProvider(
+        HouseholdSplitsParams(householdId: householdId),
+      ).future,
+    ),
+  );
+  if (known == null && !isStored) return null;
+  if (hasLines(known)) return known;
+  final stored = newest(
+    await repository.getHouseholdSplits(householdId: householdId),
+  );
+  if (hasLines(stored)) return stored;
+  throw StateError('The stored split cannot be read');
+}
 
 // ============================================================================
 // HOUSEHOLD EXPENSES

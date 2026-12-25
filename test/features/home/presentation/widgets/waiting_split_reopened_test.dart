@@ -128,14 +128,14 @@ class _Session {
   AppLocalizations get l10n =>
       AppLocalizations.of(tester.element(find.text('Open')))!;
 
-  Future<void> openEntry() async {
-    await pumpForm();
+  Future<void> openEntry([String id = _entry]) async {
+    await pumpForm(id);
     await tester.tap(find.text('Open'));
     await settle();
   }
 
-  Future<void> pumpForm() async {
-    final stored = await database.getTransactionByIdOrClientRecordId(_entry);
+  Future<void> pumpForm([String id = _entry]) async {
+    final stored = await database.getTransactionByIdOrClientRecordId(id);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -481,6 +481,53 @@ void main() {
       await app.close();
     });
   }
+
+  testWidgets('a payment that waits keeps its equal parts after a restart', (
+    tester,
+  ) async {
+    final database = await databaseWith(isInSpace: true);
+    await database.writeOptimisticTransaction(
+      entry: ExpenseEntry(
+        id: 'payment',
+        userId: 'editor',
+        householdId: _home,
+        splitGroupId: 'optimistic_split_payment',
+        amountCents: 10002,
+        currency: 'USD',
+        category: 'coffee',
+        date: _date,
+        createdAt: _date,
+        type: 'expense',
+        parentRecurringId: 'series',
+        scheduledOccurrenceDate: _date,
+        recurringConfirmedAt: _date,
+        recurringConfirmationSource: 'user',
+      ),
+      clientMutationId: 'confirm',
+      operation: localRecurringOccurrenceConfirmationMutationOperation,
+      payload: {
+        'requestBody': {
+          'userId': 'editor',
+          'recurringId': 'series',
+          'amount': 100.02,
+          'customSplits': {
+            'splitType': 'amount',
+            'memberSplits': [
+              {'userId': 'editor', 'amount': 50.01},
+              {'userId': 'partner', 'amount': 50.01},
+            ],
+          },
+          'payerUserId': 'partner',
+        },
+      },
+    );
+    final app = await start(tester, database);
+    await app.openEntry('payment');
+    expect(find.text(app.l10n.errorLoadingSplits), findsNothing);
+    expect(app.shown, {'partner': '50.01', 'editor': '50.01'});
+    expect(app.payer, 'partner');
+    await app.close();
+  });
 
   testWidgets('who pays a move that waits is not made up when unknown', (
     tester,

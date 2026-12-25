@@ -18,15 +18,39 @@ Map<String, dynamic> _edit({
   Map<String, dynamic> updates = const {},
   Map<String, dynamic>? extraBody,
   String? from,
+  bool wasReminder = false,
 }) => {
-  'originalEntry': {'household_id': from},
+  'originalEntry': {
+    'household_id': from,
+    'recurrence_rule': {if (wasReminder) 'is_reminder': true},
+  },
   'updates': updates,
   'extraBody': ?extraBody,
 };
 
+/// The recurring form always names the Space.
+Map<String, dynamic> _seriesEdit({
+  Map<String, double>? customSplits,
+  bool? isReminder,
+  bool wasReminder = false,
+}) => _edit(
+  updates: {
+    'household_id': 'trip',
+    'amount_cents': 1000,
+    'recurrence_rule': {'is_reminder': ?isReminder},
+  },
+  extraBody: {
+    'householdId': 'trip',
+    if (customSplits != null) 'customSplits': _byAmount(customSplits),
+  },
+  from: 'trip',
+  wasReminder: wasReminder,
+);
+
 Map<String, dynamic> _create({
   Map<String, dynamic>? customSplits,
   String? payer,
+  bool isReminder = false,
 }) => {
   'functionName': 'save-expense',
   'requestBody': {
@@ -34,6 +58,7 @@ Map<String, dynamic> _create({
     'householdId': 'trip',
     'customSplits': ?customSplits,
     'payerUserId': ?payer,
+    if (isReminder) 'recurrence_rule': {'is_reminder': true},
   },
 };
 
@@ -99,12 +124,6 @@ void main() {
     expect(
       QueuedSplit.read([
         _edit(updates: {'category': 'food'}, from: 'trip'),
-        // The recurring form always names the Space and who pays.
-        _edit(
-          updates: {'household_id': 'trip', 'payer_user_id': 'ann'},
-          extraBody: {'householdId': 'trip', 'payerUserId': 'ann'},
-          from: 'trip',
-        ),
         {
           'requestBody': {'recurringId': 'entry', 'paidDate': '2026-10-03'},
         },
@@ -187,6 +206,7 @@ void main() {
   test('a first split counts only if the entry has none by then', () {
     final first = _edit(
       extraBody: {
+        'householdId': 'trip',
         'customSplits': _byAmount({'ann': 2, 'ben': 8}),
       },
       from: 'trip',
@@ -200,19 +220,77 @@ void main() {
     });
   });
 
-  test('a confirmed payment of a series carries its own split', () {
+  test('an entry without a split gets one with an edit naming its Space', () {
+    final edit = _seriesEdit();
+    expect(parts([edit]), {'ann': 700, 'ben': 300});
+    expect(parts([edit], splitsByDefault: false), isNull);
+    // What the first of them says counts, a later first split is too late.
+    final first = _seriesEdit(customSplits: {'ann': 2, 'ben': 8});
+    expect(parts([first, edit]), {'ann': 200, 'ben': 800});
+    expect(parts([edit, first]), {'ann': 700, 'ben': 300});
+    expect(parts([edit, first], splitsByDefault: false), {
+      'ann': 200,
+      'ben': 800,
+    });
+  });
+
+  test('a reminder gets no split before it is made an expense', () {
+    final reminder = _create(isReminder: true);
+    final edit = _seriesEdit(wasReminder: true);
+    final expense = _seriesEdit(isReminder: false, wasReminder: true);
+    expect(parts([reminder, edit, expense]), {'ann': 700, 'ben': 300});
     expect(
       parts([
-        {
-          'requestBody': {
-            'recurringId': 'series',
-            'customSplits': _byAmount({'ann': 3, 'ben': 7}),
-            'payerUserId': 'ben',
-          },
-        },
+        reminder,
+        edit,
+        _seriesEdit(
+          customSplits: {'ann': 2, 'ben': 8},
+          isReminder: false,
+          wasReminder: true,
+        ),
       ]),
-      {'ann': 300, 'ben': 700},
+      {'ann': 200, 'ben': 800},
     );
+  });
+
+  test('a confirmed payment of a series carries its own split', () {
+    Map<String, dynamic> payment(double ann, double ben) => {
+      'requestBody': {
+        'recurringId': 'series',
+        'customSplits': _byAmount({'ann': ann, 'ben': ben}),
+        'payerUserId': 'ben',
+      },
+    };
+    expect(parts([payment(3, 7)]), {'ann': 300, 'ben': 700});
+    // Equal ones as well: a payment never gets the default.
+    expect(parts([payment(5, 5)]), {'ann': 500, 'ben': 500});
+  });
+
+  test('a changed amount does not bring back a split changed before', () {
+    final split = _edit(
+      extraBody: {
+        'reSplitRequested': true,
+        'splitUpdate': _byAmount({'ann': 1, 'ben': 9}),
+      },
+      from: 'trip',
+    );
+    // What the form of 6.0.3 sent after a restart: the parts stored before.
+    // The server takes only the amount.
+    final amount = _edit(
+      updates: {'amount_cents': 2000},
+      extraBody: {
+        'reSplitRequested': false,
+        'splitUpdate': _byAmount({'ann': 10, 'ben': 10}),
+      },
+      from: 'trip',
+    );
+    expect(parts([split, amount], amountCents: 2000), {
+      'ann': 200,
+      'ben': 1800,
+    });
+    expect(parts([amount], amountCents: 2000), {'ann': 1000, 'ben': 1000});
+    final move = _edit(updates: {'household_id': 'trip'}, from: 'home');
+    expect(parts([move, amount], amountCents: 2000), {'ann': 1400, 'ben': 600});
   });
 
   test('parts by amount follow an amount changed since, to the cent', () {
