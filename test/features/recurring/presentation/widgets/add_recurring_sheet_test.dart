@@ -998,7 +998,10 @@ void main() {
             home: Scaffold(
               body: AddRecurringSheet(
                 type: 'expense',
-                existingTransaction: _recurringExpense(id: 'exp_usd'),
+                existingTransaction: _recurringExpense(
+                  id: 'exp_usd',
+                  accountId: 'usd-default',
+                ),
               ),
             ),
           ),
@@ -1775,6 +1778,58 @@ void main() {
 
     expect(saveNotifier().lastUpdateArgs?['accountId'], 'w_personal');
   });
+
+  testWidgets('editing a series without a wallet does not give it the default '
+      'one', (tester) async {
+    final saveNotifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_unassigned'),
+    );
+    expect(find.text('No wallet'), findsOneWidget);
+    expect(find.text('Personal Wallet'), findsNothing);
+    await _tapUpdateRecurringButton(tester);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+
+    expect(saveNotifier().updateCalled, isTrue);
+    expect(saveNotifier().lastUpdateArgs?['accountId'], isNull);
+  });
+
+  for (final (from, to, stored) in [
+    ('Personal Wallet', 'No wallet', null),
+    ('No wallet', 'Personal Wallet', 'w_personal'),
+  ]) {
+    testWidgets('a series can change from "$from" to "$to"', (tester) async {
+      final saveNotifier = await pumpPersonalEditor(
+        tester,
+        _recurringExpense(
+          id: 'exp_wallet',
+          accountId: stored == null ? 'w_personal' : null,
+        ),
+      );
+      expect(find.text(from), findsOneWidget);
+      await tester.ensureVisible(find.text('Wallet').first);
+      await tester.tap(find.text('Wallet').first);
+      await tester.pumpAndSettle();
+      // Both are offered, and what the series has is the one marked.
+      expect(
+        tester
+            .widgetList<ListTile>(find.byType(ListTile))
+            .map((tile) => (tile.title as Text?)?.data),
+        ['No wallet', 'Personal Wallet'],
+      );
+      await tester.tap(find.widgetWithText(ListTile, to));
+      await tester.pumpAndSettle();
+      expect(find.text(to), findsOneWidget);
+      expect(find.text(from), findsNothing);
+      await _tapUpdateRecurringButton(tester);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+
+      expect(saveNotifier().updateCalled, isTrue);
+      expect(saveNotifier().lastUpdateArgs?['accountId'], stored);
+    });
+  }
 
   group('recurring item kind', () {
     Finder kind(String name) => menuOption(switch (name) {

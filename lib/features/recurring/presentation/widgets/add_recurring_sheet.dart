@@ -368,6 +368,7 @@ class AddRecurringSheet extends HookConsumerWidget {
       existingTransaction?.accountId,
     );
     final hasManuallySelectedFinancialAccount = useState<bool>(false);
+    final hasChosenNoWallet = useState<bool>(false);
     final availableHouseholds =
         householdsAsync.valueOrNull ?? const <Household>[];
     final shareableHouseholds = availableHouseholds
@@ -477,6 +478,7 @@ class AddRecurringSheet extends HookConsumerWidget {
       selectedAccountHouseholdId.value = selected.householdId;
       selectedFinancialAccountId.value = null;
       hasManuallySelectedFinancialAccount.value = false;
+      hasChosenNoWallet.value = false;
 
       if (selected.type == ActiveWalletType.household) {
         isSharedWithHousehold.value = nextHouseholdId != null;
@@ -543,6 +545,14 @@ class AddRecurringSheet extends HookConsumerWidget {
     ];
     final canSelectFinancialAccount =
         scopedAccountsAsync.hasValue && scopedAccounts.isNotEmpty;
+    // "No wallet" is a choice: editing another field must not bind the series
+    // to a wallet, whose balance its payments would then change.
+    final keepsNoWallet =
+        hasChosenNoWallet.value ||
+        (isEditing &&
+            ownAccountId == null &&
+            walletScopeHouseholdId == existingHouseholdId &&
+            !hasManuallySelectedFinancialAccount.value);
 
     useEffect(
       () {
@@ -567,7 +577,9 @@ class AddRecurringSheet extends HookConsumerWidget {
 
         String? desiredId;
 
-        if (isEditing) {
+        if (keepsNoWallet) {
+          desiredId = null;
+        } else if (isEditing) {
           if (hasCurrent) {
             desiredId = currentId;
           } else {
@@ -597,6 +609,7 @@ class AddRecurringSheet extends HookConsumerWidget {
         isEditing,
         existingTransaction?.accountId,
         hasManuallySelectedFinancialAccount.value,
+        keepsNoWallet,
       ],
     );
 
@@ -1259,6 +1272,7 @@ class AddRecurringSheet extends HookConsumerWidget {
         final selectedAccountId =
             selectedFinancialAccountId.value ??
             (() {
+              if (keepsNoWallet) return null;
               for (final account in scopedAccounts) {
                 if (account.isDefault) return account.id;
               }
@@ -2275,7 +2289,8 @@ class AddRecurringSheet extends HookConsumerWidget {
                                     label: context.l10n.wallet,
                                     value: scopedAccountsAsync.when(
                                       data: (_) {
-                                        if (scopedAccounts.isEmpty) {
+                                        if (scopedAccounts.isEmpty ||
+                                            keepsNoWallet) {
                                           return context.l10n.noWallet;
                                         }
                                         final currentId =
@@ -2301,33 +2316,52 @@ class AddRecurringSheet extends HookConsumerWidget {
                                     isValuePlaceholder: scopedAccounts.isEmpty,
                                     onTap: canSelectFinancialAccount
                                         ? () async {
+                                            const ({WalletEntity? wallet})
+                                            noWallet = (wallet: null);
+                                            final choices = [
+                                              noWallet,
+                                              for (final account
+                                                  in scopedAccounts)
+                                                (
+                                                  wallet:
+                                                      account as WalletEntity?,
+                                                ),
+                                            ];
                                             final currentId =
                                                 selectedFinancialAccountId
                                                     .value;
-                                            final initial = scopedAccounts
-                                                .firstWhere(
-                                                  (account) =>
-                                                      account.id == currentId,
-                                                  orElse: () =>
-                                                      scopedAccounts.first,
-                                                );
+                                            final initial = choices.firstWhere(
+                                              (choice) =>
+                                                  choice.wallet?.id ==
+                                                  currentId,
+                                              orElse: () => choices.first,
+                                            );
                                             final selected =
                                                 await showTransactionSelectionSheet<
-                                                  WalletEntity
+                                                  ({WalletEntity? wallet})
                                                 >(
                                                   context: context,
-                                                  items: scopedAccounts,
-                                                  getLabel: (account) =>
-                                                      account.name,
+                                                  items: choices,
+                                                  getLabel: (choice) =>
+                                                      choice.wallet?.name ??
+                                                      context.l10n.noWallet,
                                                   initial: initial,
                                                 );
                                             if (selected != null) {
-                                              currencyIsFallback.value = false;
+                                              final wallet = selected.wallet;
+                                              // A wallet settles the currency;
+                                              // "No wallet" says nothing of it.
+                                              if (wallet != null) {
+                                                currencyIsFallback.value =
+                                                    false;
+                                              }
                                               selectedFinancialAccountId.value =
-                                                  selected.id;
+                                                  wallet?.id;
                                               hasManuallySelectedFinancialAccount
                                                       .value =
-                                                  true;
+                                                  wallet != null;
+                                              hasChosenNoWallet.value =
+                                                  wallet == null;
                                             }
                                           }
                                         : null,
