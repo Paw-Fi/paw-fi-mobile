@@ -174,7 +174,6 @@ flutter:
     - lib/assets/mascots/ 
     - lib/assets/images/whatsapp/receipt.png
     - lib/assets/images/onboarding/
-    - lib/assets/images/onboarding/ready/
     - lib/assets/images/flags/
     - lib/assets/images/household/
     - lib/assets/images/category/
@@ -194,7 +193,6 @@ flutter:
     - lib/assets/images/wallet_sync/
     - lib/assets/images/navigation/
     - lib/assets/images/whatsapp/text.png
-    - lib/assets/images/audio-message.png
     - lib/assets/gifs/loading-anim.webp
     - lib/assets/gifs/moneko-celebrate.webp
     - lib/assets/gifs/moneko-box-pop.webp
