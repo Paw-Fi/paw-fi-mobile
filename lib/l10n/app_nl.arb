@@ -3155,6 +3155,7 @@
   "unitedStates": "Verenigde Staten",
   "updatedFailedCounts": "Bijgewerkt {updatedCount}, mislukt {failedCount}.",
   "walletNotLinkedToActiveBankConnection": "Deze wallet is momenteel niet gekoppeld aan een actieve bankkoppeling.",
+  "walletBalanceManagedByBank": "Het saldo van deze wallet komt van de gekoppelde bank en kan hier niet worden ingesteld.",
   "walletsForEachAccount": "Wallets voor\nelke rekening",
   "walletsForEachAccountDescription": "Elke gekoppelde bankrekening krijgt zijn eigen wallet, zodat saldo en transactiegeschiedenis netjes geordend blijven.",
   "youCannotSyncMoreThanOncePerDay": "Je kunt niet vaker dan 1 keer per 24 uur synchroniseren. Probeer het over {duration} opnieuw.",

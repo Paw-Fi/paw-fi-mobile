@@ -103,6 +103,64 @@ void main() {
     expect(result?.currency, 'ISK');
   });
 
+  // The server refuses a whole edit that moves this balance: a new name would
+  // be lost with it.
+  testWidgets('the start balance of a bank-linked wallet is only shown',
+      (tester) async {
+    CreateEditWalletResult? result;
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await showCreateEditWalletSheet(
+                  context,
+                  initial: const WalletEntity(
+                    id: 'w1',
+                    userId: 'u1',
+                    householdId: null,
+                    name: 'Checking',
+                    icon: 'wallet',
+                    color: '#6B7280',
+                    currency: 'USD',
+                    openingBalanceCents: 100000,
+                    goalAmountCents: null,
+                    isDefault: false,
+                    isSystem: false,
+                    isArchived: false,
+                    currentBalanceCents: 98000,
+                    linkedBankAccountId: 'bank-1',
+                  ),
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).first, 'Daily');
+    await tester.scrollUntilVisible(find.text('1000'), 250,
+        scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('1000'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.remove), findsNothing);
+    expect(
+      find.text("This wallet's balance comes from its linked bank, "
+          "so it can't be set here."),
+      findsOneWidget,
+    );
+    await _tapConfirm(tester);
+    await tester.pumpAndSettle();
+    expect(result?.name, 'Daily');
+    expect(result?.openingBalanceCents, 100000);
+  });
+
   testWidgets('choosing a built-in wallet icon clears custom logoUrl',
       (tester) async {
     const wallet = WalletEntity(

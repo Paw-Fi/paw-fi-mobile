@@ -3255,6 +3255,7 @@
   "unitedStates": "United States",
   "updatedFailedCounts": "Updated {updatedCount}, failed {failedCount}.",
   "walletNotLinkedToActiveBankConnection": "This wallet is not currently linked to an active bank connection.",
+  "walletBalanceManagedByBank": "This wallet's balance comes from its linked bank, so it can't be set here.",
   "walletsForEachAccount": "Wallets For\nEach Account",
   "walletsForEachAccountDescription": "Each linked bank account gets its own wallet, so balances and transaction history stay organized in the right place.",
   "youCannotSyncMoreThanOncePerDay": "You cannot sync more than 1 time every 24 hours. Try again in {duration}.",

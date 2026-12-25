@@ -3204,6 +3204,7 @@
   "unitedStates": "美国",
   "updatedFailedCounts": "已更新 {updatedCount}，失败 {failedCount}。",
   "walletNotLinkedToActiveBankConnection": "此钱包当前未链接到活动的银行连接。",
+  "walletBalanceManagedByBank": "此钱包的余额来自关联的银行，因此无法在这里设置。",
   "walletsForEachAccount": "每个账户的\n专属钱包",
   "walletsForEachAccountDescription": "每个绑定的银行账户都有自己的专属钱包，因此余额和交易历史记录能分门别类地保持井然有序。",
   "youCannotSyncMoreThanOncePerDay": "每24小时内最多只能同步1次。请在 {duration} 后重试。",

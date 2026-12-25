@@ -137,19 +137,17 @@ void main() {
       expect(actions.edits, [(name: 'Daily', openingBalanceCents: null)]);
     });
 
-    testWidgets('sends an opening balance the user changed', (tester) async {
+    // The server refuses a whole edit that moves the balance of a linked wallet.
+    testWidgets('does not let the user change the opening balance', (
+      tester,
+    ) async {
       final actions = await openEditSheet(tester);
       await tester.ensureVisible(find.text('-1234.56'));
       await tester.tap(find.text('-1234.56'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.refresh).last);
-      await tester.pump();
-      await tester.tap(find.text('7').last);
-      await tester.pump();
-      await tester.tap(find.byIcon(Icons.check).last);
-      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.remove), findsNothing);
       await save(tester);
-      expect(actions.edits, [(name: 'Checking', openingBalanceCents: 700)]);
+      expect(actions.edits, [(name: 'Checking', openingBalanceCents: null)]);
     });
   });
 

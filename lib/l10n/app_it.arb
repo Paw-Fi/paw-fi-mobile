@@ -3155,6 +3155,7 @@
   "unitedStates": "Stati Uniti",
   "updatedFailedCounts": "Aggiornati: {updatedCount}, non riusciti: {failedCount}.",
   "walletNotLinkedToActiveBankConnection": "Questo portafoglio non è attualmente collegato a un collegamento bancario attivo.",
+  "walletBalanceManagedByBank": "Il saldo di questo portafoglio proviene dalla banca collegata, quindi non può essere impostato qui.",
   "walletsForEachAccount": "Portafogli per\nogni conto",
   "walletsForEachAccountDescription": "Ogni conto bancario collegato ha il proprio portafoglio, in modo che i saldi e la cronologia delle transazioni rimangano organizzati al posto giusto.",
   "youCannotSyncMoreThanOncePerDay": "Non puoi sincronizzare più di 1 volta ogni 24 ore. Riprova tra {duration}.",

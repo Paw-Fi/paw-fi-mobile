@@ -3154,6 +3154,7 @@
   "unitedStates": "امریکہ",
   "updatedFailedCounts": "اپ ڈیٹ کردہ {updatedCount}، ناکام {failedCount}۔",
   "walletNotLinkedToActiveBankConnection": "یہ والیٹ فی الحال کسی فعال بینک کنکشن سے منسلک نہیں ہے۔",
+  "walletBalanceManagedByBank": "اس والیٹ کا بیلنس منسلک بینک سے آتا ہے، اس لیے اسے یہاں مقرر نہیں کیا جا سکتا۔",
   "walletsForEachAccount": "ہر اکاؤنٹ\nکے لیے والیٹس",
   "walletsForEachAccountDescription": "ہر منسلک بینک اکاؤنٹ کو اپنا والیٹ ملتا ہے، تاکہ بیلنس اور ٹرانزیکشن کی تاریخ صحیح جگہ پر منظم رہے۔",
   "youCannotSyncMoreThanOncePerDay": "آپ ہر 24 گھنٹے میں 1 بار سے زیادہ مطابقت پذیری نہیں کر سکتے۔ {duration} میں دوبارہ کوشش کریں۔",

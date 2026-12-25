@@ -3200,6 +3200,7 @@
   "unitedStates": "США",
   "updatedFailedCounts": "Оновлено {updatedCount}, помилок {failedCount}.",
   "walletNotLinkedToActiveBankConnection": "Цей гаманець наразі не прив'язаний до активного підключення банку.",
+  "walletBalanceManagedByBank": "Баланс цього гаманця надходить із прив’язаного банку, тому задати його тут не можна.",
   "walletsForEachAccount": "Гаманці для\nкожного рахунку",
   "walletsForEachAccountDescription": "Кожен прив'язаний банківський рахунок отримує власний гаманець, тому баланс і історія транзакцій організовані в потрібному місці.",
   "youCannotSyncMoreThanOncePerDay": "Ви не можете синхронізувати частіше 1 разу на 24 години. Спробуйте ще раз через {duration}.",

@@ -3207,6 +3207,7 @@
   "unitedStates": "Hoa Kỳ",
   "updatedFailedCounts": "Đã cập nhật {updatedCount}, thất bại {failedCount}.",
   "walletNotLinkedToActiveBankConnection": "Ví này hiện không được liên kết với một kết nối ngân hàng đang hoạt động.",
+  "walletBalanceManagedByBank": "Số dư của ví này lấy từ ngân hàng đã liên kết nên không thể đặt tại đây.",
   "walletsForEachAccount": "Ví cho\nmỗi tài khoản",
   "walletsForEachAccountDescription": "Mỗi tài khoản ngân hàng được liên kết sẽ có ví riêng, do đó số dư và lịch sử giao dịch được tổ chức gọn gàng.",
   "youCannotSyncMoreThanOncePerDay": "Bạn không thể đồng bộ nhiều hơn 1 lần sau mỗi 24 giờ. Vui lòng thử lại sau {duration}.",

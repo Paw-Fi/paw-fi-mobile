@@ -3152,6 +3152,7 @@
   "unitedStates": "美國",
   "updatedFailedCounts": "已更新 {updatedCount}，失敗 {failedCount}。",
   "walletNotLinkedToActiveBankConnection": "此錢包目前未連結到活動的銀行連結。",
+  "walletBalanceManagedByBank": "此錢包的餘額來自關聯的銀行，因此無法在這裡設定。",
   "walletsForEachAccount": "每個帳戶的\n專屬錢包",
   "walletsForEachAccountDescription": "每個綁定的銀行帳戶都有自己的專屬錢包，因此餘額和交易歷史紀錄能分門別類地保持井然有序。",
   "youCannotSyncMoreThanOncePerDay": "每24小時內最多只能同步1次。請在 {duration} 後重試。",

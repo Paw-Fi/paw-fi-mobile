@@ -3208,6 +3208,7 @@
   "unitedStates": "アメリカ",
   "updatedFailedCounts": "更新 {updatedCount}件、失敗 {failedCount}件。",
   "walletNotLinkedToActiveBankConnection": "このウォレットは現在、アクティブな銀行連携にリンクされていません。",
+  "walletBalanceManagedByBank": "このウォレットの残高は連携している銀行から取得されるため、ここでは設定できません。",
   "walletsForEachAccount": "口座ごとの\nウォレット",
   "walletsForEachAccountDescription": "連携された各銀行口座に専用のウォレットが作成されるため、残高と取引履歴が適切な場所で整理されます。",
   "youCannotSyncMoreThanOncePerDay": "24時間に1回しか同期できません。{duration}後にもう一度お試しください。",

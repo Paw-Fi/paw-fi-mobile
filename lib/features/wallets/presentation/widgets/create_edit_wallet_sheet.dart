@@ -112,6 +112,10 @@ class _CreateEditWalletSheet extends HookConsumerWidget {
         useState<bool>(initial?.excludeFromAnalytics ?? false);
     final isPrimaryWalletLocked = isEditing && (initial?.isDefault ?? false);
     final canChangeCurrency = !isEditing;
+    // Its balance comes from the bank: the server refuses the whole edit when
+    // the start balance differs, so it is only shown.
+    final isBankLinked =
+        initial?.linkedBankAccountId?.trim().isNotEmpty ?? false;
 
     Future<void> handleSave() async {
       final name = nameController.text.trim();
@@ -308,7 +312,7 @@ class _CreateEditWalletSheet extends HookConsumerWidget {
               const SizedBox(height: 8),
               Builder(
                 builder: (context) => GestureDetector(
-                  onTap: () async {
+                  onTap: isBankLinked ? null : () async {
                     final header = Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 8),
@@ -368,14 +372,26 @@ class _CreateEditWalletSheet extends HookConsumerWidget {
                           : context.l10n.tapToSet,
                       style: TextStyle(
                         fontSize: 16,
-                        color: openingController.text.isNotEmpty
-                            ? colorScheme.onSurface
-                            : colorScheme.onSurface.withValues(alpha: 0.3),
+                        color: isBankLinked
+                            ? colorScheme.mutedForeground
+                            : openingController.text.isNotEmpty
+                                ? colorScheme.onSurface
+                                : colorScheme.onSurface.withValues(alpha: 0.3),
                       ),
                     ),
                   ),
                 ),
               ),
+              if (isBankLinked) ...[
+                const SizedBox(height: 8),
+                Text(
+                  context.l10n.walletBalanceManagedByBank,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colorScheme.mutedForeground,
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               Text(
                 context.l10n.goalAmount,

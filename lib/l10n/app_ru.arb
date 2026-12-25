@@ -3158,6 +3158,7 @@
   "unitedStates": "США",
   "updatedFailedCounts": "Обновлено {updatedCount}, сбоев {failedCount}.",
   "walletNotLinkedToActiveBankConnection": "Этот кошелек в настоящее время не привязан к активному подключению банка.",
+  "walletBalanceManagedByBank": "Баланс этого кошелька поступает из привязанного банка, поэтому задать его здесь нельзя.",
   "walletsForEachAccount": "Кошельки для\nкаждого счета",
   "walletsForEachAccountDescription": "Каждый привязанный банковский счет получает свой кошелек, чтобы баланс и история транзакций были организованы в нужном месте.",
   "youCannotSyncMoreThanOncePerDay": "Вы не можете синхронизировать чаще 1 раза в 24 часа. Попробуйте еще раз через {duration}.",

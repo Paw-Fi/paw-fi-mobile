@@ -468,6 +468,7 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
         isSystem: false,
         isArchived: false,
         currentBalanceCents: 0,
+        linkedBankAccountId: selected.bankAccountId,
       ),
     );
 

@@ -3208,6 +3208,7 @@
   "unitedStates": "Vereinigte Staaten",
   "updatedFailedCounts": "Aktualisiert: {updatedCount}, fehlgeschlagen: {failedCount}.",
   "walletNotLinkedToActiveBankConnection": "Dieses Wallet ist derzeit nicht mit einer aktiven Bankverbindung verknüpft.",
+  "walletBalanceManagedByBank": "Der Saldo dieses Wallets kommt von der verknüpften Bank und kann hier nicht festgelegt werden.",
   "walletsForEachAccount": "Wallets für\njedes Konto",
   "walletsForEachAccountDescription": "Jedes verknüpfte Bankkonto erhält ein eigenes Wallet, sodass Guthaben und Transaktionsverlauf übersichtlich bleiben.",
   "youCannotSyncMoreThanOncePerDay": "Du kannst nicht mehr als 1 Mal alle 24 Stunden synchronisieren. Versuche es in {duration} noch einmal.",

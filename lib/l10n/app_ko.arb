@@ -3011,6 +3011,7 @@
   "unitedStates": "미국",
   "updatedFailedCounts": "업데이트됨 {updatedCount}개, 실패 {failedCount}개.",
   "walletNotLinkedToActiveBankConnection": "이 지갑은 현재 활성화된 은행 연결에 연결되어 있지 않습니다.",
+  "walletBalanceManagedByBank": "이 지갑의 잔액은 연결된 은행에서 가져오기 때문에 여기서 설정할 수 없어요.",
   "walletsForEachAccount": "각 계좌별\n지갑",
   "walletsForEachAccountDescription": "연결된 은행 계좌마다 자체 지갑이 제공되므로 잔액과 거래 내역이 올바른 위치에 정리되어 유지됩니다.",
   "youCannotSyncMoreThanOncePerDay": "24시간마다 1번만 동기화할 수 있습니다. {duration} 후에 다시 시도해 주세요.",

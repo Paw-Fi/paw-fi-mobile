@@ -1478,6 +1478,23 @@
     "zh_TW": "打字或說話",
     "vi": "Gõ hoặc nói"
   },
+  "walletBalanceManagedByBank": {
+    "en": "This wallet's balance comes from its linked bank, so it can't be set here.",
+    "de": "Der Saldo dieses Wallets kommt von der verknüpften Bank und kann hier nicht festgelegt werden.",
+    "es": "El saldo de esta billetera proviene de su banco vinculado, así que no se puede definir aquí.",
+    "fr": "Le solde de ce portefeuille provient de sa banque liée. Il ne peut donc pas être défini ici.",
+    "it": "Il saldo di questo portafoglio proviene dalla banca collegata, quindi non può essere impostato qui.",
+    "ja": "このウォレットの残高は連携している銀行から取得されるため、ここでは設定できません。",
+    "ko": "이 지갑의 잔액은 연결된 은행에서 가져오기 때문에 여기서 설정할 수 없어요.",
+    "nl": "Het saldo van deze wallet komt van de gekoppelde bank en kan hier niet worden ingesteld.",
+    "ur": "اس والیٹ کا بیلنس منسلک بینک سے آتا ہے، اس لیے اسے یہاں مقرر نہیں کیا جا سکتا۔",
+    "ru": "Баланс этого кошелька поступает из привязанного банка, поэтому задать его здесь нельзя.",
+    "th": "ยอดคงเหลือของกระเป๋าเงินนี้มาจากธนาคารที่เชื่อมต่อไว้ จึงตั้งค่าที่นี่ไม่ได้",
+    "uk": "Баланс цього гаманця надходить із прив’язаного банку, тому задати його тут не можна.",
+    "vi": "Số dư của ví này lấy từ ngân hàng đã liên kết nên không thể đặt tại đây.",
+    "zh": "此钱包的余额来自关联的银行，因此无法在这里设置。",
+    "zh_TW": "此錢包的餘額來自關聯的銀行，因此無法在這裡設定。"
+  },
   "receiptPhotoUploadFailed": {
     "en": "The photo couldn't be uploaded, so nothing was saved. Check your connection and try again, or use another photo.",
     "de": "Das Foto konnte nicht hochgeladen werden, deshalb wurde nichts gespeichert. Prüfe deine Verbindung und versuche es erneut oder nimm ein anderes Foto.",

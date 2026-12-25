@@ -8848,6 +8848,9 @@ class AppLocalizationsTh extends AppLocalizations {
   String get walletNotLinkedToActiveBankConnection => 'กระเป๋าเงินนี้ไม่ได้เชื่อมโยงกับการเชื่อมต่อธนาคารที่ใช้งานอยู่';
 
   @override
+  String get walletBalanceManagedByBank => 'ยอดคงเหลือของกระเป๋าเงินนี้มาจากธนาคารที่เชื่อมต่อไว้ จึงตั้งค่าที่นี่ไม่ได้';
+
+  @override
   String get walletsForEachAccount => 'กระเป๋าเงินสำหรับ\nแต่ละบัญชี';
 
   @override

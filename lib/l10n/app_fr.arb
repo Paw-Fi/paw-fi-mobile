@@ -3208,6 +3208,7 @@
   "unitedStates": "États-Unis",
   "updatedFailedCounts": "Mis à jour : {updatedCount}, échecs : {failedCount}.",
   "walletNotLinkedToActiveBankConnection": "Ce portefeuille n'est actuellement pas lié à une connexion bancaire active.",
+  "walletBalanceManagedByBank": "Le solde de ce portefeuille provient de sa banque liée. Il ne peut donc pas être défini ici.",
   "walletsForEachAccount": "Portefeuilles pour\nchaque compte",
   "walletsForEachAccountDescription": "Chaque compte bancaire lié a son propre portefeuille, afin que les soldes et l'historique des transactions restent organisés au bon endroit.",
   "youCannotSyncMoreThanOncePerDay": "Vous ne pouvez pas synchroniser plus d'une fois toutes les 24 heures. Réessayez dans {duration}.",

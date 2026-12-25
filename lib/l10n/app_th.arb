@@ -3225,6 +3225,7 @@
   "unitedStates": "สหรัฐอเมริกา",
   "updatedFailedCounts": "อัปเดตแล้ว {updatedCount} ล้มเหลว {failedCount}",
   "walletNotLinkedToActiveBankConnection": "กระเป๋าเงินนี้ไม่ได้เชื่อมโยงกับการเชื่อมต่อธนาคารที่ใช้งานอยู่",
+  "walletBalanceManagedByBank": "ยอดคงเหลือของกระเป๋าเงินนี้มาจากธนาคารที่เชื่อมต่อไว้ จึงตั้งค่าที่นี่ไม่ได้",
   "walletsForEachAccount": "กระเป๋าเงินสำหรับ\nแต่ละบัญชี",
   "walletsForEachAccountDescription": "บัญชีธนาคารที่เชื่อมโยงแต่ละบัญชีจะมีกระเป๋าเงินของตัวเอง ดังนั้นยอดคงเหลือและประวัติการทำธุรกรรมจะถูกจัดระเบียบในที่ที่เหมาะสม",
   "youCannotSyncMoreThanOncePerDay": "คุณไม่สามารถซิงค์ข้อมูลได้มากกว่า 1 ครั้งในทุกๆ 24 ชั่วโมง โปรดลองอีกครั้งใน {duration}",

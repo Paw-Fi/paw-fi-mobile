@@ -3210,6 +3210,7 @@
   "unitedStates": "Estados Unidos",
   "updatedFailedCounts": "Actualizados {updatedCount}, fallidos {failedCount}.",
   "walletNotLinkedToActiveBankConnection": "Esta billetera no está vinculada actualmente a una conexión bancaria activa.",
+  "walletBalanceManagedByBank": "El saldo de esta billetera proviene de su banco vinculado, así que no se puede definir aquí.",
   "walletsForEachAccount": "Billeteras para\ncada cuenta",
   "walletsForEachAccountDescription": "Cada cuenta bancaria vinculada tiene su propia billetera, para que los saldos y el historial de transacciones se mantengan organizados en el lugar correcto.",
   "youCannotSyncMoreThanOncePerDay": "No puedes sincronizar más de 1 vez cada 24 horas. Inténtalo de nuevo en {duration}.",
