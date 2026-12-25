@@ -1,5 +1,3 @@
-import 'package:hooks_riverpod/hooks_riverpod.dart';
-
 /// Performance monitoring to track slow operations
 class PerformanceMonitor {
   static final Map<String, _OperationTracker> _activeOperations = {};
@@ -16,15 +14,6 @@ class PerformanceMonitor {
   /// Complete tracking an operation
   static void endOperation(String operationName, {bool success = true}) {
     _activeOperations.remove(operationName);
-  }
-
-  /// Get currently running operations
-  static List<String> getActiveOperations() {
-    final now = DateTime.now();
-    return _activeOperations.entries.map((e) {
-      final duration = now.difference(e.value.startTime);
-      return '${e.key} (${duration.inSeconds}s)';
-    }).toList();
   }
 
   /// Clear all tracked operations (use on app reset)
@@ -44,9 +33,6 @@ class _OperationTracker {
     required this.startTime,
   });
 }
-
-/// Provider to track active operations
-final performanceMonitorProvider = Provider((ref) => PerformanceMonitor);
 
 /// Extension to add performance tracking to async operations
 extension FuturePerformanceTracking<T> on Future<T> {

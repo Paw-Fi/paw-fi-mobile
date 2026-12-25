@@ -163,27 +163,6 @@ class InitCacheManager {
     } catch (e) {}
   }
 
-  /// Check if cache exists and is valid
-  ///
-  /// Returns true if:
-  /// - Cache exists
-  /// - Cache is not expired
-  /// - Cache is for current app version
-  bool isValid(String currentAppVersion) {
-    final cachedVersion = _prefs.getString(_versionKey);
-    if (cachedVersion != currentAppVersion) {
-      return false;
-    }
-
-    final timestamp = _prefs.getInt(_timestampKey);
-    if (timestamp == null) {
-      return false;
-    }
-
-    final cacheAge = DateTime.now().millisecondsSinceEpoch - timestamp;
-    return cacheAge <= _cacheValidity.inMilliseconds;
-  }
-
   /// Get cache age in hours
   /// Returns null if cache doesn't exist
   double? getCacheAge() {

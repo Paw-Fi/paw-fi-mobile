@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
-import 'package:intl/intl.dart';
 import 'package:moneko/core/services/home_widget_snapshot.dart';
 
 class WidgetService {
@@ -152,122 +151,6 @@ class WidgetService {
     );
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       await HomeWidget.updateWidget(iOSName: _iOSTopCategoriesWidgetName);
-    }
-  }
-
-  Future<void> updateWidgetData({
-    required double totalSpent,
-    required double totalBudget,
-    double? remainingBudget,
-    double? budgetProgress,
-    required String currency,
-    required List<WidgetPocketData> pockets,
-    bool shouldReloadWidgets = true,
-  }) async {
-    try {
-      // Ensure App Group ID is set
-      await _ensureAppGroupIdSet();
-
-      // Format currency
-      final currencyFormat = NumberFormat.simpleCurrency(name: currency);
-      final spentStr = currencyFormat.format(totalSpent);
-      final budgetStr = currencyFormat.format(totalBudget);
-      final remaining = remainingBudget ?? (totalBudget - totalSpent);
-      final remainingStr = currencyFormat.format(remaining);
-
-      // Calculate progress
-      final progress =
-          budgetProgress ??
-          (totalBudget > 0 ? (totalSpent / totalBudget).clamp(0.0, 1.0) : 0.0);
-
-      // Save Summary Data
-      await HomeWidget.saveWidgetData<String>('total_spent', spentStr);
-      await HomeWidget.saveWidgetData<String>('total_budget', budgetStr);
-      await HomeWidget.saveWidgetData<String>('remaining_budget', remainingStr);
-      await HomeWidget.saveWidgetData<double>('budget_progress', progress);
-      await HomeWidget.saveWidgetData<String>(
-        'legacy_widget_currency',
-        currency.trim().toUpperCase(),
-      );
-
-      // Save Pockets Data (JSON)
-      final pocketsJson = jsonEncode(pockets.map((p) => p.toJson()).toList());
-      await HomeWidget.saveWidgetData<String>('pockets_data', pocketsJson);
-
-      if (shouldReloadWidgets) {
-        await reloadWidgets();
-      }
-    } catch (e) {
-      debugPrint('Home widget data save failed: ${e.runtimeType}');
-      rethrow;
-    }
-  }
-
-  /// Updates the widget data for a specific scope and currency
-  Future<void> updateWidgetDataWithScope({
-    required String scopeId, // 'personal' or household UUID
-    required String currency,
-    required double totalSpent,
-    required double totalBudget,
-    double? remainingBudget,
-    required double budgetProgress,
-    required List<WidgetPocketData> pockets,
-    bool shouldReloadWidgets = true,
-  }) async {
-    try {
-      await _ensureAppGroupIdSet();
-
-      final keySuffix = '${scopeId}_$currency';
-
-      await HomeWidget.saveWidgetData(
-        'total_spent_$keySuffix',
-        NumberFormat.simpleCurrency(name: currency).format(totalSpent),
-      ); // Using NumberFormat directly
-      await HomeWidget.saveWidgetData(
-        'remaining_budget_$keySuffix',
-        NumberFormat.simpleCurrency(
-          name: currency,
-        ).format(remainingBudget ?? (totalBudget - totalSpent)),
-      );
-      await HomeWidget.saveWidgetData(
-        'budget_progress_$keySuffix',
-        budgetProgress,
-      );
-
-      final pocketsJson = jsonEncode(pockets.map((e) => e.toJson()).toList());
-      await HomeWidget.saveWidgetData('pockets_data_$keySuffix', pocketsJson);
-
-      if (shouldReloadWidgets) {
-        await reloadWidgets();
-      }
-    } catch (e) {
-      debugPrint('Scoped widget data save failed: ${e.runtimeType}');
-      rethrow;
-    }
-  }
-
-  /// Saves a separate list of \"top categories\" pockets for a scope/currency.
-  /// This is used by the optional \"Top Spending\" widget variant, while the
-  /// primary widget uses the main pockets list for budget envelopes.
-  Future<void> saveTopCategoriesForScope({
-    required String scopeId,
-    required String currency,
-    required List<WidgetPocketData> pockets,
-    bool shouldReloadWidgets = true,
-  }) async {
-    try {
-      await _ensureAppGroupIdSet();
-
-      final keySuffix = '${scopeId}_$currency';
-      final pocketsJson = jsonEncode(pockets.map((e) => e.toJson()).toList());
-      await HomeWidget.saveWidgetData('top_categories_$keySuffix', pocketsJson);
-
-      if (shouldReloadWidgets) {
-        await reloadWidgets();
-      }
-    } catch (e) {
-      debugPrint('Widget category save failed: ${e.runtimeType}');
-      rethrow;
     }
   }
 

@@ -33,11 +33,6 @@ class DeepLinks {
   /// - moneko://payment?status=canceled
   static const String paymentCallback = '$appScheme://payment';
 
-  static const String plaidCallback = '$appScheme://plaid';
-
-  /// Public Moneko Plus pricing page.
-  static const String pricingPage = 'https://moneko.io/pricing';
-
   // ==================== WhatsApp Verification Deep Links ====================
 
   /// WhatsApp verification callback URL
@@ -305,12 +300,6 @@ class DeepLinks {
   static bool isPlaidCallback(Uri uri) {
     return uri.scheme == appScheme && uri.host == 'plaid';
   }
-
-  /// Legacy OAuth callback (kept for backward compatibility)
-  /// Format: moneko://auth/callback
-  @Deprecated(
-      'Use oauthCallback instead. This is kept for backward compatibility.')
-  static const String legacyOAuthCallback = '$appScheme://auth/callback';
 
   /// Check if a URI is a legacy OAuth callback
   static bool isLegacyOAuthCallback(Uri uri) {

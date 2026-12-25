@@ -13,12 +13,6 @@ abstract class Constants {
   // Environment type
   static const String environment =
       String.fromEnvironment('ENV', defaultValue: 'production');
-  static bool get isDevelopment => environment == 'development';
-  static bool get isProduction => environment == 'production';
-
-  // Subscription & Referral
-  static const int discordVoucherMonths = 12;
-
   // Subscription pricing (USD)
   static const double subscriptionMonthlyPrice = 10.99;
   static const double subscriptionMonthlyOriginalPrice = 17.99;

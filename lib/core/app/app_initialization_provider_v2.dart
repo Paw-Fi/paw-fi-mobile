@@ -213,16 +213,6 @@ class AppInitializationState {
   /// Whether we have fresh (non-cached) data
   /// Use this when you need to ensure the backend data is current
   bool get hasFreshData => isReady && data?.isFromCache == false;
-
-  /// Whether we only have cached data (backend fetch pending or failed)
-  bool get hasCachedDataOnly => isReady && data?.isFromCache == true;
-
-  /// Whether initialization failed without any fallback data
-  bool get isFailedWithoutData => state == AppInitState.failed && data == null;
-
-  /// Whether the app is still initializing
-  bool get isInitializing =>
-      state == AppInitState.initializing || state == AppInitState.uninitialized;
 }
 
 /// What the start of the app brings along for [userId] while it is still
@@ -766,12 +756,6 @@ class AppInitializationV2 extends _$AppInitializationV2 {
     _beginStart();
     state = const AppInitializationState(state: AppInitState.initializing);
     _initialize();
-  }
-
-  /// Clear cache and re-initialize
-  Future<void> clearCacheAndReset() async {
-    await _cacheManager?.clear();
-    reset();
   }
 
   /// Clear cache on logout

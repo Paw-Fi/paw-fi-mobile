@@ -17,19 +17,7 @@ import 'package:moneko/features/recurring/presentation/widgets/confirm_recurring
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_sheet.dart';
-import 'package:moneko/l10n/app_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
-
-/// English fallback until the strings in translations.json are exported to
-/// the localization catalogs.
-extension TransactionDetailsSheetRouterL10nX on AppLocalizations {
-  String get recurringPaymentCouldNotOpen =>
-      "Couldn't open this recurring payment. Check your connection and try "
-      'again.';
-
-  String get recurringPaymentNoLongerExists =>
-      'This recurring payment no longer exists.';
-}
 
 /// Which editor the router opened; used only by tests through
 /// [debugTransactionDetailsSheetOpener].

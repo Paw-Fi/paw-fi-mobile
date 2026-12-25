@@ -36,7 +36,6 @@ class PreferredLanguageSyncService {
 
   static const _lastSyncedPrefix = 'preferred_language_synced';
   static const _timezoneSyncedPrefix = 'preferred_timezone_synced';
-  static const _legacyTimezoneCheckedPrefix = 'preferred_timezone_checked';
   static const _platformCheckedPrefix = 'preferred_platform_checked';
 
   Future<void> syncForUser({
@@ -262,15 +261,6 @@ class PreferredLanguageSyncService {
     if (!ok) {
       throw Exception(errorMessage);
     }
-  }
-
-  Future<void> clearCachedSync(String userId) async {
-    if (userId.trim().isEmpty) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('$_lastSyncedPrefix:$userId');
-    await prefs.remove('$_timezoneSyncedPrefix:$userId');
-    await prefs.remove('$_legacyTimezoneCheckedPrefix:$userId');
-    await prefs.remove('$_platformCheckedPrefix:$userId');
   }
 
   Future<void> syncForUserSafely({

@@ -4744,31 +4744,6 @@ class MonekoDatabase {
     return {'userId': owner, 'saveKey': key};
   }
 
-  Future<bool> hasPendingOptimisticTransactionCreate(
-    String transactionId,
-  ) async {
-    final rows = _db.select(
-      '''
-      SELECT 1
-      FROM local_mutation_outbox
-      WHERE entity_type = ?
-        AND entity_id = ?
-        AND operation = ?
-        AND status IN (?, ?, ?)
-      LIMIT 1
-      ''',
-      [
-        'transaction',
-        transactionId,
-        'create',
-        localMutationStatusQueued,
-        localMutationStatusFailed,
-        localMutationStatusSyncing,
-      ],
-    );
-    return rows.isNotEmpty;
-  }
-
   Future<void> deleteTransactionsByIds(List<String> ids) async {
     final normalizedIds = ids
         .map((id) => id.trim())
@@ -7750,26 +7725,6 @@ class MonekoDatabase {
     return _rowInt(rows.first['is_complete']) == 1;
   }
 
-  Stream<List<ExpenseEntry>> watchRecentTransactions({
-    required String userId,
-    required String? householdId,
-    int limit = 60,
-  }) async* {
-    yield await getRecentTransactions(
-      userId: userId,
-      householdId: householdId,
-      limit: limit,
-    );
-
-    await for (final _ in _changes.stream) {
-      yield await getRecentTransactions(
-        userId: userId,
-        householdId: householdId,
-        limit: limit,
-      );
-    }
-  }
-
   MonthlySummary? getMonthlySummarySync({
     required String scopeKey,
     required DateTime month,
@@ -8372,36 +8327,6 @@ class MonekoDatabase {
         })
         .whereType<LocalCategoryRemapPreference>()
         .toList(growable: false);
-  }
-
-  Future<Map<String, String>> getCategoryRemaps({
-    required String userId,
-    required String transactionType,
-  }) async {
-    final normalizedUserId = userId.trim();
-    final normalizedType = _normalizeCategoryRemapValue(transactionType);
-    if (normalizedUserId.isEmpty ||
-        (normalizedType != 'expense' && normalizedType != 'income')) {
-      return const <String, String>{};
-    }
-
-    final rows = _db.select(
-      '''
-      SELECT from_category_name, to_category_name
-      FROM local_category_remaps
-      WHERE user_id = ? AND transaction_type = ? AND held = 0
-      ORDER BY last_used_at DESC
-      ''',
-      [normalizedUserId, normalizedType],
-    );
-    return {
-      for (final row in rows)
-        if ((row['from_category_name']?.toString().trim().isNotEmpty ??
-                false) &&
-            (row['to_category_name']?.toString().trim().isNotEmpty ?? false))
-          row['from_category_name'].toString(): row['to_category_name']
-              .toString(),
-    };
   }
 
   Future<LocalMutationOutboxData?> getOutboxMutation(

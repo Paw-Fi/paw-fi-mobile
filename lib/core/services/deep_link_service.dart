@@ -391,8 +391,6 @@ class DeepLinkService {
         canPop: false,
         child: BlockingProcessingDialog(
           message: context.l10n.verifyingSender,
-          showElapsedTime: false,
-          enableCancelAfterSeconds: 0,
         ),
       ),
     );

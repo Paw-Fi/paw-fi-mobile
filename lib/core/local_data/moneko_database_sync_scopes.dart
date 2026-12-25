@@ -508,21 +508,6 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
     ];
   }
 
-  /// Shared-Space scope keys that hold at least one confirmed row.
-  Set<String> localHouseholdSyncScopeKeys() {
-    return {
-      for (final row in _db.select(
-        '''
-        SELECT DISTINCT scope_key
-        FROM local_transactions
-        WHERE scope_key LIKE 'household:%' AND sync_status = ?
-        ''',
-        [localSyncStatusSynced],
-      ))
-        row['scope_key'] as String,
-    };
-  }
-
   /// True while a local transaction or transfer change awaits the server. The
   /// local and server copies legitimately differ until it settles.
   bool hasUnsettledTransactionWrites() {
@@ -615,24 +600,6 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
     }
     await deleteTransactionsByIds(removable);
     return removable.length;
-  }
-
-  /// Confirmed row ids of a Space stored at or after [since].
-  Set<String> syncedRecordIdsWrittenSince({
-    required String scopeKey,
-    required DateTime since,
-  }) {
-    return {
-      for (final row in _db.select(
-        '''
-        SELECT id FROM local_transactions
-        WHERE scope_key = ? AND sync_status = ?
-          AND rtrim(local_updated_at, 'Z') >= rtrim(?, 'Z')
-        ''',
-        [scopeKey, localSyncStatusSynced, _instant(since)],
-      ))
-        row['id'] as String,
-    };
   }
 }
 

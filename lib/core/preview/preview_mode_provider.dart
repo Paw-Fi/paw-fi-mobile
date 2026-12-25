@@ -13,16 +13,6 @@ class PreviewModeState {
   final bool isActive;
   final DateTime? activatedAt;
 
-  PreviewModeState copyWith({
-    bool? isActive,
-    DateTime? activatedAt,
-  }) {
-    return PreviewModeState(
-      isActive: isActive ?? this.isActive,
-      activatedAt: activatedAt ?? this.activatedAt,
-    );
-  }
-
   static const inactive = PreviewModeState(isActive: false);
 }
 

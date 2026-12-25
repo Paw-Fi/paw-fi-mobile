@@ -4,25 +4,6 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 
-/// A segmented tab view that keeps styling consistent across platforms.
-class MonekoTabBarView extends StatefulWidget {
-  const MonekoTabBarView({
-    super.key,
-    required this.tabs,
-    required this.children,
-    this.onTabChanged,
-    this.tabBarKey,
-  });
-
-  final List<String> tabs;
-  final List<Widget> children;
-  final ValueChanged<int>? onTabChanged;
-  final Key? tabBarKey;
-
-  @override
-  State<MonekoTabBarView> createState() => _MonekoTabBarViewState();
-}
-
 class MonekoSegmentedControl extends StatelessWidget {
   const MonekoSegmentedControl({
     super.key,
@@ -213,70 +194,6 @@ class MonekoSegmentedControl extends StatelessWidget {
                 ),
               ),
             ),
-    );
-  }
-}
-
-class _MonekoTabBarViewState extends State<MonekoTabBarView> {
-  late final PageController _pageController;
-  int _currentIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _pageController = PageController();
-  }
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
-
-  void _onSegmentChanged(int index) {
-    if (index == _currentIndex) {
-      return;
-    }
-    setState(() {
-      _currentIndex = index;
-    });
-    widget.onTabChanged?.call(index);
-    _pageController.animateToPage(
-      index,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeInOut,
-    );
-  }
-
-  void _onPageChanged(int index) {
-    setState(() {
-      _currentIndex = index;
-    });
-    widget.onTabChanged?.call(index);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          key: widget.tabBarKey,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: MonekoSegmentedControl(
-            labels: widget.tabs,
-            selectedIndex: _currentIndex,
-            onValueChanged: _onSegmentChanged,
-          ),
-        ),
-        Expanded(
-          child: PageView(
-            controller: _pageController,
-            onPageChanged: _onPageChanged,
-            children: widget.children,
-          ),
-        ),
-      ],
     );
   }
 }

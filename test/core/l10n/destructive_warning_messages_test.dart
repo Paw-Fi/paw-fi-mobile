@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
 void main() {

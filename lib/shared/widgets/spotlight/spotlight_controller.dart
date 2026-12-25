@@ -8,8 +8,6 @@ class SpotlightTourController {
   /// overlapping overlays from being shown at the same time.
   static SpotlightTourController? _activeController;
 
-  static const String _prefsPrefix = 'onboarding_tour_completed_';
-
   final String tourId;
   final List<SpotlightStep> _steps = [];
 
@@ -20,16 +18,6 @@ class SpotlightTourController {
     List<SpotlightStep> steps = const [],
   }) {
     _steps.addAll(steps);
-  }
-
-  /// Clears completion flags for all spotlight tours. Intended for
-  /// development/debugging so tours can be re-run easily.
-  static Future<void> resetAllTours() async {
-    final prefs = await SharedPreferences.getInstance();
-    final keys = prefs.getKeys().where((key) => key.startsWith(_prefsPrefix));
-    for (final key in keys) {
-      await prefs.remove(key);
-    }
   }
 
   OverlayEntry? _overlayEntry;
@@ -57,16 +45,6 @@ class SpotlightTourController {
 
     if (!context.mounted || !targetsReady) return;
 
-    _showOverlay(context);
-  }
-
-  /// Forces the tour to start ignoring the completion status (useful for debugging or manual triggers)
-  void forceStart(BuildContext context) {
-    // If another tour is currently active, finish it before starting
-    // this one so that we never have overlapping overlays.
-    if (_activeController != null && _activeController != this) {
-      _activeController!._finish();
-    }
     _showOverlay(context);
   }
 

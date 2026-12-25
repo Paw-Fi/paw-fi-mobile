@@ -16,10 +16,3 @@ final currencyRateTableProvider =
   final repository = await ref.watch(currencyRateRepositoryProvider.future);
   return repository.getRates();
 });
-
-Future<void> syncCurrencyRates(WidgetRef ref,
-    {bool forceRefresh = false}) async {
-  final repository = await ref.read(currencyRateRepositoryProvider.future);
-  await repository.getRates(forceRefresh: forceRefresh);
-  ref.invalidate(currencyRateTableProvider);
-}

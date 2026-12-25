@@ -5,35 +5,6 @@ import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class MerchantEntrySheetResult {
-  const MerchantEntrySheetResult(this.value);
-
-  final String value;
-}
-
-Future<MerchantEntrySheetResult?> showMerchantEntrySheet({
-  required BuildContext context,
-  required String title,
-  required String placeholder,
-  required String initialValue,
-  required String saveLabel,
-  required String cancelLabel,
-}) {
-  return showModalBottomSheet<MerchantEntrySheetResult>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Theme.of(context).colorScheme.sheetBackground,
-    builder: (sheetContext) => _MerchantEntrySheet(
-      title: title,
-      placeholder: placeholder,
-      initialValue: initialValue,
-      saveLabel: saveLabel,
-      cancelLabel: cancelLabel,
-    ),
-  );
-}
-
 Future<bool> showAnalyzedMerchantCandidateSheet({
   required BuildContext context,
   required String transactionId,
@@ -103,86 +74,5 @@ Future<bool> showAnalyzedMerchantCandidateSheet({
       AppToast.error(context, context.l10n.anUnexpectedErrorOccurred);
     }
     return false;
-  }
-}
-
-class _MerchantEntrySheet extends StatefulWidget {
-  const _MerchantEntrySheet({
-    required this.title,
-    required this.placeholder,
-    required this.initialValue,
-    required this.saveLabel,
-    required this.cancelLabel,
-  });
-
-  final String title;
-  final String placeholder;
-  final String initialValue;
-  final String saveLabel;
-  final String cancelLabel;
-
-  @override
-  State<_MerchantEntrySheet> createState() => _MerchantEntrySheetState();
-}
-
-class _MerchantEntrySheetState extends State<_MerchantEntrySheet> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialValue);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + keyboardInset),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            widget.title,
-            style: TextStyle(
-              color: colorScheme.foreground,
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _save(),
-            decoration: InputDecoration(hintText: widget.placeholder),
-          ),
-          const SizedBox(height: 20),
-          FilledButton(
-            onPressed: _save,
-            child: Text(widget.saveLabel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(widget.cancelLabel),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _save() {
-    Navigator.of(context).pop(
-      MerchantEntrySheetResult(_controller.text.trim()),
-    );
   }
 }

@@ -4,22 +4,6 @@ bool isSubscriptionPlanPubliclySelectable(String planId) {
   return planId.toLowerCase().trim() != 'premium';
 }
 
-bool isTrialingPlan(Subscription? subscription) {
-  return subscription?.status?.toLowerCase().trim() == 'trialing' &&
-      (subscription?.isSubscribed ?? false);
-}
-
-/// Simple status check for trialing subscription (without isSubscribed requirement)
-bool isSubscriptionStatusTrialing(Subscription? subscription) {
-  return subscription?.status?.toLowerCase().trim() == 'trialing';
-}
-
-bool isPlusPlan(Subscription? subscription) {
-  return subscription?.plan?.toLowerCase().trim() == 'plus' &&
-      (subscription?.isSubscribed ?? false) &&
-      !isTrialingPlan(subscription);
-}
-
 bool hasExpiredSubscriptionAccess(Subscription? subscription) {
   if (subscription == null || subscription.isFreePlan) return false;
 
