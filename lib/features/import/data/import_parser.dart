@@ -669,10 +669,11 @@ ImportParsedRow parseRow(
   final creditValue = valueFor(ImportField.credit);
 
   final parsedDate = parseDateValue(
-    dateValue,
-    orderHint: dateOrderHint,
-    userTime: userTime,
-  );
+        dateValue,
+        orderHint: dateOrderHint,
+        userTime: userTime,
+      ) ??
+      _spreadsheetDay(dateValue);
   if (parsedDate == null) {
     errors.add('invalid_date');
   }
@@ -1093,36 +1094,6 @@ String? _inferCategoryFromDescription(
 // Date parsing
 // ---------------------------------------------------------------------------
 
-/// Formats of dates with a month name, ordered from most to least specific.
-/// Dates written as numbers are read without a format (see [_numericDate]).
-const List<String> _kDateFormats = [
-  'MMM dd, yyyy',
-  'MMM d, yyyy',
-  'MMMM dd, yyyy',
-  'MMMM d, yyyy',
-  'dd MMM yyyy',
-  'd MMM yyyy',
-  'dd MMMM yyyy',
-  'd MMMM yyyy',
-  // With time (strip time, keep date)
-  'MMM dd, yyyy h:mm a',
-  'MMM d, yyyy h:mm a',
-  'MMMM dd, yyyy h:mm a',
-  'MMMM d, yyyy h:mm a',
-  'dd MMM yyyy h:mm a',
-  'd MMM yyyy h:mm a',
-  'dd MMMM yyyy h:mm a',
-  'd MMMM yyyy h:mm a',
-  'MMM dd, yyyy HH:mm',
-  'MMM d, yyyy HH:mm',
-  'MMMM dd, yyyy HH:mm',
-  'MMMM d, yyyy HH:mm',
-  'd MMM yyyy HH:mm',
-  'd MMMM yyyy HH:mm',
-  'd MMM yyyy HH:mm:ss',
-  'd MMMM yyyy HH:mm:ss',
-];
-
 /// The date in [value], as written. A time that states its UTC offset is an
 /// instant: its day is the one in the user's time zone, told by [userTime]
 /// (owner decision 2026-12-24), or in UTC without it.
@@ -1138,7 +1109,7 @@ DateTime? parseDateValue(
   final numeric = _numericDate(written);
   if (numeric != null) {
     final date = _readNumericDate(numeric, orderHint);
-    final rest = _normalizeImportNumberGlyphs(written.substring(numeric.end));
+    final rest = numeric.rest;
     final time =
         rest.startsWith('T') || rest.startsWith(',') ? rest.substring(1) : rest;
     return _onUserDay(date, time, userTime);
@@ -1146,21 +1117,26 @@ DateTime? parseDateValue(
 
   final text = _normalizeImportNumberGlyphs(written);
 
-  // Unix timestamp (seconds since epoch).
-  final asInt = int.tryParse(text);
-  if (asInt != null && asInt > 315532800) {
-    // After 1980-01-01
-    return _userDay(
-        DateTime.fromMillisecondsSinceEpoch(asInt * 1000, isUtc: true),
-        userTime);
-  }
+  // Unix seconds, from 1980 up to 2100. Mirrors Desktop (import-api.ts
+  // parseDate).
+  final seconds = _isAsciiDigits(text) ? int.tryParse(text) ?? 0 : 0;
+  return seconds > 315532800 && seconds < 4102444800
+      ? _userDay(
+          DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true),
+          userTime)
+      : null;
+}
 
-  final named = _readMonthNameDate(text);
-  if (named != null) return _onUserDay(named, text, userTime);
-  final withoutWeekday = _withoutWeekday(text);
-  return withoutWeekday == null
-      ? null
-      : _onUserDay(_readMonthNameDate(withoutWeekday), text, userTime);
+/// The day a spreadsheet counts from 30 December 1899: 46027 is 5 January 2026.
+/// A date column holds it when its cells have no date format, or as text in a
+/// CSV file. Only read there: elsewhere it is an amount. Mirrors Desktop
+/// (import-api.ts spreadsheetDay).
+DateTime? _spreadsheetDay(String? value) {
+  final parts = _normalizeImportNumberGlyphs(_dateText(value ?? '')).split('.');
+  final days = parts.length <= 2 && parts.every(_isAsciiDigits)
+      ? int.tryParse(parts.first) ?? 0
+      : 0;
+  return days > 20000 && days < 80000 ? DateTime(1899, 12, 30 + days) : null;
 }
 
 DateTime _userDay(DateTime instant, ImportUserTime? userTime) {
@@ -1229,36 +1205,6 @@ DateTime? _statedInstant(DateTime date, String text) {
       date.year, date.month, date.day, hour, minute - offset);
 }
 
-DateTime? _readMonthNameDate(String text) {
-  // Strip trailing timezone abbreviations like "EST", "UTC", "+0100", but not
-  // the "PM" of a 12-hour time.
-  final stripped = text
-      .replaceFirst(
-        RegExp(r'\s+(?!(?:AM|PM)$)([A-Z]{2,5}|[+-]\d{2}:?\d{2})$'),
-        '',
-      )
-      .trim();
-
-  final localizedMonthDate = _parseLocalizedMonthDate(stripped);
-  if (localizedMonthDate != null) return localizedMonthDate;
-
-  for (final format in _kDateFormats) {
-    for (final locale in _dateParseLocales) {
-      try {
-        final parsed = locale == null
-            ? DateFormat(format).parseStrict(stripped)
-            : DateFormat(format, locale).parseStrict(stripped);
-        return DateTime(
-          _normalizeCalendarYear(parsed.year),
-          parsed.month,
-          parsed.day,
-        );
-      } catch (_) {}
-    }
-  }
-  return null;
-}
-
 /// A date cell as written, without the quotes and invisible characters some
 /// exporters leave in and with every kind of space as a plain one.
 String _dateText(String value) => [
@@ -1268,7 +1214,8 @@ String _dateText(String value) => [
       char.trim().isEmpty ? ' ' : char,
 ].join().trim();
 
-/// A date written in numbers, as they stand in its text from [start] to [end].
+/// A written date, as it stands in its text from [start] to [end], and the
+/// [rest] of the text, such as a time. One with a month name has its year first.
 typedef _NumericDate = ({
   int first,
   int second,
@@ -1279,15 +1226,16 @@ typedef _NumericDate = ({
   bool isShortYear,
   int start,
   int end,
+  String rest,
 });
 
 /// What stands between the numbers of a date, besides spaces alone.
 const _dateMarks = {'/', '-', '.', ',', ''};
 
-/// The date [written] ([_dateText]) gives in numbers: "05/01/2026 14:05",
-/// "Mon 5. 1. 26", "2026年1月5日". Before it only a weekday or a time of day can
-/// stand; null for any other text. Mirrors Desktop (import-api.ts
-/// numericDate).
+/// The date [written] ([_dateText]) gives in numbers, "05/01/2026 14:05",
+/// "Mon 5. 1. 26", "2026年1月5日", or with a month name, "5 Jan 2026". Before it
+/// only a weekday or a time of day can stand; null for any other text. Mirrors
+/// Desktop (import-api.ts numericDate).
 _NumericDate? _numericDate(String written) {
   final text = _normalizeImportNumberGlyphs(written);
   final numbers = <({int start, int end})>[];
@@ -1307,15 +1255,15 @@ _NumericDate? _numericDate(String written) {
       normalizeImportHeaderToken(text.substring(0, numbers[i].start));
   bool isWeekdayOrNone(String name) =>
       name.isEmpty || _weekdayNames.contains(name);
+  bool isAfterTime(int i) =>
+      i > 0 &&
+      Iterable<int>.generate(i).every(isTime) &&
+      isWeekdayOrNone(nameBefore(0));
 
   for (var i = 0; i < numbers.length; i++) {
     if (isTime(i)) continue;
     final name = nameBefore(i);
-    final isAfterTime =
-        i > 0 &&
-        Iterable<int>.generate(i).every(isTime) &&
-        isWeekdayOrNone(nameBefore(0));
-    if (!isAfterTime && !isWeekdayOrNone(name)) continue;
+    if (!isAfterTime(i) && !isWeekdayOrNone(name)) continue;
     final first = digits(i);
     // "20260105"
     if (first.length == 8) {
@@ -1327,9 +1275,10 @@ _NumericDate? _numericDate(String written) {
         isShortYear: false,
         start: numbers[i].start,
         end: numbers[i].end,
+        rest: text.substring(numbers[i].end),
       );
     }
-    if (i + 2 >= numbers.length) return null;
+    if (i + 2 >= numbers.length) break;
     final second = digits(i + 1);
     final last = digits(i + 2);
     if (second.length > 2) continue;
@@ -1342,7 +1291,7 @@ _NumericDate? _numericDate(String written) {
         (isSameMark ||
             (after(i + 1) != ':' &&
                 !isTime(i + 2) &&
-                _monthNumberFromLocalizedName(mark) == null));
+                _monthOf(_nameWords(mark)) == null));
     final isShortYear = last.length == 2;
     final isYearLast =
         first.length <= 2 &&
@@ -1366,6 +1315,67 @@ _NumericDate? _numericDate(String written) {
       isShortYear: isYearLast && isShortYear,
       start: numbers[i].start,
       end: numbers[i + 2].end,
+      rest: text.substring(numbers[i + 2].end),
+    );
+  }
+
+  // With a month name. A date that leaves out its day or its year ("Jan 2026",
+  // "5 Jan 14:05") is none: neither is made up.
+  List<String> between(int? from, int to) => _nameWords(
+    text.substring(from == null ? 0 : numbers[from].end, numbers[to].start),
+  );
+  for (var i = 0; i + 1 < numbers.length; i++) {
+    if (isTime(i)) continue;
+    final afterTime = isAfterTime(i);
+    final before = between(afterTime ? i - 1 : null, i);
+    bool canStandBefore(Iterable<String> words) =>
+        afterTime || isWeekdayOrNone(normalizeImportHeaderToken(words.join()));
+    // After the first number, "5 Jan 2026" ("5 thg 1, 2026" has a number in the
+    // name), or before it, "Mon, January 5, 2026".
+    var other = i + 1;
+    int? month;
+    if (canStandBefore(before)) {
+      month = _monthOf(between(i, other));
+      if (month == null && i + 2 < numbers.length) {
+        month = _monthOf(between(i, i + 2));
+        if (month != null) other = i + 2;
+      }
+    }
+    final isMonthFirst = month == null;
+    if (isMonthFirst && (isTime(other) || between(i, other).isEmpty)) {
+      for (var at = 0; at < before.length && month == null; at++) {
+        if (canStandBefore(before.take(at))) month = _monthOf(before.skip(at));
+      }
+    }
+    if (month == null) continue;
+    // The year can stand after the time: "Jan 05 14:05:00 GMT 2026".
+    var last = other;
+    while (last < numbers.length && digits(last).length < 3 && isTime(last)) {
+      last++;
+    }
+    if (last == numbers.length) return null;
+    final isYearFirst = !isMonthFirst && digits(i).length == 4;
+    final day = digits(isYearFirst ? last : i);
+    final year = digits(isYearFirst ? i : last);
+    final isYear =
+        // Not the offset of "5 Jan 14:05 +0000", nor the hour of "5 Jan 14.05".
+        (year.length == 4 && (last == other || year[0] != '0')) ||
+        (year.length == 2 &&
+            last == other &&
+            (last + 1 == numbers.length ||
+                ' ,'.contains(text[numbers[last].end])));
+    if (day.length > 2 || !isYear) return null;
+    return (
+      first: _expandTwoDigitYear(int.parse(year)),
+      second: month,
+      last: int.parse(day),
+      isYearFirst: true,
+      isShortYear: false,
+      start: numbers[i].start,
+      end: numbers[last].end,
+      rest: last == other
+          ? text.substring(numbers[last].end)
+          : text.substring(numbers[i].end, numbers[last].start),
     );
   }
   return null;
@@ -1381,18 +1391,9 @@ final Set<String> _weekdayNames = {
       ...symbols.STANDALONESHORTWEEKDAYS,
     ])
       normalizeImportHeaderToken(name),
+  // "ngày 5 tháng 1 năm 2026"
+  'ngày',
 };
-
-/// [text] without the weekday it starts with ("Mon, 5 Jan 2026"), or null when
-/// it starts with none.
-String? _withoutWeekday(String text) {
-  final words = text.split(' ');
-  for (var count = 1; count < words.length; count++) {
-    final name = normalizeImportHeaderToken(words.take(count).join());
-    if (_weekdayNames.contains(name)) return words.skip(count).join(' ');
-  }
-  return null;
-}
 
 DateTime? _readNumericDate(_NumericDate date, ImportDateOrderHint order) {
   if (date.isYearFirst) return _validDate(date.first, date.second, date.last);
@@ -1414,21 +1415,10 @@ DateTime? _readNumericDate(_NumericDate date, ImportDateOrderHint order) {
 DateTime? _yearFirstReading(_NumericDate date) =>
     _validDate(_expandTwoDigitYear(date.first), date.second, date.last);
 
-final List<String?> _dateParseLocales = <String?>{
-  null,
-  'en_US',
-  ...AppLocalizations.supportedLocales.expand((locale) sync* {
-    final localeName = locale.toString();
-    yield localeName;
-    if (locale.countryCode != null && locale.countryCode!.isNotEmpty) {
-      yield locale.languageCode;
-    }
-  }),
-}.toList(growable: false);
-
 DateTime? _validDate(int year, int month, int day) {
   year = _normalizeCalendarYear(year);
-  if (year < 1000 || month < 1 || month > 12 || day < 1 || day > 31) {
+  // Excel writes an empty date as 30 December 1899.
+  if (year < 1900 || month < 1 || month > 12 || day < 1 || day > 31) {
     return null;
   }
   final parsed = DateTime(year, month, day);
@@ -1443,65 +1433,29 @@ int _normalizeCalendarYear(int year) {
   return year;
 }
 
-DateTime? _parseLocalizedMonthDate(String value) {
-  final dayMonthYear = RegExp(
-    r'^\s*(\d{1,2})[\s./\-]+([^\d]+?)[\s,./\-]+(\d{2,4})(?:\D|$)',
-    unicode: true,
-  ).firstMatch(value);
-  if (dayMonthYear != null) {
-    final day = int.tryParse(dayMonthYear.group(1) ?? '');
-    final month = _monthNumberFromLocalizedName(dayMonthYear.group(2));
-    final year = int.tryParse(dayMonthYear.group(3) ?? '');
-    if (day != null && month != null && year != null) {
-      return _validDate(_expandTwoDigitYear(year), month, day);
-    }
-  }
-
-  final monthDayYear = RegExp(
-    r'^\s*([^\d]+?)[\s./\-]+(\d{1,2}),?[\s./\-]+(\d{2,4})(?:\D|$)',
-    unicode: true,
-  ).firstMatch(value);
-  if (monthDayYear != null) {
-    final month = _monthNumberFromLocalizedName(monthDayYear.group(1));
-    final day = int.tryParse(monthDayYear.group(2) ?? '');
-    final year = int.tryParse(monthDayYear.group(3) ?? '');
-    if (month != null && day != null && year != null) {
-      return _validDate(_expandTwoDigitYear(year), month, day);
-    }
-  }
-
-  final vietnamese = RegExp(
-    r'(?:ngày\s*)?(\d{1,2})\s*tháng\s*(\d{1,2})\s*(?:năm\s*)?(\d{2,4})',
-    caseSensitive: false,
-    unicode: true,
-  ).firstMatch(normalizeImportTextForMatching(value));
-  if (vietnamese != null) {
-    final day = int.tryParse(vietnamese.group(1) ?? '');
-    final month = int.tryParse(vietnamese.group(2) ?? '');
-    final year = int.tryParse(vietnamese.group(3) ?? '');
-    if (day != null && month != null && year != null) {
-      return _validDate(_expandTwoDigitYear(year), month, day);
-    }
-  }
-
-  return null;
-}
-
 int _expandTwoDigitYear(int year) {
   if (year >= 100) return year;
   return year >= 70 ? 1900 + year : 2000 + year;
 }
 
-int? _monthNumberFromLocalizedName(String? rawValue) {
-  if (rawValue == null) return null;
-  final key = normalizeImportHeaderToken(rawValue);
-  if (key.isEmpty) return null;
-  return _localizedMonthLookup[key];
-}
+/// The words and numbers of [text] in small letters: "5. Jan" is 5 and jan.
+/// Accents stay: "ม.ค." is January, "มี.ค." March.
+List<String> _nameWords(String text) => [
+      for (final word in normalizeImportTextForMatching(text)
+          .replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}]', unicode: true), ' ')
+          .split(' '))
+        if (word.isNotEmpty) word,
+    ];
 
-final Map<String, int> _localizedMonthLookup = _buildLocalizedMonthLookup();
+/// The month [words] name, in any language.
+int? _monthOf(Iterable<String> words) => _monthNames[words.join()];
 
-Map<String, int> _buildLocalizedMonthLookup() {
+final Map<String, int> _monthNames = _buildMonthNames();
+
+/// The names of the months in every language the date library knows and as files
+/// write them. A name that is another month in another language ("lis") is left
+/// out. Desktop reads the same ones (import-date-names.json).
+Map<String, int> _buildMonthNames() {
   const aliases = <int, List<String>>{
     1: [
       'jan',
@@ -1728,14 +1682,33 @@ Map<String, int> _buildLocalizedMonthLookup() {
     ],
   };
 
-  final lookup = <String, int>{};
+  final months = <String, Set<int>>{};
+  void add(int month, String name) =>
+      (months[_nameWords(name).join()] ??= {}).add(month);
   for (final entry in aliases.entries) {
     for (final alias in entry.value) {
-      final key = normalizeImportHeaderToken(alias);
-      if (key.isNotEmpty) lookup[key] = entry.key;
+      add(entry.key, alias);
+    }
+    add(entry.key, 'tháng ${entry.key} năm');
+  }
+  for (final symbols in dateTimeSymbolMap().values.cast<DateSymbols>()) {
+    for (final names in [
+      symbols.MONTHS,
+      symbols.STANDALONEMONTHS,
+      symbols.SHORTMONTHS,
+      symbols.STANDALONESHORTMONTHS,
+    ]) {
+      for (final (index, name) in names.indexed) {
+        add(index + 1, name);
+      }
     }
   }
-  return Map<String, int>.unmodifiable(lookup);
+  return {
+    for (final MapEntry(key: name, value: numbers) in months.entries)
+      // Some languages only number them.
+      if (name.isNotEmpty && !_isAsciiDigits(name) && numbers.length == 1)
+        name: numbers.single,
+  };
 }
 
 /// The order the file's dates show by themselves: a number above 12 can only be
