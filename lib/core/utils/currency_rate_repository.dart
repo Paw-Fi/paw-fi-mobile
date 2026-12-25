@@ -31,7 +31,7 @@ class CurrencyRateRepository {
 
     try {
       final payload = await _fetchRemoteRates();
-      final table = CurrencyRateTable.fromJson(payload);
+      final table = CurrencyRateTable.fromJson(payload).withBuiltInRates();
       await _database.upsertJsonCache(
         namespace: currencyRatesCacheNamespace,
         cacheKey: currencyRatesCacheKey,
@@ -66,7 +66,7 @@ class CurrencyRateRepository {
     );
     if (entry == null) return null;
     return _CachedCurrencyRateTable(
-      table: CurrencyRateTable.fromJson(entry.payload),
+      table: CurrencyRateTable.fromJson(entry.payload).withBuiltInRates(),
       cachedAt: entry.cachedAt,
     );
   }

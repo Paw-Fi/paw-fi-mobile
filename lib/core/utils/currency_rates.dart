@@ -46,6 +46,18 @@ class CurrencyRateTable {
     );
   }
 
+  /// This table with the built-in rate of every currency it has none for:
+  /// without a rate, amounts are added to a total one to one.
+  CurrencyRateTable withBuiltInRates() => baseCurrency != 'USD'
+      ? this
+      : CurrencyRateTable(
+          baseCurrency: baseCurrency,
+          rates: {...CurrencyRates.rates, ...rates},
+          fetchedAt: fetchedAt,
+          source: source,
+          isStale: isStale,
+        );
+
   Map<String, dynamic> toJson() => {
     'baseCurrency': baseCurrency,
     'rates': rates,
@@ -170,6 +182,35 @@ class CurrencyRates {
     'MVR': 15.437493,
     'OMR': 0.384497,
     'UYU': 40.082785,
+    // Not offered in the app, but a document's entry can have them
+    // (isDocumentCurrency). Rates of Mon, 18 May 2026 from the same source;
+    // it has none for KPW.
+    'BBD': 2.0,
+    'BIF': 2979.882494,
+    'BND': 1.280194,
+    'BSD': 1.0,
+    'CDF': 2281.151826,
+    'DJF': 177.721,
+    'FJD': 2.197842,
+    'FKP': 0.750628,
+    'GIP': 0.750628,
+    'GNF': 8766.263824,
+    'GYD': 209.128057,
+    'ISK': 123.503288,
+    'KPW': 900.0,
+    'KYD': 0.833333,
+    'LBP': 89500.0,
+    'LRD': 183.399348,
+    'NAD': 16.69783,
+    'RWF': 1463.384887,
+    'SCR': 14.15335,
+    'SDG': 458.746102,
+    'SHP': 0.750628,
+    'SRD': 37.193356,
+    'SSP': 4701.287476,
+    'TTD': 6.7913,
+    'XCD': 2.7,
+    'XPF': 102.693209,
   };
 
   /// Converts an [amount] from [fromCurrency] to [toCurrency].

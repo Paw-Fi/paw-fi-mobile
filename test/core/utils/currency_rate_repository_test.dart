@@ -52,4 +52,29 @@ void main() {
     expect(stale.rates['EUR'], 0.8);
     expect(stale.isStale, isTrue);
   });
+
+  test(
+    'a currency the server has no rate for keeps its built-in one',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final repository = CurrencyRateRepository(
+        database: database,
+        fetchRemotePayload: () async => {
+          'baseCurrency': 'USD',
+          'rates': {'USD': 1, 'EUR': 0.8},
+        },
+      );
+
+      // First from the server, then from the stored copy.
+      for (final table in [
+        await repository.getRates(),
+        await repository.getRates(),
+      ]) {
+        expect(table.rates['EUR'], 0.8);
+        // 900 won are about a dollar, not 900 of them.
+        expect(table.convert(900, 'KPW', 'USD'), closeTo(1, 0.0001));
+      }
+    },
+  );
 }

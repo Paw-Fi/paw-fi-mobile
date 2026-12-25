@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
+import 'package:moneko/features/home/presentation/services/ai_document_currency.dart';
 
 void main() {
   group('CurrencyRateTable', () {
@@ -11,6 +12,24 @@ void main() {
       expect(CurrencyRates.rates['MDL'], greaterThan(0));
       expect(CurrencyRates.rates['MUR'], greaterThan(0));
       expect(CurrencyRates.rates['AMD'], 368.228568);
+    });
+
+    test('every currency an entry can have comes with a built-in rate', () {
+      // Without one, its amounts are added to a total one to one.
+      final letters = [
+        for (var i = 65; i <= 90; i += 1) String.fromCharCode(i),
+      ];
+      final recorded = [
+        for (final a in letters)
+          for (final b in letters)
+            for (final c in letters)
+              if (isDocumentCurrency('$a$b$c')) '$a$b$c',
+      ];
+      expect(recorded.length, greaterThan(100));
+      expect(
+        recorded.where((code) => !((CurrencyRates.rates[code] ?? 0) > 0)),
+        isEmpty,
+      );
     });
 
     test('converts between currencies using live USD-based rates', () {
