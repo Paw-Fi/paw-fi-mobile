@@ -218,6 +218,57 @@ class _Session {
     await close();
   }
 
+  /// Confirms a payment of 50.00 of the series [id]: the parts of the members
+  /// as sent, and who paid.
+  Future<Map<String, Object?>> pay([String id = _series]) async {
+    final row = await database.getTransactionByIdOrClientRecordId(id);
+    final confirmed = container
+        .read(recurringOccurrenceConfirmationProvider)
+        .confirm(
+          RecurringOccurrenceConfirmationCommand(
+            userId: 'editor',
+            recurringTransaction: recurringTransactionFromExpenseEntry(row!),
+            scheduledOccurrenceDate: _date,
+            paidDate: _date,
+            amountCents: 5000,
+            accountId: null,
+          ),
+        );
+    await _letRequestsRun();
+    final result = await confirmed;
+    expect(result.isQueued, isTrue, reason: result.error);
+    final sent = (await queued).last['requestBody'] as Map;
+    final splits = sent['customSplits'] as Map?;
+    return {
+      for (final part in splits?['memberSplits'] as List? ?? const [])
+        part['userId'] as String: part['amount'],
+      'payer': sent['payerUserId'],
+    };
+  }
+
+  /// Saves a new series of 50.00 split 45 / 5 in "Trip" and returns its ID.
+  Future<String> create() async {
+    final saved = container
+        .read(recurringTransactionSaveProvider.notifier)
+        .saveRecurringExpense(
+          userId: 'editor',
+          amount: 50,
+          category: 'rent',
+          currency: 'USD',
+          startDate: _date,
+          frequency: 'monthly',
+          householdId: _trip,
+          customSplitType: SplitType.amount,
+          customSplits: [
+            for (final (id, amount) in [('partner', 45.0), ('editor', 5.0)])
+              MemberSplit(member: _member(_trip, id), amount: amount),
+          ],
+          payerUserId: 'partner',
+        );
+    await _letRequestsRun();
+    return (await saved)!.id;
+  }
+
   /// Requests are encoded outside of the test's clock.
   Future<void> _letRequestsRun() async {
     for (var i = 0; i < 40; i++) {
@@ -431,6 +482,59 @@ void main() {
       expect(app.payer, 'partner');
       expect(app.offersReminder, isFalse);
       await app.close();
+    });
+
+    // Without a split in the request the server books the payment unshared.
+    for (final (change, isInSpace, edit, sent) in [
+      (
+        'another change',
+        true,
+        (_Session app) async {},
+        {'partner': 20, 'editor': 30, 'payer': 'partner'},
+      ),
+      (
+        'its split',
+        true,
+        (_Session app) => app.typePart(0, '45'),
+        {'partner': 45, 'editor': 5, 'payer': 'partner'},
+      ),
+      (
+        'its move from another Space',
+        true,
+        (_Session app) => app.chooseTrip(),
+        {'partner': 15, 'editor': 35, 'payer': 'partner'},
+      ),
+      (
+        'its move from Personal',
+        false,
+        (_Session app) => app.chooseTrip(),
+        {'partner': 15, 'editor': 35, 'payer': 'editor'},
+      ),
+    ]) {
+      testWidgets('a payment is split like its series while $change waits, '
+          '$when', (tester) async {
+        final database = await databaseWith(isInSpace: isInSpace);
+        var app = await start(tester, database);
+        await app.openSeries();
+        await edit(app);
+        await app.save();
+        if (isRestarted) app = await start(tester, database);
+        expect(await app.pay(), sent);
+      });
+    }
+
+    testWidgets('a payment is split like its series that waits, $when', (
+      tester,
+    ) async {
+      final database = await databaseWith(isInSpace: false);
+      var app = await start(tester, database);
+      final series = await app.create();
+      if (isRestarted) app = await start(tester, database);
+      expect(await app.pay(series), {
+        'partner': 45,
+        'editor': 5,
+        'payer': 'partner',
+      });
     });
   }
 }

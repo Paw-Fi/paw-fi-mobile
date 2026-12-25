@@ -1848,9 +1848,21 @@ class RecurringOccurrenceConfirmationController {
         ?.trim();
     if (householdId == null ||
         householdId.isEmpty ||
-        templateSplitGroupId == null ||
-        templateSplitGroupId.isEmpty ||
         _ref.read(householdScopeProvider).isPortfolioId(householdId)) {
+      return null;
+    }
+
+    // Changes of the series that still wait are sent before its payment: what
+    // they leave of the split counts, not what is stored.
+    final waiting = await _readWaitingSplit(
+      householdId,
+      command.recurringTransaction.id,
+    );
+    if (waiting != null) {
+      final split = waiting.split;
+      return split == null ? null : _planPaymentSplit(command, split);
+    }
+    if (templateSplitGroupId == null || templateSplitGroupId.isEmpty) {
       return null;
     }
 
@@ -1879,14 +1891,38 @@ class RecurringOccurrenceConfirmationController {
       templateGroup = _findSplitGroupById(groups, templateSplitGroupId);
     }
     if (templateGroup == null) return null;
-    return buildRecurringOccurrenceSplitPlan(
-      templateGroup: templateGroup,
-      optimisticExpenseId: command.optimisticId,
-      occurrenceAmountCents: command.amountCents,
-      confirmingUserId: command.userId,
-      description:
-          command.description ?? command.recurringTransaction.description,
+    return _planPaymentSplit(command, templateGroup);
+  }
+
+  RecurringOccurrenceSplitPlan? _planPaymentSplit(
+    RecurringOccurrenceConfirmationCommand command,
+    split_entities.ExpenseSplitGroup seriesSplit,
+  ) => buildRecurringOccurrenceSplitPlan(
+    templateGroup: seriesSplit,
+    optimisticExpenseId: command.optimisticId,
+    occurrenceAmountCents: command.amountCents,
+    confirmingUserId: command.userId,
+    description:
+        command.description ?? command.recurringTransaction.description,
+  );
+
+  Future<({split_entities.ExpenseSplitGroup? split})?> _readWaitingSplit(
+    String householdId,
+    String seriesId,
+  ) async {
+    // Without a listener a refresh meanwhile leaves the read unanswered.
+    final subscription = _ref.listen(
+      waitingExpenseSplitProvider((
+        householdId: householdId,
+        expenseId: seriesId,
+      )).future,
+      (_, _) {},
     );
+    try {
+      return await subscription.read();
+    } finally {
+      subscription.close();
+    }
   }
 }
 
@@ -4106,6 +4142,10 @@ class RecurringTransactionSaveNotifier
           ).copyWith(
             id: expenseId,
             providerRecurring: originalExpense?.providerRecurring ?? false,
+            // Still split, unless it leaves the Space.
+            splitGroupId: originalExpense?.householdId == householdId
+                ? originalExpense?.splitGroupId
+                : null,
           );
       lazyOptimisticHandle = ref
           .read(recurringSeriesOptimisticProvider.notifier)
@@ -4479,6 +4519,10 @@ class RecurringTransactionSaveNotifier
           ).copyWith(
             id: expenseId,
             providerRecurring: originalIncome?.providerRecurring ?? false,
+            // Still split, unless it leaves the Space.
+            splitGroupId: originalIncome?.householdId == householdId
+                ? originalIncome?.splitGroupId
+                : null,
           );
       mutationMetadata = buildTransactionMutationMetadataForRecord(
         clientRecordId: expenseId,
