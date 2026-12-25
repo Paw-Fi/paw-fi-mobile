@@ -1,6 +1,5 @@
 import 'package:moneko/core/core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'shared_budget_identity.dart';
 import 'dart:async';
 import '../../domain/entities/household.dart';
 
@@ -534,20 +533,6 @@ class HouseholdService {
     return rows;
   }
 
-  Future<Map<String, dynamic>> computeSplit(
-      Map<String, dynamic> request) async {
-    final response = await _supabase.functions.invoke(
-      'households-compute-splits',
-      body: request,
-    );
-
-    if (response.status != 200) {
-      throw Exception('Failed to compute split: ${response.data}');
-    }
-
-    return response.data as Map<String, dynamic>;
-  }
-
   // ============================================================================
   // BUDGETS
   // ============================================================================
@@ -564,223 +549,17 @@ class HouseholdService {
     return (response as List).cast<Map<String, dynamic>>();
   }
 
-  Future<Map<String, dynamic>> createBudget({
-    required String householdId,
-    required String name,
-    required String period,
-    required String currency,
-    required int amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    String? budgetType,
-    bool? countSplitPortionOnly,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-
-    if (userId == null) {
-      throw Exception('User not authenticated');
-    }
-
-    // Gracefully handle uniqueness on (household_id, currency, period)
-    // If a budget already exists for that tuple, update it instead of failing insert.
-    // Note: We intentionally do NOT change period/currency when updating to avoid
-    // violating the unique index again.
-    final scopeFilters = sharedBudgetIdentityFilters(
-      householdId: householdId,
-      budgetType: budgetType,
-      userId: userId,
-    );
-    var existingQuery = _supabase.from('shared_budgets').select('id');
-    for (final entry in scopeFilters.entries) {
-      existingQuery = existingQuery.eq(entry.key, entry.value);
-    }
-    existingQuery = existingQuery
-        .eq('currency', currency)
-        .eq('period', period)
-        .eq('is_active', true);
-    final existing = await existingQuery.maybeSingle();
-
-    if (existing != null && existing['id'] != null) {
-      // Update existing active budget for this (household, currency, period)
-      var updateQuery = _supabase.from('shared_budgets').update({
-        'name': name,
-        'amount_cents': amountCents,
-        'warn_threshold': warnThreshold ?? 0.8,
-        'alert_threshold': alertThreshold ?? 1.0,
-        'count_split_portion_only': countSplitPortionOnly ?? false,
-        // Keep budget_type/user_id unchanged to respect existing record semantics
-      }).eq('id', existing['id'] as String);
-      for (final entry in scopeFilters.entries) {
-        updateQuery = updateQuery.eq(entry.key, entry.value);
-      }
-      final response = await updateQuery.select().single();
-      return response;
-    }
-
-    // No existing budget: create a new one
-    final data = <String, dynamic>{
-      'household_id': householdId,
-      'name': name,
-      'period': period,
-      'currency': currency,
-      'amount_cents': amountCents,
-      'warn_threshold': warnThreshold ?? 0.8,
-      'alert_threshold': alertThreshold ?? 1.0,
-      'budget_type': budgetType ?? 'household',
-      'count_split_portion_only': countSplitPortionOnly ?? false,
-      'is_active': true,
-    };
-
-    // Only add user_id for personal budgets
-    if (budgetType == 'personal') {
-      data['user_id'] = userId;
-    }
-
-    final response =
-        await _supabase.from('shared_budgets').insert(data).select().single();
-
-    return response;
-  }
-
-  Future<Map<String, dynamic>> updateBudget({
-    required String budgetId,
-    String? name,
-    int? amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    bool? isActive,
-  }) async {
-    final updates = <String, dynamic>{};
-    if (name != null) updates['name'] = name;
-    if (amountCents != null) updates['amount_cents'] = amountCents;
-    if (warnThreshold != null) updates['warn_threshold'] = warnThreshold;
-    if (alertThreshold != null) updates['alert_threshold'] = alertThreshold;
-    if (isActive != null) updates['is_active'] = isActive;
-
-    final response = await _supabase
-        .from('shared_budgets')
-        .update(updates)
-        .eq('id', budgetId)
-        .select()
-        .single();
-
-    return response;
-  }
-
-  Future<void> deleteBudget(String budgetId) async {
-    await _supabase.from('shared_budgets').delete().eq('id', budgetId);
-  }
-
   // ============================================================================
   // SHARING PREFERENCES
   // ============================================================================
-
-  Future<Map<String, dynamic>?> getSharingPreferences({
-    required String userId,
-    required String householdId,
-  }) async {
-    final response = await _supabase
-        .from('sharing_prefs')
-        .select()
-        .eq('user_id', userId)
-        .eq('household_id', householdId)
-        .maybeSingle();
-
-    return response;
-  }
-
-  Future<Map<String, dynamic>> upsertSharingPreferences({
-    required String userId,
-    required String householdId,
-    String? defaultTransactionShareScope,
-    String? defaultAccountShareScope,
-    Map<String, String>? perCategoryOverrides,
-    bool? enableNudges,
-    String? nudgeQuietHoursStart,
-    String? nudgeQuietHoursEnd,
-  }) async {
-    final updates = <String, dynamic>{
-      'user_id': userId,
-      'household_id': householdId,
-    };
-
-    if (defaultTransactionShareScope != null) {
-      updates['default_transaction_share_scope'] = defaultTransactionShareScope;
-    }
-    if (defaultAccountShareScope != null) {
-      updates['default_account_share_scope'] = defaultAccountShareScope;
-    }
-    if (perCategoryOverrides != null) {
-      updates['per_category_overrides'] = perCategoryOverrides;
-    }
-    if (enableNudges != null) updates['enable_nudges'] = enableNudges;
-    if (nudgeQuietHoursStart != null) {
-      updates['nudge_quiet_hours_start'] = nudgeQuietHoursStart;
-    }
-    if (nudgeQuietHoursEnd != null) {
-      updates['nudge_quiet_hours_end'] = nudgeQuietHoursEnd;
-    }
-
-    final response =
-        await _supabase.from('sharing_prefs').upsert(updates).select().single();
-
-    return response;
-  }
 
   // ============================================================================
   // SUMMARY (via Edge Function)
   // ============================================================================
 
-  Future<Map<String, dynamic>> getHouseholdSummary({
-    required String householdId,
-    required String currency,
-    String? startDate,
-    String? endDate,
-  }) async {
-    final response = await _supabase.functions.invoke(
-      'households-summary',
-      body: {
-        'household_id': householdId,
-        'currency': currency,
-        if (startDate != null) 'start_date': startDate,
-        if (endDate != null) 'end_date': endDate,
-      },
-    );
-
-    if (response.status != 200) {
-      throw Exception('Failed to get household summary: ${response.data}');
-    }
-
-    return response.data as Map<String, dynamic>;
-  }
-
   // ============================================================================
   // REALTIME SUBSCRIPTIONS
   // ============================================================================
-
-  Stream<List<Map<String, dynamic>>> watchHouseholdMembers(String householdId) {
-    return _supabase
-        .from('household_members')
-        .stream(primaryKey: ['id'])
-        .eq('household_id', householdId)
-        .map((data) => data.cast<Map<String, dynamic>>());
-  }
-
-  Stream<List<Map<String, dynamic>>> watchHouseholdInvites(String householdId) {
-    return _supabase
-        .from('invites')
-        .stream(primaryKey: ['id'])
-        .eq('household_id', householdId)
-        .map((data) => data.cast<Map<String, dynamic>>());
-  }
-
-  Stream<List<Map<String, dynamic>>> watchHouseholdBudgets(String householdId) {
-    return _supabase
-        .from('shared_budgets')
-        .stream(primaryKey: ['id'])
-        .eq('household_id', householdId)
-        .map((data) => data.cast<Map<String, dynamic>>());
-  }
 
   // ============================================================================
   // SETTLEMENT HELPERS

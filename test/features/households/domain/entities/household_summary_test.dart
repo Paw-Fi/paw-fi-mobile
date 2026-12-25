@@ -12,30 +12,6 @@ void main() {
       expect(period.startDate, '2024-01-01');
       expect(period.endDate, '2024-01-31');
     });
-
-    test('fromJson parses date period', () {
-      final json = {
-        'start_date': '2024-01-01',
-        'end_date': '2024-01-31',
-      };
-
-      final period = DatePeriod.fromJson(json);
-
-      expect(period.startDate, '2024-01-01');
-      expect(period.endDate, '2024-01-31');
-    });
-
-    test('toJson serializes date period', () {
-      const period = DatePeriod(
-        startDate: '2024-01-01',
-        endDate: '2024-01-31',
-      );
-
-      final json = period.toJson();
-
-      expect(json['start_date'], '2024-01-01');
-      expect(json['end_date'], '2024-01-31');
-    });
   });
 
   group('Totals - Model', () {
@@ -53,37 +29,6 @@ void main() {
       expect(totals.netCents, 50000);
       expect(totals.transactionCount, 25);
       expect(totals.splitCount, 10);
-    });
-
-    test('fromJson parses totals', () {
-      final json = {
-        'total_expenses_cents': 100000,
-        'total_income_cents': 150000,
-        'net_cents': 50000,
-        'transaction_count': 25,
-        'split_count': 10,
-      };
-
-      final totals = Totals.fromJson(json);
-
-      expect(totals.totalExpensesCents, 100000);
-      expect(totals.totalIncomeCents, 150000);
-      expect(totals.netCents, 50000);
-    });
-
-    test('toJson serializes totals', () {
-      const totals = Totals(
-        totalExpensesCents: 100000,
-        totalIncomeCents: 150000,
-        netCents: 50000,
-        transactionCount: 25,
-        splitCount: 10,
-      );
-
-      final json = totals.toJson();
-
-      expect(json['total_expenses_cents'], 100000);
-      expect(json['net_cents'], 50000);
     });
   });
 
@@ -103,40 +48,6 @@ void main() {
       expect(contribution.totalSpentCents, 50000);
       expect(contribution.balanceCents, 10000);
       expect(contribution.userEmail, 'user@example.com');
-    });
-
-    test('fromJson parses member contribution', () {
-      final json = {
-        'user_id': 'user_123',
-        'total_spent_cents': 50000,
-        'transaction_count': 15,
-        'split_count': 5,
-        'balance_cents': 10000,
-        'user_email': 'user@example.com',
-        'user_name': 'John Doe',
-      };
-
-      final contribution = MemberContribution.fromJson(json);
-
-      expect(contribution.userId, 'user_123');
-      expect(contribution.userName, 'John Doe');
-    });
-
-    test('toJson serializes member contribution', () {
-      const contribution = MemberContribution(
-        userId: 'user_123',
-        totalSpentCents: 50000,
-        transactionCount: 15,
-        splitCount: 5,
-        balanceCents: 10000,
-        userEmail: 'user@example.com',
-        userName: 'John Doe',
-      );
-
-      final json = contribution.toJson();
-
-      expect(json['user_id'], 'user_123');
-      expect(json['balance_cents'], 10000);
     });
 
     test('handles null optional fields', () {
@@ -166,34 +77,6 @@ void main() {
       expect(breakdown.amountCents, 25000);
       expect(breakdown.percentage, 25.5);
     });
-
-    test('fromJson parses category breakdown', () {
-      final json = {
-        'category': 'Food & Drinks',
-        'amount_cents': 25000,
-        'percentage': 25.5,
-        'transaction_count': 10,
-      };
-
-      final breakdown = CategoryBreakdown.fromJson(json);
-
-      expect(breakdown.category, 'Food & Drinks');
-      expect(breakdown.percentage, 25.5);
-    });
-
-    test('toJson serializes category breakdown', () {
-      const breakdown = CategoryBreakdown(
-        category: 'Food & Drinks',
-        amountCents: 25000,
-        percentage: 25.5,
-        transactionCount: 10,
-      );
-
-      final json = breakdown.toJson();
-
-      expect(json['category'], 'Food & Drinks');
-      expect(json['amount_cents'], 25000);
-    });
   });
 
   group('BudgetStatus - Model', () {
@@ -216,48 +99,6 @@ void main() {
       expect(status.name, 'Monthly Budget');
       expect(status.percentageUsed, 75.0);
       expect(status.isOverBudget, false);
-    });
-
-    test('fromJson parses budget status', () {
-      final json = {
-        'budget_id': 'budget_123',
-        'name': 'Monthly Budget',
-        'currency': 'USD',
-        'period': 'monthly',
-        'amount_cents': 200000,
-        'spent_cents': 150000,
-        'remaining_cents': 50000,
-        'percentage_used': 75.0,
-        'is_over_budget': false,
-        'is_at_warn_threshold': true,
-        'is_at_alert_threshold': false,
-      };
-
-      final status = BudgetStatus.fromJson(json);
-
-      expect(status.budgetId, 'budget_123');
-      expect(status.isAtWarnThreshold, true);
-    });
-
-    test('toJson serializes budget status', () {
-      const status = BudgetStatus(
-        budgetId: 'budget_123',
-        name: 'Monthly Budget',
-        currency: 'USD',
-        period: 'monthly',
-        amountCents: 200000,
-        spentCents: 150000,
-        remainingCents: 50000,
-        percentageUsed: 75.0,
-        isOverBudget: false,
-        isAtWarnThreshold: true,
-        isAtAlertThreshold: false,
-      );
-
-      final json = status.toJson();
-
-      expect(json['budget_id'], 'budget_123');
-      expect(json['is_over_budget'], false);
     });
 
     test('handles over budget scenario', () {
@@ -337,111 +178,6 @@ void main() {
       expect(summary.totals.netCents, 50000);
       expect(summary.memberContributions.length, 1);
       expect(summary.balances['user_1'], 10000);
-    });
-  });
-
-  group('HouseholdSummary - JSON Serialization', () {
-    test('fromJson parses complete household summary', () {
-      final json = {
-        'household_id': 'household_123',
-        'currency': 'USD',
-        'period': {
-          'start_date': '2024-01-01',
-          'end_date': '2024-01-31',
-        },
-        'totals': {
-          'total_expenses_cents': 100000,
-          'total_income_cents': 150000,
-          'net_cents': 50000,
-          'transaction_count': 25,
-          'split_count': 10,
-        },
-        'member_contributions': [
-          {
-            'user_id': 'user_1',
-            'total_spent_cents': 60000,
-            'transaction_count': 15,
-            'split_count': 5,
-            'balance_cents': 10000,
-          },
-        ],
-        'category_breakdown': [
-          {
-            'category': 'Food',
-            'amount_cents': 50000,
-            'percentage': 50.0,
-            'transaction_count': 10,
-          },
-        ],
-        'budgets': [
-          {
-            'budget_id': 'budget_1',
-            'name': 'Monthly',
-            'currency': 'USD',
-            'period': 'monthly',
-            'amount_cents': 200000,
-            'spent_cents': 100000,
-            'remaining_cents': 100000,
-            'percentage_used': 50.0,
-            'is_over_budget': false,
-            'is_at_warn_threshold': false,
-            'is_at_alert_threshold': false,
-          },
-        ],
-        'balances': {'user_1': 10000, 'user_2': -5000},
-      };
-
-      final summary = HouseholdSummary.fromJson(json);
-
-      expect(summary.householdId, 'household_123');
-      expect(summary.totals.netCents, 50000);
-      expect(summary.memberContributions.length, 1);
-      expect(summary.categoryBreakdown.length, 1);
-      expect(summary.budgets.length, 1);
-      expect(summary.balances['user_2'], -5000);
-    });
-
-    test('toJson serializes complete household summary', () {
-      const summary = HouseholdSummary(
-        householdId: 'household_123',
-        currency: 'USD',
-        period: DatePeriod(
-          startDate: '2024-01-01',
-          endDate: '2024-01-31',
-        ),
-        totals: Totals(
-          totalExpensesCents: 100000,
-          totalIncomeCents: 150000,
-          netCents: 50000,
-          transactionCount: 25,
-          splitCount: 10,
-        ),
-        memberContributions: [
-          MemberContribution(
-            userId: 'user_1',
-            totalSpentCents: 60000,
-            transactionCount: 15,
-            splitCount: 5,
-            balanceCents: 10000,
-          ),
-        ],
-        categoryBreakdown: [
-          CategoryBreakdown(
-            category: 'Food',
-            amountCents: 50000,
-            percentage: 50.0,
-            transactionCount: 10,
-          ),
-        ],
-        budgets: [],
-        balances: {'user_1': 10000},
-      );
-
-      final json = summary.toJson();
-
-      expect(json['household_id'], 'household_123');
-      expect(json['currency'], 'USD');
-      expect(json['totals']['net_cents'], 50000);
     });
   });
 

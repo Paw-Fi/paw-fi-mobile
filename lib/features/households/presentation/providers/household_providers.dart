@@ -19,7 +19,6 @@ import 'package:moneko/core/preview/preview_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/entities/household.dart';
-import '../../domain/entities/household_summary.dart';
 import '../../domain/entities/expense_split.dart';
 import '../../domain/entities/settlement_v2.dart';
 import '../../domain/entities/shared_budget.dart';
@@ -108,10 +107,6 @@ String _householdExpensesCacheKey(
         HouseholdExpensesParams params, String userId) =>
     'households:expenses:v2:${params.householdId}:$userId:${params.limit}:${params.startDate?.toIso8601String() ?? '<none>'}:${params.endDate?.toIso8601String() ?? '<none>'}';
 
-String _householdSummaryCacheKey(
-        HouseholdSummaryParams params, String userId) =>
-    'households:summary:v2:${params.householdId}:$userId:${params.currency}:${params.startDate}:${params.endDate}';
-
 String _householdSettlementPaymentsCacheKey(
         String householdId, String userId) =>
     'households:settlement-payments:v2:$householdId:$userId';
@@ -154,25 +149,6 @@ Future<({DateTime? cachedAt, List<T> items})?> _readHouseholdCachedList<T>(
         .map((row) => decode(Map<String, dynamic>.from(row)))
         .toList(growable: false);
     return (cachedAt: _cachedAtFromPayload(payload), items: items);
-  } catch (_) {
-    return null;
-  }
-}
-
-Future<T?> _readHouseholdCachedObject<T>(
-  String key,
-  T Function(Map<String, dynamic>) decode,
-) async {
-  final prefs = await _householdPrefsOrNull();
-  final raw = prefs?.getString(key);
-  if (raw == null || raw.isEmpty) return null;
-
-  try {
-    final payload = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-    final state = _statePayload(payload);
-    final rawItem = state?['item'];
-    if (rawItem is! Map) return null;
-    return decode(Map<String, dynamic>.from(rawItem));
   } catch (_) {
     return null;
   }
@@ -255,22 +231,6 @@ Future<void> clearHouseholdSettlementPaymentsPersistentCache(
       .getKeys()
       .where((key) => key.startsWith(prefix) || key.startsWith(currentPrefix));
   await Future.wait(keys.map(prefs.remove));
-}
-
-Future<void> _writeHouseholdCachedObject<T>(
-  String key,
-  T item,
-  Map<String, dynamic> Function(T) encode,
-) async {
-  final prefs = await _householdPrefsOrNull();
-  if (prefs == null) return;
-  await prefs.setString(
-    key,
-    jsonEncode({
-      'cached_at': DateTime.now().toIso8601String(),
-      'state': {'item': encode(item)},
-    }),
-  );
 }
 
 bool _isFresh(DateTime? cachedAt, Duration ttl) {
@@ -812,89 +772,6 @@ class HouseholdSummaryParams {
       startDate.hashCode ^
       endDate.hashCode;
 }
-
-/// Household summary provider with currency and date range support
-final householdSummaryProvider =
-    FutureProvider.family<HouseholdSummary?, HouseholdSummaryParams>(
-  (ref, params) async {
-    if (!isBackendHouseholdId(params.householdId)) {
-      return null;
-    }
-    // The summary includes the actor's own private rows: never share a
-    // device cache entry between accounts.
-    final userId = ref.watch(authProvider.select((user) => user.uid));
-    if (userId.isEmpty) return null;
-
-    ref.watch(dashboardRefreshSignalProvider);
-    final repository = ref.watch(householdRepositoryProvider);
-    final cacheKey = _householdSummaryCacheKey(params, userId);
-    final cached = await _readHouseholdCachedObject(
-      cacheKey,
-      HouseholdSummary.fromJson,
-    );
-    if (ref.watch(networkReachabilityProvider).valueOrNull == false) {
-      if (cached != null) {
-        return cached;
-      }
-
-      return null;
-    }
-
-    // Use a tighter timeout so dashboard widgets fail fast instead of
-    // appearing to load forever when the backend is slow/unresponsive.
-    const timeout = Duration(seconds: 10);
-    const maxAttempts = 1;
-    Exception? lastError;
-
-    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-      if (attempt > 1) {
-        // Simple backoff between retries
-        await Future.delayed(Duration(milliseconds: 250 * attempt));
-      }
-
-      try {
-        final summary = await repository
-            .getHouseholdSummary(
-              householdId: params.householdId,
-              currency: params.currency,
-              startDate: params.startDate,
-              endDate: params.endDate,
-            )
-            .timeout(timeout);
-        unawaited(_writeHouseholdCachedObject(
-          cacheKey,
-          summary,
-          (value) => value.toJson(),
-        ));
-
-        return summary;
-      } on TimeoutException catch (e) {
-        lastError = e;
-
-        FirebaseCrashlytics.instance.log(
-            '⚠️ householdSummaryProvider timeout (attempt $attempt/$maxAttempts) for ${params.householdId} ${params.currency}');
-      } on FunctionException catch (e) {
-        lastError = e;
-
-        FirebaseCrashlytics.instance.log(
-            '⚠️ householdSummaryProvider function error ${e.status} (attempt $attempt/$maxAttempts) for ${params.householdId} ${params.currency}');
-        // For auth/permission issues, do not keep retrying
-        if (e.status == 401 || e.status == 403) break;
-      } catch (e) {
-        lastError = e is Exception ? e : Exception(e.toString());
-
-        FirebaseCrashlytics.instance.log(
-            '⚠️ householdSummaryProvider error (attempt $attempt/$maxAttempts) for ${params.householdId} ${params.currency}: $e');
-      }
-    }
-
-    if (cached != null) {
-      return cached;
-    }
-
-    throw lastError ?? Exception('Unknown household summary error');
-  },
-);
 
 // ============================================================================
 // HOUSEHOLD SPLITS

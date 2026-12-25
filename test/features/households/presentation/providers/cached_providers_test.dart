@@ -306,6 +306,16 @@ void main() {
             .single
             .id,
         'cached');
+    // Another account on the same phone sees nothing of it.
+    final other = ProviderContainer(overrides: [
+      authProvider.overrideWith(() => _TestAuth('other-user')),
+      householdRepositoryProvider.overrideWith((ref) => _NoNetworkRepository()),
+      networkReachabilityProvider.overrideWith((ref) => Stream.value(false)),
+      householdDeletedExpenseIdsProvider.overrideWith((ref, id) async => {}),
+    ]);
+    addTearDown(other.dispose);
+    await other.read(networkReachabilityProvider.future);
+    expect(await other.read(householdSplitsProvider(params).future), isEmpty);
     await clearHouseholdTransactionPersistentCacheForHousehold(_householdId);
     final prefs = await SharedPreferences.getInstance();
     expect(

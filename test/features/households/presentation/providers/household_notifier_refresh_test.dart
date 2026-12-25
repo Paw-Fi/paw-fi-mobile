@@ -17,8 +17,6 @@ const _householdId = '00000000-0000-0000-0000-000000000001';
 
 class _MockHouseholdRepository extends Mock implements HouseholdRepository {}
 
-class _FakeSplitRequest extends Fake implements SplitRequest {}
-
 HouseholdMember _member(String id) {
   final now = DateTime(2026);
   return HouseholdMember(
@@ -70,7 +68,6 @@ SharedBudget _budget(String id) {
 void main() {
   setUpAll(() {
     registerFallbackValue(HouseholdRole.member);
-    registerFallbackValue(_FakeSplitRequest());
   });
 
   group('household refresh notifiers', () {
@@ -137,62 +134,6 @@ void main() {
           endDate: any(named: 'endDate'),
         ),
       ).thenAnswer((_) async => const <ExpenseSplitGroup>[]);
-      when(() => repository.computeSplit(any()))
-          .thenThrow(UnimplementedError());
-      when(
-        () => repository.createBudget(
-          householdId: any(named: 'householdId'),
-          name: any(named: 'name'),
-          period: any(named: 'period'),
-          currency: any(named: 'currency'),
-          amountCents: any(named: 'amountCents'),
-          warnThreshold: any(named: 'warnThreshold'),
-          alertThreshold: any(named: 'alertThreshold'),
-          budgetType: any(named: 'budgetType'),
-          countSplitPortionOnly: any(named: 'countSplitPortionOnly'),
-        ),
-      ).thenThrow(UnimplementedError());
-      when(
-        () => repository.updateBudget(
-          budgetId: any(named: 'budgetId'),
-          name: any(named: 'name'),
-          amountCents: any(named: 'amountCents'),
-          warnThreshold: any(named: 'warnThreshold'),
-          alertThreshold: any(named: 'alertThreshold'),
-          isActive: any(named: 'isActive'),
-        ),
-      ).thenThrow(UnimplementedError());
-      when(() => repository.deleteBudget(any())).thenAnswer((_) async {});
-      when(
-        () => repository.getSharingPreferences(
-          userId: any(named: 'userId'),
-          householdId: any(named: 'householdId'),
-        ),
-      ).thenAnswer((_) async => null);
-      when(
-        () => repository.updateSharingPreferences(
-          userId: any(named: 'userId'),
-          householdId: any(named: 'householdId'),
-          defaultTransactionShareScope:
-              any(named: 'defaultTransactionShareScope'),
-          defaultAccountShareScope: any(named: 'defaultAccountShareScope'),
-          perCategoryOverrides: any(named: 'perCategoryOverrides'),
-          enableNudges: any(named: 'enableNudges'),
-          nudgeQuietHoursStart: any(named: 'nudgeQuietHoursStart'),
-          nudgeQuietHoursEnd: any(named: 'nudgeQuietHoursEnd'),
-        ),
-      ).thenThrow(UnimplementedError());
-      when(
-        () => repository.getHouseholdSummary(
-          householdId: any(named: 'householdId'),
-          currency: any(named: 'currency'),
-          startDate: any(named: 'startDate'),
-          endDate: any(named: 'endDate'),
-        ),
-      ).thenThrow(UnimplementedError());
-      when(() => repository.watchHouseholdMembers(any())).thenReturn(null);
-      when(() => repository.watchHouseholdInvites(any())).thenReturn(null);
-      when(() => repository.watchHouseholdBudgets(any())).thenReturn(null);
     });
 
     test('members refresh keeps the previous value visible while loading',
