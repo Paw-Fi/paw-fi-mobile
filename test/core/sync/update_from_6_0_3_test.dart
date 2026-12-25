@@ -177,6 +177,44 @@ Map<String, dynamic> _preference(String id, String label, String category) => {
   'updatedAt': '2026-12-01T00:00:00.000Z',
 };
 
+/// Today's app on a phone's database.
+class _App {
+  _App(this.container, this.db, this.live, this.notices);
+
+  final ProviderContainer container;
+  final MonekoDatabase db;
+  final SyncCoordinator live;
+
+  /// What it told its user.
+  final List<AppMutationErrorEvent> notices;
+
+  /// One sync as the clock will stand [later]: past the retry delays until
+  /// then.
+  Future<int> syncLater(Duration later) => SyncCoordinator(
+    database: db,
+    now: () => DateTime.now().toUtc().add(later),
+    dispatchMutation: live.dispatchMutation,
+    onMutationCancelled: live.onMutationCancelled,
+    onMutationSynced: live.onMutationSynced,
+  ).drainOutbox();
+
+  /// The app's own drain, as often as it finds work, then one after every
+  /// retry delay has passed.
+  Future<void> sync({Duration later = const Duration(hours: 1)}) async {
+    final drainer = container.read(mobileOutboxDrainerProvider);
+    var rounds = 0;
+    while (await drainer.drain() > 0) {
+      expect(++rounds, lessThan(20));
+    }
+    await syncLater(later);
+  }
+
+  Future<void> close() async {
+    container.dispose();
+    await db.close();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // Every write that reached the server, in order: its function, procedure or
@@ -461,39 +499,8 @@ void main() {
     }
   }
 
-  setUpAll(() async {
-    SharedPreferences.setMockInitialValues({});
-    await Supabase.initialize(
-      url: 'http://localhost',
-      anonKey: 'fixture',
-      authOptions: const FlutterAuthClientOptions(
-        localStorage: EmptyLocalStorage(),
-        detectSessionInUri: false,
-      ),
-      httpClient: MockClient(serve),
-    );
-    await Supabase.instance.client.auth.recoverSession(
-      jsonEncode({
-        'access_token': 'fixture',
-        'refresh_token': 'fixture',
-        'token_type': 'bearer',
-        'expires_in': 3600,
-        'expires_at': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
-        'user': {
-          'id': _owner,
-          'aud': 'authenticated',
-          'app_metadata': <String, dynamic>{},
-          'user_metadata': <String, dynamic>{},
-          'created_at': '2026-10-01T00:00:00Z',
-        },
-      }),
-    );
-  });
-  tearDownAll(() => Supabase.instance.client.auth.signOut());
-
-  test('every change a 6.0.3 phone had queued is sent once, in order, under '
-      'the right IDs; the stuck ones recover or are undone and said', () async {
-    // The phone as 6.0.3 left it.
+  /// The phone as 6.0.3 left it, in a file of its own.
+  Future<(Directory, Database)> phoneFrom603() async {
     final directory = await Directory.systemTemp.createTemp('moneko_6_0_3_');
     addTearDown(() => directory.delete(recursive: true));
     final yesterday = DateTime.now()
@@ -516,12 +523,14 @@ void main() {
         '${yesterday}T${written.substring(written.length - 2)}:',
       ),
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 17);
+    return (directory, raw);
+  }
 
-    // The server as that phone last saw it, plus what it stored of the phone
-    // without the phone learning the ID in time: the entry and the transfer
-    // that were changed under their local IDs. The other such transfer has
-    // been deleted from another device since.
+  // The server as that phone last saw it, plus what it stored of the phone
+  // without the phone learning the ID in time: the entry and the transfer
+  // that were changed under their local IDs. The other such transfer has
+  // been deleted from another device since.
+  void serverAsThePhoneLeftIt() {
     final e1 = _uuid('e1'), e2 = _uuid('e2'), e3 = _uuid('e3');
     final e4 = _uuid('e4'), e6 = _uuid('e6');
     final rent = _uuid('c1'), gym = _uuid('c3');
@@ -539,6 +548,160 @@ void main() {
     transfers[_uuid('b3')] = _transfer(_uuid('b3'), 4000);
     preferences[_uuid('71')] = _preference(_uuid('71'), 'Bakery', 'groceries');
     preferences[_uuid('72')] = _preference(_uuid('72'), 'Kiosk', 'groceries');
+  }
+
+  /// Today's app on [db]: its real outbox, and what it tells its user.
+  Future<_App> appOn(MonekoDatabase db) async {
+    final container = ProviderContainer(
+      overrides: [
+        localDatabaseProvider.overrideWith((_) async => db),
+        authProvider.overrideWith(_Auth.new),
+        analyticsProvider.overrideWith(_IdleAnalytics.new),
+        walletAuthHeadersProvider.overrideWith(
+          (ref) => const {'Authorization': 'Bearer test'},
+        ),
+        effectiveScopeWalletsProvider.overrideWith((ref) => _wallets),
+        archivedScopedAccountsProvider.overrideWith((ref) async => const []),
+        scopedWalletsProvider.overrideWith(_Wallets.new),
+        walletsScopeQueryProvider.overrideWithValue(
+          WalletsScopeQuery(
+            userId: _owner,
+            householdId: null,
+            selectedCurrency: 'EUR',
+            currentMonthStart: DateTime(2026, 12),
+          ),
+        ),
+      ],
+    );
+    final notices = <AppMutationErrorEvent>[];
+    container.listen(appMutationErrorProvider, (_, event) {
+      if (event != null) notices.add(event);
+    });
+    return _App(
+      container,
+      db,
+      await container.read(mobileOutboxSyncCoordinatorProvider.future),
+      notices,
+    );
+  }
+
+  // How the servers answer a request that does not carry the session of the
+  // signed-in user. A function, or the gateway in front of it, answers 401
+  // with [notKnown]. The database refuses a token it cannot accept with
+  // [badToken] (401); a request with no token at all it treats as a
+  // stranger's: it shows no rows, changes none, and refuses a procedure or a
+  // new row with "permission denied" (401). A session it does not accept
+  // cannot be renewed either.
+  Object notKnown = const <String, dynamic>{};
+  var badToken = 'PGRST301';
+  // What was asked without the session: of the functions or the database
+  // ('functions', 'rest'), and with which Authorization.
+  final turnedAway = <(String, String?)>[];
+
+  Future<http.Response> answer(http.Request request) async {
+    final segments = request.url.pathSegments;
+    final authorization = request.headers['authorization'];
+    if (segments.first == 'auth') {
+      return segments.last == 'token'
+          ? reply(request, {
+              'code': 400,
+              'error_code': 'refresh_token_not_found',
+              'msg': 'Invalid Refresh Token: Refresh Token Not Found',
+            }, 400)
+          : http.Response('', 204, request: request);
+    }
+    if (authorization == 'Bearer fixture') return serve(request);
+    turnedAway.add((segments[0], authorization));
+    if (segments.first == 'functions') return reply(request, notKnown, 401);
+    Map<String, dynamic> refusal(String code, String message) => {
+      'code': code,
+      'details': null,
+      'hint': null,
+      'message': message,
+    };
+    // Without a session the app sends the database its public key in the
+    // place of the token.
+    if (authorization != 'Bearer sb_publishable_fixture') {
+      return reply(request, refusal(badToken, 'JWT expired'), 401);
+    }
+    if (segments.contains('rpc')) {
+      return reply(
+        request,
+        refusal('42501', 'permission denied for function ${segments.last}'),
+        401,
+      );
+    }
+    return switch (request.method) {
+      'GET' => reply(request, const <Object>[]),
+      'DELETE' => http.Response('', 204, request: request),
+      _ => reply(
+        request,
+        refusal(
+          '42501',
+          'new row violates row-level security policy for table '
+              '"${segments.last}"',
+        ),
+        401,
+      ),
+    };
+  }
+
+  Future<void> signIn([String token = 'fixture']) =>
+      Supabase.instance.client.auth.recoverSession(
+        jsonEncode({
+          'access_token': token,
+          'refresh_token': 'fixture',
+          'token_type': 'bearer',
+          'expires_in': 3600,
+          'expires_at': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
+          'user': {
+            'id': _owner,
+            'aud': 'authenticated',
+            'app_metadata': <String, dynamic>{},
+            'user_metadata': <String, dynamic>{},
+            'created_at': '2026-10-01T00:00:00Z',
+          },
+        }),
+      );
+
+  void forgetServer() {
+    for (final held in [entries, transfers, preferences, saves]) {
+      held.clear();
+    }
+    sent.clear();
+    reads.clear();
+    turnedAway.clear();
+  }
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'http://localhost',
+      // The new kind of public key: without a session the app then sends a
+      // function no Authorization at all.
+      publishableKey: 'sb_publishable_fixture',
+      authOptions: const FlutterAuthClientOptions(
+        localStorage: EmptyLocalStorage(),
+        detectSessionInUri: false,
+      ),
+      httpClient: MockClient(answer),
+    );
+  });
+  setUp(() {
+    forgetServer();
+    return signIn();
+  });
+  tearDownAll(() => Supabase.instance.client.auth.signOut());
+
+  test('every change a 6.0.3 phone had queued is sent once, in order, under '
+      'the right IDs; the stuck ones recover or are undone and said', () async {
+    final (directory, raw) = await phoneFrom603();
+    expect(raw.select('PRAGMA user_version').single.values.single, 17);
+
+    final e1 = _uuid('e1'), e2 = _uuid('e2'), e3 = _uuid('e3');
+    final e4 = _uuid('e4'), e6 = _uuid('e6');
+    final rent = _uuid('c1'), gym = _uuid('c3');
+    serverAsThePhoneLeftIt();
 
     // The update: today's code opens the same file.
     final db = MonekoDatabase.fromExistingDatabaseForTesting(raw)
@@ -936,54 +1099,10 @@ void main() {
       {...expected.keys, ...notSent},
     );
 
-    final container = ProviderContainer(
-      overrides: [
-        localDatabaseProvider.overrideWith((_) async => db),
-        authProvider.overrideWith(_Auth.new),
-        analyticsProvider.overrideWith(_IdleAnalytics.new),
-        walletAuthHeadersProvider.overrideWith(
-          (ref) => const {'Authorization': 'Bearer test'},
-        ),
-        effectiveScopeWalletsProvider.overrideWith((ref) => _wallets),
-        archivedScopedAccountsProvider.overrideWith((ref) async => const []),
-        scopedWalletsProvider.overrideWith(_Wallets.new),
-        walletsScopeQueryProvider.overrideWithValue(
-          WalletsScopeQuery(
-            userId: _owner,
-            householdId: null,
-            selectedCurrency: 'EUR',
-            currentMonthStart: DateTime(2026, 12),
-          ),
-        ),
-      ],
-    );
-    addTearDown(() async {
-      container.dispose();
-      await db.close();
-    });
-    final notices = <AppMutationErrorEvent>[];
-    container.listen(appMutationErrorProvider, (_, event) {
-      if (event != null) notices.add(event);
-    });
-    final live = await container.read(
-      mobileOutboxSyncCoordinatorProvider.future,
-    );
-
-    // The app's own drain, as often as it finds work, then one after every
-    // retry delay has passed.
-    final drainer = container.read(mobileOutboxDrainerProvider);
-    Future<void> sync() async {
-      var rounds = 0;
-      while (await drainer.drain() > 0) {
-        expect(++rounds, lessThan(20));
-      }
-      await SyncCoordinator(
-        database: db,
-        now: () => DateTime.now().toUtc().add(const Duration(hours: 1)),
-        dispatchMutation: live.dispatchMutation,
-        onMutationCancelled: live.onMutationCancelled,
-      ).drainOutbox();
-    }
+    final app = await appOn(db);
+    addTearDown(app.close);
+    final notices = app.notices;
+    final sync = app.sync;
 
     await sync();
 
@@ -1145,5 +1264,240 @@ void main() {
       },
       {'optimistic_1766500000001031_31'},
     );
+  });
+
+  // K-11. A change can go out while the app holds no session, or one the
+  // server no longer accepts; with the new public key a request without a
+  // session reaches a function with no Authorization at all. What the server
+  // answers to that says nothing about the change. Each waiting change of the
+  // 6.0.3 phone, alone in its queue, must stay as it is through such answers,
+  // and go out as if nothing had happened once the session is back.
+  group('a waiting change that goes out without a session the server '
+      'accepts', () {
+    const waits = {
+      localMutationStatusQueued,
+      localMutationStatusFailed,
+      localMutationStatusSyncing,
+    };
+
+    /// Everything the phone holds besides its queue, by table.
+    Map<String, String> held(Database raw) => {
+      for (final table in raw.select(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name NOT LIKE 'sqlite_%' AND name != 'local_mutation_outbox'",
+      ))
+        '${table['name']}': jsonEncode(
+          raw
+              .select('SELECT * FROM "${table['name']}" ORDER BY rowid')
+              .toList(),
+          toEncodable: (value) => '$value',
+        ),
+    };
+
+    // How each change ends when nothing disturbs it, by its queue ID.
+    final undisturbedRuns = <int, String>{};
+
+    /// [value] without the clock times the stand-in server stamps its rows
+    /// with.
+    Object? timeless(Object? value) => switch (value) {
+      Map() => {
+        for (final MapEntry(:key, :value) in value.entries)
+          if (key != 'updated_at') key: timeless(value),
+      },
+      List() => [for (final item in value) timeless(item)],
+      _ => value,
+    };
+
+    /// A phone whose queue holds only the waiting change [id], synced with
+    /// its session after [first]: how the change ends, what the server
+    /// received and holds, and what the user was told.
+    Future<String> run(
+      int id, {
+      Future<void> Function(_App app, Database raw)? first,
+    }) async {
+      forgetServer();
+      serverAsThePhoneLeftIt();
+      final (_, raw) = await phoneFrom603();
+      raw.execute(
+        'DELETE FROM local_mutation_outbox WHERE id != ? AND status != ?',
+        [id, localMutationStatusSynced],
+      );
+      final db = MonekoDatabase.fromExistingDatabaseForTesting(raw)
+        ..bindTransactionSession(_owner);
+      final app = await appOn(db);
+      await first?.call(app, raw);
+      await signIn();
+      // The app syncs by itself as soon as the session is back.
+      await pumpEventQueue();
+      await app.sync(later: const Duration(days: 1));
+      final outcome = jsonEncode(
+        timeless({
+          'status': (await db.getOutboxMutations())
+              .singleWhere((row) => row.id == id)
+              .status,
+          'sent': [
+            // The phone stamps a Pocket's category with the time it sends it.
+            for (final (name, body) in sent)
+              [
+                name,
+                name.endsWith('envelope_category_links')
+                    ? ({...body}..remove('created_at'))
+                    : body,
+              ],
+          ],
+          'server': [entries, transfers, preferences],
+          'told': [
+            for (final notice in app.notices)
+              [notice.feature, '${notice.originalError}'],
+          ],
+        }),
+        toEncodable: (value) => '$value',
+      );
+      await app.close();
+      return outcome;
+    }
+
+    for (final (answered, staleToken, reply, databaseReply) in const [
+      (
+        'the gateway finds no Authorization header',
+        null,
+        {
+          'code': 'UNAUTHORIZED_NO_AUTH_HEADER',
+          'message': 'Missing authorization header',
+        },
+        '',
+      ),
+      (
+        'the function itself finds no signed-in user',
+        null,
+        {'success': false, 'error': 'Unauthorized', 'code': 'UNAUTHORIZED'},
+        '',
+      ),
+      (
+        'the gateway refuses the token, in its older words',
+        'stale',
+        {'code': 401, 'message': 'Invalid JWT'},
+        'PGRST301',
+      ),
+      (
+        'the gateway refuses the token',
+        'stale',
+        {'code': 'UNAUTHORIZED_INVALID_JWT_FORMAT', 'message': 'Invalid JWT'},
+        'PGRST303',
+      ),
+    ]) {
+      test('$answered: it stays as it is, and goes out once the session is '
+          'back', () async {
+        final (_, fixture) = await phoneFrom603();
+        final changes = [
+          for (final row in fixture.select(
+            'SELECT id, operation, status, payload_json '
+            'FROM local_mutation_outbox WHERE status != ? ORDER BY id',
+            [localMutationStatusSynced],
+          ))
+            (
+              id: row['id'] as int,
+              status: row['status'] as String,
+              kind: switch (jsonDecode(row['payload_json'] as String)) {
+                {'functionName': final String function} =>
+                  '${row['operation']} $function',
+                _ => '${row['operation']}',
+              },
+              // The delete queued under a local ID: sending it starts by
+              // taking the stored copy off the phone, as its user asked.
+              takesEntryOffThePhone: (row['payload_json'] as String).contains(
+                '"expenseIds":"optimistic_',
+              ),
+            ),
+        ];
+        fixture.dispose();
+        expect(changes, hasLength(42));
+
+        final lost = <String>[];
+        for (final change in changes) {
+          final label = '#${change.id} ${change.kind}';
+          final undisturbed = undisturbedRuns[change.id] ??= await run(
+            change.id,
+          );
+          notKnown = reply;
+          badToken = databaseReply;
+          final disturbed = await run(
+            change.id,
+            first: (app, raw) async {
+              staleToken == null
+                  ? await Supabase.instance.client.auth.signOut()
+                  : await signIn(staleToken);
+              final before = held(raw);
+              // The app's own sync, then five more, each an hour later:
+              // fewer than the attempts a change with a bounded number of
+              // them may use (a balance change, see isDurableWalletWrite).
+              await app.container.read(mobileOutboxDrainerProvider).drain();
+              for (var hours = 1; hours <= 5; hours++) {
+                await app.syncLater(Duration(hours: hours));
+              }
+              final now = (await app.db.getOutboxMutations()).singleWhere(
+                (row) => row.id == change.id,
+              );
+              if (waits.contains(change.status)
+                  ? !waits.contains(now.status) ||
+                        now.status == localMutationStatusSyncing
+                  : now.status != change.status) {
+                lost.add(
+                  '$label: was ${change.status}, is ${now.status} '
+                  '(${now.lastError})',
+                );
+              }
+              if (sent.isNotEmpty) {
+                lost.add('$label: accepted without the session');
+              }
+              final after = held(raw);
+              final changed = [
+                for (final table in before.keys)
+                  if (before[table] != after[table]) table,
+              ];
+              if (changed.isNotEmpty && !change.takesEntryOffThePhone) {
+                lost.add('$label: the phone no longer holds the same $changed');
+              }
+              if (app.notices.isNotEmpty) {
+                lost.add(
+                  '$label: told ${[for (final n in app.notices) n.feature]}',
+                );
+              }
+              // How the requests went out. Without a session: to a function
+              // without any Authorization, to the database with the public
+              // key in its place. With a session: with its token first.
+              final withoutSession = {
+                'functions': null,
+                'rest': 'Bearer sb_publishable_fixture',
+              };
+              final first = <String, String?>{};
+              for (final (server, authorization) in turnedAway) {
+                first.putIfAbsent(server, () => authorization);
+                if (authorization != withoutSession[server] &&
+                    authorization != 'Bearer $staleToken') {
+                  lost.add('$label: asked $server with $authorization');
+                }
+              }
+              for (final MapEntry(key: server, value: authorization)
+                  in first.entries) {
+                if (authorization !=
+                    (staleToken == null
+                        ? withoutSession[server]
+                        : 'Bearer $staleToken')) {
+                  lost.add('$label: first asked $server with $authorization');
+                }
+              }
+            },
+          );
+          if (disturbed != undisturbed) {
+            lost.add(
+              '$label: with the session back it ends as\n  $disturbed\n'
+              'instead of\n  $undisturbed',
+            );
+          }
+        }
+        expect(lost, isEmpty, reason: lost.join('\n'));
+      }, timeout: const Timeout(Duration(minutes: 3)));
+    }
   });
 }

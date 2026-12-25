@@ -13,6 +13,8 @@ import 'package:moneko/features/pockets/presentation/state/pockets_providers.dar
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../helpers/signed_in_session.dart';
+
 class _FixtureAuth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'owner', email: 'owner@example.com');
@@ -64,6 +66,7 @@ void main() {
   test(
     'a refused queued category link reports a Pocket failure and reloads Pockets',
     () async {
+      await signInForTest('owner');
       final db = MonekoDatabase.inMemory();
       addTearDown(db.close);
       const mutationId = 'mobile:pockets_category_envelope-1_카페_1_1';

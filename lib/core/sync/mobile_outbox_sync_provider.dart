@@ -1272,7 +1272,9 @@ Future<void> _dispatchMobileMutation(
       }
       return;
     case 'save_pockets_month':
-      final saved = await _savePocketsMonth(payload, mutation, database);
+      final saved = await _refusedOnlyWithSession(
+        () => _savePocketsMonth(payload, mutation, database),
+      );
       if (saved.carryRefused) {
         ref
             .read(appMutationErrorProvider.notifier)
@@ -1295,9 +1297,11 @@ Future<void> _dispatchMobileMutation(
           'POCKET_ASSIGNMENT_NOT_FOUND',
         );
       }
-      await dispatchPocketAssignmentMutation(
-        ref.read(mobileOutboxSupabaseClientProvider),
-        payload,
+      await _refusedOnlyWithSession(
+        () => dispatchPocketAssignmentMutation(
+          ref.read(mobileOutboxSupabaseClientProvider),
+          payload,
+        ),
       );
       return;
     case 'save_scenario_history':
@@ -1309,14 +1313,16 @@ Future<void> _dispatchMobileMutation(
     case 'assign_pocket_category':
       // This is an additive, idempotent link, never a month replacement.
       // RLS checks the envelope and the server trigger advances its revision.
-      try {
-        await _assignPocketCategory(payload);
-      } catch (error) {
-        if (isTerminalPocketDatabaseError(error)) {
-          throw NonRetryableLocalMutationException(error.toString());
+      await _refusedOnlyWithSession(() async {
+        try {
+          await _assignPocketCategory(payload);
+        } catch (error) {
+          if (isTerminalPocketDatabaseError(error)) {
+            throw NonRetryableLocalMutationException(error.toString());
+          }
+          rethrow;
         }
-        rethrow;
-      }
+      });
       return;
     case 'save_shared_budget':
       await _saveSharedBudget(payload);
@@ -1665,6 +1671,12 @@ Future<void> _moveToStoredTransfer(
     if (rows.length == 1) {
       storedId = rows.single['id'] as String?;
       storedFeeId = rows.single['fee_expense_id'] as String?;
+    } else if (supabase.auth.currentSession == null) {
+      // Asked without a session the server shows no transfer at all, stored
+      // or not: the change waits for one.
+      throw const SessionUnavailableLocalMutationException(
+        'Asked without a session',
+      );
     }
   }
   if (storedId == null ||
@@ -2629,6 +2641,12 @@ Future<void> _deleteScenarioHistory(Map<String, dynamic> payload) async {
     throw ArgumentError('Missing scenarioId for scenario history delete sync');
   }
   await supabase.from('ai_scenario_history').delete().eq('id', scenarioId);
+  // For a stranger the database deletes nothing and still answers "done".
+  if (supabase.auth.currentSession == null) {
+    throw const SessionUnavailableLocalMutationException(
+      'Answered without a session',
+    );
+  }
 }
 
 const _importBatchTimeLimit = Duration(minutes: 3);
@@ -3414,6 +3432,21 @@ Future<PocketMonthWriteResult> _savePocketsMonth(
     // incomplete acknowledgement. Stop automatic replay and reconcile from a
     // fresh Pocket read instead of reporting success or rolling back blindly.
     throw ManualReviewLocalMutationException(pocketMonthReviewError(error));
+  }
+}
+
+/// A Pocket change goes to the database, which answers a request that carries
+/// no session as it answers a stranger: permission denied, the same reply as
+/// a real refusal. Without a session that reply says nothing about the
+/// change, so it waits for one like every other change.
+Future<T> _refusedOnlyWithSession<T>(Future<T> Function() send) async {
+  try {
+    return await send();
+  } on NonRetryableLocalMutationException {
+    if (supabase.auth.currentSession != null) rethrow;
+    throw const SessionUnavailableLocalMutationException(
+      'Refused without a session',
+    );
   }
 }
 

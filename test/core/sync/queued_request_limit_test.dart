@@ -18,6 +18,8 @@ import 'package:moneko/features/households/presentation/providers/selected_house
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../helpers/signed_in_session.dart';
+
 class _Auth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'owner', email: 'o@x.test');
@@ -80,6 +82,8 @@ void main() {
   var clock = DateTime.utc(2026, 12, 1);
 
   Future<void> start({Duration? signOutWait}) async {
+    // Its user is signed in: an answer counts as an answer to them.
+    await signInForTest('owner');
     requests.clear();
     stalled.clear();
     stalls = false;

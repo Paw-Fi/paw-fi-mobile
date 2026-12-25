@@ -30,6 +30,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../helpers/signed_in_session.dart';
+
 class _AuditAuth extends Auth {
   @override
   AppUser build() =>
@@ -218,6 +220,7 @@ void main() {
   test(
       'offline carry survives reopening SQLite, replays its exact financial anchor, and rolls back on cycle rejection',
       () async {
+    await signInForTest('audit-actor');
     final save =
         notifier().saveCurrentCarryOverride(pocketId: 'target', cents: 10000);
     final request = await waitWrite(0);

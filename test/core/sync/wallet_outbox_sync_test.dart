@@ -25,6 +25,8 @@ import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../helpers/signed_in_session.dart';
+
 class _Auth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'owner', email: 'o@x.test');
@@ -943,6 +945,7 @@ void main() {
 
     test('a change whose stored transfer cannot be found is undone, its owner '
         'is told, and the change behind it is sent', () async {
+      await signInForTest('owner');
       await start();
       await stuck(isDelete: false, onServer: false);
 
@@ -965,6 +968,7 @@ void main() {
 
     test('a delete whose stored transfer cannot be found is undone and its '
         'owner is told', () async {
+      await signInForTest('owner');
       await start();
       await stuck(isDelete: true, onServer: false);
 

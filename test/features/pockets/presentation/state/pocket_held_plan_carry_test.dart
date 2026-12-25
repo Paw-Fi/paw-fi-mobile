@@ -23,6 +23,8 @@ import 'package:moneko/features/pockets/presentation/state/pockets_providers.dar
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../helpers/signed_in_session.dart';
+
 class _SignedIn extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'user', email: '');
@@ -505,6 +507,7 @@ void main() {
   }
 
   test('a plan refused for another reason is still refused once', () async {
+    await signInForTest('user');
     await carryWhileOffline();
     await notifier().saveTotalBudget(900);
     server
