@@ -83,7 +83,8 @@ class GroupFairnessMeter extends StatelessWidget {
       );
     }
     final total = members.fold<int>(0, (s, m) => s + m.totalSpentCents);
-    if (total == 0) {
+    // Refunds can take back more than was spent in a period.
+    if (total <= 0) {
       return Container(
         decoration: BoxDecoration(
           color: colorScheme.homeCardSurface,
@@ -113,7 +114,7 @@ class GroupFairnessMeter extends StatelessWidget {
       squaredError += (diff * diff);
     }
     final rmse = math.sqrt(squaredError / members.length);
-    final fairness = (1.0 - (rmse / (total == 0 ? 1 : total))).clamp(0.0, 1.0);
+    final fairness = (1.0 - (rmse / total)).clamp(0.0, 1.0);
 
     return Container(
       decoration: BoxDecoration(

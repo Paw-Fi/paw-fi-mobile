@@ -880,11 +880,13 @@ HouseholdSummary _buildHouseholdSummary({
         contributionByUser,
         splitGroupsByUser,
         line.userId,
-        lineAmount,
+        // A refund takes its parts off again, as it does from the total.
+        lineAmount * e.effectiveSpendingMultiplier,
         groupId: group.id,
       );
 
-      if (line.isSettled) continue;
+      // Nobody owes anything for money that came in.
+      if (group.isIncome || line.isSettled) continue;
       if (line.userId == group.payerUserId) continue;
       balances[group.payerUserId] =
           (balances[group.payerUserId] ?? 0) + lineAmount;
