@@ -520,7 +520,7 @@ private func analyzeSiriTransactions(body: [String: Any], context: SiriShortcutA
       request.httpBody = try JSONSerialization.data(withJSONObject: body)
       let data: Data
       let response: URLResponse
-      do { (data, response) = try await URLSession.shared.data(for: request) }
+      do { (data, response) = try await FunctionRegion.send(request) }
       catch { throw SiriShortcutIntentError.networkFailure }
       guard let http = response as? HTTPURLResponse else { throw SiriShortcutIntentError.networkFailure }
       guard (200...299).contains(http.statusCode) else {
@@ -662,7 +662,7 @@ private func performSiriAssistantAction(
         request.httpBody = try JSONSerialization.data(withJSONObject: currentBody)
         let data: Data
         let response: URLResponse
-        do { (data, response) = try await URLSession.shared.data(for: request) }
+        do { (data, response) = try await FunctionRegion.send(request) }
         catch { throw SiriShortcutIntentError.networkFailure }
         _ = try currentSession()
         guard let http = response as? HTTPURLResponse else { throw SiriShortcutIntentError.networkFailure }
@@ -1333,7 +1333,7 @@ private func submitWalletCaptureRequestBodyOnce(
   let data: Data
   let response: URLResponse
   do {
-    (data, response) = try await URLSession.shared.data(for: request)
+    (data, response) = try await FunctionRegion.send(request)
   } catch {
     SiriShortcutDiagnostics.record(
       source: "shortcut",
@@ -3001,6 +3001,43 @@ private final class SharedKeychainStore {
     delete(account: SiriShortcutKeys.refreshTokenAccount)
     delete(account: SiriShortcutKeys.userIdAccount)
     delete(account: SiriShortcutKeys.expiresAtAccount)
+  }
+}
+
+/// Runs the app's Edge Functions where the database is (`function_region.dart` in the app).
+/// Supabase doesn't move a call that names its region when that region fails, so after a sign
+/// of trouble calls name none for ten minutes. A failed call is not sent again here: a waiting
+/// capture is, with the same key.
+@available(iOS 16.0, watchOS 9.0, *)
+enum FunctionRegion {
+  static let pausedUntilKey = "moneko_function_region_paused_until"
+
+  static func send(
+    _ request: URLRequest, session: URLSession = .shared, now: Date = Date()
+  ) async throws -> (Data, URLResponse) {
+    guard now.timeIntervalSince1970 >= UserDefaults.standard.double(forKey: pausedUntilKey) else {
+      return try await session.data(for: request)
+    }
+    var request = request
+    request.setValue("us-east-2", forHTTPHeaderField: "x-region")
+    do {
+      let (data, response) = try await session.data(for: request)
+      // Without this header Supabase answered in place of the function. A rejected
+      // sign-in (401) and too many calls (429) say nothing about the region.
+      if let http = response as? HTTPURLResponse, http.statusCode >= 400,
+         ![401, 429].contains(http.statusCode),
+         http.value(forHTTPHeaderField: "x-deno-execution-id") == nil {
+        pause(from: now)
+      }
+      return (data, response)
+    } catch let error as URLError where error.code == .timedOut {
+      pause(from: now)
+      throw error
+    }
+  }
+
+  private static func pause(from now: Date) {
+    UserDefaults.standard.set(now.addingTimeInterval(600).timeIntervalSince1970, forKey: pausedUntilKey)
   }
 }
 
