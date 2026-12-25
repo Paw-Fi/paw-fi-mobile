@@ -8,6 +8,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/network/ai_analysis_wake.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
@@ -147,6 +148,9 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
           (allowedExtensions != null && allowedExtensions.isNotEmpty)
               ? allowedExtensions
               : supportedImportExtensions;
+      if (normalizedAllowedExtensions.contains('pdf')) {
+        unawaited(_ref.read(aiAnalysisWakeProvider).wake());
+      }
 
       final file = await FilePickerPlatform.instance.pickFile(
         type: FileType.custom,

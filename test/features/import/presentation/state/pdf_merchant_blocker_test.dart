@@ -13,6 +13,7 @@ import 'package:http/testing.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/ai_analysis_wake.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/data/repositories/ai_input_capture_repository.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
@@ -38,7 +39,16 @@ class _Analytics extends AnalyticsNotifier {
   }
 }
 
+class _CountingWake extends AiAnalysisWake {
+  int calls = 0;
+
+  @override
+  Future<void> wake() async => calls++;
+}
+
 class _PdfPicker extends FilePickerPlatform {
+  void Function()? onOpen;
+
   @override
   Future<PlatformFile?> pickFile({
     String? dialogTitle,
@@ -55,6 +65,7 @@ class _PdfPicker extends FilePickerPlatform {
   }) async {
     expect(type, FileType.custom);
     expect(allowedExtensions, ['pdf']);
+    onOpen?.call();
     return _PdfFile();
   }
 }
@@ -330,6 +341,39 @@ void main() {
           lookupAppLocalizations(const Locale('de')).importServiceUnavailable);
     });
   }
+
+  test('the PDF analysis wakes up while the file is still being chosen',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final wake = _CountingWake();
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(_Auth.new),
+      sharedPreferencesProvider.overrideWithValue(preferences),
+      analyticsProvider.overrideWith(_Analytics.new),
+      aiAnalysisWakeProvider.overrideWithValue(wake),
+      aiBackgroundExecutionProvider.overrideWith((ref) {
+        final owner = AiBackgroundExecution(_PdfExecutionBridge());
+        ref.onDispose(() => unawaited(owner.dispose()));
+        return owner;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final keepAlive = container.listen(importWizardProvider, (_, __) {});
+    addTearDown(keepAlive.close);
+    handler = (request) async => http.Response('{}', 503);
+    final picker = FilePickerPlatform.instance as _PdfPicker;
+    int? wakesWhenOpened;
+    picker.onOpen = () => wakesWhenOpened = wake.calls;
+    addTearDown(() => picker.onOpen = null);
+
+    await container
+        .read(importWizardProvider.notifier)
+        .pickFile(allowedExtensions: ['pdf']);
+
+    expect(wakesWhenOpened, 1);
+    expect(wake.calls, 1);
+  });
 
   test(
       'manual PDF merchant correction clears only its inherited marker across reparse',

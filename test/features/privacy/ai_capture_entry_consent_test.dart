@@ -9,6 +9,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/network/ai_analysis_wake.dart';
+import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
@@ -35,6 +37,13 @@ class _PendingImagePicker extends ImagePickerPlatform {
     result = Completer<XFile?>();
     return result.future;
   }
+}
+
+class _CountingWake extends AiAnalysisWake {
+  int calls = 0;
+
+  @override
+  Future<void> wake() async => calls++;
 }
 
 void main() {
@@ -203,12 +212,14 @@ void main() {
     testWidgets('${entry.key} asks before input and decline cancels',
         (tester) async {
       final repository = FakeConsentRepository();
+      final wake = _CountingWake();
       var completed = false;
       await tester.pumpWidget(ProviderScope(
         overrides: [
           authProvider.overrideWith(TestConsentAuth.new),
           aiProcessingConsentRepositoryProvider.overrideWithValue(repository),
           aiConsentSavingDelayProvider.overrideWithValue(() async {}),
+          aiAnalysisWakeProvider.overrideWithValue(wake),
         ],
         child: MaterialApp(home: Consumer(builder: (context, ref, _) {
           return Scaffold(
@@ -231,7 +242,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(completed, isTrue);
       expect(repository.writes, 0);
+      expect(wake.calls, 0);
       expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final preview in [false, true]) {
+    testWidgets(
+        preview
+            ? 'the guest preview never wakes the analysis'
+            : 'the analysis wakes up while the photo is still being chosen',
+        (tester) async {
+      final repository = FakeConsentRepository()
+        ..read = () async => consent(true);
+      final wake = _CountingWake();
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          authProvider.overrideWith(TestConsentAuth.new),
+          aiProcessingConsentRepositoryProvider.overrideWithValue(repository),
+          aiAnalysisWakeProvider.overrideWithValue(wake),
+          previewModeProvider.overrideWith(
+              (ref) => PreviewModeNotifier(initiallyActive: preview)),
+        ],
+        child: MaterialApp(home: Consumer(builder: (context, ref, _) {
+          return Scaffold(
+              body: TextButton(
+            onPressed: () => handleAiLibraryCapture(context, ref),
+            child: const Text('Select gallery'),
+          ));
+        })),
+      ));
+      expect(wake.calls, 0);
+      await tester.tap(find.text('Select gallery'));
+      await tester.pumpAndSettle();
+      expect(picker.calls, 1);
+      expect(wake.calls, preview ? 0 : 1);
+      picker.result.complete(null);
+      await tester.pumpAndSettle();
     });
   }
 
