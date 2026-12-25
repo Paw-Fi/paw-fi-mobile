@@ -2601,7 +2601,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "Goedgekeurde afzender toevoegen",
   "emailFileImportAddSenderDescription": "Bonnetjes die vanaf dit e-mailadres worden doorgestuurd, kan Moneko verwerken.",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "naam@voorbeeld.nl",
   "emailFileImportInvalidEmail": "Voer een geldig e-mailadres in.",
   "emailFileImportEmailAlreadyAdded": "Dit e-mailadres is al toegevoegd.",
   "emailFileImportEmailAdded": "Goedgekeurde afzender toegevoegd.",

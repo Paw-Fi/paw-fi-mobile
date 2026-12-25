@@ -2654,7 +2654,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "Freigegebenen Absender hinzufügen",
   "emailFileImportAddSenderDescription": "Von dieser E-Mail-Adresse weitergeleitete Belege können von Moneko verarbeitet werden.",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "name@beispiel.de",
   "emailFileImportInvalidEmail": "Bitte gib eine gültige E-Mail-Adresse ein.",
   "emailFileImportEmailAlreadyAdded": "Diese E-Mail-Adresse wurde bereits hinzugefügt.",
   "emailFileImportEmailAdded": "Freigegebener Absender hinzugefügt.",

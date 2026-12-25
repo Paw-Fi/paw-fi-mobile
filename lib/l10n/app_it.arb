@@ -2601,7 +2601,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "Aggiungi mittente approvato",
   "emailFileImportAddSenderDescription": "Moneko può elaborare le ricevute inoltrate da questo indirizzo email.",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "nome@esempio.it",
   "emailFileImportInvalidEmail": "Inserisci un indirizzo email valido.",
   "emailFileImportEmailAlreadyAdded": "Questo indirizzo email è già stato aggiunto.",
   "emailFileImportEmailAdded": "Mittente approvato aggiunto.",

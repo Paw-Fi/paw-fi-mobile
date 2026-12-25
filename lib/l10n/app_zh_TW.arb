@@ -2598,7 +2598,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "新增已授權寄件者",
   "emailFileImportAddSenderDescription": "從這個電子郵件地址轉寄的收據，Moneko 都可以處理。",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "name@example.com",
   "emailFileImportInvalidEmail": "請輸入有效的電子郵件地址。",
   "emailFileImportEmailAlreadyAdded": "這個電子郵件地址已新增。",
   "emailFileImportEmailAdded": "已新增授權寄件者。",

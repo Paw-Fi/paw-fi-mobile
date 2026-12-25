@@ -2650,7 +2650,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "添加授权发件人",
   "emailFileImportAddSenderDescription": "从这个邮箱地址转发的收据，Moneko 都可以处理。",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "name@example.com",
   "emailFileImportInvalidEmail": "请输入有效的邮箱地址。",
   "emailFileImportEmailAlreadyAdded": "这个邮箱地址已添加。",
   "emailFileImportEmailAdded": "已添加授权发件人。",

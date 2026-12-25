@@ -5609,6 +5609,23 @@
     "zh": "通过电子邮件记录交易",
     "zh_TW": "透過電子郵件記錄交易"
   },
+  "emailFileImportAddSenderPlaceholder": {
+    "en": "name@example.com",
+    "de": "name@beispiel.de",
+    "es": "nombre@ejemplo.com",
+    "fr": "nom@exemple.com",
+    "it": "nome@esempio.it",
+    "ja": "name@example.com",
+    "ko": "name@example.com",
+    "nl": "naam@voorbeeld.nl",
+    "ur": "name@example.com",
+    "ru": "name@example.com",
+    "th": "name@example.com",
+    "uk": "name@example.com",
+    "vi": "ten@vidu.com",
+    "zh": "name@example.com",
+    "zh_TW": "name@example.com"
+  },
   "settledWalletDeleteLocked": {
     "en": "This wallet holds shared expenses that are part of a recorded settlement, so it can't be deleted. Contact support if that settlement needs to be reversed.",
     "de": "Diese Wallet enthält gemeinsame Ausgaben, die Teil einer erfassten Abrechnung sind, und kann daher nicht gelöscht werden. Wende dich an den Support, wenn diese Abrechnung rückgängig gemacht werden muss.",

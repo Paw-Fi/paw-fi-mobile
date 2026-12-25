@@ -7036,7 +7036,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get emailFileImportAddSenderDescription => 'Moneko สามารถประมวลผลใบเสร็จที่ส่งต่อมาจากอีเมลนี้ได้';
 
   @override
-  String get emailFileImportAddSenderPlaceholder => '';
+  String get emailFileImportAddSenderPlaceholder => 'name@example.com';
 
   @override
   String get emailFileImportInvalidEmail => 'กรุณากรอกอีเมลที่ถูกต้อง';

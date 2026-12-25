@@ -2671,7 +2671,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "เพิ่มผู้ส่งที่อนุมัติแล้ว",
   "emailFileImportAddSenderDescription": "Moneko สามารถประมวลผลใบเสร็จที่ส่งต่อมาจากอีเมลนี้ได้",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "name@example.com",
   "emailFileImportInvalidEmail": "กรุณากรอกอีเมลที่ถูกต้อง",
   "emailFileImportEmailAlreadyAdded": "อีเมลนี้ถูกเพิ่มแล้ว",
   "emailFileImportEmailAdded": "เพิ่มผู้ส่งที่อนุมัติแล้วเรียบร้อยแล้ว",

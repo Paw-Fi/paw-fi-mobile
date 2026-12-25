@@ -2654,7 +2654,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "Ajouter un expéditeur autorisé",
   "emailFileImportAddSenderDescription": "Moneko peut traiter les reçus transférés depuis cette adresse e-mail.",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "nom@exemple.com",
   "emailFileImportInvalidEmail": "Veuillez saisir une adresse e-mail valide.",
   "emailFileImportEmailAlreadyAdded": "Cette adresse e-mail a déjà été ajoutée.",
   "emailFileImportEmailAdded": "Expéditeur autorisé ajouté.",

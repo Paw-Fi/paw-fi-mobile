@@ -2656,7 +2656,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "Añadir remitente autorizado",
   "emailFileImportAddSenderDescription": "Moneko puede procesar los recibos reenviados desde esta dirección de correo.",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "nombre@ejemplo.com",
   "emailFileImportInvalidEmail": "Introduce una dirección de correo válida.",
   "emailFileImportEmailAlreadyAdded": "Este correo ya se ha añadido.",
   "emailFileImportEmailAdded": "Remitente autorizado añadido.",

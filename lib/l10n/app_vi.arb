@@ -2653,7 +2653,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "Thêm người gửi được phê duyệt",
   "emailFileImportAddSenderDescription": "Moneko có thể xử lý các hóa đơn được chuyển tiếp từ địa chỉ email này.",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "ten@vidu.com",
   "emailFileImportInvalidEmail": "Vui lòng nhập địa chỉ email hợp lệ.",
   "emailFileImportEmailAlreadyAdded": "Email này đã được thêm rồi.",
   "emailFileImportEmailAdded": "Đã thêm người gửi được phê duyệt.",

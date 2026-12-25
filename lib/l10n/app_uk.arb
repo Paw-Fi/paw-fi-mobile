@@ -2646,7 +2646,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "Додати дозволеного відправника",
   "emailFileImportAddSenderDescription": "Moneko зможе обробляти чеки, переслані з цієї електронної адреси.",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "name@example.com",
   "emailFileImportInvalidEmail": "Введіть дійсну електронну адресу.",
   "emailFileImportEmailAlreadyAdded": "Цю електронну адресу вже додано.",
   "emailFileImportEmailAdded": "Дозволеного відправника додано.",

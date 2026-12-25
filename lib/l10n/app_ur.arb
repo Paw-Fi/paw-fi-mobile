@@ -2600,7 +2600,7 @@
   "emailFileImportAddSender": "",
   "emailFileImportAddSenderTitle": "منظور شدہ بھیجنے والا شامل کریں",
   "emailFileImportAddSenderDescription": "اس ای میل ایڈریس سے فارورڈ کی گئی رسیدیں Moneko کے ذریعے پروسیس کی جا سکتی ہیں۔",
-  "emailFileImportAddSenderPlaceholder": "",
+  "emailFileImportAddSenderPlaceholder": "name@example.com",
   "emailFileImportInvalidEmail": "براہ کرم درست ای میل ایڈریس درج کریں۔",
   "emailFileImportEmailAlreadyAdded": "یہ ای میل پہلے ہی شامل کی جا چکی ہے۔",
   "emailFileImportEmailAdded": "منظور شدہ بھیجنے والا شامل کر دیا گیا۔",
