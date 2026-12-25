@@ -63,7 +63,9 @@ class MonekoWidgetRefreshWorker(context: Context, params: WorkerParameters) : Co
             val zone = WidgetRefreshCalculations.resolveZone(
                 settings.optString("timezone"), settings.getInt("timezoneOffsetMinutes"))
             val today = LocalDate.now(zone)
-            val start = WidgetRefreshCalculations.cycleStart(today, settings.getInt("financialMonthStartDay"))
+            val startDay = settings.getInt("financialMonthStartDay")
+            val start = WidgetRefreshCalculations.cycleStart(today, startDay)
+            val endsAt = WidgetRefreshCalculations.nextCycleStart(start, startDay).atStartOfDay(zone).toEpochSecond()
             val budgetMonth = start.withDayOfMonth(1).toString()
             val scopeIds = ids.map { data.getString("config_scope_$it", null) }.filterNotNull().distinct()
             var rates = emptyMap<String, Double>()
@@ -104,7 +106,7 @@ class MonekoWidgetRefreshWorker(context: Context, params: WorkerParameters) : Co
                 // A concurrent foreground edit, account/filter change, or new
                 // queued mutation owns the result. Discard this older response.
                 val snapshot = JSONObject().put("version", 1).put("userId", owner)
-                    .put("currency", currency).put("periodMonth", start.toString())
+                    .put("currency", currency).put("periodMonth", start.toString()).put("periodEndsAt", endsAt)
                     .put("totalSpent", formatter.format(spent)).put("totalBudget", formatter.format(budget))
                     .put("remainingBudget", formatter.format(budget - spent))
                     .put("progress", if (budget > 0) (spent / budget).coerceIn(0.0, 1.0) else 0.0)

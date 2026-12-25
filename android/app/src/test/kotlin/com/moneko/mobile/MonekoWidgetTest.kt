@@ -1,6 +1,7 @@
 package com.moneko.mobile
 
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
@@ -8,7 +9,9 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Looper
 import android.view.View
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -18,6 +21,9 @@ import com.kasem.receive_sharing_intent.ReceiveSharingIntentPlugin
 import io.flutter.plugin.common.EventChannel
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetPlugin
+import java.time.Instant
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Before
@@ -48,8 +54,11 @@ class MonekoWidgetTest {
         shadowOf(manager).addBoundWidget(64, info)
     }
 
-    private fun snapshot(owner: String = "user-1", spent: String = "€180.00") = JSONObject()
+    // 6.0.3 saved only the first day of the month; later versions also save when it ends.
+    private fun snapshot(owner: String = "user-1", spent: String = "€180.00",
+        month: LocalDate = LocalDate.now().withDayOfMonth(1), endsAt: Instant? = null) = JSONObject()
         .put("version", 1).put("userId", owner).put("currency", "EUR")
+        .put("periodMonth", month.toString()).putOpt("periodEndsAt", endsAt?.epochSecond)
         .put("totalSpent", spent).put("remainingBudget", "€905.00").put("progress", 0.166).toString()
 
     @Test fun widgetRegistersOnlyItsOwnLaunchComponents() {
@@ -114,6 +123,58 @@ class MonekoWidgetTest {
         assertEquals(HomeWidgetLaunchIntent.HOME_WIDGET_LAUNCH_ACTION, shadowOf(context).nextStartedActivity.action)
     }
 
+    private fun draw(raw: String) {
+        data.edit().putString("widget_user_id", "user-1").putString("config_scope_42", "personal")
+            .putString("config_currency_42", "EUR").putString("widget_snapshot_personal_EUR", raw)
+            .putString("widget_refresh_status", "ready").commit()
+        MonekoWidgetProvider().onUpdate(context, manager, intArrayOf(42))
+    }
+
+    private fun shown(id: Int) = shadowOf(manager).getViewFor(42).findViewById<TextView>(id).text.toString()
+
+    private fun assertNoNumbers(which: String) {
+        assertEquals(which, "—", shown(R.id.widget_total_spent))
+        assertEquals(which, "Left: —", shown(R.id.widget_remaining))
+        assertEquals(which, "Open Moneko to load your data", shown(R.id.widget_label_month))
+        val view = shadowOf(manager).getViewFor(42)
+        assertEquals(which, 0, view.findViewById<ProgressBar>(R.id.widget_progress_bar).progress)
+        // Adding and scanning still work from the widget.
+        assertEquals(which, View.VISIBLE, view.findViewById<View>(R.id.widget_content).visibility)
+    }
+
+    @Test fun lastMonthsNumbersDoNotStandUnderThisMonth() {
+        // Offline nothing renews them, so the widget has to look at the date.
+        draw(snapshot(endsAt = Instant.now().minusSeconds(60)))
+        assertNoNumbers("ended")
+        draw(snapshot(month = LocalDate.now().minusMonths(1).minusDays(1)))
+        assertNoNumbers("6.0.3")
+        draw(JSONObject(snapshot()).apply { remove("periodMonth") }.toString())
+        assertNoNumbers("month unknown")
+
+        for ((which, raw) in listOf("6.0.3" to snapshot(),
+            // Its own end counts, not a month from the first day: months of 28 to 31 days.
+            "running" to snapshot(month = LocalDate.now().minusDays(31), endsAt = Instant.now().plusSeconds(60)))) {
+            draw(raw)
+            assertEquals(which, "€180.00", shown(R.id.widget_total_spent))
+            assertEquals(which, "THIS MONTH", shown(R.id.widget_label_month))
+        }
+    }
+
+    @Test fun theWidgetIsDrawnAgainWhenItsMonthEnds() {
+        val endsAt = Instant.now().plus(3, ChronoUnit.DAYS)
+        draw(snapshot(endsAt = endsAt))
+        val alarm = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.single {
+            shadowOf(requireNotNull(it.operation)).savedIntent.component?.className == MonekoWidgetProvider::class.java.name
+        }
+        assertEquals(endsAt.epochSecond * 1000, alarm.triggerAtMs)
+
+        // The month is over by then.
+        data.edit().putString("widget_snapshot_personal_EUR", snapshot(endsAt = Instant.now())).commit()
+        requireNotNull(alarm.operation).send()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNoNumbers("ended")
+    }
+
     @Test fun corruptDataAndAccountChangesCannotExposePreviousAccountTotals() {
         for (raw in listOf("{", "{}", snapshot("other-user"))) {
             assertNull(MonekoWidgetStore.readSnapshot(raw, "user-1", "EUR"))
@@ -122,14 +183,16 @@ class MonekoWidgetTest {
         assertNull(MonekoWidgetStore.readSnapshot(snapshot(), "user-1", "USD"))
     }
 
-    @Test fun upgradeKeepsLegacyDataUntilOwnerIsEstablished() {
+    @Test fun valuesFromBeforeSnapshotsDoNotSayTheirMonthAndAreNotShown() {
         data.edit().putString("config_scope_42", "personal").putString("config_currency_42", "EUR")
             .putString("total_spent_personal_EUR", "€5.00").putString("remaining_budget_personal_EUR", "€95.00").commit()
         MonekoWidgetProvider().onUpdate(context, manager, intArrayOf(42))
-        assertEquals("€5.00", shadowOf(manager).getViewFor(42).findViewById<TextView>(R.id.widget_total_spent).text.toString())
+        assertEquals(View.GONE, shadowOf(manager).getViewFor(42).findViewById<View>(R.id.widget_content).visibility)
+        assertEquals("Open Moneko to load your data", shown(R.id.widget_setup_text))
         MonekoWidgetStore.synchronizeOwner(data, "")
         MonekoWidgetProvider().onUpdate(context, manager, intArrayOf(42))
         assertEquals(View.GONE, shadowOf(manager).getViewFor(42).findViewById<View>(R.id.widget_content).visibility)
+        assertEquals("Sign in to Moneko", shown(R.id.widget_setup_text))
     }
 
     @Test fun accountDeletionErasesOnlyThatAccountsData() {

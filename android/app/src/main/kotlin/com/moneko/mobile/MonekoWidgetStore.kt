@@ -1,6 +1,8 @@
 package com.moneko.mobile
 
 import android.content.SharedPreferences
+import java.time.LocalDate
+import java.time.ZoneId
 import org.json.JSONObject
 
 /** Serializes foreground publication and the worker's compare-and-set boundary. */
@@ -59,4 +61,11 @@ internal object MonekoWidgetStore {
             }
         }.getOrNull()
     }
+
+    /** When the month of these numbers ends. Versions up to 6.0.3 saved only its first day. */
+    fun monthEndMillis(snapshot: JSONObject): Long? = runCatching {
+        if (snapshot.has("periodEndsAt")) snapshot.getLong("periodEndsAt") * 1000
+        else LocalDate.parse(snapshot.getString("periodMonth")).plusMonths(1)
+            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }.getOrNull()
 }

@@ -21,6 +21,17 @@ class WidgetRefreshCalculationsTest {
         assertEquals(LocalDate.parse("2026-03-01"), WidgetRefreshCalculations.cycleStart(LocalDate.parse("2026-03-10"), 0))
     }
 
+    @Test fun aCycleEndsWhereTheNextOneStarts() {
+        assertEquals(LocalDate.parse("2026-02-28"), WidgetRefreshCalculations.nextCycleStart(LocalDate.parse("2026-01-31"), 31))
+        assertEquals(LocalDate.parse("2026-03-31"), WidgetRefreshCalculations.nextCycleStart(LocalDate.parse("2026-02-28"), 31))
+        for (startDay in 0..31) for (day in 0L..800L) {
+            val start = WidgetRefreshCalculations.cycleStart(LocalDate.parse("2026-01-01").plusDays(day), startDay)
+            val next = WidgetRefreshCalculations.nextCycleStart(start, startDay)
+            assertEquals("$start $startDay", next, WidgetRefreshCalculations.cycleStart(next, startDay))
+            assertEquals("$start $startDay", start, WidgetRefreshCalculations.cycleStart(next.minusDays(1), startDay))
+        }
+    }
+
     @Test fun convertsAggregateBudgetsAndSpendingBeforeSumming() {
         val result = WidgetRefreshCalculations.aggregate(listOf(
             WidgetCurrencyTotals("EUR", 1000.0, 100000.0),

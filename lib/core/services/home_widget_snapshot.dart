@@ -18,8 +18,8 @@ class HomeWidgetSnapshot {
   final String currency;
   final String periodMonth;
 
-  /// When the month ends for the user; the iPhone widget shows no numbers after
-  /// it. Without it, the widget counts one month from [periodMonth].
+  /// When the month ends for the user; the widgets show no numbers after it.
+  /// Without it, they count one month from [periodMonth].
   final DateTime? periodEnd;
   final double totalSpent;
   final double totalBudget;

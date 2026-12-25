@@ -1,8 +1,10 @@
 package com.moneko.mobile
 
 import android.appwidget.AppWidgetManager
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
@@ -38,17 +40,13 @@ class MonekoWidgetProvider : HomeWidgetProvider() {
                 val snapshot = if (isConfigured && !owner.isNullOrBlank()) {
                     MonekoWidgetStore.readSnapshot(widgetData.getString("widget_snapshot_${scope}_${currency}", null), owner, currency)
                 } else null
-                // Only use legacy keys until the new owner contract is present.
-                val hasLegacyData = owner == null && isConfigured &&
-                    widgetData.contains("total_spent_${scope}_${currency}") &&
-                    widgetData.contains("remaining_budget_${scope}_${currency}")
 
-                if (!isConfigured || (snapshot == null && !hasLegacyData)) {
+                if (snapshot == null) {
                     setViewVisibility(R.id.widget_setup, View.VISIBLE)
                     setViewVisibility(R.id.widget_content, View.GONE)
                     setTextViewText(R.id.widget_setup_text, when {
                         !isConfigured -> context.getString(R.string.widget_setup)
-                        owner.isNullOrBlank() -> context.getString(R.string.widget_sign_in)
+                        owner?.isBlank() == true -> context.getString(R.string.widget_sign_in)
                         else -> context.getString(R.string.widget_load)
                     })
 
@@ -63,23 +61,22 @@ class MonekoWidgetProvider : HomeWidgetProvider() {
                 setViewVisibility(R.id.widget_setup, View.GONE)
                 setViewVisibility(R.id.widget_content, View.VISIBLE)
 
-                val suffix = "_${scope}_${currency}"
-                val totalSpent = snapshot?.getString("totalSpent")
-                    ?: widgetData.getString("total_spent$suffix", "—") ?: "—"
-                val remainingBudget =
-                    snapshot?.getString("remainingBudget")
-                    ?: widgetData.getString("remaining_budget$suffix", "—") ?: "—"
-                val progress =
-                    (snapshot?.optDouble("progress", 0.0)?.toFloat()
-                    ?: readFloat(widgetData, "budget_progress$suffix", 0.0f))
-                        .takeIf { it.isFinite() }?.coerceIn(0.0f, 1.0f) ?: 0.0f
+                // The numbers are renewed only online: last month's must not stand under "This month".
+                val monthEnd = MonekoWidgetStore.monthEndMillis(snapshot)
+                    ?.takeIf { it > System.currentTimeMillis() }
+                val isMonthOver = monthEnd == null
+                monthEnd?.let { redrawAt(context, widgetId, it) }
+                val totalSpent = if (isMonthOver) "—" else snapshot.getString("totalSpent")
+                val remainingBudget = if (isMonthOver) "—" else snapshot.getString("remainingBudget")
+                val progress = if (isMonthOver) 0.0 else snapshot.getDouble("progress").coerceIn(0.0, 1.0)
 
                 setTextViewText(R.id.widget_total_spent, totalSpent)
                 setTextViewText(R.id.widget_remaining, context.getString(R.string.widget_remaining, remainingBudget))
-                setTextViewText(R.id.widget_label_month, context.getString(
-                    if (widgetData.getString("widget_refresh_status", "ready") == "ready")
-                        R.string.widget_month else R.string.widget_cached
-                ))
+                setTextViewText(R.id.widget_label_month, context.getString(when {
+                    isMonthOver -> R.string.widget_load
+                    widgetData.getString("widget_refresh_status", "ready") == "ready" -> R.string.widget_month
+                    else -> R.string.widget_cached
+                }))
                 setProgressBar(R.id.widget_progress_bar, 100, (progress * 100).toInt(), false)
 
                 val textIntent = activityPendingIntent(
@@ -137,6 +134,18 @@ class MonekoWidgetProvider : HomeWidgetProvider() {
         super.onDisabled(context)
     }
 
+    /** Offline the system draws the widget only once a day. This alarm wakes no phone and needs no permission. */
+    private fun redrawAt(context: Context, widgetId: Int, millis: Long) {
+        val update = Intent(context, MonekoWidgetProvider::class.java)
+            .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(widgetId))
+        context.getSystemService(AlarmManager::class.java).set(
+            AlarmManager.RTC, millis,
+            PendingIntent.getBroadcast(context, widgetId, update,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+        )
+    }
+
     private fun activityPendingIntent(
         context: Context,
         uri: Uri,
@@ -172,22 +181,6 @@ class MonekoWidgetProvider : HomeWidgetProvider() {
             setTextColor(R.id.widget_setup_text, muted)
         } else {
             setTextColor(R.id.widget_setup_text, muted)
-        }
-    }
-
-    private fun readFloat(
-        widgetData: SharedPreferences,
-        key: String,
-        defaultValue: Float,
-    ): Float {
-        val value = widgetData.all[key]
-        return when (value) {
-            is Float -> value
-            is Double -> value.toFloat()
-            is Long -> value.toFloat()
-            is Int -> value.toFloat()
-            is String -> value.toFloatOrNull() ?: defaultValue
-            else -> defaultValue
         }
     }
 }
