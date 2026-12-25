@@ -2,6 +2,7 @@
 !lib/
 !lib/**/
 !lib/l10n/*.arb
+!lib/core/utils/calendar_date.dart
 !lib/core/utils/text_sanitizer.dart
 !lib/core/utils/money_parser.dart
 !lib/features/home/presentation/constants/category_catalog.generated.dart

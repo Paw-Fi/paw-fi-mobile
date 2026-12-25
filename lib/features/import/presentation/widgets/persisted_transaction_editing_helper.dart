@@ -1,5 +1,5 @@
-import 'package:intl/intl.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
@@ -52,7 +52,7 @@ Map<String, dynamic> _updatesFromImportRow(
   'raw_text': row.description,
   'merchant': row.merchant,
   'currency': row.currency ?? expense.currency,
-  if (row.date != null) 'date': DateFormat('yyyy-MM-dd').format(row.date!),
+  if (row.date != null) 'date': formatDateOnlyYmd(row.date!),
 };
 
 /// Saves an edit of a stored entry and returns the entry as edited. It is

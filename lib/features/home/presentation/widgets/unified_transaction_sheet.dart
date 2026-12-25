@@ -4788,7 +4788,7 @@ class _UnifiedTransactionSheetV2State
       );
 
       // Backend expects date in YYYY-MM-DD format (local date)
-      updates['date'] = DateFormat('yyyy-MM-dd').format(finalDateOnly);
+      updates['date'] = formatDateOnlyYmd(finalDateOnly);
 
       // Persist created_at as the UTC instant of the selected date/time in
       // the zone they are shown in.

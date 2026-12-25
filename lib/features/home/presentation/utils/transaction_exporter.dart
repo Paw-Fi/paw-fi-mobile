@@ -220,7 +220,7 @@ Future<ShareResult> _shareExcelBytes(
   required String fileNamePrefix,
   required String logPrefix,
 }) async {
-  final timestamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+  final timestamp = DateFormat('yyyyMMdd_HHmmss', 'en_US').format(DateTime.now());
   final fileName = '${fileNamePrefix}_$timestamp.xlsx';
   final bytes = Uint8List.fromList(excelBytes);
 
@@ -266,7 +266,7 @@ Future<ShareResult> _shareZipBytes(
   required String fileNamePrefix,
   required String logPrefix,
 }) async {
-  final timestamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+  final timestamp = DateFormat('yyyyMMdd_HHmmss', 'en_US').format(DateTime.now());
   final fileName = '${fileNamePrefix}_$timestamp.zip';
   final bytes = Uint8List.fromList(zipBytes);
 
@@ -386,7 +386,6 @@ void _buildOverviewSheet(
   required Map<String, String> householdNames,
   DateTimeRange? selectedDateRange,
 }) {
-  final dateFormat = DateFormat('yyyy-MM-dd');
   DateTime? minDate;
   DateTime? maxDate;
 
@@ -400,14 +399,14 @@ void _buildOverviewSheet(
   }
 
   final range = selectedDateRange != null
-      ? '${dateFormat.format(selectedDateRange.start)} to ${dateFormat.format(selectedDateRange.end)}'
+      ? '${formatDateOnlyYmd(selectedDateRange.start)} to ${formatDateOnlyYmd(selectedDateRange.end)}'
       : (minDate != null && maxDate != null)
-          ? '${dateFormat.format(minDate)} to ${dateFormat.format(maxDate)}'
+          ? '${formatDateOnlyYmd(minDate)} to ${formatDateOnlyYmd(maxDate)}'
           : '-';
 
   sheet.appendRow([
     TextCellValue('Exported At'),
-    TextCellValue(DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())),
+    TextCellValue(DateFormat('yyyy-MM-dd HH:mm', 'en_US').format(DateTime.now())),
   ]);
   sheet.appendRow([TextCellValue('Date Range'), TextCellValue(range)]);
   sheet.appendRow([TextCellValue('')]);
@@ -563,8 +562,8 @@ void _appendTransactionsSheet(
     35,
   ]);
 
-  final dateFormat = DateFormat('yyyy-MM-dd');
-  final timeFormat = DateFormat('HH:mm:ss');
+  // Data in a file: the digits 0-9 on every phone, not the phone's own.
+  final timeFormat = DateFormat('HH:mm:ss', 'en_US');
   final rows = expenses.toList()
     ..sort((a, b) {
       final dateOrder = b.date.compareTo(a.date);
@@ -589,7 +588,7 @@ void _appendTransactionsSheet(
     final notes = expense.rawText ?? '';
     final breakdown = (expense.breakdown ?? const <String>[]).join('\n');
     sheet.appendRow([
-      TextCellValue(dateFormat.format(expense.date)),
+      TextCellValue(formatDateOnlyYmd(expense.date)),
       TextCellValue(_isWalletTransfer(expense)
           ? (expense.toJson()['transfer_time'] as String?)?.trim() ?? ''
           : hasRecordedTime
@@ -620,7 +619,7 @@ void _appendTransactionsSheet(
       TextCellValue(_recurringLabel(expense)),
       TextCellValue(expense.scheduledOccurrenceDate == null
           ? ''
-          : dateFormat.format(expense.scheduledOccurrenceDate!)),
+          : formatDateOnlyYmd(expense.scheduledOccurrenceDate!)),
       TextCellValue(receiptLink),
     ]);
     _styleExportCell(sheet, rowIndex, 8, _exportMoneyStyle);

@@ -5,11 +5,11 @@ import 'package:file_picker_platform_interface/file_picker_platform_interface.da
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
+import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
 export 'package:moneko/features/import/data/import_preparation.dart'
     show resolveImportAccountIdForCurrency;
@@ -415,7 +415,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     }
 
     final now = DateTime.now();
-    final dateOnly = DateFormat('yyyy-MM-dd').format(now);
+    final dateOnly = formatDateOnlyYmd(now);
     final base64Data = base64Encode(bytes);
 
     final filterState = _ref.read(homeFilterProvider);

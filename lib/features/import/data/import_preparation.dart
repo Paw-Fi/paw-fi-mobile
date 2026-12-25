@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:intl/intl.dart';
+import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/core/utils/text_sanitizer.dart';
 import 'package:moneko/features/utils/currency_codes.dart';
 import '../domain/import_models.dart';
@@ -57,7 +57,7 @@ String? resolveImportAccountIdForCurrency({
       transactionCurrency: currency,
     );
     final amount = (row.amountCents ?? 0) / 100.0;
-    final dateOnly = DateFormat('yyyy-MM-dd').format(row.date!);
+    final dateOnly = formatDateOnlyYmd(row.date!);
     final safeTimestamp =
         DateTime(row.date!.year, row.date!.month, row.date!.day, 12);
     final description =

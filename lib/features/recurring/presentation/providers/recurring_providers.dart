@@ -37,7 +37,6 @@ import 'package:moneko/features/households/presentation/providers/household_scop
 import 'package:moneko/features/households/presentation/utils/optimistic_split_group_builder.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
-import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show FunctionException, FunctionResponse;
 import 'package:uuid/uuid.dart';
@@ -3146,8 +3145,7 @@ class RecurringTransactionSaveNotifier
     var backendCommitted = false;
 
     try {
-      final dateFormatter = DateFormat('yyyy-MM-dd');
-      final formattedAccountingDate = dateFormatter.format(startDate);
+      final formattedAccountingDate = formatDateOnlyYmd(startDate);
       final anchorDateYmd = _buildAnchorDateYmd(startDate);
       final endDateYmd = _buildEndDateYmd(endDate);
       final clientCreatedAtIso = _buildClientCreatedAtIso(ref);
@@ -3439,8 +3437,7 @@ class RecurringTransactionSaveNotifier
     RecurringSeriesOptimisticHandle? lazyOptimisticHandle;
 
     try {
-      final dateFormatter = DateFormat('yyyy-MM-dd');
-      final formattedAccountingDate = dateFormatter.format(startDate);
+      final formattedAccountingDate = formatDateOnlyYmd(startDate);
       final anchorDateYmd = _buildAnchorDateYmd(startDate);
       final endDateYmd = _buildEndDateYmd(endDate);
       final clientCreatedAtIso = _buildClientCreatedAtIso(ref);
@@ -3924,10 +3921,9 @@ class RecurringTransactionSaveNotifier
     }
 
     try {
-      final dateFormatter = DateFormat('yyyy-MM-dd');
       // Keep the row's `date` aligned with the user-selected schedule day.
       // This value is date-only and is used across the UI for calendar semantics.
-      final formattedAccountingDate = dateFormatter.format(startDate);
+      final formattedAccountingDate = formatDateOnlyYmd(startDate);
       final anchorDateYmd = recurringEditAnchorDateYmd(
         original: originalExpense,
         startDate: startDate,
@@ -4366,9 +4362,8 @@ class RecurringTransactionSaveNotifier
     }
 
     try {
-      final dateFormatter = DateFormat('yyyy-MM-dd');
       // Keep the row's `date` aligned with the user-selected schedule day.
-      final formattedAccountingDate = dateFormatter.format(startDate);
+      final formattedAccountingDate = formatDateOnlyYmd(startDate);
       final anchorDateYmd = recurringEditAnchorDateYmd(
         original: originalIncome,
         startDate: startDate,

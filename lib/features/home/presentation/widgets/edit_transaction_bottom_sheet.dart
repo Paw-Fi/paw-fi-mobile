@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_state.dart';
@@ -86,7 +87,7 @@ class _EditTransactionBottomSheetState
       case EditField.description:
         return widget.currentValue?.toString() ?? '';
       case EditField.date:
-        return DateFormat('yyyy-MM-dd').format(widget.currentValue as DateTime);
+        return formatDateOnlyYmd(widget.currentValue as DateTime);
       case EditField.time:
         final dateTime = toLocalTime(widget.currentValue as DateTime);
         return DateFormat('HH:mm').format(dateTime);
@@ -950,12 +951,10 @@ class _EditTransactionBottomSheetState
         break;
 
       case EditField.date:
-        final newDateStr = DateFormat(
-          'yyyy-MM-dd',
-        ).format(toLocalTime(_selectedDate!));
-        final oldDateStr = DateFormat(
-          'yyyy-MM-dd',
-        ).format(toLocalTime(widget.expense.date));
+        final newDateStr = formatDateOnlyYmd(toLocalTime(_selectedDate!));
+        final oldDateStr = formatDateOnlyYmd(
+          toLocalTime(widget.expense.date),
+        );
         if (newDateStr != oldDateStr) {
           updates['date'] = newDateStr;
         }
