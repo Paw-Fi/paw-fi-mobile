@@ -639,18 +639,11 @@ Future<void> _refreshWalletsMainShellData(
   if (ref.read(networkReachabilityProvider).valueOrNull == false) return;
   final query = ref.read(walletsScopeQueryProvider);
   await _askOnce(ref, ('wallets', query), () async {
-    // Asked for in the same moment, both use the same answer.
-    final (_, isAnswered) = await (
-      ref.read(scopedWalletsProvider.notifier).refreshFromNetwork(),
-      () async {
-        await ref.read(walletsPageStateProvider(query).future);
-        return guard.isActive &&
-            await ref
-                .read(walletsPageStateProvider(query).notifier)
-                .refresh(hasEntries: guard.hasEntries);
-      }(),
-    ).wait;
-    return isAnswered;
+    await ref.read(walletsPageStateProvider(query).future);
+    return guard.isActive &&
+        await ref
+            .read(walletsPageStateProvider(query).notifier)
+            .refresh(hasEntries: guard.hasEntries);
   }, isShown: isShown);
 }
 

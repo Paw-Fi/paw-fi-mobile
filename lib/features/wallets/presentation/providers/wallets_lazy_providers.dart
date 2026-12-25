@@ -31,6 +31,8 @@ import 'package:moneko/features/recurring/presentation/providers/recurring_provi
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_auth_headers_provider.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_list_reader.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart'
+    show shortcutDestinationWalletsByHouseholdIdProvider;
 import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
 
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_models.dart';
@@ -1519,13 +1521,23 @@ Future<List<WalletEntity>> _fetchScopedWallets(
     );
   }
 
-  return walletsInCurrencies(
-    await ref
-        .read(walletListReaderProvider)
-        .read(userId: query.userId, householdId: householdId),
-    selectedCurrency: query.selectedCurrency,
-    selectedCurrencies: query.normalizedSelectedCurrencies,
-  );
+  // Every list of these wallets shows what the page counts.
+  final list = shortcutDestinationWalletsByHouseholdIdProvider(householdId);
+  // Unheard, it would not answer once the session is renewed meanwhile.
+  final subscription = ref.listen(list, (_, _) {});
+  try {
+    final wallets = await ref.refresh(list.future);
+    if (ref.read(authProvider).uid != query.userId) {
+      throw const AuthException('Another account is signed in');
+    }
+    return walletsInCurrencies(
+      wallets,
+      selectedCurrency: query.selectedCurrency,
+      selectedCurrencies: query.normalizedSelectedCurrencies,
+    );
+  } finally {
+    subscription.close();
+  }
 }
 
 List<WalletEntity> _filterWalletsForSelectedCurrencies(

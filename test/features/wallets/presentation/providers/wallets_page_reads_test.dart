@@ -21,7 +21,9 @@ import 'package:moneko/features/home/presentation/state/transactions_feed_provid
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_auth_headers_provider.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_list_reader.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_models.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
@@ -41,6 +43,30 @@ const _spaces = [
 class _SignedIn extends Auth {
   @override
   AppUser build() => const AppUser(uid: _userId, email: '');
+}
+
+final _session = StateProvider<Map<String, String>?>(
+  (ref) => const {'Authorization': 'Bearer test'},
+);
+
+/// Answers for whoever is signed in once [answer] is through.
+class _Reader extends WalletListReader {
+  final answer = Completer<void>();
+
+  @override
+  Future<List<WalletEntity>> read({
+    required String userId,
+    required String? householdId,
+  }) async {
+    await answer.future;
+    return [
+      WalletEntity.fromJson({
+        'id': 'wallet of $userId',
+        'user_id': userId,
+        'currency': 'EUR',
+      }),
+    ];
+  }
 }
 
 /// The delta: what other devices and members changed.
@@ -217,15 +243,13 @@ void main() {
   );
   final page = walletsPageStateProvider(query);
 
-  Future<ProviderContainer> app() async {
+  Future<ProviderContainer> app([List<Override> more = const []]) async {
     final container = ProviderContainer(
       overrides: [
         authProvider.overrideWith(_SignedIn.new),
         sharedPreferencesProvider.overrideWithValue(prefs),
         appPreferredTimezoneProvider.overrideWith((ref) => 'UTC'),
-        walletAuthHeadersProvider.overrideWith(
-          (ref) => const {'Authorization': 'Bearer test'},
-        ),
+        walletAuthHeadersProvider.overrideWith((ref) => ref.watch(_session)),
         networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
         localDatabaseProvider.overrideWith((ref) async => database),
         transactionsRemoteFeedServiceProvider.overrideWithValue(
@@ -255,6 +279,7 @@ void main() {
         ),
         walletScopeHouseholdIdProvider.overrideWithValue(null),
         walletsScopeQueryProvider.overrideWithValue(query),
+        ...more,
       ],
     );
     addTearDown(container.dispose);
@@ -281,7 +306,6 @@ void main() {
   /// What the shell does with the Wallets page at a start and on returning to
   /// the app.
   Future<void> shellRefresh(ProviderContainer container) async {
-    await container.read(scopedWalletsProvider.notifier).refreshFromNetwork();
     await container.read(page.future);
     await container.read(page.notifier).refresh();
     await settled();
@@ -376,5 +400,43 @@ void main() {
     await container.read(page.future);
     await settled();
     expect(spending(container), [100, 7200, 9300]);
+  });
+
+  test('the wallets still arrive when the session is renewed on the way, also '
+      'while no list is on screen', () async {
+    final container = await app();
+    container.listen(page, (_, _) {});
+    await shellRefresh(container);
+    onTheWay = Completer();
+    final refreshed = container.read(page.notifier).refresh();
+    await settled();
+    container.read(_session.notifier).state = const {
+      'Authorization': 'Bearer renewed',
+    };
+    await settled();
+    onTheWay!.complete();
+    expect(await refreshed.timeout(const Duration(seconds: 5)), isTrue);
+  });
+
+  test('the wallets of the next account are not counted for the one that '
+      'asked', () async {
+    final reader = _Reader();
+    final container = await app([
+      walletListReaderProvider.overrideWithValue(reader),
+    ]);
+    container.listen(
+      shortcutDestinationWalletsByHouseholdIdProvider(null),
+      (_, _) {},
+    );
+    final asked = container.read(walletsDataServiceProvider).fetchHistory(query)
+      ..ignore();
+    await settled();
+    container.read(authProvider.notifier).state = const AppUser(
+      uid: 'someone else',
+      email: '',
+    );
+    await settled();
+    reader.answer.complete();
+    await expectLater(asked, throwsA(isA<AuthException>()));
   });
 }

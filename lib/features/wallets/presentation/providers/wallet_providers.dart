@@ -71,28 +71,22 @@ String _formatListWalletsDate(DateTime date) {
   return '$year-$month-$day';
 }
 
+/// The active wallets of a Space in the currencies Home shows.
 final walletsByHouseholdIdProvider =
     FutureProvider.family<List<WalletEntity>, String?>(
         (ref, householdId) async {
-  final authHeaders = ref.watch(walletAuthHeadersProvider);
   final scopeQuery = ref.watch(walletsScopeQueryProvider);
-  final userId = ref.watch(authProvider.select((user) => user.uid));
-  if (authHeaders == null) {
-    // Avoid caching a transient unauthorized fetch during the post-login
-    // handoff before auth state is ready in Riverpod.
-
-    return const <WalletEntity>[];
-  }
-
   return walletsInCurrencies(
-    await ref
-        .read(walletListReaderProvider)
-        .read(userId: userId, householdId: householdId),
+    await ref.watch(
+      shortcutDestinationWalletsByHouseholdIdProvider(householdId).future,
+    ),
     selectedCurrency: scopeQuery.selectedCurrency,
     selectedCurrencies: scopeQuery.normalizedSelectedCurrencies,
   );
 });
 
+/// The active wallets of a Space in every currency, as last read from the
+/// server. Whoever reads them again does it here, so every list shows them.
 final shortcutDestinationWalletsByHouseholdIdProvider =
     FutureProvider.family<List<WalletEntity>, String?>(
         (ref, householdId) async {
@@ -506,6 +500,16 @@ class ScopedWalletsNotifier extends AsyncNotifier<List<WalletEntity>> {
       return const <WalletEntity>[];
     }
 
+    // Whoever reads the wallets from the server, they show here at once.
+    // Watching would leave a caller waiting that reads this without listening.
+    final lastRead = walletsByHouseholdIdProvider(householdId);
+    ref.listen(lastRead, (_, next) {
+      if (next is AsyncData<List<WalletEntity>>) _takeLastRead().ignore();
+    });
+    if (ref.read(lastRead) is AsyncData<List<WalletEntity>>) {
+      return _takeLastRead();
+    }
+
     final sessionCache = ref.read(walletsListSessionCacheProvider);
     final cachedSessionWallets = sessionCache[cacheKey];
     if (cachedSessionWallets != null) {
@@ -529,19 +533,15 @@ class ScopedWalletsNotifier extends AsyncNotifier<List<WalletEntity>> {
             cacheKey: activePersistedWallets,
           };
         });
-        Future<void>(() async {
-          try {
-            await refreshFromNetwork();
-          } catch (_) {}
-        });
         return activePersistedWallets;
       }
     }
 
-    return refreshFromNetwork();
+    return _takeLastRead();
   }
 
-  Future<List<WalletEntity>> refreshFromNetwork() async {
+  /// The wallets last read from the server, or being read from it.
+  Future<List<WalletEntity>> _takeLastRead() async {
     final user = ref.read(authProvider);
     final householdId = ref.read(walletScopeHouseholdIdProvider);
     final scopeQuery = ref.read(walletsScopeQueryProvider);

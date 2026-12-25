@@ -137,10 +137,7 @@ class AccountsPage extends HookConsumerWidget {
       }
 
       try {
-        await Future.wait([
-          ref.read(scopedWalletsProvider.notifier).refreshFromNetwork(),
-          ref.read(walletsPageStateProvider(scopeQuery).notifier).refresh(),
-        ]);
+        await ref.read(walletsPageStateProvider(scopeQuery).notifier).refresh();
       } catch (error) {
         if (context.mounted) {
           AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
@@ -208,10 +205,7 @@ class AccountsPage extends HookConsumerWidget {
     Future<void> refreshWalletsAfterPlaidFlow() async {
       ref.invalidate(bankConnectionsProvider);
       ref.invalidate(bankAccountsProvider);
-      await Future.wait([
-        ref.read(scopedWalletsProvider.notifier).refreshFromNetwork(),
-        ref.read(walletsPageStateProvider(scopeQuery).notifier).refresh(),
-      ]);
+      await ref.read(walletsPageStateProvider(scopeQuery).notifier).refresh();
     }
 
     useEffect(() {

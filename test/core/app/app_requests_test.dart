@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
+import 'package:moneko/features/wallets/presentation/pages/wallets_page.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 
 import '../../helpers/whole_app.dart';
 
@@ -152,6 +156,67 @@ void main() {
     await app.comeBack();
     await app.pass(_round);
     expect(app.asked, containsPair('manage-user-categories', 1));
+  });
+
+  testApp('a wallet added on another device is listed', () async {
+    // After an absence, by the time the tab is opened.
+    app.server.addWallet('Savings');
+    await app.comeBack(away: const Duration(minutes: 2));
+    await app.pass(_round);
+    app.showTab(3);
+    await app.pass(const Duration(seconds: 1));
+    expect(find.text('Savings'), findsWidgets);
+    expect(app.asked, containsPair('list-wallets', 1));
+
+    // On every return while the tab is on screen.
+    app.server.addWallet('Holiday');
+    await app.comeBack();
+    await app.pass(_round);
+    expect(find.text('Holiday'), findsWidgets);
+    expect(app.asked, containsPair('list-wallets', 1));
+
+    // When the page is pulled down.
+    app.server.addWallet('Cash');
+    app.forget();
+    unawaited(
+      app.tester
+          .state<RefreshIndicatorState>(
+            find.descendant(
+              of: find.byType(AccountsPage),
+              matching: find.byType(RefreshIndicator),
+            ),
+          )
+          .show(),
+    );
+    await app.pass(_round);
+    expect(find.text('Cash'), findsWidgets);
+    expect(app.asked, containsPair('list-wallets', 1));
+  });
+
+  testApp('a wallet created offline stays listed once it was sent', () async {
+    app.showTab(3);
+    app.server.isUnreachable = true;
+    app.goOnline(false);
+    await app.pass(const Duration(seconds: 1));
+    unawaited(
+      app.container
+          .read(walletActionsProvider)
+          .createAccount(
+            name: 'Trip',
+            icon: 'wallet',
+            color: '#6B7280',
+            currency: 'EUR',
+          ),
+    );
+    await app.pass(const Duration(seconds: 2));
+    expect(find.text('Trip'), findsWidgets);
+
+    app.forget();
+    app.server.isUnreachable = false;
+    app.goOnline(true);
+    await app.pass(_start);
+    expect(app.asked, containsPair('save-wallet', 1));
+    expect(find.text('Trip'), findsWidgets);
   });
 
   testApp('back online the app asks everything again', () async {

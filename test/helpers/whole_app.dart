@@ -243,6 +243,9 @@ class AppServer {
   /// Targets that answer with an error.
   final failing = <String>{};
 
+  /// Nothing reaches the server.
+  bool isUnreachable = false;
+
   /// The entries, own and shared.
   late final rows = <Map<String, dynamic>>[
     for (var n = 0; n < 20; n++) entry(n),
@@ -291,6 +294,21 @@ class AppServer {
     if (space != null) 'account_id': null,
   });
 
+  /// Personal wallets added on another device.
+  final _newWallets = <Map<String, dynamic>>[];
+
+  Map<String, dynamic> addWallet(String name) {
+    _newWallets.add({
+      ..._wallet(null),
+      'id':
+          '${_walletId.substring(0, 24)}'
+          '${'${_newWallets.length + 1}'.padLeft(12, '0')}',
+      'name': name,
+      'is_default': false,
+    });
+    return _newWallets.last;
+  }
+
   static String _hex(int n) => n.toRadixString(16).padLeft(8, '0');
 
   int get _horizon =>
@@ -298,6 +316,7 @@ class AppServer {
 
   Object? answer(http.Request request) {
     final target = request.url.pathSegments.last;
+    if (isUnreachable) throw const SocketException('No connection');
     if (failing.contains(target)) return {'success': false, 'error': 'down'};
     final isSingle = '${request.headers}'.contains('vnd.pgrst.object');
     final body = switch (request.body) {
@@ -378,11 +397,18 @@ class AppServer {
                 'householdId': space,
                 'status': 200,
                 'success': true,
-                'data': [_wallet(space)],
+                'data': [_wallet(space), if (space == null) ..._newWallets],
               },
           ],
-          _ => [_wallet(body['householdId'])],
+          _ => [
+            _wallet(body['householdId']),
+            if (body['householdId'] == null) ..._newWallets,
+          ],
         },
+      },
+      'save-wallet' => {
+        'success': true,
+        'data': addWallet(body['name'] as String),
       },
       'recurring-read' when body['operation'] == 'badge' => {
         'success': true,
