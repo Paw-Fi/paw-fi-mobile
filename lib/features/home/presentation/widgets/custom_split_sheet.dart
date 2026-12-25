@@ -549,6 +549,11 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
   Timer? _debounce;
   bool _isUpdatingProgrammatically = false;
 
+  /// Members whose amount or percentage the user typed. Typing another
+  /// member's value changes only the members that are not in here.
+  final Set<String> _typedAmountUserIds = <String>{};
+  final Set<String> _typedPercentageUserIds = <String>{};
+
   List<SplitType> get _availableSplitTypes {
     final configured = widget.availableSplitTypes;
     if (configured != null && configured.isNotEmpty) {
@@ -611,6 +616,8 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
       }
       _initializeSplitsFromInitial();
       _initializeControllers();
+      _typedAmountUserIds.clear();
+      _typedPercentageUserIds.clear();
       _validationError = null;
       _validate();
       _queueNotify();
@@ -704,7 +711,12 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
       );
     }).toList();
 
+    final memberIds = {for (final member in widget.members) member.userId};
+    _typedAmountUserIds.retainAll(memberIds);
+    _typedPercentageUserIds.retainAll(memberIds);
     if (totalChanged && _selectedType == SplitType.amount) {
+      // Without a previous total the amounts are split evenly again.
+      if (previousTotalAmount <= 0) _typedAmountUserIds.clear();
       updatedSplits = rescaleAmountSplits(
         splits: updatedSplits,
         previousTotal: previousTotalAmount,
@@ -827,6 +839,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
         if (parsedDouble != null && parsedDouble < 0) {
           parsedDouble = 0; // clamp negatives
         }
+        _typedAmountUserIds.add(_memberSplits[index].member.userId);
         if (parsedDouble != null && parsedDouble > widget.totalAmount) {
           // Exceeds total - show error, don't auto-adjust
           setState(() {
@@ -845,6 +858,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
         if (parsedDouble != null && parsedDouble < 0) {
           parsedDouble = 0; // clamp negatives
         }
+        _typedPercentageUserIds.add(_memberSplits[index].member.userId);
         if (parsedDouble != null && parsedDouble > 100) {
           // Exceeds 100% - show error, don't auto-adjust
           setState(() {
@@ -895,7 +909,6 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
         final otherIndices = allIndices
             .where((i) => i != editedIndex && _memberSplits[i].includedInAmount)
             .toList();
-        final editedAmount = _memberSplits[editedIndex].amount ?? 0;
         if (otherIndices.isEmpty) {
           setState(() {
             _memberSplits[editedIndex].amount = widget.totalAmount;
@@ -906,16 +919,32 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
           _queueNotify();
           return;
         }
+        // Typed amounts stay as they are: the members nobody typed yet share
+        // what is left. When all were typed, the message says what is wrong.
+        final untypedIndices = otherIndices
+            .where((i) =>
+                !_typedAmountUserIds.contains(_memberSplits[i].member.userId))
+            .toList();
+        if (untypedIndices.isEmpty) break;
+        final typedCents = allIndices
+            .where((i) =>
+                _memberSplits[i].includedInAmount &&
+                !untypedIndices.contains(i))
+            .fold<int>(
+                0,
+                (sum, i) =>
+                    sum + ((_memberSplits[i].amount ?? 0) * 100).round());
+        final restCents = (widget.totalAmount * 100).round() - typedCents;
         final amounts = _evenAmounts(
-          widget.totalAmount - editedAmount,
-          otherIndices.length,
+          restCents > 0 ? restCents / 100 : 0,
+          untypedIndices.length,
           everyone: false,
         );
         setState(() {
-          for (var k = 0; k < otherIndices.length; k++) {
-            _memberSplits[otherIndices[k]].amount = amounts[k];
+          for (var k = 0; k < untypedIndices.length; k++) {
+            _memberSplits[untypedIndices[k]].amount = amounts[k];
             _updateControllerText(
-                otherIndices[k], amounts[k].toStringAsFixed(2));
+                untypedIndices[k], amounts[k].toStringAsFixed(2));
           }
         });
         break;
@@ -930,7 +959,6 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
             .where((i) =>
                 i != editedIndex && _memberSplits[i].includedInPercentage)
             .toList();
-        final editedPercentage = _memberSplits[editedIndex].percentage ?? 0;
         if (otherIndicesPct.isEmpty) {
           setState(() {
             _memberSplits[editedIndex].percentage = 100;
@@ -940,10 +968,22 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
           _queueNotify();
           return;
         }
-        final remaining = 100 - editedPercentage;
-        final perOther = remaining / otherIndicesPct.length;
+        final untypedIndicesPct = otherIndicesPct
+            .where((i) => !_typedPercentageUserIds
+                .contains(_memberSplits[i].member.userId))
+            .toList();
+        if (untypedIndicesPct.isEmpty) break;
+        final typedPercentage = allIndices
+            .where((i) =>
+                _memberSplits[i].includedInPercentage &&
+                !untypedIndicesPct.contains(i))
+            .fold<double>(
+                0, (sum, i) => sum + (_memberSplits[i].percentage ?? 0));
+        final remaining = 100 - typedPercentage;
+        final perOther =
+            (remaining > 0 ? remaining : 0) / untypedIndicesPct.length;
         setState(() {
-          for (var i in otherIndicesPct) {
+          for (var i in untypedIndicesPct) {
             _memberSplits[i].percentage = perOther;
             _updateControllerText(i, _percentageText(perOther));
           }
@@ -984,6 +1024,9 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
 
   void _redistributeAmongIncluded(SplitType type) {
     final included = _includedIndicesForType(type);
+    // Everyone gets an even part again, so nothing shown was typed.
+    if (type == SplitType.amount) _typedAmountUserIds.clear();
+    if (type == SplitType.percentage) _typedPercentageUserIds.clear();
     if (type == SplitType.amount) {
       if (included.isEmpty) {
         setState(() {
@@ -1362,6 +1405,7 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
         final hasAnyPercentage =
             _memberSplits.any((s) => (s.percentage ?? 0) > 0);
         if (hasAnyPercentage) return;
+        _typedPercentageUserIds.clear();
 
         final included = () {
           if (previousType == SplitType.amount) {

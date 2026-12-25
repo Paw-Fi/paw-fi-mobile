@@ -21,7 +21,163 @@ HouseholdMember _member(String userId, String name) {
   );
 }
 
+/// Types [digits] into the field of the member at [index] and confirms.
+Future<void> _typeSplitValue(
+  WidgetTester tester,
+  int index,
+  String digits,
+) async {
+  await tester.tapAt(tester.getCenter(find.byType(TextField).at(index)));
+  await tester.pumpAndSettle();
+  for (final digit in digits.split('')) {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(CalculatorKeypad),
+        matching: find.text(digit),
+      ),
+    );
+  }
+  await tester.tap(
+    find.descendant(
+      of: find.byType(CalculatorKeypad),
+      matching: find.byIcon(Icons.check),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<List<MemberSplit> Function()> _pumpThreeMemberEditor(
+  WidgetTester tester, {
+  required SplitType type,
+  required double totalAmount,
+}) async {
+  final members = [
+    _member('u1', 'Alice'),
+    _member('u2', 'Bob'),
+    _member('u3', 'Cara'),
+  ];
+  List<MemberSplit>? latest;
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: CustomSplitEditor(
+            members: members,
+            totalAmount: totalAmount,
+            currencySymbol: '\$',
+            initialSplitType: type,
+            notifyDebounceDuration: Duration.zero,
+            onChanged: (_, splits) => latest = splits,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return () => latest!;
+}
+
 void main() {
+  testWidgets(
+      'a typed amount is kept when another member is typed, with three members',
+      (tester) async {
+    final latest = await _pumpThreeMemberEditor(
+      tester,
+      type: SplitType.amount,
+      totalAmount: 100,
+    );
+    List<double?> amounts() => [for (final split in latest()) split.amount];
+    const message = 'Split amounts must equal \$100.00';
+
+    // Nobody typed yet: both others share the rest.
+    await _typeSplitValue(tester, 0, '50');
+    expect(amounts(), [50.0, 25.0, 25.0]);
+
+    // Alice was typed, so only Cara follows.
+    await _typeSplitValue(tester, 1, '30');
+    expect(amounts(), [50.0, 30.0, 20.0]);
+    expect(find.textContaining(message), findsNothing);
+
+    // Everyone was typed: nobody is changed, the message says why it fails.
+    await _typeSplitValue(tester, 2, '10');
+    expect(amounts(), [50.0, 30.0, 10.0]);
+    expect(find.textContaining(message), findsOneWidget);
+
+    await _typeSplitValue(tester, 2, '20');
+    expect(amounts(), [50.0, 30.0, 20.0]);
+    expect(find.textContaining(message), findsNothing);
+  });
+
+  testWidgets(
+      'a typed percentage is kept when another member is typed, with three members',
+      (tester) async {
+    final latest = await _pumpThreeMemberEditor(
+      tester,
+      type: SplitType.percentage,
+      totalAmount: 100,
+    );
+    List<double?> percentages() =>
+        [for (final split in latest()) split.percentage];
+    const message = 'Percentages must total 100%';
+
+    await _typeSplitValue(tester, 0, '50');
+    expect(percentages(), [50.0, 25.0, 25.0]);
+
+    await _typeSplitValue(tester, 1, '30');
+    expect(percentages(), [50.0, 30.0, 20.0]);
+    expect(find.text(message), findsNothing);
+
+    await _typeSplitValue(tester, 2, '10');
+    expect(percentages(), [50.0, 30.0, 10.0]);
+    expect(find.text(message), findsOneWidget);
+  });
+
+  testWidgets(
+      'members not typed yet get nothing when the typed amounts are too much',
+      (tester) async {
+    final latest = await _pumpThreeMemberEditor(
+      tester,
+      type: SplitType.amount,
+      totalAmount: 100,
+    );
+    List<double?> amounts() => [for (final split in latest()) split.amount];
+
+    await _typeSplitValue(tester, 0, '70');
+    await _typeSplitValue(tester, 1, '60');
+    expect(amounts(), [70.0, 60.0, 0.0]);
+    expect(
+      find.textContaining('Split amounts must equal \$100.00'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('typed members are forgotten when the members are split again',
+      (tester) async {
+    final latest = await _pumpThreeMemberEditor(
+      tester,
+      type: SplitType.amount,
+      totalAmount: 90,
+    );
+    List<double?> amounts() => [for (final split in latest()) split.amount];
+
+    await _typeSplitValue(tester, 0, '50');
+    await _typeSplitValue(tester, 1, '30');
+    expect(amounts(), [50.0, 30.0, 10.0]);
+
+    // Leaving Cara out and taking her in again splits evenly among all.
+    final cara = find.byType(AdaptiveCheckbox).at(2);
+    await tester.tap(cara);
+    await tester.pumpAndSettle();
+    expect(amounts(), [45.0, 45.0, 0.0]);
+    await tester.tap(cara);
+    await tester.pumpAndSettle();
+    expect(amounts(), [30.0, 30.0, 30.0]);
+
+    // The values typed before no longer count as typed.
+    await _typeSplitValue(tester, 2, '10');
+    expect(amounts(), [40.0, 40.0, 10.0]);
+  });
+
   testWidgets('long payer names leave space for the label on narrow screens',
       (tester) async {
     const longName = 'mpvzhgtm7m@privaterelay.appleid.com';
