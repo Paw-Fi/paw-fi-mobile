@@ -15,7 +15,6 @@ import 'package:moneko/features/households/domain/repositories/household_reposit
 import 'package:moneko/features/auth/domain/app_user.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 
-import 'package:moneko/core/monitoring/performance_monitor.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/utils/settlement_net_calculator.dart';
@@ -499,7 +498,6 @@ void main() {
   });
 
   setUp(() {
-    PerformanceMonitor.reset();
     CacheInvalidator().invalidateAll();
   });
 

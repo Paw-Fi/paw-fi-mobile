@@ -8,7 +8,6 @@ import '../../../home/presentation/state/transactions_feed_provider.dart';
 import '../../domain/entities/expense_split.dart';
 import '../../domain/entities/household.dart';
 import '../../data/services/device_registration_service.dart';
-import 'package:moneko/core/monitoring/performance_monitor.dart';
 import 'package:moneko/features/auth/auth.dart';
 
 /// Request deduplication helper to prevent multiple simultaneous requests
@@ -123,10 +122,7 @@ final cachedHouseholdExpensesProvider =
 
     final result = await _expensesDeduplicator.deduplicate(
       key,
-      () {
-        return expensesFuture.trackPerformance('household_expenses',
-            details: 'household=${params.householdId}');
-      },
+      () => expensesFuture,
     );
     final deletedIds = await deletedIdsFuture;
 
@@ -169,8 +165,7 @@ final cachedHouseholdSplitsProvider =
 
     // The provider family already shares the request. Reusing an old result
     // here would mask the stream's newer canonical emission.
-    final result = await splitsFuture.trackPerformance('household_splits',
-        details: 'household=${params.householdId}');
+    final result = await splitsFuture;
     final deletedIds = await deletedIdsFuture;
 
     final merged = mergeHouseholdSplits(result, optimistic)
