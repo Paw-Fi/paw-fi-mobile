@@ -256,13 +256,21 @@ class NotificationCaptureConfig internal constructor(
         expectedGeneration: Long,
         token: String,
         tokenExpiresAt: Long,
+        currentUrl: String? = null,
+        currentAnonKey: String? = null,
     ): Boolean = synchronized(pendingCaptureLock) {
         val storage = authPrefs ?: return false
         if (expectedUserId.isBlank() || userId != expectedUserId ||
             authGeneration != expectedGeneration || token.isBlank() ||
             tokenExpiresAt <= System.currentTimeMillis() / 1000 + 30) return false
         storage.edit().putString(KEY_ACCESS_TOKEN, token)
-            .putLong(KEY_EXPIRES_AT, tokenExpiresAt).commit()
+            .putLong(KEY_EXPIRES_AT, tokenExpiresAt).apply {
+                // Until the app is opened after an update, the stored ones are the old build's.
+                if (!currentUrl.isNullOrBlank() && !currentAnonKey.isNullOrBlank()) {
+                    putString(KEY_SUPABASE_URL, currentUrl)
+                    putString(KEY_SUPABASE_ANON_KEY, currentAnonKey)
+                }
+            }.commit()
     }
 
     val isAccessTokenExpired: Boolean

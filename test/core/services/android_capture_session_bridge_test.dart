@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/services/notification_capture_service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -72,10 +73,16 @@ void main() {
         'accessToken': session.accessToken,
         'userId': session.user.id,
         'expiresAt': session.expiresAt,
+        // Until the app is opened after an update, the phone has the old build's.
+        'supabaseUrl': 'https://moneko.test',
+        'supabaseAnonKey': 'sb_publishable_new',
       };
 
   setUp(() async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    dotenv.testLoad(
+        fileInput: 'SUPABASE_URL=https://moneko.test\n'
+            'SUPABASE_ANON_KEY=sb_publishable_new');
     nativeCalls = [];
     messenger.setMockMethodCallHandler(channel, (call) async {
       nativeCalls.add(call);

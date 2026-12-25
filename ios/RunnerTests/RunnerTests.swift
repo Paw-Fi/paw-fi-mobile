@@ -331,6 +331,30 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(attempts, 3)
   }
 
+  /// Until the app is opened after an update, the phone has the old build's key.
+  @MainActor
+  func testSessionReplyBringsTheKeyOfTheRunningBuild() async throws {
+    let stored = captureContext()
+    func context(from extra: [String: Any]) async throws -> SiriShortcutAuthContext {
+      let session: [String: Any] = ["accessToken": "fresh-token", "userId": "user-1", "expiresAt": stored.expiresAt]
+      return try await withCheckedThrowingContinuation { continuation in
+        WalletCaptureSessionRequest(
+          context: stored, forceRefresh: false,
+          invoke: { _, reply in reply(session.merging(extra) { $1 }); return true },
+          completion: { continuation.resume(with: $0) }
+        ).start()
+      }
+    }
+    let new = try await context(from: ["supabaseUrl": "https://new.test", "supabaseAnonKey": "sb_publishable_new"])
+    XCTAssertEqual(new.supabaseUrl, "https://new.test")
+    XCTAssertEqual(new.supabaseAnonKey, "sb_publishable_new")
+    for extra in [[:], ["supabaseUrl": "", "supabaseAnonKey": ""]] as [[String: Any]] {
+      let kept = try await context(from: extra)
+      XCTAssertEqual(kept.supabaseUrl, stored.supabaseUrl)
+      XCTAssertEqual(kept.supabaseAnonKey, stored.supabaseAnonKey)
+    }
+  }
+
   @MainActor
   func testSessionRequestRejectsInvalidDartCredentialsAndRefreshErrors() async throws {
     let context = captureContext()

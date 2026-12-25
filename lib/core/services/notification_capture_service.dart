@@ -362,6 +362,9 @@ class NotificationCaptureService {
         'accessToken': session!.accessToken,
         'userId': session.user.id,
         'expiresAt': session.expiresAt,
+        // The phone may still have those of the build before the last update.
+        'supabaseUrl': Constants.supabaseUrl,
+        'supabaseAnonKey': Constants.supabaseAnon,
       };
     });
   }

@@ -92,6 +92,46 @@ class NotificationCaptureDispatcherTest {
     }
 
     @Test
+    fun afterAnUpdateTheNewBuildsKeyIsUsedBeforeTheAppIsOpened() {
+        // 6.0.3 left its key ("anon") behind. Its token has ended, or is still
+        // valid and the server refuses the old key.
+        for ((which, seconds) in listOf("ended" to -60L, "still valid" to 3600L)) {
+            setUp()
+            signIn("old-token", seconds)
+            val keys = mutableListOf<String>()
+            NotificationCaptureDispatcher.drain(config, "actor-1",
+                recoverAccessToken = { config, userId, _ ->
+                    NotificationCaptureSessionBridge.accept(config, userId, config.authGeneration, mapOf(
+                        "userId" to userId, "accessToken" to "fresh",
+                        "expiresAt" to System.currentTimeMillis() / 1000 + 3600,
+                        "supabaseUrl" to "https://new.test", "supabaseAnonKey" to "sb_publishable_new"))
+                },
+                sendRequest = { url, key, _, _ ->
+                    keys.add("$url $key")
+                    if (key == "anon") 401 to """{"message":"Legacy API keys are disabled"}"""
+                    else 200 to """{"success":true,"data":{"id":"saved-row"}}"""
+                })
+            assertEquals(which, "https://new.test sb_publishable_new", keys.last())
+            assertEquals(which, if (which == "ended") 1 else 2, keys.size)
+            assertTrue(which, config.getPendingCaptures().isEmpty())
+            // The widget's hourly refresh reads the same key.
+            assertEquals(which, "sb_publishable_new", config.supabaseAnonKey)
+        }
+    }
+
+    @Test
+    fun aReplyWithoutAKeyKeepsTheStoredOne() {
+        for (key in listOf(null, "")) {
+            assertEquals("fresh", NotificationCaptureSessionBridge.accept(config, "actor-1", config.authGeneration, mapOf(
+                "userId" to "actor-1", "accessToken" to "fresh",
+                "expiresAt" to System.currentTimeMillis() / 1000 + 3600,
+                "supabaseUrl" to key, "supabaseAnonKey" to key)))
+            assertEquals("https://example.test", config.supabaseUrl)
+            assertEquals("anon", config.supabaseAnonKey)
+        }
+    }
+
+    @Test
     fun repeated401RemainsQueuedWithoutRefreshLoop() {
         val result = NotificationCaptureDispatcher.drain(config, "actor-1",
             recoverAccessToken = ::recover,

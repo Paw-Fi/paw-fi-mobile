@@ -2739,9 +2739,13 @@ final class WalletCaptureSessionRequest {
                 let token = payload["accessToken"] as? String,
                 let userId = payload["userId"] as? String,
                 let expiresAt = payload["expiresAt"] as? Int {
+        // Until the app is opened after an update, the stored address and key are the old build's.
+        func currentValue(_ name: String) -> String? {
+          (payload[name] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        }
         let current = SiriShortcutAuthContext(
-          supabaseUrl: self.context.supabaseUrl,
-          supabaseAnonKey: self.context.supabaseAnonKey,
+          supabaseUrl: currentValue("supabaseUrl") ?? self.context.supabaseUrl,
+          supabaseAnonKey: currentValue("supabaseAnonKey") ?? self.context.supabaseAnonKey,
           accessToken: token,
           userId: userId,
           expiresAt: expiresAt

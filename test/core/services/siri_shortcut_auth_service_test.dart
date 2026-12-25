@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/services/siri_shortcut_auth_service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -64,6 +65,9 @@ void main() {
 
     setUp(() {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      dotenv.testLoad(
+          fileInput: 'SUPABASE_URL=https://moneko.test\n'
+              'SUPABASE_ANON_KEY=sb_publishable_new');
       auth = _MockAuth();
       current = _session();
       when(() => auth.currentSession).thenAnswer((_) => current);
@@ -121,6 +125,9 @@ void main() {
         'accessToken': 'fresh-token',
         'userId': 'user-1',
         'expiresAt': current!.expiresAt,
+        // Until the app is opened after an update, the phone has the old build's.
+        'supabaseUrl': 'https://moneko.test',
+        'supabaseAnonKey': 'sb_publishable_new',
       });
       verifyNever(() => auth.refreshSession());
     });

@@ -37,19 +37,24 @@ internal object NotificationCaptureSessionBridge {
         }
         try {
             if (!completed.await(15, TimeUnit.SECONDS)) return null
-            val payload = response.get() ?: return null
-            if (payload["userId"] != userId) return null
-            val token = payload["accessToken"] as? String ?: return null
-            val expiry = (payload["expiresAt"] as? Number)?.toLong() ?: return null
-            if (Thread.currentThread().isInterrupted ||
-                !config.updateAccessTokenForUser(userId, generation, token, expiry)) return null
-            return config.accessTokenForUser(userId)
+            return response.get()?.let { accept(config, userId, generation, it) }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             return null
         } finally {
             active.set(false)
         }
+    }
+
+    /** Stores Flutter's reply, if it still is for the account that asked. */
+    internal fun accept(config: NotificationCaptureConfig, userId: String, generation: Long, payload: Map<*, *>): String? {
+        if (payload["userId"] != userId) return null
+        val token = payload["accessToken"] as? String ?: return null
+        val expiry = (payload["expiresAt"] as? Number)?.toLong() ?: return null
+        if (Thread.currentThread().isInterrupted ||
+            !config.updateAccessTokenForUser(userId, generation, token, expiry,
+                payload["supabaseUrl"] as? String, payload["supabaseAnonKey"] as? String)) return null
+        return config.accessTokenForUser(userId)
     }
 }
 

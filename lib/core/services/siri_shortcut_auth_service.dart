@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:moneko/core/util/constants.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SiriShortcutAuthService {
@@ -94,6 +95,9 @@ class SiriShortcutAuthService {
         'accessToken': session.accessToken,
         'userId': session.user.id,
         'expiresAt': session.expiresAt,
+        // The phone may still have those of the build before the last update.
+        'supabaseUrl': Constants.supabaseUrl,
+        'supabaseAnonKey': Constants.supabaseAnon,
       };
     });
   }
