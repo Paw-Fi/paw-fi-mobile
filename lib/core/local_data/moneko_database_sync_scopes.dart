@@ -403,7 +403,6 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
       "DELETE FROM local_sync_cursors WHERE entity_name LIKE 'mobile_%'",
     );
     _db.execute('DELETE FROM local_transaction_feed_cache');
-    _db.execute('DELETE FROM wallet_balance_snapshots');
     _db.execute(
       'DELETE FROM local_json_cache WHERE namespace NOT IN (?, ?)',
       [_keptJsonCacheNamespaces.first, _keptJsonCacheNamespaces.last],
@@ -470,19 +469,16 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
   /// Recomputes a Space's month summaries from the rows it still holds.
   void _rebuildScopeSummaries(String scopeKey) {
     final keys = <_SummaryKey>{
-      for (final table in const [
-        'monthly_summaries',
-        'category_monthly_summaries',
-      ])
-        for (final row in _db.select(
-          'SELECT DISTINCT month, currency FROM $table WHERE scope_key = ?',
-          [scopeKey],
-        ))
-          _SummaryKey(
-            scopeKey: scopeKey,
-            month: DateTime.parse(row['month'] as String),
-            currency: row['currency'] as String,
-          ),
+      for (final row in _db.select(
+        'SELECT DISTINCT month, currency FROM monthly_summaries '
+        'WHERE scope_key = ?',
+        [scopeKey],
+      ))
+        _SummaryKey(
+          scopeKey: scopeKey,
+          month: DateTime.parse(row['month'] as String),
+          currency: row['currency'] as String,
+        ),
     };
     keys.forEach(_rebuildSummary);
   }

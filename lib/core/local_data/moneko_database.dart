@@ -7698,8 +7698,6 @@ class MonekoDatabase {
     _db.execute('DELETE FROM local_sync_cursors');
     _db.execute('DELETE FROM local_sync_scopes');
     _db.execute('DELETE FROM monthly_summaries');
-    _db.execute('DELETE FROM category_monthly_summaries');
-    _db.execute('DELETE FROM wallet_balance_snapshots');
     _db.execute('DELETE FROM local_transaction_tombstones');
     _db.execute('DELETE FROM local_transaction_feed_cache');
     _db.execute('DELETE FROM local_json_cache');
@@ -9342,29 +9340,9 @@ class MonekoDatabase {
         PRIMARY KEY (scope_key, month, currency)
       );
     ''');
-    _db.execute('''
-      CREATE TABLE IF NOT EXISTS category_monthly_summaries (
-        scope_key TEXT NOT NULL,
-        month TEXT NOT NULL,
-        currency TEXT NOT NULL,
-        category TEXT NOT NULL,
-        type TEXT NOT NULL,
-        amount_cents INTEGER NOT NULL DEFAULT 0,
-        transaction_count INTEGER NOT NULL DEFAULT 0,
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (scope_key, month, currency, category, type)
-      );
-    ''');
-    _db.execute('''
-      CREATE TABLE IF NOT EXISTS wallet_balance_snapshots (
-        scope_key TEXT NOT NULL,
-        wallet_id TEXT NOT NULL,
-        currency TEXT NOT NULL,
-        balance_cents INTEGER NOT NULL DEFAULT 0,
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (scope_key, wallet_id, currency)
-      );
-    ''');
+    // Written until 6.0.5, never read.
+    _db.execute('DROP TABLE IF EXISTS category_monthly_summaries;');
+    _db.execute('DROP TABLE IF EXISTS wallet_balance_snapshots;');
     _db.execute('''
       CREATE TABLE IF NOT EXISTS local_transaction_tombstones (
         transaction_id TEXT PRIMARY KEY,
@@ -10141,7 +10119,7 @@ class MonekoDatabase {
     final nextMonth = DateTime(key.month.year, key.month.month + 1);
     final rows = _db.select(
       '''
-      SELECT amount_cents, type, category, wallet_id, analytics_is_final,
+      SELECT amount_cents, type, analytics_is_final,
         analytics_spending_multiplier, analytics_counts_toward_income
       FROM local_transactions
       WHERE scope_key = ?
@@ -10162,8 +10140,6 @@ class MonekoDatabase {
 
     var expenseCents = 0;
     var incomeCents = 0;
-    final categoryTotals = <_CategorySummaryKey, _CategorySummaryValue>{};
-    final walletTotals = <String, int>{};
 
     for (final row in rows) {
       final amountCents = (row['amount_cents'] as int).abs();
@@ -10185,28 +10161,8 @@ class MonekoDatabase {
       } else if (spendingMultiplier != 0) {
         expenseCents += amountCents * spendingMultiplier;
       }
-
-      final category = row['category']?.toString().trim();
-      if (category != null &&
-          category.isNotEmpty &&
-          (countsTowardIncome || spendingMultiplier != 0)) {
-        final summaryType = countsTowardIncome ? 'income' : 'expense';
-        final categoryKey = _CategorySummaryKey(category, summaryType);
-        final current =
-            categoryTotals[categoryKey] ?? const _CategorySummaryValue();
-        categoryTotals[categoryKey] = current.adding(
-          countsTowardIncome ? amountCents : amountCents * spendingMultiplier,
-        );
-      }
-
-      final walletId = row['wallet_id']?.toString().trim();
-      if (walletId != null && walletId.isNotEmpty) {
-        final signedAmount = type == 'income' ? amountCents : -amountCents;
-        walletTotals[walletId] = (walletTotals[walletId] ?? 0) + signedAmount;
-      }
     }
 
-    final now = _instant(DateTime.now());
     _db.execute(
       '''
       INSERT INTO monthly_summaries (
@@ -10226,55 +10182,9 @@ class MonekoDatabase {
         incomeCents,
         expenseCents,
         rows.length,
-        now,
+        _instant(DateTime.now()),
       ],
     );
-
-    _db.execute(
-      '''
-      DELETE FROM category_monthly_summaries
-      WHERE scope_key = ? AND month = ? AND currency = ?
-      ''',
-      [key.scopeKey, _dateOnly(key.month), key.currency],
-    );
-    for (final entry in categoryTotals.entries) {
-      _db.execute(
-        '''
-        INSERT INTO category_monthly_summaries (
-          scope_key, month, currency, category, type, amount_cents,
-          transaction_count, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ''',
-        [
-          key.scopeKey,
-          _dateOnly(key.month),
-          key.currency,
-          entry.key.category,
-          entry.key.type,
-          entry.value.amountCents,
-          entry.value.transactionCount,
-          now,
-        ],
-      );
-    }
-
-    _db.execute(
-      '''
-      DELETE FROM wallet_balance_snapshots
-      WHERE scope_key = ? AND currency = ?
-      ''',
-      [key.scopeKey, key.currency],
-    );
-    for (final entry in walletTotals.entries) {
-      _db.execute(
-        '''
-        INSERT INTO wallet_balance_snapshots (
-          scope_key, wallet_id, currency, balance_cents, updated_at
-        ) VALUES (?, ?, ?, ?, ?)
-        ''',
-        [key.scopeKey, entry.key, key.currency, entry.value, now],
-      );
-    }
   }
 
   _SummaryKey? _summaryKeyForTransactionId(String id) {
@@ -10823,38 +10733,4 @@ class _SummaryKey {
 
   @override
   int get hashCode => Object.hash(scopeKey, month, currency);
-}
-
-class _CategorySummaryKey {
-  const _CategorySummaryKey(this.category, this.type);
-
-  final String category;
-  final String type;
-
-  @override
-  bool operator ==(Object other) {
-    return other is _CategorySummaryKey &&
-        other.category == category &&
-        other.type == type;
-  }
-
-  @override
-  int get hashCode => Object.hash(category, type);
-}
-
-class _CategorySummaryValue {
-  const _CategorySummaryValue({
-    this.amountCents = 0,
-    this.transactionCount = 0,
-  });
-
-  final int amountCents;
-  final int transactionCount;
-
-  _CategorySummaryValue adding(int amountCents) {
-    return _CategorySummaryValue(
-      amountCents: this.amountCents + amountCents,
-      transactionCount: transactionCount + 1,
-    );
-  }
 }

@@ -437,7 +437,9 @@ void main() {
       expect(before['local_transaction_tombstones'], isNotEmpty);
       expect(before['local_json_cache']!.length, greaterThanOrEqualTo(4));
       expect(before['monthly_summaries'], isNotEmpty);
-      expect(before['wallet_balance_snapshots'], isNotEmpty);
+      // Two tables of sums that no app ever read are dropped after 6.0.5.
+      expect(before.remove('category_monthly_summaries'), isNotEmpty);
+      expect(before.remove('wallet_balance_snapshots'), isNotEmpty);
       expect(before['local_transaction_feed_cache'], hasLength(1));
 
       final db = _open(path);
@@ -447,7 +449,7 @@ void main() {
       expect(
         _contents(path),
         before,
-        reason: 'no row, table or field lost or changed',
+        reason: 'no other row, table or field lost or changed',
       );
 
       // Read back through the app's own reads.
