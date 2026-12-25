@@ -1,9 +1,11 @@
 // Custom split configuration sheet
 // Allows users to split expenses by amount, percentage, or shares
-import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 
+import 'package:moneko/features/households/domain/entities/expense_split.dart'
+    show ExpenseSplitGroup, ExpenseSplitLine;
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/utils/space_default_split.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -49,6 +51,50 @@ class MemberSplit {
       includedInPercentage: includedInPercentage ?? this.includedInPercentage,
     );
   }
+}
+
+/// The stored [split] as the editor shows it. Whoever joined the Space after
+/// it was made has no part, and old rows can lack percentages or shares.
+List<MemberSplit> storedMemberSplits(
+  ExpenseSplitGroup split,
+  List<HouseholdMember> members,
+) {
+  final type = split.splitType.toJson();
+  final lines = {
+    for (final line in split.splitLines ?? const <ExpenseSplitLine>[])
+      line.userId: line,
+  };
+  return members.map((member) {
+    final line = lines[member.userId];
+    final amountCents = line?.amountCents ?? 0;
+
+    var percentage = line?.percentage;
+    if (type == 'percentage' && percentage == null) {
+      percentage = split.totalAmountCents > 0
+          ? (amountCents * 100.0) / split.totalAmountCents
+          : 0.0;
+    }
+
+    var shares = line?.shares;
+    if ((shares ?? 0) <= 0) shares = null;
+    if (type == 'shares' && shares == null && amountCents > 0) shares = 1;
+
+    final included = switch (type) {
+      'equal' => line != null,
+      'percentage' => (percentage ?? 0) > 0 || amountCents > 0,
+      'shares' => (shares ?? 0) > 0 || amountCents > 0,
+      _ => amountCents > 0,
+    };
+    return MemberSplit(
+      member: member,
+      amount: amountCents / 100.0,
+      percentage: percentage,
+      shares: shares,
+      // Persist inclusion across type switches in the editor.
+      includedInAmount: included,
+      includedInPercentage: included,
+    );
+  }).toList();
 }
 
 List<MemberSplit> buildDefaultMemberSplits({
@@ -224,7 +270,6 @@ class CustomSplitEditor extends StatefulWidget {
   final List<MemberSplit>? initialSplits;
   final bool showEqualOption;
   final List<SplitType>? availableSplitTypes;
-  final Duration notifyDebounceDuration;
 
   /// The shares of an income are not owed to anyone.
   final bool isIncome;
@@ -240,7 +285,6 @@ class CustomSplitEditor extends StatefulWidget {
     this.initialSplits,
     this.showEqualOption = false,
     this.availableSplitTypes,
-    this.notifyDebounceDuration = const Duration(milliseconds: 300),
     this.isIncome = false,
   });
 
@@ -547,7 +591,6 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
   late List<MemberSplit> _memberSplits;
   late List<TextEditingController> _controllers;
   String? _validationError;
-  Timer? _debounce;
   bool _isUpdatingProgrammatically = false;
 
   /// Members whose amount or percentage the user typed. Typing another
@@ -640,7 +683,6 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
 
   @override
   void dispose() {
-    _debounce?.cancel();
     for (var controller in _controllers) {
       controller.dispose();
     }
@@ -1233,20 +1275,20 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
     setState(() => _validationError = error);
   }
 
+  /// The form learns of a change at once: the next tap can save it. A change
+  /// that comes with a rebuild of the form is told right after that frame.
   void _queueNotify() {
-    if (_debounce?.isActive ?? false) _debounce!.cancel();
+    void notify() => widget.onChanged
+        ?.call(_selectedType, List<MemberSplit>.from(_memberSplits));
 
-    void notify() {
-      widget.onChanged
-          ?.call(_selectedType, List<MemberSplit>.from(_memberSplits));
-    }
-
-    if (widget.notifyDebounceDuration == Duration.zero) {
+    final scheduler = WidgetsBinding.instance;
+    if (scheduler.schedulerPhase != SchedulerPhase.persistentCallbacks) {
       notify();
       return;
     }
-
-    _debounce = Timer(widget.notifyDebounceDuration, notify);
+    scheduler.addPostFrameCallback((_) {
+      if (mounted) notify();
+    });
   }
 
   @override

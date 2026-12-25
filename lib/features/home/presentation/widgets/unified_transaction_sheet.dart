@@ -2647,7 +2647,7 @@ class _UnifiedTransactionSheetV2State
                         // Shown again for another amount, until it is changed.
                         ? 'moved_${activeHouseholdId}_'
                               '${movedDefault == null ? 'new' : _editedMovedSplitAmount ?? currentAmount}'
-                        : 'split_${_customSplitType}_${_initialSplitSignature ?? 'pending'}',
+                        : 'split_${activeHouseholdId}_${_initialSplitSignature ?? 'new'}',
                   ),
                   // Once the lookup completes with no group, the editor is a
                   // new allocation draft. Do not let its visual equal default
@@ -4071,57 +4071,7 @@ class _UnifiedTransactionSheetV2State
       final dbSplitType = splitGroup.splitType.toString().split('.').last;
       const uiSplitType = SplitType.amount;
 
-      final splitLinesByUserId = <String, household_split.ExpenseSplitLine>{};
-      for (final line in splitGroup.splitLines!) {
-        splitLinesByUserId[line.userId] = line;
-      }
-
-      final totalGroupCents = splitGroup.totalAmountCents;
-
-      // Convert split lines to MemberSplit objects. Be resilient to:
-      // - members joining after the split was created (no line)
-      // - legacy invalid shares values (0)
-      final memberSplits = <MemberSplit>[];
-      for (final member in _householdMembers!) {
-        final splitLine = splitLinesByUserId[member.userId];
-        final amountCents = splitLine?.amountCents ?? 0;
-
-        double? percentage = splitLine?.percentage;
-        if (dbSplitType == 'percentage' && percentage == null) {
-          percentage = totalGroupCents > 0
-              ? (amountCents * 100.0) / totalGroupCents
-              : 0.0;
-        }
-
-        int? shares = splitLine?.shares;
-        // Legacy/defensive: treat <= 0 as excluded.
-        if ((shares ?? 0) <= 0) shares = null;
-        // Defensive: if a shares split line has cents but no shares, show it as included.
-        if (dbSplitType == 'shares' && shares == null && amountCents > 0) {
-          shares = 1;
-        }
-
-        final bool included = switch (dbSplitType) {
-          // Equal splits: treat existing lines as included; new members (missing line) default excluded.
-          'equal' => splitLine != null,
-          'amount' => amountCents > 0,
-          'percentage' => (percentage ?? 0) > 0 || amountCents > 0,
-          'shares' => (shares ?? 0) > 0 || amountCents > 0,
-          _ => amountCents > 0,
-        };
-
-        memberSplits.add(
-          MemberSplit(
-            member: member,
-            amount: amountCents / 100.0,
-            percentage: percentage,
-            shares: shares,
-            // Persist inclusion across type switches in the editor.
-            includedInAmount: included,
-            includedInPercentage: included,
-          ),
-        );
-      }
+      final memberSplits = storedMemberSplits(splitGroup, _householdMembers!);
 
       if (!mounted) return;
 

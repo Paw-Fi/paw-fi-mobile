@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -481,6 +482,44 @@ void main() {
     });
     expect(form.edit.extraBody?['payerUserId'], 'editor');
     expect(optimistic, {'editor': 5501, 'partner': 4500});
+  });
+
+  testWidgets('a member taken out right before saving owes nothing', (
+    tester,
+  ) async {
+    final form = await open(tester, trip: uneven);
+    await form.chooseSpace(trip);
+    await tester.ensureVisible(form.member(0));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(CustomSplitEditor),
+            matching: find.byType(AdaptiveCheckbox),
+          )
+          .first,
+    );
+    final optimistic = await form.save();
+    expect(form.edit.extraBody?['customSplits'], {
+      'splitType': 'percentage',
+      'memberSplits': [
+        {'userId': 'partner', 'percentage': 0},
+        {'userId': 'editor', 'percentage': 100},
+      ],
+    });
+    expect(optimistic, {'editor': 10001});
+  });
+
+  testWidgets('another split type does not start the editor again', (
+    tester,
+  ) async {
+    final form = await open(tester, trip: uneven, previousPayer: 'editor');
+    final editor = find.byType(CustomSplitEditor);
+    final state = tester.state(editor);
+    await form.tap(find.text('Percent').last);
+    expect(tester.state(editor), same(state));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets('a default changed into equal parts is saved as equal', (

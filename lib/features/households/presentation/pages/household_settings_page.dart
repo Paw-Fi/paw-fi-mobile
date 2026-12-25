@@ -521,7 +521,6 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
                         SplitType.percentage,
                         SplitType.shares,
                       ],
-                      notifyDebounceDuration: Duration.zero,
                       onChanged: (splitType, splits) {
                         if (!mounted) return;
                         if (members.isEmpty || splits.isEmpty) {

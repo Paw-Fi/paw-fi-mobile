@@ -235,14 +235,19 @@ class _TestRecurringTransactionsNotifier extends RecurringTransactionsNotifier {
 }
 
 class _FakeHouseholdRepository implements HouseholdRepository {
-  _FakeHouseholdRepository({required this.members, required this.splits});
+  _FakeHouseholdRepository({
+    required this.members,
+    required this.splits,
+    this.canReadSplits = true,
+  });
 
+  final bool canReadSplits;
   final List<HouseholdMember> members;
   final List<household_split.ExpenseSplitGroup> splits;
 
   @override
   Future<List<HouseholdMember>> getHouseholdMembers(String householdId) async {
-    return members;
+    return List.of(members);
   }
 
   @override
@@ -251,6 +256,7 @@ class _FakeHouseholdRepository implements HouseholdRepository {
     String? startDate,
     String? endDate,
   }) async {
+    if (!canReadSplits) throw StateError('offline');
     return splits;
   }
 
@@ -1205,23 +1211,48 @@ void main() {
     expect(saveNotifier!.updateCalled, isFalse);
   });
 
-  Future<Map<String, dynamic>> saveValidSplitEdit(
+  /// As on a device: an answer arrives between two frames.
+  Future<void> pumpFrames(WidgetTester tester, int count) async {
+    for (var frame = 0; frame < count; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  }
+
+  // A made-up ID has no members to load.
+  const splitSpace = '00000000-0000-0000-0000-000000000001';
+
+  /// Opens a series of 50.00 that is split 30 / 20 in its Space. [readSplit]
+  /// is how its stored split arrives.
+  Future<(ProviderContainer, _TestRecurringSaveNotifier)> openSplitSeries(
     WidgetTester tester, {
     required String storedPayer,
-    String householdId = 'h1',
-    String? firstPercentage,
+    String householdId = splitSpace,
+    household_split.SplitType storedType = household_split.SplitType.amount,
+    List<HouseholdMember> laterMembers = const [],
+    bool canReadServer = true,
+    Stream<List<household_split.ExpenseSplitGroup>> Function(
+      household_split.ExpenseSplitGroup stored,
+    )?
+    readSplit,
   }) async {
     final members = <HouseholdMember>[
       _member('user_1', 'Alice'),
       _member('user_2', 'Bob'),
+      ...laterMembers,
     ];
+    ({double? percentage, int? shares}) part(double percentage, int shares) => (
+      percentage: storedType == household_split.SplitType.percentage
+          ? percentage
+          : null,
+      shares: storedType == household_split.SplitType.shares ? shares : null,
+    );
 
     final splitGroup = household_split.ExpenseSplitGroup(
       id: 'sg2',
       expenseId: 'exp_2',
       householdId: householdId,
       payerUserId: storedPayer,
-      splitType: household_split.SplitType.amount,
+      splitType: storedType,
       totalAmountCents: 5000,
       currency: 'USD',
       createdAt: DateTime(2026, 1, 1),
@@ -1232,8 +1263,8 @@ void main() {
           splitGroupId: 'sg2',
           userId: 'user_1',
           amountCents: 3000,
-          percentage: null,
-          shares: null,
+          percentage: part(60, 3).percentage,
+          shares: part(60, 3).shares,
           isSettled: false,
           settledAt: null,
           settledByUserId: null,
@@ -1245,8 +1276,8 @@ void main() {
           splitGroupId: 'sg2',
           userId: 'user_2',
           amountCents: 2000,
-          percentage: null,
-          shares: null,
+          percentage: part(40, 2).percentage,
+          shares: part(40, 2).shares,
           isSettled: false,
           settledAt: null,
           settledByUserId: null,
@@ -1262,6 +1293,7 @@ void main() {
     final householdRepository = _FakeHouseholdRepository(
       members: members,
       splits: [splitGroup],
+      canReadSplits: canReadServer,
     );
 
     _TestRecurringSaveNotifier? saveNotifier;
@@ -1299,8 +1331,15 @@ void main() {
         householdSplitsProvider(
           HouseholdSplitsParams(householdId: householdId),
         ).overrideWith((ref) async* {
+          if (readSplit != null) {
+            yield* readSplit(splitGroup);
+            return;
+          }
           await Future<void>.delayed(const Duration(milliseconds: 150));
-          yield [splitGroup];
+          // Every read makes its own objects.
+          yield [
+            household_split.ExpenseSplitGroup.fromJson(splitGroup.toJson()),
+          ];
         }),
         householdScopeProvider.overrideWith((ref) {
           final viewMode = ref.watch(viewModeProvider).mode;
@@ -1335,10 +1374,15 @@ void main() {
             builder: (context) => Scaffold(
               body: AddRecurringSheet(
                 type: 'expense',
-                existingTransaction: _recurringExpense(
-                  id: 'exp_2',
-                  householdId: householdId,
-                ),
+                // The list the server sends names no payer.
+                existingTransaction: RecurringTransaction.fromJson({
+                  ..._recurringExpense(
+                    id: 'exp_2',
+                    householdId: householdId,
+                  ).toJson(),
+                  'payerUserId': null,
+                  'split_group_id': 'sg2',
+                }),
               ),
             ),
           ),
@@ -1346,50 +1390,194 @@ void main() {
       ),
     );
 
-    await tester.pumpAndSettle();
-
     // Ensure provider is constructed.
     container.read(recurringTransactionSaveProvider);
+    await pumpFrames(tester, 100);
+    return (container, saveNotifier!);
+  }
 
-    await tester.pump(const Duration(milliseconds: 250));
+  Future<void> saveSeries(WidgetTester tester) async {
+    await _tapUpdateRecurringButton(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 10));
+  }
+
+  Future<void> typeFirstPercentage(WidgetTester tester, String value) async {
+    final percent = find.text('Percent');
+    await tester.ensureVisible(percent);
     await tester.pumpAndSettle();
-    if (firstPercentage != null) {
-      final percent = find.text('Percent');
-      await tester.ensureVisible(percent);
-      await tester.pumpAndSettle();
-      await tester.tap(percent);
-      await tester.pumpAndSettle();
-      final field = find.descendant(
+    await tester.tap(percent);
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(CustomSplitEditor),
+      matching: find.byType(TextField),
+    );
+    await tester.ensureVisible(field.first);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(field.first));
+    await tester.pumpAndSettle();
+    final keypad = find.byType(CalculatorKeypad);
+    for (final digit in value.split('')) {
+      await tester.tap(find.descendant(of: keypad, matching: find.text(digit)));
+    }
+    await tester.tap(
+      find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  final seriesPayer = find.descendant(
+    of: find.byType(GroupSplitEditorSection),
+    matching: find.byType(DropdownButton<String>),
+  );
+  List<String> seriesParts(WidgetTester tester) => [
+    for (final field in tester.widgetList<TextField>(
+      find.descendant(
         of: find.byType(CustomSplitEditor),
         matching: find.byType(TextField),
-      );
-      await tester.ensureVisible(field.first);
-      await tester.pumpAndSettle();
-      await tester.tapAt(tester.getCenter(field.first));
-      await tester.pumpAndSettle();
-      final keypad = find.byType(CalculatorKeypad);
-      for (final digit in firstPercentage.split('')) {
-        await tester.tap(
-          find.descendant(of: keypad, matching: find.text(digit)),
+      ),
+    ))
+      field.controller!.text,
+  ];
+
+  for (final (type, parts) in [
+    (household_split.SplitType.equal, ['30.00', '20.00']),
+    (household_split.SplitType.amount, ['30.00', '20.00']),
+    (household_split.SplitType.percentage, ['60.0', '40.0']),
+    (household_split.SplitType.shares, ['3', '2']),
+  ]) {
+    for (final delay in [0, 150, 800]) {
+      testWidgets('a series keeps its split and payer when neither is touched '
+          '(${type.name}, read after $delay ms)', (tester) async {
+        final (_, notifier) = await openSplitSeries(
+          tester,
+          storedPayer: 'user_2',
+          storedType: type,
+          readSplit: (stored) => Stream.fromFuture(
+            Future.delayed(Duration(milliseconds: delay), () => [stored]),
+          ),
         );
-      }
-      await tester.tap(
-        find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
-      );
-      await tester.pumpAndSettle();
+        expect(
+          tester.widget<DropdownButton<String>>(seriesPayer).value,
+          'user_2',
+        );
+        expect(seriesParts(tester), parts);
+        await saveSeries(tester);
+        expect(notifier.lastUpdateArgs!['payerUserId'], 'user_2');
+        expect(notifier.lastUpdateArgs!['reSplitRequested'], isFalse);
+        expect(notifier.lastUpdateArgs!['customSplits'], isNull);
+      });
+    }
+  }
+
+  testWidgets('a series names no split or payer while they are read', (
+    tester,
+  ) async {
+    final (_, notifier) = await openSplitSeries(
+      tester,
+      storedPayer: 'user_2',
+      readSplit: (stored) => Stream.fromFuture(
+        Future.delayed(const Duration(seconds: 5), () => [stored]),
+      ),
+    );
+    expect(find.byType(GroupSplitEditorSection), findsNothing);
+    await saveSeries(tester);
+    expect(notifier.lastUpdateArgs!['payerUserId'], isNull);
+    expect(notifier.lastUpdateArgs!['customSplits'], isNull);
+    expect(notifier.lastUpdateArgs!['reSplitRequested'], isFalse);
+  });
+
+  testWidgets('a split this device does not have yet is asked for', (
+    tester,
+  ) async {
+    await openSplitSeries(
+      tester,
+      storedPayer: 'user_2',
+      readSplit: (_) => Stream.value([]),
+    );
+    expect(tester.widget<DropdownButton<String>>(seriesPayer).value, 'user_2');
+    expect(seriesParts(tester), ['30.00', '20.00']);
+  });
+
+  testWidgets('a split that cannot be read is not made up', (tester) async {
+    final (_, notifier) = await openSplitSeries(
+      tester,
+      storedPayer: 'user_2',
+      readSplit: (_) => Stream.value([]),
+      canReadServer: false,
+    );
+    expect(find.byType(GroupSplitEditorSection), findsNothing);
+    expect(find.text('Error loading splits'), findsOneWidget);
+    await saveSeries(tester);
+    expect(notifier.lastUpdateArgs!['payerUserId'], isNull);
+    expect(notifier.lastUpdateArgs!['customSplits'], isNull);
+    expect(notifier.lastUpdateArgs!['createSplitGroup'], isFalse);
+  });
+
+  testWidgets('a member who joined later has no part in a series', (
+    tester,
+  ) async {
+    final (_, notifier) = await openSplitSeries(
+      tester,
+      storedPayer: 'user_1',
+      laterMembers: [_member('user_3', 'Cara')],
+    );
+    expect(seriesParts(tester), ['30.00', '20.00', '0.00']);
+    await saveSeries(tester);
+    expect(notifier.updateCalled, isTrue);
+    expect(notifier.lastUpdateArgs!['reSplitRequested'], isFalse);
+  });
+
+  testWidgets('a changed split survives a refresh of the Space', (
+    tester,
+  ) async {
+    final (container, notifier) = await openSplitSeries(
+      tester,
+      storedPayer: 'user_1',
+    );
+    await typeFirstPercentage(tester, '70');
+    await container.read(householdMembersProvider(splitSpace).notifier).load();
+    container.invalidate(
+      householdSplitsProvider(
+        const HouseholdSplitsParams(householdId: splitSpace),
+      ),
+    );
+    await pumpFrames(tester, 50);
+    expect(seriesParts(tester).map(double.parse), [70, 30]);
+    await saveSeries(tester);
+    expect(notifier.lastUpdateArgs!['customSplitType'], SplitType.percentage);
+    expect(
+      (notifier.lastUpdateArgs!['customSplits'] as List<MemberSplit>).map(
+        (split) => split.percentage,
+      ),
+      [70, 30],
+    );
+    expect(notifier.lastUpdateArgs!['reSplitRequested'], isTrue);
+  });
+
+  Future<Map<String, dynamic>> saveValidSplitEdit(
+    WidgetTester tester, {
+    required String storedPayer,
+    String? firstPercentage,
+  }) async {
+    final (_, saveNotifier) = await openSplitSeries(
+      tester,
+      storedPayer: storedPayer,
+    );
+    if (firstPercentage != null) {
+      await typeFirstPercentage(tester, firstPercentage);
     }
     await _tapUpdateRecurringButton(tester);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 5));
 
-    expect(saveNotifier, isNotNull);
-    if (firstPercentage != null && !saveNotifier!.updateCalled) {
+    if (firstPercentage != null && !saveNotifier.updateCalled) {
       return const {};
     }
-    expect(saveNotifier!.updateCalled, isTrue);
-    expect(saveNotifier!.lastUpdateArgs?['createSplitGroup'], isFalse);
+    expect(saveNotifier.updateCalled, isTrue);
+    expect(saveNotifier.lastUpdateArgs?['createSplitGroup'], isFalse);
     await tester.pump(const Duration(seconds: 5));
-    return saveNotifier!.lastUpdateArgs!;
+    return saveNotifier.lastUpdateArgs!;
   }
 
   for (final (typed, isSent) in [('60', true), ('120', false)]) {
@@ -1399,7 +1587,6 @@ void main() {
       final sent = await saveValidSplitEdit(
         tester,
         storedPayer: 'user_1',
-        householdId: '00000000-0000-0000-0000-000000000001',
         firstPercentage: typed,
       );
       expect(sent['customSplitType'], isSent ? SplitType.percentage : isNull);
@@ -1418,13 +1605,11 @@ void main() {
   testWidgets(
     'Editing a series whose payer left does not make the editor its payer',
     (tester) async {
-      final sent = await saveValidSplitEdit(
-        tester,
-        storedPayer: '',
-        householdId: '00000000-0000-0000-0000-000000000001',
-      );
-      expect(sent['customSplits'], hasLength(2), reason: 'the split loaded');
-      expect(sent['payerUserId'], isNull);
+      final (_, notifier) = await openSplitSeries(tester, storedPayer: '');
+      expect(seriesParts(tester), ['30.00', '20.00']);
+      await saveSeries(tester);
+      expect(notifier.lastUpdateArgs!['payerUserId'], isNull);
+      expect(notifier.lastUpdateArgs!['reSplitRequested'], isFalse);
     },
   );
 

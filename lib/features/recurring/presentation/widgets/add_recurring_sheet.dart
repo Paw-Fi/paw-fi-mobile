@@ -40,6 +40,7 @@ import 'package:moneko/features/households/presentation/providers/household_scop
 import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
 import 'package:moneko/features/recurring/presentation/recurring_space_l10n.dart';
 import 'package:moneko/features/households/presentation/utils/household_split_update_intent.dart';
+import 'package:moneko/features/households/presentation/utils/space_default_split.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart'
@@ -341,24 +342,11 @@ class AddRecurringSheet extends HookConsumerWidget {
           ? selectedAccountHouseholdId.value
           : null,
     );
-    // Initialize payer to current user for ADD mode + household sharing
-    final selectedPayerUserId = useState<String?>(
-      existingTransaction?.payerUserId ??
-          (!isEditing &&
-                  selectedAccountType.value == ActiveWalletType.household &&
-                  selectedAccountHouseholdId.value != null
-              ? currentUserId
-              : null),
-    );
+    // The member picked here as payer; see payerUserId for who pays else.
+    final selectedPayerUserId = useState<String?>(null);
     final customSplitType = useState<SplitType?>(null);
     final customSplits = useState<List<MemberSplit>?>(null);
     final hasEditedSplit = useRef(false);
-    final hasManuallyChangedPayer = useState(false);
-    // The payer left the Space: whoever confirms a payment paid it.
-    final hasSeriesNoPayer = useState(false);
-    final loadedSplitGroupId = useState<String?>(
-      existingTransaction?.splitGroupId,
-    );
     final initialSplitSignature = useRef<String?>(null);
 
     final householdsAsync = currentUserId != null
@@ -447,7 +435,6 @@ class AddRecurringSheet extends HookConsumerWidget {
       customSplits.value = null;
       hasEditedSplit.value = false;
       initialSplitSignature.value = null;
-      loadedSplitGroupId.value = null;
     }
 
     Future<void> handleEditSpace() async {
@@ -486,8 +473,6 @@ class AddRecurringSheet extends HookConsumerWidget {
         if (previousHouseholdId != nextHouseholdId) {
           clearSplitConfig();
         }
-        selectedPayerUserId.value ??=
-            existingTransaction?.payerUserId ?? currentUserId;
       } else {
         isSharedWithHousehold.value = false;
         selectedHouseholdId.value = null;
@@ -677,10 +662,6 @@ class AddRecurringSheet extends HookConsumerWidget {
             if (isSharedWithHousehold.value != shouldShare) {
               isSharedWithHousehold.value = shouldShare;
             }
-            if (shouldShare) {
-              selectedPayerUserId.value ??=
-                  existingTransaction?.payerUserId ?? currentUserId;
-            }
             return null;
         }
       },
@@ -690,8 +671,6 @@ class AddRecurringSheet extends HookConsumerWidget {
         portfolioHouseholds,
         householdScope.activeAccountHouseholdId,
         existingHouseholdId,
-        existingTransaction?.payerUserId,
-        currentUserId,
       ],
     );
 
@@ -707,131 +686,48 @@ class AddRecurringSheet extends HookConsumerWidget {
       return null;
     }, [walletScopeHouseholdId]);
 
-    // When editing a shared recurring transaction, load existing split configuration
-    // from the household split groups so the inline split editor reflects the
-    // latest backend state.
-    useEffect(
-      () {
-        if (!isEditing) {
-          return null;
-        }
-        if (existingTransaction?.householdId == null) {
-          return null;
-        }
-        if (!isSharedWithHousehold.value) {
-          return null;
-        }
-        if (selectedHouseholdId.value != existingTransaction?.householdId) {
-          return null;
-        }
+    // The split stored for the series, and with it who pays: the list of
+    // series has neither. While it is unknown, none is shown or sent.
+    final storedSplitAsync = existingHouseholdId == null || isExistingPortfolio
+        ? const AsyncValue<ExpenseSplitGroup?>.data(null)
+        : ref.watch(
+            storedExpenseSplitProvider((
+              householdId: existingHouseholdId,
+              expenseId: existingTransaction!.id,
+              splitGroupId: existingTransaction!.splitGroupId,
+            )),
+          );
+    final storedSplit = storedSplitAsync.valueOrNull;
+    final staysInSpace =
+        existingHouseholdId != null &&
+        selectedHouseholdId.value == existingHouseholdId;
 
-        if (!membersAsync.hasValue) {
-          return null;
-        }
-
-        final members = membersAsync.value;
-        if (members == null || members.isEmpty) {
-          return null;
-        }
-
-        Future.microtask(() async {
-          final householdId = existingTransaction!.householdId!;
-          final expenseId = existingTransaction!.id;
-
-          try {
-            // IMPORTANT: For the recurring edit sheet we always want
-            // the freshest split data from the backend, not a
-            // potentially stale cached snapshot. Use the base
-            // householdSplitsProvider here (no RequestDeduplicator),
-            // which is exactly what happens after a full app restart
-            // when you see the correct 500/900 amounts.
-            final effectiveSplits = await ref.read(
-              householdSplitsProvider(
-                HouseholdSplitsParams(householdId: householdId),
-              ).future,
-            );
-
-            final matchingGroups = effectiveSplits
-                .where((g) => g.expenseId == expenseId)
-                .toList();
-
-            if (matchingGroups.isEmpty) {
-              return;
-            }
-
-            // If there are multiple groups (should be rare), prefer the newest
-            matchingGroups.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-            final splitGroup = matchingGroups.first;
-            loadedSplitGroupId.value = splitGroup.id;
-
-            final lines = splitGroup.splitLines;
-            if (lines == null || lines.isEmpty) {
-              return;
-            }
-
-            final memberSplits = <MemberSplit>[];
-            for (final member in members) {
-              ExpenseSplitLine? matchingLine;
-              for (final line in lines) {
-                if (line.userId == member.userId) {
-                  matchingLine = line;
-                  break;
-                }
-              }
-
-              if (matchingLine == null) {
-                continue;
-              }
-
-              memberSplits.add(
-                MemberSplit(
-                  member: member,
-                  amount: matchingLine.amountCents != null
-                      ? matchingLine.amountCents! / 100.0
-                      : null,
-                  percentage: matchingLine.percentage,
-                  shares: matchingLine.shares,
-                  includedInAmount: true,
-                  includedInPercentage: true,
-                ),
-              );
-            }
-
-            if (memberSplits.isEmpty) {
-              return;
-            }
-
-            final uiSplitType = _mapDbSplitTypeToUiSplitType(
-              splitGroup.splitType,
-            );
-
-            customSplitType.value = uiSplitType;
-            customSplits.value = memberSplits;
-            initialSplitSignature.value = _buildSplitSignature(
-              uiSplitType,
-              memberSplits,
-            );
-
-            hasSeriesNoPayer.value = splitGroup.payerUserId.isEmpty;
-            if (selectedPayerUserId.value == null) {
-              selectedPayerUserId.value = hasSeriesNoPayer.value
-                  ? currentUserId
-                  : splitGroup.payerUserId;
-            }
-          } catch (error) {}
-        });
-
-        return null;
-      },
-      [
-        isEditing,
-        existingTransaction?.id,
-        existingTransaction?.householdId,
-        selectedHouseholdId.value,
-        isSharedWithHousehold.value,
-        membersAsync,
-      ],
-    );
+    // The payer left the Space: whoever confirms a payment paid it.
+    final hasSeriesNoPayer =
+        staysInSpace && storedSplit != null && storedSplit.payerUserId.isEmpty;
+    final splitMembers = membersAsync.valueOrNull ?? const <HouseholdMember>[];
+    final splitMemberIds = splitMembers.map((member) => member.userId);
+    final isPayerPicked = splitMemberIds.contains(selectedPayerUserId.value);
+    final String? payerUserId;
+    if (isPayerPicked) {
+      payerUserId = selectedPayerUserId.value;
+    } else if (!isEditing || hasSeriesNoPayer) {
+      payerUserId = currentUserId;
+    } else if (staysInSpace && storedSplit != null) {
+      payerUserId = storedSplit.payerUserId;
+    } else if (currentUserId != null &&
+        storedSplitAsync.hasValue &&
+        splitMembers.isNotEmpty) {
+      payerUserId = resolveMovedEntryPayer(
+        previousPayerUserId:
+            storedSplit?.payerUserId ?? existingTransaction?.payerUserId,
+        creatorUserId: existingTransaction?.userId,
+        editorUserId: currentUserId,
+        memberIds: splitMemberIds,
+      );
+    } else {
+      payerUserId = null;
+    }
 
     // Parsed amount used for split editor defaults
     final parsedAmount = double.tryParse(amountController.text.trim());
@@ -845,45 +741,6 @@ class AddRecurringSheet extends HookConsumerWidget {
       }
       return null;
     }, [hasAmountForSplit]);
-
-    // Initialize payer when household mode is active on mount
-    useEffect(
-      () {
-        // For EDIT mode, we must NOT blindly override the payer with the
-        // current user. The authoritative source for payer on shared
-        // recurring expenses is the split group, which is loaded
-        // asynchronously in the RECURRENT LOAD SPLIT effect above.
-        // Only seed from existingTransaction.payerUserId when it is
-        // actually present.
-        if (isEditing &&
-            isSharedWithHousehold.value &&
-            selectedHouseholdId.value != null &&
-            selectedPayerUserId.value == null &&
-            existingTransaction?.payerUserId != null) {
-          selectedPayerUserId.value = existingTransaction!.payerUserId;
-        }
-
-        // Only for ADD mode in household mode
-        if (!isEditing &&
-            selectedAccountType.value == ActiveWalletType.household &&
-            isSharedWithHousehold.value &&
-            selectedHouseholdId.value != null &&
-            selectedPayerUserId.value == null &&
-            currentUserId != null) {
-          selectedPayerUserId.value = currentUserId;
-        }
-        return null;
-      },
-      [
-        isEditing,
-        selectedAccountType.value,
-        isSharedWithHousehold.value,
-        selectedHouseholdId.value,
-        selectedPayerUserId.value,
-        currentUserId,
-        existingTransaction?.payerUserId,
-      ],
-    );
 
     // Whenever the amount changes for NEW recurring expenses, clear any
     // previously configured custom splits so the split editor can
@@ -899,16 +756,35 @@ class AddRecurringSheet extends HookConsumerWidget {
       return null;
     }, [currentAmountText]);
 
+    // The editor starts with the stored split, unless the user changed it.
+    useEffect(() {
+      if (!staysInSpace ||
+          storedSplit == null ||
+          splitMembers.isEmpty ||
+          hasEditedSplit.value) {
+        return null;
+      }
+      final type = _normalizeUiSplitTypeForEditor(
+        _mapDbSplitTypeToUiSplitType(storedSplit.splitType),
+      );
+      final splits = storedMemberSplits(storedSplit, splitMembers);
+      customSplitType.value = type;
+      customSplits.value = splits;
+      initialSplitSignature.value = _buildSplitSignature(type, splits);
+      // The amount may have changed since this split was stored.
+      previousAmountRef.value = storedSplit.totalAmountCents / 100;
+      return null;
+    }, [storedSplit, splitMembers, staysInSpace]);
+
     useEffect(() {
       if (!isEditing) return null;
       if (!hasAmountForSplit) return null;
-      if (customSplitType.value != SplitType.amount) return null;
-      final splits = customSplits.value;
-      if (splits == null || splits.isEmpty) return null;
-
       final currentTotal = parsedAmount;
       final previousTotal = previousAmountRef.value;
       previousAmountRef.value = currentTotal;
+      if (customSplitType.value != SplitType.amount) return null;
+      final splits = customSplits.value;
+      if (splits == null || splits.isEmpty) return null;
       if (previousTotal == null ||
           (previousTotal - currentTotal).abs() < 0.01) {
         return null;
@@ -920,7 +796,7 @@ class AddRecurringSheet extends HookConsumerWidget {
         newTotal: currentTotal,
       );
       return null;
-    }, [parsedAmount, customSplitType.value]);
+    }, [parsedAmount, customSplitType.value, customSplits.value]);
 
     final lifecycleActor = ref.watch(authProvider.select((state) => state.uid));
     final lifecycleState = existingTransaction != null
@@ -1317,7 +1193,7 @@ class AddRecurringSheet extends HookConsumerWidget {
             originalHouseholdId != null &&
             originalHouseholdId == activeHouseholdId;
         final existingSplitGroupId =
-            existingTransaction?.splitGroupId ?? loadedSplitGroupId.value;
+            existingTransaction?.splitGroupId ?? storedSplit?.id;
         final amountChanged =
             isEditing &&
             existingTransaction != null &&
@@ -1331,12 +1207,18 @@ class AddRecurringSheet extends HookConsumerWidget {
             initialSignature != null &&
             currentSplitSignature != null &&
             currentSplitSignature != initialSignature;
-        final payerChangedByUser = hasManuallyChangedPayer.value;
-        // Without a payer it stays that way until the user chooses one.
-        final keepsNoPayer =
-            hasSeriesNoPayer.value &&
-            sameSharedHousehold &&
-            !payerChangedByUser;
+        final payerChangedByUser =
+            isPayerPicked && payerUserId != storedSplit?.payerUserId;
+        // Without a payer it stays that way until the user chooses one. A
+        // payer who is not known here, or left, is not named: the server knows.
+        final savedPayerUserId = !shareWithHousehold
+            ? null
+            : !isEditing
+            ? payerUserId ?? userId
+            : isPayerPicked ||
+                  !hasSeriesNoPayer && splitMemberIds.contains(payerUserId)
+            ? payerUserId
+            : null;
         final shouldCreateSplitGroup =
             shareWithHousehold &&
             hasSplitConfig &&
@@ -1396,9 +1278,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                       (shouldCreateSplitGroup || shouldSendSplitUpdate)
                       ? customSplits.value
                       : null,
-                  payerUserId: shareWithHousehold && !keepsNoPayer
-                      ? (selectedPayerUserId.value ?? userId)
-                      : null,
+                  payerUserId: savedPayerUserId,
                   createSplitGroup: shouldCreateSplitGroup,
                   reSplitRequested: isExplicitHouseholdReSplitRequested(
                     splitChangedByUser: splitConfigChanged,
@@ -1443,9 +1323,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                   customSplits: shareWithHousehold && !isRecurringReminder.value
                       ? customSplits.value
                       : null,
-                  payerUserId: shareWithHousehold
-                      ? (selectedPayerUserId.value ?? userId)
-                      : null,
+                  payerUserId: savedPayerUserId,
                   accountId: isRecurringReminder.value
                       ? null
                       : selectedAccountId,
@@ -1527,9 +1405,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                       (shouldCreateSplitGroup || shouldSendSplitUpdate)
                       ? customSplits.value
                       : null,
-                  payerUserId: shareWithHousehold && !keepsNoPayer
-                      ? (selectedPayerUserId.value ?? userId)
-                      : null,
+                  payerUserId: savedPayerUserId,
                   createSplitGroup: shouldCreateSplitGroup,
                   reSplitRequested: isExplicitHouseholdReSplitRequested(
                     splitChangedByUser: splitConfigChanged,
@@ -1574,9 +1450,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                   customSplits: shareWithHousehold && !isRecurringReminder.value
                       ? customSplits.value
                       : null,
-                  payerUserId: shareWithHousehold
-                      ? (selectedPayerUserId.value ?? userId)
-                      : null,
+                  payerUserId: savedPayerUserId,
                   accountId: isRecurringReminder.value
                       ? null
                       : selectedAccountId,
@@ -2937,9 +2811,14 @@ class AddRecurringSheet extends HookConsumerWidget {
                                 isSharedWithHousehold: isSharedWithHousehold,
                                 selectedHouseholdId: selectedHouseholdId,
                                 membersAsync: membersAsync,
-                                selectedPayerUserId: selectedPayerUserId,
-                                hasManuallyChangedPayer:
-                                    hasManuallyChangedPayer,
+                                storedSplit: staysInSpace
+                                    ? storedSplitAsync
+                                    : const AsyncValue.data(null),
+                                storedSplitSignature:
+                                    initialSplitSignature.value,
+                                payerUserId: payerUserId,
+                                onPayerPicked: (member) =>
+                                    selectedPayerUserId.value = member,
                                 customSplitType: customSplitType,
                                 customSplits: customSplits,
                                 onSplitEdited: () =>
@@ -2948,8 +2827,6 @@ class AddRecurringSheet extends HookConsumerWidget {
                                 currencySymbol: resolveCurrencySymbol(
                                   selectedCurrency.value,
                                 ),
-                                isEditing: isEditing,
-                                currentUserId: currentUserId,
                                 isIncome: !isExpense,
                               ),
                           ],
@@ -3178,17 +3055,27 @@ class AddRecurringSheet extends HookConsumerWidget {
     required ValueNotifier<bool> isSharedWithHousehold,
     required ValueNotifier<String?> selectedHouseholdId,
     required AsyncValue<List<HouseholdMember>> membersAsync,
-    required ValueNotifier<String?> selectedPayerUserId,
-    required ValueNotifier<bool> hasManuallyChangedPayer,
+    required AsyncValue<ExpenseSplitGroup?> storedSplit,
+    required String? storedSplitSignature,
+    required String? payerUserId,
+    required ValueChanged<String?> onPayerPicked,
     required ValueNotifier<SplitType?> customSplitType,
     required ValueNotifier<List<MemberSplit>?> customSplits,
     required VoidCallback onSplitEdited,
     required TextEditingController amountController,
     required String currencySymbol,
-    required bool isEditing,
-    required String? currentUserId,
     required bool isIncome,
   }) {
+    const skeleton = Skeletonizer(
+      enabled: true,
+      child: Column(
+        children: [
+          Bone.text(words: 3, fontSize: 14),
+          SizedBox(height: 12),
+          Bone.multiText(lines: 3),
+        ],
+      ),
+    );
     if (households.isEmpty) {
       if (isSharedWithHousehold.value) {
         isSharedWithHousehold.value = false;
@@ -3202,83 +3089,61 @@ class AddRecurringSheet extends HookConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (isSharedWithHousehold.value)
-          membersAsync.when(
-            data: (members) {
-              if (members.isEmpty) {
-                return Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colorScheme.muted.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    context.l10n.selectHouseholdToConfigureSplit,
-                    style: TextStyle(color: colorScheme.mutedForeground),
-                  ),
-                );
-              }
-
-              final totalAmount =
-                  double.tryParse(amountController.text.trim()) ?? 0.0;
-              // Initialize payer if not set.
-              if (selectedPayerUserId.value == null && members.isNotEmpty) {
-                if (!isEditing) {
-                  // For ADD mode: prefer current user if they're a member.
-                  final isCurrentUserMember =
-                      currentUserId != null &&
-                      members.any((m) => m.userId == currentUserId);
-                  selectedPayerUserId.value = isCurrentUserMember
-                      ? currentUserId
-                      : members.first.userId;
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeInOut,
+            alignment: Alignment.topCenter,
+            child: membersAsync.when(
+              data: (members) {
+                if (members.isEmpty) {
+                  return Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colorScheme.muted.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      context.l10n.selectHouseholdToConfigureSplit,
+                      style: TextStyle(color: colorScheme.mutedForeground),
+                    ),
+                  );
                 }
-                // For EDIT mode we intentionally do NOT override here.
-                // The authoritative value should come from:
-                // - existingTransaction.payerUserId (seeded in the
-                //   initialization effect above), or
-                // - the split group loader which reads payerUserId from
-                //   the backend. This avoids clobbering the real payer with
-                //   an arbitrary default like the first member.
-              }
-              if (selectedPayerUserId.value != null &&
-                  !members.any((m) => m.userId == selectedPayerUserId.value)) {
-                selectedPayerUserId.value = members.isNotEmpty
-                    ? members.first.userId
-                    : null;
-              }
 
-              return GroupSplitEditorSection(
-                members: members,
-                selectedPayerUserId: selectedPayerUserId.value,
-                onPayerChanged: (v) {
-                  selectedPayerUserId.value = v;
-                  hasManuallyChangedPayer.value = true;
-                },
-                totalAmount: totalAmount,
-                currencySymbol: currencySymbol,
-                initialSplitType: customSplitType.value,
-                initialSplits: customSplits.value,
-                splitEditorKey: ValueKey(
-                  'recurring_split_${selectedHouseholdId.value}_${members.length}_${(totalAmount * 100).round()}',
-                ),
-                onSplitChanged: (splitType, splits) {
-                  customSplitType.value = splitType;
-                  customSplits.value = splits;
-                },
-                onSplitEdited: onSplitEdited,
-                isIncome: isIncome,
-              );
-            },
-            loading: () => const Skeletonizer(
-              enabled: true,
-              child: Column(
-                children: [
-                  Bone.text(words: 3, fontSize: 14),
-                  SizedBox(height: 12),
-                  Bone.multiText(lines: 3),
-                ],
-              ),
+                if (!storedSplit.hasValue) {
+                  if (!storedSplit.hasError) return skeleton;
+                  return Text(
+                    context.l10n.errorLoadingSplits,
+                    style: TextStyle(color: colorScheme.destructive),
+                  );
+                }
+
+                final totalAmount =
+                    double.tryParse(amountController.text.trim()) ?? 0.0;
+                return GroupSplitEditorSection(
+                  members: members,
+                  selectedPayerUserId: payerUserId,
+                  isPayerUnknown: payerUserId == null,
+                  onPayerChanged: onPayerPicked,
+                  totalAmount: totalAmount,
+                  currencySymbol: currencySymbol,
+                  initialSplitType: customSplitType.value,
+                  initialSplits: customSplits.value,
+                  splitEditorKey: ValueKey(
+                    // Starts again with another amount or stored split.
+                    'recurring_split_${selectedHouseholdId.value}_${members.length}_'
+                    '${(totalAmount * 100).round()}_$storedSplitSignature',
+                  ),
+                  onSplitChanged: (splitType, splits) {
+                    customSplitType.value = splitType;
+                    customSplits.value = splits;
+                  },
+                  onSplitEdited: onSplitEdited,
+                  isIncome: isIncome,
+                );
+              },
+              loading: () => skeleton,
+              error: (_, __) => const SizedBox.shrink(),
             ),
-            error: (_, __) => const SizedBox.shrink(),
           ),
       ],
     );

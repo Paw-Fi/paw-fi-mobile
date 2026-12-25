@@ -95,7 +95,6 @@ void main() {
               currencySymbol: '€',
               initialSplitType: type,
               initialSplits: splits,
-              notifyDebounceDuration: Duration.zero,
               onChanged: (_, splits) => latest = splits,
             ),
           ),

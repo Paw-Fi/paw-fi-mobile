@@ -2,6 +2,8 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
+import 'package:moneko/features/households/domain/entities/expense_split.dart'
+    as household_split;
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
 
@@ -66,7 +68,6 @@ Future<List<MemberSplit> Function()> _pumpThreeMemberEditor(
             totalAmount: totalAmount,
             currencySymbol: '\$',
             initialSplitType: type,
-            notifyDebounceDuration: Duration.zero,
             onChanged: (_, splits) => latest = splits,
           ),
         ),
@@ -78,6 +79,85 @@ Future<List<MemberSplit> Function()> _pumpThreeMemberEditor(
 }
 
 void main() {
+  test('a stored split without percentages or shares is still complete', () {
+    List<MemberSplit> read(household_split.SplitType type) {
+      final date = DateTime(2026);
+      return storedMemberSplits(
+        household_split.ExpenseSplitGroup(
+          id: 'split',
+          expenseId: 'expense',
+          householdId: 'space',
+          payerUserId: 'u1',
+          splitType: type,
+          totalAmountCents: 5000,
+          currency: 'USD',
+          createdAt: date,
+          updatedAt: date,
+          splitLines: [
+            for (final (user, cents) in [('u1', 3000), ('u2', 2000)])
+              household_split.ExpenseSplitLine(
+                id: user,
+                splitGroupId: 'split',
+                userId: user,
+                amountCents: cents,
+                isSettled: false,
+                createdAt: date,
+                updatedAt: date,
+              ),
+          ],
+        ),
+        [_member('u1', 'Alice'), _member('u2', 'Bob'), _member('u3', 'Cara')],
+      );
+    }
+
+    final percentages = read(household_split.SplitType.percentage);
+    expect(percentages.map((split) => split.percentage), [60, 40, 0]);
+    expect(
+      percentages.map((split) => split.includedInPercentage),
+      [true, true, false],
+    );
+    expect(
+      read(household_split.SplitType.shares).map((split) => split.shares),
+      [1, 1, null],
+    );
+  });
+
+  testWidgets('the form knows a changed split with the same tap',
+      (tester) async {
+    SplitType? type;
+    List<MemberSplit>? splits;
+    Widget form(double totalAmount) => MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => CustomSplitEditor(
+                members: [_member('u1', 'Alice'), _member('u2', 'Bob')],
+                totalAmount: totalAmount,
+                currencySymbol: '\$',
+                initialSplitType: SplitType.amount,
+                initialSplits: splits,
+                onChanged: (nextType, nextSplits) => setState(() {
+                  type = nextType;
+                  splits = nextSplits;
+                }),
+              ),
+            ),
+          ),
+        );
+    await tester.pumpWidget(form(100));
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    expect(type, SplitType.amount);
+
+    await tester.tap(find.text('Percent'));
+    expect(type, SplitType.percentage);
+    await tester.tap(find.text('Amount'));
+    expect(type, SplitType.amount);
+
+    // Another amount changes the parts while the form is being built.
+    await tester.pumpWidget(form(60));
+    expect([for (final split in splits!) split.amount], [30, 30]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'a typed amount is kept when another member is typed, with three members',
       (tester) async {
@@ -421,7 +501,6 @@ void main() {
               SplitType.percentage,
               SplitType.shares,
             ],
-            notifyDebounceDuration: Duration.zero,
             onChanged: (type, splits) {
               latestType = type;
               latestSplits = splits;

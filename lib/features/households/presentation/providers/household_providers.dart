@@ -1457,6 +1457,44 @@ final householdSplitsProvider =
   },
 );
 
+/// The split stored for one entry of a Space, null when it has none. One this
+/// device does not have yet is asked from the server.
+final storedExpenseSplitProvider = FutureProvider.autoDispose.family<
+    ExpenseSplitGroup?,
+    ({String householdId, String expenseId, String? splitGroupId})>(
+  (ref, entry) async {
+    final repository = ref.watch(householdRepositoryProvider);
+    ExpenseSplitGroup? newest(List<ExpenseSplitGroup> splits) {
+      ExpenseSplitGroup? found;
+      for (final split in splits) {
+        if (split.expenseId != entry.expenseId) continue;
+        if (found == null || split.createdAt.isAfter(found.createdAt)) {
+          found = split;
+        }
+      }
+      return found;
+    }
+
+    bool hasLines(ExpenseSplitGroup? split) =>
+        split?.splitLines?.isNotEmpty ?? false;
+
+    final known = newest(
+      await ref.watch(
+        householdSplitsProvider(
+          HouseholdSplitsParams(householdId: entry.householdId),
+        ).future,
+      ),
+    );
+    if (known == null && entry.splitGroupId == null) return null;
+    if (hasLines(known)) return known;
+    final stored = newest(
+      await repository.getHouseholdSplits(householdId: entry.householdId),
+    );
+    if (hasLines(stored)) return stored;
+    throw StateError('The stored split cannot be read');
+  },
+);
+
 // ============================================================================
 // HOUSEHOLD EXPENSES
 // ============================================================================
