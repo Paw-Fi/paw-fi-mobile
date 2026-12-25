@@ -22,10 +22,6 @@ enum SubscriptionGateStatus {
 extension SubscriptionGateStatusX on SubscriptionGateStatus {
   bool get isLoading => this == SubscriptionGateStatus.loading;
   bool get requiresPaywall => this == SubscriptionGateStatus.inactive;
-  bool get allowsAppAccess =>
-      this == SubscriptionGateStatus.active ||
-      this == SubscriptionGateStatus.graceActive ||
-      this == SubscriptionGateStatus.unknown;
 }
 
 @riverpod
@@ -219,16 +215,4 @@ bool hasActiveSubscription(Ref ref) {
   );
   appLog('hasActiveSubscription result: $result', name: 'SubscriptionProvider');
   return result;
-}
-
-// Helper provider to check subscription loading state
-// Returns true if subscription check is complete (loaded or error)
-@riverpod
-bool isSubscriptionLoaded(Ref ref) {
-  final subscriptionAsync = ref.watch(subscriptionNotifierProvider);
-  return subscriptionAsync.maybeWhen(
-    data: (_) => true,
-    error: (_, __) => true,
-    orElse: () => false,
-  );
 }

@@ -49,9 +49,4 @@ class TelegramBinding extends AsyncNotifier<bool> {
   void setVerified() {
     state = const AsyncValue.data(true);
   }
-
-  /// Clear cached state (useful on logout)
-  void clear() {
-    state = const AsyncValue.data(false);
-  }
 }

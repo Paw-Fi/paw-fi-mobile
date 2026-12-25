@@ -54,6 +54,4 @@ class SubscriptionProduct {
     if (plan == 'lifetime') return 'lifetime';
     return '${plan}_${billingInterval ?? 'unknown'}';
   }
-
-  bool get isLifetime => plan == 'lifetime';
 }

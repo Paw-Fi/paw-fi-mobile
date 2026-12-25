@@ -1,14 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
-import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
 
 import 'currency_codes.dart';
 export 'currency_codes.dart';
-
-String getCurrencySymbol(UserContact? contact) {
-  return resolveCurrencySymbol(contact?.preferredCurrency);
-}
 
 Map<String, String> getAvailableCurrencyOptions() {
   return Map.unmodifiable(currencyOptions);

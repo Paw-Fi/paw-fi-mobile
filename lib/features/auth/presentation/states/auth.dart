@@ -57,8 +57,6 @@ class Auth extends _$Auth {
   }
 
   bool get isLoading => _isLoading;
-  bool get isAuthenticated => state.uid.isNotEmpty;
-
   /// The session could not be renewed: what was asked since has failed and has
   /// to be asked again with the next good one.
   bool _renewalFailed = false;
@@ -534,24 +532,6 @@ class Auth extends _$Auth {
       rethrow;
     } catch (error, stackTrace) {
       appLog('Unexpected resend error',
-          name: 'Auth', error: error, stackTrace: stackTrace);
-      rethrow;
-    }
-  }
-
-  /// Reset password
-  Future<void> resetPassword(String email, {String? redirectUrl}) async {
-    try {
-      await supabase.auth.resetPasswordForEmail(
-        email,
-        redirectTo: redirectUrl,
-      );
-    } on AuthException catch (error, stackTrace) {
-      appLog('Reset password error: ${error.message}',
-          name: 'Auth', error: error, stackTrace: stackTrace);
-      rethrow;
-    } catch (error, stackTrace) {
-      appLog('Unexpected reset password error',
           name: 'Auth', error: error, stackTrace: stackTrace);
       rethrow;
     }

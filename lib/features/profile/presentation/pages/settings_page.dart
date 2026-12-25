@@ -49,7 +49,6 @@ import 'package:moneko/features/profile/data/account_deletion.dart';
 import 'package:moneko/features/profile/data/deleted_account_cleanup.dart';
 import 'package:moneko/features/profile/data/user_display_name_repository.dart';
 import 'package:moneko/features/profile/presentation/account_deletion_warning.dart';
-import 'package:moneko/features/profile/presentation/username_l10n.dart';
 import 'package:moneko/features/profile/presentation/providers/notification_repair_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/notification_repair_dialogs.dart';
 import 'package:moneko/features/profile/presentation/widgets/financial_reset_tile.dart';

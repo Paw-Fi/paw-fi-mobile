@@ -200,13 +200,6 @@ class ImportTable {
   });
 }
 
-class ImportRow {
-  final int index;
-  final List<String> values;
-
-  const ImportRow({required this.index, required this.values});
-}
-
 class ImportMapping {
   final Map<ImportField, int> fieldToColumnIndex;
   final bool hasHeader;

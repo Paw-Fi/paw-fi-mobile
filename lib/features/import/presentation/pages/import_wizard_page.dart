@@ -11,7 +11,6 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
-import 'package:moneko/features/import/presentation/import_l10n.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
 import 'package:moneko/features/import/presentation/widgets/import_map_columns_step.dart';
 import 'package:moneko/features/import/presentation/widgets/import_preview_step.dart';
@@ -185,8 +184,6 @@ class _ImportWizardPageState extends ConsumerState<ImportWizardPage> {
               ? latest.parsingStatusMessage
               : latest.importStatusMessage,
           showElapsedTime: true,
-          enableCancelAfterSeconds: 0,
-          onCancel: null,
         );
         _isBlockingDialogVisible = true;
         return;

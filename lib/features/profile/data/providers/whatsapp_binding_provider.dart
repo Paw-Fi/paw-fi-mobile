@@ -49,32 +49,4 @@ class WhatsAppBinding extends _$WhatsAppBinding {
   void setVerified() {
     state = const AsyncValue.data(true);
   }
-
-  /// Get WhatsApp contact details if bound
-  Future<Map<String, dynamic>?> getContactDetails() async {
-    try {
-      final user = ref.read(authProvider);
-      if (user.isEmpty) return null;
-
-      final List<dynamic> response = await supabase
-          .from('user_contacts')
-          .select()
-          .eq('user_id', user.uid)
-          .order('id', ascending: false)
-          .limit(1);
-
-      if (response.isNotEmpty) {
-        return Map<String, dynamic>.from(
-            response.first as Map<String, dynamic>);
-      }
-      return null;
-    } catch (error) {
-      return null;
-    }
-  }
-
-  /// Clear cached state (useful on logout)
-  void clear() {
-    state = const AsyncValue.data(false);
-  }
 }

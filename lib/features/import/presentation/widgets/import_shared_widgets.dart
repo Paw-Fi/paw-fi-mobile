@@ -262,49 +262,6 @@ class StandardTile extends StatelessWidget {
   }
 }
 
-/// A trailing widget that shows a value with a chevron indicator.
-class ValueChevron extends StatelessWidget {
-  const ValueChevron({
-    super.key,
-    required this.value,
-    this.isPlaceholder = false,
-  });
-
-  final String value;
-  final bool isPlaceholder;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 160),
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.end,
-            style: TextStyle(
-              fontSize: 14,
-              color: isPlaceholder
-                  ? scheme.mutedForeground
-                  : scheme.foreground.withValues(alpha: 0.7),
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Icon(
-          Icons.chevron_right,
-          size: 20,
-          color: scheme.mutedForeground.withValues(alpha: 0.6),
-        ),
-      ],
-    );
-  }
-}
-
 /// A red error banner for displaying parse/import errors.
 class ErrorBanner extends StatelessWidget {
   const ErrorBanner({super.key, required this.message});

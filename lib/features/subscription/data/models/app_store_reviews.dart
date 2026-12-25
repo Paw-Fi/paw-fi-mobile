@@ -18,9 +18,6 @@ class AppStoreReview {
   });
 }
 
-// App Store rating to display in header
-const double kAppStoreRating = 4.8;
-
 // Hardcoded 5-star reviews - REAL REVIEWS FROM APP STORE
 const List<AppStoreReview> appStoreReviews = [
   AppStoreReview(

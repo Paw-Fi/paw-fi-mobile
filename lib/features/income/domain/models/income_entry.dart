@@ -37,9 +37,6 @@ class IncomeEntry {
   final String? bankAccountId;
   final bool analyticsIsFinal;
 
-  bool get isProviderPending =>
-      bankAccountId?.trim().isNotEmpty == true && !analyticsIsFinal;
-
   IncomeEntry({
     required this.id,
     required this.date,
