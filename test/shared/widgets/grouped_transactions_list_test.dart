@@ -30,6 +30,23 @@ ExpenseEntry _entry({
   );
 }
 
+/// The list as the pages show it.
+Widget _list(
+  List<ExpenseEntry> transactions, {
+  required String currency,
+  Map<String, ExpenseEntry>? rowDisplayTransactionsById,
+}) {
+  return CustomScrollView(
+    slivers: [
+      SliverGroupedTransactionsList(
+        items: buildGroupedTransactionRenderItems(transactions),
+        currency: currency,
+        rowDisplayTransactionsById: rowDisplayTransactionsById,
+      ),
+    ],
+  );
+}
+
 void main() {
   testWidgets(
     'keeps converted group totals while rows use source-currency entries',
@@ -51,8 +68,8 @@ void main() {
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
-              body: GroupedTransactionsList(
-                transactions: [convertedEntry],
+              body: _list(
+                [convertedEntry],
                 currency: 'USD',
                 rowDisplayTransactionsById: {'tx-1': originalEntry},
               ),
@@ -82,8 +99,8 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: GroupedTransactionsList(
-              transactions: [pendingEntry],
+            body: _list(
+              [pendingEntry],
               currency: 'USD',
             ),
           ),
@@ -165,8 +182,8 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: GroupedTransactionsList(
-              transactions: [projectedEntry],
+            body: _list(
+              [projectedEntry],
               currency: 'USD',
             ),
           ),
@@ -192,8 +209,8 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: GroupedTransactionsList(
-              transactions: [providerRecurringEntry],
+            body: _list(
+              [providerRecurringEntry],
               currency: 'USD',
             ),
           ),

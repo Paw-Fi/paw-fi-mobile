@@ -259,7 +259,7 @@ The same backend-paginated feed pattern is now used in two additional detail pag
 `wallet_details_page.dart` now:
 
 - builds a `TransactionsFeedQuery` scoped by account id (`selectedAccountId`)
-- uses feed pages for recent transactions list (`GroupedTransactionsList`)
+- uses feed pages for recent transactions list (`SliverGroupedTransactionsList`)
 - uses a month-bounded summary query for key insight totals
 - supports incremental loading with `loadMore()`
 
