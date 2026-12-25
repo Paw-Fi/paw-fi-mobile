@@ -36,7 +36,6 @@ import 'package:moneko/features/profile/data/providers/telegram_binding_provider
 import 'package:moneko/features/profile/presentation/widgets/telegram_tutorial_modal.dart';
 import 'package:moneko/features/profile/presentation/widgets/whatsapp_tutorial_modal.dart';
 import 'package:moneko/features/profile/presentation/widgets/support_contact_options_sheet.dart';
-// import 'package:moneko/features/subscription/data/models/subscription_details.dart'; // Removed unused import
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:moneko/features/subscription/presentation/pages/plan_selection_page.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -52,7 +51,6 @@ import 'package:moneko/features/profile/presentation/account_deletion_warning.da
 import 'package:moneko/features/profile/presentation/providers/notification_repair_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/notification_repair_dialogs.dart';
 import 'package:moneko/features/profile/presentation/widgets/financial_reset_tile.dart';
-// import 'package:moneko/features/profile/presentation/widgets/whatsapp_binding_card.dart'; // Removed unused import
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/subscription/plan_access.dart';

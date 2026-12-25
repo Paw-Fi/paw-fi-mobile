@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-// import 'package:moneko/core/theme/theme.dart'; // Unnecessary (covered by core.dart)
 
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/widgets/widgets.dart';
