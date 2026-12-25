@@ -965,7 +965,7 @@ void main() {
       expect(state().needsAnswer, isFalse);
       expect(state().validRows, 4);
       expect(types(), ['expense', 'income', 'expense', 'income']);
-      expect(state().parsedRows.first.category, 'software tools');
+      expect(state().parsedRows.first.category, 'uncategorized');
 
       // The answer can be changed and outlives another column mapping.
       notifier.setUnknownType('income');

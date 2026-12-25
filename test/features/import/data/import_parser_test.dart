@@ -309,7 +309,7 @@ void main() {
     expect(parsed.description, 'coffee beans');
   });
 
-  test('parseRow uses merchant to infer category when description is absent',
+  test('parseRow does not guess a category from a merchant without description',
       () {
     const mapping = ImportMapping(
       fieldToColumnIndex: {
@@ -325,7 +325,7 @@ void main() {
     );
 
     expect(parsed.merchant, 'Twilio');
-    expect(parsed.category, 'software tools');
+    expect(parsed.category, 'uncategorized');
   });
 
   test('parseRow canonicalizes localized built-in category labels', () {
@@ -380,8 +380,9 @@ void main() {
     expect(parsed.date, DateTime(2025, 1, 10));
   });
 
-  test(
-      'parseRow infers software tools category from high-confidence SaaS merchants',
+  // Words of one language say nothing for the others, and "subscription" is a
+  // gym as well as software. The server knows what the user taught it.
+  test('parseRow does not guess a category from the words of a description',
       () {
     const mapping = ImportMapping(
       fieldToColumnIndex: {
@@ -390,12 +391,21 @@ void main() {
         ImportField.debit: 2,
       },
     );
-    final parsed = parseRow(
-      ['Twilio (WhatsApp)', '26/01/2026', r'$99'],
-      mapping,
-    );
+    for (final description in [
+      'Twilio (WhatsApp)',
+      'Gym subscription',
+      'Boulangerie Jean-Claude',
+      'Driving license',
+      'Abonnement GitHub',
+    ]) {
+      final parsed = parseRow(
+        [description, '26/01/2026', r'$99'],
+        mapping,
+      );
 
-    expect(parsed.category, 'software tools');
+      expect(parsed.type, 'expense');
+      expect(parsed.category, 'uncategorized', reason: description);
+    }
   });
 
   test('parseDateValue parses English month with 12-hour time', () {

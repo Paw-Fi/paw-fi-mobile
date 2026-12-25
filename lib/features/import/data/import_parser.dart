@@ -805,11 +805,7 @@ ImportParsedRow parseRow(
   final normalizedType = isUnread
       ? resolveImportTypeValue(typeValue) ?? 'unknown'
       : _resolveType(typeValue, parsedAmount, isUnsigned ? unsignedType : null);
-  final normalizedCategory = _resolveCategory(
-    rawCategory: categoryValue,
-    fallbackDescription: finalMerchant ?? finalDescription,
-    resolvedType: normalizedType,
-  );
+  final normalizedCategory = _resolveCategory(categoryValue);
   if (!isBatchSaveCategorySafe(normalizedCategory)) {
     errors.add('invalid_category');
   }
@@ -1023,71 +1019,13 @@ int? _resolveSingleDirectionalAmount(int? debitCents, int? creditCents) {
   return 0;
 }
 
-String _resolveCategory({
-  required String? rawCategory,
-  required String? fallbackDescription,
-  required String resolvedType,
-}) {
-  if (rawCategory != null && rawCategory.trim().isNotEmpty) {
-    final trimmed = rawCategory.trim();
-    return resolveBuiltinCategoryKeyAcrossLocales(trimmed) ?? trimmed;
-  }
-
-  final inferred = _inferCategoryFromDescription(
-    fallbackDescription,
-    type: resolvedType,
-  );
-  return inferred ?? 'uncategorized';
-}
-
-String? _inferCategoryFromDescription(
-  String? description, {
-  required String type,
-}) {
-  if (type == 'income') return null;
-
-  final normalized = description?.trim().toLowerCase();
-  if (normalized == null || normalized.isEmpty) return null;
-
-  const vendorCategoryMap = <String, String>{
-    'twilio': 'software tools',
-    'resend': 'software tools',
-    'windsurf': 'software tools',
-    'github': 'software tools',
-    'gitlab': 'software tools',
-    'vercel': 'software tools',
-    'netlify': 'software tools',
-    'cloudflare': 'software tools',
-    'digitalocean': 'software tools',
-    'notion': 'software tools',
-    'slack': 'software tools',
-    'zoom': 'software tools',
-    'figma': 'software tools',
-    'openai': 'software tools',
-    'anthropic': 'software tools',
-    'chatgpt': 'software tools',
-    'claude': 'software tools',
-    'cursor': 'software tools',
-    'apple developer': 'licensing & fees',
-    'developer program': 'licensing & fees',
-  };
-
-  for (final entry in vendorCategoryMap.entries) {
-    if (normalized.contains(entry.key)) {
-      return entry.value;
-    }
-  }
-
-  if (RegExp(
-    r'\b(software|saas|subscription|developer|license|licensing)\b',
-    caseSensitive: false,
-  ).hasMatch(normalized)) {
-    return normalized.contains('license') || normalized.contains('licensing')
-        ? 'licensing & fees'
-        : 'software tools';
-  }
-
-  return null;
+/// The file's category. A row without one is not given one from the words of its
+/// text; the server knows what the user taught it. As Desktop (import-api.ts
+/// parseImportRows).
+String _resolveCategory(String? rawCategory) {
+  final trimmed = rawCategory?.trim() ?? '';
+  if (trimmed.isEmpty) return 'uncategorized';
+  return resolveBuiltinCategoryKeyAcrossLocales(trimmed) ?? trimmed;
 }
 
 // ---------------------------------------------------------------------------
