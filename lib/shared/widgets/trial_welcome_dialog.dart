@@ -83,7 +83,7 @@ class TrialWelcomeDialog extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Image.asset(
-                              'lib/assets/gifs/moneko-box-pop.gif',
+                              'lib/assets/gifs/moneko-box-pop.webp',
                               width: 64,
                               height: 64,
                               fit: BoxFit.contain,

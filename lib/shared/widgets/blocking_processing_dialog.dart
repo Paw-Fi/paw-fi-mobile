@@ -491,7 +491,7 @@ class _BlockingProcessingDialogState extends State<BlockingProcessingDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Image.asset(
-              'lib/assets/gifs/loading-anim.gif',
+              'lib/assets/gifs/loading-anim.webp',
               width: 80,
               height: 80,
             ),

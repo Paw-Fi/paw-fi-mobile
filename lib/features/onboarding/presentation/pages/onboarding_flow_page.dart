@@ -1289,7 +1289,7 @@ class _AiLogStep extends HookConsumerWidget {
                             ),
                             child: ClipOval(
                               child: Image.asset(
-                                'lib/assets/mascots/moneko-avatar.gif',
+                                'lib/assets/mascots/moneko-avatar.webp',
                                 fit: BoxFit.cover,
                               ),
                             ),

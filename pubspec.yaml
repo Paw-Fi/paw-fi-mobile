@@ -195,12 +195,12 @@ flutter:
     - lib/assets/images/navigation/
     - lib/assets/images/whatsapp/text.png
     - lib/assets/images/audio-message.png
-    - lib/assets/gifs/loading-anim.gif
-    - lib/assets/gifs/moneko-celebrate.gif
-    - lib/assets/gifs/moneko-box-pop.gif
+    - lib/assets/gifs/loading-anim.webp
+    - lib/assets/gifs/moneko-celebrate.webp
+    - lib/assets/gifs/moneko-box-pop.webp
     - lib/assets/gifs/moneko-curious.gif
     - lib/assets/gifs/moneko-save-smooth-v2.gif
-    - lib/assets/gifs/splashscreen-loading.gif
+    - lib/assets/gifs/splashscreen-loading.webp
     - lib/assets/mascots/
     - lib/assets/images/avatar/
     - lib/assets/images/avatar/1.face/
