@@ -1005,7 +1005,15 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
   }
 
   @override
-  Future<List<ExpenseEntry>> fetchAllPages(TransactionsFeedQuery query) async {
+  Future<List<ExpenseEntry>> fetchAllPages(TransactionsFeedQuery query) =>
+      _readAllPages(query);
+
+  /// Waits for the whole list once at most: should that read fail, everyone
+  /// who waited reads at the same time.
+  Future<List<ExpenseEntry>> _readAllPages(
+    TransactionsFeedQuery query, {
+    bool hasWaited = false,
+  }) async {
     final localQuery = _localQuery(query, pageSize: query.pageSize);
     final localItems = await _database.getTransactionsFeedItems(localQuery);
     final isComplete = await _isListComplete(query);
@@ -1017,9 +1025,9 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     }
 
     final wholeList = _wholeListOf(query);
-    if (_wholeListReads[wholeList] case final read?) {
+    if (_wholeListReads[wholeList] case final read? when !hasWaited) {
       await read;
-      return fetchAllPages(query);
+      return _readAllPages(query, hasWaited: true);
     }
     final isWholeList = query.normalizedType == 'all';
     final reading = Completer<void>();

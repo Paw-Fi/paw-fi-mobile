@@ -58,6 +58,8 @@ class _Server extends TransactionsFeedService {
   ];
   final asked = <TransactionsFeedQuery>[];
   bool isDown = false;
+  int running = 0;
+  final runningAtOnce = <int>[];
 
   List<String> get askedTypes => [
     for (final query in asked) query.selectedType,
@@ -69,7 +71,9 @@ class _Server extends TransactionsFeedService {
     TransactionsFeedCursor? cursor,
   }) async {
     asked.add(query);
+    runningAtOnce.add(++running);
     await Future<void>.delayed(const Duration(milliseconds: 5));
+    running--;
     if (isDown) throw Exception('connection lost');
     return TransactionsFeedPageResult(
       items: [
@@ -180,6 +184,16 @@ void main() {
     // It is not taken for read: the next one asks.
     expect(await read(_query('all')), hasLength(2));
     expect(server.askedTypes, ['all', 'expense', 'all']);
+  });
+
+  test('a dead connection makes nobody wait for more than one other', () async {
+    server.isDown = true;
+    await Future.wait([
+      for (final granularity in [null, 'daily', 'weekly', 'monthly'])
+        read(_query('all', granularity: granularity)),
+      read(_query('expense')),
+    ]);
+    expect(server.runningAtOnce, [1, 1, 2, 3, 4]);
   });
 
   test('it answers for its own month, currency and Space only', () async {
