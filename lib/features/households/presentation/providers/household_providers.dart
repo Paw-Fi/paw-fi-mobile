@@ -1531,13 +1531,20 @@ final waitingExpenseSplitProvider = FutureProvider.autoDispose.family<
   },
 );
 
-/// The split stored for one entry of a Space, null when it has none. One this
-/// device does not have yet is asked from the server.
+/// The split of one entry of a Space, null when it has none: as this device's
+/// waiting changes leave it, else the stored one. One this device does not
+/// have yet is asked from the server.
 final storedExpenseSplitProvider = FutureProvider.autoDispose.family<
     ExpenseSplitGroup?,
     ({String householdId, String expenseId, String? splitGroupId})>(
   (ref, entry) async {
     final repository = ref.watch(householdRepositoryProvider);
+    final waiting = await ref.watch(
+      waitingExpenseSplitProvider(
+        (householdId: entry.householdId, expenseId: entry.expenseId),
+      ).future,
+    );
+    if (waiting != null) return waiting.split;
     ExpenseSplitGroup? newest(List<ExpenseSplitGroup> splits) {
       ExpenseSplitGroup? found;
       for (final split in splits) {

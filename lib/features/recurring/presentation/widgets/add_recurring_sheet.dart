@@ -151,10 +151,29 @@ class AddRecurringSheet extends HookConsumerWidget {
       existingTransaction == null ? type == 'reminder' : loadedIsReminder,
     );
     final previousFinancialAmount = useRef(amountText);
+    // The split of a change that still waits to be sent counts, too.
+    final hasWaitingSplit = switch (existingTransaction?.householdId) {
+      final spaceId?
+          when !ref.watch(householdScopeProvider).isPortfolioId(spaceId) =>
+        ref
+            .watch(
+              waitingExpenseSplitProvider((
+                householdId: spaceId,
+                expenseId: existingTransaction!.id,
+              )),
+            )
+            .maybeWhen(
+              data: (waiting) => waiting?.split != null,
+              error: (_, _) => true,
+              orElse: () => false,
+            ),
+      _ => false,
+    };
     // Split, bank-detected and stopped schedules keep their type.
     final conversionAllowed =
         existingTransaction == null ||
         (existingTransaction!.splitGroupId == null &&
+            !hasWaitingSplit &&
             existingTransaction!.bankAccountId == null &&
             !existingTransaction!.providerRecurring &&
             existingTransaction!.recurrenceRule?.stoppedAt == null);
