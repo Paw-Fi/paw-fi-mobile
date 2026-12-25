@@ -1055,13 +1055,13 @@ DateTime? parseDateValue(
 
   final text = _normalizeImportNumberGlyphs(written);
 
-  // Unix seconds, from 1980 up to 2100. Mirrors Desktop (import-api.ts
-  // parseDate).
+  // Unix seconds, from 1980 up to 2100; whole days are dates without a time
+  // (_statedInstant). Mirrors Desktop (import-api.ts parseDate).
   final seconds = _isAsciiDigits(text) ? int.tryParse(text) ?? 0 : 0;
   return seconds > 315532800 && seconds < 4102444800
       ? _userDay(
           DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true),
-          userTime)
+          seconds % Duration.secondsPerDay == 0 ? null : userTime)
       : null;
 }
 
@@ -1106,8 +1106,9 @@ const _internetDateZones = {
 
 /// The instant the time of day in [text] names on [date] when it states its UTC
 /// offset ("23:30Z", "11:30 PM +01:00", "16:30 PDT"), else null: any other time
-/// is the one where the payment was made. Mirrors Desktop (import-api.ts
-/// statesUtcOffset).
+/// is the one where the payment was made. Midnight in UTC is null too: it is how
+/// software writes a date without a time ("2026-10-31T00:00:00Z"). Mirrors
+/// Desktop (import-api.ts statesUtcOffset, isUtcMidnight).
 DateTime? _statedInstant(DateTime date, String text) {
   final words = [
     for (final word in text.split('(').first.toUpperCase().split(' '))
@@ -1137,6 +1138,12 @@ DateTime? _statedInstant(DateTime date, String text) {
     if (offset == null) return null;
   }
   if (offset == null || minute > 59 || hour * 60 + minute > 24 * 60) {
+    return null;
+  }
+  if (offset == 0 &&
+      hour == 0 &&
+      minute == 0 &&
+      (clock.elementAtOrNull(2) ?? '').split('').every('0.'.contains)) {
     return null;
   }
   return DateTime.utc(
