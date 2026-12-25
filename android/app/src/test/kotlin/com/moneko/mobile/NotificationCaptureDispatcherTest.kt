@@ -1,6 +1,8 @@
 package com.moneko.mobile
 
 import android.content.Context
+import androidx.work.WorkManager
+import androidx.work.testing.WorkManagerTestInitHelper
 import org.robolectric.RuntimeEnvironment
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -165,6 +167,98 @@ class NotificationCaptureDispatcherTest {
         signIn("same-actor", 3600)
         NotificationCaptureDispatcher.drain(config, "actor-1", sendRequest = ::send)
         assertEquals(listOf("same-actor"), sent)
+        assertTrue(config.getPendingCaptures().isEmpty())
+    }
+
+    @Test
+    fun signingOutKeepsWaitingCapturesForTheirOwnAccount() {
+        val original = config.getPendingCaptures().single()["body"]
+        for (signOut in listOf(true, false)) {
+            if (signOut) config.clearAuthContext()
+            signIn("other", 3600, "actor-2")
+            assertTrue(config.getPendingCaptures().isEmpty())
+            val other = NotificationCaptureDispatcher.drain(config, "actor-2", sendRequest = ::send)
+            assertEquals(0, other["remaining"])
+            assertTrue(sent.isEmpty())
+            signIn("again", 3600)
+        }
+        val result = NotificationCaptureDispatcher.drain(config, "actor-1", sendRequest = ::send)
+        assertEquals(1, result["synced"])
+        assertEquals(listOf("again"), sent)
+        assertEquals(listOf(original), requests)
+        assertTrue(config.getPendingCaptures().isEmpty())
+    }
+
+    @Test
+    fun anotherAccountsWaitingCapturesDoNotHoldBackTheSignedInOne() {
+        fun capture(userId: String, key: String) = config.enqueuePendingCapture(JSONObject().apply {
+            put("userId", userId)
+            put("notification", JSONObject().put("text", key))
+        }, key)
+        repeat(99) { assertTrue(capture("actor-1", "first-$it")) }
+        assertFalse(capture("actor-1", "one too many"))
+        config.clearAuthContext()
+        signIn("other", 3600, "actor-2")
+
+        assertTrue(capture("actor-2", "second account"))
+        val result = NotificationCaptureDispatcher.drain(config, "actor-2", sendRequest = ::send)
+        assertEquals(1, result["synced"])
+        assertEquals("second account",
+            JSONObject(requests.single()).getJSONObject("notification").getString("text"))
+        signIn("again", 3600)
+        assertEquals(100, config.getPendingCaptures().size)
+    }
+
+    @Test
+    fun aCaptureStoredBy603IsSentAfterTheUpdateAndAfterSigningInAgain() {
+        // The store as the 6.0.3 code wrote it.
+        val body = """{"captureSource":"android_notification_listener","idempotencyKey":"actor-1|android_notification_listener|personal|5f2c","clientCreatedAt":"2026-12-25T09:24:11.935542Z","notification":{"packageName":"com.bank.app","sourceAppLabel":"Bank","isGroupSummary":false,"notificationKey":"0|com.bank.app|7|null|10123","externalSourceId":"0|com.bank.app|7|null|10123","notificationPostTime":"2026-12-25T08:06:40Z","title":"Kartenzahlung","text":"12,50 € bei REWE"},"accountId":null,"userId":"actor-1"}"""
+        val context = RuntimeEnvironment.getApplication()
+        val storage = context.getSharedPreferences("capture-603", Context.MODE_PRIVATE)
+        storage.edit().putString("supabase_url", "https://example.test").putString("supabase_anon_key", "anon")
+            .putString("access_token", "old").putString("user_id", "actor-1").putLong("expires_at", 1)
+            .putInt("auth_context_version", 2).putLong("auth_generation", 1)
+            .putString("pending_captures", """[{"id":"9f2d6a10-8b7a-4267-ba5c-2d735d1b7294","idempotencyKey":"actor-1|android_notification_listener|personal|5f2c","userId":"actor-1","queuedAt":${System.currentTimeMillis() - 3_600_000},"body":$body}]""")
+            .commit()
+        config = NotificationCaptureConfig(context, storage)
+        assertEquals(1, config.getPendingCaptures().size)
+        config.clearAuthContext()
+        signIn("other", 3600, "actor-2")
+        NotificationCaptureDispatcher.drain(config, "actor-2", sendRequest = ::send)
+        signIn("again", 3600)
+        repeat(2) { NotificationCaptureDispatcher.drain(config, "actor-1", sendRequest = ::send) }
+        assertEquals(listOf("again"), sent)
+        assertEquals(JSONObject(body).toString(), requests.single())
+    }
+
+    @Test
+    fun onlyTheSignedInAccountsCapturesAreRetriedInTheBackground() {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = context.getSharedPreferences("capture-test", Context.MODE_PRIVATE)
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val id = config.getPendingCaptures().single()["id"]
+        fun retries(): Int {
+            NotificationCaptureConfig(context, storage)
+            return WorkManager.getInstance(context)
+                .getWorkInfosForUniqueWork("notification_capture_retry_$id").get().size
+        }
+        config.clearAuthContext()
+        assertEquals(0, retries())
+        signIn("other", 3600, "actor-2")
+        assertEquals(0, retries())
+        signIn("again", 3600)
+        assertEquals(1, retries())
+    }
+
+    @Test
+    fun deletingAnAccountErasesOnlyItsWaitingCaptures() {
+        config.clearAuthContext()
+        config.erasePendingCaptures("actor-2")
+        signIn("again", 3600)
+        assertEquals(1, config.getPendingCaptures().size)
+        config.clearAuthContext()
+        config.erasePendingCaptures("actor-1")
+        signIn("again", 3600)
         assertTrue(config.getPendingCaptures().isEmpty())
     }
 

@@ -34,6 +34,11 @@ class Auth extends _$Auth {
   @visibleForTesting
   Duration logoutTimeout = const Duration(seconds: 10);
 
+  /// How long signing out waits for captured payments that are still unsent.
+  /// The rest stays on this device until this account signs in again.
+  @visibleForTesting
+  Duration captureTimeout = const Duration(seconds: 10);
+
   @override
   AppUser build() {
     initListener();
@@ -539,8 +544,37 @@ class Auth extends _$Auth {
   }
 
   /// Sign out
-  Future<void> signOut() =>
-      NotificationCaptureService.instance.runAuthTransition(_signOut);
+  Future<void> signOut() async {
+    final leaving = supabase.auth.currentUser?.id;
+    if (leaving != null) {
+      try {
+        await _sendWaitingCaptures(leaving).timeout(captureTimeout);
+      } catch (_) {}
+      // Someone else may sign in meanwhile; theirs stays.
+      final current = supabase.auth.currentUser?.id;
+      if (current != null && current != leaving) return;
+    }
+    await NotificationCaptureService.instance.runAuthTransition(_signOut);
+  }
+
+  /// Captured payments exist only on this device until they are sent.
+  Future<void> _sendWaitingCaptures(String userId) async {
+    final iPhone = SiriShortcutAuthService.instance;
+    final iPhoneStatus = await iPhone.getStatus();
+    if ((iPhoneStatus['pendingWalletCaptures'] as num? ?? 0) > 0) {
+      await iPhone.syncPendingWalletCapturesWithCurrentSession(
+        auth: supabase.auth,
+        supabaseUrl: Constants.supabaseUrl,
+        supabaseAnonKey: Constants.supabaseAnon,
+        userId: userId,
+      );
+    }
+    final android = NotificationCaptureService.instance;
+    final androidStatus = await android.getPendingCaptureStatus();
+    if ((androidStatus['remaining'] as num? ?? 0) > 0) {
+      await android.syncPendingCaptures();
+    }
+  }
 
   Future<void> _signOut() async {
     final leaving = supabase.auth.currentUser?.id;

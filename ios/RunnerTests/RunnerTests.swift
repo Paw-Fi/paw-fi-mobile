@@ -427,6 +427,15 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(order, ["new", "tried-earlier", "fails"])
   }
 
+  func testWaitingCapturesBelongToTheAccountThatMadeThem() throws {
+    // Stored by the 6.0.3 app, before the update and a sign-out.
+    let stored = #"[{"amount":12.5,"attemptCount":0,"endpoint":"save-wallet-transaction","userId":"user-a","id":"C27DF65F-7889-4644-9822-4238277967EF","idempotencyKey":"8bdc00458b14674588775e5796e072de470918baa66ecaf4a7d23f005505d17a","body":{"clientCreatedAt":"2026-12-25T09:27:53Z","idempotencyKey":"8bdc00458b14674588775e5796e072de470918baa66ecaf4a7d23f005505d17a","captureSource":"ios_wallet_shortcut","transaction":{"amount":12.5,"merchantName":"Bäckerei Schmidt"},"accountId":"11111111-1111-4111-8111-111111111111"},"queuedAt":"2026-12-25T09:27:53.089Z","merchantName":"Bäckerei Schmidt"}]"#
+    let records = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(stored.utf8)) as? [[String: Any]])
+    XCTAssertEqual(pendingWalletCaptures(records, of: "user-a").count, 1)
+    XCTAssertTrue(pendingWalletCaptures(records, of: "user-b").isEmpty)
+    XCTAssertTrue(pendingWalletCaptures(records, of: nil).isEmpty)
+  }
+
   func testWalletCaptureInProgressIsRetryableAndMalformedSuccessIsUnconfirmed() {
     XCTAssertTrue(WalletCaptureRetryPolicy.isRetryable(statusCode: 409,
       responseBody: Data(#"{"code":"REQUEST_IN_PROGRESS"}"#.utf8)))
@@ -1401,8 +1410,9 @@ class RunnerTests: XCTestCase {
       XCTAssertTrue(SiriTransactionCapture.enqueue(captures, userId: "user-1", load: { records }, save: { records = $0; return true }))
     }
     XCTAssertEqual(records.count, 2)
-    let full = Array(repeating: ["idempotencyKey": "old"], count: 99)
+    let full = Array(repeating: ["idempotencyKey": "old", "userId": "user-1"], count: 99)
     XCTAssertFalse(SiriTransactionCapture.enqueue(captures, userId: "user-1", load: { full }, save: { _ in XCTFail("Partial plan"); return true }))
+    XCTAssertTrue(SiriTransactionCapture.enqueue(captures, userId: "user-2", load: { full }, save: { $0.count == 101 }))
   }
 
 }

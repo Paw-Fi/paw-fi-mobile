@@ -277,7 +277,7 @@ enum SiriTransactionCapture {
     var records = load()
     let keys = Set(records.compactMap { $0["idempotencyKey"] as? String })
     let newCaptures = captures.filter { !keys.contains($0.idempotencyKey) }
-    guard records.count + newCaptures.count <= 100 else { return false }
+    guard pendingWalletCaptures(records, of: userId).count + newCaptures.count <= 100 else { return false }
     for capture in newCaptures {
       records.append([
         "id": UUID().uuidString, "idempotencyKey": capture.idempotencyKey, "userId": userId,
@@ -1174,17 +1174,26 @@ private func savePendingWalletCaptureRecordsUnlocked(_ records: [[String: Any]])
   }
 }
 
-@discardableResult
-private func savePendingWalletCaptureRecords(_ records: [[String: Any]]) -> Bool {
+/// One account's captures. Those of other accounts stay in the queue until
+/// that account signs in again.
+func pendingWalletCaptures(_ records: [[String: Any]], of userId: String?) -> [[String: Any]] {
+  guard let userId else { return [] }
+  return records.filter { ($0["userId"] as? String) == userId }
+}
+
+/// A deleted account never signs in again, so its captures have nowhere to go.
+private func erasePendingWalletCaptures(userId: String) {
   walletPendingCaptureQueue.sync {
-    savePendingWalletCaptureRecordsUnlocked(records)
+    let records = loadPendingWalletCaptureRecordsUnlocked()
+    let kept = records.filter { ($0["userId"] as? String) != userId }
+    if kept.count < records.count { _ = savePendingWalletCaptureRecordsUnlocked(kept) }
   }
 }
 
 private func mergePendingWalletCaptureSyncResults(
   completedIdempotencyKeys: Set<String>,
   updatedRecordsByIdempotencyKey: [String: [String: Any]]
-) -> Int {
+) -> [[String: Any]] {
   walletPendingCaptureQueue.sync {
     let latestRecords = loadPendingWalletCaptureRecordsUnlocked()
     let mergedRecords = latestRecords.compactMap { record -> [String: Any]? in
@@ -1197,7 +1206,7 @@ private func mergePendingWalletCaptureSyncResults(
       return updatedRecordsByIdempotencyKey[idempotencyKey] ?? record
     }
     _ = savePendingWalletCaptureRecordsUnlocked(mergedRecords)
-    return mergedRecords.count
+    return mergedRecords
   }
 }
 
@@ -1236,7 +1245,7 @@ private func enqueuePendingWalletCapture(
       return records.contains { ($0["idempotencyKey"] as? String) == idempotencyKey && ($0["userId"] as? String) == userId }
     }
 
-    guard records.count < 100 else {
+    guard pendingWalletCaptures(records, of: userId).count < 100 else {
       SiriShortcutDiagnostics.record(
         source: "shortcut",
         action: "wallet-offline-queue-full",
@@ -1464,7 +1473,10 @@ func pendingWalletCapturesInRetryOrder(_ records: [[String: Any]]) -> [[String: 
 
 @available(iOS 16.0, watchOS 9.0, *)
 private func syncPendingWalletCaptures() async -> [String: Any] {
-  let records = loadPendingWalletCaptureRecords()
+  let records = pendingWalletCaptures(
+    loadPendingWalletCaptureRecords(),
+    of: SharedKeychainStore.shared.read(account: SiriShortcutKeys.userIdAccount, logFailure: false)
+  )
   guard !records.isEmpty else {
     return [
       "attempted": 0,
@@ -1594,10 +1606,10 @@ private func syncPendingWalletCaptures() async -> [String: Any] {
     }
   }
 
-  let remainingCount = mergePendingWalletCaptureSyncResults(
+  let remainingCount = pendingWalletCaptures(mergePendingWalletCaptureSyncResults(
     completedIdempotencyKeys: completedIdempotencyKeys,
     updatedRecordsByIdempotencyKey: updatedRecordsByIdempotencyKey
-  )
+  ), of: context.userId).count
   SiriShortcutDiagnostics.record(
     source: "native",
     action: "wallet-pending-sync-finished",
@@ -2517,7 +2529,8 @@ private enum SiriShortcutDiagnostics {
     let hasSupabaseUrl = ((defaults?.string(forKey: SiriShortcutKeys.supabaseUrl) ?? "").isEmpty == false)
     let hasSupabaseAnon = ((defaults?.string(forKey: SiriShortcutKeys.supabaseAnonKey) ?? "").isEmpty == false)
     let hasAccessToken = ((SharedKeychainStore.shared.read(account: SiriShortcutKeys.accessTokenAccount, logFailure: false) ?? "").isEmpty == false)
-    let hasUserId = ((SharedKeychainStore.shared.read(account: SiriShortcutKeys.userIdAccount, logFailure: false) ?? "").isEmpty == false)
+    let userId = SharedKeychainStore.shared.read(account: SiriShortcutKeys.userIdAccount, logFailure: false)
+    let hasUserId = ((userId ?? "").isEmpty == false)
     let hasCurrentAuthContext = defaults?.integer(forKey: SiriShortcutKeys.authContextVersion) == 2
 
     return [
@@ -2530,7 +2543,7 @@ private enum SiriShortcutDiagnostics {
       "walletIsPortfolio": defaults?.bool(forKey: SiriShortcutKeys.walletDefaultIsPortfolio) ?? false,
       "walletAccountId": defaults?.string(forKey: SiriShortcutKeys.walletDefaultAccountId) ?? "",
       "walletAccountName": defaults?.string(forKey: SiriShortcutKeys.walletDefaultAccountName) ?? "",
-      "pendingWalletCaptures": loadPendingWalletCaptureRecords().count,
+      "pendingWalletCaptures": pendingWalletCaptures(loadPendingWalletCaptureRecords(), of: userId).count,
       "expiresAt": context?.expiresAt ?? 0,
       "isAccessTokenExpired": context?.isAccessTokenExpired ?? false,
     ]
@@ -3479,6 +3492,7 @@ struct ShortcutCatalogRefreshState {
         if let userId = call.arguments as? String,
            let defaults = UserDefaults(suiteName: SiriShortcutKeys.appGroupId) {
           eraseAppGroupAccountData(userId: userId, defaults: defaults)
+          erasePendingWalletCaptures(userId: userId)
         }
         result(nil)
       case "refreshDestinationCatalog":
@@ -3538,7 +3552,6 @@ struct ShortcutCatalogRefreshState {
       destinationCatalogRefresh.reset()
     }
     if !previousUserId.isEmpty && previousUserId != nextUserId {
-      _ = savePendingWalletCaptureRecords([])
       if defaults.dictionary(forKey: SiriShortcutKeys.transactionDefaults)?["userId"] as? String != nextUserId {
         defaults.removeObject(forKey: SiriShortcutKeys.transactionDefaults)
       }
@@ -3590,7 +3603,6 @@ struct ShortcutCatalogRefreshState {
     defaults?.set(UUID().uuidString, forKey: SiriShortcutKeys.authContextGeneration)
     defaults?.removeObject(forKey: SiriShortcutKeys.transactionDefaults)
     SharedKeychainStore.shared.clearAll()
-    _ = savePendingWalletCaptureRecords([])
     SiriShortcutDiagnostics.record(
       source: "flutter",
       action: "clear-auth-context",

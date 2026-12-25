@@ -405,7 +405,6 @@ class NotificationCaptureConfig internal constructor(
                     putLong(KEY_AUTH_GENERATION, authGeneration + 1)
                 }
                 if (previousUserId.isNotBlank() && previousUserId != userId) {
-                    remove(KEY_PENDING_CAPTURES)
                     remove(KEY_CAPTURE_REVISION)
                 }
                 apply()
@@ -451,7 +450,9 @@ class NotificationCaptureConfig internal constructor(
                 }) {
                 return true
             }
-            if (records.length() >= MAX_PENDING_CAPTURES) return false
+            if ((0 until records.length()).count {
+                    records.optJSONObject(it)?.optString("userId") == captureUserId
+                } >= MAX_PENDING_CAPTURES) return false
 
             val recordId = UUID.randomUUID().toString()
             val queuedAt = System.currentTimeMillis()
@@ -472,11 +473,14 @@ class NotificationCaptureConfig internal constructor(
         }
     }
 
+    /** The signed-in account's captures. Those of other accounts wait for their next sign-in. */
     fun getPendingCaptures(): List<Map<String, Any?>> {
         synchronized(pendingCaptureLock) {
             val records = readPendingCaptures()
+            val owner = userId
             return (0 until records.length()).mapNotNull { index ->
                 val record = records.optJSONObject(index) ?: return@mapNotNull null
+                if (record.optString("userId") != owner) return@mapNotNull null
                 val body = record.optJSONObject("body") ?: return@mapNotNull null
                 mapOf(
                     "id" to record.optString("id"),
@@ -531,6 +535,16 @@ class NotificationCaptureConfig internal constructor(
         }
     }
 
+    /** A deleted account never signs in again, so its captures have nowhere to go. */
+    fun erasePendingCaptures(deletedUserId: String) {
+        synchronized(pendingCaptureLock) {
+            val records = readPendingCaptures()
+            removePendingCaptures((0 until records.length()).mapNotNull(records::optJSONObject)
+                .filter { it.optString("userId") == deletedUserId }
+                .map { it.optString("id") }.toSet())
+        }
+    }
+
     fun removePendingCaptureByIdempotencyKey(idempotencyKey: String) {
         synchronized(pendingCaptureLock) {
             if (idempotencyKey.isBlank()) return
@@ -574,13 +588,15 @@ class NotificationCaptureConfig internal constructor(
 
     private fun scheduleExistingPendingCaptureCleanup() {
         val records = readPendingCaptures()
+        val owner = userId
         for (index in 0 until records.length()) {
             val record = records.optJSONObject(index) ?: continue
             val recordId = record.optString("id")
             val queuedAt = record.optLong("queuedAt")
             if (recordId.isNotBlank() && queuedAt > 0) {
                 schedulePendingCaptureCleanup(recordId, queuedAt)
-                schedulePendingCaptureRetry(recordId)
+                // Nothing can send another account's capture before it signs in again.
+                if (record.optString("userId") == owner) schedulePendingCaptureRetry(recordId)
             }
         }
     }
@@ -647,7 +663,6 @@ class NotificationCaptureConfig internal constructor(
                 remove(KEY_USER_ID)
                 remove(KEY_EXPIRES_AT)
                 remove(KEY_AUTH_CONTEXT_VERSION)
-                remove(KEY_PENDING_CAPTURES)
                 remove(KEY_CAPTURE_REVISION)
                 apply()
             }

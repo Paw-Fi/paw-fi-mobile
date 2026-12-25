@@ -82,7 +82,10 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         "eraseAccountData" -> {
                             val userId = call.arguments as String
-                            NotificationCaptureConfig(applicationContext).eraseSettings(userId)
+                            NotificationCaptureConfig(applicationContext).run {
+                                eraseSettings(userId)
+                                erasePendingCaptures(userId)
+                            }
                             MonekoWidgetStore.eraseAccount(data, userId)
                             result.success(null)
                         }

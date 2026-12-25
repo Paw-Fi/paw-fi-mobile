@@ -19,6 +19,11 @@ class SiriShortcutAuthService {
   _SiriShortcutAuthSyncRequest? _activeSyncRequest;
   _SiriShortcutAuthSyncRequest? _queuedSyncRequest;
   int _syncGeneration = 0;
+
+  /// How long clearing waits for a sync whose request may take long to end.
+  /// The queue is kept, so clearing before its result is safe.
+  @visibleForTesting
+  Duration clearTimeout = const Duration(seconds: 5);
   final _walletCapturesSynced = StreamController<String>.broadcast();
   final _siriCapturesFailed =
       StreamController<({String id, String userId, String? code})>.broadcast();
@@ -346,12 +351,11 @@ class SiriShortcutAuthService {
 
   Future<void> _clearAuthContext() async {
     _syncGeneration++;
-    _pendingSiriFailures.clear();
     _queuedSyncRequest = null;
     final inFlightSync = _syncAuthAndCaptureFuture;
     if (inFlightSync != null) {
       try {
-        await inFlightSync;
+        await inFlightSync.timeout(clearTimeout);
       } catch (_) {}
     }
 

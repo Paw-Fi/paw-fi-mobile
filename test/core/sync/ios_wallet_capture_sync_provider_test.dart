@@ -186,6 +186,33 @@ SUPABASE_ANON_KEY=anon-key
     expect(service.pendingSiriFailures('user-1'), isEmpty);
   });
 
+  test('a failure while signing out is shown when its account is back',
+      () async {
+    final service = SiriShortcutAuthService.instance;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'syncPendingWalletCaptures') {
+        return {
+          'synced': 0,
+          'failedSiriCaptures': [
+            {'id': 'refused-at-sign-out', 'userId': 'user-1'},
+          ],
+        };
+      }
+      return null;
+    });
+    await service.syncPendingWalletCapturesWithCurrentSession(
+      auth: auth,
+      supabaseUrl: 'https://example.supabase.co',
+      supabaseAnonKey: 'anon-key',
+      userId: 'user-1',
+    );
+    await service.clearAuthContext();
+    mountSyncProvider();
+    await pumpEventQueue();
+    expect(container.read(appMutationErrorProvider)?.id, 'refused-at-sign-out');
+  });
+
   test('retries queued offline captures while foregrounded', () {
     fakeAsync((async) {
       mountSyncProvider();
