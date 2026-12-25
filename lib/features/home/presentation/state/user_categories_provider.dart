@@ -19,7 +19,6 @@ import 'package:moneko/features/households/presentation/providers/selected_house
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class UserCategoryLists {
   const UserCategoryLists({
@@ -356,31 +355,17 @@ Future<List<UserCategoryRemapPreference>> _fetchUserCategoryRemapsFromSupabase(
       .toList(growable: false);
 }
 
-const _categoryRemapColumns =
-    'transaction_type,from_category_name,to_category_name,use_count,last_used_at';
-
-/// Reads the user's rules including `held`. A server that predates the
-/// `held` column rejects it as an undefined column; every rule is then
-/// active, exactly as that server treats it.
 Future<List<Map<String, dynamic>>> _selectUserCategoryRemapRows(
   String userId,
 ) async {
-  Future<List<Map<String, dynamic>>> select(String columns) async {
-    final rows = await supabase
-        .from('user_category_remaps')
-        .select(columns)
-        .eq('user_id', userId)
-        .order('use_count', ascending: false)
-        .order('last_used_at', ascending: false);
-    return rows.cast<Map<String, dynamic>>();
-  }
-
-  try {
-    return await select('$_categoryRemapColumns,held');
-  } on PostgrestException catch (error) {
-    if (error.code != '42703') rethrow;
-    return select(_categoryRemapColumns);
-  }
+  final rows = await supabase
+      .from('user_category_remaps')
+      .select(
+          'transaction_type,from_category_name,to_category_name,use_count,last_used_at,held')
+      .eq('user_id', userId)
+      .order('use_count', ascending: false)
+      .order('last_used_at', ascending: false);
+  return rows.cast<Map<String, dynamic>>();
 }
 
 UserCategoryRemapPreference? _userCategoryRemapFromRow(

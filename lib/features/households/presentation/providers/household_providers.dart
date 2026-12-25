@@ -4,7 +4,6 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -41,56 +40,8 @@ import 'household_optimistic_providers.dart';
 
 const _householdEntityCacheTtl = Duration(minutes: 30);
 const _householdTransactionCacheTtl = Duration(minutes: 10);
-const _householdExpenseBaseFields =
-    'id, contact_id, user_id, household_id, date, amount_cents, currency, category, category_icon_key, raw_text, merchant, merchant_id, merchant_structured_name, breakdown, receipt_image_url, created_at, updated_at, split_group_id, parent_recurring_id, type, is_recurring, account_id';
-const _householdOccurrenceFields =
-    ', scheduled_occurrence_date, recurring_confirmed_at, recurring_confirmation_source';
-const _householdMerchantRelation = ', merchants(domain, logo_identifier)';
-
-bool isMissingRecurringOccurrenceColumnError(Object error) {
-  if (error is! PostgrestException || error.code != '42703') return false;
-  final message =
-      '${error.message} ${error.details} ${error.hint}'.toLowerCase();
-  return message.contains('scheduled_occurrence_date') ||
-      message.contains('recurring_confirmed_at') ||
-      message.contains('recurring_confirmation_source');
-}
-
-@visibleForTesting
-Future<({List<Map<String, dynamic>> rows, bool includesMerchantMetadata})>
-    fetchHouseholdExpensesWithCompatibility({
-  required Future<List<Map<String, dynamic>>> Function(String selectFields)
-      fetchExpenses,
-  required bool Function() ownsRead,
-}) async {
-  var includeOccurrenceFields = true;
-  var includeMerchantRelation = true;
-  while (ownsRead()) {
-    final selectFields = _householdExpenseBaseFields +
-        (includeOccurrenceFields ? _householdOccurrenceFields : '') +
-        (includeMerchantRelation ? _householdMerchantRelation : '');
-    try {
-      return (
-        rows: await fetchExpenses(selectFields),
-        includesMerchantMetadata: includeMerchantRelation,
-      );
-    } on PostgrestException catch (error) {
-      if (includeOccurrenceFields &&
-          isMissingRecurringOccurrenceColumnError(error)) {
-        includeOccurrenceFields = false;
-      } else if (includeMerchantRelation &&
-          error.code == 'PGRST200' &&
-          error.message.contains(
-            "relationship between 'expenses' and 'merchants'",
-          )) {
-        includeMerchantRelation = false;
-      } else {
-        rethrow;
-      }
-    }
-  }
-  return (rows: const <Map<String, dynamic>>[], includesMerchantMetadata: false);
-}
+const _householdExpenseFields =
+    'id, contact_id, user_id, household_id, date, amount_cents, currency, category, category_icon_key, raw_text, merchant, merchant_id, merchant_structured_name, breakdown, receipt_image_url, created_at, updated_at, split_group_id, parent_recurring_id, type, is_recurring, account_id, scheduled_occurrence_date, recurring_confirmed_at, recurring_confirmation_source, merchants(domain, logo_identifier)';
 
 String _userHouseholdsCacheKey(String userId) =>
     'households:user-list:v1:$userId';
@@ -1389,10 +1340,10 @@ final householdExpensesProvider = FutureProvider.autoDispose
       // Fetch expenses (RLS allows: own or any with same household membership)
       // Include ALL expenses with this household_id, regardless of split_group_id.
       // Expenses logged via WhatsApp AI bot may not have a split group yet.
-      dynamic buildExpensesQuery(String selectFields) {
+      dynamic buildExpensesQuery() {
         var query = supabase
             .from('expenses')
-            .select(selectFields)
+            .select(_householdExpenseFields)
             .eq('household_id', params.householdId)
             .or('is_recurring.eq.false,is_recurring.is.null')
             .isFilter('deleted_at', null);
@@ -1407,8 +1358,7 @@ final householdExpensesProvider = FutureProvider.autoDispose
         return query;
       }
 
-      Future<List<Map<String, dynamic>>> fetchExpenses(
-          String selectFields) async {
+      Future<List<Map<String, dynamic>>> fetchExpenses() async {
         if (params.limit <= 0) {
           const pageSize = 1000;
           const maxPages = 200;
@@ -1418,7 +1368,7 @@ final householdExpensesProvider = FutureProvider.autoDispose
 
           for (var page = 0; page < maxPages; page++) {
             if (!ownsRead()) return const <Map<String, dynamic>>[];
-            final response = await buildExpensesQuery(selectFields)
+            final response = await buildExpensesQuery()
                 .order('date', ascending: false)
                 .order('created_at', ascending: false)
                 .order('id', ascending: false)
@@ -1448,7 +1398,7 @@ final householdExpensesProvider = FutureProvider.autoDispose
           return allRows;
         }
 
-        final response = await buildExpensesQuery(selectFields)
+        final response = await buildExpensesQuery()
             .order('date', ascending: false)
             .order('created_at', ascending: false)
             .order('id', ascending: false)
@@ -1457,11 +1407,7 @@ final householdExpensesProvider = FutureProvider.autoDispose
         return (response as List).cast<Map<String, dynamic>>();
       }
 
-      final result = await fetchHouseholdExpensesWithCompatibility(
-        fetchExpenses: fetchExpenses,
-        ownsRead: ownsRead,
-      );
-      final expensesList = result.rows;
+      final expensesList = await fetchExpenses();
       if (!ownsRead()) return const <ExpenseEntry>[];
 
       if (expensesList.isEmpty) {
@@ -1519,21 +1465,10 @@ final householdExpensesProvider = FutureProvider.autoDispose
         }
       }
 
-      final cachedExpensesById = <String, ExpenseEntry>{
-        if (!result.includesMerchantMetadata && cached != null)
-          for (final expense in cached.items) expense.id: expense,
-      };
       for (final expense in expensesList) {
         final userId = expense['user_id'] as String?;
         if (userId != null && usersMap.containsKey(userId)) {
           expense['users'] = usersMap[userId];
-        }
-        final cachedExpense = cachedExpensesById[expense['id']];
-        if (cachedExpense != null &&
-            cachedExpense.merchantId != null &&
-            cachedExpense.merchantId == expense['merchant_id']) {
-          expense['merchant_domain'] = cachedExpense.merchantDomain;
-          expense['merchant_logo_url'] = cachedExpense.merchantLogoUrl;
         }
       }
 

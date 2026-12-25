@@ -32,8 +32,8 @@ class UserDisplayNameRepository {
 
   final SupabaseClient _client;
 
-  /// Saves the display name to auth metadata, `users.full_name` and the
-  /// denormalized household member name. Throws when the backend rejects it.
+  /// Saves the display name to auth metadata and `users.full_name`. Throws
+  /// when the backend rejects it.
   Future<String> save({required String userId, required String name}) async {
     final normalized = name.trim();
     if (userId.isEmpty ||
@@ -52,21 +52,6 @@ class UserDisplayNameRepository {
           'updated_at': DateTime.now().toIso8601String(),
         })
         .eq('id', userId);
-
-    // Keep denormalized household member names in sync in environments where
-    // household_members.user_name exists.
-    try {
-      await _client
-          .from('household_members')
-          .update({'user_name': normalized})
-          .eq('user_id', userId);
-    } on PostgrestException catch (e) {
-      final message = e.message.toLowerCase();
-      final missingUserNameColumn =
-          e.code == '42703' ||
-          (e.code == 'PGRST204' && message.contains('user_name'));
-      if (!missingUserNameColumn) rethrow;
-    }
 
     return normalized;
   }
