@@ -49,7 +49,14 @@ class WholeApp {
 
   /// What left the app since [forget].
   final requests = <AppRequest>[];
+  void Function(AppRequest request)? onRequest;
   DateTime _since = DateTime(0);
+
+  /// The height of the screen; a tall one shows all of Home at once.
+  double height = 874;
+
+  /// How far the clock goes at once in [pass].
+  Duration step = const Duration(milliseconds: 50);
 
   var _isOnline = true;
   final _online = StreamController<bool>.broadcast();
@@ -57,6 +64,7 @@ class WholeApp {
   late final _backend = CountingBackend((request) async {
     final sent = AppRequest(_now, request, StackTrace.current);
     requests.add(sent);
+    onRequest?.call(sent);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     sent.answeredAt = _now;
     return server.answer(request);
@@ -85,7 +93,7 @@ class WholeApp {
     Future<void> Function() body, {
     Map<String, Object>? stored,
   }) async {
-    tester.view.physicalSize = const Size(1206, 2622);
+    tester.view.physicalSize = Size(1206, height * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     final messenger = tester.binding.defaultBinaryMessenger
@@ -166,14 +174,13 @@ class WholeApp {
     var isClosed = false;
     unawaited(Supabase.instance.dispose().then((_) => isClosed = true));
     for (var turn = 0; !isClosed && turn < 200; turn++) {
-      await pass(const Duration(milliseconds: 50));
+      await pass(step);
     }
     await tester.pump(const Duration(seconds: 30));
   }
 
   /// Lets [time] go by. The database answers in real time, so that gets some.
   Future<void> pass(Duration time) async {
-    const step = Duration(milliseconds: 50);
     for (var passed = Duration.zero; passed < time; passed += step) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 2)),
@@ -276,9 +283,13 @@ class AppServer {
     };
   }
 
-  /// Someone saves an entry on another device.
-  void addEntry() =>
-      rows.add({...entry(0, id: 1000 + rows.length), 'merchant': 'Elsewhere'});
+  /// Someone saves an entry on another device, on request in the Space.
+  void addEntry([String? space]) => rows.add({
+    ...entry(0, id: 1000 + rows.length),
+    'merchant': 'Elsewhere',
+    'household_id': space,
+    if (space != null) 'account_id': null,
+  });
 
   static String _hex(int n) => n.toRadixString(16).padLeft(8, '0');
 

@@ -110,6 +110,7 @@ class _MainShellAsyncGuard {
 
   /// Answers asked for since then know everything this device has sent.
   DateTime sentAt = DateTime.now();
+  bool hasSent = false;
 
   /// The delta of this round has arrived.
   bool hasEntries = false;
@@ -259,16 +260,26 @@ Future<void> _syncThenRefreshMainShellData(
         identity: identity,
         isActive: () => guard.isActive,
         phases: [
-          () => PerformanceTrace.measureAsync(
-            'shell.sync',
-            () => _syncMobileTransactions(ref, userId, guard),
-            identity: traceIdentity,
-          ),
-          () => PerformanceTrace.measureAsync(
-            'shell.settlement',
-            () => _refreshActiveHouseholdSettlementData(ref, guard),
-            identity: traceIdentity,
-          ),
+          // Settlements are not part of the delta. When the app opens, the
+          // balances on Home have not been asked for yet.
+          () => Future.wait([
+            PerformanceTrace.measureAsync(
+              'shell.settlement',
+              () => _refreshActiveHouseholdSettlementData(ref, guard),
+              identity: traceIdentity,
+            ),
+            PerformanceTrace.measureAsync(
+              'shell.sync',
+              () => _syncMobileTransactions(ref, userId, guard),
+              identity: traceIdentity,
+            ),
+          ]),
+          // They count what this device has just sent.
+          () async {
+            if (guard.hasSent) {
+              await _refreshActiveHouseholdSettlementData(ref, guard);
+            }
+          },
           // Exchange rates and the visible tab do not depend on each other.
           () => Future.wait([
             PerformanceTrace.measureAsync(
@@ -591,7 +602,9 @@ Future<void> _drainMobileOutbox(
     if (!guard.isActive) return;
     final sent = await ref.read(mobileOutboxDrainerProvider).drain();
     if (sent == 0 || !guard.isActive) return;
-    guard.sentAt = DateTime.now();
+    guard
+      ..sentAt = DateTime.now()
+      ..hasSent = true;
     ref.read(shellQuestionsProvider).forget();
   } catch (_) {}
 }
