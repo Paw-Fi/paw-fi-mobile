@@ -217,6 +217,7 @@ class _HouseholdMembersSectionState
             context: context,
             leading: MemberAvatar(
               role: member.role,
+              userId: member.userId,
               avatarUrl: member.avatarUrl,
               name: member.userName,
               email: member.userEmail,

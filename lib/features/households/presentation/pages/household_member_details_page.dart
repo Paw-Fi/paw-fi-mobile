@@ -23,6 +23,7 @@ import 'package:moneko/features/households/presentation/providers/household_deri
 import 'package:moneko/features/households/presentation/utils/member_reminder_refusal.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart'
     show supabaseClientProvider;
+import 'package:moneko/features/profile/presentation/providers/avatar_urls_provider.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -326,10 +327,13 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
               ],
             ),
             child: ClipOval(
-              child: FutureBuilder<String?>(
-                future: _getUserAvatarUrl(member.userId),
-                builder: (context, snapshot) {
-                  final avatarUrl = snapshot.data;
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final avatarUrl = watchAvatarUrl(
+                    ref,
+                    member.userId,
+                    given: member.avatarUrl,
+                  );
                   if (avatarUrl != null) {
                     return CachedNetworkImage(
                       imageUrl: avatarUrl,
@@ -989,21 +993,6 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
     // Sort by date descending
     memberTransactions.sort((a, b) => b.date.compareTo(a.date));
     return memberTransactions;
-  }
-
-  Future<String?> _getUserAvatarUrl(String userId) async {
-    try {
-      final supabase = Supabase.instance.client;
-      final response = await supabase
-          .from('users')
-          .select('avatar_url')
-          .eq('id', userId)
-          .maybeSingle();
-
-      return response?['avatar_url'] as String?;
-    } catch (e) {
-      return null;
-    }
   }
 
   // Nudge Functionality

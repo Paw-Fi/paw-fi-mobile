@@ -43,6 +43,7 @@ import 'package:moneko/features/households/presentation/providers/selected_house
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/app/locale_provider.dart';
+import 'package:moneko/features/profile/presentation/providers/avatar_urls_provider.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/features/profile/data/account_deletion.dart';
 import 'package:moneko/features/profile/data/deleted_account_cleanup.dart';
@@ -214,7 +215,6 @@ class SettingsPage extends HookConsumerWidget {
     final isNotificationRepairInProgress = ref.watch(
       notificationRepairProvider,
     );
-    final nameReloadKey = useState(0);
     final deviceTimezoneFuture = useFuture(
       useMemoized(resolveCanonicalDeviceTimezone),
     );
@@ -912,17 +912,15 @@ class SettingsPage extends HookConsumerWidget {
                     // Premium Profile Header
                     _ProfileHeader(
                       authState: authState,
-                      nameReloadKey: nameReloadKey.value,
                       onAvatarTap: () async {
                         final l10n = context.l10n;
                         try {
-                          await _showAvatarSourceSheet(context, () {
-                            nameReloadKey.value++;
-                            if (authState.uid.isNotEmpty) {
-                              ref.invalidate(
-                                userProfileProvider(authState.uid),
-                              );
-                            }
+                          await _showAvatarSourceSheet(context, (avatarUrl) {
+                            if (authState.uid.isEmpty) return;
+                            ref.read(avatarUrlsProvider.notifier).remember({
+                              authState.uid: avatarUrl,
+                            });
+                            ref.invalidate(userProfileProvider(authState.uid));
                           });
                         } catch (e) {
                           if (context.mounted) {
@@ -938,20 +936,14 @@ class SettingsPage extends HookConsumerWidget {
                     _SettingsGroup(
                       title: context.l10n.account,
                       children: [
-                        FutureBuilder<Map<String, dynamic>?>(
-                          key: ValueKey('name-${nameReloadKey.value}'),
-                          future: () async {
-                            if (authState.uid.isEmpty) return null;
-                            return Supabase.instance.client
-                                .from('users')
-                                .select('full_name')
-                                .eq('id', authState.uid)
-                                .maybeSingle();
-                          }(),
-                          builder: (context, snapshot) {
-                            final dbName = snapshot.data != null
-                                ? snapshot.data!['full_name'] as String?
-                                : null;
+                        Consumer(
+                          builder: (context, ref, _) {
+                            final dbName = authState.uid.isEmpty
+                                ? null
+                                : ref
+                                      .watch(userProfileProvider(authState.uid))
+                                      .valueOrNull
+                                      ?.fullName;
                             final currentName =
                                 (dbName?.trim().isNotEmpty == true)
                                 ? dbName!.trim()
@@ -970,12 +962,9 @@ class SettingsPage extends HookConsumerWidget {
                                 context: context,
                                 ref: ref,
                                 initialName: currentName,
-                                onUpdated: () {
-                                  nameReloadKey.value++;
-                                  ref.invalidate(
-                                    userProfileProvider(authState.uid),
-                                  );
-                                },
+                                onUpdated: () => ref.invalidate(
+                                  userProfileProvider(authState.uid),
+                                ),
                               ),
                             );
                           },
@@ -2063,7 +2052,7 @@ class _AttachmentPreview extends StatelessWidget {
 
 Future<void> _showAvatarSourceSheet(
   BuildContext context,
-  VoidCallback onUpdated,
+  ValueChanged<String> onUpdated,
 ) async {
   try {
     if (_isAvatarUploadInProgress) {
@@ -2879,7 +2868,7 @@ Future<File?> _pickAndCropAvatarImage(
 Future<void> _uploadAndSaveAvatar(
   BuildContext context,
   File imageFile,
-  VoidCallback onUpdated,
+  ValueChanged<String> onUpdated,
 ) async {
   final l10n = context.l10n;
 
@@ -2954,16 +2943,17 @@ Future<void> _uploadAndSaveAvatar(
     // Use deterministic content hash for cache-busting instead of random
     // timestamp. Same avatar content -> same URL -> CDN/device cache hit.
     final contentHash = sha256.convert(imageBytes).toString().substring(0, 8);
+    final avatarUrl = '$publicUrl?v=$contentHash';
 
     await client
         .from('users')
         .update({
-          'avatar_url': '$publicUrl?v=$contentHash',
+          'avatar_url': avatarUrl,
           'updated_at': DateTime.now().toIso8601String(),
         })
         .eq('id', user.id);
 
-    onUpdated();
+    onUpdated(avatarUrl);
 
     showSuccessToast = true;
   } catch (e) {
@@ -2985,14 +2975,9 @@ Future<void> _uploadAndSaveAvatar(
 }
 
 class _ProfileHeader extends ConsumerWidget {
-  const _ProfileHeader({
-    required this.authState,
-    required this.nameReloadKey,
-    required this.onAvatarTap,
-  });
+  const _ProfileHeader({required this.authState, required this.onAvatarTap});
 
   final AppUser authState;
-  final int nameReloadKey;
   final Future<void> Function() onAvatarTap;
 
   @override
@@ -3002,112 +2987,85 @@ class _ProfileHeader extends ConsumerWidget {
     final profileFullName = authState.uid.isEmpty
         ? null
         : ref.watch(userProfileProvider(authState.uid)).valueOrNull?.fullName;
+    final displayName = (profileFullName?.trim().isNotEmpty == true)
+        ? profileFullName!.trim()
+        : (authState.displayName?.trim().isNotEmpty == true
+              ? authState.displayName!.trim()
+              : context.l10n.user);
+    final initials = displayName.isNotEmpty
+        ? displayName.substring(0, 1).toUpperCase()
+        : (authState.email.isNotEmpty
+              ? authState.email.substring(0, 1).toUpperCase()
+              : 'U');
+    final avatarUrl = watchAvatarUrl(
+      ref,
+      authState.uid,
+      given: authState.photoUrl,
+    );
 
     return Column(
       children: [
         Center(
-          child: FutureBuilder<Map<String, dynamic>?>(
-            key: ValueKey('avatar-$nameReloadKey'),
-            future: () async {
-              if (authState.uid.isEmpty) return null;
-              return Supabase.instance.client
-                  .from('users')
-                  .select('full_name, avatar_url')
-                  .eq('id', authState.uid)
-                  .maybeSingle();
-            }(),
-            builder: (context, snapshot) {
-              final dbName = snapshot.data?['full_name'] as String?;
-              final dbAvatarUrl = snapshot.data?['avatar_url'] as String?;
-
-              final displayName = (dbName?.trim().isNotEmpty == true)
-                  ? dbName!.trim()
-                  : (authState.displayName?.trim().isNotEmpty == true
-                        ? authState.displayName!.trim()
-                        : context.l10n.user);
-              final initials = displayName.isNotEmpty
-                  ? displayName.substring(0, 1).toUpperCase()
-                  : (authState.email.isNotEmpty
-                        ? authState.email.substring(0, 1).toUpperCase()
-                        : 'U');
-
-              String? validatedAvatarUrl;
-              if (dbAvatarUrl != null &&
-                  dbAvatarUrl.isNotEmpty &&
-                  dbAvatarUrl != 'SKIPPED' &&
-                  (dbAvatarUrl.startsWith('http://') ||
-                      dbAvatarUrl.startsWith('https://'))) {
-                validatedAvatarUrl = dbAvatarUrl;
-              }
-
-              final avatarUrl =
-                  validatedAvatarUrl ??
-                  (authState.photoUrl?.isNotEmpty == true
-                      ? authState.photoUrl
-                      : null);
-
-              return GestureDetector(
-                onTap: () async {
-                  await onAvatarTap();
-                },
-                child: Stack(
-                  children: [
-                    Container(
-                      width: 100,
-                      height: 100,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isDarkMode
-                              ? const Color(0xFF1C1C1E)
-                              : Colors.white,
-                          width: 4,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.1),
-                            blurRadius: 10,
-                            offset: const Offset(0, 5),
-                          ),
-                        ],
-                      ),
-                      child: ClipOval(
-                        child: avatarUrl != null
-                            ? CachedNetworkImage(
-                                imageUrl: avatarUrl,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, __, ___) =>
-                                    _InitialsAvatar(initials: initials),
-                              )
-                            : _InitialsAvatar(initials: initials),
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 0,
-                      right: 0,
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: colorScheme.primary,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: isDarkMode
-                                ? const Color(0xFF1C1C1E)
-                                : Colors.white,
-                            width: 2,
-                          ),
-                        ),
-                        child: Icon(
-                          Icons.camera_alt,
-                          size: 14,
-                          color: colorScheme.onPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
+          child: GestureDetector(
+            onTap: () async {
+              await onAvatarTap();
             },
+            child: Stack(
+              children: [
+                Container(
+                  width: 100,
+                  height: 100,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: isDarkMode
+                          ? const Color(0xFF1C1C1E)
+                          : Colors.white,
+                      width: 4,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.1),
+                        blurRadius: 10,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: avatarUrl != null
+                        ? CachedNetworkImage(
+                            imageUrl: avatarUrl,
+                            fit: BoxFit.cover,
+                            errorWidget: (_, __, ___) =>
+                                _InitialsAvatar(initials: initials),
+                          )
+                        : _InitialsAvatar(initials: initials),
+                  ),
+                ),
+                Positioned(
+                  bottom: 0,
+                  right: 0,
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: colorScheme.primary,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: isDarkMode
+                            ? const Color(0xFF1C1C1E)
+                            : Colors.white,
+                        width: 2,
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.camera_alt,
+                      size: 14,
+                      color: colorScheme.onPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 16),

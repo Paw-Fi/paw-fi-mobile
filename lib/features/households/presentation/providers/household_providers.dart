@@ -36,6 +36,7 @@ import '../../data/services/device_registration_service.dart';
 import '../../../home/presentation/models/expense_entry.dart';
 
 import '../../../home/presentation/state/dashboard_lazy_providers.dart';
+import '../../../profile/presentation/providers/avatar_urls_provider.dart';
 import 'cached_providers.dart';
 import 'household_optimistic_providers.dart';
 
@@ -605,6 +606,20 @@ class HouseholdMembersNotifier
     if (result.hasValue || !state.hasValue) {
       state = result;
     }
+    _rememberAvatars(result.valueOrNull ?? const []);
+  }
+
+  /// The pictures come along with the members, so nobody asks for them again.
+  /// The own one follows the own profile, which knows a new one first.
+  void _rememberAvatars(List<HouseholdMember> members) {
+    final ref = _ref;
+    if (ref == null || members.isEmpty) return;
+    final ownId = ref.read(currentUserIdProvider);
+    if (ownId == null) return;
+    ref.read(avatarUrlsProvider.notifier).remember({
+      for (final member in members)
+        if (member.userId != ownId) member.userId: member.avatarUrl,
+    });
   }
 
   Future<void> removeMember(String memberId) async {

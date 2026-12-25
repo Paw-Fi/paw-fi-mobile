@@ -37,6 +37,7 @@ import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
 import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
+import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:go_router/go_router.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
@@ -441,6 +442,7 @@ class _HomePageState extends ConsumerState<HomePage> {
             onRefresh: () async {
               final user = ref.read(authProvider);
               if (user.uid.isEmpty) return;
+              ref.invalidate(userProfileProvider(user.uid));
 
               // Refresh based on current view mode
               if (householdScope.isHouseholdView) {

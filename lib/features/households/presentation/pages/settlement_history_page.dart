@@ -13,6 +13,7 @@ import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/profile/presentation/providers/avatar_urls_provider.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/user_avatar.dart';
@@ -82,6 +83,7 @@ class _SettlementHistoryPageState extends ConsumerState<SettlementHistoryPage> {
 
   Future<void> _refreshHistory() async {
     HapticFeedback.lightImpact();
+    ref.read(avatarUrlsProvider.notifier).askAgain();
     await clearHouseholdSettlementPaymentsPersistentCache(widget.householdId);
     if (!mounted) return;
     ref.invalidate(householdSettlementEventsProvider(widget.householdId));

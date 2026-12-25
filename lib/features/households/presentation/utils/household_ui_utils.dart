@@ -3,9 +3,11 @@
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../domain/entities/household.dart';
 import '../../../../core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/features/profile/presentation/providers/avatar_urls_provider.dart';
 
 /// Gets the color associated with a household role
 Color getRoleColor(HouseholdRole role, ColorScheme scheme) {
@@ -76,8 +78,9 @@ class RoleBadge extends StatelessWidget {
 }
 
 /// Member Avatar Widget - Clean, simple avatar
-class MemberAvatar extends StatelessWidget {
+class MemberAvatar extends ConsumerWidget {
   final HouseholdRole role;
+  final String? userId;
   final String? avatarUrl;
   final String? name;
   final String? email;
@@ -86,6 +89,7 @@ class MemberAvatar extends StatelessWidget {
   const MemberAvatar({
     super.key,
     required this.role,
+    this.userId,
     this.avatarUrl,
     this.name,
     this.email,
@@ -93,15 +97,16 @@ class MemberAvatar extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final color = getRoleColor(role, Theme.of(context).colorScheme);
     final initials = getInitials(name ?? email);
+    final url = watchAvatarUrl(ref, userId, given: avatarUrl);
 
-    if (avatarUrl != null && avatarUrl!.isNotEmpty) {
+    if (url != null) {
       return CircleAvatar(
         radius: radius,
         backgroundColor: color,
-        backgroundImage: CachedNetworkImageProvider(avatarUrl!),
+        backgroundImage: CachedNetworkImageProvider(url),
         onBackgroundImageError: (_, __) {},
       );
     }

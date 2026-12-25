@@ -226,6 +226,7 @@ class _MemberCard extends StatelessWidget {
             // Avatar
             MemberAvatar(
               role: member.role,
+              userId: member.userId,
               avatarUrl: member.avatarUrl,
               name: member.userName,
               email: member.userEmail,

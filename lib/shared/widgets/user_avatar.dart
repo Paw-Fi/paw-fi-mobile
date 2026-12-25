@@ -1,13 +1,14 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/theme/app_theme.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:moneko/features/profile/presentation/providers/avatar_urls_provider.dart';
 
 /// User avatar widget with fallback to initials
 ///
 /// Displays user's avatar image if available, otherwise shows initials
 /// Supports both fixed sizes and flexible sizing
-class UserAvatar extends StatelessWidget {
+class UserAvatar extends ConsumerWidget {
   /// User's avatar URL (optional)
   final String? avatarUrl;
 
@@ -84,72 +85,21 @@ class UserAvatar extends StatelessWidget {
     }
   }
 
-  /// Fetch avatar URL from Supabase
-  Future<String?> _fetchAvatarUrl() async {
-    if (userId == null) return null;
-    try {
-      final supabase = Supabase.instance.client;
-      final response = await supabase
-          .from('users')
-          .select('avatar_url')
-          .eq('id', userId!)
-          .maybeSingle();
-
-      return response?['avatar_url'] as String?;
-    } catch (e) {
-      return null;
-    }
-  }
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
     final avatarSize = _getSize();
     final fontSize = _getFontSize(avatarSize);
     final initials = _getInitials(name);
+    final url = watchAvatarUrl(ref, userId, given: avatarUrl);
 
-    // If we have a direct URL, use it
-    if (avatarUrl != null && avatarUrl!.isNotEmpty) {
-      return _buildAvatarContainer(
-        context,
-        colorScheme,
-        avatarSize,
-        _buildImage(colorScheme, avatarUrl!, avatarSize, initials, fontSize),
-      );
-    }
-
-    // If we have a userId, fetch the URL
-    if (userId != null) {
-      return FutureBuilder<String?>(
-        future: _fetchAvatarUrl(),
-        builder: (context, snapshot) {
-          final fetchedUrl = snapshot.data;
-          if (fetchedUrl != null && fetchedUrl.isNotEmpty) {
-            return _buildAvatarContainer(
-              context,
-              colorScheme,
-              avatarSize,
-              _buildImage(
-                  colorScheme, fetchedUrl, avatarSize, initials, fontSize),
-            );
-          }
-          // Fallback to initials while loading or if no URL
-          return _buildAvatarContainer(
-            context,
-            colorScheme,
-            avatarSize,
-            _buildInitials(colorScheme, initials, fontSize),
-          );
-        },
-      );
-    }
-
-    // Fallback to initials
     return _buildAvatarContainer(
       context,
       colorScheme,
       avatarSize,
-      _buildInitials(colorScheme, initials, fontSize),
+      url == null
+          ? _buildInitials(colorScheme, initials, fontSize)
+          : _buildImage(colorScheme, url, avatarSize, initials, fontSize),
     );
   }
 

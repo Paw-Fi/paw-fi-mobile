@@ -280,7 +280,8 @@ class HouseholdMember {
       userEmail: userData?['email'] as String? ?? json['user_email'] as String?,
       userName:
           userData?['full_name'] as String? ?? json['user_name'] as String?,
-      avatarUrl: userData?['avatar_url'] as String?,
+      avatarUrl: userData?['avatar_url'] as String? ??
+          json['avatar_url'] as String?,
     );
   }
 
