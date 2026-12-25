@@ -91,6 +91,7 @@ class _CaptureFixture {
   bool nativeEnabled = false;
   bool failSettingsLaunch = false;
   bool hasAuthStorage = true;
+  bool knowsAccount = true;
   Map<String, Object?> destination = {
     'scopeId': 'personal',
     'scopeName': 'Personal',
@@ -117,8 +118,8 @@ class _CaptureFixture {
           'enabled': nativeEnabled,
           ...destination,
           'hasAuthStorage': hasAuthStorage,
-          'hasCredentials': hasAuthStorage,
-          'isReady': hasAuthStorage,
+          'hasCredentials': hasAuthStorage && knowsAccount,
+          'isReady': hasAuthStorage && knowsAccount,
           if (!hasAuthStorage)
             'authStorageFailure': {
               'stage': 'encrypted_preferences',
@@ -166,6 +167,8 @@ class _CaptureFixture {
         }
         return null;
       case 'syncAuthContext':
+        knowsAccount = true;
+        return null;
       case 'clearAuthContext':
         return null;
       case 'syncPendingCaptures':
@@ -440,6 +443,20 @@ void main() {
     fixture.access = true;
     await fixture.resume(tester);
     fixture.expectDisabled(tester);
+  });
+
+  testWidgets('the phone knows the account before its settings are written',
+      (tester) async {
+    // The settings are kept per account: written earlier they would be nobody's.
+    fixture.knowsAccount = false;
+    await fixture.mount(tester);
+    final calls = fixture.nativeCalls;
+    expect(calls, contains('syncAuthContext'));
+    expect(calls.indexOf('setConfig'),
+        greaterThan(calls.indexOf('syncAuthContext')));
+    // What was read for nobody is read again.
+    expect(calls.sublist(calls.indexOf('syncAuthContext')),
+        contains('getConfig'));
   });
 
   testWidgets('a chosen wallet that is gone shows No wallet and stays chosen',

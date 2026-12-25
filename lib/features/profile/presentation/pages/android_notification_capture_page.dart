@@ -176,7 +176,12 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
           final svc = NotificationCaptureService.instance;
 
           // 1. Load local Android config (enabled, scopeId, scopeName, etc.).
-          final loaded = await svc.getConfig();
+          // It is kept per account, so the phone has to know this one first.
+          var loaded = await svc.getConfig();
+          if (loaded.hasAuthStorage && !loaded.isReady) {
+            await syncCredentials();
+            loaded = await svc.getConfig();
+          }
           final access = await svc.checkNotificationAccess();
           final apps = await svc.getRecentApps();
 
@@ -204,10 +209,6 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
 
           // Keep native config in sync with Supabase value.
           await svc.setConfig(enabled: remoteEnabled);
-
-          if (loaded.hasAuthStorage && !loaded.isReady) {
-            await syncCredentials();
-          }
         } catch (e) {
         } finally {
           isLoading.value = false;

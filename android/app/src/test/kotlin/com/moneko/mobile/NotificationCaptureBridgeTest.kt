@@ -126,10 +126,111 @@ class NotificationCaptureBridgeTest {
         signIn("other")
 
         config.eraseSettings("other")
+        signIn("owner")
         assertTrue(config.isEnabled)
         config.eraseSettings("owner")
         assertFalse(config.isEnabled)
         assertEquals("", config.accountName)
+    }
+
+    @Test fun theNextAccountOnThisPhoneStartsWithoutTheFirstOnesSettings() {
+        val config = NotificationCaptureConfig(context, context.getSharedPreferences("capture-auth-accounts", 0))
+        NotificationCaptureBridge(context, messenger, gate) { config }
+        fun signIn(userId: String) {
+            config.clearAuthContext()
+            config.syncAuthContext("https://x.test", "anon", "token", userId, Long.MAX_VALUE / 2000)
+        }
+        signIn("first")
+        messenger.call("setConfig", mapOf("enabled" to true, "scopeId" to "space", "scopeName" to "Family",
+            "isPortfolio" to true, "accountId" to "wallet", "accountName" to "Private wallet",
+            "accountCurrency" to "EUR")) {}
+        messenger.call("setPackageEnabled", mapOf("packageName" to "first.bank", "enabled" to true)) {}
+
+        fun assertNothingOfTheFirstAccount() {
+            assertFalse(config.isPackageEnabled("first.bank"))
+            messenger.call("getConfig") { value ->
+                val shown = value as Map<*, *>
+                assertEquals("personal", shown["scopeId"])
+                assertEquals("Personal", shown["scopeName"])
+                assertEquals(false, shown["isPortfolio"])
+                assertEquals("", shown["accountId"])
+                assertEquals("", shown["accountName"])
+                assertEquals("", shown["accountCurrency"])
+                assertEquals(emptyList<String>(), shown["enabledPackages"])
+            }
+        }
+        signIn("next")
+        // The listener reads no notification unless capture is on.
+        assertFalse(config.isEnabled)
+        assertNothingOfTheFirstAccount()
+
+        // Untouched, they are in force again when the first account returns.
+        signIn("first")
+        assertTrue(config.isEnabled)
+        assertTrue(config.isPackageEnabled("first.bank"))
+        assertEquals("space", config.scopeId)
+        assertEquals("wallet", config.accountId)
+
+        // What the next account does not set itself stays at its default.
+        signIn("next")
+        messenger.call("setConfig", mapOf("enabled" to true)) {}
+        assertTrue(config.isEnabled)
+        assertNothingOfTheFirstAccount()
+        messenger.call("setPackageEnabled", mapOf("packageName" to "next.bank", "enabled" to true)) {}
+        assertEquals(setOf("next.bank"), config.getEnabledPackages())
+
+        // Deleting the first account leaves the next one's alone.
+        config.eraseSettings("first")
+        assertTrue(config.isEnabled)
+        signIn("first")
+        assertFalse(config.isEnabled)
+        assertNothingOfTheFirstAccount()
+    }
+
+    @Test fun choosingAnAppAloneDoesNotTakeOverAnotherAccountsSettings() {
+        val config = NotificationCaptureConfig(context, context.getSharedPreferences("capture-auth-apps", 0))
+        NotificationCaptureBridge(context, messenger, gate) { config }
+        config.syncAuthContext("https://x.test", "anon", "token", "first", Long.MAX_VALUE / 2000)
+        messenger.call("setConfig", mapOf("enabled" to true, "scopeId" to "space")) {}
+
+        config.syncAuthContext("https://x.test", "anon", "token", "next", Long.MAX_VALUE / 2000)
+        messenger.call("setPackageEnabled", mapOf("packageName" to "next.bank", "enabled" to true)) {}
+        assertEquals(setOf("next.bank"), config.getEnabledPackages())
+        assertFalse(config.isEnabled)
+        assertEquals("personal", config.scopeId)
+    }
+
+    @Test fun settingsStoredBy603StayInForceForTheirAccountBeforeTheAppIsOpened() {
+        // Written by 6.0.3, or by an older version that recorded no owner. The
+        // listener runs again right after the update, before any sign-in sync.
+        for (owner in listOf("owner", null)) {
+            context.getSharedPreferences("moneko_notification_capture", 0).edit().clear()
+                .putBoolean("notification_capture_enabled", true)
+                .putString("notification_default_scope_id", "space")
+                .putString("notification_default_account_id", "wallet")
+                .putString("notification_default_account_currency", "EUR")
+                .putString("enabled_notification_packages", "[\"owner.bank\"]")
+                .putString("notification_settings_user_id", owner).commit()
+            val storage = context.getSharedPreferences("capture-auth-603-$owner", 0)
+            storage.edit().putString("user_id", "owner").commit()
+            val config = NotificationCaptureConfig(context, storage)
+            assertTrue("$owner", config.isEnabled)
+            assertTrue("$owner", config.isPackageEnabled("owner.bank"))
+            assertEquals("space", config.scopeId)
+            assertEquals("wallet", config.accountId)
+            assertEquals("EUR", config.accountCurrency)
+
+            fun signIn(userId: String) = config.syncAuthContext("https://x.test", "anon", "token", userId, Long.MAX_VALUE / 2000)
+            signIn("owner")
+            signIn("next")
+            assertFalse("$owner", config.isEnabled)
+            assertFalse("$owner", config.isPackageEnabled("owner.bank"))
+            assertEquals("personal", config.scopeId)
+            signIn("owner")
+            assertTrue("$owner", config.isEnabled)
+            assertTrue("$owner", config.isPackageEnabled("owner.bank"))
+            assertEquals("space", config.scopeId)
+        }
     }
 
     @Test fun unavailableAuthStorageReturnsOnlyTheStageAndExceptionTypes() {

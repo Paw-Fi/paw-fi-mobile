@@ -166,9 +166,24 @@ class NotificationCaptureConfig internal constructor(
         }
     }
 
-    private val prefs: SharedPreferences =
+    /** The one settings file up to 6.0.3. The apps seen on this phone are still listed here. */
+    private val phonePrefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     internal val appContext = context.applicationContext
+
+    /**
+     * The signed-in account's settings: another account on this phone starts without any.
+     * What 6.0.3 stored stays in the phone's file, for the account that owns it.
+     */
+    private val prefs: SharedPreferences
+        get() {
+            val owner = phonePrefs.getString(KEY_SETTINGS_OWNER, "").orEmpty()
+            val ownsPhoneFile = if (owner.isBlank()) phonePrefs.contains(KEY_ENABLED) else owner == userId
+            return if (ownsPhoneFile) phonePrefs else accountPrefs(userId)
+        }
+
+    private fun accountPrefs(userId: String): SharedPreferences =
+        appContext.getSharedPreferences("${PREFS_NAME}_$userId", Context.MODE_PRIVATE)
 
     init {
         scheduleExistingPendingCaptureCleanup()
@@ -209,8 +224,10 @@ class NotificationCaptureConfig internal constructor(
     fun claimSettings() = prefs.edit().putString(KEY_SETTINGS_OWNER, userId).apply()
 
     fun eraseSettings(deletedUserId: String) {
-        if (deletedUserId.isBlank() || prefs.getString(KEY_SETTINGS_OWNER, null) != deletedUserId) return
-        prefs.edit().clear().apply()
+        if (deletedUserId.isBlank()) return
+        val ownsPhoneFile = phonePrefs.getString(KEY_SETTINGS_OWNER, null) == deletedUserId
+        phonePrefs.edit().apply { if (ownsPhoneFile) clear() else remove(KEY_RECENT_APPS) }.apply()
+        accountPrefs(deletedUserId).edit().clear().apply()
     }
 
     val supabaseUrl: String
@@ -304,7 +321,7 @@ class NotificationCaptureConfig internal constructor(
     }
 
     fun getRecentApps(): List<RecentNotificationApp> {
-        val json = prefs.getString(KEY_RECENT_APPS, "[]") ?: "[]"
+        val json = phonePrefs.getString(KEY_RECENT_APPS, "[]") ?: "[]"
         return try {
             val arr = JSONArray(json)
             val enabledSet = getEnabledPackages()
@@ -351,7 +368,7 @@ class NotificationCaptureConfig internal constructor(
             obj.put("lastSeenAt", app.lastSeenAt)
             arr.put(obj)
         }
-        prefs.edit().putString(KEY_RECENT_APPS, arr.toString()).apply()
+        phonePrefs.edit().putString(KEY_RECENT_APPS, arr.toString()).apply()
     }
 
     fun toConfigMap(): Map<String, Any> {
