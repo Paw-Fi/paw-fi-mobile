@@ -149,15 +149,21 @@ List<MemberSplit> buildDefaultMemberSplits({
       .toList();
 }
 
+/// The [splits] in the same proportions for [newTotal]. They can add up to less
+/// than [previousTotal]: someone who left the Space is not among them.
 List<MemberSplit> rescaleAmountSplits({
   required List<MemberSplit> splits,
   required double previousTotal,
   required double newTotal,
 }) {
   if (splits.isEmpty || newTotal <= 0) return splits;
-  if (previousTotal <= 0) {
-    final included = splits.where((s) => s.includedInAmount).toList();
-    if (included.isEmpty) return splits;
+  final included = splits.where((s) => s.includedInAmount).toList();
+  if (included.isEmpty) return splits;
+  final partsCents = included.fold<int>(
+    0,
+    (sum, split) => sum + ((split.amount ?? 0) * 100).round(),
+  );
+  if (previousTotal <= 0 || partsCents <= 0) {
     final amounts = _evenAmounts(
       newTotal,
       included.length,
@@ -174,16 +180,11 @@ List<MemberSplit> rescaleAmountSplits({
         .toList();
   }
 
-  final included = splits.where((s) => s.includedInAmount).toList();
-  if (included.isEmpty) return splits;
   final newTotalCents = (newTotal * 100).round();
-  final prevTotalCents = (previousTotal * 100).round();
-  if (prevTotalCents <= 0) return splits;
-
   final scaledCents = <int>[];
   for (final split in included) {
     final amountCents = ((split.amount ?? 0) * 100).round();
-    final scaled = (amountCents * newTotalCents) / prevTotalCents;
+    final scaled = (amountCents * newTotalCents) / partsCents;
     scaledCents.add(scaled.round());
   }
   final sumScaled = scaledCents.fold<int>(0, (a, b) => a + b);

@@ -292,7 +292,10 @@ class _UnifiedTransactionSheetV2State
   SplitType? _customSplitType;
   List<MemberSplit>? _customSplits;
   String? _initialSplitSignature;
-  String? _loadedSplitGroupType;
+
+  /// The stored split those parts are from, with the parts of everyone in it.
+  household_split.ExpenseSplitGroup? _storedSplit;
+  bool _hasEditedSplit = false;
   bool _isLoadingMembers = false;
   String? _membersError;
   List<HouseholdMember>? _householdMembers;
@@ -867,9 +870,11 @@ class _UnifiedTransactionSheetV2State
         _stringListEquals(left.breakdown, right.breakdown);
   }
 
+  /// Whether the user changed a part. A new amount changes the parts shown as
+  /// well, but the server divides that itself, as the stored split says.
   bool _hasSplitConfigChanged() {
     final initialSignature = _initialSplitSignature;
-    if (initialSignature == null) return false;
+    if (initialSignature == null || !_hasEditedSplit) return false;
     if (_customSplitType == null || _customSplits == null) {
       return initialSignature.isNotEmpty;
     }
@@ -1152,7 +1157,8 @@ class _UnifiedTransactionSheetV2State
     _customSplitType = null;
     _customSplits = null;
     _initialSplitSignature = null;
-    _loadedSplitGroupType = null;
+    _storedSplit = null;
+    _hasEditedSplit = false;
     _resolvedSplitGroupId = null;
     _isSplitUnreadable = false;
     _hasCheckedSplitGroup = false;
@@ -2625,7 +2631,7 @@ class _UnifiedTransactionSheetV2State
                   isPayerUnknown: isMoving && _payerUserId == null,
                   onPayerChanged: (v) => setState(() {
                     _selectedPayerUserId = v;
-                    _hasManuallyChangedPayer = true;
+                    _hasManuallyChangedPayer = v != _storedSplit?.payerUserId;
                   }),
                   totalAmount: currentAmount,
                   currencySymbol: currencySymbol,
@@ -2655,11 +2661,12 @@ class _UnifiedTransactionSheetV2State
                           () => _isCreatingSplitForUnsplitExpense = true,
                         )
                       : null,
-                  onSplitEdited: showsMovedDefault
-                      ? () => setState(
-                          () => _editedMovedSplitAmount = currentAmount,
-                        )
-                      : null,
+                  onSplitEdited: () => setState(() {
+                    _hasEditedSplit = true;
+                    if (showsMovedDefault) {
+                      _editedMovedSplitAmount = currentAmount;
+                    }
+                  }),
                   onSplitChanged: (splitType, splits) {
                     // The editor also reports the default nobody changed.
                     if (movedDefault != null &&
@@ -4114,7 +4121,6 @@ class _UnifiedTransactionSheetV2State
         return;
       }
 
-      final dbSplitType = splitGroup.splitType.toString().split('.').last;
       const uiSplitType = SplitType.amount;
 
       final memberSplits = storedMemberSplits(splitGroup, _householdMembers!);
@@ -4130,7 +4136,8 @@ class _UnifiedTransactionSheetV2State
         _customSplitType = uiSplitType;
         _customSplits = memberSplits;
         _initialSplitSignature = signature;
-        _loadedSplitGroupType = dbSplitType;
+        _storedSplit = splitGroup;
+        _hasEditedSplit = false;
       });
     } catch (error) {
       // It has one that is not known here: none is made up.
@@ -4862,21 +4869,29 @@ class _UnifiedTransactionSheetV2State
       final hasExistingSplitGroup =
           sameSharedHousehold && existingSplitGroupId != null;
 
-      final sendsStoredSplit =
+      final isReSplit =
           hasExistingSplitGroup &&
           _initialSplitSignature != null &&
-          (updates.containsKey('amount_cents') ||
-              _hasManuallyChangedPayer ||
-              (_customSplitType != null &&
-                  _customSplits?.isNotEmpty == true &&
-                  _buildSplitSignature(_customSplitType!, _customSplits!) !=
-                      _initialSplitSignature));
-      if (shouldCreateSplitGroupForExisting || sendsStoredSplit) {
+          isExplicitHouseholdReSplitRequested(
+            splitChangedByUser: _hasSplitConfigChanged(),
+            payerChangedByUser: _hasManuallyChangedPayer,
+          );
+      if (shouldCreateSplitGroupForExisting || isReSplit) {
         if (!mounted) return;
         if (_refusesSplit(_editedAmount ?? widget.existingExpense!.amount)) {
           return;
         }
       }
+      final storedSplit = _storedSplit;
+      final keptSplit =
+          !hasExistingSplitGroup || isReSplit || storedSplit == null
+          ? null
+          : preservedSplitGroup(
+              storedSplit,
+              totalCents: (amount.abs() * 100).round(),
+              currency: currency,
+              description: description,
+            );
 
       final householdChanged = originalHouseholdId != targetHouseholdId;
       final portfolioChanged =
@@ -4965,18 +4980,10 @@ class _UnifiedTransactionSheetV2State
             _customSplits != null &&
             _customSplits!.isNotEmpty;
 
-        final currentSignature = hasCurrentSplitConfig
-            ? _buildSplitSignature(_customSplitType!, _customSplits!)
-            : null;
-        final splitChanged =
-            hasLoadedSplitConfig &&
-            currentSignature != null &&
-            currentSignature != _initialSplitSignature;
-
         final shouldSendSplitUpdate =
             hasLoadedSplitConfig &&
             hasCurrentSplitConfig &&
-            (amountCentsChanged || splitChanged || _hasManuallyChangedPayer);
+            (amountCentsChanged || isReSplit);
 
         // Amount and payer changes both require a complete line set. If the
         // existing configuration cannot be loaded, fail closed instead of
@@ -4997,32 +5004,22 @@ class _UnifiedTransactionSheetV2State
         }
 
         if (shouldSendSplitUpdate) {
-          final currentType = _customSplitType!;
-          final preserveEqualSplitType =
-              _loadedSplitGroupType == 'equal' &&
-              currentType == SplitType.amount &&
-              amountCentsChanged &&
-              !splitChanged;
-
-          final splitTypeStr = preserveEqualSplitType
-              ? 'equal'
-              : currentType.toString().split('.').last;
+          final currentType = isReSplit ? _customSplitType! : SplitType.amount;
           extraBody = {
             ...?extraBody,
-            // The split payload is also required for amount-only edits so
-            // the backend can rescale existing lines. Tell new servers
-            // explicitly whether the user actually changed the split;
-            // released servers safely ignore this additional field.
-            'reSplitRequested': isExplicitHouseholdReSplitRequested(
-              splitChangedByUser: splitChanged,
-              payerChangedByUser: _hasManuallyChangedPayer,
-            ),
+            // With only a new amount the server divides it by the split it
+            // has. The parts then only say here what waits to be sent.
+            'reSplitRequested': isReSplit,
             'splitUpdate': {
-              'splitType': splitTypeStr,
-              'memberSplits': preserveEqualSplitType
-                  ? _customSplits!
-                        .map((split) => {'userId': split.member.userId})
-                        .toList()
+              'splitType': currentType.name,
+              'memberSplits': !isReSplit
+                  ? [
+                      for (final line in keptSplit!.splitLines!)
+                        {
+                          'userId': line.userId,
+                          'amount': (line.amountCents ?? 0) / 100,
+                        },
+                    ]
                   : _customSplits!.map((split) {
                       final memberUserId = split.member.userId;
                       final member = <String, dynamic>{'userId': memberUserId};
@@ -5105,19 +5102,21 @@ class _UnifiedTransactionSheetV2State
       final updatedDescription = updates.containsKey('raw_text')
           ? updates['raw_text'] as String?
           : description;
-      final optimisticSplitGroup = _buildOptimisticSplitGroupForSheet(
-        expenseId: widget.existingExpense!.id,
-        householdId: targetHouseholdId,
-        canUseHouseholdSplits: isSharedSpace,
-        totalAmount: updatedAmount,
-        currency: updatedCurrency,
-        description: updatedDescription,
-        household: targetHouseholdId == null
-            ? null
-            : _moveTarget ?? _resolveHouseholdById(targetHouseholdId),
-        splitGroupId: existingSplitGroupId,
-        isIncome: transactionType == 'income',
-      );
+      final optimisticSplitGroup = hasExistingSplitGroup && !isReSplit
+          ? keptSplit
+          : _buildOptimisticSplitGroupForSheet(
+              expenseId: widget.existingExpense!.id,
+              householdId: targetHouseholdId,
+              canUseHouseholdSplits: isSharedSpace,
+              totalAmount: updatedAmount,
+              currency: updatedCurrency,
+              description: updatedDescription,
+              household: targetHouseholdId == null
+                  ? null
+                  : _moveTarget ?? _resolveHouseholdById(targetHouseholdId),
+              splitGroupId: existingSplitGroupId,
+              isIncome: transactionType == 'income',
+            );
       if (!isSharedSpace || householdChanged || optimisticSplitGroup != null) {
         applyOptimisticSplitMutation(
           expenseId: widget.existingExpense!.id,

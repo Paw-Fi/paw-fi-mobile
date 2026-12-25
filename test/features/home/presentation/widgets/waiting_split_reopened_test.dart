@@ -22,6 +22,7 @@ import 'package:moneko/features/households/domain/entities/expense_split.dart'
     as saved;
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
+import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -110,6 +111,38 @@ final _stored = saved.ExpenseSplitGroup(
         splitGroupId: _group,
         userId: id,
         amountCents: cents,
+        isSettled: false,
+        createdAt: _date,
+        updatedAt: _date,
+      ),
+  ],
+);
+
+/// The split of 90.00 in thirds the server holds for that entry. "gone" is not
+/// in the Space any more; with a deleted account the server lost that part too.
+saved.ExpenseSplitGroup _thirds(
+  saved.SplitType type, {
+  required bool isAccountDeleted,
+  required String payer,
+}) => saved.ExpenseSplitGroup(
+  id: _group,
+  householdId: _home,
+  expenseId: _entry,
+  payerUserId: payer,
+  splitType: type,
+  currency: 'USD',
+  totalAmountCents: 9000,
+  createdAt: _date,
+  updatedAt: _date,
+  splitLines: [
+    for (final id in ['editor', 'partner', if (!isAccountDeleted) 'gone'])
+      saved.ExpenseSplitLine(
+        id: 'line-$id',
+        splitGroupId: _group,
+        userId: id,
+        amountCents: 3000,
+        percentage: type == saved.SplitType.percentage ? 33.33 : null,
+        shares: type == saved.SplitType.shares ? 1 : null,
         isSettled: false,
         createdAt: _date,
         updatedAt: _date,
@@ -273,6 +306,7 @@ void main() {
   Future<_Session> start(
     WidgetTester tester,
     MonekoDatabase database, {
+    saved.ExpenseSplitGroup? stored,
     bool isStoredSplitRefused = false,
     bool areMembersRefused = false,
     Duration splitDelay = Duration.zero,
@@ -300,7 +334,9 @@ void main() {
     ).thenAnswer((call) async {
       if (isStoredSplitRefused) throw http.ClientException('offline');
       if (splitDelay > Duration.zero) await Future<void>.delayed(splitDelay);
-      return [if (call.namedArguments[#householdId] == _home) _stored];
+      return [
+        if (call.namedArguments[#householdId] == _home) stored ?? _stored,
+      ];
     });
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(
@@ -340,7 +376,10 @@ void main() {
     return _Session(tester, database, container);
   }
 
-  Future<MonekoDatabase> databaseWith({required bool isInSpace}) async {
+  Future<MonekoDatabase> databaseWith({
+    required bool isInSpace,
+    int amountCents = 10001,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     final database = MonekoDatabase.inMemory();
     addTearDown(database.close);
@@ -350,7 +389,7 @@ void main() {
         userId: 'editor',
         householdId: isInSpace ? _home : null,
         splitGroupId: isInSpace ? _group : null,
-        amountCents: 10001,
+        amountCents: amountCents,
         currency: 'USD',
         category: 'coffee',
         date: _date,
@@ -481,6 +520,153 @@ void main() {
       await app.close();
     });
   }
+
+  /// What each person owes of the entry as the app counts it, and who paid.
+  Future<Map<String, Object?>> counted(_Session app) async {
+    final split = await app.container.read(
+      storedExpenseSplitProvider((
+        householdId: _home,
+        expenseId: _entry,
+        splitGroupId: _group,
+      )).future,
+    );
+    return {
+      for (final line in split!.splitLines!) line.userId: line.amountCents,
+      'payer': split.payerUserId,
+    };
+  }
+
+  for (final type in saved.SplitType.values) {
+    for (final (who, isAccountDeleted, payer) in [
+      ('a member left', false, 'partner'),
+      ('an account was deleted', true, 'partner'),
+      ('who paid left', false, 'gone'),
+    ]) {
+      testWidgets('only a new amount: the server scales the split it has after '
+          '$who (${type.name})', (tester) async {
+        final database = await databaseWith(isInSpace: true, amountCents: 9000);
+        final stored = _thirds(
+          type,
+          isAccountDeleted: isAccountDeleted,
+          payer: payer,
+        );
+        var app = await start(tester, database, stored: stored);
+        await app.openEntry();
+        expect(app.shown, {'partner': '30', 'editor': '30'});
+        await app.type(find.textContaining('90').first, '120');
+        expect(app.shown, {'partner': '60', 'editor': '60'});
+        expect(find.byIcon(Icons.error_outline), findsNothing);
+        await app.save();
+
+        final kept = isAccountDeleted
+            ? {'editor': 6000, 'partner': 6000}
+            : {'editor': 4000, 'gone': 4000, 'partner': 4000};
+        final request = (await app.queued).single;
+        expect(request['updates'], {'amount_cents': 12000});
+        expect(request['extraBody'], {
+          'reSplitRequested': false,
+          'splitUpdate': {
+            'splitType': 'amount',
+            'memberSplits': [
+              for (final MapEntry(:key, :value) in kept.entries)
+                {'userId': key, 'amount': value / 100},
+            ],
+          },
+        });
+        final waiting = app.container
+            .read(householdOptimisticSplitsProvider)[_home]!
+            .single;
+        expect(waiting.payerUserId, payer);
+        expect({
+          for (final line in waiting.splitLines!) line.userId: line.amountCents,
+        }, kept);
+
+        app = await start(tester, database, stored: stored);
+        expect(await counted(app), {...kept, 'payer': payer});
+        await app.close();
+      });
+    }
+  }
+
+  testWidgets('a part changed by hand after a member left is sent as shown', (
+    tester,
+  ) async {
+    final database = await databaseWith(isInSpace: true, amountCents: 9000);
+    final app = await start(
+      tester,
+      database,
+      stored: _thirds(
+        saved.SplitType.equal,
+        isAccountDeleted: false,
+        payer: 'partner',
+      ),
+    );
+    await app.openEntry();
+    await app.type(find.textContaining('90').first, '120');
+    await app.type(app.part(0), '50');
+    await app.save();
+    expect((await app.queued).single['extraBody'], {
+      'reSplitRequested': true,
+      'splitUpdate': {
+        'splitType': 'amount',
+        'memberSplits': [
+          {'userId': 'partner', 'amount': 50.0},
+          {'userId': 'editor', 'amount': 70.0},
+        ],
+      },
+    });
+  });
+
+  testWidgets('a new amount of an entry whose create waits is no new split', (
+    tester,
+  ) async {
+    final database = await databaseWith(isInSpace: false);
+    await database.writeOptimisticTransaction(
+      entry: ExpenseEntry(
+        id: 'created',
+        userId: 'editor',
+        householdId: _home,
+        splitGroupId: 'optimistic_split_created',
+        amountCents: 9000,
+        currency: 'USD',
+        category: 'coffee',
+        date: _date,
+        createdAt: _date,
+        type: 'expense',
+      ),
+      clientMutationId: 'create',
+      operation: 'create',
+      payload: {
+        'functionName': 'save-expense',
+        'requestBody': {
+          'userId': 'editor',
+          'householdId': _home,
+          'customSplits': {
+            'splitType': 'percentage',
+            'memberSplits': [
+              {'userId': 'partner', 'percentage': 25},
+              {'userId': 'editor', 'percentage': 75},
+            ],
+          },
+          'payerUserId': 'partner',
+        },
+      },
+    );
+    var app = await start(tester, database);
+    await app.openEntry('created');
+    expect(app.shown, {'partner': '22.50', 'editor': '67.50'});
+    await app.type(find.textContaining('90').first, '120');
+    await app.save();
+    final edit = (await app.queued).last;
+    expect(edit['updates'], {'amount_cents': 12000});
+    expect((edit['extraBody'] as Map)['reSplitRequested'], isFalse);
+
+    app = await start(tester, database);
+    await app.openEntry('created');
+    expect(app.shown, {'partner': '30', 'editor': '90'});
+    expect(app.payer, 'partner');
+    await app.close();
+  });
 
   testWidgets('a payment that waits keeps its equal parts after a restart', (
     tester,

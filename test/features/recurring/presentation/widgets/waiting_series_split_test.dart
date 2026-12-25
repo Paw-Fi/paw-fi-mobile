@@ -135,8 +135,8 @@ class _Session {
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: AddRecurringSheet(
-              type: 'expense',
-              existingTransaction: recurringTransactionFromExpenseEntry(row!),
+              type: row!.type!,
+              existingTransaction: recurringTransactionFromExpenseEntry(row),
             ),
           ),
         ),
@@ -218,8 +218,11 @@ class _Session {
     await close();
   }
 
-  /// Confirms a payment of 50.00 of the series [id].
-  Future<RecurringOccurrenceConfirmationResult> confirm(String id) async {
+  /// Confirms a payment, of 50.00 unless said otherwise, of the series [id].
+  Future<RecurringOccurrenceConfirmationResult> confirm(
+    String id, {
+    int amountCents = 5000,
+  }) async {
     final row = await database.getTransactionByIdOrClientRecordId(id);
     final confirmed = container
         .read(recurringOccurrenceConfirmationProvider)
@@ -229,7 +232,7 @@ class _Session {
             recurringTransaction: recurringTransactionFromExpenseEntry(row!),
             scheduledOccurrenceDate: _date,
             paidDate: _date,
-            amountCents: 5000,
+            amountCents: amountCents,
             accountId: null,
           ),
         );
@@ -238,8 +241,11 @@ class _Session {
   }
 
   /// Confirms a payment: the parts of the members as sent, and who paid.
-  Future<Map<String, Object?>> pay([String id = _series]) async {
-    final result = await confirm(id);
+  Future<Map<String, Object?>> pay({
+    String id = _series,
+    int amountCents = 5000,
+  }) async {
+    final result = await confirm(id, amountCents: amountCents);
     expect(result.isQueued, isTrue, reason: result.error);
     final sent = (await queued).last['requestBody'] as Map;
     final splits = sent['customSplits'] as Map?;
@@ -424,6 +430,8 @@ void main() {
     required bool isInSpace,
     String? unsplitIn,
     bool isReminder = false,
+    int amountCents = 5000,
+    String type = 'expense',
   }) async {
     SharedPreferences.setMockInitialValues({});
     final database = MonekoDatabase.inMemory();
@@ -434,12 +442,12 @@ void main() {
         userId: 'editor',
         householdId: unsplitIn ?? (isInSpace ? _home : null),
         splitGroupId: isInSpace ? _group : null,
-        amountCents: isReminder ? 0 : 5000,
+        amountCents: isReminder ? 0 : amountCents,
         currency: 'USD',
-        category: 'rent',
+        category: type == 'income' ? 'income' : 'rent',
         date: _date,
         createdAt: _date,
-        type: 'expense',
+        type: type,
         isRecurring: true,
         recurrenceRuleJson: {
           'frequency': 'monthly',
@@ -630,12 +638,92 @@ void main() {
       var app = await start(tester, database);
       final series = await app.create();
       if (isRestarted) app = await start(tester, database);
-      expect(await app.pay(series), {
+      expect(await app.pay(id: series), {
         'partner': 45,
         'editor': 5,
         'payer': 'partner',
       });
     });
+  }
+
+  // "gone" is not in the Space any more. The server has given that part to the
+  // others already; this device can still hold the split from before.
+  for (final kind in ['expense', 'income']) {
+    for (final type in saved.SplitType.values) {
+      for (final (who, isAccountDeleted, payer) in [
+        ('a member left', false, 'partner'),
+        ('an account was deleted', true, 'partner'),
+        ('who paid left', false, 'gone'),
+      ]) {
+        testWidgets('only a new amount of a series: the server scales the '
+            'split it has after $who ($kind, ${type.name})', (tester) async {
+          final database = await databaseWith(
+            isInSpace: true,
+            amountCents: 9000,
+            type: kind,
+          );
+          final app = await start(
+            tester,
+            database,
+            stored: [
+              saved.ExpenseSplitGroup.fromJson({
+                ..._stored.toJson(),
+                'payer_user_id': payer,
+                'split_type': type.toJson(),
+                'total_amount_cents': 9000,
+                'split_lines': [
+                  for (final id in [
+                    'editor',
+                    'partner',
+                    if (!isAccountDeleted) 'gone',
+                  ])
+                    {
+                      ..._stored.splitLines!.first.toJson(),
+                      'id': 'line-$id',
+                      'user_id': id,
+                      'amount_cents': 3000,
+                      if (type == saved.SplitType.percentage)
+                        'percentage': 33.33,
+                      if (type == saved.SplitType.shares) 'shares': 1,
+                    },
+                ],
+              }),
+            ],
+          );
+          await app.openSeries();
+          await app.type(find.text('90'), '120');
+          final (field, value) = switch (type) {
+            saved.SplitType.percentage => ('percentage', 33.33),
+            saved.SplitType.shares => ('shares', 1),
+            _ => ('amount', 60.0),
+          };
+          expect(app.parts.map(num.parse), [value, value]);
+          await app.save();
+
+          final request = (await app.queued).single;
+          expect((request['updates'] as Map)['amount_cents'], 12000);
+          expect(request['extraBody'], {
+            'householdId': _home,
+            if (payer != 'gone') 'payerUserId': payer,
+            'reSplitRequested': false,
+            'splitUpdate': {
+              'splitType': field,
+              'memberSplits': [
+                {'userId': 'partner', field: value},
+                {'userId': 'editor', field: value},
+              ],
+            },
+          });
+          if (kind == 'expense' && payer == 'partner') {
+            expect(await app.pay(amountCents: 12000), {
+              'partner': 60,
+              'editor': 60,
+              'payer': 'partner',
+            });
+          }
+        });
+      }
+    }
   }
 
   testWidgets('a payment of a series just sent is not split by default', (
@@ -679,7 +767,7 @@ void main() {
         }),
       ],
     );
-    expect(await app.pay(sent), {
+    expect(await app.pay(id: sent), {
       'partner': 45,
       'editor': 5,
       'payer': 'partner',

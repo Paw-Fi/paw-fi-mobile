@@ -91,6 +91,48 @@ ExpenseSplitGroup? buildOptimisticHouseholdSplitGroup({
   );
 }
 
+/// [split] after an edit of its entry that changed neither a part nor the
+/// payer, as the server keeps it: a new total is divided in the stored
+/// proportions, also among those who left the Space since.
+ExpenseSplitGroup preservedSplitGroup(
+  ExpenseSplitGroup split, {
+  required int totalCents,
+  required String currency,
+  required String? description,
+}) {
+  // Odd cents go to the earlier lines, as on the server.
+  final lines = [...?split.splitLines]..sort((a, b) {
+      final byAge = a.createdAt.compareTo(b.createdAt);
+      return byAge != 0 ? byAge : a.userId.compareTo(b.userId);
+    });
+  var weights = [
+    for (final line in lines)
+      switch (split.splitType) {
+        SplitType.equal => 1.0,
+        SplitType.percentage when (line.percentage ?? 0) > 0 =>
+          line.percentage!,
+        SplitType.shares when (line.shares ?? 0) > 0 => line.shares!.toDouble(),
+        _ => (line.amountCents ?? 0).toDouble(),
+      },
+  ];
+  if (weights.every((weight) => weight <= 0)) {
+    weights = List.filled(lines.length, 1.0);
+  }
+  final cents = totalCents == split.totalAmountCents
+      ? [for (final line in lines) line.amountCents]
+      : allocateCentsByWeights(totalCents, weights);
+  return ExpenseSplitGroup.fromJson({
+    ...split.toJson(),
+    'currency': currency,
+    'description': description,
+    'total_amount_cents': totalCents,
+    'split_lines': [
+      for (final (index, line) in lines.indexed)
+        {...line.toJson(), 'amount_cents': cents[index]},
+    ],
+  });
+}
+
 _ResolvedSplitLines? _buildLinesFromCustomSplits(
   Object? rawCustomSplits, {
   required int totalCents,

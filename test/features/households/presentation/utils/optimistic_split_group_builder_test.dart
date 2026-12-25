@@ -21,6 +21,123 @@ HouseholdMember _member(String userId, {String? name}) {
 }
 
 void main() {
+  group('preservedSplitGroup', () {
+    /// A stored split of [totalCents]: cents, percentage and shares by user.
+    ExpenseSplitGroup stored(
+      SplitType type,
+      int totalCents,
+      Map<String, (int, double?, int?)> parts,
+    ) {
+      final now = DateTime(2026, 5, 15);
+      return ExpenseSplitGroup(
+        id: 'group',
+        householdId: 'household-1',
+        expenseId: 'expense',
+        payerUserId: 'gone',
+        splitType: type,
+        currency: 'EUR',
+        totalAmountCents: totalCents,
+        createdAt: now,
+        updatedAt: now,
+        splitLines: [
+          for (final MapEntry(:key, :value) in parts.entries)
+            ExpenseSplitLine(
+              id: 'line-$key',
+              splitGroupId: 'group',
+              userId: key,
+              amountCents: value.$1,
+              percentage: value.$2,
+              shares: value.$3,
+              isSettled: key == 'a',
+              createdAt: now,
+              updatedAt: now,
+            ),
+        ],
+      );
+    }
+
+    Map<String, int?> cents(ExpenseSplitGroup split) =>
+        {for (final line in split.splitLines!) line.userId: line.amountCents};
+
+    // The results of `buildPreservedHistoricalSplitRecords` on the server.
+    const thirds = {
+      'c': (333, null, null),
+      'a': (334, null, null),
+      'b': (333, null, null),
+    };
+    for (final (type, total, parts, target, kept) in [
+      (SplitType.equal, 1000, thirds, 100000, [33334, 33333, 33333]),
+      (SplitType.equal, 1000, thirds, 2000, [667, 667, 666]),
+      (
+        SplitType.percentage,
+        5,
+        {'a': (3, 50.0, null), 'b': (1, 25.0, null), 'c': (1, 25.0, null)},
+        1001,
+        [501, 250, 250],
+      ),
+      // The rest are parts of people whose account was deleted.
+      (
+        SplitType.percentage,
+        1000,
+        {'a': (500, 50.0, null), 'b': (250, 25.0, null)},
+        10000,
+        [6667, 3333],
+      ),
+      (
+        SplitType.shares,
+        1000,
+        {'a': (500, null, 2), 'b': (250, null, 1)},
+        100,
+        [67, 33],
+      ),
+      (
+        SplitType.amount,
+        9000,
+        {'a': (1000, null, null), 'b': (2000, null, null)},
+        12000,
+        [4000, 8000],
+      ),
+      (
+        SplitType.amount,
+        9000,
+        {'a': (0, null, null), 'b': (0, null, null)},
+        10001,
+        [5001, 5000],
+      ),
+    ]) {
+      test('divides $target like the server (${type.name} of $total)', () {
+        final split = preservedSplitGroup(
+          stored(type, total, parts),
+          totalCents: target,
+          currency: 'USD',
+          description: 'Dinner',
+        );
+        expect(cents(split), {
+          for (final (index, cents) in kept.indexed) 'abc'[index]: cents,
+        });
+        expect(
+          (split.totalAmountCents, split.currency, split.description),
+          (target, 'USD', 'Dinner'),
+        );
+        expect((split.payerUserId, split.splitType), ('gone', type));
+      });
+    }
+
+    test('leaves the parts alone when the total stays', () {
+      final split = preservedSplitGroup(
+        stored(SplitType.percentage, 1000, {
+          'a': (500, 50.0, null),
+          'b': (250, 25.0, null),
+        }),
+        totalCents: 1000,
+        currency: 'EUR',
+        description: 'Dinner',
+      );
+      expect(cents(split), {'a': 500, 'b': 250});
+      expect(split.splitLines!.map((line) => line.isSettled), [true, false]);
+    });
+  });
+
   group('buildOptimisticHouseholdSplitGroup', () {
     test(
         'mobile matches shared backend fixtures regardless of member display order',

@@ -1080,7 +1080,17 @@ class AddRecurringSheet extends HookConsumerWidget {
         return;
       }
 
-      if (!isRecurringReminder.value &&
+      // With neither a part nor the payer changed the server keeps the stored
+      // split. Someone who left the Space can be missing in the parts here.
+      final payerChangedByUser =
+          isPayerPicked && payerUserId != storedSplit?.payerUserId;
+      final keepsStoredSplit =
+          staysInSpace &&
+          storedSplit != null &&
+          !hasEditedSplit.value &&
+          !payerChangedByUser;
+      if (!keepsStoredSplit &&
+          !isRecurringReminder.value &&
           isSharedWithHousehold.value &&
           customSplitType.value != null &&
           customSplits.value != null &&
@@ -1249,11 +1259,10 @@ class AddRecurringSheet extends HookConsumerWidget {
             existingTransaction!.currency.toUpperCase() !=
                 selectedCurrency.value.toUpperCase();
         final splitConfigChanged =
+            hasEditedSplit.value &&
             initialSignature != null &&
             currentSplitSignature != null &&
             currentSplitSignature != initialSignature;
-        final payerChangedByUser =
-            isPayerPicked && payerUserId != storedSplit?.payerUserId;
         // Without a payer it stays that way until the user chooses one. A
         // payer who is not known here, or left, is not named: the server knows.
         final savedPayerUserId = !shareWithHousehold
