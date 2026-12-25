@@ -824,8 +824,11 @@ class MainShell extends HookConsumerWidget {
       return null;
     }, [currentIndex]);
 
+    useEffect(() => () => round.value?.cancel(), const []);
     useEffect(
       () {
+        // Not in the clean-up: that runs only after the next round has begun.
+        round.value?.cancel();
         if (previewState.isActive ||
             auth.uid.isEmpty ||
             isUserDataCleanupInProgress) {
@@ -843,10 +846,7 @@ class MainShell extends HookConsumerWidget {
           ref.read(mainShellTabIndexProvider),
           round.value = _MainShellAsyncGuard(),
         );
-        return () {
-          guard.cancel();
-          round.value?.cancel();
-        };
+        return guard.cancel;
       },
       [
         previewState.isActive,
