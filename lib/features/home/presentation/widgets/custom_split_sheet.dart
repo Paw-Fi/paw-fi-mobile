@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
 
 import 'package:moneko/features/households/domain/entities/expense_split.dart'
-    show ExpenseSplitGroup, ExpenseSplitLine;
+    as stored;
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/utils/space_default_split.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -56,12 +56,12 @@ class MemberSplit {
 /// The stored [split] as the editor shows it. Whoever joined the Space after
 /// it was made has no part, and old rows can lack percentages or shares.
 List<MemberSplit> storedMemberSplits(
-  ExpenseSplitGroup split,
+  stored.ExpenseSplitGroup split,
   List<HouseholdMember> members,
 ) {
   final type = split.splitType.toJson();
   final lines = {
-    for (final line in split.splitLines ?? const <ExpenseSplitLine>[])
+    for (final line in split.splitLines ?? const <stored.ExpenseSplitLine>[])
       line.userId: line,
   };
   return members.map((member) {
@@ -95,6 +95,41 @@ List<MemberSplit> storedMemberSplits(
       includedInPercentage: included,
     );
   }).toList();
+}
+
+/// The split the server gives an entry of [space] when nobody chose one, in
+/// the values the editor shows. Null when the saved default cannot be read.
+(SplitType, List<MemberSplit>)? spaceDefaultMemberSplits(
+  Household space,
+  List<HouseholdMember> members,
+  double totalAmount,
+) {
+  final split = resolveSpaceDefaultSplit(
+    memberIds: members.map((member) => member.userId),
+    config: space.autoSplitConfig,
+    totalCents: (totalAmount * 100).round(),
+  );
+  if (split == null) return null;
+  final lines = {for (final line in split.lines) line.userId: line};
+  return (
+    switch (split.type) {
+      stored.SplitType.percentage => SplitType.percentage,
+      stored.SplitType.shares => SplitType.shares,
+      // The editor shows equal parts as amounts.
+      _ => SplitType.amount,
+    },
+    [
+      for (final member in members)
+        MemberSplit(
+          member: member,
+          amount: lines[member.userId]!.amountCents / 100,
+          percentage: lines[member.userId]!.percentage,
+          shares: lines[member.userId]!.shares,
+          includedInAmount: lines[member.userId]!.amountCents > 0,
+          includedInPercentage: (lines[member.userId]!.percentage ?? 0) > 0,
+        ),
+    ],
+  );
 }
 
 List<MemberSplit> buildDefaultMemberSplits({

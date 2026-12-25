@@ -239,9 +239,11 @@ class _FakeHouseholdRepository implements HouseholdRepository {
     required this.members,
     required this.splits,
     this.canReadSplits = true,
+    this.readSpace,
   });
 
   final bool canReadSplits;
+  final Future<Household?> Function()? readSpace;
   final List<HouseholdMember> members;
   final List<household_split.ExpenseSplitGroup> splits;
 
@@ -273,7 +275,8 @@ class _FakeHouseholdRepository implements HouseholdRepository {
   ];
 
   @override
-  Future<Household?> getHousehold(String householdId) async => null;
+  Future<Household?> getHousehold(String householdId) async =>
+      readSpace?.call();
 
   @override
   Future<Household> createHousehold({
@@ -1402,12 +1405,7 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   }
 
-  Future<void> typeFirstPercentage(WidgetTester tester, String value) async {
-    final percent = find.text('Percent');
-    await tester.ensureVisible(percent);
-    await tester.pumpAndSettle();
-    await tester.tap(percent);
-    await tester.pumpAndSettle();
+  Future<void> typeFirstPart(WidgetTester tester, String value) async {
     final field = find.descendant(
       of: find.byType(CustomSplitEditor),
       matching: find.byType(TextField),
@@ -1424,6 +1422,15 @@ void main() {
       find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
     );
     await tester.pumpAndSettle();
+  }
+
+  Future<void> typeFirstPercentage(WidgetTester tester, String value) async {
+    final percent = find.text('Percent');
+    await tester.ensureVisible(percent);
+    await tester.pumpAndSettle();
+    await tester.tap(percent);
+    await tester.pumpAndSettle();
+    await typeFirstPart(tester, value);
   }
 
   final seriesPayer = find.descendant(
@@ -1623,6 +1630,8 @@ void main() {
     bool isCurrencyChosen = true,
     List<Household> households = const [],
     List<HouseholdMember> members = const [],
+    List<household_split.ExpenseSplitGroup> storedSplits = const [],
+    Future<Household?> Function()? readSpace,
   }) async {
     tester.view.physicalSize = const Size(1000, 2600);
     tester.view.devicePixelRatio = 1;
@@ -1631,7 +1640,8 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final repository = _FakeHouseholdRepository(
       members: members,
-      splits: const [],
+      splits: storedSplits,
+      readSpace: readSpace,
     );
     _TestRecurringSaveNotifier? saveNotifier;
     await tester.pumpWidget(
@@ -1760,18 +1770,296 @@ void main() {
         await tester.tap(find.byType(MonekoSheetConfirmButton));
         await tester.pump(const Duration(seconds: 1));
 
-        // The server keeps "equal"; for equal amounts it uses the Space's
-        // default split.
+        // The server keeps "equal"; without a split it uses the Space's
+        // default.
         expect(
           isNew
               ? notifier().createdSplitTypes.single
-              : notifier().lastUpdateArgs?['customSplitType'],
-          isEdited ? SplitType.equal : SplitType.amount,
+              : notifier().lastUpdateArgs!['customSplitType'],
+          isEdited ? SplitType.equal : isNull,
         );
         await tester.pump(const Duration(seconds: 10));
       });
     }
   }
+
+  Household trip({
+    bool autoSplit = true,
+    Map<String, num>? percent = const {'user_1': 70, 'user_2': 30},
+  }) => Household(
+    id: 'h1',
+    name: 'Trip',
+    ownerId: 'user_1',
+    currency: 'USD',
+    autoSplitEnabled: autoSplit,
+    autoSplitConfig: percent == null
+        ? null
+        : {
+            'splitType': 'percentage',
+            'memberSplits': [
+              for (final MapEntry(:key, :value) in percent.entries)
+                {'userId': key, 'percentage': value},
+            ],
+          },
+    createdAt: DateTime(2026, 1, 1),
+    updatedAt: DateTime(2026, 1, 1),
+  );
+  final tripMembers = [_member('user_1', 'Alice'), _member('user_2', 'Bob')];
+
+  Future<void> chooseTrip(WidgetTester tester) async {
+    await openDropdown(tester, find.text('Space'));
+    await tester.tap(find.textContaining('Trip').last);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> typeAmount(
+    WidgetTester tester,
+    String from,
+    String digit,
+  ) async {
+    await openDropdown(tester, find.text(from));
+    final keypad = find.byType(CalculatorKeypad);
+    await tester.tap(find.descendant(of: keypad, matching: find.text(digit)));
+    await tester.tap(
+      find.descendant(of: keypad, matching: find.byIcon(Icons.check)),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  void expectNothingChosen(Map<String, dynamic> sent) {
+    expect(sent['householdId'], 'h1');
+    expect(sent['customSplitType'], isNull);
+    expect(sent['customSplits'], isNull);
+    expect(sent['createSplitGroup'], isFalse);
+  }
+
+  for (final origin in [null, 'other', 'h1']) {
+    testWidgets(
+      'a series ${origin == 'h1' ? 'not split yet' : 'moved from '
+                '${origin ?? 'Personal'}'} shows the default split it gets',
+      (tester) async {
+        final notifier = await pumpPersonalEditor(
+          tester,
+          _recurringExpense(id: 'exp_1', householdId: origin),
+          households: [trip()],
+          members: tripMembers,
+        );
+        if (origin != 'h1') await chooseTrip(tester);
+        expect(seriesParts(tester), ['70.0', '30.0']);
+        expect(
+          tester.widget<DropdownButton<String>>(seriesPayer).value,
+          'user_1',
+        );
+        await saveSeries(tester);
+        expectNothingChosen(notifier().lastUpdateArgs!);
+      },
+    );
+  }
+
+  testWidgets('an income series moved into a Space shows its default split', (
+    tester,
+  ) async {
+    await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'inc_1', type: 'income', category: 'salary'),
+      type: 'income',
+      households: [trip()],
+      members: tripMembers,
+    );
+    await chooseTrip(tester);
+    expect(seriesParts(tester), ['70.0', '30.0']);
+  });
+
+  testWidgets('a changed default split of a series is saved as shown', (
+    tester,
+  ) async {
+    final notifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_1'),
+      households: [trip()],
+      members: tripMembers,
+    );
+    await chooseTrip(tester);
+    await typeFirstPercentage(tester, '60');
+    expect(seriesParts(tester).map(double.parse), [60, 40]);
+    await saveSeries(tester);
+    final sent = notifier().lastUpdateArgs!;
+    expect(sent['customSplitType'], SplitType.percentage);
+    expect(
+      (sent['customSplits'] as List<MemberSplit>).map((s) => s.percentage),
+      [60, 40],
+    );
+    expect(sent['createSplitGroup'], isTrue);
+  });
+
+  for (final (percent, typed, before, after) in [
+    ({'user_1': 70, 'user_2': 30}, '60', ['70.0', '30.0'], ['60.0', '40.0']),
+    (null, '4', ['3.00', '3.00'], ['6.00', '3.00']),
+  ]) {
+    testWidgets('a new series keeps a changed split when its amount changes: '
+        '${percent == null ? 'amounts' : 'percentages'}', (tester) async {
+      final notifier = await pumpPersonalEditor(
+        tester,
+        null,
+        households: [trip(percent: percent)],
+        members: tripMembers,
+      );
+      await chooseTrip(tester);
+      await openDropdown(tester, find.text('Category'));
+      await tester.tap(find.text('Groceries').last);
+      await tester.pumpAndSettle();
+      await typeAmount(tester, '0.00', '6');
+      expect(seriesParts(tester), before);
+      await typeFirstPart(tester, typed);
+      await typeAmount(tester, '6', '9');
+      expect(seriesParts(tester), after);
+      await saveSeries(tester);
+      expect(
+        notifier().createdSplitTypes.single,
+        percent == null ? SplitType.amount : SplitType.percentage,
+      );
+    });
+  }
+
+  testWidgets(
+    'without automatic splitting a series stays unsplit until asked',
+    (tester) async {
+      final notifier = await pumpPersonalEditor(
+        tester,
+        _recurringExpense(id: 'exp_1'),
+        households: [trip(autoSplit: false)],
+        members: tripMembers,
+      );
+      await chooseTrip(tester);
+      expect(find.byType(CustomSplitEditor), findsNothing);
+      expect(
+        find.text(
+          'This expense is not yet split. Configure how to split it below.',
+        ),
+        findsOneWidget,
+      );
+      await saveSeries(tester);
+      expectNothingChosen(notifier().lastUpdateArgs!);
+    },
+  );
+
+  testWidgets('a split created for an unsplit series is saved as equal', (
+    tester,
+  ) async {
+    final notifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_1'),
+      households: [trip(autoSplit: false)],
+      members: tripMembers,
+    );
+    await chooseTrip(tester);
+    await openDropdown(tester, find.text('Create Split'));
+    expect(seriesParts(tester), ['25.00', '25.00']);
+    await saveSeries(tester);
+    final sent = notifier().lastUpdateArgs!;
+    expect(sent['customSplitType'], SplitType.equal);
+    expect(sent['customSplits'], hasLength(2));
+    expect(sent['createSplitGroup'], isTrue);
+  });
+
+  for (final (name, creator, isPayerThere, payer) in [
+    ('who paid before stays', 'user_1', true, 'user_2'),
+    ('its creator, if who paid is not there', 'user_2', false, 'user_2'),
+    ('whoever moves it, if neither is there', 'user_9', false, 'user_1'),
+  ]) {
+    testWidgets('a series moved between Spaces, the payer: $name', (
+      tester,
+    ) async {
+      final date = DateTime(2026, 1, 1);
+      final notifier = await pumpPersonalEditor(
+        tester,
+        RecurringTransaction.fromJson({
+          ..._recurringExpense(id: 'exp_1', householdId: 'other').toJson(),
+          'userId': creator,
+          'payerUserId': null,
+          'split_group_id': 'split',
+        }),
+        households: [trip()],
+        // The first member is nobody this series knows.
+        members: [_member('user_3', 'Cara'), ...tripMembers],
+        storedSplits: [
+          household_split.ExpenseSplitGroup(
+            id: 'split',
+            expenseId: 'exp_1',
+            householdId: 'other',
+            payerUserId: isPayerThere ? 'user_2' : 'user_8',
+            splitType: household_split.SplitType.equal,
+            totalAmountCents: 5000,
+            currency: 'USD',
+            createdAt: date,
+            updatedAt: date,
+            splitLines: [
+              household_split.ExpenseSplitLine(
+                id: 'line',
+                splitGroupId: 'split',
+                userId: 'user_1',
+                amountCents: 5000,
+                isSettled: false,
+                createdAt: date,
+                updatedAt: date,
+              ),
+            ],
+          ),
+        ],
+      );
+      await chooseTrip(tester);
+      expect(tester.widget<DropdownButton<String>>(seriesPayer).value, payer);
+      await saveSeries(tester);
+      expect(notifier().lastUpdateArgs!['payerUserId'], payer);
+    });
+  }
+
+  testWidgets('the split settings of the Space are read again', (tester) async {
+    final settings = Completer<Household?>();
+    await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_1'),
+      households: [trip()],
+      members: tripMembers,
+      readSpace: () => settings.future,
+    );
+    await openDropdown(tester, find.text('Space'));
+    await tester.tap(find.textContaining('Trip').last);
+    await pumpFrames(tester, 60);
+    expect(find.byType(GroupSplitEditorSection), findsNothing);
+
+    settings.complete(trip(percent: {'user_1': 40, 'user_2': 60}));
+    await tester.pumpAndSettle();
+    expect(seriesParts(tester), ['40.0', '60.0']);
+  });
+
+  testWidgets('offline the last read split settings are shown', (tester) async {
+    await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_1'),
+      households: [trip()],
+      members: tripMembers,
+      readSpace: () => throw StateError('offline'),
+    );
+    await chooseTrip(tester);
+    expect(seriesParts(tester), ['70.0', '30.0']);
+  });
+
+  testWidgets('a default split that cannot be read is not made up', (
+    tester,
+  ) async {
+    final notifier = await pumpPersonalEditor(
+      tester,
+      _recurringExpense(id: 'exp_1'),
+      households: [trip(percent: const {})],
+      members: tripMembers,
+    );
+    await chooseTrip(tester);
+    expect(find.byType(GroupSplitEditorSection), findsNothing);
+    expect(find.text('Error loading splits'), findsOneWidget);
+    await saveSeries(tester);
+    expectNothingChosen(notifier().lastUpdateArgs!);
+  });
 
   for (final (isChosen, isPicked) in [
     (true, false),

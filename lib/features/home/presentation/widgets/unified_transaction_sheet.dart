@@ -1202,32 +1202,7 @@ class _UnifiedTransactionSheetV2State
   ) {
     final space = _moveTarget;
     if (space == null) return null;
-    final split = resolveSpaceDefaultSplit(
-      memberIds: members.map((member) => member.userId),
-      config: space.autoSplitConfig,
-      totalCents: (totalAmount * 100).round(),
-    );
-    if (split == null) return null;
-    final lines = {for (final line in split.lines) line.userId: line};
-    return (
-      switch (split.type) {
-        household_split.SplitType.percentage => SplitType.percentage,
-        household_split.SplitType.shares => SplitType.shares,
-        // The editor shows equal parts as amounts.
-        _ => SplitType.amount,
-      },
-      [
-        for (final member in members)
-          MemberSplit(
-            member: member,
-            amount: lines[member.userId]!.amountCents / 100,
-            percentage: lines[member.userId]!.percentage,
-            shares: lines[member.userId]!.shares,
-            includedInAmount: lines[member.userId]!.amountCents > 0,
-            includedInPercentage: (lines[member.userId]!.percentage ?? 0) > 0,
-          ),
-      ],
-    );
+    return spaceDefaultMemberSplits(space, members, totalAmount);
   }
 
   String? _resolveDefaultHouseholdId(

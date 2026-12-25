@@ -1839,6 +1839,16 @@ final householdProvider =
   return repository.getHousehold(householdId);
 });
 
+/// A Space and its members as the server has them now, not as last read.
+final currentHouseholdProvider = FutureProvider.autoDispose
+    .family<(Household?, List<HouseholdMember>), String>((ref, householdId) {
+  final repository = ref.watch(householdRepositoryProvider);
+  return (
+    repository.getHousehold(householdId),
+    repository.getHouseholdMembers(householdId),
+  ).wait;
+});
+
 /// Whether this device still has unsent work for the Space, read when the
 /// user is about to leave it. A local database that cannot be read counts as
 /// unsent work so the warning is never skipped on a guess.
