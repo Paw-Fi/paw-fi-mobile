@@ -31,20 +31,6 @@ class WhatsAppBinding {
     };
   }
 
-  WhatsAppBinding copyWith({
-    String? userId,
-    bool? isBound,
-    String? phoneE164,
-    bool? verified,
-  }) {
-    return WhatsAppBinding(
-      userId: userId ?? this.userId,
-      isBound: isBound ?? this.isBound,
-      phoneE164: phoneE164 ?? this.phoneE164,
-      verified: verified ?? this.verified,
-    );
-  }
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

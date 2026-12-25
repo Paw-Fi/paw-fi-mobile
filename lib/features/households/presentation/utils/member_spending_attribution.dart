@@ -12,15 +12,6 @@ class HouseholdMemberSpendingTotals {
   final Map<String, int> totalSpentByUserCents;
   final Map<String, int> transactionCountByUser;
 
-  int totalForUser(String? userId) {
-    if (userId == null || userId.isEmpty) return 0;
-    return totalSpentByUserCents[userId] ?? 0;
-  }
-
-  int transactionCountForUser(String? userId) {
-    if (userId == null || userId.isEmpty) return 0;
-    return transactionCountByUser[userId] ?? 0;
-  }
 }
 
 HouseholdMemberSpendingTotals computeSplitAwareMemberSpendingTotals({

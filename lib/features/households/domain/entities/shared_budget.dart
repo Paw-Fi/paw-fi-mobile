@@ -145,45 +145,6 @@ class SharedBudget {
     };
   }
 
-  SharedBudget copyWith({
-    String? id,
-    String? householdId,
-    String? name,
-    BudgetPeriod? period,
-    String? currency,
-    int? amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    DateTime? periodStart,
-    DateTime? periodEnd,
-    bool? isActive,
-    BudgetType? budgetType,
-    String? userId,
-    bool? countSplitPortionOnly,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-  }) {
-    return SharedBudget(
-      id: id ?? this.id,
-      householdId: householdId ?? this.householdId,
-      name: name ?? this.name,
-      period: period ?? this.period,
-      currency: currency ?? this.currency,
-      amountCents: amountCents ?? this.amountCents,
-      warnThreshold: warnThreshold ?? this.warnThreshold,
-      alertThreshold: alertThreshold ?? this.alertThreshold,
-      periodStart: periodStart ?? this.periodStart,
-      periodEnd: periodEnd ?? this.periodEnd,
-      isActive: isActive ?? this.isActive,
-      budgetType: budgetType ?? this.budgetType,
-      userId: userId ?? this.userId,
-      countSplitPortionOnly:
-          countSplitPortionOnly ?? this.countSplitPortionOnly,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-    );
-  }
-
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;

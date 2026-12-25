@@ -471,7 +471,7 @@ void main() {
       expectLater(first.timeout(const Duration(seconds: 1)), throwsStateError),
       expectLater(second.timeout(const Duration(seconds: 1)), throwsStateError),
     ]);
-    deduplicator.invalidate('read');
+    deduplicator.invalidateByPrefix('read');
     pending.completeError(StateError('failed'));
     await assertions;
     expect(await deduplicator.deduplicate('read', () async => 42), 42);

@@ -1,23 +1,6 @@
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 
-String normalizeTransactionType(String? type) {
-  final normalized = type?.trim().toLowerCase();
-  if (normalized == null || normalized.isEmpty) {
-    return 'expense';
-  }
-  if (normalized == 'incomes') return 'income';
-  if (normalized == 'expenses') return 'expense';
-  return normalized;
-}
-
-double resolveOverviewIncomeEffect({
-  required ExpenseEntry entry,
-  required double rawShareAmount,
-}) {
-  return entry.countsTowardIncome ? rawShareAmount.abs() : 0.0;
-}
-
 double resolveOverviewSpendingEffect({
   required ExpenseEntry entry,
   required double rawShareAmount,

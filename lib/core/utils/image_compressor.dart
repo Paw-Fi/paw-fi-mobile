@@ -167,12 +167,4 @@ class ImageCompressConfig {
     maxDimension: 800,
     preferredFormat: CompressFormat.jpeg,
   );
-
-  /// Wallet and pocket logos: tiny JPEG at 160px.
-  /// These render as small circular thumbnails, so keep bytes aggressively low.
-  static const logo = ImageCompressConfig(
-    quality: 75,
-    maxDimension: 160,
-    preferredFormat: CompressFormat.jpeg,
-  );
 }

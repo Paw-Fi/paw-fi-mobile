@@ -54,8 +54,8 @@ void main() {
     );
   });
 
-  test('StreamingProgressEvent parses numeric fields and formats message', () {
-    final event = StreamingProgressEvent.fromJson(const {
+  test('AnalysisProgressEvent parses numeric fields', () {
+    final event = AnalysisProgressEvent.fromJson(const {
       'stage': 'saving_expense',
       'message': 'Saving transactions...',
       'currentItem': 500,
@@ -65,6 +65,6 @@ void main() {
     expect(event.stage, 'saving_expense');
     expect(event.currentItem, 500);
     expect(event.totalItems, 2356);
-    expect(event.displayMessage, 'Saving transactions... (500/2356)');
+    expect(event.message, 'Saving transactions...');
   });
 }

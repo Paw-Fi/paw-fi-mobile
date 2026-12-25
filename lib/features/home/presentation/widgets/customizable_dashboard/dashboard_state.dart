@@ -21,17 +21,6 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
   );
 });
 
-// Backward-compatible bridge for consumers that have not migrated to the
-// synchronous provider yet. SharedPreferences and Supabase are already
-// initialized above the app ProviderScope, so repository construction itself
-// must not gate the first Home render on another asynchronous lookup.
-final dashboardRepositoryFutureProvider =
-    FutureProvider<DashboardRepository>((ref) async {
-  final repository = ref.watch(dashboardRepositoryProvider);
-
-  return repository;
-});
-
 // ============================================================================
 // EDIT MODE STATE
 // ============================================================================

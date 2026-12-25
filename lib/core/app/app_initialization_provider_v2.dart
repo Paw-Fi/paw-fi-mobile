@@ -209,10 +209,6 @@ class AppInitializationState {
   /// - State is initialized (not initializing or failed)
   /// - We have data available (either from cache or fresh)
   bool get isReady => state == AppInitState.initialized && data != null;
-
-  /// Whether we have fresh (non-cached) data
-  /// Use this when you need to ensure the backend data is current
-  bool get hasFreshData => isReady && data?.isFromCache == false;
 }
 
 /// What the start of the app brings along for [userId] while it is still

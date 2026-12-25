@@ -1,9 +1,6 @@
 // Data model for parsed (but not yet saved) transaction from AI analysis
 
-import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/core/utils/text_sanitizer.dart';
-import 'package:moneko/core/utils/user_timezone.dart';
-import 'package:moneko/features/utils/currency.dart';
 
 const Object _copyWithUnset = Object();
 
@@ -31,8 +28,6 @@ class ParsedMerchantCandidate {
         name: sanitizeUtf16(json['name']?.toString() ?? '').trim(),
         domain: json['domain']?.toString().trim().toLowerCase() ?? '',
       );
-
-  Map<String, dynamic> toJson() => {'name': name, 'domain': domain};
 }
 
 class ParsedExpense {
@@ -89,100 +84,6 @@ class ParsedExpense {
     this.payerUserId,
     this.payerHint,
   }) : transactionTime = normalizeExplicitTransactionTime(transactionTime);
-
-  factory ParsedExpense.fromJson(Map<String, dynamic> json) {
-    final rawDate = json['date']?.toString();
-    final parsedDateOnly = tryParseDateOnlyYmd(rawDate);
-    final parsedDateTime = DateTime.tryParse(rawDate ?? '');
-    final date = parsedDateOnly ??
-        (parsedDateTime != null
-            ? DateTime(
-                parsedDateTime.year,
-                parsedDateTime.month,
-                parsedDateTime.day,
-              )
-            : DateTime.now());
-
-    return ParsedExpense(
-      isIncome: (json['type']?.toString().toLowerCase() == 'income') ||
-          (json['isIncome'] == true),
-      amount: (json['amount'] as num).toDouble(),
-      category: normalizeCategory(json['category'] as String),
-      categoryIconKey: json['category_icon_key'] as String?,
-      currency: json['currency'] as String,
-      currencySymbol: json['currencySymbol'] as String? ??
-          resolveCurrencySymbol(json['currency'] as String),
-      currencyIsFallback: json['currencyIsFallback'] == true,
-      date: date,
-      transactionTime: json['transactionTime'],
-      description: json['description'] is String
-          ? sanitizeUtf16(json['description'] as String)
-          : null,
-      merchant: json['merchant'] is String
-          ? sanitizeUtf16(json['merchant'] as String)
-          : null,
-      merchantId: json['merchant_id']?.toString(),
-      merchantDomain: json['merchant_domain']?.toString(),
-      merchantLogoUrl: json['merchant_logo_url']?.toString(),
-      merchantStructuredName: json['merchant_structured_name']?.toString(),
-      merchantAutoResolutionBlocked:
-          json['merchant_auto_resolution_blocked'] == true,
-      merchantEvidenceDescriptor:
-          json['merchant_evidence_descriptor']?.toString(),
-      merchantEvidenceAllowsStructuredLearning:
-          json['merchant_evidence_allow_structured'] == true,
-      merchantCandidates: (json['merchant_candidates'] as List? ?? const [])
-          .whereType<Map>()
-          .map((value) => ParsedMerchantCandidate.fromJson(
-                Map<String, dynamic>.from(value),
-              ))
-          .where((value) => value.name.isNotEmpty && value.domain.isNotEmpty)
-          .toList(growable: false),
-      breakdown: json['breakdown'] != null
-          ? (json['breakdown'] as List)
-              .map((e) => sanitizeUtf16(e.toString()))
-              .toList()
-          : null,
-      localImagePath: json['localImagePath'] as String?,
-      payerUserId: (json['payerUserId'] as String?) ??
-          (json['payer_user_id'] as String?),
-      payerHint: (json['payerHint'] as String?) ??
-          (json['payerName'] as String?) ??
-          (json['paidBy'] as String?) ??
-          (json['payerEmail'] as String?),
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'isIncome': isIncome,
-      'amount': amount,
-      'category': category,
-      'category_icon_key': categoryIconKey,
-      'currency': currency,
-      'currencySymbol': currencySymbol,
-      if (currencyIsFallback) 'currencyIsFallback': true,
-      'date': formatDateOnlyYmd(date),
-      if (transactionTime != null) 'transactionTime': transactionTime,
-      'description': description,
-      'merchant': merchant,
-      'merchant_id': merchantId,
-      'merchant_domain': merchantDomain,
-      'merchant_logo_url': merchantLogoUrl,
-      'merchant_structured_name': merchantStructuredName,
-      if (merchantAutoResolutionBlocked)
-        'merchant_auto_resolution_blocked': true,
-      'merchant_evidence_descriptor': merchantEvidenceDescriptor,
-      'merchant_evidence_allow_structured':
-          merchantEvidenceAllowsStructuredLearning,
-      'merchant_candidates':
-          merchantCandidates.map((value) => value.toJson()).toList(),
-      'breakdown': breakdown,
-      'localImagePath': localImagePath,
-      'payerUserId': payerUserId,
-      'payerHint': payerHint,
-    };
-  }
 
   // Create a copy with modified fields
   ParsedExpense copyWith({
@@ -285,7 +186,4 @@ class ParsedExpense {
       parts[2],
     );
   }
-
-  // Format for display
-  String get formattedAmount => '$currencySymbol${formatAmount(amount)}';
 }

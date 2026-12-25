@@ -12,10 +12,6 @@ class FinancialPeriod {
   final int startDay;
 
   DateTime get endExclusive => calendarDay(end, 1);
-
-  String get cacheKeySuffix =>
-      'fmsd${startDay}_${formatFinancialPeriodDate(start)}_'
-      '${formatFinancialPeriodDate(end)}';
 }
 
 int normalizeFinancialMonthStartDay(int? value) {

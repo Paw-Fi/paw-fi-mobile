@@ -134,47 +134,18 @@ class SSEEvent {
   String toString() => 'SSEEvent(event: $event, data: $data)';
 }
 
-class StreamingProgressEvent {
+/// Analysis progress event model for AI expense processing
+class AnalysisProgressEvent {
   final String stage;
   final String message;
   final int? currentItem;
   final int? totalItems;
 
-  const StreamingProgressEvent({
+  const AnalysisProgressEvent({
     required this.stage,
     required this.message,
     this.currentItem,
     this.totalItems,
-  });
-
-  factory StreamingProgressEvent.fromJson(Map<String, dynamic> json) {
-    return StreamingProgressEvent(
-      stage: json['stage'] as String? ?? 'processing',
-      message: sanitizeUtf16(json['message'] as String? ?? 'Processing...'),
-      currentItem: _parseProgressInt(json['currentItem']),
-      totalItems: _parseProgressInt(json['totalItems']),
-    );
-  }
-
-  String get displayMessage => formatStreamingProgressMessage(
-        message,
-        currentItem: currentItem,
-        totalItems: totalItems,
-      );
-
-  @override
-  String toString() {
-    return 'StreamingProgressEvent(stage: $stage, message: $message, currentItem: $currentItem, totalItems: $totalItems)';
-  }
-}
-
-/// Analysis progress event model for AI expense processing
-class AnalysisProgressEvent extends StreamingProgressEvent {
-  const AnalysisProgressEvent({
-    required super.stage,
-    required super.message,
-    super.currentItem,
-    super.totalItems,
   });
 
   factory AnalysisProgressEvent.fromJson(Map<String, dynamic> json) {
@@ -184,5 +155,10 @@ class AnalysisProgressEvent extends StreamingProgressEvent {
       currentItem: _parseProgressInt(json['currentItem']),
       totalItems: _parseProgressInt(json['totalItems']),
     );
+  }
+
+  @override
+  String toString() {
+    return 'AnalysisProgressEvent(stage: $stage, message: $message, currentItem: $currentItem, totalItems: $totalItems)';
   }
 }

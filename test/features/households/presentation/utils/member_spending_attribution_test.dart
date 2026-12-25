@@ -92,10 +92,10 @@ void main() {
       selectedCurrency: 'INR',
     );
 
-    expect(totals.totalForUser('payer-user'), 4000);
-    expect(totals.totalForUser('member-user'), 6000);
-    expect(totals.transactionCountForUser('payer-user'), 1);
-    expect(totals.transactionCountForUser('member-user'), 1);
+    expect(totals.totalSpentByUserCents['payer-user'] ?? 0, 4000);
+    expect(totals.totalSpentByUserCents['member-user'] ?? 0, 6000);
+    expect(totals.transactionCountByUser['payer-user'] ?? 0, 1);
+    expect(totals.transactionCountByUser['member-user'] ?? 0, 1);
   });
 
   test('falls back to full payer attribution when split data is missing', () {
@@ -124,9 +124,9 @@ void main() {
       selectedCurrency: 'INR',
     );
 
-    expect(totals.totalForUser('payer-user'), 10000);
-    expect(totals.transactionCountForUser('payer-user'), 1);
-    expect(totals.totalForUser('member-user'), 0);
+    expect(totals.totalSpentByUserCents['payer-user'] ?? 0, 10000);
+    expect(totals.transactionCountByUser['payer-user'] ?? 0, 1);
+    expect(totals.totalSpentByUserCents['member-user'] ?? 0, 0);
   });
 
   test('converts selected multi-currency transactions and split lines', () {
@@ -160,8 +160,8 @@ void main() {
       ),
     );
 
-    expect(totals.totalForUser('payer-user'), 8000);
-    expect(totals.totalForUser('member-user'), 12000);
+    expect(totals.totalSpentByUserCents['payer-user'] ?? 0, 8000);
+    expect(totals.totalSpentByUserCents['member-user'] ?? 0, 12000);
   });
 
   test('counts a confirmed recurring payment in the month it was paid', () {
@@ -196,9 +196,9 @@ void main() {
 
     final due = totalsFor(DateTime(2026, 8), DateTime(2026, 8, 31));
     final paid = totalsFor(DateTime(2026, 9), DateTime(2026, 9, 30));
-    expect(due.totalForUser('payer-user'), 0);
-    expect(due.totalForUser('member-user'), 0);
-    expect(paid.totalForUser('payer-user'), 47500);
-    expect(paid.totalForUser('member-user'), 47500);
+    expect(due.totalSpentByUserCents['payer-user'] ?? 0, 0);
+    expect(due.totalSpentByUserCents['member-user'] ?? 0, 0);
+    expect(paid.totalSpentByUserCents['payer-user'] ?? 0, 47500);
+    expect(paid.totalSpentByUserCents['member-user'] ?? 0, 47500);
   });
 }

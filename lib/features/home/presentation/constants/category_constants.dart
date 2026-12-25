@@ -483,13 +483,6 @@ String getCategoryTranslation(BuildContext context, String? category) {
   return _titleCase(rawValue);
 }
 
-String? resolveBuiltinCategoryKey(BuildContext context, String? category) {
-  final rawValue = (category ?? '').trim();
-  if (rawValue.isEmpty) return null;
-
-  return resolveBuiltinCategoryKeyAcrossLocales(rawValue);
-}
-
 /// Group title translations for the active and historical category groups.
 String getCategoryGroupTranslation(BuildContext context, String groupKey) {
   final l10n = context.l10n;

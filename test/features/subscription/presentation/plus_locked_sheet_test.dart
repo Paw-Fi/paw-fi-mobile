@@ -257,10 +257,6 @@ void main() {
     view.resetDevicePixelRatio();
   });
 
-  test('formats yearly Plus price as a monthly equivalent', () {
-    expect(formatPlusYearlyMonthlyEquivalent(79.99), r'$6.67');
-  });
-
   test('waits for the matching App Store completion marker', () async {
     var reads = 0;
     final completed = await waitForIapPurchaseCompletion(
@@ -504,7 +500,8 @@ void main() {
 
   testWidgets('the sheet says what the yearly plan charges on Android',
       (tester) async {
-    final market = deviceRegionalPricingMarket();
+    final market =
+        regionalPricingForCountry(resolveDeviceRegionalPricingCountry());
     final total = formatRegionalPrice(market, market.yearly);
     final perMonth =
         formatRegionalPrice(market, (market.yearly / 12).round());

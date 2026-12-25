@@ -39,18 +39,6 @@ void main() {
     test('payment callback URL is correct', () {
       expect(DeepLinks.paymentCallback, 'moneko://payment');
     });
-
-    test('whatsapp verification URL is correct', () {
-      expect(DeepLinks.whatsappVerification, 'moneko://verify-whatsapp');
-    });
-
-    test('telegram verification URL is correct', () {
-      expect(DeepLinks.telegramVerification, 'moneko://verify-telegram');
-    });
-
-    test('household invitation URL is correct', () {
-      expect(DeepLinks.householdInvitation, 'moneko://households/join');
-    });
   });
 
   group('DeepLinks - OAuth Callback Detection', () {
@@ -99,29 +87,6 @@ void main() {
     test('rejects payment callback with wrong host', () {
       final uri = Uri.parse('moneko://payments');
       expect(DeepLinks.isPaymentCallback(uri), false);
-    });
-
-    test('generates payment success URL', () {
-      final url = DeepLinks.paymentSuccess();
-      expect(url, contains('moneko://payment'));
-      expect(url, contains('status=success'));
-    });
-
-    test('generates payment success URL with session ID', () {
-      final url = DeepLinks.paymentSuccess(sessionId: 'sess_123');
-      expect(url, contains('status=success'));
-      expect(url, contains('session_id=sess_123'));
-    });
-
-    test('generates payment failed URL', () {
-      final url = DeepLinks.paymentFailed('Card declined');
-      expect(url, contains('status=failed'));
-      expect(url, contains('error=Card+declined'));
-    });
-
-    test('generates payment canceled URL', () {
-      final url = DeepLinks.paymentCanceled();
-      expect(url, contains('status=canceled'));
     });
   });
 
@@ -449,49 +414,6 @@ void main() {
     test('handles port in universal link', () {
       final uri = Uri.parse('https://moneko.io:443/invites/abc123');
       expect(DeepLinks.isHouseholdInvitation(uri), true);
-    });
-  });
-
-  group('DeepLinks - Payment URL Generators', () {
-    test('payment success URL has correct format', () {
-      final url = DeepLinks.paymentSuccess();
-      final uri = Uri.parse(url);
-
-      expect(uri.scheme, 'moneko');
-      expect(uri.host, 'payment');
-      expect(uri.queryParameters['status'], 'success');
-    });
-
-    test('payment success URL with session ID has both parameters', () {
-      final url = DeepLinks.paymentSuccess(sessionId: 'sess_abc123');
-      final uri = Uri.parse(url);
-
-      expect(uri.queryParameters['status'], 'success');
-      expect(uri.queryParameters['session_id'], 'sess_abc123');
-    });
-
-    test('payment failed URL includes error message', () {
-      final url = DeepLinks.paymentFailed('Insufficient funds');
-      final uri = Uri.parse(url);
-
-      expect(uri.queryParameters['status'], 'failed');
-      expect(uri.queryParameters['error'], 'Insufficient funds');
-    });
-
-    test('payment failed URL encodes special characters', () {
-      final url = DeepLinks.paymentFailed('Error: Card declined!');
-      final uri = Uri.parse(url);
-
-      expect(uri.queryParameters['error'], 'Error: Card declined!');
-    });
-
-    test('payment canceled URL has correct format', () {
-      final url = DeepLinks.paymentCanceled();
-      final uri = Uri.parse(url);
-
-      expect(uri.scheme, 'moneko');
-      expect(uri.host, 'payment');
-      expect(uri.queryParameters['status'], 'canceled');
     });
   });
 }

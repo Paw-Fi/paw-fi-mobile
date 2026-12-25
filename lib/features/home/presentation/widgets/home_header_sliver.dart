@@ -31,13 +31,13 @@ import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/features/households/presentation/pages/create_space_page.dart';
 import 'package:moneko/features/households/presentation/pages/household_settings_page.dart';
 import 'package:moneko/features/profile/presentation/pages/settings_page.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/shared/widgets/moneko_avatar.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_export_data_source.dart';
-import 'package:moneko/features/home/presentation/utils/export_date_range.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_exporter.dart';
 import 'package:moneko/features/home/presentation/pages/overview_dashboard_page.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
@@ -94,8 +94,8 @@ String _exportFileNamePrefix(
   String exportType,
   TransactionExportRequest request,
 ) {
-  final start = formatExportDate(request.dateRange.start);
-  final end = formatExportDate(request.dateRange.end);
+  final start = formatDateOnlyYmd(request.dateRange.start);
+  final end = formatDateOnlyYmd(request.dateRange.end);
   return 'moneko_${exportType}_${_exportSpaceFileSlug(request.space)}_${start}_to_$end';
 }
 

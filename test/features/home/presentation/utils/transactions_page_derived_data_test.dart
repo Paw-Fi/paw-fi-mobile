@@ -82,7 +82,7 @@ void main() {
       ]).single;
       final dayGroup = groupTransactionsByDay(monthGroup.expenses).single;
 
-      expect(resolveDayTransactionHeaderTotal(dayGroup), -15.5);
+      expect(dayGroup.total, -15.5);
     });
   });
 

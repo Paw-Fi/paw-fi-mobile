@@ -24,10 +24,6 @@ String? resolveDeviceRegionalPricingCountry() {
   return null;
 }
 
-RegionalPricingMarket deviceRegionalPricingMarket() {
-  return regionalPricingForCountry(resolveDeviceRegionalPricingCountry());
-}
-
 int regionalPriceForPlan(
   RegionalPricingMarket market, {
   required String plan,

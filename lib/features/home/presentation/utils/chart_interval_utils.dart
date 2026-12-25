@@ -1,4 +1,3 @@
-import 'package:intl/intl.dart';
 import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
@@ -269,30 +268,6 @@ Map<DateTime, double> _groupBySevenYears(List<ExpenseEntry> expenses) {
     }
   }
   return buckets;
-}
-
-/// Formats a date based on the interval type for chart labels
-String formatDateForInterval(DateTime date, String intervalType) {
-  switch (intervalType) {
-    case 'hourly':
-      // Format as hour range (e.g., "0-4", "4-8")
-      final startHour = date.hour;
-      final endHour = startHour + 4;
-      return '$startHour-${endHour == 24 ? "24" : endHour.toString()}';
-    case 'daily':
-      // Format as day of month or day name
-      return DateFormat('d').format(date);
-    case 'monthly':
-      // Format as month pair (e.g., "Jan-Feb")
-      final firstMonth = DateFormat('MMM').format(date);
-      final secondMonth =
-          DateFormat('MMM').format(DateTime(date.year, date.month + 1));
-      return '$firstMonth-$secondMonth';
-    case 'yearly':
-      return date.year.toString();
-    default:
-      return date.day.toString();
-  }
 }
 
 /// Groups expenses for bar chart with both totals and dates for sorting

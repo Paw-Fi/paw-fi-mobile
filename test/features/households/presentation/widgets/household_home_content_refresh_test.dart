@@ -248,8 +248,7 @@ void main() {
           authProvider.overrideWith(() => MockAuth()),
           currentUserIdProvider.overrideWithValue('u1'),
           householdRepositoryProvider.overrideWithValue(householdRepository),
-          dashboardRepositoryFutureProvider
-              .overrideWith((ref) async => dashboardRepo),
+          dashboardRepositoryProvider.overrideWithValue(dashboardRepo),
           analyticsProvider.overrideWith(
             (ref) => MockAnalyticsNotifier(ref, AnalyticsData()),
           ),

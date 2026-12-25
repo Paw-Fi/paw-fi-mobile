@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_icon_options.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
-import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
 void main() {
@@ -32,16 +31,6 @@ void main() {
       }
       // A custom name that is a built-in label in another language.
       expect(canonicalizeCategoryKey('Reisen'), 'reisen');
-    });
-
-    test('AI results keep the user category', () {
-      final parsed = ParsedExpense.fromJson({
-        'amount': 120,
-        'category': 'Vacation',
-        'currency': 'EUR',
-        'date': '2026-12-18',
-      });
-      expect(parsed.category, 'vacation');
     });
 
     test('a built-in filter does not include a user category', () {
@@ -585,68 +574,6 @@ void main() {
     );
   });
 
-  group('resolveBuiltinCategoryKey', () {
-    Future<String?> resolveForLocale(
-      WidgetTester tester,
-      String value, {
-      Locale locale = const Locale('en'),
-    }) async {
-      String? result;
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: locale,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Builder(
-            builder: (context) {
-              result = resolveBuiltinCategoryKey(context, value);
-              return const SizedBox.shrink();
-            },
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      return result;
-    }
-
-    testWidgets('returns canonical key for canonical category', (tester) async {
-      expect(await resolveForLocale(tester, 'groceries'), 'groceries');
-    });
-
-    testWidgets('returns canonical key for localized builtin category', (
-      tester,
-    ) async {
-      late String localizedGroceries;
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('zh'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Builder(
-            builder: (context) {
-              localizedGroceries = getCategoryTranslation(context, 'groceries');
-              return const SizedBox.shrink();
-            },
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        await resolveForLocale(
-          tester,
-          localizedGroceries,
-          locale: const Locale('zh'),
-        ),
-        'groceries',
-      );
-    });
-
-    testWidgets('returns null for non-builtin custom category', (tester) async {
-      expect(await resolveForLocale(tester, 'stationery club'), isNull);
-    });
-  });
-
   group('resolveBuiltinCategoryKeyAcrossLocales', () {
     test(
       'resolves localized built-in categories across all supported locales',
@@ -672,6 +599,10 @@ void main() {
         }
       },
     );
+
+    test('a key resolves to itself', () {
+      expect(resolveBuiltinCategoryKeyAcrossLocales('groceries'), 'groceries');
+    });
 
     test('keeps custom categories unresolved', () {
       expect(resolveBuiltinCategoryKeyAcrossLocales('My custom label'), isNull);

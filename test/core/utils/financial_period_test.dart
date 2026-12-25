@@ -22,7 +22,6 @@ void main() {
 
       expect(period.start, DateTime(2026, 7, 25));
       expect(period.end, DateTime(2026, 8, 24));
-      expect(period.cacheKeySuffix, 'fmsd25_2026-07-25_2026-08-24');
     });
 
     test('day 31 clamps short months to the last day', () {

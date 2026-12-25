@@ -240,40 +240,6 @@ void main() {
     });
   });
 
-  group('SharedBudget - CopyWith', () {
-    test('copyWith creates new instance with updated fields', () {
-      final now = DateTime(2024, 1, 1);
-      final original = SharedBudget(
-        id: 'budget_1',
-        householdId: 'hh_1',
-        name: 'Monthly Budget',
-        period: BudgetPeriod.monthly,
-        currency: 'USD',
-        amountCents: 100000,
-        warnThreshold: 0.8,
-        alertThreshold: 0.9,
-        isActive: true,
-        budgetType: BudgetType.household,
-        countSplitPortionOnly: false,
-        createdAt: now,
-        updatedAt: now,
-      );
-
-      final updated = original.copyWith(
-        amountCents: 150000,
-        warnThreshold: 0.75,
-        isActive: false,
-      );
-
-      expect(updated.id, 'budget_1');
-      expect(updated.amountCents, 150000);
-      expect(updated.warnThreshold, 0.75);
-      expect(updated.isActive, false);
-      expect(updated.name, 'Monthly Budget');
-      expect(updated.currency, 'USD');
-    });
-  });
-
   group('SharedBudget - Equality', () {
     test('two budgets with same values are equal', () {
       final now = DateTime(2024, 1, 1);
@@ -352,35 +318,6 @@ void main() {
   });
 
   group('SharedBudget - Edge Cases', () {
-    test('handles all budget periods', () {
-      final now = DateTime(2024, 1, 1);
-
-      final daily = SharedBudget(
-        id: 'b1',
-        householdId: 'hh_1',
-        name: 'Daily',
-        period: BudgetPeriod.daily,
-        currency: 'USD',
-        amountCents: 10000,
-        warnThreshold: 0.8,
-        alertThreshold: 0.9,
-        isActive: true,
-        budgetType: BudgetType.household,
-        countSplitPortionOnly: false,
-        createdAt: now,
-        updatedAt: now,
-      );
-
-      final weekly = daily.copyWith(period: BudgetPeriod.weekly);
-      final monthly = daily.copyWith(period: BudgetPeriod.monthly);
-      final yearly = daily.copyWith(period: BudgetPeriod.yearly);
-
-      expect(daily.period, BudgetPeriod.daily);
-      expect(weekly.period, BudgetPeriod.weekly);
-      expect(monthly.period, BudgetPeriod.monthly);
-      expect(yearly.period, BudgetPeriod.yearly);
-    });
-
     test('handles threshold edge values', () {
       final now = DateTime(2024, 1, 1);
 

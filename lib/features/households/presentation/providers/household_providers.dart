@@ -469,16 +469,6 @@ class UserHouseholdsNotifier
 
     _publishCatalog(updated);
   }
-
-  void removeHousehold(String householdId) {
-    if (!mounted) return;
-    final current = state.valueOrNull ?? const <Household>[];
-    _publishCatalog(
-      current
-          .where((household) => household.id != householdId)
-          .toList(growable: false),
-    );
-  }
 }
 
 /// User households provider

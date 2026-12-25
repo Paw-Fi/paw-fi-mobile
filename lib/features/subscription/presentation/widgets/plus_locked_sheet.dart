@@ -20,11 +20,6 @@ import 'package:moneko/features/subscription/presentation/subscription_checkout_
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/widgets/paywall_shared_sections.dart';
 
-String formatPlusYearlyMonthlyEquivalent(double yearlyPrice) {
-  final monthlyPrice = yearlyPrice / 12;
-  return r'$' + monthlyPrice.toStringAsFixed(2);
-}
-
 /// What the yearly plan charges, in the words of the plan page. The sheet shows
 /// the price of one month, but Continue buys the whole year.
 String plusIntroBillingTerms(BuildContext context, PlanOption yearlyOption) {

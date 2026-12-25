@@ -13,6 +13,4 @@ class CategorySummary {
     required this.transactionCount,
     required this.color,
   });
-
-  double getPercentage(double total) => total > 0 ? (amount / total) * 100 : 0;
 }

@@ -27,9 +27,6 @@ class MonthTransactionGroup {
   });
 }
 
-double resolveDayTransactionHeaderTotal(DayTransactionGroup group) =>
-    group.total;
-
 List<MonthTransactionGroup> groupTransactionsByMonth(
     List<ExpenseEntry> expenses,
     {int financialMonthStartDay = 1}) {

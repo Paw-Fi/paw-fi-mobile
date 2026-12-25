@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:moneko/core/constants/deep_links.dart';
-import 'package:moneko/core/notifications/notification_event_contract.dart';
 import 'package:moneko/core/notifications/notification_intent.dart';
 
 class NotificationIntentParser {
@@ -318,10 +317,6 @@ class NotificationIntentParser {
           raw: normalized,
         );
     }
-  }
-
-  bool isSupportedEvent(String? eventType) {
-    return householdNotificationSupportedEvents.contains(eventType);
   }
 
   Map<String, dynamic> _normalizeMap(Map<String, dynamic> source) {

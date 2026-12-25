@@ -13,10 +13,4 @@ class CurrencySummary {
     required this.totalBudget,
     required this.transactionCount,
   });
-
-  /// Net cashflow for this currency (income - expenses)
-  double get netCashflow => totalIncome - totalExpenses;
-
-  /// Whether the net cashflow is positive
-  bool get isPositive => netCashflow >= 0;
 }

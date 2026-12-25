@@ -35,20 +35,6 @@ class DeepLinks {
 
   // ==================== WhatsApp Verification Deep Links ====================
 
-  /// WhatsApp verification callback URL
-  /// Format: moneko://verify-whatsapp?otp=123456
-  ///
-  /// Users receive this link via WhatsApp when they start verification.
-  /// The OTP parameter contains the 6-digit verification code.
-  static const String whatsappVerification = '$appScheme://verify-whatsapp';
-
-  /// Telegram verification callback URL
-  /// Format: moneko://verify-telegram?otp=123456
-  ///
-  /// Users receive this link via Telegram when they start verification.
-  /// The OTP parameter contains the 6-digit verification code.
-  static const String telegramVerification = '$appScheme://verify-telegram';
-
   static String? emailSenderVerificationToken(Uri uri) {
     if (uri.scheme != appScheme ||
         uri.host != 'verify-email-sender' ||
@@ -82,34 +68,6 @@ class DeepLinks {
   }
 
   // ==================== Household Invitation Deep Links ====================
-
-  /// Household invitation callback URL
-  /// Format: moneko://households/join?token=abc123
-  ///
-  /// Users receive this link via web after accepting an invitation.
-  /// The token parameter is used to complete the invitation process.
-  static const String householdInvitation = '$appScheme://households/join';
-
-  /// Payment success callback with status parameter
-  static String paymentSuccess({String? sessionId}) {
-    final params = <String, String>{'status': 'success'};
-    if (sessionId != null) params['session_id'] = sessionId;
-    return Uri.parse(paymentCallback)
-        .replace(queryParameters: params)
-        .toString();
-  }
-
-  /// Payment failed callback with status and error parameters
-  static String paymentFailed(String error) {
-    return Uri.parse(paymentCallback).replace(
-        queryParameters: {'status': 'failed', 'error': error}).toString();
-  }
-
-  /// Payment canceled callback with status parameter
-  static String paymentCanceled() {
-    return Uri.parse(paymentCallback)
-        .replace(queryParameters: {'status': 'canceled'}).toString();
-  }
 
   // ==================== Helper Methods ====================
 

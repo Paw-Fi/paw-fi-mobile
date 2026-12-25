@@ -65,10 +65,6 @@ class RequestDeduplicator<T> {
     return request;
   }
 
-  void invalidate(String key) {
-    _cache.remove(key);
-  }
-
   void invalidateAll() {
     _cache.clear();
 

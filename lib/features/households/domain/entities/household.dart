@@ -444,44 +444,6 @@ class HouseholdInvite {
     };
   }
 
-  HouseholdInvite copyWith({
-    bool? isReusable,
-    HouseholdRole? invitedRole,
-    String? id,
-    String? token,
-    String? householdId,
-    String? inviterId,
-    String? invitedUserId,
-    InviteStatus? status,
-    DateTime? expiresAt,
-    DateTime? acceptedAt,
-    String? invitedEmail,
-    String? personalMessage,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-    String? inviterEmail,
-    String? householdName,
-  }) {
-    return HouseholdInvite(
-      isReusable: isReusable ?? this.isReusable,
-      invitedRole: invitedRole ?? this.invitedRole,
-      id: id ?? this.id,
-      token: token ?? this.token,
-      householdId: householdId ?? this.householdId,
-      inviterId: inviterId ?? this.inviterId,
-      invitedUserId: invitedUserId ?? this.invitedUserId,
-      status: status ?? this.status,
-      expiresAt: expiresAt ?? this.expiresAt,
-      acceptedAt: acceptedAt ?? this.acceptedAt,
-      invitedEmail: invitedEmail ?? this.invitedEmail,
-      personalMessage: personalMessage ?? this.personalMessage,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-      inviterEmail: inviterEmail ?? this.inviterEmail,
-      householdName: householdName ?? this.householdName,
-    );
-  }
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
