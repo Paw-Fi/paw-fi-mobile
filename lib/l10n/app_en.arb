@@ -4340,7 +4340,7 @@
   "nextActionNotificationsReturningHint": "Get bill reminders and Space updates on this phone.",
   "pocketNameTakenError": "You already have a Pocket with this name this month. Choose another name.",
   "pocketPlanUpdateExisting": "Update existing",
-  "resetDataWarning": "This permanently removes your Personal transactions, budgets, wallets and insights history, and your transactions and Pocket plans in Spaces nobody else is in. Transactions you split with someone who left stay, so what you owe each other doesn't change. Spaces you share with others stay as they are. Type RESET to continue.",
+  "resetDataWarning": "This permanently removes your Personal transactions, budgets, wallets and insights history, and your transactions and Pocket plans in Spaces nobody else is in. In Private Spaces it also removes your wallets and bank connections. Transactions you split with someone stay, so what you owe each other doesn't change. Spaces you share with others stay as they are. Type RESET to continue.",
   "deleteAccountWarning": "This will permanently delete your account and all your data, including the entries you recorded in Spaces. If you own a shared Space, its longest-standing member becomes the owner. Your Pocket plans in shared Spaces go to the Space's owner. This action cannot be undone. Type DELETE to confirm.",
   "deleteAccountStoreSubscriptionWarning": "Deleting your account does not cancel a subscription bought in the App Store or Google Play. Cancel it there first, or you will keep being charged.",
   "deleteAccountSubscriptionEndsWarning": "Deleting your account ends your subscription immediately, without a refund.",
