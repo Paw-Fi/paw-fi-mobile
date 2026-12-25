@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
+import 'package:moneko/core/network/function_region.dart';
 import 'package:moneko/core/network/network_request_evidence.dart';
 
 import 'package:moneko/core/utils/text_sanitizer.dart';
@@ -19,7 +20,7 @@ class SSEService {
     http.StreamedResponse? response;
 
     try {
-      client = NetworkEvidenceHttpClient(http.Client());
+      client = FunctionRegionClient(NetworkEvidenceHttpClient(http.Client()));
       final request = http.Request('POST', url);
 
       // Set headers

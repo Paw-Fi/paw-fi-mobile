@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:moneko/core/core.dart';
+import 'package:moneko/core/network/function_region.dart';
 import 'package:moneko/core/network/network_request_evidence.dart';
 import 'package:moneko/core/network/queued_request_limit.dart';
 import 'package:moneko/core/services/siri_shortcut_auth_service.dart';
@@ -32,9 +33,10 @@ initApp() async {
     url: Constants.supabaseUrl,
     anonKey: Constants.supabaseAnon,
     // Real request outcomes decide "offline" (network_reachability_provider).
-    // Requests of queued changes get their time limit.
+    // Requests of queued changes get their time limit. Function calls run
+    // next to the database.
     httpClient: QueuedRequestLimitClient(
-      NetworkEvidenceHttpClient(http.Client()),
+      FunctionRegionClient(NetworkEvidenceHttpClient(http.Client())),
     ),
     authOptions: const FlutterAuthClientOptions(
       authFlowType:

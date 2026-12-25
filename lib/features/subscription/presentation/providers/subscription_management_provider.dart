@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/core.dart';
+import 'package:moneko/core/network/function_region.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import '../../data/models/subscription_details.dart';
@@ -167,7 +168,7 @@ class SubscriptionManagementNotifier
       final uri = Uri.parse('$supabaseUrl/functions/v1/update-subscription');
       appLog('Granting onboarding trial via direct HTTP: $uri',
           name: 'SubscriptionManagement');
-      final response = await http.post(
+      final response = await FunctionRegionClient(http.Client()).post(
         uri,
         headers: {
           'Authorization': 'Bearer $accessToken',

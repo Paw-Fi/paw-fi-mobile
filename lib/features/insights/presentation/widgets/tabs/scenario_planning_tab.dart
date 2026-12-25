@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
 import 'package:moneko/core/core.dart';
+import 'package:moneko/core/network/function_region.dart';
 import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
@@ -651,7 +652,9 @@ class _ScenarioPlanningTabContentState
                                           context.l10n.noAnalysisAvailable;
 
                                       final streamedResponse =
-                                          await http.Client().send(request);
+                                          await FunctionRegionClient(
+                                        http.Client(),
+                                      ).send(request);
 
                                       if (streamedResponse.statusCode != 200) {
                                         final bodyText = await streamedResponse
