@@ -52,6 +52,28 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual((requests[1]["answers"] as? [[String: String]])?.first?["answer"], "家族の旅行")
   }
 
+  func testFinancialAssistantAsksForABudgetCurrencyThatIsNotSaved() async throws {
+    let original: [String: Any] = ["action": "v2.budget.status", "resolutionVersion": 1]
+    var requests: [[String: Any]] = []
+    _ = try await SiriFinancialAssistant.resolve(body: original, send: { body in
+      requests.append(body)
+      if requests.count == 1 {
+        return ["resolutionVersion": 1, "status": "needs_clarification",
+          "field": "currency", "question": "この予算の通貨は何ですか？"]
+      }
+      return ["resolutionVersion": 1, "status": "complete"]
+    }, clarify: { field, question in
+      XCTAssertEqual(field, "currency")
+      XCTAssertEqual(question, "この予算の通貨は何ですか？")
+      return "ユーロ"
+    })
+    XCTAssertEqual(requests.count, 2)
+    // The words go back as they were said; the server reads them.
+    XCTAssertNil(requests[1]["currency"])
+    XCTAssertEqual(requests[1]["answers"] as? [[String: String]],
+      [["field": "currency", "question": "この予算の通貨は何ですか？", "answer": "ユーロ"]])
+  }
+
   func testFinancialAssistantRejectsLegacyBackendAndBoundsClarification() async {
     for legacy in [true, false] {
       var questions = 0
@@ -1039,28 +1061,79 @@ class RunnerTests: XCTestCase {
     }
   }
 
-  func testSiriGuessedCurrencyIsMarkedTrueOnlyWithoutAWalletAndSurvivesTheQueue() throws {
+  func testSiriNeverPreparesASaveInACurrencyNobodyChose() throws {
     for type in ["expense", "income"] {
       for marker: Any in [true, false, NSNull(), "true"] {
-        for hasWallet in [false, true] {
-          var item = siriItem()
-          item["type"] = type
-          if !hasWallet {
-            item["destination"] = ["householdId": NSNull(), "isPortfolio": false,
-                                   "accountId": NSNull(), "accountCurrency": NSNull()] as [String: Any]
-          }
-          if !(marker is NSNull) { item["currencyIsFallback"] = marker }
-          let prepared = try SiriTransactionCapture.prepare(items: [item],
-            userId: "user-1", captureKey: "capture", preferredTimezone: "UTC", capturedAt: siriCapturedAt)
-          var records: [[String: Any]] = []
-          XCTAssertTrue(SiriTransactionCapture.enqueue(prepared, userId: "user-1", load: { records }, save: { records = $0; return true }))
-          let data = try JSONSerialization.data(withJSONObject: records)
-          let restored = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-          let body = try XCTUnwrap(restored[0]["body"] as? [String: Any])
+        var item = siriItem()
+        item["type"] = type
+        if !(marker is NSNull) { item["currencyIsFallback"] = marker }
+        let prepare = {
+          try SiriTransactionCapture.prepare(items: [item], userId: "user-1", captureKey: "capture",
+            preferredTimezone: "UTC", capturedAt: self.siriCapturedAt)
+        }
+        if (marker as? Bool) == true {
+          XCTAssertThrowsError(try prepare())
+        } else {
+          let body = try prepare()[0].body
           XCTAssertEqual(body["currency"] as? String, "USD")
-          XCTAssertEqual(body["currencyIsFallback"] as? Bool, (marker as? Bool) == true && !hasWallet ? true : nil)
+          XCTAssertNil(body["currencyIsFallback"])
         }
       }
+    }
+  }
+
+  func testSiriAsksForTheCurrencyNobodyChoseAndSavesTheAnswer() async throws {
+    var guessed = siriItem()
+    guessed["merchant"] = "食堂"
+    guessed["amount"] = 1234.5
+    guessed["destination"] = ["householdId": NSNull(), "isPortfolio": false,
+                              "accountId": NSNull(), "accountCurrency": NSNull()] as [String: Any]
+    var answered = guessed
+    answered["currency"] = "TRY"
+    guessed["currencyIsFallback"] = true
+    let stated = siriItem(currency: "GBP")
+    var requests: [[String: Any]] = []
+    var questions: [String] = []
+    let captures = try await SiriTransactionCapture.resolve(
+      body: ["userId": "user-1", "text": "Tescoで20ポンド、食堂で1234.5"], capturedAt: siriCapturedAt,
+      analyze: { request in
+        requests.append(request)
+        return self.siriReady([stated, requests.count == 1 ? guessed : answered])
+      }, clarify: { questions.append($0); return " トルコリラ " })
+    XCTAssertEqual(captures.map { $0.body["currency"] as? String }, ["GBP", "TRY"])
+    XCTAssertEqual(questions.count, 1)
+    // The question names only the entry whose currency is missing.
+    let question = try XCTUnwrap(questions.first)
+    XCTAssertTrue(question.contains("食堂"), question)
+    XCTAssertTrue(question.contains("1234"), question)
+    XCTAssertFalse(question.contains("Tesco"), question)
+    let retry = try XCTUnwrap(requests.last)
+    XCTAssertEqual(retry["text"] as? String, "Tescoで20ポンド、食堂で1234.5")
+    XCTAssertEqual((retry["interactive"] as? [String: Any])?["answers"] as? [[String: String]],
+      [["question": question, "answer": "トルコリラ"]])
+  }
+
+  func testSiriSavesNothingWhenTheCurrencyStaysUnclear() async {
+    var guessed = siriItem()
+    guessed["currencyIsFallback"] = true
+    var questions = 0
+    do {
+      _ = try await SiriTransactionCapture.resolve(body: ["userId": "user-1", "text": "昼食20"],
+        capturedAt: siriCapturedAt, analyze: { _ in self.siriReady([guessed]) },
+        clarify: { _ in questions += 1; return "わかりません" })
+      XCTFail("A guessed currency must not be saved")
+    } catch {
+      XCTAssertEqual(error.localizedDescription, SiriShortcutIntentError.invalidCurrency.localizedDescription)
+      XCTAssertEqual(questions, 2)
+    }
+  }
+
+  func testSiriCurrencyQuestionNamesTheEntryInEveryLanguage() throws {
+    for language in Bundle.main.localizations where language != "Base" {
+      let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))
+      let prompt = try XCTUnwrap(Bundle(path: path)?
+        .localizedString(forKey: "siriTransactionCurrencyPrompt", value: nil, table: nil))
+      XCTAssertEqual(prompt.components(separatedBy: "%@").count, 2, "\(language): \(prompt)")
     }
   }
 

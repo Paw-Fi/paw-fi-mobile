@@ -150,7 +150,7 @@ enum SiriFinancialAssistant {
         continue
       }
       guard payload["status"] as? String == "needs_clarification",
-            let field = payload["field"] as? String, ["scope", "period"].contains(field),
+            let field = payload["field"] as? String, ["scope", "period", "currency"].contains(field),
             let question = payload["question"] as? String,
             !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             question.utf16.count <= 1200, answers.count < 3 else {
@@ -191,7 +191,8 @@ struct SiriTransactionSaveOutcome {
 @available(iOS 16.0, watchOS 9.0, *)
 struct SiriTransactionDefaults {
   let userId: String
-  /// Nil when none is known: the server then uses the saved one or marks its guess.
+  /// Nil when none is known: the server then uses the saved one or marks its
+  /// guess, and Siri asks.
   let currency: String?
   let spaceId: String
   let isPortfolio: Bool
@@ -320,6 +321,14 @@ enum SiriTransactionCapture {
   ) async throws -> [SiriPreparedTransaction] {
     var answers: [[String: String]] = []
     var clockIssue: SiriTransactionClockIssue?
+    var currencyQuestions = 0
+    func ask(_ question: String, prompt: String) async throws {
+      let answer = try await clarify(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !answer.isEmpty, answer.count <= 4000 else {
+        throw SiriShortcutIntentError.invalidInput
+      }
+      answers.append(["question": question, "answer": answer])
+    }
     while answers.count <= 12 {
       var request = body
       var interactive: [String: Any] = ["version": 1, "answers": answers]
@@ -346,17 +355,25 @@ enum SiriTransactionCapture {
           throw SiriShortcutIntentError.requestFailed
         }
         let prompt = question + " " + choices.joined(separator: "; ") + ". You can also say another answer."
-        let answer = try await clarify(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !answer.isEmpty, answer.count <= 4000 else {
-          throw SiriShortcutIntentError.invalidInput
-        }
-        answers.append(["question": question, "answer": answer])
+        try await ask(question, prompt: prompt)
         clockIssue = nil
         continue
       }
       guard let items = data["items"] as? [[String: Any]],
             let userId = body["userId"] as? String else {
         throw SiriShortcutIntentError.noExpenseDetected
+      }
+      // Nobody chose this currency and none is saved: ask, and never save the
+      // default the amount was read with.
+      let guessed = items.filter { ($0["currencyIsFallback"] as? Bool) == true }
+      if !guessed.isEmpty {
+        guard currencyQuestions < 2, answers.count < 12 else {
+          throw SiriShortcutIntentError.invalidCurrency
+        }
+        currencyQuestions += 1
+        let question = currencyQuestion(for: guessed)
+        try await ask(question, prompt: question)
+        continue
       }
       do {
         // Identity belongs to this invocation, not its text or amount. Two
@@ -375,13 +392,30 @@ enum SiriTransactionCapture {
     throw SiriShortcutIntentError.requestFailed
   }
 
+  /// Names the entries, so that the answer is not used for one whose currency
+  /// was said.
+  private static func currencyQuestion(for items: [[String: Any]]) -> String {
+    let number = NumberFormatter()
+    number.numberStyle = .decimal
+    number.usesGroupingSeparator = false
+    number.maximumFractionDigits = 3
+    let entries = items.prefix(5).map { item -> String in
+      let amount = (item["amount"] as? NSNumber).flatMap { number.string(from: $0) } ?? ""
+      let name = (item["merchant"] as? String) ?? (item["description"] as? String) ?? ""
+      return "\(amount) \(name.prefix(60))".trimmingCharacters(in: .whitespaces)
+    }.joined(separator: "; ")
+    return String(format: String(localized: "siriTransactionCurrencyPrompt"),
+      items.count > 5 ? entries + "…" : entries)
+  }
+
   static func prepare(
     items: [[String: Any]], userId: String, captureKey: String,
     preferredTimezone: String?, capturedAt: Date
   ) throws -> [SiriPreparedTransaction] {
     guard !items.isEmpty, items.count <= 40 else { throw SiriShortcutIntentError.noExpenseDetected }
     return try items.enumerated().map { index, item in
-      guard let type = item["type"] as? String, ["expense", "income"].contains(type),
+      guard (item["currencyIsFallback"] as? Bool) != true,
+            let type = item["type"] as? String, ["expense", "income"].contains(type),
             let amount = item["amount"] as? NSNumber, amount.doubleValue.isFinite, amount.doubleValue > 0,
             let category = item["category"] as? String, !category.isEmpty,
             let currency = item["currency"] as? String, normalizeSiriCurrencyCode(currency) == currency,
@@ -418,10 +452,6 @@ enum SiriTransactionCapture {
       }
       if (item["merchant_auto_resolution_blocked"] as? Bool) == true {
         body["merchantAutoResolutionBlocked"] = true
-      }
-      // A guessed currency must not be stored as the user's preferred one.
-      if (item["currencyIsFallback"] as? Bool) == true, accountId == nil {
-        body["currencyIsFallback"] = true
       }
       if let time = item["transactionTime"] as? String {
         guard explicitFields.contains("transactionTime"), (item["isRecurring"] as? Bool) != true else {
@@ -747,6 +777,7 @@ struct SetBudgetWithSiriIntent: AppIntent {
       clarify: { field, question in
         let dialog = IntentDialog(stringLiteral: question)
         if field == "scope" { return try await $scopeName.requestValue(dialog) }
+        if field == "currency" { return try await $currencyCode.requestValue(dialog) }
         return try await $periodName.requestValue(dialog)
       }
     )
@@ -780,6 +811,7 @@ struct CheckBudgetWithSiriIntent: AppIntent {
       clarify: { field, question in
         let dialog = IntentDialog(stringLiteral: question)
         if field == "scope" { return try await $scopeName.requestValue(dialog) }
+        if field == "currency" { return try await $currencyCode.requestValue(dialog) }
         return try await $periodName.requestValue(dialog)
       }
     )
