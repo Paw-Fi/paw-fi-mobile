@@ -129,6 +129,12 @@ List<int> equalSplitCents(int totalCents, int memberCount) {
   ];
 }
 
+/// Whether percentages with this [total] make 100, as the server counts them:
+/// at most 0.01 away. Compared in whole numbers: as doubles, 33.33 three times
+/// is more than 0.01 away.
+bool percentagesTotalHundred(num total) =>
+    ((total - 100).abs() * 1000000).round() <= 10000;
+
 /// [totalCents] by [weights]: the cents left go to the largest fractions, the
 /// first of equal ones first, like the server.
 List<int> allocateCentsByWeights(int totalCents, List<double> weights) {

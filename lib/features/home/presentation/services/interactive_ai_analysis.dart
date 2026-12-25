@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:moneko/core/utils/user_timezone.dart';
+import 'package:moneko/features/households/presentation/utils/space_default_split.dart';
 import 'package:timezone/timezone.dart' as timezone;
 
 DateTime aiAnalysisWallNow({String? preferredTimezone, DateTime? at}) =>
@@ -315,7 +316,7 @@ void _validateVerifiedSplit(Object? value, num total) {
     sum += type == 'amount' ? (amount * 100).round() : amount;
   }
   if ((type == 'amount' && sum != (total * 100).round()) ||
-      (type == 'percentage' && (sum - 100).abs() > 0.000001) ||
+      (type == 'percentage' && !percentagesTotalHundred(sum)) ||
       (type == 'shares' && sum <= 0)) {
     throw const FormatException('Invalid verified allocation total');
   }

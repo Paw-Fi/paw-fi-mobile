@@ -437,6 +437,36 @@ void main() {
     expect(result['payerUserId'], 'alice');
   });
 
+  test('percentages may miss 100 by what rounding equal shares leaves', () {
+    Map<String, dynamic> shared(List<num> percentages) =>
+        item('family', null, 'USD')
+          ..['customSplits'] = {
+            'splitType': 'percentage',
+            'memberSplits': [
+              for (final (index, percentage) in percentages.indexed)
+                {'userId': 'member-$index', 'percentage': percentage},
+            ],
+          };
+    for (final percentages in [
+      [33.33, 33.33, 33.33],
+      [33.33, 33.33, 33.33, 0],
+      [16.67, 16.67, 66.67],
+    ]) {
+      final item = shared(percentages);
+      expect(groupInteractiveAiItems([item]).values.single.single, item);
+    }
+    for (final percentages in [
+      [33.3, 33.3, 33.3],
+      [50, 50.02],
+      [60, 30],
+    ]) {
+      expect(
+        () => groupInteractiveAiItems([shared(percentages)]),
+        throwsFormatException,
+      );
+    }
+  });
+
   test('invalid financial details block the complete ready response', () async {
     for (final patch in [
       {'amount': 70.001},

@@ -136,8 +136,7 @@ List<double> _evenAmounts(double total, int count, {required bool everyone}) {
 }
 
 /// Whether the values of a split add up, as the server counts them: amounts to
-/// the cent, percentages at most 0.01 away from 100. Compared in whole numbers:
-/// as doubles, 33.33 three times is more than 0.01 away.
+/// the cent, percentages by [percentagesTotalHundred].
 bool splitValuesAddUp({
   required SplitType type,
   required List<MemberSplit> splits,
@@ -159,7 +158,7 @@ bool splitValuesAddUp({
         0,
         (sum, split) => sum + (split.percentage ?? 0),
       );
-      return ((total - 100).abs() * 1000000).round() <= 10000;
+      return percentagesTotalHundred(total);
     case SplitType.shares:
     case SplitType.equal:
       return true;
