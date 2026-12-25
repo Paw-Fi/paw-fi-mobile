@@ -27,16 +27,14 @@ List<ImportParsedRow> markDuplicates(
       (i) => i != RowIssue.duplicateInFile && i != RowIssue.duplicateInDb);
 
   return rows.map((row) {
-    final key = _keyForRow(row, targetAccountId: targetAccountId);
-    final stored = key == null ? 0 : (storedCounts[key] ?? 0);
-    if (stored == 0) {
+    if (!_consume(
+        storedCounts, _keysForRow(row, targetAccountId: targetAccountId))) {
       return row.copyWith(
         isDuplicate: false,
         duplicateReason: DuplicateReason.none,
         issues: otherIssues(row).toList(),
       );
     }
-    storedCounts[key!] = stored - 1;
     return row.copyWith(
       isDuplicate: true,
       duplicateReason: DuplicateReason.inDb,
@@ -73,32 +71,41 @@ List<ImportParsedRow> withoutPendingMatches(List<ImportParsedRow> rows,
   }
   return [
     for (final row in rows)
-      if (_consume(pendingCounts,
-              _keyForRow(row, targetAccountId: targetAccountId)) ==
-          false)
+      if (!_consume(
+          pendingCounts, _keysForRow(row, targetAccountId: targetAccountId)))
         row,
   ];
 }
 
-bool _consume(Map<String, int> counts, String? key) {
-  final count = key == null ? 0 : (counts[key] ?? 0);
-  if (count == 0) return false;
-  counts[key!] = count - 1;
-  return true;
+/// Takes one stored row of the first of [keys] that still has one.
+bool _consume(Map<String, int> counts, List<String> keys) {
+  for (final key in keys) {
+    final count = counts[key] ?? 0;
+    if (count == 0) continue;
+    counts[key] = count - 1;
+    return true;
+  }
+  return false;
 }
 
-/// Builds a composite key from a parsed row. Includes description to prevent
-/// false positives for same-day/same-amount transactions.
+/// What Moneko 6.0.3 saved as the category of an expense whose file states
+/// none, guessed from words of its text. Such a row is uncategorized now, and
+/// still the payment stored then. Mirrors the server, which decides
+/// (save-transactions-batch/import-key-lookup.ts).
+const _categoriesGuessedBy603 = ['software tools', 'licensing & fees'];
+
+/// Builds the composite keys a parsed row can be stored under. Includes the
+/// description to prevent false positives for same-day/same-amount transactions.
 ///
 /// Key format: `date|amountCents|currency|category|type|descriptionPrefix`
 ///
 /// The description is truncated to the first 40 chars (normalized) to avoid
 /// minor whitespace or punctuation differences causing false negatives.
-String? _keyForRow(
+List<String> _keysForRow(
   ImportParsedRow row, {
   String? targetAccountId,
 }) {
-  if (!row.isValid) return null;
+  if (!row.isValid) return const [];
   final date = row.date!;
   final dateKey = '${date.year}-${date.month}-${date.day}';
   final category = (row.category ?? '').trim().toLowerCase();
@@ -107,7 +114,14 @@ String? _keyForRow(
   final desc =
       _normalizeDescription(_nonEmpty(row.description) ?? row.merchant);
   final accountKey = (targetAccountId ?? '').trim();
-  return '$dateKey|${row.amountCents}|$currency|$category|$type|$accountKey|$desc';
+  return [
+    for (final category in [
+      category,
+      if (category == 'uncategorized' && type == 'expense')
+        ..._categoriesGuessedBy603,
+    ])
+      '$dateKey|${row.amountCents}|$currency|$category|$type|$accountKey|$desc',
+  ];
 }
 
 /// Builds a composite key from an existing database entry.

@@ -89,4 +89,67 @@ void main() {
     expect(sameAccount.single.isDuplicate, isTrue);
     expect(differentAccount.single.isDuplicate, isFalse);
   });
+
+  // Moneko 6.0.3 gave an expense whose file states no category one from English
+  // words of its text; the next export of the same bank overlaps that import.
+  test(
+    'a row without a category matches the category 6.0.3 guessed, once each',
+    () {
+      final day = DateTime(2026, 11, 3);
+      ExpenseEntry stored(String id, String category, String text) =>
+          ExpenseEntry(
+            id: id,
+            date: day,
+            amountCents: 2000,
+            currency: 'USD',
+            category: category,
+            createdAt: day,
+            type: 'expense',
+            rawText: text,
+          );
+      ImportParsedRow row(
+        int index,
+        String text, {
+        String category = 'uncategorized',
+        String type = 'expense',
+      }) =>
+          ImportParsedRow(
+            index: index,
+            date: day,
+            amountCents: 2000,
+            currency: 'USD',
+            category: category,
+            description: text,
+            type: type,
+            errors: const [],
+          );
+      final existing = [
+        stored('1', 'software tools', 'OpenAI ChatGPT subscription'),
+        stored('2', 'licensing & fees', 'Apple Developer license'),
+      ];
+      final rows = [
+        row(0, 'OpenAI ChatGPT subscription'),
+        row(1, 'OpenAI ChatGPT subscription'),
+        row(2, 'Apple Developer license', category: 'groceries'),
+        row(3, 'Apple Developer license', type: 'income'),
+        row(4, 'Apple Developer license'),
+      ];
+
+      expect(
+        [for (final row in markDuplicates(rows, existing)) row.isDuplicate],
+        [true, false, false, false, true],
+      );
+      expect(
+        [
+          for (final row in withoutPendingMatches(
+            rows,
+            pending: existing,
+            synced: const [],
+          ))
+            row.index,
+        ],
+        [1, 2, 3],
+      );
+    },
+  );
 }
