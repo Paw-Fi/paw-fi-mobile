@@ -1,3 +1,4 @@
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 
@@ -62,7 +63,7 @@ DateTime confirmationOpensAt(
   if (value <= 0) return scheduledOccurrenceDate;
 
   return switch (rule?.reminderUnit?.toLowerCase()) {
-    'days' => scheduledOccurrenceDate.subtract(Duration(days: value)),
+    'days' => addCalendarDays(scheduledOccurrenceDate, -value),
     'hours' => scheduledOccurrenceDate.subtract(Duration(hours: value)),
     _ => scheduledOccurrenceDate,
   };

@@ -6,6 +6,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
@@ -170,7 +171,7 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
           sum + entry.amountCents.abs() * entry.effectiveSpendingMultiplier,
     );
     final transactionCount = memberTransactions.length;
-    final daysInRange = rangeTo.difference(rangeFrom).inDays + 1;
+    final daysInRange = calendarDaysBetween(rangeFrom, rangeTo) + 1;
     final avgDailySpendCents =
         daysInRange > 0 ? (totalSpentCentsForRange / daysInRange).round() : 0;
     final categoryTransactions = _groupTransactionsByCategory(memberRows);
@@ -929,8 +930,7 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
 
     // Convert date range to include full days
     final startDate = DateTime(rangeFrom.year, rangeFrom.month, rangeFrom.day);
-    final endDate = DateTime(rangeTo.year, rangeTo.month, rangeTo.day)
-        .add(const Duration(days: 1))
+    final endDate = DateTime(rangeTo.year, rangeTo.month, rangeTo.day + 1)
         .subtract(const Duration(milliseconds: 1));
 
     // Lookup map for split groups

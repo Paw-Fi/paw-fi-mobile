@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' as foundation;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/core/utils/financial_period.dart';
@@ -252,9 +253,8 @@ final pocketDetailsProvider =
     PocketsScopeType.portfolio => householdId,
     PocketsScopeType.household => householdId,
   };
-  final monthEndInclusive = monthEnd.subtract(const Duration(days: 1));
-  final previousMonthEndInclusive =
-      prevMonthEnd.subtract(const Duration(days: 1));
+  final monthEndInclusive = calendarDay(monthEnd, -1);
+  final previousMonthEndInclusive = calendarDay(prevMonthEnd, -1);
   final transactionsFeedService = ref.read(transactionsFeedServiceProvider);
 
   final currentTransactions = await transactionsFeedService.fetchAllPages(
@@ -404,17 +404,14 @@ final pocketDetailsProvider =
     ..sort((a, b) => a.day.compareTo(b.day));
 
   // Projections
-  final daysInMonth = monthEnd.difference(monthStart).inDays;
+  final daysInMonth = calendarDaysBetween(monthStart, monthEnd);
   final currentCycleStart = financialCycleStartForDate(
     userNow,
     startDay: financialMonthStartDay,
   );
   final isCurrentMonth = currentCycleStart == monthStart;
   final daysPassed = isCurrentMonth
-      ? DateTime(userNow.year, userNow.month, userNow.day)
-              .difference(monthStart)
-              .inDays +
-          1
+      ? calendarDaysBetween(monthStart, userNow) + 1
       : daysInMonth;
 
   final actualSpent = calculatePocketDetailSpending(
@@ -468,17 +465,14 @@ PocketDetailsData pocketDetailsDataFromV2Rows(
       .map((entry) => DailySpend(day: entry.key, amount: entry.value))
       .toList()
     ..sort((a, b) => a.day.compareTo(b.day));
-  final daysInMonth = monthEnd.difference(monthStart).inDays;
+  final daysInMonth = calendarDaysBetween(monthStart, monthEnd);
   final isCurrentMonth = financialCycleStartForDate(
         userNow,
         startDay: financialMonthStartDay,
       ) ==
       monthStart;
   final daysPassed = isCurrentMonth
-      ? DateTime(userNow.year, userNow.month, userNow.day)
-              .difference(monthStart)
-              .inDays +
-          1
+      ? calendarDaysBetween(monthStart, userNow) + 1
       : daysInMonth;
   final actualSpent =
       calculatePocketDetailSpending(rows.aggregateActualTransactions).total;

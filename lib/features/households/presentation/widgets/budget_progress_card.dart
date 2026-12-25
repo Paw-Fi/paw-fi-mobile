@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
 import 'package:moneko/features/utils/currency.dart';
@@ -36,10 +37,10 @@ class BudgetProgressCard extends ConsumerWidget {
         break;
       case BudgetPeriod.weekly:
         final weekDay = now.weekday;
-        startDate = now.subtract(Duration(days: weekDay - 1)); // Monday
+        startDate = calendarDay(now, 1 - weekDay); // Monday
         startDate = DateTime(startDate.year, startDate.month, startDate.day);
-        endDate = startDate
-            .add(const Duration(days: 6, hours: 23, minutes: 59, seconds: 59));
+        endDate = DateTime(
+            startDate.year, startDate.month, startDate.day + 6, 23, 59, 59);
         break;
       case BudgetPeriod.monthly:
         final period = financialCycleForDate(

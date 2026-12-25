@@ -3,6 +3,7 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
@@ -730,7 +731,7 @@ class SliverGroupedTransactionsList extends StatelessWidget {
   }) {
     final now = effectiveNow(preferredTimezone: preferredTimezone);
     final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
+    final yesterday = calendarDay(today, -1);
     final date = DateTime(group.date.year, group.date.month, group.date.day);
     String dateLabel;
 
@@ -939,10 +940,13 @@ String _formatPeriodHeader(MonthTransactionGroup group, String locale) {
   if (group.financialMonthStartDay == 1) {
     return formatMonthHeader(group.monthStart, locale: locale);
   }
-  final end = nextFinancialCycleStart(
-    group.monthStart,
-    startDay: group.financialMonthStartDay,
-  ).subtract(const Duration(days: 1));
+  final end = calendarDay(
+    nextFinancialCycleStart(
+      group.monthStart,
+      startDay: group.financialMonthStartDay,
+    ),
+    -1,
+  );
   final formatter = DateFormat.yMMMd(locale);
   return '${formatter.format(group.monthStart)} - ${formatter.format(end)}';
 }

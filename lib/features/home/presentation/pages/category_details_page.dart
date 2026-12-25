@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -1112,7 +1113,7 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
   }) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
+    final yesterday = calendarDay(today, -1);
     final date = DateTime(group.date.year, group.date.month, group.date.day);
     String dateLabel;
 

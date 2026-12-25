@@ -1,5 +1,6 @@
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -490,7 +491,7 @@ class _SettlementHistoryPageState extends ConsumerState<SettlementHistoryPage> {
     final parsedDate = DateFormat.yMd().parse(date);
     final isToday = DateFormat.yMd().format(DateTime.now()) == date;
     final isYesterday = DateFormat.yMd()
-            .format(DateTime.now().subtract(const Duration(days: 1))) ==
+            .format(calendarDay(DateTime.now(), -1)) ==
         date;
 
     String displayDate;

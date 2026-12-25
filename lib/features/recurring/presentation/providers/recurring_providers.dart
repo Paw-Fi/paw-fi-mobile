@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 
 import 'package:flutter/foundation.dart' show immutable, visibleForTesting;
@@ -1633,8 +1634,8 @@ class RecurringOccurrenceConfirmationController {
             startDate: DateTime(
               userNow.year,
               userNow.month,
-              userNow.day,
-            ).add(const Duration(days: 1)),
+              userNow.day + 1,
+            ),
             endDate: DateTime(9999, 12, 31),
           );
       if (otherFutureOccurrences.isNotEmpty) {
@@ -3045,7 +3046,7 @@ final upcomingRecurringTransactionsProvider =
                 ),
               );
           if (nextDate == null || !transaction.isActiveOn(nextDate)) continue;
-          final daysUntil = nextDate.difference(today).inDays;
+          final daysUntil = calendarDaysBetween(today, nextDate);
           if (daysUntil < 0 || daysUntil > 3) continue;
           upcoming.add(
             UpcomingRecurringTransaction(

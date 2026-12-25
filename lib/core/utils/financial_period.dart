@@ -1,3 +1,5 @@
+import 'package:moneko/core/utils/calendar_days.dart';
+
 class FinancialPeriod {
   const FinancialPeriod({
     required this.start,
@@ -9,7 +11,7 @@ class FinancialPeriod {
   final DateTime end;
   final int startDay;
 
-  DateTime get endExclusive => end.add(const Duration(days: 1));
+  DateTime get endExclusive => calendarDay(end, 1);
 
   String get cacheKeySuffix =>
       'fmsd${startDay}_${formatFinancialPeriodDate(start)}_'
@@ -76,7 +78,7 @@ FinancialPeriod financialCycleForDate(
   );
   return FinancialPeriod(
     start: start,
-    end: nextStart.subtract(const Duration(days: 1)),
+    end: calendarDay(nextStart, -1),
     startDay: normalizedStartDay,
   );
 }
@@ -96,7 +98,7 @@ FinancialPeriod financialCycleForMonth(
   );
   return FinancialPeriod(
     start: start,
-    end: nextStart.subtract(const Duration(days: 1)),
+    end: calendarDay(nextStart, -1),
     startDay: normalizedStartDay,
   );
 }
@@ -116,7 +118,7 @@ FinancialPeriod previousFinancialCycleForDate(
   );
   return FinancialPeriod(
     start: previousStart,
-    end: currentStart.subtract(const Duration(days: 1)),
+    end: calendarDay(currentStart, -1),
     startDay: normalizedStartDay,
   );
 }
@@ -162,12 +164,12 @@ DateTime matchingElapsedDateInPreviousFinancialCycle(
     date,
     startDay: normalizedStartDay,
   );
-  final elapsedDays = dateOnly(date).difference(currentPeriod.start).inDays;
+  final elapsedDays = calendarDaysBetween(currentPeriod.start, date);
   final previousLengthDays =
-      previousPeriod.endExclusive.difference(previousPeriod.start).inDays;
+      calendarDaysBetween(previousPeriod.start, previousPeriod.endExclusive);
   final clampedElapsedDays =
       elapsedDays.clamp(0, previousLengthDays - 1).toInt();
-  return previousPeriod.start.add(Duration(days: clampedElapsedDays));
+  return calendarDay(previousPeriod.start, clampedElapsedDays);
 }
 
 String formatFinancialPeriodDate(DateTime date) {

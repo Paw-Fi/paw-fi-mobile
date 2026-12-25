@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/l10n/app_localizations_en.dart';
@@ -512,7 +513,7 @@ MonthlyFinancialReport buildMonthlyFinancialReport(
   final historicalComparableTransactions = compareMonthToDate
       ? _historicalMonthToDateTransactions(
           input.historicalTransactions,
-          elapsedDays: math.max(today.difference(periodStart).inDays, 0),
+          elapsedDays: math.max(calendarDaysBetween(periodStart, today), 0),
           financialMonthStartDay: input.financialMonthStartDay,
         )
       : input.historicalTransactions;
@@ -576,11 +577,10 @@ MonthlyFinancialReport buildMonthlyFinancialReport(
   final spendableAmount = math.max(0.0, cappedBalance);
   final daysRemaining = today.isAfter(periodEnd)
       ? 0
-      : periodEnd
-              .difference(
-                today.isBefore(periodStart) ? periodStart : today,
-              )
-              .inDays +
+      : calendarDaysBetween(
+            today.isBefore(periodStart) ? periodStart : today,
+            periodEnd,
+          ) +
           1;
   final safeToSpend = MonthlySafeToSpend(
     dailyAmount:
@@ -827,8 +827,7 @@ MonthlySubscriptionReport _buildSubscriptions(
     final priceIncreased = item.previousAmount != null &&
         item.previousAmount! > 0 &&
         item.amount > item.previousAmount! * 1.1;
-    final daysUntil =
-        _dateOnly(item.nextDate).difference(_dateOnly(now)).inDays;
+    final daysUntil = calendarDaysBetween(now, item.nextDate);
     final status = duplicate
         ? MonthlySubscriptionStatus.duplicatePossible
         : priceIncreased
@@ -1104,7 +1103,7 @@ MonthlyRecurringCommitmentSummary _buildRecurringCommitment({
   var dueSoonAmount = 0.0;
   var dueSoonCount = 0;
   for (final item in subscriptions.items) {
-    final daysUntil = _dateOnly(item.nextDate).difference(today).inDays;
+    final daysUntil = calendarDaysBetween(today, item.nextDate);
     if (daysUntil >= 0 && daysUntil <= 14) {
       dueSoonAmount += item.aggregateAmount;
       dueSoonCount++;
@@ -1190,10 +1189,9 @@ List<MonthlyReportTransactionInput> _previousMonthToDateTransactions(
     currentPeriodStart,
     startDay: financialMonthStartDay,
   );
-  final previousPeriodEnd =
-      currentPeriodStart.subtract(const Duration(days: 1));
-  final elapsedDays = math.max(today.difference(currentPeriodStart).inDays, 0);
-  final comparableEnd = previousPeriodStart.add(Duration(days: elapsedDays));
+  final previousPeriodEnd = calendarDay(currentPeriodStart, -1);
+  final elapsedDays = math.max(calendarDaysBetween(currentPeriodStart, today), 0);
+  final comparableEnd = calendarDay(previousPeriodStart, elapsedDays);
   final clampedEnd = comparableEnd.isAfter(previousPeriodEnd)
       ? previousPeriodEnd
       : comparableEnd;
@@ -1213,7 +1211,7 @@ List<MonthlyReportTransactionInput> _historicalMonthToDateTransactions(
       date,
       startDay: financialMonthStartDay,
     );
-    return date.difference(cycleStart).inDays <= elapsedDays;
+    return calendarDaysBetween(cycleStart, date) <= elapsedDays;
   }).toList(growable: false);
 }
 
@@ -1427,8 +1425,8 @@ double _sumSpending(Iterable<MonthlyReportTransactionInput> transactions) =>
 double _periodProgress(DateTime today, DateTime start, DateTime end) {
   if (today.isBefore(start)) return 0;
   if (today.isAfter(end)) return 1;
-  final totalDays = math.max(end.difference(start).inDays + 1, 1);
-  final elapsedDays = math.max(today.difference(start).inDays + 1, 0);
+  final totalDays = math.max(calendarDaysBetween(start, end) + 1, 1);
+  final elapsedDays = math.max(calendarDaysBetween(start, today) + 1, 0);
   return (elapsedDays / totalDays).clamp(0.0, 1.0);
 }
 

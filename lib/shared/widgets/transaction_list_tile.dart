@@ -5,6 +5,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
@@ -79,7 +80,7 @@ class TransactionListTile extends StatelessWidget {
     final localeName = intlSafeLocaleName(Localizations.localeOf(context));
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
+    final yesterday = calendarDay(today, -1);
     final localDate = date.toLocal();
     final dateOnly = DateTime(localDate.year, localDate.month, localDate.day);
 

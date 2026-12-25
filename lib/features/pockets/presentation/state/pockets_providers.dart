@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' as foundation;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/features/app_version/presentation/providers/version_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
@@ -1503,10 +1504,10 @@ Future<List<ExpenseEntry>> loadProjectedPocketMonthExpenses({
   final normalizedSelectedCurrencies = normalizePocketSelectedCurrencies(
     selectedCurrencies,
   );
-  final periodEnd = nextFinancialCycleStart(
-    monthStart,
-    startDay: financialMonthStartDay,
-  ).subtract(const Duration(days: 1));
+  final periodEnd = calendarDay(
+    nextFinancialCycleStart(monthStart, startDay: financialMonthStartDay),
+    -1,
+  );
   final projectedExpenses =
       projectRecurringTransactionsAsExpenseEntries(
             recurringTransactions: recurringTransactions
@@ -4092,10 +4093,13 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         currencies: params.normalizedSelectedCurrencies,
         type: 'expense',
         startDate: monthStart,
-        endDate: nextFinancialCycleStart(
-          monthStart,
-          startDay: state.financialMonthStartDay,
-        ).subtract(const Duration(days: 1)),
+        endDate: calendarDay(
+          nextFinancialCycleStart(
+            monthStart,
+            startDay: state.financialMonthStartDay,
+          ),
+          -1,
+        ),
         pageSize: 500,
       );
       final localRevision = database.transactionRevision;
@@ -5761,10 +5765,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       return const <ExpenseEntry>[];
     }
 
-    final monthEnd = nextFinancialCycleStart(
-      monthStart,
-      startDay: financialMonthStartDay,
-    ).subtract(const Duration(days: 1));
+    final monthEnd = calendarDay(
+      nextFinancialCycleStart(monthStart, startDay: financialMonthStartDay),
+      -1,
+    );
     final query = TransactionsFeedQuery(
       userId: userId,
       householdId: scopeType == PocketsScopeType.personal ? null : householdId,
@@ -5799,10 +5803,10 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
 
     try {
       final database = await ref.read(localDatabaseProvider.future);
-      final monthEnd = nextFinancialCycleStart(
-        monthStart,
-        startDay: financialMonthStartDay,
-      ).subtract(const Duration(days: 1));
+      final monthEnd = calendarDay(
+        nextFinancialCycleStart(monthStart, startDay: financialMonthStartDay),
+        -1,
+      );
       final query = LocalTransactionsFeedQuery(
         userId: userId,
         householdId: scopeType == PocketsScopeType.personal
@@ -8308,7 +8312,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           currencies: params.normalizedSelectedCurrencies,
           type: 'expense',
           startDate: monthStart,
-          endDate: monthEnd.subtract(const Duration(days: 1)),
+          endDate: calendarDay(monthEnd, -1),
           pageSize: 500,
         ),
         syncStatus: localSyncStatusLocal,
@@ -9495,10 +9499,10 @@ TransactionsFeedQuery buildPocketsTransactionsRefreshQuery({
   required PocketsState state,
 }) {
   final monthStart = state.periodMonth;
-  final monthEnd = nextFinancialCycleStart(
-    monthStart,
-    startDay: state.financialMonthStartDay,
-  ).subtract(const Duration(days: 1));
+  final monthEnd = calendarDay(
+    nextFinancialCycleStart(monthStart, startDay: state.financialMonthStartDay),
+    -1,
+  );
   final selectedCurrency = params.normalizedCurrency ?? state.currency.trim();
   return TransactionsFeedQuery(
     userId: userId,

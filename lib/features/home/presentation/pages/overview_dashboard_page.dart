@@ -1,6 +1,7 @@
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -248,7 +249,7 @@ class OverviewDashboardPage extends ConsumerWidget {
                   : DateTime(allTimeEnd.year, allTimeEnd.month, allTimeEnd.day);
               final allTimeDaysInRange = myExpenseTransactions.isEmpty
                   ? 0
-                  : allTimeEndDate.difference(allTimeStartDate).inDays + 1;
+                  : calendarDaysBetween(allTimeStartDate, allTimeEndDate) + 1;
               final allTimeAvgDaily = allTimeDaysInRange > 0
                   ? allTimeTotalExpense / allTimeDaysInRange
                   : allTimeTotalExpense;

@@ -1,6 +1,7 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/core/utils/financial_period.dart';
@@ -86,7 +87,7 @@ Future<List<ExpenseEntry>> loadPocketCycleRows(
           selectedType: 'expense',
           searchQuery: '',
           startDate: monthStart,
-          endDate: monthEnd.subtract(const Duration(days: 1)),
+          endDate: calendarDay(monthEnd, -1),
           pageSize: 200,
         ),
       );

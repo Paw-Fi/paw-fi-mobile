@@ -5,6 +5,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
@@ -510,10 +511,10 @@ class _CycleTimeline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final localizations = MaterialLocalizations.of(context);
-    final totalDays = end.difference(start).inDays + 1;
+    final totalDays = calendarDaysBetween(start, end) + 1;
     
     final today = dateOnly(DateTime.now());
-    final elapsedDays = today.difference(start).inDays.clamp(0, totalDays - 1);
+    final elapsedDays = calendarDaysBetween(start, today).clamp(0, totalDays - 1);
     
     // Progress calculation for timeline slider
     final progress = totalDays > 1 ? elapsedDays / (totalDays - 1) : 1.0;

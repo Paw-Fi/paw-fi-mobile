@@ -5,6 +5,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
@@ -54,9 +55,7 @@ class RecurringHistoryPage extends HookConsumerWidget {
     final nextOccurrence = hasEnded
         ? null
         : transaction.serverNextOccurrenceDate ??
-              transaction.getNextOccurrence(
-                userToday.subtract(const Duration(days: 1)),
-              );
+              transaction.getNextOccurrence(calendarDay(userToday, -1));
 
     final description = transaction.description?.trim();
     final hasDescription = description != null && description.isNotEmpty;

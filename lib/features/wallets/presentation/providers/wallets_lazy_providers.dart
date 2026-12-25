@@ -7,6 +7,7 @@ import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/monitoring/performance_trace.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/in_flight_requests.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
@@ -356,13 +357,13 @@ class LocalWalletsLegacyDataLoader implements WalletsLegacyDataLoader {
         identity: () => _walletsMonthDebugFields(query));
     // Past bank balances are worked out backwards from today's.
     final today = DateTime(now.year, now.month, now.day);
-    final lastDay = endExclusive.subtract(const Duration(days: 1));
+    final lastDay = calendarDay(endExclusive, -1);
     final recurringAwareData = await _loadInputs(
         query.scope, lastDay.isAfter(today) ? lastDay : today);
     final pendingTransactions = await _loadPendingLocalWalletTransactions(
       ref,
       query.scope,
-      endInclusive: endExclusive.subtract(const Duration(days: 1)),
+      endInclusive: calendarDay(endExclusive, -1),
       inMemoryOptimisticTransactions: const <ExpenseEntry>[],
     );
     final pendingCreateMutationIds =
@@ -1329,7 +1330,7 @@ DateTime _walletSnapshotEndExclusive({
     startDay: financialMonthStartDay,
   );
   if (normalizedMonthStart == currentMonthStart) {
-    return DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+    return DateTime(now.year, now.month, now.day + 1);
   }
   return nextFinancialCycleStart(
     normalizedMonthStart,
@@ -2036,7 +2037,7 @@ Future<WalletsMonthSnapshot> _overlayPendingLocalWalletMonthSnapshot(
   final loadedPendingTransactions = await _loadPendingLocalWalletTransactions(
     ref,
     query.scope,
-    endInclusive: snapshot.monthEndExclusive.subtract(const Duration(days: 1)),
+    endInclusive: calendarDay(snapshot.monthEndExclusive, -1),
     inMemoryOptimisticTransactions: inMemoryOptimisticTransactions,
     includeDatabasePending: includeDatabasePending,
   );

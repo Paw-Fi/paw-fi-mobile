@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -117,8 +118,7 @@ class _FinancialCalendarWidgetState
       preferredTimezone: ref.read(appPreferredTimezoneProvider),
     );
     _focusedMonth = widget.initialMonth ?? DateTime(_today.year, _today.month);
-    _focusedWeekStart = DateTime(_today.year, _today.month, _today.day)
-        .subtract(const Duration(days: 6));
+    _focusedWeekStart = calendarDay(_today, -6);
   }
 
   @override
@@ -136,11 +136,7 @@ class _FinancialCalendarWidgetState
         widget.initialMonth!.year,
         widget.initialMonth!.month,
       );
-      _focusedWeekStart = DateTime(
-        widget.initialMonth!.year,
-        widget.initialMonth!.month,
-        widget.initialMonth!.day,
-      ).subtract(const Duration(days: 6));
+      _focusedWeekStart = calendarDay(widget.initialMonth!, -6);
     }
     final storageKey = _storageKey;
     if (_restoredStorageKey != storageKey) {
@@ -207,7 +203,7 @@ class _FinancialCalendarWidgetState
         DateUtils.isSameMonth(_focusedMonth, _today);
     _today = today;
     if (showsToday) {
-      _focusedWeekStart = today.subtract(const Duration(days: 6));
+      _focusedWeekStart = calendarDay(today, -6);
     }
     if (showsThisMonth) _focusedMonth = DateTime(today.year, today.month);
   }
@@ -216,7 +212,7 @@ class _FinancialCalendarWidgetState
       DateTime(_today.year, _today.month, _today.day);
 
   bool get _isLatestWeek {
-    final endOfWeek = _focusedWeekStart.add(const Duration(days: 6));
+    final endOfWeek = calendarDay(_focusedWeekStart, 6);
     return endOfWeek.isAtSameMomentAs(_todayDateOnly);
   }
 
@@ -236,7 +232,7 @@ class _FinancialCalendarWidgetState
 
   void _previousWeek() {
     setState(() {
-      _focusedWeekStart = _focusedWeekStart.subtract(const Duration(days: 7));
+      _focusedWeekStart = calendarDay(_focusedWeekStart, -7);
     });
     _writeFocusedDates();
   }
@@ -244,7 +240,7 @@ class _FinancialCalendarWidgetState
   void _nextWeek() {
     if (_isLatestWeek) return;
     setState(() {
-      _focusedWeekStart = _focusedWeekStart.add(const Duration(days: 7));
+      _focusedWeekStart = calendarDay(_focusedWeekStart, 7);
     });
     _writeFocusedDates();
   }
@@ -301,7 +297,7 @@ class _FinancialCalendarWidgetState
       rangeEnd = DateTime(_focusedMonth.year, _focusedMonth.month + 1, 0);
     } else {
       rangeStart = _focusedWeekStart;
-      rangeEnd = _focusedWeekStart.add(const Duration(days: 6));
+      rangeEnd = calendarDay(_focusedWeekStart, 6);
     }
 
     final query = DashboardScopeQuery(
@@ -549,7 +545,7 @@ class _FinancialCalendarWidgetState
     bool isLargeText,
   ) {
     final last7Days = List.generate(7, (index) {
-      return _focusedWeekStart.add(Duration(days: index));
+      return calendarDay(_focusedWeekStart, index);
     });
 
     return Row(

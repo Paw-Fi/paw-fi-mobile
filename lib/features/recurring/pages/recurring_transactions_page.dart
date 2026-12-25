@@ -1411,8 +1411,8 @@ class GroupedRecurringTransactions {
     final endOf7Days = DateTime(
       userNow.year,
       userNow.month,
-      userNow.day,
-    ).add(const Duration(days: 7));
+      userNow.day + 7,
+    );
     final endOfThisMonth = DateTime(userNow.year, userNow.month + 1, 0);
 
     for (final summary in listCopy) {

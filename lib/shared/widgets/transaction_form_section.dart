@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
@@ -345,7 +346,7 @@ class TransactionFormSection extends StatelessWidget {
   String _formatRelativeDate(BuildContext context, DateTime date) {
     final now = DateTime.now().toLocal();
     final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
+    final yesterday = calendarDay(today, -1);
     final dateOnly = DateTime(date.year, date.month, date.day);
     final localeName = intlSafeLocaleName(Localizations.localeOf(context));
 
@@ -353,7 +354,7 @@ class TransactionFormSection extends StatelessWidget {
       return context.l10n.today;
     } else if (dateOnly == yesterday) {
       return context.l10n.yesterday;
-    } else if (dateOnly.isAfter(today.subtract(const Duration(days: 7)))) {
+    } else if (dateOnly.isAfter(calendarDay(today, -7))) {
       return DateFormat.EEEE(localeName).format(dateOnly);
     } else {
       return DateFormat.yMMMMd(localeName).format(dateOnly);

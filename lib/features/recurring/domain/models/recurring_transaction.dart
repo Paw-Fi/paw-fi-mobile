@@ -3,6 +3,7 @@
 
 import 'dart:convert';
 
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/text_sanitizer.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 
@@ -1009,23 +1010,6 @@ class RecurrenceRule {
     );
   }
 }
-
-int calendarDaysBetween(DateTime start, DateTime end) => DateTime.utc(
-  end.year,
-  end.month,
-  end.day,
-).difference(DateTime.utc(start.year, start.month, start.day)).inDays;
-
-DateTime addCalendarDays(DateTime value, int days) => DateTime(
-  value.year,
-  value.month,
-  value.day + days,
-  value.hour,
-  value.minute,
-  value.second,
-  value.millisecond,
-  value.microsecond,
-);
 
 /// Attachment model for transaction documentation
 class Attachment {

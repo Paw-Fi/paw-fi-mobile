@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
@@ -373,10 +374,10 @@ List<ExpenseEntry> projectUpcomingRecurringTransactionsAsExpenseEntries({
     return const <ExpenseEntry>[];
   }
 
-  final monthEnd = nextFinancialCycleStart(
-    targetMonthStart,
-    startDay: normalizedStartDay,
-  ).subtract(const Duration(days: 1));
+  final monthEnd = calendarDay(
+    nextFinancialCycleStart(targetMonthStart, startDay: normalizedStartDay),
+    -1,
+  );
   final rangeStart = targetMonthStart;
 
   return projectRecurringTransactionsAsExpenseEntries(

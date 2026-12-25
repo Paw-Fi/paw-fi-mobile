@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 
@@ -166,7 +167,7 @@ Map<DateTime, double> _groupBySevenDays(
   final end =
       normalizedEnd.isBefore(normalizedStart) ? normalizedStart : normalizedEnd;
 
-  final daySpan = end.difference(start).inDays + 1;
+  final daySpan = calendarDaysBetween(start, end) + 1;
   final bucketCount = daySpan < 7 ? daySpan : 7;
 
   // Evenly distribute buckets across the requested range so every selected
@@ -177,7 +178,7 @@ Map<DateTime, double> _groupBySevenDays(
   } else {
     for (int i = 0; i < bucketCount; i++) {
       final offset = ((daySpan - 1) * i / (bucketCount - 1)).round();
-      final bucketDate = start.add(Duration(days: offset));
+      final bucketDate = calendarDay(start, offset);
       buckets[bucketDate] = 0.0;
     }
   }

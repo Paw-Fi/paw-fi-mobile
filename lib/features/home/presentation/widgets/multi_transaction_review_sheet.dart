@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -35,7 +36,7 @@ String _formatRelativeDate(DateTime date, BuildContext context) {
   final now = DateTime.now();
   final localDate = toLocalTime(date);
   final today = DateTime(now.year, now.month, now.day);
-  final yesterday = today.subtract(const Duration(days: 1));
+  final yesterday = calendarDay(today, -1);
   final dateOnly = DateTime(localDate.year, localDate.month, localDate.day);
   final localeName = intlSafeLocaleName(Localizations.localeOf(context));
 
@@ -43,7 +44,7 @@ String _formatRelativeDate(DateTime date, BuildContext context) {
     return context.l10n.today;
   } else if (dateOnly == yesterday) {
     return context.l10n.yesterday;
-  } else if (dateOnly.isAfter(today.subtract(const Duration(days: 7)))) {
+  } else if (dateOnly.isAfter(calendarDay(today, -7))) {
     return DateFormat.EEEE(localeName).format(localDate);
   } else {
     return DateFormat.yMMMMd(localeName).format(localDate);

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection.dart';
 import 'package:moneko/features/home/presentation/widgets/animated_amount_text.dart';
@@ -212,10 +213,7 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
 
   int _indexForDate(DateTime date) {
     if (widget.mode == HomePeriodMode.daily) {
-      final days = normalizeHomePeriodDate(date)
-          .difference(normalizeHomePeriodDate(_anchorDate))
-          .inDays;
-      return _selectedIndex + days;
+      return _selectedIndex + calendarDaysBetween(_anchorDate, date);
     }
     final anchorCycle = financialCycleStartForDate(
       _anchorDate,
@@ -253,7 +251,7 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
   DateTime _periodAt(int index) {
     final offset = index - _selectedIndex;
     if (widget.mode == HomePeriodMode.daily) {
-      return normalizeHomePeriodDate(_anchorDate).add(Duration(days: offset));
+      return calendarDay(normalizeHomePeriodDate(_anchorDate), offset);
     }
     final anchorCycle = financialCycleStartForDate(
       _anchorDate,

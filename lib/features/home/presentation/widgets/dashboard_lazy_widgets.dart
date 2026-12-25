@@ -10,6 +10,7 @@ import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/preview/preview_data.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/core/utils/financial_period.dart';
@@ -427,8 +428,8 @@ class LazyDashboardNetCashflowCard extends ConsumerWidget {
     );
     final previousRange = selectedMode == HomePeriodMode.daily
         ? (
-            selectedPeriod.start.subtract(const Duration(days: 1)),
-            selectedPeriod.start.subtract(const Duration(days: 1)),
+            calendarDay(selectedPeriod.start, -1),
+            calendarDay(selectedPeriod.start, -1),
           )
         : (() {
             final previousStart = previousFinancialCycleStart(

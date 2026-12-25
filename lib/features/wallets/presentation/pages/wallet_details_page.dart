@@ -13,6 +13,7 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
@@ -211,10 +212,10 @@ class WalletDetailsPage extends HookConsumerWidget {
     );
 
     final monthStart = currentMonthStart;
-    final monthEnd = nextFinancialCycleStart(
-      monthStart,
-      startDay: financialMonthStartDay,
-    ).subtract(const Duration(days: 1));
+    final monthEnd = calendarDay(
+      nextFinancialCycleStart(monthStart, startDay: financialMonthStartDay),
+      -1,
+    );
     final monthFeedQuery = walletFeedQuery.copyWith(
       startDate: monthStart,
       endDate: monthEnd,

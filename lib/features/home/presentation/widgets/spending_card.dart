@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
@@ -761,10 +762,7 @@ class _SpendingCardState extends State<SpendingCard> {
         return List.generate(7, (i) => DateTime(now.year - (6 - i)));
       case 'daily':
       default:
-        return List.generate(7, (i) {
-          final d = now.subtract(Duration(days: 6 - i));
-          return DateTime(d.year, d.month, d.day);
-        });
+        return List.generate(7, (i) => calendarDay(now, i - 6));
     }
   }
 }

@@ -1,3 +1,4 @@
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -135,10 +136,10 @@ DateTime monthlyReportWeekDate(
     query.monthStart,
     startDay: startDay,
   );
-  final monthEnd = nextFinancialCycleStart(
-    monthStart,
-    startDay: startDay,
-  ).subtract(const Duration(days: 1));
+  final monthEnd = calendarDay(
+    nextFinancialCycleStart(monthStart, startDay: startDay),
+    -1,
+  );
   final today = DateTime(now.year, now.month, now.day);
   return today.isBefore(monthStart) || today.isAfter(monthEnd)
       ? monthStart
@@ -932,10 +933,10 @@ MonthlyReportPeriod resolveMonthlyReportPeriod(
     query.monthStart,
     startDay: financialMonthStartDay,
   );
-  final monthEnd = nextFinancialCycleStart(
-    monthStart,
-    startDay: financialMonthStartDay,
-  ).subtract(const Duration(days: 1));
+  final monthEnd = calendarDay(
+    nextFinancialCycleStart(monthStart, startDay: financialMonthStartDay),
+    -1,
+  );
   final today = DateTime(now.year, now.month, now.day);
 
   switch (query.range) {
@@ -945,10 +946,13 @@ MonthlyReportPeriod resolveMonthlyReportPeriod(
         effectiveDay,
         startDay: financialMonthStartDay,
       );
-      final weekCycleEnd = nextFinancialCycleStart(
-        weekCycleStart,
-        startDay: financialMonthStartDay,
-      ).subtract(const Duration(days: 1));
+      final weekCycleEnd = calendarDay(
+        nextFinancialCycleStart(
+          weekCycleStart,
+          startDay: financialMonthStartDay,
+        ),
+        -1,
+      );
       final rawStart = DateTime(
         effectiveDay.year,
         effectiveDay.month,
@@ -958,8 +962,8 @@ MonthlyReportPeriod resolveMonthlyReportPeriod(
           rawStart.isBefore(weekCycleStart) ? weekCycleStart : rawStart;
       final rawEnd = DateTime(start.year, start.month, start.day + 6);
       final end = rawEnd.isAfter(weekCycleEnd) ? weekCycleEnd : rawEnd;
-      final previousStart = start.subtract(const Duration(days: 7));
-      final previousEnd = end.subtract(const Duration(days: 7));
+      final previousStart = calendarDay(start, -7);
+      final previousEnd = calendarDay(end, -7);
       return MonthlyReportPeriod(
         start: start,
         end: end,
@@ -978,7 +982,7 @@ MonthlyReportPeriod resolveMonthlyReportPeriod(
           monthStart,
           startDay: financialMonthStartDay,
         ),
-        previousEnd: monthStart.subtract(const Duration(days: 1)),
+        previousEnd: calendarDay(monthStart, -1),
         historicalStart: addFinancialCycles(
           monthStart,
           -6,
@@ -997,7 +1001,7 @@ MonthlyReportPeriod resolveMonthlyReportPeriod(
         -6,
         startDay: financialMonthStartDay,
       );
-      final previousEnd = start.subtract(const Duration(days: 1));
+      final previousEnd = calendarDay(start, -1);
       return MonthlyReportPeriod(
         start: start,
         end: monthEnd,
@@ -1021,7 +1025,7 @@ MonthlyReportPeriod resolveMonthlyReportPeriod(
         -12,
         startDay: financialMonthStartDay,
       );
-      final previousEnd = start.subtract(const Duration(days: 1));
+      final previousEnd = calendarDay(start, -1);
       return MonthlyReportPeriod(
         start: start,
         end: monthEnd,

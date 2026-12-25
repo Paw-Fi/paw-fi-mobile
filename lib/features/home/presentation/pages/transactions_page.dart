@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
@@ -1319,7 +1320,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   }) {
     final now = effectiveNow(preferredTimezone: preferredTimezone);
     final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
+    final yesterday = calendarDay(today, -1);
     final date = DateTime(group.date.year, group.date.month, group.date.day);
     String dateLabel;
 

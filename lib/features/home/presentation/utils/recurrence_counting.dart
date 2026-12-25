@@ -1,3 +1,5 @@
+import 'package:moneko/core/utils/calendar_days.dart';
+
 DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
 /// Counts occurrences for a day-based recurrence (daily/weekly/biweekly) within
@@ -25,17 +27,17 @@ int countOccurrencesByDayStep({
   if (!rangeStart.isAfter(anchor)) {
     first = anchor;
   } else {
-    final diffDays = startDate.difference(anchorDate).inDays;
+    final diffDays = calendarDaysBetween(anchorDate, startDate);
     final offsetDays = diffDays % stepDays;
     final k = offsetDays == 0 ? diffDays : diffDays + (stepDays - offsetDays);
-    first = anchor.add(Duration(days: k));
+    first = addCalendarDays(anchor, k);
   }
 
   if (first.isAfter(rangeEnd)) return 0;
 
   final lastDate = _dateOnly(rangeEnd);
   final firstDate = _dateOnly(first);
-  final spanDays = lastDate.difference(firstDate).inDays;
+  final spanDays = calendarDaysBetween(firstDate, lastDate);
   if (spanDays < 0) return 0;
 
   return 1 + (spanDays ~/ stepDays);

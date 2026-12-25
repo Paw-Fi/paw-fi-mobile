@@ -1,3 +1,4 @@
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 
 enum HomePeriodMode {
@@ -32,7 +33,7 @@ List<DateTime> homePeriodItems({
   if (mode == HomePeriodMode.daily) {
     return List<DateTime>.generate(
       7,
-      (index) => selected.subtract(Duration(days: 5 - index)),
+      (index) => calendarDay(selected, index - 5),
       growable: false,
     );
   }
@@ -130,12 +131,12 @@ DateTime convertHomePeriodMode({
   );
   if (selectedCycle == currentCycle) return today;
 
-  final elapsedDays = today.difference(currentCycle).inDays;
+  final elapsedDays = calendarDaysBetween(currentCycle, today);
   final selectedPeriod = financialCycleForMonth(
     selectedCycle,
     startDay: financialMonthStartDay,
   );
-  final candidate = selectedCycle.add(Duration(days: elapsedDays));
+  final candidate = calendarDay(selectedCycle, elapsedDays);
   return candidate.isAfter(selectedPeriod.end) ? selectedPeriod.end : candidate;
 }
 

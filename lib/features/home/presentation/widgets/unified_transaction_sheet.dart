@@ -23,6 +23,7 @@ import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
@@ -94,7 +95,7 @@ import 'package:moneko/features/home/presentation/state/home_filter_provider.dar
 /// Format date with relative terms
 String _formatRelativeDate(DateTime date, DateTime now, BuildContext context) {
   final today = DateTime(now.year, now.month, now.day);
-  final yesterday = today.subtract(const Duration(days: 1));
+  final yesterday = calendarDay(today, -1);
   final dateOnly = DateTime(date.year, date.month, date.day);
   final localeName = intlSafeLocaleName(Localizations.localeOf(context));
 
@@ -102,7 +103,7 @@ String _formatRelativeDate(DateTime date, DateTime now, BuildContext context) {
     return context.l10n.today;
   } else if (dateOnly == yesterday) {
     return context.l10n.yesterday;
-  } else if (dateOnly.isAfter(today.subtract(const Duration(days: 7)))) {
+  } else if (dateOnly.isAfter(calendarDay(today, -7))) {
     // Use localized date formatter for day names
     return DateFormat.EEEE(localeName).format(dateOnly);
   } else {
