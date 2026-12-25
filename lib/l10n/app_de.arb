@@ -36,6 +36,8 @@
   "createYourAccount": "Erstelle dein Konto",
   "fullName": "Spitzname",
   "createPassword": "Passwort erstellen",
+  "showPassword": "Passwort anzeigen",
+  "hidePassword": "Passwort ausblenden",
   "passwordComplexityRequirement": "Passwort muss mindestens einen Großbuchstaben, einen Kleinbuchstaben und eine Zahl enthalten",
   "passwordRequirementShort": "Passwort: 8+ Zeichen, inkl. Groß-, Kleinbuchstabe und Zahl",
   "termsAgreement": "Mit der Erstellung eines Kontos stimmst du unseren Nutzungsbedingungen und Datenschutzrichtlinien zu.",

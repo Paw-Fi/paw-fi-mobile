@@ -261,12 +261,14 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
       elevation: 0,
       centerTitle: true,
       leading: IconButton(
+        tooltip: context.l10n.back,
         icon: Icon(Icons.arrow_back_ios_new_rounded,
             color: colorScheme.foreground),
         onPressed: () => Navigator.of(context).pop(),
       ),
       actions: [
         IconButton(
+          tooltip: context.l10n.exportTransactions,
           icon:
               Icon(Icons.file_download_rounded, color: colorScheme.foreground),
           onPressed: () => exportTransactionsAsExcelSheet(

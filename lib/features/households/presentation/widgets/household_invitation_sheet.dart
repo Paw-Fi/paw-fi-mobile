@@ -362,6 +362,7 @@ class _HouseholdInvitationSheetState
                     duration: transition,
                     opacity: isJoining ? 0 : 1,
                     child: IconButton(
+                      tooltip: context.l10n.close,
                       icon:
                           Icon(Icons.close, color: colorScheme.mutedForeground),
                       onPressed: isJoining ? null : _close,

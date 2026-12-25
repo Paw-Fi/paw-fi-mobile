@@ -567,11 +567,13 @@ class PocketDetailsPage extends HookConsumerWidget {
                 backgroundColor: colorScheme.surface.withValues(alpha: 0.0),
                 elevation: 0,
                 leading: IconButton(
+                  tooltip: context.l10n.back,
                   icon: Icon(Icons.arrow_back_ios_new, color: textColor),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 actions: [
                   IconButton(
+                    tooltip: context.l10n.editPocket,
                     icon: Icon(Icons.edit, color: textColor),
                     // Its own plan is still being read.
                     onPressed: writePocket == null && writeState.isLoading

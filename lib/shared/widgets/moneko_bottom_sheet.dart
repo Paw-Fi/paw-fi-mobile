@@ -51,7 +51,8 @@ class MonekoSheetCloseButton extends StatelessWidget {
       dimension: 40,
       child: IconButton(
         onPressed: onPressed,
-        tooltip: tooltip,
+        tooltip:
+            tooltip ?? MaterialLocalizations.of(context).closeButtonTooltip,
         padding: EdgeInsets.zero,
         icon: Icon(icon, size: iconSize, color: colorScheme.onSurface),
         style: IconButton.styleFrom(
@@ -111,6 +112,7 @@ class MonekoSheetConfirmButton extends StatelessWidget {
     return SizedBox.square(
       dimension: 40,
       child: IconButton(
+        tooltip: MaterialLocalizations.of(context).okButtonLabel,
         onPressed: isLoading ? null : onPressed,
         padding: EdgeInsets.zero,
         icon: AnimatedSwitcher(

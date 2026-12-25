@@ -674,6 +674,7 @@ class _CurrencySelectorScreenState
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
+          tooltip: context.l10n.close,
           icon: Icon(Icons.close, color: colorScheme.foreground),
           onPressed: () => Navigator.pop(context, null),
         ),
@@ -731,6 +732,7 @@ class _CurrencySelectorScreenState
                       ),
                       suffixIcon: _searchQuery.isNotEmpty
                           ? IconButton(
+                              tooltip: context.l10n.browseClearSearch,
                               icon: Icon(
                                 Icons.clear,
                                 size: 18,

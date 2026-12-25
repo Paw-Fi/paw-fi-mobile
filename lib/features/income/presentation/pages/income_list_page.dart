@@ -71,6 +71,7 @@ class _IncomeListPageState extends ConsumerState<IncomeListPage> {
         ),
         actions: [
           IconButton(
+            tooltip: context.l10n.addIncome,
             icon: Icon(Icons.add, color: colorScheme.primary),
             onPressed: () => showIncomeEntrySheet(context),
           ),

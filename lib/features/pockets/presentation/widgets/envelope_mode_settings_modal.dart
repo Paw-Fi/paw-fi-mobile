@@ -41,6 +41,7 @@ void showEnvelopeModeSettingsModal(
                       ),
                     ),
                     IconButton(
+                      tooltip: context.l10n.close,
                       onPressed: () => Navigator.pop(context),
                       icon:
                           Icon(Icons.close, color: colorScheme.mutedForeground),

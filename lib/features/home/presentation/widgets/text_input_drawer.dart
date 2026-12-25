@@ -697,6 +697,7 @@ class _TextInputContentState extends ConsumerState<_TextInputContent>
                   ),
                 ),
                 IconButton(
+                  tooltip: context.l10n.close,
                   icon: Icon(Icons.close, color: scheme.onSurfaceVariant),
                   onPressed: () => Navigator.pop(context),
                 ),

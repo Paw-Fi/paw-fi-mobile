@@ -36,6 +36,8 @@
   "createYourAccount": "اپنا اکاؤنٹ بنائیں",
   "fullName": "عرفی نام",
   "createPassword": "پاس ورڈ بنائیں",
+  "showPassword": "پاس ورڈ دکھائیں",
+  "hidePassword": "پاس ورڈ چھپائیں",
   "passwordComplexityRequirement": "پاس ورڈ میں کم از کم ایک بڑا حرف (uppercase)، ایک چھوٹا حرف (lowercase)، اور ایک نمبر ہونا چاہیے۔",
   "passwordRequirementShort": "پاس ورڈ: 8+ حروف، بشمول بڑا، چھوٹا حرف اور نمبر۔",
   "termsAgreement": "اکاؤنٹ بنا کر، آپ ہماری سروس کی شرائط (Terms of Service) اور رازداری کی پالیسی (Privacy Policy) سے اتفاق کرتے ہیں۔",

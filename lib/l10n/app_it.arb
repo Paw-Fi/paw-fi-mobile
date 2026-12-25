@@ -36,6 +36,8 @@
   "createYourAccount": "Crea il tuo account",
   "fullName": "Nickname",
   "createPassword": "Crea una password",
+  "showPassword": "Mostra password",
+  "hidePassword": "Nascondi password",
   "passwordComplexityRequirement": "La password deve contenere almeno una lettera maiuscola, una minuscola e un numero",
   "passwordRequirementShort": "Password: 8+ caratteri con maiuscola, minuscola e numero",
   "termsAgreement": "Creando un account, accetti i nostri Termini di Servizio e l'Informativa sulla Privacy",

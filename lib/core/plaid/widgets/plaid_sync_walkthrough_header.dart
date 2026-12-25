@@ -61,6 +61,7 @@ class PlaidSyncWalkthroughHeader extends StatelessWidget {
                       ),
                     ),
                     IconButton(
+                      tooltip: context.l10n.close,
                       onPressed: onClose,
                       icon: Container(
                         padding: const EdgeInsets.all(8),

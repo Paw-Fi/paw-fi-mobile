@@ -36,6 +36,8 @@
   "createYourAccount": "Créez votre compte",
   "fullName": "Pseudonyme",
   "createPassword": "Créer un mot de passe",
+  "showPassword": "Afficher le mot de passe",
+  "hidePassword": "Masquer le mot de passe",
   "passwordComplexityRequirement": "Le mot de passe doit contenir au moins une majuscule, une minuscule et un chiffre.",
   "passwordRequirementShort": "Mot de passe : 8+ caractères, avec majuscule, minuscule et chiffre.",
   "termsAgreement": "En créant un compte, vous acceptez nos Conditions d'utilisation et notre Politique de confidentialité.",

@@ -1611,6 +1611,9 @@ class _PreviewModeBannerState extends State<_PreviewModeBanner> {
                               children: [
                                 Expanded(child: title),
                                 IconButton(
+                                  tooltip: _expanded
+                                      ? MaterialLocalizations.of(context).expandedIconTapHint
+                                      : MaterialLocalizations.of(context).collapsedIconTapHint,
                                   icon: Icon(
                                     _expanded
                                         ? Icons.expand_less
@@ -1692,6 +1695,7 @@ class _PreviewModeBannerState extends State<_PreviewModeBanner> {
                 ),
                 const SizedBox(width: 4),
                 IconButton(
+                  tooltip: MaterialLocalizations.of(context).collapsedIconTapHint,
                   icon: Icon(
                     Icons.expand_more,
                     color: colorScheme.warning,

@@ -155,6 +155,7 @@ class _TelegramVerificationModalState extends State<TelegramVerificationModal> {
               ),
               if (!_isVerified && !_isLoading)
                 IconButton(
+                  tooltip: context.l10n.close,
                   icon: Icon(Icons.close, color: colorScheme.mutedForeground),
                   onPressed: () => Navigator.of(context).pop(),
                 ),

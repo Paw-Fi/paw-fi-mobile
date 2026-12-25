@@ -1015,6 +1015,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                     if (!_isSelectionMode) ...[
                       if (expensesToExport.isNotEmpty)
                         IconButton(
+                          tooltip: context.l10n.select,
                           icon: Icon(Icons.checklist_rounded,
                               color: colorScheme.foreground),
                           onPressed: () {
@@ -1050,6 +1051,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                         ),
                       ),
                       IconButton(
+                        tooltip: context.l10n.exportTransactions,
                         icon: Icon(Icons.file_download_rounded,
                             color: colorScheme.foreground),
                         onPressed: () => _exportTransactions(
@@ -1066,6 +1068,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                       ),
                     ] else ...[
                       IconButton(
+                        tooltip: context.l10n.close,
                         icon: Icon(Icons.close, color: colorScheme.foreground),
                         onPressed: () {
                           setState(() {

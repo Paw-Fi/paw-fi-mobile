@@ -378,6 +378,7 @@ class _CameraGlassButton extends StatelessWidget {
           color: colorScheme.surface.withValues(alpha: 0.24),
           shape: const CircleBorder(),
           child: IconButton(
+            tooltip: context.l10n.close,
             onPressed: onPressed,
             icon: Icon(icon),
             color: Colors.white,

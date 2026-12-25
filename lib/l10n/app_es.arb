@@ -36,6 +36,8 @@
   "createYourAccount": "Crea tu cuenta",
   "fullName": "Apodo",
   "createPassword": "Crea una contraseña",
+  "showPassword": "Mostrar contraseña",
+  "hidePassword": "Ocultar contraseña",
   "passwordComplexityRequirement": "La contraseña debe incluir al menos una mayúscula, una minúscula y un número",
   "passwordRequirementShort": "Contraseña: 8+ caracteres, con mayúscula, minúscula y número",
   "termsAgreement": "Al crear una cuenta, aceptas nuestros Términos de Servicio y Política de Privacidad",

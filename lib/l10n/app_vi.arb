@@ -36,6 +36,8 @@
   "createYourAccount": "Tạo tài khoản của bạn",
   "fullName": "Biệt danh",
   "createPassword": "Tạo mật khẩu",
+  "showPassword": "Hiện mật khẩu",
+  "hidePassword": "Ẩn mật khẩu",
   "passwordComplexityRequirement": "Mật khẩu phải chứa ít nhất một chữ hoa, một chữ thường và một số",
   "passwordRequirementShort": "Mật khẩu phải 8+ ký tự, có chữ hoa, chữ thường và số",
   "termsAgreement": "Bằng việc tạo tài khoản, bạn đồng ý với Điều khoản Dịch vụ và Chính sách Bảo mật của chúng tôi",

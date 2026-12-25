@@ -61,6 +61,7 @@ class SpacesExplanationModal extends StatelessWidget {
                         ),
                         // Close button
                         IconButton(
+                          tooltip: context.l10n.close,
                           onPressed: () => Navigator.of(context).pop(),
                           icon: Icon(
                             Icons.close_rounded,

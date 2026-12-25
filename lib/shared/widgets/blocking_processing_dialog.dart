@@ -389,6 +389,7 @@ class _NonBlockingProcessingBannerState
                     ),
                     if (!_isProcessing)
                       IconButton(
+                        tooltip: context.l10n.close,
                         onPressed: widget.onDismissed,
                         icon: const Icon(Icons.close_rounded),
                         color: scheme.mutedForeground,

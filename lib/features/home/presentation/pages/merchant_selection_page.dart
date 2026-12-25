@@ -681,6 +681,7 @@ class _MerchantSearchBar extends StatelessWidget {
                   )
                 : controller.text.isNotEmpty
                     ? IconButton(
+                        tooltip: context.l10n.browseClearSearch,
                         icon: Icon(
                           Icons.cancel_rounded,
                           size: 18,

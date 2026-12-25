@@ -206,6 +206,7 @@ class CreateBudgetFromTemplateSheet extends HookConsumerWidget {
               child: Row(
                 children: [
                   IconButton(
+                    tooltip: context.l10n.close,
                     onPressed: isSubmitting.value
                         ? null
                         : () => Navigator.of(context).pop(),
@@ -226,6 +227,7 @@ class CreateBudgetFromTemplateSheet extends HookConsumerWidget {
                     ),
                   ),
                   IconButton(
+                    tooltip: context.l10n.save,
                     onPressed:
                         isValid && !isSubmitting.value ? handleSubmit : null,
                     icon: Icon(Icons.check, color: scheme.primary),
@@ -1000,6 +1002,7 @@ class _PocketRow extends HookWidget {
               ),
               const SizedBox(width: 8),
               IconButton(
+                tooltip: context.l10n.remove,
                 onPressed: onRemove,
                 icon: Icon(
                   Icons.remove_circle_outline,

@@ -36,6 +36,8 @@
   "createYourAccount": "アカウントを作成",
   "fullName": "ニックネーム",
   "createPassword": "パスワードを作成",
+  "showPassword": "パスワードを表示",
+  "hidePassword": "パスワードを非表示",
   "passwordComplexityRequirement": "パスワードには、大文字、小文字、数字をそれぞれ1文字以上含める必要があります",
   "passwordRequirementShort": "8文字以上、大文字、小文字、数字を含む",
   "termsAgreement": "アカウントを作成することにより、利用規約とプライバシーポリシーに同意したことになります。",

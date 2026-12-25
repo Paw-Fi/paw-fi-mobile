@@ -655,6 +655,7 @@ class _DetailsPageCalendarCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               IconButton(
+                tooltip: MaterialLocalizations.of(context).previousMonthTooltip,
                 onPressed: onPreviousMonth,
                 icon: Icon(Icons.chevron_left, color: colorScheme.foreground),
                 padding: EdgeInsets.zero,
@@ -670,6 +671,7 @@ class _DetailsPageCalendarCard extends StatelessWidget {
                 ),
               ),
               IconButton(
+                tooltip: MaterialLocalizations.of(context).nextMonthTooltip,
                 onPressed: onNextMonth,
                 icon: Icon(Icons.chevron_right, color: colorScheme.foreground),
                 padding: EdgeInsets.zero,

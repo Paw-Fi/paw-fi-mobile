@@ -281,6 +281,7 @@ class _HouseholdSection extends ConsumerWidget {
                             ),
                             if (isSelected)
                               IconButton(
+                                tooltip: context.l10n.householdSettings,
                                 onPressed: () {
                                   Navigator.of(context).push(
                                     MaterialPageRoute(
@@ -404,6 +405,7 @@ class _ProfileHeader extends ConsumerWidget {
           ),
         ),
         IconButton(
+          tooltip: context.l10n.settings,
           onPressed: () {
             Navigator.of(context).push(
               MaterialPageRoute(

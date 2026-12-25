@@ -461,6 +461,7 @@ class _AvatarCustomizerScreenState
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
+          tooltip: context.l10n.back,
           icon: Icon(Icons.arrow_back, color: scheme.foreground),
           onPressed: () {
             if (context.canPop()) {

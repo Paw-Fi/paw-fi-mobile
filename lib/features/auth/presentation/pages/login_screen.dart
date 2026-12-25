@@ -340,6 +340,9 @@ class LoginScreen extends HookConsumerWidget {
                                   vertical: 16,
                                 ),
                                 suffixIcon: IconButton(
+                                  tooltip: showPassword.value
+                                      ? context.l10n.hidePassword
+                                      : context.l10n.showPassword,
                                   onPressed: () =>
                                       showPassword.value = !showPassword.value,
                                   icon: Icon(

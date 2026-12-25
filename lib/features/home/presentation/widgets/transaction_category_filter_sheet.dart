@@ -49,6 +49,7 @@ class TransactionCategoryFilterSheet extends StatelessWidget {
                 ),
               ),
               IconButton(
+                tooltip: context.l10n.close,
                 icon: Icon(Icons.close, color: colorScheme.foreground),
                 onPressed: onClose,
               ),

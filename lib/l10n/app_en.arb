@@ -36,6 +36,8 @@
   "createYourAccount": "Create your account",
   "fullName": "Nickname",
   "createPassword": "Create a password",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
   "passwordComplexityRequirement": "Password must contain at least one uppercase letter, one lowercase letter, and one number",
   "passwordRequirementShort": "Password must be 8+ characters with uppercase, lowercase, and number",
   "termsAgreement": "By creating an account, you agree to our Terms of Service and Privacy Policy",

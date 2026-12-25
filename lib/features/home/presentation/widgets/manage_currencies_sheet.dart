@@ -93,6 +93,7 @@ class _ManageCurrenciesSheetState extends State<ManageCurrenciesSheet> {
               ),
               suffixIcon: _searchQuery.isNotEmpty
                   ? IconButton(
+                      tooltip: context.l10n.browseClearSearch,
                       icon: Icon(
                         Icons.clear_rounded,
                         size: 18,

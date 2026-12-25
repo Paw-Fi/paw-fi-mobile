@@ -75,6 +75,7 @@ class HouseholdImagePicker {
                       ),
                     ),
                     IconButton(
+                      tooltip: context.l10n.close,
                       icon: Container(
                         padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(

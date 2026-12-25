@@ -62,6 +62,7 @@ class _PlaidCountrySelectorScreenState
         backgroundColor: colorScheme.card,
         elevation: 0,
         leading: IconButton(
+          tooltip: context.l10n.close,
           icon: Icon(Icons.close, color: colorScheme.foreground),
           onPressed: () => Navigator.pop(context, null),
         ),
@@ -93,6 +94,7 @@ class _PlaidCountrySelectorScreenState
                   ),
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
+                          tooltip: context.l10n.browseClearSearch,
                           icon: Icon(
                             Icons.clear,
                             color: colorScheme.mutedForeground,

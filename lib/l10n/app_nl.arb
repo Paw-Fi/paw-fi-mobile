@@ -36,6 +36,8 @@
   "createYourAccount": "Maak je account aan",
   "fullName": "Bijnaam",
   "createPassword": "Maak een wachtwoord aan",
+  "showPassword": "Wachtwoord tonen",
+  "hidePassword": "Wachtwoord verbergen",
   "passwordComplexityRequirement": "Wachtwoord moet minimaal één hoofdletter, één kleine letter en één cijfer bevatten",
   "passwordRequirementShort": "Wachtwoord: 8+ tekens, met hoofdletter, kleine letter en cijfer",
   "termsAgreement": "Door een account aan te maken, ga je akkoord met onze Servicevoorwaarden en ons Privacybeleid",

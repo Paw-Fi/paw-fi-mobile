@@ -408,6 +408,7 @@ class _FinancialCalendarWidgetState
                 children: [
                   if (widget.isExpanded) ...[
                     IconButton(
+                      tooltip: MaterialLocalizations.of(context).previousMonthTooltip,
                       onPressed: _previousMonth,
                       icon: Icon(Icons.chevron_left,
                           color: colorScheme.foreground),
@@ -424,6 +425,7 @@ class _FinancialCalendarWidgetState
                       ),
                     ),
                     IconButton(
+                      tooltip: MaterialLocalizations.of(context).nextMonthTooltip,
                       onPressed: _nextMonth,
                       icon: Icon(Icons.chevron_right,
                           color: colorScheme.foreground),

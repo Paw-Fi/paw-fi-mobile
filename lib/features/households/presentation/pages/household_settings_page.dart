@@ -126,6 +126,7 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
           appBar: AdaptiveAppBar(
             title: context.l10n.householdSettings,
             leading: IconButton(
+              tooltip: context.l10n.back,
               onPressed: () {
                 if (hasUnsavedChanges) {
                   unawaited(_handleUnsavedBackNavigation());

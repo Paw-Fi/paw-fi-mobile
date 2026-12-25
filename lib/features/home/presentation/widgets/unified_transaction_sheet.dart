@@ -3515,6 +3515,7 @@ class _UnifiedTransactionSheetV2State
                   decoration: InputDecoration(
                     labelText: context.l10n.merchant,
                     suffixIcon: IconButton(
+                      tooltip: context.l10n.search,
                       icon: const Icon(Icons.search),
                       onPressed: isSearching ? null : search,
                     ),

@@ -1238,6 +1238,7 @@ class _PlaidSyncReviewPageState extends ConsumerState<PlaidSyncReviewPage> {
           elevation: 0,
           leading: _canExitAfterFailure
               ? IconButton(
+                  tooltip: context.l10n.back,
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.arrow_back_ios_new_rounded),
                 )

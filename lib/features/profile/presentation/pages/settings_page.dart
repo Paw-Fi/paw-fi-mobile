@@ -2042,6 +2042,7 @@ class _AttachmentPreview extends StatelessWidget {
           top: -8,
           right: -8,
           child: IconButton(
+            tooltip: context.l10n.remove,
             style: IconButton.styleFrom(
               backgroundColor: colorScheme.foreground.withValues(alpha: 0.85),
               minimumSize: const Size(24, 24),
@@ -2368,6 +2369,7 @@ class _SupportSheet extends HookConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         IconButton(
+                          tooltip: context.l10n.close,
                           splashRadius: 20,
                           icon: const Icon(Icons.close_rounded),
                           color: colorScheme.foreground,
@@ -2481,6 +2483,7 @@ class _SupportSheet extends HookConsumerWidget {
                       trailing: attachments.value.isEmpty
                           ? null
                           : IconButton(
+                              tooltip: context.l10n.remove,
                               icon: const Icon(
                                 Icons.delete_outline_rounded,
                                 size: 20,

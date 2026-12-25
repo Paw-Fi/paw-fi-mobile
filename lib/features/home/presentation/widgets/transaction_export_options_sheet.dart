@@ -175,6 +175,7 @@ class _TransactionExportOptionsSheetState
                         ),
                       ),
                       IconButton(
+                        tooltip: context.l10n.close,
                         onPressed: () => Navigator.of(context).pop(),
                         icon: Icon(
                           Icons.close_rounded,

@@ -141,6 +141,7 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
+          tooltip: context.l10n.back,
           icon: Icon(Icons.arrow_back_ios_new_rounded,
               color: colorScheme.foreground, size: 20),
           onPressed: () => Navigator.of(context).pop(),

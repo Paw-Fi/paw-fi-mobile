@@ -41,6 +41,7 @@ void showCategoryGuide(BuildContext context, ColorScheme colorScheme) {
                             ),
                           ),
                           IconButton(
+                            tooltip: context.l10n.close,
                             icon: Icon(Icons.close,
                                 color: colorScheme.onSurfaceVariant),
                             onPressed: () => Navigator.of(dialogContext).pop(),

@@ -79,6 +79,12 @@ class AppLocalizationsTh extends AppLocalizations {
   String get createPassword => 'ตั้งรหัสผ่าน';
 
   @override
+  String get showPassword => 'แสดงรหัสผ่าน';
+
+  @override
+  String get hidePassword => 'ซ่อนรหัสผ่าน';
+
+  @override
   String get passwordComplexityRequirement => 'รหัสผ่านต้องมีตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลขอย่างน้อย 1 ตัว';
 
   @override

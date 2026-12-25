@@ -46,6 +46,7 @@ class PeriodSelectorBar extends ConsumerWidget {
         child: Row(
           children: [
             IconButton(
+              tooltip: MaterialLocalizations.of(context).previousMonthTooltip,
               icon: Icon(Icons.chevron_left, color: colorScheme.foreground),
               onPressed: isMonthSelection
                   ? () => notifier.shiftMonth(
@@ -71,6 +72,7 @@ class PeriodSelectorBar extends ConsumerWidget {
               ),
             ),
             IconButton(
+              tooltip: MaterialLocalizations.of(context).nextMonthTooltip,
               icon: Icon(Icons.chevron_right, color: colorScheme.foreground),
               onPressed: isMonthSelection
                   ? () => notifier.shiftMonth(

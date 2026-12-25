@@ -36,6 +36,8 @@
   "createYourAccount": "创建您的账户",
   "fullName": "昵称",
   "createPassword": "创建密码",
+  "showPassword": "显示密码",
+  "hidePassword": "隐藏密码",
   "passwordComplexityRequirement": "密码必须包含至少一个大写字母、一个小写字母和一个数字",
   "passwordRequirementShort": "密码至少 8 位，且包含大小写字母和数字",
   "termsAgreement": "创建账户即表示您同意我们的服务条款和隐私政策",

@@ -406,6 +406,7 @@ class _TutorialVideoModalState extends State<_TutorialVideoModal> {
                   ),
                 ),
                 IconButton(
+                  tooltip: context.l10n.close,
                   icon: const Icon(Icons.close_rounded, color: Colors.white),
                   onPressed: () => Navigator.of(context).pop(),
                 )

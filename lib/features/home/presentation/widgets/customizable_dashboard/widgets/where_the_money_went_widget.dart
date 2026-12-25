@@ -92,6 +92,7 @@ class _WhereTheMoneyWentWidgetState extends State<WhereTheMoneyWentWidget> {
                 ),
                 if (widget.onHelpTap != null)
                   IconButton(
+                    tooltip: context.l10n.scenarioCategoriesGuide,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                     icon: Icon(

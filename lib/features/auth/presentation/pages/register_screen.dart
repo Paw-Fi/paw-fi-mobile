@@ -433,6 +433,9 @@ class RegistrationFormView extends HookConsumerWidget {
                                   vertical: 16,
                                 ),
                                 suffixIcon: IconButton(
+                                  tooltip: showPassword.value
+                                      ? context.l10n.hidePassword
+                                      : context.l10n.showPassword,
                                   onPressed: () =>
                                       showPassword.value = !showPassword.value,
                                   icon: Icon(
@@ -713,6 +716,7 @@ class OTPVerificationView extends HookConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
+          tooltip: context.l10n.back,
           icon: const Icon(Icons.arrow_back),
           onPressed: onBack,
         ),

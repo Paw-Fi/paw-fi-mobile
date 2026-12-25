@@ -519,6 +519,7 @@ void _showPocketSelectionModal(
                     ),
                     const Spacer(),
                     IconButton(
+                      tooltip: context.l10n.close,
                       onPressed: () => Navigator.of(context).pop(),
                       style: IconButton.styleFrom(
                         backgroundColor: colorScheme.surfaceContainerHighest

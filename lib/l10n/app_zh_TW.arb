@@ -36,6 +36,8 @@
   "createYourAccount": "建立您的帳號",
   "fullName": "暱稱",
   "createPassword": "建立密碼",
+  "showPassword": "顯示密碼",
+  "hidePassword": "隱藏密碼",
   "passwordComplexityRequirement": "密碼必須包含至少一個大寫字母、一個小寫字母和一個數字",
   "passwordRequirementShort": "密碼需 8+ 字元，並包含大小寫字母與數字",
   "termsAgreement": "註冊帳號即表示您同意我們的服務條款與隱私權政策",
