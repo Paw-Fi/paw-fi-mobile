@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -76,6 +78,33 @@ class _ScriptedManagement extends SubscriptionManagementNotifier {
     final answer = answers[checks++];
     if (answer is Map<String, dynamic>) return answer;
     throw answer;
+  }
+}
+
+/// The App Store: [handOver] is what it does with what the account owns.
+class _Store extends InAppPurchasePlatform {
+  _Store(this.handOver);
+
+  final void Function() handOver;
+
+  @override
+  Future<void> restorePurchases({String? applicationUserName}) async =>
+      handOver();
+}
+
+/// Checks a restored purchase only when [checked] says so.
+class _RestoringController extends _TestIapController {
+  _RestoringController(this.checked)
+      : super(activeProductId: 'lifetime_earlybird');
+
+  final Future<void> checked;
+
+  @override
+  Future<FunctionResponse> invokePurchaseVerification(
+    Map<String, dynamic> body,
+  ) async {
+    await checked;
+    return super.invokePurchaseVerification(body);
   }
 }
 
@@ -255,5 +284,80 @@ void main() {
     expect(state.lastError, isNull);
     expect(state.lastCompletedProductId, isNull);
     expect(state.lastCanceledProductId, isNull);
+  });
+
+  group('restoring purchases', () {
+    late ProviderContainer container;
+    late Completer<void> checked;
+    bool? found;
+
+    Future<void> begin(WidgetTester tester, void Function() handOver) async {
+      InAppPurchasePlatform.instance = _Store(handOver);
+      checked = Completer<void>();
+      found = null;
+      container = ProviderContainer(overrides: [
+        authProvider.overrideWith(_TestAuth.new),
+        subscriptionProductsProvider.overrideWith(_TestProducts.new),
+        iapControllerProvider
+            .overrideWith(() => _RestoringController(checked.future)),
+      ]);
+      await container.read(subscriptionProductsProvider.future);
+      await container.read(iapControllerProvider.future);
+      unawaited(container
+          .read(iapControllerProvider.notifier)
+          .restorePurchases()
+          .then((value) => found = value));
+    }
+
+    void handOverPurchase() => unawaited(container
+        .read(iapControllerProvider.notifier)
+        .handlePurchaseUpdates(
+            [_purchase('lifetime_earlybird', PurchaseStatus.restored)]));
+
+    bool isProcessing() =>
+        container.read(iapControllerProvider).requireValue.isProcessing;
+
+    void end() {
+      container.dispose();
+      debugDefaultTargetPlatformOverride = null;
+    }
+
+    testWidgets('nobody waits for an Apple account that owns nothing',
+        (tester) async {
+      await begin(tester, () {});
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(found, isFalse);
+      expect(isProcessing(), isFalse);
+      end();
+    });
+
+    for (final delay in [Duration.zero, const Duration(milliseconds: 800)]) {
+      testWidgets('a purchase handed over after $delay is waited for',
+          (tester) async {
+        await begin(tester, () => Timer(delay, handOverPurchase));
+        await tester.pump(delay);
+        await tester.pump(const Duration(seconds: 6));
+        expect(found, isNull);
+
+        checked.complete();
+        await tester.pump();
+        expect(found, isTrue);
+        expect(isProcessing(), isFalse);
+        end();
+      });
+    }
+
+    testWidgets('a purchase that is never checked is waited for 12 seconds',
+        (tester) async {
+      await begin(tester, handOverPurchase);
+      await tester.pump(const Duration(seconds: 11));
+      expect(found, isNull);
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(found, isTrue);
+      expect(isProcessing(), isFalse);
+      end();
+    });
   });
 }

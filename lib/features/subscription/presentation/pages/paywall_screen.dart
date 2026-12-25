@@ -893,13 +893,15 @@ class PaywallScreen extends HookConsumerWidget {
       }
 
       try {
+        var hasPurchase = false;
         if (useIap) {
           final iapState = iapStateAsync.valueOrNull;
           if (iapState == null || !iapState.storeAvailable) {
             throw Exception(storeUnavailableMessage);
           }
 
-          await ref.read(iapControllerProvider.notifier).restorePurchases();
+          hasPurchase =
+              await ref.read(iapControllerProvider.notifier).restorePurchases();
         }
 
         await refreshSubscriptionState();
@@ -911,7 +913,7 @@ class PaywallScreen extends HookConsumerWidget {
         var restoreErrorCode = refreshedIapState?.lastErrorCode;
         var isRestored = refreshedSubscription?.isSubscribed ?? false;
 
-        if (useIap && !isRestored && restoreError.isEmpty) {
+        if (hasPurchase && !isRestored && restoreError.isEmpty) {
           for (var attempt = 0; attempt < 5; attempt++) {
             await Future<void>.delayed(const Duration(seconds: 1));
             await refreshSubscriptionState();

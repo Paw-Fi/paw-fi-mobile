@@ -149,6 +149,7 @@ class SubscriptionManagementNotifier
     await _updateSubscription(action: 'resume');
   }
 
+  /// Only starts the trial; the caller asks for the new subscription.
   Future<void> grantPaywallReturnTrial() async {
     final user = ref.read(authProvider);
     if (user.isEmpty) throw Exception('User not logged in');
@@ -195,8 +196,6 @@ class SubscriptionManagementNotifier
         } catch (_) {}
         throw Exception(errorMsg);
       }
-
-      await refresh();
     } catch (e, stack) {
       appLog('Error granting onboarding trial',
           name: 'SubscriptionManagement', error: e, stackTrace: stack);

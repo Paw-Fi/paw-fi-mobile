@@ -127,8 +127,9 @@ class _FakeIapController extends IapController {
   }
 
   @override
-  Future<void> restorePurchases() async {
+  Future<bool> restorePurchases() async {
     restoreCallCount += 1;
+    return true;
   }
 }
 

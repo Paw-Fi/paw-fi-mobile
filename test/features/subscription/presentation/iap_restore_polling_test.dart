@@ -11,6 +11,7 @@ void main() {
     final restored = await restoreAndWaitForIapSubscription(
       restorePurchases: () async {
         restoreCalls += 1;
+        return true;
       },
       refreshSubscription: () async {
         refreshCalls += 1;
@@ -26,5 +27,19 @@ void main() {
     expect(restored, true);
     expect(restoreCalls, 1);
     expect(refreshCalls, 3);
+  });
+
+  test('asks once when the store has nothing to restore', () async {
+    var refreshCalls = 0;
+
+    final restored = await restoreAndWaitForIapSubscription(
+      restorePurchases: () async => false,
+      refreshSubscription: () async => refreshCalls += 1,
+      hasActiveSubscription: () => false,
+      retryDelay: Duration.zero,
+    );
+
+    expect(restored, false);
+    expect(refreshCalls, 1);
   });
 }

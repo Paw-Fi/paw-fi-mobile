@@ -97,9 +97,14 @@ class IapController extends AsyncNotifier<IapState> {
   StreamSubscription<List<PurchaseDetails>>? _purchaseSubscription;
   Timer? _processingTimeout;
   Completer<void>? _restoreAttemptCompleter;
+  bool _hasPurchaseToRestore = false;
 
   static const _processingTimeoutDuration = Duration(minutes: 2);
   static const _restoreTimeoutDuration = Duration(seconds: 12);
+
+  /// StoreKit hands over everything it restores before it calls the restore
+  /// done. This only covers a purchase that is still on its way to us then.
+  static const _restoreArrivalDuration = Duration(seconds: 1);
 
   IapState _fallbackState() => const IapState(
         storeAvailable: false,
@@ -473,7 +478,8 @@ class IapController extends AsyncNotifier<IapState> {
     } finally {}
   }
 
-  Future<void> restorePurchases() async {
+  /// False when the Apple account has nothing to restore.
+  Future<bool> restorePurchases() async {
     final user = ref.read(authProvider);
     if (user.isEmpty) {
       throw Exception('User not logged in');
@@ -489,25 +495,33 @@ class IapController extends AsyncNotifier<IapState> {
 
     final completer = Completer<void>();
     _restoreAttemptCompleter = completer;
+    _hasPurchaseToRestore = false;
+
+    void stopWaiting() {
+      final current = state.valueOrNull ?? _fallbackState();
+      if (current.isProcessing) {
+        _setState(
+          isProcessing: false,
+          lastError: current.lastError,
+          lastErrorCode: current.lastErrorCode,
+        );
+      }
+    }
 
     try {
       await InAppPurchasePlatform.instance
           .restorePurchases(applicationUserName: user.uid)
           .timeout(_restoreTimeoutDuration);
 
-      await completer.future.timeout(
-        _restoreTimeoutDuration,
-        onTimeout: () {
-          final current = state.valueOrNull ?? _fallbackState();
-          if (current.isProcessing) {
-            _setState(
-              isProcessing: false,
-              lastError: current.lastError,
-              lastErrorCode: current.lastErrorCode,
-            );
-          }
-        },
-      );
+      if (!_hasPurchaseToRestore) {
+        await Future<void>.delayed(_restoreArrivalDuration);
+      }
+      if (_hasPurchaseToRestore) {
+        await completer.future
+            .timeout(_restoreTimeoutDuration, onTimeout: stopWaiting);
+      } else {
+        stopWaiting();
+      }
     } on TimeoutException {
       _setState(
         isProcessing: false,
@@ -524,6 +538,7 @@ class IapController extends AsyncNotifier<IapState> {
     } finally {
       _completeRestoreAttempt();
     }
+    return _hasPurchaseToRestore;
   }
 
   @visibleForTesting
@@ -553,6 +568,7 @@ class IapController extends AsyncNotifier<IapState> {
 
   @visibleForTesting
   Future<void> handlePurchaseUpdates(List<PurchaseDetails> purchases) async {
+    if (purchases.isNotEmpty) _hasPurchaseToRestore = true;
     var sawTerminalPurchaseUpdate = false;
 
     for (final purchase in purchases) {
