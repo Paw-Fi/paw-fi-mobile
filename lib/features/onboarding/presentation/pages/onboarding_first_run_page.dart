@@ -546,7 +546,6 @@ class _SpaceAction extends HookConsumerWidget {
       MaterialPageRoute(
         builder: (pageContext) => InviteMembersPage(
           householdId: space.id,
-          householdName: space.name,
           onDone: () => Navigator.of(pageContext).pop(),
         ),
       ),

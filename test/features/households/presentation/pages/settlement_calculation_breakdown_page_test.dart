@@ -163,7 +163,6 @@ void main() {
             memberDisplayName: 'Alex',
             currencyCode: 'CAD',
             transactions: [transaction],
-            netCents: -1200,
           ),
         ),
       ),
@@ -345,7 +344,6 @@ void main() {
           memberUserId: '',
           memberDisplayName: 'Alex',
           currencyCode: 'CAD',
-          netCents: 99999,
         )),
       ),
     );
@@ -457,6 +455,9 @@ Future<void> _pumpPage(
         cachedHouseholdExpensesProvider.overrideWith(
           (ref, params) async => transactions,
         ),
+        cachedHouseholdSplitsProvider.overrideWith(
+          (ref, params) async => splits,
+        ),
         householdSettlementCalculationV3Provider.overrideWith(
           (ref, params) => loader(params),
         ),
@@ -470,10 +471,6 @@ Future<void> _pumpPage(
           currencyCode: 'CAD',
           currentUserContact: currentUserContact,
           transactions: transactions,
-          splits: splits,
-          paidToCents: 99999,
-          paidFromCents: 88888,
-          netCents: 77777,
         ),
       ),
     ),

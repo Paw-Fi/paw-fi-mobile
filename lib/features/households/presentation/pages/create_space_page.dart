@@ -450,7 +450,6 @@ class _CreateSpacePageState extends ConsumerState<CreateSpacePage> {
       MaterialPageRoute(
         builder: (context) => InviteMembersPage(
           householdId: householdId,
-          householdName: householdName,
           onDone: () => Navigator.of(context).pop(true),
         ),
       ),

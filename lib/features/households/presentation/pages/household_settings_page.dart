@@ -264,7 +264,6 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
                             if (!household.isPortfolio)
                               HouseholdMembersPanel(
                                 householdId: widget.householdId,
-                                householdName: household.name,
                               ),
 
                             // 3. Danger Zone (Delete)

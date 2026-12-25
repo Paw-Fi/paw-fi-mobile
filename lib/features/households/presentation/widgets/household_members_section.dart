@@ -21,12 +21,10 @@ import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
 class HouseholdMembersSection extends ConsumerStatefulWidget {
   final String householdId;
-  final String? householdName;
 
   const HouseholdMembersSection({
     super.key,
     required this.householdId,
-    this.householdName,
   });
 
   @override

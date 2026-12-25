@@ -6,7 +6,6 @@ import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/households/domain/entities/household_summary.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
-import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/features/households/presentation/utils/member_spending_attribution.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/features/home/presentation/widgets/animated_amount_text.dart';
@@ -20,7 +19,6 @@ class GroupFairnessMeter extends StatelessWidget {
   final String? currency;
   final CurrencyRateTable? currencyRates;
   final List<ExpenseSplitGroup>? splits;
-  final DateRangeFilter dateRange;
 
   const GroupFairnessMeter({
     super.key,
@@ -31,7 +29,6 @@ class GroupFairnessMeter extends StatelessWidget {
     this.currency,
     this.currencyRates,
     this.splits,
-    required this.dateRange,
   });
 
   void _showExplanation(BuildContext context, ColorScheme colorScheme) {

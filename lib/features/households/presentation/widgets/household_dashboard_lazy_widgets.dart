@@ -561,13 +561,11 @@ class LazyHouseholdWhereTheMoneyWentCard extends ConsumerWidget {
     required this.household,
     required this.config,
     required this.selectedCurrency,
-    required this.referenceNow,
   });
 
   final Household household;
   final DashboardWidgetConfig config;
   final String selectedCurrency;
-  final DateTime referenceNow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -863,7 +861,6 @@ class LazyHouseholdFairnessCard extends ConsumerWidget {
         key: ValueKey(
             'fairness_data_${household.id}_${config.id}_$selectedCurrency'),
         summary: summary,
-        dateRange: DateRangeFilter.custom,
       );
     }
 

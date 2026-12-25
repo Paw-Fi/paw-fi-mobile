@@ -446,7 +446,6 @@ void main() {
                           household: household,
                           config: config,
                           selectedCurrency: 'EUR',
-                          referenceNow: now,
                         ),
                       ] else ...[
                         LazyDashboardSpendingBreakdownCard(

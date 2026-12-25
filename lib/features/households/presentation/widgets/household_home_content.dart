@@ -492,7 +492,6 @@ class _HouseholdHomeContentState extends ConsumerState<HouseholdHomeContent> {
                           household: resolvedHousehold,
                           config: config,
                           selectedCurrency: selectedCurrency,
-                          referenceNow: userNow,
                         ),
                       ),
                 },

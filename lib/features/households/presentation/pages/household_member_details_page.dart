@@ -913,7 +913,6 @@ class HouseholdMemberDetailsPage extends HookConsumerWidget {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => HouseholdMemberCategoryDetailsPage(
-          member: member,
           currency: currency,
           currencyRates: currencyRates,
           category: category,
@@ -1075,7 +1074,6 @@ class _CategorySummary {
 }
 
 class HouseholdMemberCategoryDetailsPage extends StatelessWidget {
-  final HouseholdMember member;
   final String currency;
   final CurrencyRateTable? currencyRates;
   final String category;
@@ -1085,7 +1083,6 @@ class HouseholdMemberCategoryDetailsPage extends StatelessWidget {
 
   const HouseholdMemberCategoryDetailsPage({
     super.key,
-    required this.member,
     required this.currency,
     this.currencyRates,
     required this.category,

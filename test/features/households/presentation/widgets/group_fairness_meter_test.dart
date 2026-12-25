@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/theme/app_theme.dart';
-import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/features/households/domain/entities/household_summary.dart';
 import 'package:moneko/features/households/presentation/widgets/group_fairness_meter.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -15,7 +14,6 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: GroupFairnessMeter(
-            dateRange: DateRangeFilter.custom,
             summary: HouseholdSummary(
               householdId: 'space',
               currency: 'EUR',
