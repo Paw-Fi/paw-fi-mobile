@@ -44,7 +44,8 @@ class PocketsMonthsReader {
   _request;
 
   /// Latest answers by month, the least recently used first.
-  var _kept = <String, ({String tag, Map<String, dynamic> month})>{};
+  var _kept = <String, ({int read, String tag, Map<String, dynamic> month})>{};
+  int _reads = 0;
   bool _isAvailable = true;
 
   /// False once a server without this function has answered; months are then
@@ -63,6 +64,7 @@ class PocketsMonthsReader {
     List<(String, PocketsMonthAsk)> months,
   ) async {
     final kept = _kept;
+    final read = ++_reads;
     final known = [for (final (key, _) in months) kept[key]];
     Object? replies;
     try {
@@ -106,11 +108,13 @@ class PocketsMonthsReader {
       final answer = month == null
           ? known[index]!.month
           : Map<String, dynamic>.from(month);
+      results.add((month: answer, error: null));
+      // Two reads may overtake each other: what the later one brought stays.
+      if ((kept[key]?.read ?? 0) > read) continue;
       kept
         ..remove(key)
-        ..[key] = (tag: tag, month: answer);
+        ..[key] = (read: read, tag: tag, month: answer);
       if (kept.length > _maxKept) kept.remove(kept.keys.first);
-      results.add((month: answer, error: null));
     }
     return results;
   }
